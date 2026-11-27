@@ -69,7 +69,7 @@ internal static partial class BodyEmitter
             }
         }
 
-        EmitStatements(block.Statements, 0, writer, diagnostics);
+        EmitScoped(block, writer, diagnostics);
     }
 
     /// <summary>
@@ -279,6 +279,11 @@ internal static partial class BodyEmitter
                 return;
             }
 
+            if(EmitReplacing(statements[i], writer, diagnostics))
+            {
+                continue;
+            }
+
             if(statements[i] is ExpressionStatement discarded
                 && DropInsertion.IsDiscardedTask(discarded.Expression))
             {
@@ -335,7 +340,7 @@ internal static partial class BodyEmitter
     {
         if(!DropInsertion.IsAwaitable(type))
         {
-            return $"{DropInsertion.DropChain(name, type)};";
+            return $"{DropInsertion.ScopeExitChain(name, type)};";
         }
 
         return blockingAwaits ? $"{name}.GetAwaiter().GetResult();" : $"await {name};";

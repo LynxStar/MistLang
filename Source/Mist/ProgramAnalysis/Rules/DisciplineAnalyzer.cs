@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -49,7 +50,7 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
         foreach(var node in context.Nodes)
         {
             if(node is LocalDeclarationStatement { Local: { Ownership: OwnershipKind.Owned } local, Initializer: { } initializer }
-                && OwnershipAnalyzer.Substructural(local.Type) is not SubstructuralDiscipline.None and var discipline)
+                && OwnedBindingRefused(local.Type) is { } discipline)
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.OwnedSubstructuralBinding, initializer.Node, [initializer],
@@ -68,6 +69,13 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
                 context.Report(ProgramAnalysisDiagnostics.ArrayElementDiscipline, array.Node, [array], new EnumValue(Display(held)), DiagnosticSnapshot.Type(element));
             }
         }
+    }
+
+    internal static SubstructuralDiscipline? OwnedBindingRefused(IMistType type)
+    {
+        return UnionMembers.Of(type) is null && OwnershipAnalyzer.Substructural(type) is not SubstructuralDiscipline.None and var discipline
+            ? discipline
+            : null;
     }
 
     internal static bool StaticOwned(Field field)

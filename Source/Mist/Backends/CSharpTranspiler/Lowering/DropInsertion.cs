@@ -33,9 +33,14 @@ internal static class DropInsertion
     /// </summary>
     public static string? ExitAction(IMistType type)
     {
-        if(ResultDropEmitter.Needed(type))
+        if(ResultDropEmitter.Needed(type) || UnionDropEmitter.Carrier(type) is not null)
         {
             return "Drop";
+        }
+
+        if(Optional(type) is { } inner)
+        {
+            return ExitAction(inner);
         }
 
         if(Definition(type) is ConcreteType { IsDisposableDrop: true })
@@ -56,11 +61,16 @@ internal static class DropInsertion
     /// declares one, and a limit is cheaper than proving none can.
     /// </para>
     /// </summary>
-    public static string DropChain(string receiver, IMistType type, int depth = 0)
+    public static string DropChain(string receiver, IMistType type, int depth = 0, bool absentable = false)
     {
         if(ResultDropEmitter.Release(receiver, type) is { } structural)
         {
             return structural;
+        }
+
+        if(Optional(type) is { } inner)
+        {
+            return DropChain(receiver, inner, depth, absentable: true);
         }
 
         if(ExitAction(type) is not { } action)
@@ -68,13 +78,29 @@ internal static class DropInsertion
             return receiver;
         }
 
-        var call = $"{receiver}.{action}()";
+        var call = absentable ? $"{receiver}?.{action}()" : $"{receiver}.{action}()";
         var returned = DropReturns(type);
 
         return depth < ChainLimit && returned is not null && ExitAction(returned) is not null
-            ? DropChain($"({call})", returned, depth + 1)
+            ? DropChain($"({call})", returned, depth + 1, absentable)
             : call
             ;
+    }
+
+    /// <summary>
+    /// The release a scope's end owes, which differs from <see cref="DropChain"/> only for a union holding
+    /// both a member that must drop there and one that need not.
+    /// </summary>
+    public static string ScopeExitChain(string receiver, IMistType type)
+    {
+        return UnionDropEmitter.Carrier(type) is { } union && UnionDropEmitter.NarrowsAtScopeExit(union)
+            ? $"{receiver}.{UnionDropEmitter.ScopeExit}()"
+            : DropChain(receiver, type);
+    }
+
+    private static IMistType? Optional(IMistType type)
+    {
+        return UnionMembers.Union(TypeNameEmitter.Closed(type)) is { } union ? OptionalUnion.InnerType(union) : null;
     }
 
     private const int ChainLimit = 8;
@@ -378,9 +404,11 @@ internal static class DropInsertion
     /// -- affine explicitly allows forgetting, so inserting a drop there would invent a call the author
     /// declined to make.
     /// </summary>
-    private static bool DropsAtScopeExit(IMistType type)
+    internal static bool DropsAtScopeExit(IMistType type)
     {
-        return ProgramAnalysis.Rules.OwnershipAnalyzer.Substructural(type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
+        return UnionMembers.Of(type) is { } members
+            ? members.Any(DropsAtScopeExit)
+            : ProgramAnalysis.Rules.OwnershipAnalyzer.Substructural(type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
     }
 
     /// <summary>

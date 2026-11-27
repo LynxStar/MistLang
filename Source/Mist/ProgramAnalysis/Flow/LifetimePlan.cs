@@ -28,9 +28,14 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
     private readonly HashSet<object> changing = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, List<LifetimeMark>> marks = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, SyntaxNode> acquisitions = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<WithBlockStatement, (object Owner, Holding Holding)> scoped = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Statement, (object Owner, Holding Holding)> scoped = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<AssignmentExpression, (object Owner, Holding Holding)> replaced = new(ReferenceEqualityComparer.Instance);
 
     public LocalOwnership? Ownership { get; init; }
+
+    public IReadOnlyDictionary<Block, Expression> Scrutinees { get; init; } = new Dictionary<Block, Expression>();
+
+    public IReadOnlyDictionary<Block, LocalVariable> Bound { get; init; } = new Dictionary<Block, LocalVariable>();
 
     public bool Covers(LocalDeclarationStatement declaration)
     {
@@ -64,7 +69,7 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
                 && (scope.Holding == (Holding.Owned | Holding.Unowned) || (changing.Contains(owner) && owed.Contains(owner))));
     }
 
-    public (object Owner, LifetimeRelease Release)? ReleaseAt(WithBlockStatement scope)
+    public (object Owner, LifetimeRelease Release)? ReleaseAt(Statement scope)
     {
         if(!scoped.TryGetValue(scope, out var found))
         {
@@ -79,6 +84,20 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
         };
 
         return (found.Owner, release);
+    }
+
+    public IEnumerable<(AssignmentExpression Assignment, object Owner)> Replacements => replaced.Select(pair => (pair.Key, pair.Value.Owner));
+
+    /// <summary>
+    /// The old value an assignment ends: released unguarded where the holder certainly still owns it, and
+    /// under the holder's flag, read once the stored value is made, where it may not. A value that may be
+    /// the holder's own, through a selection, ends nothing: releasing it would end what the holder keeps.
+    /// </summary>
+    public (object Owner, LifetimeRelease Release)? Replaced(AssignmentExpression assignment)
+    {
+        return replaced.TryGetValue(assignment, out var found)
+            ? (found.Owner, found.Holding == Holding.Owned ? LifetimeRelease.AtExit : LifetimeRelease.Guarded)
+            : null;
     }
 
     public IReadOnlyList<LifetimeMark> MarksAfter(Expression node)
@@ -134,7 +153,18 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
         }
     }
 
-    internal void Scope(WithBlockStatement scope, object owner, Holding holding)
+    internal void Replace(AssignmentExpression assignment, object owner, Holding holding)
+    {
+        var joined = replaced.TryGetValue(assignment, out var found) ? found.Holding | holding : holding;
+        replaced[assignment] = (owner, joined);
+
+        if(joined != Holding.Owned)
+        {
+            Owe(owner);
+        }
+    }
+
+    internal void Scope(Statement scope, object owner, Holding holding)
     {
         scoped[scope] = (owner, scoped.TryGetValue(scope, out var found) ? found.Holding | holding : holding);
 

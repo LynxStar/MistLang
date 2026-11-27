@@ -46,10 +46,12 @@ internal static class ResultTransfers
         var payloads = Payloads(type);
         if(payloads.Count > 0)
         {
-            var disciplines = payloads.Select(Discipline).ToList();
-            return disciplines.Contains(SubstructuralDiscipline.Linear) ? SubstructuralDiscipline.Linear
-                : disciplines.Contains(SubstructuralDiscipline.Affine) ? SubstructuralDiscipline.Affine
-                : disciplines.Contains(SubstructuralDiscipline.Relevant) ? SubstructuralDiscipline.Relevant : SubstructuralDiscipline.None;
+            return UnionMembers.Strictest(payloads.Select(Discipline));
+        }
+
+        if(UnionMembers.Of(type) is { } members)
+        {
+            return UnionMembers.Strictest(members.Select(Discipline));
         }
 
         return (type is ConstructedType constructed ? constructed.Definition : type) is ConcreteType concrete

@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -99,6 +100,25 @@ internal static partial class PurityJudge
                 foreach(var (drop, isAwait) in Drops(local.Type, awaitable: true, []))
                 {
                     yield return new ExitDrop(local.Name, drop, initializer.Node, isAwait, declaration);
+                }
+            }
+        }
+
+        if(nodes.Any(EndsHeldValue))
+        {
+            foreach(var (assignment, _) in planned().Replacements)
+            {
+                foreach(var (drop, isAwait) in Drops(assignment.Target.Type, awaitable: false, []))
+                {
+                    yield return new ExitDrop("replaced value", drop, assignment.Node, isAwait);
+                }
+            }
+
+            foreach(var (branch, binding) in planned().Bound.Where(bound => planned().ReleaseOf(bound.Value) != LifetimeRelease.None))
+            {
+                foreach(var (drop, isAwait) in Drops(binding.Type, awaitable: false, []))
+                {
+                    yield return new ExitDrop(binding.Name, drop, branch.Node, isAwait);
                 }
             }
         }
@@ -233,9 +253,21 @@ internal static partial class PurityJudge
             && DefinitionOf(receiver.Type) is not ConcreteType { Discipline: SubstructuralDiscipline.Relevant };
     }
 
+    private static bool EndsHeldValue(object node)
+    {
+        return node switch
+        {
+            AssignmentExpression assignment => LocalLifetimes.IsTracked(assignment.Target.Type),
+            IsPatternExpression { Pattern: TypeTestPattern { Binding: { } binding } } => LocalLifetimes.IsTracked(binding.Type),
+            _ => false,
+        };
+    }
+
     private static bool DropsAtScopeExit(IMistType type)
     {
-        return DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant };
+        return UnionMembers.Of(type) is { } members
+            ? members.Any(DropsAtScopeExit)
+            : DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant };
     }
 
     public static IEnumerable<(Method Drop, bool IsAwait)> Drops(IMistType type, bool awaitable)
@@ -245,6 +277,16 @@ internal static partial class PurityJudge
 
     private static IEnumerable<(Method Drop, bool IsAwait)> Drops(IMistType type, bool awaitable, HashSet<ConcreteType> visited)
     {
+        if(UnionMembers.Of(type) is { } members)
+        {
+            foreach(var drop in members.SelectMany(member => Drops(member, awaitable, visited)))
+            {
+                yield return drop;
+            }
+
+            yield break;
+        }
+
         if(DefinitionOf(type) is not ConcreteType concrete || !visited.Add(concrete))
         {
             yield break;

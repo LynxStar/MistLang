@@ -30,7 +30,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
     private readonly LifetimeOwners owners;
     private readonly HashSet<object> callees;
-    private readonly Dictionary<object, List<WithBlockStatement>> enclosing = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, List<(Statement Scope, Block Body)>> enclosing = new(ReferenceEqualityComparer.Instance);
 
     private LocalLifetimes(LifetimeOwners owners, object root)
     {
@@ -41,9 +41,9 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             .Where(receiver => receiver is MemberAccessExpression { Member: null or MethodGroupResult })
             .ToHashSet<object>(ReferenceEqualityComparer.Instance);
 
-        foreach(var (scope, _) in owners.Scopes)
+        foreach(var (scope, body, _) in owners.Scopes)
         {
-            Enclose(scope);
+            Enclose(scope, body);
         }
     }
 
@@ -52,6 +52,11 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         if(ResultTransfers.Payloads(type) is { Count: > 0 } payloads)
         {
             return payloads.Any(IsTracked);
+        }
+
+        if(UnionMembers.Of(type) is { } members)
+        {
+            return members.Any(IsTracked);
         }
 
         return PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Linear }
@@ -64,6 +69,11 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         if(ResultTransfers.Payloads(type) is { Count: > 0 } payloads)
         {
             return !payloads.Any(IsTracked) && payloads.Any(IsScoped);
+        }
+
+        if(UnionMembers.Of(type) is { } members)
+        {
+            return !members.Any(IsTracked) && members.Any(IsScoped);
         }
 
         return PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Affine }
@@ -79,7 +89,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             return LifetimePlan.Empty;
         }
 
-        var plan = new LifetimePlan(owners.Declarations) { Ownership = LocalOwnership.For(root) };
+        var plan = new LifetimePlan(owners.Declarations) { Ownership = LocalOwnership.For(root), Scrutinees = owners.Scrutinees, Bound = owners.Bound };
 
         if(owners.Count > 0)
         {
@@ -127,7 +137,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement declaration } when owners.Owns(declaration.Local):
                 return state.SetItem(declaration.Local, declaration.Initializer is null ? Holding.Unowned : Holding.Owned);
 
-            case { Kind: FlowStepKind.Introduce, Variable: { } variable } when owners.Introduced(variable) is { } introduced:
+            case { Kind: FlowStepKind.Introduce or FlowStepKind.Bind, Variable: { } variable } when owners.Introduced(variable) is { } introduced:
                 return state.SetItem(introduced, Holding.Owned);
 
             case { Kind: FlowStepKind.Leave, Node: var scope }:
@@ -170,6 +180,12 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
     private void Record(Holdings state, FlowStep step, LifetimePlan plan)
     {
+        if(step is { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment } && owners.Replaced(assignment) is { } replaced
+            && state.TryGetValue(replaced, out var before) && before.HasFlag(Holding.Owned))
+        {
+            plan.Replace(assignment, replaced, before);
+        }
+
         var call = CallOf(step);
         var entry = call is null ? CallEntry.Certain : CallEntries.Of(call, receiver => owners.OwnerOf(receiver) is not null);
 
@@ -216,7 +232,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             {
                 if(owners.ScopeEndingAt(scope.Body) is { Owner: var released } && after.TryGetValue(released, out var held))
                 {
-                    plan.Scope(scope, released, held);
+                    plan.Scope(scope.Scope, released, held);
                 }
             }
         }
@@ -226,10 +242,10 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
     /// A throw exits with scopes under the same ownership rules as other exits: finally releases what
     /// their holders still own. Lambda bodies throw when called, so they are outside the written scope.
     /// </summary>
-    private void Enclose(WithBlockStatement scope)
+    private void Enclose(Statement scope, Block body)
     {
         var pending = new Stack<object>();
-        pending.Push(scope.Body);
+        pending.Push(body);
 
         while(pending.Count > 0)
         {
@@ -241,7 +257,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                 enclosing.Add(node, scopes);
             }
 
-            scopes.Add(scope);
+            scopes.Add((scope, body));
 
             if(node is LambdaExpression or LocalFunctionStatement or AsyncBlockExpression)
             {
@@ -255,7 +271,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         }
     }
 
-    private List<WithBlockStatement> Enclosing(object node)
+    private List<(Statement Scope, Block Body)> Enclosing(object node)
     {
         return enclosing.GetValueOrDefault(node) ?? [];
     }

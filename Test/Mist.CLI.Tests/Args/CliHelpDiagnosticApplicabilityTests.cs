@@ -9,7 +9,7 @@ public sealed class CliHelpDiagnosticApplicabilityTests
     [Fact]
     public void ListsCommandsThatAcceptDiagnosticControls()
     {
-        var commands = ReadList(@"\bdiagnostic\s+controls\s+apply\s+to\s+([^.;]+?)[.;]");
+        var commands = ReadList(@"(?:^|[.;\n])\s*diagnostic\s+controls\s+apply\s+to\s+([^.;]+?)[.;]");
 
         Assert.Equal(["build", "inspect", "restore", "run", "test"], commands);
     }

@@ -79,6 +79,32 @@ public sealed class HandOutSiteTests
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
     }
 
+    [Theory]
+    [InlineData("tuple pattern")]
+    [InlineData("property pattern")]
+    [InlineData("deconstruction")]
+    public void ARefusedBindingOfAPartLeavesTheWholeUsable(string site)
+    {
+        var s = new LocalVariable("s", shape);
+        var edge = f.Margin.FieldsList.Single(field => field.Name == "Edge");
+        var pairType = Tuple(f.Engine, f.Int32);
+        var whole = Local("whole", site == "property pattern" ? f.Margin : pairType, OwnershipKind.Owned);
+        Statement refused = site switch
+        {
+            "tuple pattern" => Run(Is(Ref(whole), new TuplePattern(HandBuiltModel.Node(), [new TypeTestPattern(HandBuiltModel.Node(37), shape, s), new CatchAllPattern(HandBuiltModel.Node(), f.Int32, null)], Tuple(shape, f.Int32), null, null))),
+            "property pattern" => Run(Is(Ref(whole), new PropertyPattern(HandBuiltModel.Node(), f.Margin, [Member(edge, new TypeTestPattern(HandBuiltModel.Node(37), shape, s))]))),
+            _ => new TupleDeconstructionStatement([s, new LocalVariable("n", f.Int32)], Ref(whole, 37)),
+        };
+        var keep = Static("Keep", f.Void, Declared("whole", whole.Type, OwnershipKind.Owned));
+        var body = HandBuiltModel.Block(
+            Declare(whole, site == "property pattern" ? New(f.Margin) : Literal(pairType, New(f.Engine), One())), refused,
+            Run(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), keep), [Ref(whole)], f.Void, keep, [whole.Type])));
+
+        var found = f.Model.Analyze(new OwnershipAnalyzer(), body).Concat(f.Model.Analyze(new HandOutAnalyzer(), body)).ToList();
+
+        Assert.Equal(["MIST0486"], found.Select(diagnostic => diagnostic.Number.Value));
+    }
+
     [Fact]
     public void ADeconstructionHandingOutTwoAlikeElementsIsOneReport()
     {
@@ -151,8 +177,8 @@ public sealed class HandOutSiteTests
         return new NewExpression(HandBuiltModel.Node(offset), type, [], null, [], []);
     }
 
-    private static Parameter Declared(string name, IMistType type)
+    private static Parameter Declared(string name, IMistType type, OwnershipKind ownership = OwnershipKind.Unrestricted)
     {
-        return new Parameter(name, type, new ParameterModifier(false, false, OwnershipKind.Unrestricted)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(37) };
+        return new Parameter(name, type, new ParameterModifier(false, false, ownership)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(37) };
     }
 }

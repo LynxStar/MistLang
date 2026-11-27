@@ -56,18 +56,20 @@ internal sealed partial class OwnershipFlow(
         Ref,
         Frozen,
         Borrowed,
+        Copied,
     }
 
     internal enum Held
     {
         Live,
         ReadonlyRef,
+        Copied,
         Frozen,
         Borrowed,
         Moved,
     }
 
-    private enum Action
+    internal enum Action
     {
         Read,
         Write,
@@ -106,7 +108,7 @@ internal sealed partial class OwnershipFlow(
 
             if(target.ParametersList[i].Modifier.Ownership == OwnershipKind.Owned && !DeclarationTiers.Refuses(target.ParametersList[i], target, OwnedSlots.Clones))
             {
-                state = LocalOwnership.Sources(argument).Where(Tracked)
+                state = MovedSources(argument, HandOuts.For(argument, context)).Where(Tracked)
                     .Aggregate(state, (current, source) => current with { Moved = current.Moved.SetItem(source, new Moved(argument, Dropped: false)) });
             }
         }
@@ -187,7 +189,7 @@ internal sealed partial class OwnershipFlow(
                     return state;
                 }
 
-                var sources = Handed(initializer).ToList();
+                var sources = MovedSources(initializer).ToList();
                 if(LeaseOf(declaration.Local) is { } lease)
                 {
                     var loans = sources.SelectMany(source => ValuesOf(state.Values, source).Select(value => new Loan(source, lease, value))).ToImmutableHashSet();
@@ -217,9 +219,8 @@ internal sealed partial class OwnershipFlow(
             case { Kind: FlowStepKind.Introduce, Node: WithBlockStatement introduced, Variable: { } binding }:
                 return Install(BindValue(state, binding, introduced.Value, introduced), introduced);
 
-            case { Kind: FlowStepKind.Introduce, Node: TupleDeconstructionStatement deconstruction, Variable: { } target }
-                when OwnershipAnalyzer.Unwrapped(deconstruction.Initializer) is TupleLiteralExpression literal && literal.Elements.Count == deconstruction.Targets.Count:
-                return BindValue(state, target, literal.Elements[deconstruction.Targets.ToList().IndexOf(target)], deconstruction);
+            case { Kind: FlowStepKind.Introduce, Node: TupleDeconstructionStatement deconstruction, Variable: { } target }:
+                return Introduced(state, deconstruction, target);
 
             case { Kind: FlowStepKind.Leave, Node: Block block }:
                 state = LeaveInstallation(state, block);
@@ -230,19 +231,11 @@ internal sealed partial class OwnershipFlow(
                         state.Leases.Keys.Where(recipient => declaringBlocks.TryGetValue(recipient, out var home) && ReferenceEquals(home, block))),
                 };
 
-            case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { IsCoalescing: false, Target: LocalReferenceExpression target } assignment }:
-                if(Tracked(Place.Of(target.Local)) || !target.Local.IsRef)
-                {
-                    state = BindValue(state, target.Local, assignment.Value, assignment, assignment: true);
-                }
-
-                return Handed(assignment.Value).Where(source => MovesInto(target.Local, source)).Aggregate(state, (current, source) => Move(current, source, assignment.Value));
-
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression { Target: LocalReferenceExpression target } compound }:
                 return Tracked(Place.Of(target.Local)) ? BindValue(state, target.Local, compound, compound, assignment: true) : state;
 
             case { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }:
-                return Exchanged(state, step.Node);
+                return Written(state, step.Node, [.. Exchanges.Stores(step.Node).Select(store => (store.Target, store.Value, (Expression?)null))], coalescing: false);
 
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }:
                 if(LocalStoragePath.Of(compound.Target) is { Receiver: not null } written)
@@ -253,33 +246,13 @@ internal sealed partial class OwnershipFlow(
                 return Stored(state, compound.Target, compound);
 
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }:
-                foreach(var (target, value) in Deconstructions.Pairs(assignment))
-                {
-                    if(target is LocalReferenceExpression { Local: { IsRef: false } local } && !Tracked(Place.Of(local)))
-                    {
-                        var prior = ValuesOf(state.Values, Place.Of(local));
-                        state = BindValue(state, local, value, assignment, assignment: true);
-                        state = assignment.IsCoalescing ? state with { Values = state.Values.SetItem(Place.Of(local), ValuesOf(state.Values, Place.Of(local)).Union(prior)) } : state;
-                    }
-
-                    if(LocalStoragePath.Of(target) is { Receiver: not null } storage)
-                    {
-                        state = state with { Moved = state.Moved.Remove(Place.Of(storage.Local)) };
-                    }
-
-                    state = Stored(state, target, value);
-                }
-
-                return state;
+                return Written(state, assignment, [.. Deconstructions.Elements(assignment)], assignment.IsCoalescing);
 
             case { Kind: FlowStepKind.Evaluate, Node: ReturnStatement { Value: { } returned } }:
-                return Handed(returned).Aggregate(state, (current, source) => Move(current, source, returned));
+                return MovedSources(returned).Aggregate(state, (current, source) => Move(current, source, returned));
 
-            case { Kind: FlowStepKind.Evaluate, Node: TupleLiteralExpression tuple }:
-                return tuple.Elements.Aggregate(state, (kept, element) => Keep(kept, element, "a tuple"));
-
-            case { Kind: FlowStepKind.Evaluate, Node: AnonymousObjectExpression anonymous }:
-                return anonymous.Values.Aggregate(state, (kept, value) => Keep(kept, value, "an anonymous object"));
+            case { Kind: FlowStepKind.Evaluate, Node: TupleLiteralExpression tuple } when Builds(tuple):
+                return Built(state, tuple);
 
             case { Kind: FlowStepKind.Evaluate, Node: InvocationExpression invocation }:
                 state = HandArguments(state, invocation, invocation.Method is { } called ? $"'{called.Name}'" : "a function value");
@@ -287,7 +260,7 @@ internal sealed partial class OwnershipFlow(
 
                 if(ThisTiers.ReceiverOf(invocation) is { } receiver)
                 {
-                    foreach(var held in Handed(receiver).Where(Tracked))
+                    foreach(var held in MovedSources(receiver).Where(Tracked))
                     {
                         if(invocation.Method?.DeclaredThisTier == ThisTier.Owned || IsDrop(invocation))
                         {
@@ -315,19 +288,11 @@ internal sealed partial class OwnershipFlow(
 
                 if(OwnedProvenance.OwnershipOf(entry.Member, holder: null, OwnedSlots.Clones) == OwnershipKind.Owned)
                 {
-                    return Handed(entry.Value).Aggregate(state, (current, source) => Move(current, source, entry.Value));
+                    return MovedSources(entry.Value).Aggregate(state, (current, source) => Move(current, source, entry.Value));
                 }
 
-                return entry.Member is FieldResult { Field: var stored } && OwnedFieldTypes.RefusedAtDeclaration(stored, OwnedSlots.Clones)
-                    ? state : Keep(state, entry.Value, $"'{entry.MemberName}'");
-
-            case { Kind: FlowStepKind.Evaluate, Node: ArrayLiteralExpression literal }:
-                foreach(var element in literal.Elements)
-                {
-                    state = Handed(element).Aggregate(state, (current, source) => Move(current, source, element));
-                }
-
-                return state;
+                return HandOuts.Foreign(callee: null, entry.Member switch { PropertyResult found => found.Property, _ => null })
+                    ? Hand(state, entry.Value, $"'{entry.MemberName}'") : state;
 
             default:
                 return state;
@@ -354,35 +319,10 @@ internal sealed partial class OwnershipFlow(
 
         if(ThisTiers.OwnedSlot(target) is not null)
         {
-            return Handed(value).Aggregate(state, (current, source) => Move(current, source, value));
+            return MovedSources(value).Aggregate(state, (current, source) => Move(current, source, value));
         }
 
-        if((target switch
-        {
-            FieldReferenceExpression reference => reference.Field,
-            MemberAccessExpression { Member: FieldResult found } => found.Field,
-            _ => null,
-        }) is { } field && OwnedFieldTypes.RefusedAtDeclaration(field, OwnedSlots.Clones))
-        {
-            return state;
-        }
-
-        return Keep(state, value, Path(target) is { } path ? $"'{path}'" : "a field");
-    }
-
-    private State Keep(State state, Expression value, string where)
-    {
-        if(Refused(value))
-        {
-            return state;
-        }
-
-        return HolderOf(value) switch
-        {
-            (var local, null) => Share(state, local, $"'{local.Name}' is also held by {where}, where it was stored without a move", null),
-            (var holder, { } field) => Share(state, holder, $"its owned field '{field.Name}' is also held by {where}, which read it out without a move", field.Name),
-            null => state,
-        };
+        return HandOuts.Foreign(callee: null, ValueTargets.Written(target)) ? Hand(state, value, Path(target) is { } path ? $"'{path}'" : "a .NET member") : state;
     }
 
     private State HandArguments(State state, object call, string callee)
@@ -395,7 +335,7 @@ internal sealed partial class OwnershipFlow(
 
         foreach(var (argument, parameter) in CallArguments.Of(call, OwnedSlots.Clones) ?? [])
         {
-            if(Hands(parameter.Modifier))
+            if(Hands(parameter.Modifier) && HandOuts.Foreign(Callee(call), parameter))
             {
                 state = Hand(state, argument, $"parameter '{parameter.Name}' of {callee}");
             }
@@ -474,15 +414,22 @@ internal sealed partial class OwnershipFlow(
 
     private State MoveArguments(State state, object call)
     {
-        foreach(var (argument, parameter) in CallArguments.Of(call, OwnedSlots.Clones) ?? [])
+        var pairs = CallArguments.Of(call, OwnedSlots.Clones) ?? [];
+
+        foreach(var (argument, parameter) in pairs)
         {
             if(ConsumesResultArgument(argument, parameter))
             {
-                state = Handed(argument).Aggregate(state, (current, source) => Move(current, source, argument));
+                state = MovedSources(argument).Aggregate(state, (current, source) => Move(current, source, argument));
             }
         }
 
-        return state;
+        return ConsumedSpreads(call, pairs).Aggregate(state, (current, operand) => MovedSources(operand).Aggregate(current, (moved, source) => Move(moved, source, operand)));
+    }
+
+    private IEnumerable<Expression> ConsumedSpreads(object call, IReadOnlyList<(Expression Argument, Parameter Parameter)> pairs)
+    {
+        return OwnedDestinations.ConsumedSpreads(call, pairs, context.Model.TypeInterner).Select(spread => spread.Operand);
     }
 
     private bool Refused(Expression value)
@@ -490,7 +437,12 @@ internal sealed partial class OwnershipFlow(
         return refused.Contains(value) || refused.Contains(OwnershipAnalyzer.Unwrapped(value));
     }
 
-    private IEnumerable<Place> Handed(Expression value)
+    private IEnumerable<Place> MovedSources(Expression value)
+    {
+        return MovedSources(value, refused);
+    }
+
+    internal static IEnumerable<Place> MovedSources(Expression value, IReadOnlySet<Expression> refused)
     {
         return OwnershipAnalyzer.Selected(value).Where(leaf => !refused.Contains(leaf)).SelectMany(LocalOwnership.Sources).Distinct();
     }
@@ -543,6 +495,7 @@ internal sealed partial class OwnershipFlow(
             {
                 ThisTier.Borrowed => Lease.Borrowed,
                 ThisTier.Frozen => Lease.Frozen,
+                _ when OwnedSlots.IsOwnedValue(recipient.Type) => Lease.Copied,
                 _ => Lease.ReadonlyRef,
             };
         }
@@ -567,7 +520,7 @@ internal sealed partial class OwnershipFlow(
 
     private bool MovesInto(LocalVariable recipient, Place source)
     {
-        if(LeaseOf(recipient) is not null && ThisTiers.IsValue(source.Type) && OwnershipAnalyzer.Substructural(source.Type) == SubstructuralDiscipline.None)
+        if(!recipient.IsRef && LeaseOf(recipient) is not null)
         {
             return false;
         }

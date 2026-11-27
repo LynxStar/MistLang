@@ -61,6 +61,11 @@ internal static class HandOuts
         return !OwnedTypes.IsOwnedType(to, clones);
     }
 
+    public static bool RefusesAny(IEnumerable<(IMistType From, IMistType To)> pairs, CloneDerivation clones, TypeInterner? interner)
+    {
+        return pairs.Any(pair => Refuses(pair.From, pair.To, clones, interner));
+    }
+
     public static bool Unproven(IMistType operand, IMistType result, CloneDerivation clones, TypeInterner? interner)
     {
         return OwnedTypes.Unwrapped(operand) is not ErrorType && OwnedTypes.IsOwnedValue(result, clones) && !OwnedTypes.IsOwnedType(operand, clones)

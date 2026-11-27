@@ -125,6 +125,8 @@ internal sealed class BindingContext
 
     public IReadOnlySet<string> AssignedLocals { get; set; } = EmptyNames;
 
+    public HashSet<Storm.Runtime.SyntaxNode> SplitLiterals { get; } = new(ReferenceEqualityComparer.Instance);
+
     private static readonly IReadOnlySet<string> EmptyNames = new HashSet<string>(StringComparer.Ordinal);
 
     public BindingContext(BodyScope scope, IMistType? returnType)

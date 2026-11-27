@@ -109,7 +109,7 @@ public sealed class OwnershipRefusalTests
         var type = f.DisciplinedValue(shape, discipline);
         var source = f.Local("source", type);
         var destination = f.Local("destination", type);
-        var plain = new Method("Keep", f.Void, [new Parameter("value", type)], new MemberModifiers { IsStatic = true });
+        var plain = new Method("Keep", f.Void, [LifetimeFragments.Tiered("value", type, OwnershipKind.Borrowed)], new MemberModifiers { IsStatic = true });
         var body = HandBuiltModel.Block(
             LifetimeFragments.Declare(source, LifetimeFragments.Fresh(type)), LifetimeFragments.Run(f.Count(source)), LifetimeFragments.Run(f.Call(plain, LifetimeFragments.Ref(source))), LifetimeFragments.Run(f.Count(source)),
             LifetimeFragments.Declare(destination, LifetimeFragments.Ref(source)), LifetimeFragments.Run(LifetimeFragments.Assign(source, LifetimeFragments.Fresh(type))), LifetimeFragments.Run(f.Count(source)));
@@ -207,24 +207,7 @@ public sealed class OwnershipRefusalTests
     [InlineData("field-assigned-on-readonly-parameter", "MIST0252")]
     [InlineData("field-write-while-frozen", "MIST0229")]
     [InlineData("frozen-to-borrowed-parameter", "MIST0230")]
-    [InlineData("handed-in-a-loop-then-returned-owned", "MIST0263")]
-    [InlineData("handed-on-one-branch-then-returned-owned", "MIST0263")]
-    [InlineData("handed-owned-field-then-field-returned-owned", "MIST0263")]
-    [InlineData("handed-owned-field-then-holder-returned-owned", "MIST0263")]
-    [InlineData("handed-owned-parameter-then-moved-into-an-owned-binding", "MIST0264")]
-    [InlineData("handed-then-consumed-as-an-owned-receiver", "MIST0264")]
-    [InlineData("handed-then-moved-into-an-owned-binding", "MIST0264")]
-    [InlineData("handed-then-moved-into-an-owned-field", "MIST0264")]
-    [InlineData("handed-then-moved-into-an-owned-parameter", "MIST0264")]
-    [InlineData("handed-then-mutated-then-returned-owned", "MIST0263")]
-    [InlineData("handed-then-result-aliased-then-returned-owned", "MIST0263")]
-    [InlineData("handed-through-a-wrapper-then-returned-owned", "MIST0263")]
-    [InlineData("handed-to-a-constructor-then-returned-owned", "MIST0263")]
-    [InlineData("handed-to-a-function-value-then-returned-owned", "MIST0263")]
-    [InlineData("handed-to-a-local-function-then-returned-owned", "MIST0263")]
     [InlineData("handed-to-a-static-method-then-returned-owned", "MIST0263")]
-    [InlineData("handed-to-an-instance-method-then-returned-owned", "MIST0263")]
-    [InlineData("handed-whole-then-owned-field-returned-owned", "MIST0263")]
     [InlineData("lambda-captures-borrowed-parameter", "MIST0269")]
     [InlineData("lambda-captures-frozen-parameter", "MIST0269")]
     [InlineData("lambda-captures-owned-binding", "MIST0269")]
@@ -340,8 +323,6 @@ public sealed class OwnershipRefusalTests
     [InlineData("field-assigned-in-readonly-method")]
     [InlineData("ref-struct-field-in-class")]
     [InlineData("handed-to-a-static-method-then-returned-owned")]
-    [InlineData("handed-then-moved-into-an-owned-binding")]
-    [InlineData("handed-owned-field-then-field-returned-owned")]
     public void RefusalPointsAtTheUseCaptureReturnWriteOrDeclaration(string site)
     {
         var diagnostic = Assert.Single(new OwnershipFragments().Analyze(site));
@@ -352,10 +333,6 @@ public sealed class OwnershipRefusalTests
 
     [Theory]
     [InlineData("handed-to-a-static-method-then-returned-owned", "'c' was handed to parameter 'c' of 'Keep' without a move")]
-    [InlineData("handed-to-a-constructor-then-returned-owned", "'c' was handed to parameter 'c' of 'Sink' without a move")]
-    [InlineData("handed-to-a-function-value-then-returned-owned", "'c' was handed to a function value without a move")]
-    [InlineData("handed-owned-field-then-holder-returned-owned", "its owned field 'Left' was handed to parameter 'c' of 'Keep' without a move")]
-    [InlineData("handed-then-moved-into-an-owned-parameter", "Cannot move this value into owned parameter 'c': 'c' was handed to parameter 'c' of 'Keep'")]
     public void AHandoffRefusalNamesTheRecipient(string caseName, string named)
     {
         Assert.Contains(named, Assert.Single(new OwnershipFragments().Analyze(caseName)).Message, StringComparison.Ordinal);
@@ -371,14 +348,8 @@ public sealed class OwnershipRefusalTests
     [InlineData("handed-to-a-frozen-parameter-then-returned-owned")]
     [InlineData("handed-to-a-borrowed-parameter-then-returned-owned")]
     [InlineData("handed-to-a-readonly-ref-parameter-then-returned-owned")]
-    [InlineData("handed-then-replaced-then-returned-owned")]
-    [InlineData("handed-on-one-branch-and-replaced-there-then-returned-owned")]
-    [InlineData("handed-in-a-loop-and-replaced-then-returned-owned")]
-    [InlineData("handed-then-used-plainly")]
     [InlineData("handed-value-field-then-returned-owned")]
     [InlineData("handed-string-then-moved-into-an-owned-binding")]
-    [InlineData("handed-owned-field-then-sibling-returned-owned")]
-    [InlineData("handed-owned-field-then-restored-then-holder-returned-owned")]
     public void AHandoffTheContractAdmits_IsAdmitted(string caseName)
     {
         Assert.Empty(new OwnershipFragments().Analyze(caseName));

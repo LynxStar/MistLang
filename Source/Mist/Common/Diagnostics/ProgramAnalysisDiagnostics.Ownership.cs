@@ -472,6 +472,26 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("value", SlotKind.Name), new Slot("from", SlotKind.Type), new Slot("to", SlotKind.Type)]);
 
+    public static readonly MistDiagnostic TupleDisciplineGap = new(
+        DiagnosticNumber.Mint("MIST0567"),
+        Title: "Tuple holding a disciplined value",
+        Template: "Cannot hold a {discipline} value in {holder} of tuple type '{type}': a tuple carries no discipline of its own, so the value would be neither tracked nor dropped as its discipline requires.",
+        Description: "A linear, affine or relevant value must be tracked and dropped as its discipline says, and a tuple carries no discipline of its own, so a tuple holding such a value would lose it. Take the tuple apart where it is written, as in 'var (n, t) = (3, new Ticket(3));', or hold the value in a field of an owned, linear or affine class. Tuples that carry their members' disciplines are a gap ownership-v3 records.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("holder", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("discipline", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic LeaseOfUnownedValue = new(
+        DiagnosticNumber.Mint("MIST0568"),
+        Title: "Lease of a value nothing owns",
+        Template: "Cannot give {tier} '{variable}' {value}: a lease refers to a value its owner keeps, and nothing owns this one, so it would never be dropped or given back.",
+        Description: "A borrowed, frozen or readonly ref binding refers to an owned value without owning it. A fresh value, such as a construction, a clone, 'default', a call returning owned or the old value a replace yields, and an element of a tuple that a deconstruction consumes, have no owner but the place they are put, so a lease cannot hold them. Declare the binding owned, or give the value an owned binding first and lend that.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("tier", SlotKind.Enum), new Slot("variable", SlotKind.Name), new Slot("value", SlotKind.Name)]);
+
     public static readonly MistDiagnostic LentConstructionNotFresh = new(
         DiagnosticNumber.Mint("MIST0507"),
         Title: "Lent construction not fresh",

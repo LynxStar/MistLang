@@ -45,7 +45,7 @@ public sealed class LoanConsumptionTests
         var a = f.Local("a");
         var b = f.Local("b");
         var sink = new Method("Take", f.Void, [Owned("value", f.Token, action == "plain" ? OwnershipKind.Unrestricted : OwnershipKind.Owned)],
-            new MemberModifiers { IsStatic = true })
+            new MemberModifiers { IsStatic = true, IsClrProjected = action == "plain" })
         { DeclaringType = f.Sink };
         Statement consuming = action switch
         {

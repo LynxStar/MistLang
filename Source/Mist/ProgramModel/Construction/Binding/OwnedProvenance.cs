@@ -110,7 +110,7 @@ internal static class OwnedProvenance
     {
         return source switch
         {
-            NewExpression or CloneExpression or ArrayCreationExpression or ReplaceExpression => true,
+            NewExpression or CloneExpression or ArrayCreationExpression or ReplaceExpression or TupleLiteralExpression => true,
 
             // An EXPLICIT clone is owned provenance, so a written `x.Clone()` assigned to an owned
             // binding is not copied a second time.
@@ -124,6 +124,8 @@ internal static class OwnedProvenance
             CastExpression { Operator: { } called } => Yields(called),
             ImplicitConversionExpression { Operator: { } called } => Yields(called),
             LocalReferenceExpression { Local.Ownership: OwnershipKind.Owned } => true,
+            MemberAccessExpression { Member: null, IsFailed: false, Receiver: LocalReferenceExpression { Local.Ownership: OwnershipKind.Owned } } spread
+                when !ReferenceEquals(spread.Node, spread.Receiver.Node) => true,
             _ => false,
         };
     }

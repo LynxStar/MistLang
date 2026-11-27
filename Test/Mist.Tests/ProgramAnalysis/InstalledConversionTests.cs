@@ -35,7 +35,7 @@ public sealed class InstalledConversionTests
     {
         var r = f.Local("r");
         var value = Converted(Ref(r), conversion);
-        var consume = new Method("Consume", f.Void, [Owned("value", f.Token, OwnershipKind.Unrestricted)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var consume = new Method("Consume", f.Void, [Owned("value", f.Token, OwnershipKind.Unrestricted)], new MemberModifiers { IsStatic = true, IsClrProjected = true }) { DeclaringType = f.Sink };
         Statement consuming = action switch
         {
             "plain" => Run(f.Call(consume, value)),

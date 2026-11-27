@@ -89,7 +89,7 @@ public sealed class StructCopyFlowTests
         Statement[] copy = assignment
             ?
             [
-                new LocalDeclarationStatement(destination, new NewExpression(HandBuiltModel.Node(), type, [], null, [], [])),
+                new LocalDeclarationStatement(destination, null),
                 new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), destination), value, type)),
             ]
             : [new LocalDeclarationStatement(destination, value)];

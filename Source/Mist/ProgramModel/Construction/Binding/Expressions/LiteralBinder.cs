@@ -1,8 +1,10 @@
 using System.Globalization;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
@@ -138,6 +140,7 @@ internal static class LiteralBinder
             node.First, node.Rest, node.TupleLiteralElements);
 
         var targets = targetElements?.Count == elementNodes.Count ? targetElements : null;
+        var split = ctx.SplitLiterals.Contains(node);
 
         for(var i = 0; i < elementNodes.Count; i++)
         {
@@ -158,8 +161,14 @@ internal static class LiteralBinder
 
             using(ctx.PushTargetType(targets?[i]))
             {
-                elements.Add(ImplicitConversions.At(
-                    ExpressionBinder.BindExpression(value, ctx, context), targets?[i], context.ProgramModel.TypeInterner));
+                var bound = ExpressionBinder.BindExpression(value, ctx, context);
+
+                if(!split && OwnedTypes.IsOwnedValue(bound.Type, context.ProgramModel.Clones))
+                {
+                    bound = OwnedProvenance.At(context.ProgramModel.Clones, OwnershipKind.Owned, bound);
+                }
+
+                elements.Add(ImplicitConversions.At(bound, targets?[i], context.ProgramModel.TypeInterner));
             }
         }
 
@@ -167,6 +176,71 @@ internal static class LiteralBinder
             elements.ConvertAll(element => element.Type));
 
         return new TupleLiteralExpression(node, elements, elementNames, tupleType) { IsTargetTyped = targets is not null };
+    }
+
+    internal static void MarkTargets(BindingContext ctx, SyntaxNode? target)
+    {
+        if(TupleLiteralOf(target) is not { } literal)
+        {
+            return;
+        }
+
+        _ = ctx.SplitLiterals.Add(literal);
+
+        foreach(var element in ElementValues(literal))
+        {
+            MarkTargets(ctx, element);
+        }
+    }
+
+    internal static void MarkSplit(BindingContext ctx, SyntaxNode? value, Expression target)
+    {
+        if(target is not TupleLiteralExpression tuple || TupleLiteralOf(value) is not { } literal || ElementValues(literal) is not { } values
+            || values.Count != tuple.Elements.Count)
+        {
+            return;
+        }
+
+        _ = ctx.SplitLiterals.Add(literal);
+
+        for(var i = 0; i < values.Count; i++)
+        {
+            MarkSplit(ctx, values[i], tuple.Elements[i]);
+        }
+    }
+
+    internal static void MarkSplit(BindingContext ctx, SyntaxNode? value, int targets)
+    {
+        if(TupleLiteralOf(value) is { } literal && ElementValues(literal).Count == targets)
+        {
+            _ = ctx.SplitLiterals.Add(literal);
+        }
+    }
+
+    private static TupleLiteralExpressionPrimaryNode? TupleLiteralOf(SyntaxNode? node)
+    {
+        while(node is not null and not PostfixNode)
+        {
+            var children = node.Children().Where(child => child is not null).Take(2).ToList();
+            node = children.Count == 1 ? children[0] : null;
+        }
+
+        return node is PostfixNode { Suffix.Length: 0 } postfix ? postfix.Target switch
+        {
+            TupleLiteralExpressionPrimaryNode literal => literal,
+            ParenthesizedExpressionPrimaryNode parenthesized => TupleLiteralOf(parenthesized.Inner),
+            _ => null,
+        } : null;
+    }
+
+    private static List<SyntaxNode?> ElementValues(TupleLiteralExpressionPrimaryNode literal)
+    {
+        return GrammarRepetition.TwoLeadsAndRepeated(literal.First, literal.Rest, literal.TupleLiteralElements).ConvertAll(element => element switch
+        {
+            NamedTupleLiteralElementTupleLiteralElementNode named => (SyntaxNode?)named.Value,
+            UnnamedTupleLiteralElementTupleLiteralElementNode unnamed => unnamed.Value,
+            _ => null,
+        });
     }
 
     /// <summary>

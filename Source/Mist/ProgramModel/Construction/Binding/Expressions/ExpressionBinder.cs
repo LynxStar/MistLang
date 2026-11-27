@@ -41,6 +41,7 @@ internal static class ExpressionBinder
             if(assignmentOp.Operator.Lexeme == "=" || isCoalescing)
             {
                 Expression target;
+                LiteralBinder.MarkTargets(ctx, assignment.Target);
                 using(ctx.PushWriteTarget(
                     AssignmentTargets.AccessNodeOf(assignment.Target), isCoalescing ? StorageAccess.ReadWrite : StorageAccess.Write))
                 {
@@ -61,6 +62,7 @@ internal static class ExpressionBinder
                     : target.Type;
 
                 Expression value;
+                LiteralBinder.MarkSplit(ctx, assignmentOp.Value, target);
                 using(ctx.PushTargetType(valueTarget))
                 {
                     value = BindExpression(assignmentOp.Value, ctx, context);

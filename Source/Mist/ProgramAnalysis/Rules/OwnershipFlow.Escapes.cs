@@ -1,6 +1,5 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -55,10 +54,6 @@ internal sealed partial class OwnershipFlow
                 HandOff(state, entry, [entry.Value], $"'{add.Name}'");
                 break;
 
-            case ObjectInitializerAssignment { IsTargetFailed: false } entry when OwnedProvenance.OwnershipOf(entry.Member, holder: null, OwnedSlots.Clones) != OwnershipKind.Owned:
-                Escape(state, entry.Value, "store", $"in '{entry.MemberName}'");
-                break;
-
             case ReturnStatement { Value: { } value, IsRef: false } returned when Returning(returned) is { } from:
                 Escape(state, value, "return", from);
                 break;
@@ -69,10 +64,6 @@ internal sealed partial class OwnershipFlow
 
             case AnonymousObjectExpression anonymous:
                 Escape(state, anonymous.Values, "in an anonymous object");
-                break;
-
-            case TupleLiteralExpression tuple when !Deconstructed(tuple):
-                Escape(state, tuple.Elements, "in a tuple");
                 break;
 
             case LambdaExpression or LocalFunctionStatement or AsyncBlockExpression when Captures.Of(step.Node) is var (inner, inside):
@@ -280,29 +271,6 @@ internal sealed partial class OwnershipFlow
         }
 
         return owning is not null ? null : context.MemberOf(returned) is Method { Name: var name } ? $"from '{name}'" : "from this body";
-    }
-
-    private bool Deconstructed(TupleLiteralExpression tuple)
-    {
-        object node = tuple;
-
-        while(parents.TryGetValue(node, out var parent))
-        {
-            switch(parent)
-            {
-                case TupleLiteralExpression or ImplicitConversionExpression { Operator: null }:
-                    node = parent;
-                    continue;
-                case AssignmentExpression assignment:
-                    return ReferenceEquals(assignment.Target, node) || assignment.Target is TupleLiteralExpression;
-                case TupleDeconstructionStatement deconstruction:
-                    return ReferenceEquals(deconstruction.Initializer, node);
-                default:
-                    return false;
-            }
-        }
-
-        return false;
     }
 
     // A ref local stands for the storage its declaration names, so a store through it or of it is judged

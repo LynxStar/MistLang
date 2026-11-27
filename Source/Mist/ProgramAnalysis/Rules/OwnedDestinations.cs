@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -34,10 +35,10 @@ internal static class OwnedDestinations
                 break;
         }
 
-        Visit(context, root.Root, method, origins, storesJudgedByPurity: Promised(root));
+        Visit(context, root.Root, method, origins, storesJudgedByPurity: Promised(root), OwnershipAnalyzer.Parents(root.Root));
     }
 
-    private static void Visit(AnalysisContext context, object node, Method? method, Origins origins, bool storesJudgedByPurity)
+    private static void Visit(AnalysisContext context, object node, Method? method, Origins origins, bool storesJudgedByPurity, IReadOnlyDictionary<object, object> parents)
     {
         switch(node)
         {
@@ -45,17 +46,59 @@ internal static class OwnedDestinations
                 Require(context, value, $"owned binding '{local.Name}'", method, origins, extracts: true);
                 break;
 
+            case LocalDeclarationStatement { Local: var local, Initializer: { } value }:
+                RequireOwner(context, local, value, consumed: false);
+                break;
+
             case AssignmentExpression or SwapExpression or ReplaceExpression:
-                foreach(var (target, value) in node is AssignmentExpression assignment ? Deconstructions.Pairs(assignment) : Exchanges.Stores(node))
+                foreach(var operand in Deconstructions.Splits(node).Where(operand => OwnedTypes.IsOwnedValue(operand.Type, context.Model.Clones) && !RefusedSplit(context, node, operand)))
                 {
-                    if(target is LocalReferenceExpression { Local: var local } && Owned(local))
+                    Require(context, operand, "the deconstruction that takes it apart", method, origins);
+                }
+
+                foreach(var (target, value, operand) in node is AssignmentExpression assignment
+                    ? Deconstructions.Elements(assignment) : Exchanges.Stores(node).Select(store => (store.Target, store.Value, (Expression?)null)))
+                {
+                    if(operand is not null)
+                    {
+                        if(target is LocalReferenceExpression { Local: var split })
+                        {
+                            RequireOwner(context, split, value, consumed: true);
+                        }
+                    }
+                    else if(target is LocalReferenceExpression { Local: var local } && Owned(local))
                     {
                         Require(context, value, $"owned binding '{local.Name}'", method, origins, extracts: true);
                     }
-                    else if(!storesJudgedByPurity && Destination(target, origins) is { } destination)
+                    else
                     {
-                        Require(context, value, destination, method, origins);
+                        if(target is LocalReferenceExpression { Local: var lease })
+                        {
+                            RequireOwner(context, lease, value, consumed: false);
+                        }
+
+                        if(!storesJudgedByPurity && Destination(target, origins) is { } destination)
+                        {
+                            Require(context, value, destination, method, origins);
+                        }
                     }
+                }
+
+                break;
+
+            case TupleDeconstructionStatement deconstruction:
+                foreach(var operand in Deconstructions.Splits(node).Where(operand => OwnedTypes.IsOwnedValue(operand.Type, context.Model.Clones) && !RefusedSplit(context, node, operand)))
+                {
+                    Require(context, operand, "the deconstruction that takes it apart", method, origins);
+                }
+
+                break;
+
+            case TupleLiteralExpression literal when OwnedTypes.IsOwnedValue(literal.Type, context.Model.Clones) && !OwnedTypes.UndroppedTuple(literal.Type)
+                && !Deconstructions.IsSplit(literal, parents):
+                foreach(var element in literal.Elements.Where(element => OwnedTypes.IsOwnedValue(element.Type, context.Model.Clones)))
+                {
+                    Require(context, element, "an owned tuple", method, origins);
                 }
 
                 break;
@@ -93,15 +136,84 @@ internal static class OwnedDestinations
 
         if(CallArguments.Of(node, context.Model.Clones) is { } arguments)
         {
-            Arguments(context, arguments, method, origins);
+            var consumed = ConsumedSpreads(node, arguments, context.Model.TypeInterner).ToList();
+
+            foreach(var (operand, _) in consumed)
+            {
+                Require(context, operand, "the call its spread fills", method, origins);
+            }
+
+            Arguments(context, [.. arguments.Where(pair => !consumed.Any(spread => spread.Slots.Any(slot => ReferenceEquals(slot.Argument, pair.Argument))))], method, origins);
         }
 
         var nested = storesJudgedByPurity && node is not (LambdaExpression or LocalFunctionStatement);
 
         foreach(var child in BodyWalker.ChildrenOf(node))
         {
-            Visit(context, child, method, origins, nested);
+            Visit(context, child, method, origins, nested, parents);
         }
+    }
+
+    internal static IEnumerable<(Expression Operand, IReadOnlyList<(Expression Argument, Parameter Parameter)> Slots)> ConsumedSpreads(
+        object call, IReadOnlyList<(Expression Argument, Parameter Parameter)> pairs, TypeInterner? interner)
+    {
+        return Deconstructions.Spreads(pairs).Where(spread => Deconstructions.Consumes(spread.Slots, parameter => HandOuts.Foreign(Callee(call), parameter))
+            && !HandOuts.RefusesAny(spread.Slots.Where(slot => !HandOuts.Foreign(Callee(call), slot.Parameter)).Select(slot => (slot.Argument.Type, slot.Parameter.Type)), OwnedSlots.Clones, interner));
+    }
+
+    private static Method? Callee(object call)
+    {
+        return call switch
+        {
+            InvocationExpression invocation => invocation.Method,
+            NewExpression creation => creation.Constructor,
+            ObjectInitializerAssignment entry => entry.Add,
+            _ => null,
+        };
+    }
+
+    private static bool RefusedSplit(AnalysisContext context, object node, Expression operand)
+    {
+        if(node is AssignmentExpression assignment)
+        {
+            return HandOuts.RefusesAny(
+                Deconstructions.Elements(assignment).Where(element => ReferenceEquals(element.Operand, operand)).Select(element => (element.Value.Type, element.Target.Type)),
+                context.Model.Clones, context.Model.TypeInterner);
+        }
+
+        return node is TupleDeconstructionStatement deconstruction && ValueTargets.Elements(operand.Type) is { } elements && elements.Count == deconstruction.Targets.Count
+            && HandOuts.RefusesAny(elements.Select((element, i) => (element, deconstruction.Targets[i].Type)), context.Model.Clones, context.Model.TypeInterner);
+    }
+
+    private static void RequireOwner(AnalysisContext context, LocalVariable local, Expression value, bool consumed)
+    {
+        var tier = DeclarationTiers.Honoured(local, OwnedSlots.Clones);
+
+        if(tier is not (OwnershipKind.Borrowed or OwnershipKind.Frozen))
+        {
+            return;
+        }
+
+        var unowned = consumed ? "an element of the tuple this deconstruction consumes"
+            : OwnershipAnalyzer.Selected(value).Any(leaf => OwnedTypes.IsOwnedValue(leaf.Type, context.Model.Clones) && Fresh(leaf)) ? "a fresh value" : null;
+
+        if(unowned is not null)
+        {
+            context.Report(
+                ProgramAnalysisDiagnostics.LeaseOfUnownedValue, value.Node, [value],
+                new EnumValue(tier == OwnershipKind.Frozen ? "frozen" : "borrowed"), new NameValue(local.Name), new NameValue(unowned));
+        }
+    }
+
+    private static bool Fresh(Expression leaf)
+    {
+        return leaf switch
+        {
+            NewExpression creation => !LocalOwnership.IsLeaky(creation),
+            DefaultExpression or CloneExpression or ReplaceExpression or TupleLiteralExpression => true,
+            InvocationExpression call => CloneCalls.YieldsOwned(call) || (call.Signature is { } signature && DeclarationTiers.GivesOwned(signature)),
+            _ => false,
+        };
     }
 
     private static bool Promised(SourceRoot root)

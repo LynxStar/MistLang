@@ -209,7 +209,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
         return blocks;
     }
 
-    private static Dictionary<object, object> Parents(object root)
+    internal static Dictionary<object, object> Parents(object root)
     {
         var parents = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
 

@@ -65,7 +65,7 @@ internal sealed partial class OwnershipFlow
         return left.Count == right.Count && left.All(pair => right.TryGetValue(pair.Key, out var found) && pair.Value.SetEquals(found));
     }
 
-    private State BindValue(State state, LocalVariable local, Expression? source, object fresh, bool assignment = false)
+    private State BindValue(State state, LocalVariable local, Expression? source, object fresh, bool assignment = false, State? from = null)
     {
         var places = source is null
             ? []
@@ -75,7 +75,7 @@ internal sealed partial class OwnershipFlow
             ? ImmutableHashSet.Create(fresh)
             : local.IsRef && !assignment && places is [var single]
                 ? ImmutableHashSet.Create<object>(new ReferenceValue(single))
-                : places.Aggregate(ImmutableHashSet<object>.Empty, (set, place) => set.Union(ValuesOf(state.Values, place)));
+                : places.Aggregate(ImmutableHashSet<object>.Empty, (set, place) => set.Union(ValuesOf((from ?? state).Values, place)));
 
         if(assignment && local.IsRef && state.Values.TryGetValue(Place.Of(local), out var targets))
         {

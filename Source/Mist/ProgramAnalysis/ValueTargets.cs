@@ -375,7 +375,7 @@ internal static class ValueTargets
         return OptionalUnion.IsVoid(declared) ? null : declared;
     }
 
-    private static object? Written(Expression target)
+    internal static object? Written(Expression target)
     {
         return target switch
         {

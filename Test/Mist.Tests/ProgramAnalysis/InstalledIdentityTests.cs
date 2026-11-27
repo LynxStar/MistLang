@@ -214,16 +214,16 @@ public sealed class InstalledIdentityTests
     [Theory]
     [InlineData(OwnershipKind.Frozen)]
     [InlineData(OwnershipKind.Borrowed)]
-    public void ALoanRetainsTheOldInstanceWithoutRestrictingAFreshHolder(OwnershipKind ownership)
+    public void ALoanForbidsRebindingItsLenderAndRetainsTheOldInstance(OwnershipKind ownership)
     {
         var r = f.Local("r", Type("class", SubstructuralDiscipline.Linear));
         var lease = f.Local("lease", r.Type, ownership);
-        var independent = HandBuiltModel.Block(Declare(r, Fresh(r.Type)), With(Ref(r), HandBuiltModel.Block(
+        var rebound = HandBuiltModel.Block(Declare(r, Fresh(r.Type)), With(Ref(r), HandBuiltModel.Block(
             Declare(lease, Ref(r)), Run(Assign(r, Fresh(r.Type))), Run(f.Count(r)), Run(Drop(r)))));
         var retained = HandBuiltModel.Block(Declare(r, Fresh(r.Type)), With(Ref(r), HandBuiltModel.Block(
             Declare(lease, Ref(r)), Run(Assign(r, Fresh(r.Type))), Run(Drop(lease)))));
 
-        Assert.Empty(Analyze(independent));
+        Assert.Equal(["MIST0229"], Analyze(rebound).Select(diagnostic => diagnostic.Number.Value));
         Assert.Contains(Analyze(retained), diagnostic => diagnostic.Number.Value == "MIST0479");
     }
 

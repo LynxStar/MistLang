@@ -64,7 +64,9 @@ public sealed class HandOutRefusalTests
     public void AnOwnedValueHandedOutAsASharedReferenceIsOneReportAndStaysLive(string site)
     {
         var e = Written("e", f.Engine, OwnershipKind.Owned);
-        var body = HandBuiltModel.Block(Declare(e, New(f.Engine)), HandOut(site, Ref(e, 37)), Run(Pass(keep, Ref(e))));
+        var look = Static("Look", f.Void, Declared("e", f.Engine, OwnershipKind.Frozen));
+        var body = HandBuiltModel.Block(
+            Declare(e, New(f.Engine)), HandOut(site, Ref(e, 37)), Run(CallOn(Ref(e), f.Rev)), Run(Pass(look, Ref(e))), Run(Pass(keep, Ref(e))));
 
         var diagnostic = Assert.Single(AllOwnershipRules(body));
 
@@ -206,7 +208,7 @@ public sealed class HandOutRefusalTests
         };
         var twice = new BinaryExpression(HandBuiltModel.Node(), Ref(local, 37), BinaryOperatorKind.Equal, Ref(local, 41), f.Int32);
         Statement closure = captured == "a lease alias in a local function" ? LocalFunction(twice) : Run(Closure(twice));
-        var body = HandBuiltModel.Block(Declare(local, initializer), closure);
+        var body = HandBuiltModel.Block(Declare(local, initializer), closure, Run(Ref(local)));
 
         var diagnostic = Assert.Single(AllOwnershipRules(body));
 
@@ -229,7 +231,9 @@ public sealed class HandOutRefusalTests
             "an owned local in an async block" => Run(new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(Run(Pass(measure, Ref(owned, 37)))), f.Int32, false)),
             _ => Run(new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(Run(Pass(stash, Conversion(Ref(lent, 37), shape)))), f.Int32, false)),
         };
-        var body = captured.StartsWith("an owned", StringComparison.Ordinal) ? HandBuiltModel.Block(Declare(owned, New(f.Engine)), task) : HandBuiltModel.Block(task);
+        var body = captured.StartsWith("an owned", StringComparison.Ordinal)
+            ? HandBuiltModel.Block(Declare(owned, New(f.Engine)), task, Run(Pass(keep, Ref(owned))))
+            : HandBuiltModel.Block(task);
 
         var diagnostic = Assert.Single(AllOwnershipRules(body));
 

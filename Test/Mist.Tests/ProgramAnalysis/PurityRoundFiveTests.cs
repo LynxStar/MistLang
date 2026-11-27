@@ -72,9 +72,9 @@ public sealed class PurityRoundFiveTests
     }
 
     [Fact]
-    public void OwnedBindingStoredIntoATupleIsNotMoved()
+    public void OwnedBindingStoredIntoATupleIsMovedIntoIt()
     {
-        Refused("owned-binding-stored-into-a-tuple-then-moved", OwnedSourceNotOwned, "a tuple");
+        Refused("owned-binding-stored-into-a-tuple-then-moved", "MIST0227", "'o' has been moved");
     }
 
     [Fact]

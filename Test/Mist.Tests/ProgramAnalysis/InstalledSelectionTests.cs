@@ -35,7 +35,7 @@ public sealed class InstalledSelectionTests
     {
         var r = f.Local("r");
         var value = f.Selected(selection, Ref(r), Ref(r));
-        var consume = new Method("Consume", f.Void, [Owned("value", f.Token, OwnershipKind.Unrestricted)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var consume = new Method("Consume", f.Void, [Owned("value", f.Token, OwnershipKind.Unrestricted)], new MemberModifiers { IsStatic = true, IsClrProjected = true }) { DeclaringType = f.Sink };
         Statement consuming = action switch
         {
             "plain" => Run(f.Call(consume, value)),

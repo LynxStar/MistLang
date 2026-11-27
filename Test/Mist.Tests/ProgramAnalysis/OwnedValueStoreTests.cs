@@ -33,20 +33,6 @@ public sealed class OwnedValueStoreTests
     }
 
     [Theory]
-    [InlineData("initializer", false)]
-    [InlineData("member", false)]
-    [InlineData("initializer", true)]
-    [InlineData("member", true)]
-    public void AnOwnedFieldReachedThroughANonOwningFieldOfThisIsAdmitted(string store, bool explicitThis)
-    {
-        var (owner, middle) = Nested(middleOwned: false);
-        var target = new Stores(type: middle.Item);
-        var body = HandBuiltModel.Block(target.Store(store, middle.Access(Receiver(owner, explicitThis), middle.Field, 37)));
-
-        Assert.Empty(target.Model.Analyze(new OwnershipAnalyzer(), body));
-    }
-
-    [Theory]
     [InlineData("initializer")]
     [InlineData("member")]
     [InlineData("direct")]
@@ -193,19 +179,6 @@ public sealed class OwnedValueStoreTests
     private static ImplicitConversionExpression Erased(Stores destination, Expression value)
     {
         return new ImplicitConversionExpression(HandBuiltModel.Node(37), value, destination.Item, []);
-    }
-
-    private static (Stores Owner, Stores Middle) Nested(bool middleOwned)
-    {
-        var middle = new Stores(owning: true);
-        return (new Stores(owning: middleOwned, type: middle.Holder), middle);
-    }
-
-    private static Expression Receiver(Stores owner, bool explicitThis)
-    {
-        return explicitThis
-            ? owner.Access(new ThisExpression(HandBuiltModel.Node(), owner.Holder), owner.Field)
-            : new FieldReferenceExpression(HandBuiltModel.Node(), owner.Field);
     }
 
     private sealed class Stores

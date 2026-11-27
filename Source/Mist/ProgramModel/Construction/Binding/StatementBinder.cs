@@ -325,8 +325,9 @@ internal static class StatementBinder
     private static Statement BindInferredDeconstruction(
         VarTupleDeconstructionVariableDeclarationStatementNode node, BindingContext ctx, BuilderContext context)
     {
-        var initializer = ExpressionBinder.BindExpression(node.Initializer, ctx, context);
         var names = GrammarRepetition.LeadAndRepeated(node.FirstName, node.RestNames);
+        LiteralBinder.MarkSplit(ctx, node.Initializer, names.Count);
+        var initializer = ExpressionBinder.BindExpression(node.Initializer, ctx, context);
 
         var elementTypes = ElementTypesFor(initializer, names.Count, node, context);
         var targets = new List<LocalVariable>(names.Count);
@@ -363,6 +364,7 @@ internal static class StatementBinder
         var declaredTypes = resolutions.ConvertAll(resolution => resolution.Type);
 
         Expression initializer;
+        LiteralBinder.MarkSplit(ctx, node.Initializer, elementNodes.Count);
         using(ctx.PushTargetType(context.ProgramModel.TypeInterner.GetOrCreateTupleType(declaredTypes)))
         {
             initializer = ExpressionBinder.BindExpression(node.Initializer, ctx, context);

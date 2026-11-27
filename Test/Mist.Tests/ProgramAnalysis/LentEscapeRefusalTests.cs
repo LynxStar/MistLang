@@ -32,12 +32,10 @@ public sealed class LentEscapeRefusalTests
     [InlineData("S13", "store borrowed 'o' in 'Hook.S'")]
     [InlineData("out parameter", "store borrowed 'x' in parameter 'y', which its caller holds")]
     [InlineData("array literal", "store borrowed 'x' in an array")]
-    [InlineData("tuple", "store borrowed 'x' in a tuple")]
     [InlineData("deconstructed", "store borrowed 'x' in 'Hook.S'")]
     [InlineData("reassigned alias", "store borrowed 'x' in 'Hook.S'")]
     [InlineData("pattern", "store borrowed 'x' in 'Hook.S'")]
     [InlineData("function value", "pass borrowed 'x' to a function value")]
-    [InlineData("object initializer", "store borrowed 'x' in 'X'")]
     [InlineData("coalescing", "store borrowed 'x' in 'Hook.S'")]
     [InlineData("ref local", "store borrowed 'x' in 'r', which refers to 'Hook.S'")]
     [InlineData("owned field of a lent holder", "store borrowed 'p' in 'Hook.S'")]
@@ -156,10 +154,6 @@ public sealed class LentEscapeRefusalTests
             case "array literal":
                 keep = HandBuiltModel.Block(Run(new ArrayLiteralExpression(HandBuiltModel.Node(), f.Box, [Ref(x, 37)], f.BoxArray)));
                 break;
-            case "tuple":
-                var pair = f.Model.Type("(Box, Int32)");
-                keep = HandBuiltModel.Block(Declare(new LocalVariable("t", pair), new TupleLiteralExpression(HandBuiltModel.Node(), [Ref(x, 37), HandBuiltModel.Literal(f.Int32, 1L)], [null, null], pair)));
-                break;
             case "deconstructed":
                 var tuple = f.Model.Type("(Box, Int32)");
                 var first = new LocalVariable("y", f.Box);
@@ -183,12 +177,6 @@ public sealed class LentEscapeRefusalTests
                 var callback = Parameter("g", action, default);
                 extra.Add(callback);
                 keep = HandBuiltModel.Block(Run(new InvocationExpression(HandBuiltModel.Node(), Ref(callback), [Ref(x, 37)], f.Model.Type("Void"), null, null)));
-                break;
-            case "object initializer":
-                var holder = HandBuiltModel.Class("H");
-                var kept = Member(holder, "X", f.Box);
-                var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), "X", Ref(x, 37), f.Box, member: new FieldResult(kept, holder, []));
-                keep = HandBuiltModel.Block(Run(new NewExpression(HandBuiltModel.Node(), holder, [], null, [entry], [])));
                 break;
             case "coalescing":
                 keep = HandBuiltModel.Block(Run(new AssignmentExpression(HandBuiltModel.Node(), hook, Ref(x, 37), f.Box, isCoalescing: true)));

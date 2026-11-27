@@ -1,6 +1,8 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -31,12 +33,11 @@ public sealed class InferredLoanTests
     }
 
     [Theory]
-    [InlineData(OwnershipKind.Unrestricted)]
-    [InlineData(OwnershipKind.Frozen)]
-    public void TransitiveAndSelectedAliasesCannotEscalateSourceRights(OwnershipKind sourceTier)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TransitiveAndSelectedAliasesCannotEscalateSourceRights(bool view)
     {
-        var parameter = Owned("input", f.Token, sourceTier);
-        var input = new LocalVariable("input", f.Token) { Ownership = sourceTier, Parameter = parameter };
+        var input = Input(f.Token, view ? OwnershipKind.Unrestricted : OwnershipKind.Frozen);
         var first = Inferred("first");
         var second = Inferred("second");
         var mutate = new Method("Mutate", f.Void, [], default) { DeclaringType = f.Token, DeclaredThisTier = ThisTier.Borrowed };
@@ -107,13 +108,13 @@ public sealed class InferredLoanTests
     }
 
     [Fact]
-    public void AssignmentFromASharedInputCannotLaunderReceiverRights()
+    public void AssignmentFromAReadonlyRefInputCannotLaunderReceiverRights()
     {
-        var input = new LocalVariable("input", f.Token) { Parameter = Owned("input", f.Token, OwnershipKind.Unrestricted) };
+        var input = Input(f.Token, OwnershipKind.Unrestricted);
         var alias = Inferred("alias");
         var body = HandBuiltModel.Block(Declare(alias, f.New(1)), Run(Assign(alias, Ref(input))),
             Run(f.Call(Lend(OwnershipKind.Borrowed), Ref(alias))));
-        Assert.Equal(ThisTier.None, LocalOwnership.For(body).Of(alias));
+        Assert.Equal(ThisTier.ReadonlyRef, LocalOwnership.For(body).Of(alias));
         Assert.Contains(f.Model.Analyze(new TierAnalyzer(), body), diagnostic => diagnostic.Number.Value == "MIST0230");
     }
 
@@ -135,10 +136,10 @@ public sealed class InferredLoanTests
     [Theory]
     [InlineData(OwnershipKind.Borrowed)]
     [InlineData(OwnershipKind.Frozen)]
-    public void ExplicitLoansCannotAcquireRightsFromASharedInput(OwnershipKind ownership)
+    public void ExplicitLoansCannotAcquireRightsFromAReadonlyRefInput(OwnershipKind ownership)
     {
         var account = HandBuiltModel.OwnedClass("Account");
-        var input = new LocalVariable("input", account) { Parameter = Owned("input", account, OwnershipKind.Unrestricted) };
+        var input = Input(account, OwnershipKind.Unrestricted);
         var alias = new LocalVariable("alias", account) { Ownership = ownership };
         var body = HandBuiltModel.Block(Declare(alias, Ref(input)));
         Assert.Equal("MIST0230", Assert.Single(f.Model.Analyze(new TierAnalyzer(), body)).Number.Value);
@@ -210,6 +211,13 @@ public sealed class InferredLoanTests
         Assert.Equal(ThisTier.Owned, LocalOwnership.For(body).Of(alias));
         Assert.Equal("MIST0227", Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body)).Number.Value);
         Assert.Empty(f.Model.Analyze(new TierAnalyzer(), body));
+    }
+
+    private static LocalVariable Input(IMistType type, OwnershipKind ownership)
+    {
+        var view = ownership == OwnershipKind.Unrestricted;
+        var parameter = new Parameter("input", type, new ParameterModifier(IsReadonly: view, IsRef: view, ownership)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) };
+        return new LocalVariable("input", type) { Ownership = ownership, Parameter = parameter, IsRef = view, IsReadonly = view };
     }
 
     private LocalVariable Inferred(string name)

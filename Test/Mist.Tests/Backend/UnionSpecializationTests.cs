@@ -320,7 +320,7 @@ public sealed class UnionSpecializationTests : ProgramModelProbe
 
                     private Held(K? start, int tag) { this.item = start; }
 
-                    public owned Held<K> Clone() { return new Held<K>(this.item, 1); }
+                    public Held<K> Clone() { return new Held<K>(this.item, 1); }
                 }
 
                 public type IntHeld = new Held<int>;
@@ -372,7 +372,7 @@ public sealed class UnionSpecializationTests : ProgramModelProbe
 
                     private int Take(string? value) { return 2; }
 
-                    public owned Held<K> Clone()
+                    public Held<K> Clone()
                     {
                         var copy = new Held<K>(this.item, 1);
                         copy.Tag = Tag + Take(this.item);

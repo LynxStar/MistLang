@@ -62,6 +62,7 @@ internal sealed partial class PurityFragments
     private IReadOnlyList<Diagnostic> InsertedClone(CloneShape shape, string into)
     {
         var copied = HandBuiltModel.Class("Copied");
+        copied.Modifiers = Public with { IsOwned = true };
         var v = Field(copied, "V", integer);
         _ = PureConstructor(copied);
         var clone = new Method("Clone", copied, [], Pure)

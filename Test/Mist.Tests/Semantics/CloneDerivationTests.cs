@@ -60,6 +60,26 @@ public sealed class CloneDerivationTests
         Assert.Equal(CloneKind.Derived, Judge(page).Kind);
     }
 
+    [Theory]
+    [InlineData("linear")]
+    [InlineData("affine")]
+    [InlineData("unmarked-subclass")]
+    public void EveryFieldOfALinearAffineOrInheritingOwnedTypeCountsAsOwned(string shape)
+    {
+        var page = shape == "unmarked-subclass"
+            ? Class("Page", Owned(Class("Sheet")))
+            : Class("Page");
+
+        if(shape != "unmarked-subclass")
+        {
+            page.Modifiers = DeclarationFragments.Public with { Discipline = shape == "linear" ? SubstructuralDiscipline.Linear : SubstructuralDiscipline.Affine };
+        }
+
+        Hold(page, "Title", Style());
+
+        Assert.Equal(CloneKind.Derived, Judge(page).Kind);
+    }
+
     [Fact]
     public void APlainStructFieldIsMetWhenEachFieldOfTheStructMeetsTheCriterion()
     {
@@ -261,7 +281,7 @@ public sealed class CloneDerivationTests
     [InlineData(SubstructuralDiscipline.None, true, false)]
     [InlineData(SubstructuralDiscipline.Linear, false, false)]
     [InlineData(SubstructuralDiscipline.Affine, true, false)]
-    [InlineData(SubstructuralDiscipline.Linear, false, true)]
+    [InlineData(SubstructuralDiscipline.None, false, true)]
     public void DropAndSubstructuralModifiersNeitherCauseNorPreventDerivation(SubstructuralDiscipline discipline, bool drops, bool changeable)
     {
         var socket = Class("Socket");
@@ -311,6 +331,12 @@ public sealed class CloneDerivationTests
         return new CloneDerivation(declared);
     }
 
+    private static ClassType Owned(ClassType type)
+    {
+        type.Modifiers = DeclarationFragments.Public with { IsOwned = true };
+        return type;
+    }
+
     private ClassType Style()
     {
         var style = declared.OfType<ClassType>().FirstOrDefault(type => type.Name == "Style") ?? Class("Style");
@@ -347,7 +373,7 @@ public sealed class CloneDerivationTests
 
     private static ClassType WithDeclaredClone(ClassType type)
     {
-        type.MethodsList.Add(new Method("Clone", type, [], DeclarationFragments.Public with { IsOwned = true }) { DeclaringType = type });
+        type.MethodsList.Add(new Method("Clone", type, [], DeclarationFragments.Public) { DeclaringType = type });
         return type;
     }
 

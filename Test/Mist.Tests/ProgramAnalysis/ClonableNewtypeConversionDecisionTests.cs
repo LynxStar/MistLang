@@ -38,7 +38,7 @@ public sealed class ClonableNewtypeConversionDecisionTests
                 this.stripes = stripes;
             }
 
-            public owned Tiger Clone()
+            public Tiger Clone()
             {
                 made = made + 1;
                 var copy = new Tiger(Name, lives);
@@ -53,7 +53,7 @@ public sealed class ClonableNewtypeConversionDecisionTests
 
             public Lion() { }
 
-            public owned Lion Clone()
+            public Lion Clone()
             {
                 return new Lion { Mate = Mate };
             }
@@ -63,7 +63,7 @@ public sealed class ClonableNewtypeConversionDecisionTests
         {
             public Feline() { }
 
-            public owned Feline Clone() { return new Feline(); }
+            public Feline Clone() { return new Feline(); }
         }
 
         public class Ocelot : Feline
@@ -85,7 +85,7 @@ public sealed class ClonableNewtypeConversionDecisionTests
 
             public Cell(T content) { this.content = content; }
 
-            public owned Cell<T> Clone()
+            public Cell<T> Clone()
             {
                 made = made + 1;
                 return new Cell<T>(content);
@@ -103,7 +103,7 @@ public sealed class ClonableNewtypeConversionDecisionTests
                 this.Next = next;
             }
 
-            public owned Link Clone()
+            public Link Clone()
             {
                 return new Link(this.Item, this.Next?.Clone());
             }
@@ -120,7 +120,7 @@ public sealed class ClonableNewtypeConversionDecisionTests
                 this.Next = next;
             }
 
-            public owned Branch<T> Clone()
+            public Branch<T> Clone()
             {
                 if(this.Next is Branch<T> next)
                 {
@@ -143,7 +143,7 @@ public sealed class ClonableNewtypeConversionDecisionTests
                 this.Next = next;
             }
 
-            public owned Rung Clone()
+            public Rung Clone()
             {
                 return new Rung(this.Item, this.Next?.Clone());
             }

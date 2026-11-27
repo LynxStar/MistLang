@@ -43,6 +43,7 @@ internal static class ProgramAnalysisRunner
         new DefiniteAssignmentAnalyzer(),
         new StampabilityAnalyzer(),
         new OwnershipAnalyzer(),
+        new CloneFreshnessAnalyzer(),
         new TierAnalyzer(),
         new DisciplineAnalyzer(),
         new OwnedFieldTypeAnalyzer(),

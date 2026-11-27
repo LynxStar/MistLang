@@ -170,6 +170,8 @@ internal static class TextFreezeTable
         ["ParserDiagnostics.RemovedTraitKeyword"] = "The 'trait' keyword has been removed. Use 'abstract' with nominal typing (': AbstractType') or a 'with' block for retroactive conformance.",
         ["ParserDiagnostics.AbstractPropertyDefault"] = "Property slots cannot have default implementations. Only methods can have defaults.",
         ["ParserDiagnostics.MultipleAccessModifiers"] = "A declaration cannot have multiple access modifiers. Mist supports four standalone levels (public, private, protected, internal) and no combined levels. Use exactly one.",
+        ["ProgramAnalysisDiagnostics.CloneReturnNotFresh"] = "'arg0' of 'arg1' must return a value it creates, and this one is not: arg2. A fresh value is a construction, 'default', an array or collection literal, a verified 'Clone()' result, a call to a member whose every return is fresh, or a local holding only such values that nothing else was given.",
+        ["ProgramAnalysisDiagnostics.CloneSlotConsumesReceiver"] = "'arg0' does not fill slot 'arg1' of 'arg2': its 'arg3' takes 'this' owned, and a call through the slot leaves its receiver with the caller.",
         ["ProgramAnalysisDiagnostics.MissingContext"] = "arg0 'arg1' requires context of type 'arg2', but no matching context declaration is in scope.",
         ["ProgramAnalysisDiagnostics.DuplicateContextBinding"] = "arg0 'arg1' has duplicate context binding for type 'arg2': 'arg3' already binds it.",
         ["ProgramAnalysisDiagnostics.ContextTypeNotNameable"] = "Cannot determine a context type from this expression: its type 'arg0' holds an anonymous type, which no `with` clause can name.",

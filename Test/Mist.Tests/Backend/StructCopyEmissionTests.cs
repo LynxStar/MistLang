@@ -72,7 +72,7 @@ public sealed class StructCopyEmissionTests
 
         add(type);
         var style = declared.Single(candidate => candidate.Name == "Style");
-        style.DerivedClone = new Method("Clone", style, [], DeclarationFragments.Public with { IsOwned = true }) { DeclaringType = style, IsDerivedClone = true };
+        style.DerivedClone = new Method("Clone", style, [], DeclarationFragments.Public) { DeclaringType = style, IsDerivedClone = true };
         style.MethodsList.Add(style.DerivedClone);
         var source = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("shared", type));
         var copy = new CloneExpression(source.Node, source, copiesOwnedFields: true);

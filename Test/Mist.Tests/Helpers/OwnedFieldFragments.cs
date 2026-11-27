@@ -38,7 +38,7 @@ internal sealed class OwnedFieldFragments
         n = Field(engine, "N", integer);
         engineConstructor = new Constructor("Engine", engine, [], default) { DeclaringType = engine, Body = HandBuiltModel.Block() };
         engine.ConstructorsList.Add(engineConstructor);
-        engine.MethodsList.Add(new Method("Clone", engine, [], new MemberModifiers { IsOwned = true }) { DeclaringType = engine });
+        engine.MethodsList.Add(new Method("Clone", engine, [], default) { DeclaringType = engine, Body = DeclarationFragments.Returning(Fresh()) });
         left = Field(pair, "Left", engine, OwnershipKind.Owned);
         right = Field(pair, "Right", engine, OwnershipKind.Owned);
         name = Field(pair, "Name", model.Type("String"), OwnershipKind.Owned);

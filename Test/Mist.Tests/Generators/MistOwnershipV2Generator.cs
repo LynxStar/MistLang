@@ -102,7 +102,7 @@ public static class MistOwnershipV2Generator
                    $"public class {className} : IClonable<{className}>\n" +
                    "{\n" +
                    $"    public int {fieldName};\n" +
-                   $"    public owned {className} Clone()\n" +
+                   $"    public {className} Clone()\n" +
                    "    {\n" +
                    $"        return new {className}();\n" +
                    "    }\n" +

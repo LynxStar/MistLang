@@ -37,7 +37,7 @@ public sealed class CloneConversionEmissionTests
 
             private int Doubled() { return stripes * 2; }
 
-            public owned Tiger Clone()
+            public Tiger Clone()
             {
                 made = made + 1;
                 var copy = new Tiger(Doubled() + lives);
@@ -52,7 +52,7 @@ public sealed class CloneConversionEmissionTests
 
             public Lion() { }
 
-            public owned Lion Clone() { return new Lion { Mate = Mate }; }
+            public Lion Clone() { return new Lion { Mate = Mate }; }
         }
 
         public class Cell<T> : IClonable<Cell<T>>
@@ -65,7 +65,7 @@ public sealed class CloneConversionEmissionTests
 
             private Cell(T content, int serial) { this.content = content; }
 
-            public owned Cell<T> Clone()
+            public Cell<T> Clone()
             {
                 made = made + 1;
                 Cloned = Cloned + 1;
@@ -112,7 +112,7 @@ public sealed class CloneConversionEmissionTests
 
             private string Shown<U>(U item) where U : IShow { return item.Show(); }
 
-            public owned Lynx Clone()
+            public Lynx Clone()
             {
                 var copy = new Lynx(Echo<int>(spots));
                 Lynx? maybe = copy;
@@ -138,7 +138,7 @@ public sealed class CloneConversionEmissionTests
 
             public Serval(int marks) { this.marks = marks; }
 
-            public owned Serval Clone()
+            public Serval Clone()
             {
                 var copy = new Serval(marks);
                 copy[1] = 2;
@@ -153,7 +153,7 @@ public sealed class CloneConversionEmissionTests
 
             public Spot(T mark) { this.mark = mark; }
 
-            public owned Spot<T> Clone()
+            public Spot<T> Clone()
             {
                 var copy = new Spot<T>(mark);
                 Spot<T>? maybe = copy;
@@ -168,7 +168,7 @@ public sealed class CloneConversionEmissionTests
 
             public Sorted(T top) { this.top = top; }
 
-            public owned Sorted<T> Clone() { return new Sorted<T>(top); }
+            public Sorted<T> Clone() { return new Sorted<T>(top); }
         }
 
         public class Link : IClonable<Link>
@@ -182,7 +182,7 @@ public sealed class CloneConversionEmissionTests
                 this.Next = next;
             }
 
-            public owned Link Clone()
+            public Link Clone()
             {
                 return new Link(this.Item, this.Next?.Clone());
             }
@@ -201,7 +201,7 @@ public sealed class CloneConversionEmissionTests
                 this.tag = 0;
             }
 
-            public owned Branch<T> Clone()
+            public Branch<T> Clone()
             {
                 if(this.Next is Branch<T> next)
                 {

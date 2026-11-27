@@ -13,7 +13,7 @@ internal sealed partial class Origins
 {
     private void Survey(IReadOnlyList<object> inside)
     {
-        var values = new Dictionary<LocalVariable, List<Expression>>(ReferenceEqualityComparer.Instance);
+        var values = recorded;
         var targets = new HashSet<object>(ReferenceEqualityComparer.Instance);
 
         foreach(var node in inside)
@@ -73,11 +73,46 @@ internal sealed partial class Origins
                         MarkStructAssigned(ThisTiers.ReceiverOf(invocation));
                     }
 
-                    if(invocation.Method is { Modifiers.IsStatic: false } called && ThisTiers.ReceiverOf(invocation) is { } receiver && ThisEscapes.Leaks(called))
+                    if(invocation.Method is { Modifiers.IsStatic: false } called && ThisTiers.ReceiverOf(invocation) is { } receiver
+                        && (ThisEscapes.Leaks(called) || (IsExtension(called) && !called.Modifiers.IsPure)))
                     {
                         MarkEscaped(receiver);
                     }
 
+                    break;
+
+                case MemberAccessExpression { Member: PropertyResult { Property: var property } } access when Leaks(property.Getter, property.Setter):
+                    MarkEscaped(access.Receiver);
+                    break;
+
+                case ExtensionPropertyAccessExpression extension:
+                    MarkEscaped(extension.Receiver);
+                    break;
+
+                case IndexExpression { Indexer: { } indexer } index:
+                    MarkHanded([index.Index], indexer.ParametersList);
+
+                    if(Leaks(indexer.Getter, indexer.Setter))
+                    {
+                        MarkEscaped(index.Receiver);
+                    }
+
+                    break;
+
+                case BinaryExpression { Operator: { Modifiers.IsIntrinsic: false } binaryOperator } binary:
+                    MarkHanded([binary.Left, binary.Right], binaryOperator.ParametersList);
+                    break;
+
+                case UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } unaryOperator } unary:
+                    MarkHanded([unary.Operand], unaryOperator.ParametersList);
+                    break;
+
+                case ImplicitConversionExpression { Operator: { } implicitOperator } conversion when Retains(implicitOperator):
+                    MarkHanded([conversion.Operand], implicitOperator.ParametersList);
+                    break;
+
+                case CastExpression { Operator: { } castOperator } cast when Retains(castOperator):
+                    MarkHanded([cast.Operand], castOperator.ParametersList);
                     break;
 
                 case NewExpression allocation:
@@ -124,6 +159,8 @@ internal sealed partial class Origins
             }
         }
 
+        SpreadEscapes(values);
+
         foreach(var (local, _) in values)
         {
             if(!aliased.Contains(local) && !local.IsRef)
@@ -155,6 +192,68 @@ internal sealed partial class Origins
                 heldLambdas[local] = lambda;
             }
         }
+    }
+
+    private void SpreadEscapes(Dictionary<LocalVariable, List<Expression>> values)
+    {
+        var copies = new Dictionary<LocalVariable, List<LocalVariable>>(ReferenceEqualityComparer.Instance);
+
+        foreach(var (holder, list) in values)
+        {
+            copies[holder] = list.Select(CopiedLocal).OfType<LocalVariable>().ToList();
+        }
+
+        foreach(var (binding, source) in bound)
+        {
+            if(source.Hops.Count == 0 && CopiedLocal(source.Scrutinee) is { } scrutinee)
+            {
+                _ = copies.TryAdd(binding, []);
+                copies[binding].Add(scrutinee);
+            }
+        }
+
+        var pending = new Stack<LocalVariable>(escaped);
+
+        while(pending.TryPop(out var holder))
+        {
+            foreach(var source in copies.GetValueOrDefault(holder) ?? [])
+            {
+                if(escaped.Add(source))
+                {
+                    pending.Push(source);
+                }
+            }
+        }
+    }
+
+    private static LocalVariable? CopiedLocal(Expression value)
+    {
+        var copied = Stripped(value) switch
+        {
+            LocalReferenceExpression reference => reference.Local,
+            MethodGroupExpression { Receiver: { } receiver } => (Stripped(receiver) as LocalReferenceExpression)?.Local,
+            FunctionReferenceExpression { Receiver: { } receiver } => (Stripped(receiver) as LocalReferenceExpression)?.Local,
+            _ => null,
+        };
+
+        return copied is not null && !ThisTiers.IsValue(copied.Type) ? copied : null;
+    }
+
+    private static bool IsExtension(Method method)
+    {
+        return (method.DeclaringBlock ?? method.ClosedBlock ?? method.SourceDeclaration?.DeclaringBlock) is not null;
+    }
+
+    private static bool Leaks(PropertyAccessor? getter, PropertyAccessor? setter)
+    {
+        return (getter is { IsAuto: false } && ThisEscapes.Leaks(getter)) || (setter is { IsAuto: false } && ThisEscapes.Leaks(setter));
+    }
+
+    private static bool Retains(CastOperator conversion)
+    {
+        return conversion.ClonesThrough is { } through
+            ? ThisEscapes.Leaks(through)
+            : !(conversion.CopiesClone || conversion.CopiesDerivedClone || conversion.Modifiers.IsIntrinsic);
     }
 
     private void Assign(Expression target, Expression value, Dictionary<LocalVariable, List<Expression>> values)
@@ -280,6 +379,10 @@ internal sealed partial class Origins
         if(Stripped(value) is LocalReferenceExpression reference)
         {
             _ = escaped.Add(reference.Local);
+        }
+        else if(CopiedLocal(value) is { } receiver)
+        {
+            _ = escaped.Add(receiver);
         }
     }
 

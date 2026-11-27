@@ -214,7 +214,6 @@ internal sealed class ReadonlyContextFragments
         cloned.MethodsList.Add(new Method("Clone", cloned, [], Public)
         {
             DeclaringType = cloned,
-            ReturnOwnership = OwnershipKind.Owned,
             Body = HandBuiltModel.Block([.. cloning]),
         });
         var b = Input("b", cloned);

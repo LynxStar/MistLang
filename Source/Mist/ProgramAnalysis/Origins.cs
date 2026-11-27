@@ -48,6 +48,7 @@ internal sealed partial class Origins
     private readonly HashSet<LocalVariable> aliased = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> assigned = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> escaped = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, List<Expression>> recorded = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> refTargets = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Bound> bound = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> leased = new(ReferenceEqualityComparer.Instance);
@@ -111,6 +112,7 @@ internal sealed partial class Origins
             TypeReferenceExpression or NamespaceReferenceExpression or MethodGroupExpression
                 or MethodReferenceExpression or FunctionReferenceExpression => Origin.External,
             InvocationExpression call when ReturnsOwned(call) => OfOwnedReturn(call),
+            InvocationExpression { Method: { } called } when CloneCalls.IsTrusted(called) => Origin.Own,
             InvocationExpression call when ResultTransfers.Payloads(call.Type).Count > 0
                 => IsUnchangeable(call.Type) || ResultTransfers.Discipline(call.Type) != SubstructuralDiscipline.None ? Origin.Own : Origin.External,
             InvocationExpression { Signature.Modifiers.IsRef: true } or IndexExpression { Indexer.Modifiers.IsRef: true }
@@ -380,7 +382,7 @@ internal sealed partial class Origins
         {
             null => Origin.Own,
             { DeclaredThisTier: ThisTier.Owned } method when ReturnsOwned(method) => Of(operand),
-            { } method when ReturnsOwned(method) => Origin.Own,
+            { } method when ReturnsOwned(method) || CloneCalls.IsTrusted(method) => Origin.Own,
             _ => Origin.External,
         };
     }
@@ -395,7 +397,7 @@ internal sealed partial class Origins
         return PurityJudge.CloneOf(clone.Type) switch
         {
             { DeclaredThisTier: ThisTier.Owned } method when ReturnsOwned(method) => Of(clone.Source),
-            { } method when ReturnsOwned(method) => Origin.Own,
+            { } method when ReturnsOwned(method) || CloneCalls.IsTrusted(method) => Origin.Own,
             _ => Origin.External,
         };
     }
@@ -427,6 +429,23 @@ internal sealed partial class Origins
     public bool Escapes(LocalVariable local)
     {
         return escaped.Contains(local);
+    }
+
+    public IReadOnlyList<Expression>? ValuesOf(LocalVariable local)
+    {
+        return recorded.TryGetValue(local, out var values) ? values : null;
+    }
+
+    public bool IsAliased(LocalVariable local)
+    {
+        return aliased.Contains(local);
+    }
+
+    public Expression? ScrutineeOf(LocalVariable local)
+    {
+        return bound.TryGetValue(local, out var source) && source is { Hops.Count: 0, Narrowed: false, Unboxed: false } && !assigned.Contains(local)
+            ? source.Scrutinee
+            : null;
     }
 
     private bool InstanceIsOwn => Kind is ScopeKind.Local or ScopeKind.LocalReadonly;

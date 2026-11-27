@@ -127,7 +127,7 @@ public sealed class OwnedProvenanceTests
 
         public Holders()
         {
-            thing.MethodsList.Add(new Method("Clone", thing, [], new MemberModifiers { IsOwned = true }) { DeclaringType = thing });
+            thing.MethodsList.Add(new Method("Clone", thing, [], default) { DeclaringType = thing });
             item = new Field("Item", thing, OwnershipKind.Owned, default) { DeclaringType = holder };
             plain = new Field("Plain", thing, OwnershipKind.Unrestricted, default) { DeclaringType = holder };
             holder.FieldsList.AddRange([item, plain]);
@@ -169,12 +169,13 @@ public sealed class OwnedProvenanceTests
         public Types(bool cloneDeclaresOwned = true)
         {
             var modifiers = new MemberModifiers { IsOwned = cloneDeclaresOwned };
+            node.Modifiers = copy.Modifiers = cash.Modifiers = new MemberModifiers { IsOwned = true };
             nodeClone = new Method("Clone", node, [], modifiers) { DeclaringType = node };
             node.MethodsList.Add(nodeClone);
             copy.MethodsList.Add(new Method("Clone", copy, [], modifiers) { DeclaringType = copy });
             copy.CloneSource = node;
             copy.CloneSourceType = node;
-            money.Modifiers = new MemberModifiers { IsReadonly = true };
+            money.Modifiers = new MemberModifiers { IsReadonly = true, IsOwned = true };
             cash.MethodsList.Add(new Method("Clone", cash, [], modifiers) { DeclaringType = cash });
             cash.CloneSource = money;
             cash.CloneSourceType = money;

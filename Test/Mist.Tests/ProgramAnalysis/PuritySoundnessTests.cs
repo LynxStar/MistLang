@@ -32,9 +32,9 @@ public sealed class PuritySoundnessTests
     }
 
     [Fact]
-    public void ACloneThatReturnsThis_DoesNotMakeItsResultOwned()
+    public void AnOwnedTypesUnownedClone_DoesNotMakeItsResultTheScopes()
     {
-        var finding = Assert.Single(Analyze("pure-method-writes-the-result-of-a-clone-returning-this"));
+        var finding = Assert.Single(Analyze("pure-method-writes-the-result-of-an-owned-types-unowned-clone"));
 
         Assert.Contains(finding.Descriptor, PureScope);
         Assert.Contains("'M'", finding.Message, StringComparison.Ordinal);

@@ -21,7 +21,7 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
         {
             public int Timeout;
 
-            public owned Config Clone() { return new Config(); }
+            public Config Clone() { return new Config(); }
         }
 
         public class Plain

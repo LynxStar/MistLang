@@ -27,7 +27,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
         foreach(var root in context.Bodies)
         {
             var graph = context.GraphOf(root);
-            var owning = OwningMethod(root);
+            var owning = OwningMethod(root, context.Model.Clones);
             var flow = new OwnershipFlow(context, tiers, DeclaringBlocks(root.Root), WithScopes.Of(root.Root), Parents(root.Root), owning, LocalOwnership.For(root.Root),
                 ownedReceiver: root.Member is Method { DeclaredThisTier: ThisTier.Owned });
             flow.Judge(graph, OwnershipFlow.Nothing);
@@ -51,9 +51,10 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static Method? OwningMethod(SourceRoot root)
+    private static Method? OwningMethod(SourceRoot root, CloneDerivation clones)
     {
-        return root.Member is Method { Body: { } body } method && ReferenceEquals(body, root.Root) && ReturnsOwned(method) ? method : null;
+        return root.Member is Method { Body: { } body } method && ReferenceEquals(body, root.Root) && ReturnsOwned(method)
+            && !FreshReturns.Judged(method, clones) ? method : null;
     }
 
     internal static bool ReturnsOwned(Method method)

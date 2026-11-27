@@ -23,7 +23,7 @@ internal static class OwnedTypes
             UnionType union => union.Constituents.Any(constituent => IsOwnedValue(constituent, clones)),
             ITupleType tuple => tuple.ElementTypes.Any(element => IsOwnedValue(element, clones)),
             TypeParameter parameter => ConstrainedOwned(parameter),
-            var unwrapped => Declarations(unwrapped).Any(declaration => declaration.IsOwned || Substructural(declaration)),
+            var unwrapped => OwnedDeclarations.IsOwned(unwrapped),
         };
     }
 
@@ -67,7 +67,7 @@ internal static class OwnedTypes
             || declaration.MethodsList.Exists(method => method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false });
     }
 
-    private static bool ConstrainedOwned(TypeParameter parameter)
+    internal static bool ConstrainedOwned(TypeParameter parameter)
     {
         return parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint
         {

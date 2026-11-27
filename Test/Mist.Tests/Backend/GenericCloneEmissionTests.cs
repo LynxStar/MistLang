@@ -61,7 +61,7 @@ public sealed class GenericCloneEmissionTests
         {
             var child = declare("FrozenChild", true);
             child.BaseType = frozen;
-            child.MethodsList.Add(new Method("Clone", child, [], DeclarationFragments.Public with { IsOwned = true }) { DeclaringType = child });
+            child.MethodsList.Add(new Method("Clone", child, [], DeclarationFragments.Public) { DeclaringType = child });
         }
 
         var holder = declare("Holder<>", false);
@@ -208,7 +208,7 @@ public sealed class GenericCloneEmissionTests
         foreach(var type in unit.Types.OfType<ConcreteType>())
         {
             IMistType self = type.TypeParametersList.Count == 0 ? type : model.Interner.GetOrCreateConstructedType(type, type.TypeParametersList);
-            type.DerivedClone = new Method("Clone", self, [], DeclarationFragments.Public with { IsOwned = true, IsReadonly = true })
+            type.DerivedClone = new Method("Clone", self, [], DeclarationFragments.Public with { IsReadonly = true })
             {
                 DeclaringType = type,
                 IsDerivedClone = true,

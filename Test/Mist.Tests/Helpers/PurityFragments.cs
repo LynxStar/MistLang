@@ -178,7 +178,6 @@ internal sealed partial class PurityFragments
         box.MethodsList.Add(new Method("Clone", box, [], Public)
         {
             DeclaringType = box,
-            ReturnOwnership = OwnershipKind.Owned,
             Body = HandBuiltModel.Block(WriteStatic(ticks), new ReturnStatement(Literal(box), box)),
         });
         var b = Input("b", box, OwnershipKind.Frozen);

@@ -88,7 +88,7 @@ public sealed class ReadonlyInferenceEffectTests
     [InlineData("fresh", "writes", false)]
     public void AnInsertedCloneIsJudgedByTheCloneItCalls_UnlessALocalOneOnWhatTheMemberOwns(string source, string clone, bool expected)
     {
-        var copy = new Method("Clone", counter, [], new MemberModifiers { IsOwned = true, IsLocal = clone == "writes-local" })
+        var copy = new Method("Clone", counter, [], new MemberModifiers { IsLocal = clone == "writes-local" })
         {
             Body = clone == "quiet"
                 ? HandBuiltModel.Block(Returning(Fresh()))

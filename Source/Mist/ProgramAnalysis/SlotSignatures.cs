@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -110,11 +111,16 @@ internal static class SlotSignatures
         return method.Modifiers.IsOwned || method.ReturnOwnership == OwnershipKind.Owned;
     }
 
-    public static string Display(Method slot, TypeSubstitution substitution, TypeInterner interner)
+    public static bool OwesOwnedReturn(Method slot, TypeSubstitution substitution, TypeInterner interner, CloneDerivation clones)
+    {
+        return ReturnsOwned(slot) || (CloneCalls.IsSlot(slot) && OwnedTypes.IsOwnedValue(substitution.Apply(slot.ReturnType, interner), clones));
+    }
+
+    public static string Display(Method slot, TypeSubstitution substitution, TypeInterner interner, bool owed = false)
     {
         var parameters = string.Join(", ", ValuePack.Expand(slot.ParametersList, substitution, interner).Select(
             parameter => Display(parameter.Modifier.Direction, parameter.Type)));
-        var owned = ReturnsOwned(slot) ? "owned " : "";
+        var owned = owed || ReturnsOwned(slot) ? "owned " : "";
         var generic = slot.TypeParametersList.Count > 0 ? $"<{string.Join(", ", slot.TypeParametersList.Select(parameter => parameter.Name))}>" : "";
 
         return $"{owned}{Returned(slot.Modifiers)}{TypeDisplay.Mist(substitution.Apply(slot.ReturnType, interner))} {slot.Name}{generic}({parameters})";

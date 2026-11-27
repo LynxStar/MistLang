@@ -288,7 +288,7 @@ internal sealed class LocalOwnership
             MemberAccessExpression { Member: PropertyResult } or PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression
                 => Origins.IsUnchangeable(leaf.Type) ? ThisTier.Owned : ThisTier.None,
             InvocationExpression call when call.Signature is not ({ Modifiers.IsOwned: true } or { ReturnOwnership: OwnershipKind.Owned })
-                && !Exclusive(call) && !Origins.IsUnchangeable(call.Type) => ThisTier.None,
+                && !Exclusive(call) && !CloneCalls.YieldsOwned(call) && !Origins.IsUnchangeable(call.Type) => ThisTier.None,
             NewExpression creation when IsLeaky(creation) => ThisTier.None,
             _ => ThisTier.Owned,
         });

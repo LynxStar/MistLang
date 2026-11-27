@@ -42,7 +42,7 @@ public sealed class CloneRefusalSiteTests
     public void AnOwnedDestinationFedATypeWhoseBaseDeclaresCloneNamesThatClone()
     {
         var animal = Class("Animal");
-        animal.MethodsList.Add(new Method("Clone", animal, [], DeclarationFragments.Public with { IsOwned = true }) { DeclaringType = animal });
+        animal.MethodsList.Add(new Method("Clone", animal, [], DeclarationFragments.Public) { DeclaringType = animal });
         var dog = Class("Dog", animal);
         Hold(dog, "Name", int32);
 
@@ -61,7 +61,7 @@ public sealed class CloneRefusalSiteTests
         var box = Class("Box");
         Hold(box, "Value", DeclarationFragments.Parameter(box, box.Scope, "T"));
         var boxOfStyle = model.Interner.GetOrCreateConstructedType(box, [style]);
-        var clone = new Method("Clone", boxOfStyle, [], DeclarationFragments.Public with { IsOwned = true, IsReadonly = true }) { DeclaringType = box, IsDerivedClone = true };
+        var clone = new Method("Clone", boxOfStyle, [], DeclarationFragments.Public with { IsReadonly = true }) { DeclaringType = box, IsDerivedClone = true };
         box.MethodsList.Add(clone);
         box.DerivedClone = clone;
 

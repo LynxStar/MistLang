@@ -110,9 +110,9 @@ internal sealed class CloneDerivation
 
     private static bool IsOwned(InstanceStorage slot, ConcreteType declaring)
     {
-        return slot.Field is { } field
+        return OwnedDeclarations.IsOwned(declaring) || (slot.Field is { } field
             ? OwnedProvenance.IsOwned(field)
-            : OwnedProvenance.IsOwned(slot.Property!) || declaring.Modifiers.IsOwned;
+            : OwnedProvenance.IsOwned(slot.Property!));
     }
 
     private sealed class Session(CloneDerivation world, ConcreteType? assumed, HashSet<TypeParameter>? unchangeableParameters = null)

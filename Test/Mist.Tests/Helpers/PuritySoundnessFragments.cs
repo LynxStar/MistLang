@@ -37,8 +37,6 @@ internal sealed partial class PuritySoundnessFragments
     private readonly ClassType bag = HandBuiltModel.Class("Bag");
     private readonly Field count;
     private readonly Constructor bagConstructor;
-    private readonly ClassType box = HandBuiltModel.Class("Box");
-    private readonly Field n;
     private readonly ClassType crate = HandBuiltModel.OwnedClass("Crate");
     private readonly Field crated;
     private readonly Constructor crateConstructor;
@@ -60,8 +58,6 @@ internal sealed partial class PuritySoundnessFragments
         ticks = Field(clock, "Ticks", integer, Static);
         count = Field(bag, "Count", integer, Public);
         bagConstructor = Constructor(bag, Pure);
-        n = Field(box, "N", integer, Public);
-        _ = Constructor(box, Pure);
         crated = Field(crate, "N", integer, Public);
         crateConstructor = Constructor(crate, Pure);
         x = Field(pt, "X", integer, Public);
@@ -73,7 +69,7 @@ internal sealed partial class PuritySoundnessFragments
     {
         return name switch
         {
-            "pure-method-writes-through-an-owned-field-of-a-struct-parameter" => PureMethodWritesThroughAnOwnedFieldOfAStructParameter(),
+            "pure-method-writes-through-a-reference-field-of-a-struct-parameter" => PureMethodWritesThroughAReferenceFieldOfAStructParameter(),
             "field-initializer-judged-under-a-pure-constructor" => FieldInitializerJudgedUnderAPureConstructor(),
             "pure-method-allocates-through-an-unmarked-constructor-with-an-impure-initializer" => PureMethodAllocatesThroughAnUnmarkedConstructorWithAnImpureInitializer(),
             "pure-local-function-reads-a-captured-mutable-object" => PureLocalFunctionReadsACapturedMutableObject(),
@@ -125,10 +121,10 @@ internal sealed partial class PuritySoundnessFragments
         };
     }
 
-    private IReadOnlyList<Diagnostic> PureMethodWritesThroughAnOwnedFieldOfAStructParameter()
+    private IReadOnlyList<Diagnostic> PureMethodWritesThroughAReferenceFieldOfAStructParameter()
     {
         var wrap = HandBuiltModel.Struct("Wrap");
-        var inner = Field(wrap, "Inner", bag, Public, OwnershipKind.Owned);
+        var inner = Field(wrap, "Inner", bag, Public);
         var w = Input("w", wrap);
         var m = Method(probe, "M", integer, Pure, HandBuiltModel.Block(Set(Access(Access(Ref(w), inner), count), Lit(1)), Return(Lit(1))), w);
         return Judge(new PurityAnalyzer(), m);
@@ -309,10 +305,9 @@ internal sealed partial class PuritySoundnessFragments
     private IReadOnlyList<Diagnostic> ImplicitCloneOfAnExternalObject()
     {
         var (quiet, stored) = Quiet();
-        var pool = HandBuiltModel.Class("Pool");
-        var sharedQuiet = Field(pool, "Shared", quiet, Static with { IsReadonly = true });
-        var c = new LocalVariable("c", quiet) { Ownership = OwnershipKind.Owned };
-        var peek = Method(probe, "Peek", integer, PureStatic, HandBuiltModel.Block(Declare(c, new CloneExpression(Node(), StaticRead(sharedQuiet))), Return(Access(Ref(c), stored))));
+        var b = Input("b", quiet, OwnershipKind.Borrowed);
+        var c = new LocalVariable("c", quiet) { Ownership = OwnershipKind.Owned, WrittenOwnership = OwnershipKind.Owned };
+        var peek = Method(probe, "Peek", integer, PureStatic, HandBuiltModel.Block(Declare(c, new CloneExpression(Node(), Ref(b))), Return(Access(Ref(c), stored))), b);
         return Judge(new PurityAnalyzer(), peek);
     }
 
@@ -320,7 +315,7 @@ internal sealed partial class PuritySoundnessFragments
     {
         var (quiet, stored) = Quiet();
         var b = Input("b", quiet, OwnershipKind.Frozen);
-        var c = new LocalVariable("c", quiet) { Ownership = OwnershipKind.Owned };
+        var c = new LocalVariable("c", quiet) { Ownership = OwnershipKind.Owned, WrittenOwnership = OwnershipKind.Owned };
         var take = Method(probe, "Take", integer, PureStatic, HandBuiltModel.Block(
             Declare(c, new CloneExpression(Node(), Ref(b))),
             Set(Access(Ref(c), stored), Lit(5)),
@@ -356,7 +351,7 @@ internal sealed partial class PuritySoundnessFragments
 
     private (ClassType Type, Field N) Quiet()
     {
-        var quiet = HandBuiltModel.Class("Quiet");
+        var quiet = HandBuiltModel.OwnedClass("Quiet");
         var stored = Field(quiet, "N", integer, Public);
         _ = Constructor(quiet, Pure);
         var seed = Input("n", integer);
@@ -364,6 +359,7 @@ internal sealed partial class PuritySoundnessFragments
         quiet.MethodsList.Add(new Method("Clone", quiet, [], Public)
         {
             DeclaringType = quiet,
+            ReturnOwnership = OwnershipKind.Owned,
             Body = Returning(New(quiet, seeding, Bare(stored))),
         });
         return (quiet, stored);

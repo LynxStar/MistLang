@@ -36,9 +36,11 @@ public sealed class OriginsClassificationTests
     {
         integer = model.Type("Int32");
         boolean = model.Type("Boolean");
+        item.Modifiers = item.Modifiers with { IsReadonly = true };
+        _ = Declare(item, "Id", integer, OwnershipKind.Unrestricted);
         _ = Declare(box, "Kept", item, OwnershipKind.Owned);
         _ = Declare(box, "Next", box, OwnershipKind.Owned);
-        _ = Declare(pair, "Kept", item, OwnershipKind.Owned);
+        _ = Declare(pair, "Kept", item, OwnershipKind.Unrestricted);
         level = Declare(widget, "Level", integer, OwnershipKind.Unrestricted);
     }
 
@@ -50,7 +52,11 @@ public sealed class OriginsClassificationTests
     public void AFieldBoundThroughAPropertyPatternIsOwnOnlyThroughOwnedFieldsOfAnOwningReference(string scrutinee, string path, string expected)
     {
         var made = new LocalVariable("made", box);
-        var given = new LocalVariable("given", box) { Parameter = new Parameter("given", box) };
+        var given = new LocalVariable("given", box)
+        {
+            Ownership = OwnershipKind.Borrowed,
+            Parameter = new Parameter("given", box, new ParameterModifier(false, false, OwnershipKind.Borrowed)),
+        };
         var copy = new LocalVariable("copy", pair);
         var holder = scrutinee switch
         {

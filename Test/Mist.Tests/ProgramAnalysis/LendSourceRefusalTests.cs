@@ -18,15 +18,13 @@ public sealed class LendSourceRefusalTests
     private readonly LendFragments f = new();
 
     [Theory]
-    [InlineData("T1", "borrowed", false, "static field 'Hook.S'")]
-    [InlineData("T2", "borrowed", true, "static field 'Hook.S'")]
-    [InlineData("T3", "frozen", false, "static field 'Hook.S'")]
-    [InlineData("T4", "frozen", true, "static field 'Hook.S'")]
-    [InlineData("T9", "borrowed", false, "element of 'arr'")]
-    [InlineData("T10", "borrowed", false, "result of 'Get'")]
-    [InlineData("function value result", "borrowed", false, "result of 'g'")]
-    [InlineData("inferred local a closure captures", "borrowed", false, "s")]
-    public void ASourceNothingHoldsExclusivelyCannotBeLent(string program, string tier, bool argument, string source)
+    [InlineData("frozen parameter", "borrowed", false, "frozen x")]
+    [InlineData("frozen parameter", "borrowed", true, "frozen x")]
+    [InlineData("readonly ref parameter", "frozen", false, "readonly ref x")]
+    [InlineData("readonly ref parameter", "frozen", true, "readonly ref x")]
+    [InlineData("field of a frozen parameter", "borrowed", false, "frozen field 'p.In'")]
+    [InlineData("field of a readonly ref parameter", "frozen", true, "readonly ref field 'p.In'")]
+    public void ASourceThatDoesNotHoldTheAccessCannotLendIt(string program, string tier, bool argument, string source)
     {
         var (statements, owner, member) = Lend(program, tier, argument);
 
@@ -34,24 +32,19 @@ public sealed class LendSourceRefusalTests
 
         Assert.Equal("MIST0230", diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
-        Assert.Contains($"unrestricted {source} to {tier} parameter", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Contains($"Cannot pass {source} to {tier} parameter", diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("static field", "static field 'Hook.S'")]
+    [InlineData("frozen parameter re-lent", "frozen y")]
     [InlineData("borrowed parameter re-lent", null)]
     [InlineData("fresh construction", null)]
     public void AChainArgumentIsLentOnlyFromAnExclusiveSource(string source, string? refused)
     {
         var w = HandBuiltModel.Class("W");
         var target = new Constructor("W", w, [new Parameter("x", f.Box, Tier("borrowed"))], default) { DeclaringType = w };
-        var y = Parameter("y", f.Box, Tier("borrowed"));
-        Expression argument = source switch
-        {
-            "static field" => Static(f.S, 37),
-            "borrowed parameter re-lent" => Ref(y, 37),
-            _ => Fresh(f.Box),
-        };
+        var y = Parameter("y", f.Box, Tier(source.StartsWith("frozen", StringComparison.Ordinal) ? "frozen" : "borrowed"));
+        Expression argument = source == "fresh construction" ? Fresh(f.Box) : Ref(y, 37);
 
         var diagnostics = f.Analyze(new TierAnalyzer(), argument, w, Chained(HandBuiltModel.Class("W2"), target, [y], argument));
 
@@ -64,7 +57,7 @@ public sealed class LendSourceRefusalTests
         var diagnostic = Assert.Single(diagnostics);
         Assert.Equal("MIST0230", diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
-        Assert.Contains($"unrestricted {refused} to borrowed parameter 'x'", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Contains($"Cannot pass {refused} to borrowed parameter 'x'", diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -114,12 +107,10 @@ public sealed class LendSourceRefusalTests
     }
 
     [Theory]
-    [InlineData("T2")]
     [InlineData("T6")]
     [InlineData("T7")]
-    [InlineData("T9")]
-    [InlineData("T10")]
-    [InlineData("T12")]
+    [InlineData("frozen parameter")]
+    [InlineData("readonly ref parameter")]
     public void AnySourceCanBeLentReadonlyRef(string program)
     {
         var (statements, owner, member) = Lend(program, "readonly ref", argument: true);
@@ -135,10 +126,13 @@ public sealed class LendSourceRefusalTests
         Expression source;
         switch(program)
         {
-            case "T1" or "T2" or "T3" or "T4":
-                source = Static(f.S, 37);
+            case "frozen parameter" or "readonly ref parameter":
+                source = Ref(Parameter("x", f.Box, Tier(program[..^" parameter".Length])), 37);
                 break;
-            case "T5" or "T6":
+            case "field of a frozen parameter" or "field of a readonly ref parameter":
+                source = Access(Ref(Parameter("p", f.Holder, Tier(program["field of a ".Length..^" parameter".Length]))), f.In, 37);
+                break;
+            case "T6":
                 owner = f.Holder;
                 member = new Method("M", f.Model.Type("Void"), [], default) { DeclaringType = f.Holder };
                 source = Access(new ThisExpression(HandBuiltModel.Node(), f.Holder), f.In, 37);
@@ -148,26 +142,8 @@ public sealed class LendSourceRefusalTests
                 statements.Add(Declare(p, Fresh(f.Holder)));
                 source = Access(Ref(p), f.In, 37);
                 break;
-            case "T9":
-                var arr = new LocalVariable("arr", f.BoxArray);
-                statements.Add(Declare(arr, new ArrayLiteralExpression(HandBuiltModel.Node(), f.Box, [Fresh(f.Box)], f.BoxArray)));
-                source = f.Element(Ref(arr), 37);
-                break;
-            case "T10":
-                source = Call(new Method("Get", f.Box, [], new MemberModifiers { IsStatic = true }), null, 37);
-                break;
-            case "function value result":
-                var g = Parameter("g", f.Model.Interner.GetOrCreateFunctionType([], f.Box), default);
-                source = new InvocationExpression(HandBuiltModel.Node(37), Ref(g), [], f.Box, null, null);
-                break;
-            case "inferred local a closure captures":
-                var s = new LocalVariable("s", f.Box) { InfersOwnership = true };
-                statements.AddRange([Declare(s, Fresh(f.Box)), Run(f.Lambda(Access(Ref(s), f.V)))]);
-                source = Ref(s, 37);
-                break;
             default:
-                source = Leaky(37);
-                break;
+                throw new ArgumentOutOfRangeException(nameof(program));
         }
 
         statements.Add(argument

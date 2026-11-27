@@ -39,7 +39,6 @@ public sealed class StructCopyDecisionTests
     }
 
     [Theory]
-    [InlineData(OwnershipKind.Unrestricted)]
     [InlineData(OwnershipKind.Borrowed)]
     [InlineData(OwnershipKind.Frozen)]
     public void ANonOwnedDestinationKeepsTheExistingCopyBehavior(OwnershipKind destination)

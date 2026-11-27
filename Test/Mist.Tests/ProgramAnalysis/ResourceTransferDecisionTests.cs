@@ -28,11 +28,20 @@ public sealed class ResourceTransferDecisionTests
             {
                 foreach(var discipline in Enum.GetValues<SubstructuralDiscipline>())
                 {
-                    foreach(var ownership in new[] { OwnershipKind.Unrestricted, OwnershipKind.Owned })
+                    var substructural = discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine;
+                    cases.Add(shape, discipline, OwnershipKind.Unrestricted, substructural);
+
+                    if(substructural)
                     {
-                        cases.Add(shape, discipline, ownership, discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine);
+                        cases.Add(shape, discipline, OwnershipKind.Owned, true);
                     }
                 }
+            }
+
+            foreach(var shape in new[] { "owned struct", "owned class" })
+            {
+                cases.Add(shape, SubstructuralDiscipline.None, OwnershipKind.Unrestricted, false);
+                cases.Add(shape, SubstructuralDiscipline.None, OwnershipKind.Owned, true);
             }
 
             return cases;
@@ -43,7 +52,14 @@ public sealed class ResourceTransferDecisionTests
     [MemberData(nameof(TrackingCases))]
     public void OwnershipTrackingDependsOnDisciplineAndReferenceOwnership(string shape, SubstructuralDiscipline discipline, OwnershipKind ownership, bool expected)
     {
-        Assert.Equal(expected, OwnershipAnalyzer.Tracked(f.Local("value", f.DisciplinedValue(shape, discipline), ownership)));
+        var value = f.DisciplinedValue(shape.Replace("owned ", "", StringComparison.Ordinal), discipline);
+        if(shape.StartsWith("owned ", StringComparison.Ordinal))
+        {
+            var definition = (ConcreteType)value;
+            definition.Modifiers = definition.Modifiers with { IsOwned = true };
+        }
+
+        Assert.Equal(expected, OwnershipAnalyzer.Tracked(f.Local("value", value, ownership)));
     }
 
     public static TheoryData<string, SubstructuralDiscipline> ArrayElementCases

@@ -17,11 +17,11 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
     }
 
     protected override string Fixtures { get; } = """
-        public class Config : IClonable<Config>
+        public owned class Config : IClonable<Config>
         {
             public int Timeout;
 
-            public Config Clone() { return new Config(); }
+            public owned Config Clone() { return new Config(); }
         }
 
         public class Plain
@@ -29,18 +29,11 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
             public int Value;
         }
 
-        public class Bare
-        {
-            public int Value;
-
-            public Bare Clone() { return new Bare(); }
-        }
-
         public class Sink
         {
             public static void TakesOwned(owned Config c) { }
 
-            public static void TakesPlain(Config c) { }
+            public static void TakesLent(borrowed Config c) { }
 
             public static owned Config Produce() { return new Config(); }
 
@@ -87,32 +80,28 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
 
             public static owned Margin Make() { return new Margin(); }
         }
-
-        public owned class Seeded
-        {
-            public static Config Source = new Config();
-            public owned Config Seed = Source;
-        }
         """;
 
-    protected override string Preamble { get; } = "var shared = new Config();";
+    protected override string Preamble { get; } = "owned var origin = new Config();\nborrowed Config shared = origin;";
 
     [Fact]
-    public void ANonOwnedSourceIsClonedIntoAnOwnedBinding()
+    [Trait("Tier", "3")]
+    public void ALeaseIsClonedIntoAnOwnedBinding()
     {
         _ = Assert.IsType<CloneExpression>(InitializerOf("owned Config c = shared;"));
     }
 
     [Fact]
-    public void APlainBindingIsNotCloned()
+    [Trait("Tier", "3")]
+    public void AnUntieredBindingIsNotCloned()
     {
         _ = Assert.IsType<LocalReferenceExpression>(InitializerOf("Config c = shared;"));
     }
 
     [Theory]
+    [Trait("Tier", "3")]
     [InlineData("owned Config c = new Config();")]
     [InlineData("owned Config c = shared.Clone();")]
-    [InlineData("Bare b = new Bare();\nowned Bare c = b.Clone();")]
     [InlineData("owned Config c = Sink.Produce();")]
     [InlineData("owned Config a = shared;\nowned Config c = a;")]
     public void AnOwnedSourceIsNotClonedAgain(string statements)
@@ -123,6 +112,7 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
     }
 
     [Theory]
+    [Trait("Tier", "3")]
     [InlineData("Sink.TakesOwned(shared);")]
     [InlineData("var v = new Vault(shared);")]
     public void AnOwnedParameterClonesItsArgument(string statement)
@@ -131,10 +121,11 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
     }
 
     [Fact]
-    public void APlainParameterDoesNot()
+    [Trait("Tier", "3")]
+    public void ABorrowedParameterDoesNot()
     {
         Assert.DoesNotContain(
-            ArgumentsIn("Sink.TakesPlain(shared);"), argument => argument is CloneExpression);
+            ArgumentsIn("Sink.TakesLent(shared);"), argument => argument is CloneExpression);
     }
 
     // Intrinsic immutable values are deliberately excluded from implicit cloning. samples/Ownership
@@ -168,16 +159,6 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
         var creation = Assert.IsType<NewExpression>(InitializerOf("owned var origin = new Gear();\nborrowed Gear lent = origin;\nvar k = new Keeper { Held = lent };"));
 
         _ = Assert.IsType<CloneExpression>(Assert.Single(creation.Initializer).Value);
-    }
-
-    [Fact]
-    [Trait("Tier", "3")]
-    public void AnOwnedFieldInitializerClonesASharedSource()
-    {
-        var model = BuildModel("", extraTypes: "", extraPreamble: "", out _);
-        var seeded = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Seeded"]);
-
-        _ = Assert.IsType<CloneExpression>(seeded.FieldsList.Single(field => field.Name == "Seed").Initializer);
     }
 
     [Theory]

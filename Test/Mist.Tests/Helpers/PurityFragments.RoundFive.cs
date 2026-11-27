@@ -106,7 +106,7 @@ internal sealed partial class PurityFragments
         var held = Field(holder, "Held", box, ownership: OwnershipKind.Owned);
         _ = PureConstructor(holder);
         var heldRef = Method(holder, "HeldRef", box, Local with { IsRef = true }, Returning(new FieldReferenceExpression(Node(), held)));
-        var ext = Input("ext", box);
+        var ext = Input("ext", box, unmarked ? OwnershipKind.Unrestricted : OwnershipKind.Borrowed);
         var h = new LocalVariable("h", holder);
         var r = new LocalVariable("r", box) { IsRef = true };
 
@@ -183,7 +183,7 @@ internal sealed partial class PurityFragments
     private IReadOnlyList<Diagnostic> OwnedReturnOfAFreshLocalKeptByAField()
     {
         var nest = HandBuiltModel.Class("Nest");
-        var last = Field(nest, "Last", box);
+        var last = Field(nest, "Last", box, ownership: OwnershipKind.Owned);
         _ = PureConstructor(nest);
         var b = new LocalVariable("b", box);
         var make = new Method("Make", box, [], Local)
@@ -230,7 +230,7 @@ internal sealed partial class PurityFragments
     {
         var tray = HandBuiltModel.Class("Tray");
         tray.Modifiers = Public with { IsReadonly = true };
-        var items = Field(tray, "Items", bag, ownership: OwnershipKind.Owned);
+        var items = Field(tray, "Items", bag);
         _ = PureConstructor(tray);
         var slot = HandBuiltModel.Enum("Slot", tray);
         var a = new EnumMember("A", false, Fresh(tray));
@@ -281,16 +281,17 @@ internal sealed partial class PurityFragments
 
     private IReadOnlyList<Diagnostic> ConstructionHandingOutThis(bool leaks)
     {
-        var leaker = leaks ? HandBuiltModel.Class("Leaker") : HandBuiltModel.OwnedClass("Leaker");
+        var leaker = HandBuiltModel.OwnedClass("Leaker");
         var v = Field(leaker, "V", integer);
+        var keep = new Method("Keep", unit, [new Parameter("l", leaker)], Static) { DeclaringType = probe };
 
         Statement body = leaks
-            ? new ExpressionStatement(Call(Method(probe, "Keep", unit, Static, HandBuiltModel.Block(), Input("l", leaker)), null, 0, new ThisExpression(Node(), leaker)))
+            ? new ExpressionStatement(Call(keep, null, 0, new ThisExpression(Node(), leaker)))
             : new ExpressionStatement(Assign(new FieldReferenceExpression(Node(), v), Literal(integer, 1L)));
 
         var constructor = new Constructor("Leaker", leaker, [], Public) { DeclaringType = leaker, Body = HandBuiltModel.Block(body) };
         leaker.ConstructorsList.Add(constructor);
-        var x = leaks ? new LocalVariable("x", leaker) { Ownership = OwnershipKind.Owned } : OwnedLocal("x", leaker);
+        var x = OwnedLocal("x", leaker);
         var main = Method(probe, "Main", unit, Static, HandBuiltModel.Block(
             new LocalDeclarationStatement(x, new NewExpression(Node(37), leaker, [], constructor, [], []))));
         return Judge(new OwnershipAnalyzer(), main);

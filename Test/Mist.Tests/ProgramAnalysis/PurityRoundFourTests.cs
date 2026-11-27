@@ -19,11 +19,10 @@ public sealed class PurityRoundFourTests
         Admitted("frozen-local-declared-over-an-owned-binding");
     }
 
-    [Theory]
-    [InlineData("frozen-parameter-lent-a-field-of-an-unrestricted-input", "'h.Items'")]
-    public void FrozenParameterLentANonLocalArgument(string fragment, string named)
+    [Fact]
+    public void FrozenParameterLentANonLocalArgument()
     {
-        Refused(fragment, ReadsMutable, named);
+        Refused("frozen-parameter-lent-a-field-of-a-borrowed-input", ReadsMutable, "'h.Items'");
     }
 
     [Fact]
@@ -33,9 +32,9 @@ public sealed class PurityRoundFourTests
     }
 
     [Fact]
-    public void ASharedAliasWithInsufficientReceiverRightsIsLeftToOwnership()
+    public void AReceiverWithInsufficientRightsIsLeftToOwnership()
     {
-        Admitted("with-frozen-receiver-through-a-plain-local");
+        Refused("with-frozen-receiver-through-a-readonly-ref-parameter", ReadsMutable, "Cannot read 'b'");
     }
 
     [Fact]

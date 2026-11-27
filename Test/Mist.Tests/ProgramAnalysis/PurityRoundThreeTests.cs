@@ -19,12 +19,10 @@ public sealed class PurityRoundThreeTests
     private const string AllocatesMutable = "MIST0260";
     private const string NoImplicitConversion = "MIST0157";
 
-    [Theory]
-    [InlineData("owned-binding-initialized-from-an-unrestricted-reference")]
-    [InlineData("owned-binding-initialized-from-a-frozen-reference")]
-    public void OwnedBindingInitializedFromAnUnrestrictedReference(string fragment)
+    [Fact]
+    public void OwnedBindingInitializedFromAFrozenReference()
     {
-        Refused(fragment, OwnedSourceNotOwned, "owned binding 'b'");
+        Refused("owned-binding-initialized-from-a-frozen-reference", OwnedSourceNotOwned, "owned binding 'b'");
     }
 
     [Fact]
@@ -40,7 +38,6 @@ public sealed class PurityRoundThreeTests
     }
 
     [Theory]
-    [InlineData("owned-constructor-parameter-fed-an-unrestricted-reference")]
     [InlineData("owned-constructor-parameter-fed-a-frozen-reference")]
     [InlineData("owned-constructor-parameter-fed-a-plain-local")]
     public void OwnedConstructorParameterFedAnUnrestrictedOrFrozenReference(string fragment)

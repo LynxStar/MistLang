@@ -21,13 +21,11 @@ internal sealed partial class PurityFragments
     {
         return name switch
         {
-            "owned-binding-initialized-from-an-unrestricted-reference" => OwnedBindingInitializedFrom(OwnershipKind.Unrestricted),
-            "owned-binding-initialized-from-a-frozen-reference" => OwnedBindingInitializedFrom(OwnershipKind.Frozen),
+            "owned-binding-initialized-from-a-frozen-reference" => OwnedBindingInitializedFromAFrozenReference(),
             "owned-binding-reassigned-from-an-external" => OwnedBindingReassignedFromAnExternal(),
             "owned-binding-moved-from-an-owned-binding" => OwnedBindingMovedFromAnOwnedBinding(),
             "owned-method-parameter-fed-a-borrowed-reference" => OwnedMethodParameterFedABorrowedReference(),
-            "owned-constructor-parameter-fed-an-unrestricted-reference" => OwnedConstructorParameterFed(Input("ext", box)),
-            "owned-constructor-parameter-fed-a-frozen-reference" => OwnedConstructorParameterFed(Input("f", box, OwnershipKind.Frozen)),
+            "owned-constructor-parameter-fed-a-frozen-reference" => OwnedConstructorParameterFedAFrozenReference(),
             "owned-constructor-parameter-fed-a-plain-local" => OwnedConstructorParameterFedALocal(OwnershipKind.Unrestricted),
             "owned-constructor-parameter-fed-an-owned-local" => OwnedConstructorParameterFedALocal(OwnershipKind.Owned),
             "ref-local-over-a-ref-returning-call-on-a-frozen-receiver" => RefReturningCall(OwnershipKind.Frozen, throughLocal: true),
@@ -71,9 +69,9 @@ internal sealed partial class PurityFragments
         return writer.ToString();
     }
 
-    private IReadOnlyList<Diagnostic> OwnedBindingInitializedFrom(OwnershipKind tier)
+    private IReadOnlyList<Diagnostic> OwnedBindingInitializedFromAFrozenReference()
     {
-        var ext = Input("ext", box, tier);
+        var ext = Input("ext", box, OwnershipKind.Frozen);
         var b = OwnedLocal("b", box);
         var bump = Method(probe, "Bump", integer, PureStatic, HandBuiltModel.Block(
             new LocalDeclarationStatement(b, Ref(ext, 37)),
@@ -113,8 +111,9 @@ internal sealed partial class PurityFragments
         return Judge(new OwnershipAnalyzer(), bump);
     }
 
-    private IReadOnlyList<Diagnostic> OwnedConstructorParameterFed(LocalVariable source)
+    private IReadOnlyList<Diagnostic> OwnedConstructorParameterFedAFrozenReference()
     {
+        var source = Input("f", box, OwnershipKind.Frozen);
         var (holder, constructor) = OwningHolder();
         var h = new LocalVariable("h", holder);
         var bump = Method(probe, "Bump", integer, PureStatic, HandBuiltModel.Block(
@@ -126,7 +125,7 @@ internal sealed partial class PurityFragments
     private IReadOnlyList<Diagnostic> OwnedConstructorParameterFedALocal(OwnershipKind tier)
     {
         var (holder, constructor) = OwningHolder();
-        var b = new LocalVariable("b", box) { Ownership = tier };
+        var b = tier is OwnershipKind.Owned ? OwnedLocal("b", box) : new LocalVariable("b", box) { Ownership = tier };
         var h = new LocalVariable("h", holder);
         var main = Method(probe, "Main", unit, Static, HandBuiltModel.Block(
             new LocalDeclarationStatement(b, new NewExpression(Node(), box, [], box.ConstructorsList[0], [], [])),
@@ -210,7 +209,7 @@ internal sealed partial class PurityFragments
     {
         var holder = HandBuiltModel.Class("Holder");
         var slot = Field(holder, "W", stored, ownership: stored.Modifiers.IsOwned ? OwnershipKind.Owned : OwnershipKind.Unrestricted);
-        var ext = Input("ext", stored);
+        var ext = Input("ext", stored, stored.Modifiers.IsOwned ? OwnershipKind.Borrowed : OwnershipKind.Unrestricted);
         var h = new LocalVariable("h", holder);
         var bump = Method(probe, "Bump", integer, PureStatic, HandBuiltModel.Block(
             new LocalDeclarationStatement(h, new NewExpression(Node(), holder, [], PureConstructor(holder), [], [])),

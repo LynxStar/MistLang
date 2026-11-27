@@ -153,8 +153,8 @@ public sealed class DropInsertionTests
     [Fact]
     public void AFieldIsReleasedAsItsPlanSaysOrElseAsItsDropReads()
     {
-        var shared = new Field("Log", f.Shared, OwnershipKind.Unrestricted, default) { DeclaringType = f.Holder };
-        f.Holder.FieldsList.Add(shared);
+        var log = new Field("Log", f.Once, OwnershipKind.Unrestricted, default) { DeclaringType = f.Holder };
+        f.Holder.FieldsList.Add(log);
         var drop = f.HolderDrop(HandBuiltModel.Block(Run(DropOf(Ref(f.First)))));
         var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
 
@@ -163,7 +163,7 @@ public sealed class DropInsertionTests
         plan.Owe(f.Second);
 
         Assert.Equal(
-            [(f.Second, LifetimeRelease.AtExit), (shared, LifetimeRelease.AtExit)],
+            [(f.Second, LifetimeRelease.AtExit), (log, LifetimeRelease.AtExit)],
             DropInsertion.ReleasedFields(drop, f.Holder, plan));
     }
 

@@ -205,10 +205,10 @@ internal sealed class ReadonlyContextFragments
 
     private IReadOnlyList<Diagnostic> ReadonlyMethodClones(bool chatty)
     {
-        var cloned = HandBuiltModel.Class(chatty ? "Chatty" : "Quiet");
+        var cloned = HandBuiltModel.OwnedClass(chatty ? "Chatty" : "Quiet");
         var stored = Field(cloned, "N", integer, Public);
         var made = Constructor(cloned, Pure);
-        var copy = new LocalVariable("c", cloned);
+        var copy = new LocalVariable("c", cloned) { Ownership = OwnershipKind.Owned, WrittenOwnership = OwnershipKind.Owned };
         var cloning = new List<Statement>();
 
         if(chatty)
@@ -223,10 +223,11 @@ internal sealed class ReadonlyContextFragments
         cloned.MethodsList.Add(new Method("Clone", cloned, [], Public)
         {
             DeclaringType = cloned,
+            ReturnOwnership = OwnershipKind.Owned,
             Body = HandBuiltModel.Block([.. cloning]),
         });
-        var b = Input("b", cloned);
-        var c = new LocalVariable("c", cloned) { Ownership = OwnershipKind.Owned };
+        var b = Input("b", cloned, OwnershipKind.Borrowed);
+        var c = new LocalVariable("c", cloned) { Ownership = OwnershipKind.Owned, WrittenOwnership = OwnershipKind.Owned };
         var take = Method(host, "Take", integer, Readonly, HandBuiltModel.Block(Declare(c, new CloneExpression(Node(), Ref(b))), Return(Access(Ref(c), stored))), b);
         return Judge(take);
     }

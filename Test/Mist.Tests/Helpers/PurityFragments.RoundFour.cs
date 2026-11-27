@@ -21,9 +21,9 @@ internal sealed partial class PurityFragments
         return name switch
         {
             "frozen-local-declared-over-an-owned-binding" => FrozenLocalDeclaredOverAnOwnedBinding(),
-            "frozen-parameter-lent-a-field-of-an-unrestricted-input" => FrozenParameterLent(LentFrom.Field),
+            "frozen-parameter-lent-a-field-of-a-borrowed-input" => FrozenParameterLent(LentFrom.Field),
             "frozen-parameter-lent-an-owned-binding" => FrozenParameterLent(LentFrom.Owned),
-            "with-frozen-receiver-through-a-plain-local" => WithFrozenReceiver(OwnershipKind.Unrestricted),
+            "with-frozen-receiver-through-a-readonly-ref-parameter" => WithFrozenReceiver(OwnershipKind.Unrestricted),
             "with-frozen-receiver-through-a-frozen-parameter" => WithFrozenReceiver(OwnershipKind.Frozen),
             "frozen-copyable-parameter-erased-by-pure-function-type-conversion" => TieredParameterErasedByPureFunctionTypeConversion(OwnershipKind.Frozen),
             "owned-copyable-parameter-erased-by-pure-function-type-conversion" => TieredParameterErasedByPureFunctionTypeConversion(OwnershipKind.Owned),
@@ -91,11 +91,11 @@ internal sealed partial class PurityFragments
 
     private IReadOnlyList<Diagnostic> FrozenParameterLent(LentFrom from)
     {
-        var holder = HandBuiltModel.Class("Holder");
+        var holder = HandBuiltModel.OwnedClass("Holder");
         var items = Field(holder, "Items", box, isReadonly: true);
         var xs = Input("xs", box, OwnershipKind.Frozen);
         var size = Method(probe, "Size", integer, PureStatic, Returning(Access(Ref(xs), n)), xs);
-        var h = Input("h", holder);
+        var h = Input("h", holder, OwnershipKind.Borrowed);
         var mine = OwnedLocal("mine", box);
 
         var (body, inputs) = from switch
@@ -114,14 +114,15 @@ internal sealed partial class PurityFragments
     {
         var get = Method(box, "Get", integer, Pure, Returning(new FieldReferenceExpression(Node(), n)));
         get.DeclaredThisTier = ThisTier.Frozen;
-        var b = Input("b", box, tier);
-        var c = new LocalVariable("c", box);
-
-        var body = tier is OwnershipKind.Frozen
-            ? Returning(Call(get, Ref(b), 37))
-            : HandBuiltModel.Block(new LocalDeclarationStatement(c, Ref(b)), new ReturnStatement(Call(get, Ref(c), 37), integer));
-
-        var read = Method(probe, "Read", integer, PureStatic, body, b);
+        var b = tier is OwnershipKind.Frozen
+            ? Input("b", box, tier)
+            : new LocalVariable("b", box)
+            {
+                IsRef = true,
+                IsReadonly = true,
+                Parameter = new Parameter("b", box, new ParameterModifier(true, true, tier)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) },
+            };
+        var read = Method(probe, "Read", integer, PureStatic, Returning(Call(get, Ref(b), 37)), b);
         return Judge(new PurityAnalyzer(), read);
     }
 
@@ -203,10 +204,16 @@ internal sealed partial class PurityFragments
         var holder = HandBuiltModel.Class("Holder");
         var items = Field(holder, "Items", box, ownership: OwnershipKind.Owned);
         var fresh = PureConstructor(holder);
-        var ext = Input("ext", box);
+        var ext = Input("ext", box, OwnershipKind.Borrowed);
         Expression source = fromThis ? Access(new ThisExpression(Node(), holder), items, 37) : Ref(ext, 37);
         var entry = new ObjectInitializerAssignment(Node(), "Items", source, box, member: new FieldResult(items, holder, []));
-        var wrap = Method(holder, "Wrap", holder, LocalReadonly, Returning(new NewExpression(Node(), holder, [], fresh, [entry], [])), ext);
+        var wrap = new Method("Wrap", holder, [ext.Parameter!], LocalReadonly)
+        {
+            DeclaringType = holder,
+            ReturnOwnership = OwnershipKind.Owned,
+            Body = Returning(new NewExpression(Node(), holder, [], fresh, [entry], [])),
+        };
+        holder.MethodsList.Add(wrap);
         return Judge(new PurityAnalyzer(), wrap);
     }
 

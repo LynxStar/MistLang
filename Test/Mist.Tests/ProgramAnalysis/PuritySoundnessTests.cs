@@ -23,9 +23,9 @@ public sealed class PuritySoundnessTests
     ];
 
     [Fact]
-    public void AnOwnedFieldBehindAStructCopy_IsNotTheCopys()
+    public void AReferenceFieldBehindAStructCopy_IsNotTheCopys()
     {
-        var finding = Assert.Single(Analyze("pure-method-writes-through-an-owned-field-of-a-struct-parameter"));
+        var finding = Assert.Single(Analyze("pure-method-writes-through-a-reference-field-of-a-struct-parameter"));
 
         Assert.Equal(Writes, finding.Number.Value);
         Assert.Contains("'M'", finding.Message, StringComparison.Ordinal);

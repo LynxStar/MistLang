@@ -72,7 +72,7 @@ public sealed class BareRefDecisionTests
             "owned field of a borrowed parameter" => Access(Ref(Parameter("p", f.Holder, Tier("borrowed"))), f.Kept),
             "field of an owned type" => OfOwnedType(),
             "owned field of this" => new FieldReferenceExpression(HandBuiltModel.Node(), f.Kept),
-            "owned local of a struct holding an object" => Ref(new LocalVariable("s", Struct("Held", f.Box)) { Ownership = OwnershipKind.Owned }),
+            "owned local of a struct holding an object" => Ref(new LocalVariable("s", Struct("Held", f.Box, owned: true)) { Ownership = OwnershipKind.Owned }),
             "owned local of a struct holding an int" => Ref(new LocalVariable("s", Struct("Count", Int32, owned: true)) { Ownership = OwnershipKind.Owned }),
             "owned local of an int" => Ref(new LocalVariable("n", Int32) { Ownership = OwnershipKind.Owned }),
             "owned local of a string" => Ref(new LocalVariable("s", f.Model.Type("String")) { Ownership = OwnershipKind.Owned }),

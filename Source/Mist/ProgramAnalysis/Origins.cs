@@ -102,7 +102,7 @@ internal sealed partial class Origins
         return expression switch
         {
             NewExpression allocation when IsView(allocation.Type) => Origin.External,
-            NewExpression allocation => ThisTiers.IsValue(allocation.Type) || !ThisEscapes.Of(allocation) ? Origin.Own : Origin.External,
+            NewExpression allocation => ThisTiers.IsValue(allocation.Type) || !LocalOwnership.Retains(allocation) ? Origin.Own : Origin.External,
             CloneExpression clone => OfClone(clone),
             ArrayCreationExpression or ArrayLiteralExpression or TupleLiteralExpression
                 or AnonymousObjectExpression or StackallocExpression or LambdaExpression

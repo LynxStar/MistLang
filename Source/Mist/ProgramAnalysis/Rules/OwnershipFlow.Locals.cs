@@ -2,7 +2,6 @@ using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -188,7 +187,6 @@ internal sealed partial class OwnershipFlow
 
                 if(into is not null)
                 {
-                    JudgeShared(state, value, $"owned binding '{into.Name}'", Honoured(into) == OwnershipKind.Owned);
                 }
             }
 

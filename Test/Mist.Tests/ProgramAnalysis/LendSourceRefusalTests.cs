@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -154,7 +155,7 @@ public sealed class LendSourceRefusalTests
 
     private Method Use(string tier, IMistType? type = null)
     {
-        var parameter = new Parameter("x", type ?? f.Box, Tier(tier));
+        var parameter = new Parameter("x", type ?? f.Box, Tier(tier)) { DeclarationNode = DeclarationFragments.At<ParameterNode>() };
         return new Method("Use", f.Model.Type("Void"), [parameter], new MemberModifiers { IsStatic = true });
     }
 }

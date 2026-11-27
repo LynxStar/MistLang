@@ -70,7 +70,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
             if(ChainedParameter(root) is { } chained)
             {
                 var argument = (Expression)root.Root;
-                JudgeArgument(context, tiers, argument, argument, chained);
+                JudgeArgument(context, tiers, argument, argument, chained, chained.Modifier);
             }
 
             if(root.Member is Method { DeclaredThisTier: { } declared } method && ReferenceEquals(root.Root, method.Body)
@@ -122,15 +122,15 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
     private static void JudgeArguments(AnalysisContext context, ThisTiers tiers, Expression call, object? node = null)
     {
-        foreach(var (argument, parameter) in CallArguments.Of(node ?? call, context.Model.Clones) ?? [])
+        foreach(var (argument, parameter, taken) in CallArguments.Of(node ?? call, context.Model.Clones) ?? [])
         {
-            JudgeArgument(context, tiers, call, argument, parameter);
+            JudgeArgument(context, tiers, call, argument, parameter, taken);
         }
     }
 
-    private static void JudgeArgument(AnalysisContext context, ThisTiers tiers, Expression call, Expression argument, Parameter parameter)
+    private static void JudgeArgument(AnalysisContext context, ThisTiers tiers, Expression call, Expression argument, Parameter parameter, ParameterModifier taken)
     {
-        if(!JudgeExtraction(context, argument, parameter.Modifier.Ownership, parameter.Modifier.IsRef)
+        if(!JudgeExtraction(context, argument, taken.Ownership, taken.IsRef)
             && PassedByBareRef(argument, parameter.Modifier, context.Model.Clones, context.RootOf(argument)) is var (kind, name))
         {
             context.Report(ProgramAnalysisDiagnostics.OwnedPassedByRef, argument.Node, [argument], new EnumValue(kind), new NameValue(name), new NameValue(parameter.Name));
@@ -164,6 +164,8 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
         {
             LocalReferenceExpression { Local: { IsRef: false } local } when DeclarationTiers.Honoured(local, clones) == OwnershipKind.Owned => ("owned binding", local.Name),
             LocalReferenceExpression { Local: { IsRef: false, Ownership: OwnershipKind.Unrestricted } local } when OwnedTypes.IsOwnedValue(local.Type, clones) => ("owned value", local.Name),
+            LocalReferenceExpression { Local: { IsRef: false } lease } when OwnedTypes.IsOwnedValue(lease.Type, clones)
+                && DeclarationTiers.Honoured(lease, clones) is OwnershipKind.Borrowed or OwnershipKind.Frozen => ("lease", lease.Name),
             FieldReferenceExpression { Field: var field } when OwnedSlots.IsOwned(field, field.DeclaringType, clones) => ("owned field", field.Name),
             MemberAccessExpression { Member: FieldResult { Field: var field } } access when OwnedSlots.IsOwned(field, access.Receiver.Type, clones)
                 => ("owned field", OwnershipFlow.Spelled(access) ?? field.Name),

@@ -72,26 +72,27 @@ public sealed class DeconstructionDecisionTests
         var operand = Ref(Local("pair", Tuple(f.Engine, f.Int32)));
         var first = new Parameter("e", f.Engine, new ParameterModifier(false, false, tier));
         var second = new Parameter("n", f.Int32);
-        var pairs = new List<(Expression, Parameter)>
+        var taken = foreign ? first.Modifier with { Ownership = OwnershipKind.Owned } : first.Modifier;
+        var pairs = new List<CallArgument>
         {
-            (new MemberAccessExpression(HandBuiltModel.Node(90), operand, "Item1", f.Engine), first),
-            (new MemberAccessExpression(HandBuiltModel.Node(90), operand, "Item2", f.Int32), second),
+            new(new MemberAccessExpression(HandBuiltModel.Node(90), operand, "Item1", f.Engine), first, taken),
+            new(new MemberAccessExpression(HandBuiltModel.Node(90), operand, "Item2", f.Int32), second, second.Modifier),
         };
 
         var spread = Assert.Single(Deconstructions.Spreads(pairs));
 
         Assert.Same(operand, spread.Operand);
-        Assert.Equal(consumed, Deconstructions.Consumes(spread.Slots, parameter => foreign && ReferenceEquals(parameter, first)));
+        Assert.Equal(consumed, Deconstructions.Consumes(spread.Slots));
     }
 
     [Fact]
     public void TwoElementReadsWrittenOutAreNoSpread()
     {
         var pair = Local("pair", Tuple(f.Engine, f.Int32));
-        var pairs = new List<(Expression, Parameter)>
+        var pairs = new List<CallArgument>
         {
-            (new MemberAccessExpression(HandBuiltModel.Node(90), Ref(pair), "Item1", f.Engine), new Parameter("e", f.Engine)),
-            (new MemberAccessExpression(HandBuiltModel.Node(90), Ref(pair), "Item2", f.Int32), new Parameter("n", f.Int32)),
+            new(new MemberAccessExpression(HandBuiltModel.Node(90), Ref(pair), "Item1", f.Engine), new Parameter("e", f.Engine), default),
+            new(new MemberAccessExpression(HandBuiltModel.Node(90), Ref(pair), "Item2", f.Int32), new Parameter("n", f.Int32), default),
         };
 
         Assert.Empty(Deconstructions.Spreads(pairs));

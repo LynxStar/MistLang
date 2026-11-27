@@ -365,7 +365,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: InvocationExpression invocation }:
-                foreach(var passed in Passed(invocation.Arguments, invocation.Parameters, state))
+                foreach(var passed in Passed(invocation.Arguments, invocation.Parameters, invocation.Method, state))
                 {
                     yield return passed;
                 }
@@ -379,7 +379,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: NewExpression creation }:
-                foreach(var passed in Passed(creation.Arguments, creation.Constructor?.ParametersList, state))
+                foreach(var passed in Passed(creation.Arguments, creation.Constructor?.ParametersList, creation.Constructor, state))
                 {
                     yield return passed;
                 }
@@ -415,12 +415,13 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
     }
 
     private IEnumerable<(object, bool, Expression)> Passed(
-        IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, Holdings state)
+        IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, Method? callee, Holdings state)
     {
         for(var i = 0; i < arguments.Count; i++)
         {
-            if(Lends(parameters, i)
-                || (IsScoped(arguments[i].Type) && !(parameters is not null && i < parameters.Count && parameters[i].Modifier.Ownership == OwnershipKind.Owned)))
+            var taken = parameters is not null && i < parameters.Count ? ForeignMembers.Taken(parameters[i], callee, arguments[i], OwnedSlots.Clones) : (ParameterModifier?)null;
+
+            if(Lends(taken) || (IsScoped(arguments[i].Type) && taken?.Ownership != OwnershipKind.Owned))
             {
                 continue;
             }
@@ -450,10 +451,9 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         return parameters is not null && index < parameters.Count && parameters[index].Modifier.IsRef;
     }
 
-    private static bool Lends(IReadOnlyList<Parameter>? parameters, int index)
+    private static bool Lends(ParameterModifier? taken)
     {
-        return ByReference(parameters, index)
-            || (parameters is not null && index < parameters.Count && parameters[index].Modifier.Ownership is OwnershipKind.Frozen or OwnershipKind.Borrowed);
+        return taken is { IsRef: true } or { Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed };
     }
 
     /// <summary>

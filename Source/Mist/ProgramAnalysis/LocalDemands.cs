@@ -184,9 +184,9 @@ internal sealed class LocalDemands
 
     private void Arguments(object call)
     {
-        foreach(var (value, parameter) in CallArguments.Of(call, OwnedSlots.Clones) ?? [])
+        foreach(var (value, _, taken) in CallArguments.Of(call, OwnedSlots.Clones) ?? [])
         {
-            var required = parameter.Modifier switch
+            var required = taken switch
             {
                 { Ownership: OwnershipKind.Owned } or { IsRef: true, IsReadonly: false, Ownership: OwnershipKind.Borrowed } => ThisTier.Owned,
                 { Ownership: OwnershipKind.Borrowed } => ThisTier.Borrowed,

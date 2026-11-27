@@ -111,9 +111,9 @@ public sealed class PurityRoundFiveTests
     }
 
     [Fact]
-    public void ConstructionTrustedToBeFreshEvenWhenItsConstructorLeaksThis()
+    public void AConstructionIsFreshAtItsCallerWhenItsConstructorsMoveOfThisToDotNetIsRefusedThere()
     {
-        Refused("construction-whose-constructor-hands-out-this", OwnedSourceNotOwned, "owned binding 'x'");
+        Admitted("construction-whose-constructor-hands-out-this");
     }
 
     [Fact]

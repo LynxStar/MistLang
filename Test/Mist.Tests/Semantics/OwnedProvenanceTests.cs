@@ -32,7 +32,7 @@ public sealed class OwnedProvenanceTests
         var cast = types.Cast(conversion);
 
         Assert.Same(cast, OwnedProvenance.At(NoClones, OwnershipKind.Owned, cast));
-        Assert.Same(cast, Assert.Single(OwnedProvenance.AtParameters(NoClones, [cast], [new Parameter("taken", cast.Type, new ParameterModifier(false, false, OwnershipKind.Owned))])));
+        Assert.Same(cast, Assert.Single(OwnedProvenance.AtParameters(NoClones, [cast], [new Parameter("taken", cast.Type, new ParameterModifier(false, false, OwnershipKind.Owned))], callee: null)));
     }
 
     [Theory]

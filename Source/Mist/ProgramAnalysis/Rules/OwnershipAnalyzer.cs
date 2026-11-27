@@ -32,11 +32,6 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
                 ownedReceiver: root.Member is Method { DeclaredThisTier: ThisTier.Owned }, handOuts: HandOuts.For(root.Root, context));
             flow.Judge(graph, flow.Entry(root));
 
-            if(TierAnalyzer.ChainedParameter(root) is { } chained && root.Member is Constructor { ChainedConstructor: { } target })
-            {
-                flow.JudgeChained((Expression)root.Root, chained, target);
-            }
-
             if(owning is { Body: { } body })
             {
                 JudgeOwnedReturns(context, owning, body, new Origins(body, owning, ScopeKind.Readonly));
@@ -83,7 +78,8 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
     internal static bool YieldsOwned(Expression value, Method? method, Origins origins)
     {
         if((Origins.IsUnchangeable(value.Type) && !OwnedSlots.IsOwnedValue(value.Type))
-            || (Unwrapped(value) is LocalReferenceExpression { Local: var parameter } && DeclarationTiers.RefusesParameter(parameter, OwnedSlots.Clones)))
+            || (Unwrapped(value) is LocalReferenceExpression { Local: var parameter } && DeclarationTiers.RefusesParameter(parameter, OwnedSlots.Clones))
+            || ClrBoundary.RefusedResult(value, OwnedSlots.Clones))
         {
             return true;
         }

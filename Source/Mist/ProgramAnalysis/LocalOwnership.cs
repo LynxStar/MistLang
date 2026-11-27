@@ -235,6 +235,7 @@ internal sealed class LocalOwnership
         return Least(expression, leaf => leaf switch
         {
             CloneExpression { IsPending: true } clone => Applies(clone) ? ThisTier.Owned : Held(clone.Source, lending),
+            _ when ClrBoundary.RefusedResult(leaf, OwnedSlots.Clones) => ThisTier.Owned,
             ThisExpression => self,
             FieldReferenceExpression { Field: var field } when lending && OwnedSlots.IsOwned(field, field.DeclaringType)
                 && (OwnedSlots.IsOwnedValue(leaf.Type) || Origins.IsUnchangeable(leaf.Type)) => ThisTier.Owned,
@@ -273,8 +274,9 @@ internal sealed class LocalOwnership
             NewExpression creation => !Retains(creation),
             CloneExpression clone => !clone.IsPending,
             DefaultExpression or ReplaceExpression or TupleLiteralExpression => true,
-            InvocationExpression call => CloneCalls.YieldsOwned(call) || (call.Signature is { } signature && DeclarationTiers.GivesOwned(signature)),
-            _ => false,
+            InvocationExpression call => CloneCalls.YieldsOwned(call) || (call.Signature is { } signature && DeclarationTiers.GivesOwned(signature))
+                || ClrBoundary.RefusedResult(call, OwnedSlots.Clones),
+            _ => ClrBoundary.RefusedResult(leaf, OwnedSlots.Clones),
         };
     }
 

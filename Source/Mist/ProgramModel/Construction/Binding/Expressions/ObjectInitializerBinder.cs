@@ -1,7 +1,9 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Storm.Runtime;
@@ -63,7 +65,8 @@ internal static class ObjectInitializerBinder
 
         value = OwnedProvenance.At(
             context.ProgramModel.Clones,
-            OwnedProvenance.OwnershipOf(found, holder: null, context.ProgramModel.Clones),
+            found is PropertyResult { Property: var property } && ForeignMembers.Is(property) && OwnedTypes.IsOwnedValue(value.Type, context.ProgramModel.Clones)
+                ? OwnershipKind.Owned : OwnedProvenance.OwnershipOf(found, holder: null, context.ProgramModel.Clones),
             ImplicitConversions.At(NewtypeLiterals.Admit(value, target, context.ProgramModel.TypeInterner)!, target, context.ProgramModel.TypeInterner));
 
         bound.Add(new ObjectInitializerAssignment(named, memberName, value, target, member: found) { IsTargetFailed = lookup.Reported });

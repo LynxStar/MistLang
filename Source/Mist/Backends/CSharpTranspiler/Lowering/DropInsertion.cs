@@ -490,7 +490,7 @@ internal static class DropInsertion
                 continue;
             }
 
-            if(parameters is null || i >= parameters.Count || !parameters[i].Modifier.IsRef)
+            if(parameters is null || i >= parameters.Count || !ForeignMembers.Taken(parameters[i], invocation.Method, invocation.Arguments[i], OwnedSlots.Clones).IsRef)
             {
                 return true;
             }

@@ -1,0 +1,200 @@
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.OwnedSlotFragments;
+
+namespace Mist.Tests.ProgramAnalysis;
+
+/// <summary>
+/// ownership-v3 Requirement 11 over hand-built bodies: an owned value passed to .NET is moved there, a .NET member
+/// is never run on one, a .NET result of an owned type is unproven, and each mistake is one report across every
+/// ownership rule.
+/// </summary>
+[Trait("Tier", "2")]
+public sealed class ClrBoundaryFlowTests
+{
+    private readonly OwnedSlotFragments f = new();
+    private readonly ClassType api = new("Api", "System", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsClrProjected = true } };
+
+    public ClrBoundaryFlowTests()
+    {
+        f.Engine.MethodsList.Add(new Method("Clone", f.Engine, [], DeclarationFragments.Public)
+        {
+            DeclaringType = f.Engine,
+            ReturnOwnership = OwnershipKind.Owned,
+            Body = HandBuiltModel.Block(new ReturnStatement(New(f.Engine), f.Engine)),
+        });
+    }
+
+    [Theory]
+    [InlineData("an owned value used after it is passed to .NET", "MIST0227")]
+    [InlineData("an owned value passed twice to .NET 'in' parameters", "MIST0227")]
+    [InlineData("an owned value used after a .NET setter takes it", "MIST0227")]
+    [InlineData("an owned value used after it is passed to a .NET constructor", "MIST0227")]
+    [InlineData("a clone passed to .NET, the original used after", null)]
+    [InlineData("a linear value passed to .NET", "MIST0598")]
+    [InlineData("a linear value given to a .NET setter", "MIST0598")]
+    [InlineData("a .NET method called on an owned value", "MIST0596")]
+    [InlineData("an owned value passed to .NET by bare ref", "MIST0509")]
+    [InlineData("an owned value stored in a .NET field", "MIST0486")]
+    [InlineData("an owned value taken from a .NET call", "MIST0597")]
+    [InlineData("an owned value interpolated", "MIST0596")]
+    [InlineData("an owned value concatenated", "MIST0596")]
+    [InlineData("a copyable value passed to .NET, used after", null)]
+    public void AnOwnedValueCrossesIntoDotNetOnlyAsAMoveAndIsOneReport(string program, string? expected)
+    {
+        var e = Written("e", f.Engine);
+        var x = Local("x", f.Engine, infers: true);
+        var n = Local("n", f.Int32);
+        var write = Native("WriteLine", Parameter("value", f.Model.Type("Object"), OwnershipKind.Unrestricted));
+        var statements = program switch
+        {
+            "an owned value used after it is passed to .NET" => [Declare(e, New(f.Engine)), Run(Pass(write, Ref(e))), Run(CallOn(Ref(e, 37), f.Rev))],
+            "an owned value passed twice to .NET 'in' parameters" =>
+                [Declare(e, New(f.Engine)), Run(Pass(Native("Pair", In("left"), In("right")), Ref(e), Ref(e, 37)))],
+            "an owned value used after a .NET setter takes it" => [Declare(e, New(f.Engine)), Run(Assign(Indexed(), Ref(e))), Run(CallOn(Ref(e, 37), f.Rev))],
+            "an owned value used after it is passed to a .NET constructor" => [Declare(e, New(f.Engine)), Run(Made(Ref(e))), Run(CallOn(Ref(e, 37), f.Rev))],
+            "a clone passed to .NET, the original used after" =>
+                [Declare(e, New(f.Engine)), Run(Pass(write, new CloneExpression(HandBuiltModel.Node(), Ref(e)))), Run(CallOn(Ref(e, 37), f.Rev))],
+            "a linear value passed to .NET" => Obligation(t => Pass(write, Ref(t, 37))),
+            "a linear value given to a .NET setter" => Obligation(t => Assign(Indexed(), Ref(t, 37))),
+            "a .NET method called on an owned value" => [Declare(e, New(f.Engine)), Run(CallOn(Ref(e, 37), Projected("Describe")))],
+            "an owned value passed to .NET by bare ref" =>
+                [Declare(e, New(f.Engine)), Run(Pass(Native("Bump", new Parameter("x", f.Engine, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref))), Ref(e, 37)))],
+            "an owned value stored in a .NET field" => [Declare(e, New(f.Engine)), Run(Assign(Access(Ref(Local("slot", api)), Pending()), Ref(e, 37)))],
+            "an owned value taken from a .NET call" => [Declare(x, Pass(Native("Find", f.Engine), [], 37)), Run(CallOn(Ref(x), f.Rev))],
+            "an owned value interpolated" => [Declare(e, New(f.Engine)), Run(new InterpolatedStringExpression(HandBuiltModel.Node(), [new InterpolatedStringHole(Ref(e, 37))], f.Model.Type("String")))],
+            "an owned value concatenated" => [Declare(e, New(f.Engine)), Run(Concatenated(Ref(e, 37)))],
+            _ => [Declare(n, HandBuiltModel.Literal(f.Int32, 1)), Run(Pass(write, Ref(n))), Run(Ref(n))],
+        };
+        var body = HandBuiltModel.Block(statements);
+
+        var found = Every(body);
+
+        Assert.Equal(expected is null ? [] : [expected], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+    }
+
+    [Theory]
+    [InlineData("a Mist member's bare GetHashCode", "MIST0596")]
+    [InlineData("a constructor handing its own this to .NET", "MIST0264")]
+    [InlineData("a constructor handing a clone of its this to .NET", null)]
+    [InlineData("a linear constructor handing its own this to .NET", "MIST0598")]
+    public void ThisCrossesIntoDotNetOnlyWhereTheMemberOwnsIt(string program, string? expected)
+    {
+        var owner = program.StartsWith("a linear", StringComparison.Ordinal) ? f.Ticket : f.Engine;
+        var write = Native("WriteLine", Parameter("value", f.Model.Type("Object"), OwnershipKind.Unrestricted));
+        Expression self = new ThisExpression(HandBuiltModel.Node(37), owner);
+        var statement = program switch
+        {
+            "a Mist member's bare GetHashCode" => Run(new InvocationExpression(HandBuiltModel.Node(37), new MethodReferenceExpression(HandBuiltModel.Node(37), Universal()), [], f.Int32, Universal(), [])),
+            "a constructor handing a clone of its this to .NET" => Run(Pass(write, new CloneExpression(HandBuiltModel.Node(), self))),
+            _ => Run(Pass(write, self)),
+        };
+        var body = HandBuiltModel.Block(statement);
+        object member = program == "a Mist member's bare GetHashCode"
+            ? new Method("Hash", f.Int32, [], DeclarationFragments.Public) { DeclaringType = owner, Body = body }
+            : new Constructor(owner.Name, owner, [], DeclarationFragments.Public) { DeclaringType = owner, Body = body };
+
+        var found = Every(body, owner, member);
+
+        Assert.Equal(expected is null ? [] : [expected], found.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    private List<Diagnostic> Every(Block body, MistType? owner = null, object? member = null)
+    {
+        return
+        [
+            .. f.Model.Analyze(new OwnershipAnalyzer(), body, owner: owner, member: member), .. f.Model.Analyze(new HandOutAnalyzer(), body, owner: owner, member: member),
+            .. f.Model.Analyze(new ClrBoundaryAnalyzer(), body, owner: owner, member: member), .. f.Model.Analyze(new TierAnalyzer(), body, owner: owner, member: member),
+            .. f.Model.Analyze(new TierInferenceAnalyzer(), body, owner: owner, member: member),
+        ];
+    }
+
+    private Statement[] Obligation(Func<LocalVariable, Expression> handed)
+    {
+        var t = Local("t", f.Ticket);
+        return [Declare(t, New(f.Ticket)), Run(handed(t))];
+    }
+
+    private Method Native(string name, params Parameter[] parameters)
+    {
+        return Native(name, f.Void, parameters);
+    }
+
+    private Method Native(string name, IMistType returns, params Parameter[] parameters)
+    {
+        return new Method(name, returns, [.. parameters], new MemberModifiers { IsStatic = true, IsClrProjected = true }) { DeclaringType = api };
+    }
+
+    private Method Projected(string name)
+    {
+        return new Method(name, f.Model.Type("String"), [], new MemberModifiers { IsClrProjected = true }) { DeclaringType = api };
+    }
+
+    private Parameter In(string name)
+    {
+        return new Parameter(name, f.Model.Type("Object"), new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.In));
+    }
+
+    private IndexExpression Indexed()
+    {
+        var list = Local("list", api);
+        var indexer = new Indexer(f.Model.Type("Object"), [new Parameter("index", f.Int32)], new MemberModifiers { IsClrProjected = true }) { DeclaringType = api };
+        return new IndexExpression(HandBuiltModel.Node(), Ref(list), HandBuiltModel.Literal(f.Int32, 0), f.Model.Type("Object")) { Indexer = indexer };
+    }
+
+    private NewExpression Made(Expression argument)
+    {
+        var constructor = new Constructor("Api", api, [Parameter("value", f.Model.Type("Object"), OwnershipKind.Unrestricted)], new MemberModifiers { IsClrProjected = true }) { DeclaringType = api };
+        return new NewExpression(HandBuiltModel.Node(), api, [argument], constructor, [], [f.Model.Type("Object")]);
+    }
+
+    private Field Pending()
+    {
+        return new Field("Pending", f.Model.Type("Object"), OwnershipKind.Unrestricted, new MemberModifiers { IsClrProjected = true }) { DeclaringType = api };
+    }
+
+    private BinaryExpression Concatenated(Expression value)
+    {
+        var text = f.Model.Type("String");
+        text.Modifiers = new MemberModifiers { IsIntrinsic = true, IsOwned = true, IsReadonly = true };
+        return new BinaryExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(text, "x"), BinaryOperatorKind.Add, value, text);
+    }
+
+    private Method Universal()
+    {
+        var assembly = new AssemblyScope(new ProgramScope(f.Model.Model), new MistAssembly("Standard", MistAssemblyKind.Standard), f.Model.Model, new DiagnosticBag());
+        var block = new ExtensionBlock("self", "Standard", new ExtensionScope(new FileScope(assembly, f.Model.Model, new DiagnosticBag())), null)
+        {
+            ResolvedReceiverType = UnknownType.Instance,
+        };
+
+        return new Method("GetHashCode", f.Int32, [], DeclarationFragments.Public) { DeclaringBlock = block, Body = HandBuiltModel.Block() };
+    }
+
+    private static InvocationExpression Pass(Method method, params Expression[] arguments)
+    {
+        return Pass(method, arguments, 0);
+    }
+
+    private static InvocationExpression Pass(Method method, Expression[] arguments, int offset)
+    {
+        return new InvocationExpression(
+            HandBuiltModel.Node(offset), new MethodReferenceExpression(HandBuiltModel.Node(), method), arguments, method.ReturnType, method,
+            [.. method.ParametersList.Select(parameter => parameter.Type)]);
+    }
+
+    private static LocalVariable Written(string name, IMistType type)
+    {
+        return new LocalVariable(name, type) { Ownership = OwnershipKind.Owned, WrittenOwnership = OwnershipKind.Owned, DeclarationNode = HandBuiltModel.Node(37) };
+    }
+}

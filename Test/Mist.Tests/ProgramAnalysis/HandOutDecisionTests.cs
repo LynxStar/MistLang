@@ -139,13 +139,13 @@ public sealed class HandOutDecisionTests
     [InlineData("a .NET-projected callee", true)]
     [InlineData("an intrinsic callee", true)]
     [InlineData("a callee of an intrinsic type", true)]
-    [InlineData("a parameter with no Mist declaration", true)]
+    [InlineData("a node-less parameter of a Mist callee", false)]
     [InlineData("a Mist parameter", false)]
     [InlineData("a parameter of a specialized extension member", false)]
     [InlineData("a function value", false)]
     [InlineData("a .NET-projected property", true)]
     [InlineData("a Mist property", false)]
-    public void AForeignDestinationKeepsItsOwnHandling(string destination, bool foreign)
+    public void OnlyADotNetDestinationTakesWhatItIsGiven(string destination, bool foreign)
     {
         var parameter = new Parameter("s", shape) { DeclarationNode = DeclarationFragments.At<ParameterNode>() };
         var host = HandBuiltModel.Class("Host");
@@ -154,7 +154,7 @@ public sealed class HandOutDecisionTests
             "a .NET-projected callee" => (Method(new MemberModifiers { IsClrProjected = true }, host, parameter), parameter),
             "an intrinsic callee" => (Method(new MemberModifiers { IsIntrinsic = true }, host, parameter), parameter),
             "a callee of an intrinsic type" => (Method(default, model.Type("String"), parameter), parameter),
-            "a parameter with no Mist declaration" => (Method(default, host, new Parameter("s", shape)), new Parameter("s", shape)),
+            "a node-less parameter of a Mist callee" => (Method(default, host, new Parameter("s", shape)), new Parameter("s", shape)),
             "a Mist parameter" => (Method(default, host, parameter), parameter),
             "a parameter of a specialized extension member" => Specialized(parameter),
             "a function value" => (null, null),
@@ -162,7 +162,7 @@ public sealed class HandOutDecisionTests
             _ => (null, new Property("P", shape, default) { DeclaringType = host }),
         };
 
-        Assert.Equal(foreign, HandOuts.Foreign(callee, target));
+        Assert.Equal(foreign, HandOuts.Taken(callee, target));
     }
 
     private (IMistType From, IMistType To) Pair(string pair)

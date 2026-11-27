@@ -2,7 +2,6 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -70,16 +69,16 @@ internal sealed partial class OwnershipFlow
         return false;
     }
 
-    private static Action? CallAction(Expression argument, Parameter parameter)
+    private static Action? CallAction(Expression argument, ParameterModifier taken)
     {
-        return parameter.Modifier switch
+        return taken switch
         {
             { Direction: ByRefDirection.Out } => null,
             { IsRef: true, IsReadonly: true } => Action.View,
             { IsRef: true } => Action.Write,
             { Ownership: OwnershipKind.Borrowed } => Action.Borrow,
             { Ownership: OwnershipKind.Frozen } => Action.Freeze,
-            _ when ConsumesResultArgument(argument, parameter) => Action.Move,
+            _ when ConsumesResultArgument(argument, taken) => Action.Move,
             _ => Action.Read,
         };
     }

@@ -207,7 +207,7 @@ public sealed class OwnershipRefusalTests
     [InlineData("field-assigned-on-readonly-parameter", "MIST0252")]
     [InlineData("field-write-while-frozen", "MIST0229")]
     [InlineData("frozen-to-borrowed-parameter", "MIST0230")]
-    [InlineData("handed-to-a-static-method-then-returned-owned", "MIST0263")]
+    [InlineData("handed-to-a-static-method-then-returned-owned", "MIST0227")]
     [InlineData("lambda-captures-borrowed-parameter", "MIST0269")]
     [InlineData("lambda-captures-frozen-parameter", "MIST0269")]
     [InlineData("lambda-captures-owned-binding", "MIST0269")]
@@ -332,8 +332,8 @@ public sealed class OwnershipRefusalTests
     }
 
     [Theory]
-    [InlineData("handed-to-a-static-method-then-returned-owned", "'c' was handed to parameter 'c' of 'Keep' without a move")]
-    public void AHandoffRefusalNamesTheRecipient(string caseName, string named)
+    [InlineData("handed-to-a-static-method-then-returned-owned", "'c' has been moved")]
+    public void AHandoffToDotNetIsAMove(string caseName, string named)
     {
         Assert.Contains(named, Assert.Single(new OwnershipFragments().Analyze(caseName)).Message, StringComparison.Ordinal);
     }

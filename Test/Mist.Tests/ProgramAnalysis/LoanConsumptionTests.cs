@@ -26,7 +26,7 @@ public sealed class LoanConsumptionTests
                 (OwnershipKind.Unrestricted, true, false),
             })
             {
-                foreach(var action in new[] { "drop", "move", "return", "plain" })
+                foreach(var action in new[] { "drop", "move", "return" })
                 {
                     cases.Add(ownership, byRef, readOnly, action);
                 }
@@ -44,8 +44,7 @@ public sealed class LoanConsumptionTests
         var lease = new LocalVariable("lease", f.Token) { Parameter = parameter, Ownership = ownership, IsRef = byRef, IsReadonly = readOnly };
         var a = f.Local("a");
         var b = f.Local("b");
-        var sink = new Method("Take", f.Void, [Owned("value", f.Token, action == "plain" ? OwnershipKind.Unrestricted : OwnershipKind.Owned)],
-            new MemberModifiers { IsStatic = true, IsClrProjected = action == "plain" })
+        var sink = new Method("Take", f.Void, [Owned("value", f.Token, OwnershipKind.Owned)], new MemberModifiers { IsStatic = true })
         { DeclaringType = f.Sink };
         Statement consuming = action switch
         {

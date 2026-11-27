@@ -45,7 +45,7 @@ public sealed class CallArgumentsTests
         IReadOnlyList<(Expression, Parameter)> expected = shape is "binary" or "compound" ? [(a, left), (e, right)] : [(e, right)];
 
         Assert.True(CallArguments.IsOperatorCall(node));
-        Assert.Equal(expected, CallArguments.Of(node, f.Clones)!);
+        Assert.Equal(expected, CallArguments.Of(node, f.Clones)!.Select(pair => (pair.Argument, pair.Parameter)));
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public sealed class CallArgumentsTests
         var pairs = CallArguments.Of(OwnedSlotFragments.Call(method, one, two, three), f.Clones)!;
 
         IReadOnlyList<(Expression, Parameter)> expected = [(one, first), (two, rest), (three, rest)];
-        Assert.Equal(expected, pairs);
+        Assert.Equal(expected, pairs.Select(pair => (pair.Argument, pair.Parameter)));
     }
 
     [Theory]
@@ -93,7 +93,7 @@ public sealed class CallArgumentsTests
         var pairs = CallArguments.Of(OwnedSlotFragments.Call(method, argument), f.Clones)!;
 
         IReadOnlyList<(Expression, Parameter)> expected = kept ? [(argument, parameter)] : [];
-        Assert.Equal(expected, pairs);
+        Assert.Equal(expected, pairs.Select(pair => (pair.Argument, pair.Parameter)));
     }
 
     private LocalReferenceExpression Value(string name)

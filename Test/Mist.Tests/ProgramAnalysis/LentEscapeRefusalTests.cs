@@ -24,7 +24,6 @@ public sealed class LentEscapeRefusalTests
     [InlineData("S3", "store readonly ref 'x' in 'Hook.S'")]
     [InlineData("S4", "store borrowed 'x' in 'Hook.S'")]
     [InlineData("S6", "return borrowed 'x' from 'Leak'")]
-    [InlineData("S7", "pass borrowed 'x' to unrestricted parameter 'item' of 'Add'")]
     [InlineData("S8", "store borrowed 'x' in an element of 'a'")]
     [InlineData("S9", "store borrowed 'x' in 'X'")]
     [InlineData("S10", "store borrowed 'x' in 'X'")]
@@ -35,19 +34,13 @@ public sealed class LentEscapeRefusalTests
     [InlineData("deconstructed", "store borrowed 'x' in 'Hook.S'")]
     [InlineData("reassigned alias", "store borrowed 'x' in 'Hook.S'")]
     [InlineData("pattern", "store borrowed 'x' in 'Hook.S'")]
-    [InlineData("function value", "pass borrowed 'x' to a function value")]
     [InlineData("coalescing", "store borrowed 'x' in 'Hook.S'")]
     [InlineData("ref local", "store borrowed 'x' in 'r', which refers to 'Hook.S'")]
     [InlineData("owned field of a lent holder", "store borrowed 'p' in 'Hook.S'")]
-    [InlineData("constructor argument", "pass borrowed 'x' to unrestricted parameter 'p' of 'W'")]
-    [InlineData("chain argument", "pass borrowed 'x' to unrestricted parameter 'p' of 'W'")]
-    [InlineData("frozen chain argument", "pass frozen 'x' to unrestricted parameter 'p' of 'W'")]
     [InlineData("captured outer local", "store borrowed 'x' in 'kept', declared outside this closure")]
     [InlineData("captured outer local through an alias", "store borrowed 'x' in 'kept', declared outside this closure")]
     [InlineData("local outliving the lend's block", "store borrowed 'o' in 'kept', declared outside the block that holds 'o'")]
     [InlineData("local a closure captures", "store borrowed 'x' in 't', which a closure captures")]
-    [InlineData("collection element", "pass borrowed 'x' to unrestricted parameter 'item' of 'Add'")]
-    [InlineData("params argument", "pass borrowed 'x' to unrestricted parameter 'rest' of 'Log'")]
     [InlineData("local outliving the lend's enclosing block", "store borrowed 'o' in 'kept', declared outside the block that holds 'o'")]
     [InlineData("ref local naming a local outliving the lend's block", "store borrowed 'o' in 'kept', declared outside the block that holds 'o'")]
     [InlineData("inferred loan of an owned local", "store readonly ref 'y' in 'Hook.S'")]
@@ -60,6 +53,24 @@ public sealed class LentEscapeRefusalTests
         Assert.Equal("MIST0508", diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
         Assert.StartsWith($"Cannot {message}:", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("S7", "parameter 'item'")]
+    [InlineData("constructor argument", "parameter 'p'")]
+    [InlineData("chain argument", "parameter 'p'")]
+    [InlineData("frozen chain argument", "parameter 'p'")]
+    [InlineData("collection element", "parameter 'item'")]
+    [InlineData("params argument", "parameter 'rest'")]
+    public void ALeasePassedToDotNetIsAMoveTheLeaseCannotMake(string program, string destination)
+    {
+        var (root, owner, member) = Program(program);
+
+        var diagnostic = Assert.Single(f.Analyze(new OwnershipAnalyzer(), root, owner, member));
+
+        Assert.Equal("MIST0264", diagnostic.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+        Assert.Contains($"owned {destination}", diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Theory]

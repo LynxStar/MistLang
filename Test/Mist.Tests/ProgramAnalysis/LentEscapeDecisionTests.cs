@@ -15,19 +15,6 @@ public sealed class LentEscapeDecisionTests
     private readonly LendFragments f = new();
 
     [Theory]
-    [InlineData("unrestricted", true)]
-    [InlineData("borrowed", false)]
-    [InlineData("frozen", false)]
-    [InlineData("readonly ref", false)]
-    [InlineData("owned", false)]
-    [InlineData("ref", false)]
-    [InlineData("out", false)]
-    public void OnlyAnUnrestrictedParameterKeepsWhatItIsPassed(string tier, bool keeps)
-    {
-        Assert.Equal(keeps, OwnershipFlow.Keeps(Tier(tier)));
-    }
-
-    [Theory]
     [InlineData(0, "x")]
     [InlineData(1, "rest")]
     [InlineData(2, "rest")]

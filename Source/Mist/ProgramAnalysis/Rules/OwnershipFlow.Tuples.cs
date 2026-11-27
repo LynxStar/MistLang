@@ -1,5 +1,4 @@
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 
@@ -39,7 +38,6 @@ internal sealed partial class OwnershipFlow
                 if(!RefusedInCall(call, moved, element, Action.Move))
                 {
                     JudgeAction(state, moved, element, Action.Move);
-                    JudgeShared(state, element, "an owned tuple", owned: true);
                 }
 
                 call = Hold(call, moved, element, Action.Move);
@@ -115,7 +113,6 @@ internal sealed partial class OwnershipFlow
             else if(Tracked(source) && MovesInto(target, source))
             {
                 JudgeAction(state, source, element, Action.Move);
-                JudgeShared(state, element, $"owned binding '{target.Name}'", Honoured(target) == OwnershipKind.Owned);
             }
         }
     }

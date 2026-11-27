@@ -101,14 +101,17 @@ public sealed class HandOutRefusalTests
         Assert.Empty(AllOwnershipRules(body));
     }
 
-    [Fact]
-    public void ANetParameterKeepsItsOwnHandling()
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void OnlyADotNetCalleeTakesWhatItIsGivenWhateverItsParameterLacks(bool projected, bool refused)
     {
         var e = Written("e", f.Engine, OwnershipKind.Owned);
-        var native = Static("WriteLine", f.Void, Parameter("value", shape, OwnershipKind.Unrestricted));
+        var callee = Static("WriteLine", f.Void, Parameter("value", shape, OwnershipKind.Unrestricted));
+        var native = projected ? new Method(callee.Name, f.Void, [.. callee.ParametersList], callee.Modifiers with { IsClrProjected = true }) : callee;
         var body = HandBuiltModel.Block(Declare(e, New(f.Engine)), Run(Pass(native, Conversion(Ref(e, 37), shape))));
 
-        Assert.Empty(f.Model.Analyze(new HandOutAnalyzer(), body));
+        Assert.Equal(refused ? ["MIST0486"] : [], f.Model.Analyze(new HandOutAnalyzer(), body).Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Theory]

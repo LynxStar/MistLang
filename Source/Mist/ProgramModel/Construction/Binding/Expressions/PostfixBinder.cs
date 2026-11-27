@@ -280,7 +280,7 @@ internal static partial class PostfixBinder
             node, callee,
             OwnedProvenance.AtParameters(
                 context.ProgramModel.Clones,
-                ImplicitConversions.AtParameters(bound, selected, parameterTypes, interner), selected.ParametersList),
+                ImplicitConversions.AtParameters(bound, selected, parameterTypes, interner), selected.ParametersList, selected),
             returnType, selected, parameterTypes)
         {
             IsImplicit = isImplicit,

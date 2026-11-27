@@ -1,7 +1,6 @@
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis;
@@ -34,20 +33,19 @@ internal static class Deconstructions
         };
     }
 
-    public static IEnumerable<(Expression Operand, IReadOnlyList<(Expression Argument, Parameter Parameter)> Slots)> Spreads(
-        IEnumerable<(Expression Argument, Parameter Parameter)> pairs)
+    public static IEnumerable<(Expression Operand, IReadOnlyList<CallArgument> Slots)> Spreads(IEnumerable<CallArgument> pairs)
     {
         return pairs
             .Where(pair => pair.Argument is MemberAccessExpression { Member: null, MemberName: var name } access
                 && name.StartsWith("Item", StringComparison.Ordinal) && !ReferenceEquals(access.Node, access.Receiver.Node))
             .GroupBy(pair => ((MemberAccessExpression)pair.Argument).Receiver, ReferenceEqualityComparer.Instance)
             .Where(group => group.Count() > 1)
-            .Select(group => ((Expression)group.Key!, (IReadOnlyList<(Expression, Parameter)>)group.ToList()));
+            .Select(group => ((Expression)group.Key!, (IReadOnlyList<CallArgument>)group.ToList()));
     }
 
-    public static bool Consumes(IReadOnlyList<(Expression Argument, Parameter Parameter)> slots, Func<Parameter, bool> foreign)
+    public static bool Consumes(IReadOnlyList<CallArgument> slots)
     {
-        return slots.Any(slot => slot.Parameter.Modifier is { Ownership: OwnershipKind.Owned, IsRef: false } || foreign(slot.Parameter));
+        return slots.Any(slot => slot.Taken is { Ownership: OwnershipKind.Owned, IsRef: false });
     }
 
     public static bool IsSplit(TupleLiteralExpression literal, IReadOnlyDictionary<object, object> parents)

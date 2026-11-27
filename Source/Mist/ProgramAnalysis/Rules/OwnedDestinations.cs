@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -30,7 +31,8 @@ internal static class OwnedDestinations
                 Require(context, field.Initializer, $"owned field '{field.Name}'", method, origins);
                 break;
 
-            case Constructor { ChainedConstructor: not null } when TierAnalyzer.ChainedParameter(root) is { } chained && IsOwned(chained):
+            case Constructor { ChainedConstructor: { } target } when TierAnalyzer.ChainedParameter(root) is { } chained
+                && (IsOwned(chained) || ForeignMembers.Taken(chained, target, (Expression)root.Root, context.Model.Clones) != chained.Modifier):
                 Require(context, (Expression)root.Root, $"owned parameter '{chained.Name}'", method, origins);
                 break;
         }
@@ -165,8 +167,8 @@ internal static class OwnedDestinations
         }
     }
 
-    internal static IEnumerable<(Expression Operand, IReadOnlyList<(Expression Argument, Parameter Parameter)> Slots)> ConsumedSpreads(
-        object call, IReadOnlyList<(Expression Argument, Parameter Parameter)> pairs, TypeInterner? interner)
+    internal static IEnumerable<(Expression Operand, IReadOnlyList<CallArgument> Slots)> ConsumedSpreads(
+        object call, IReadOnlyList<CallArgument> pairs, TypeInterner? interner)
     {
         return Spreads(call, pairs, interner, refused: false);
     }
@@ -177,28 +179,19 @@ internal static class OwnedDestinations
             && literal.Elements.All(element => OwnedTypes.Holdable(element.Type, clones));
     }
 
-    private static IEnumerable<(Expression Operand, IReadOnlyList<(Expression Argument, Parameter Parameter)> Slots)> RefusedSpreads(
-        object call, IReadOnlyList<(Expression Argument, Parameter Parameter)> pairs, TypeInterner? interner)
+    private static IEnumerable<(Expression Operand, IReadOnlyList<CallArgument> Slots)> RefusedSpreads(
+        object call, IReadOnlyList<CallArgument> pairs, TypeInterner? interner)
     {
         return Spreads(call, pairs, interner, refused: true);
     }
 
-    private static IEnumerable<(Expression Operand, IReadOnlyList<(Expression Argument, Parameter Parameter)> Slots)> Spreads(
-        object call, IReadOnlyList<(Expression Argument, Parameter Parameter)> pairs, TypeInterner? interner, bool refused)
+    private static IEnumerable<(Expression Operand, IReadOnlyList<CallArgument> Slots)> Spreads(
+        object call, IReadOnlyList<CallArgument> pairs, TypeInterner? interner, bool refused)
     {
-        return Deconstructions.Spreads(pairs).Where(spread => Deconstructions.Consumes(spread.Slots, parameter => HandOuts.Foreign(Callee(call), parameter))
-            && refused == HandOuts.RefusesAny(spread.Slots.Where(slot => !HandOuts.Foreign(Callee(call), slot.Parameter)).Select(slot => (slot.Argument.Type, slot.Parameter.Type)), OwnedSlots.Clones, interner));
-    }
+        var foreign = ForeignMembers.Is(CallArguments.Callee(call));
 
-    private static Method? Callee(object call)
-    {
-        return call switch
-        {
-            InvocationExpression invocation => invocation.Method,
-            NewExpression creation => creation.Constructor,
-            ObjectInitializerAssignment entry => entry.Add,
-            _ => null,
-        };
+        return Deconstructions.Spreads(pairs).Where(spread => Deconstructions.Consumes(spread.Slots)
+            && refused == (!foreign && HandOuts.RefusesAny(spread.Slots.Select(slot => (slot.Argument.Type, slot.Parameter.Type)), OwnedSlots.Clones, interner)));
     }
 
     private static bool RefusedSplit(AnalysisContext context, object node, Expression operand)
@@ -283,9 +276,10 @@ internal static class OwnedDestinations
     }
 
     private static void Arguments(
-        AnalysisContext context, IReadOnlyList<(Expression Argument, Parameter Parameter)> arguments, Method? method, Origins origins)
+        AnalysisContext context, IReadOnlyList<CallArgument> arguments, Method? method, Origins origins)
     {
-        foreach(var (argument, parameter) in arguments.Where(pair => IsOwned(pair.Parameter)))
+        foreach(var (argument, parameter) in arguments.Where(pair => pair.Taken.Ownership == OwnershipKind.Owned
+            && (pair.Taken == pair.Parameter.Modifier ? !pair.Parameter.IsFlattened : !ClrBoundary.Obligation(pair.Argument.Type))))
         {
             Require(context, argument, $"owned parameter '{parameter.Name}'", method, origins);
         }
@@ -347,6 +341,14 @@ internal static class OwnedDestinations
         var localSource = Unwrapped(value) as LocalReferenceExpression;
         if(localSource is { Local: var failed } && locals.Failed(failed))
         {
+            return;
+        }
+
+        if(method is Constructor && Unwrapped(value) is ThisExpression && OwnedTypes.IsOwnedValue(value.Type, context.Model.Clones))
+        {
+            context.Report(
+                ProgramAnalysisDiagnostics.OwnedSourceNotOwned, value.Node, [value], new NameValue(destination),
+                new NameValue("'this' is the object this constructor is building, which the construction's caller will own"));
             return;
         }
 

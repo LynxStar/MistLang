@@ -2,7 +2,6 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -12,9 +11,9 @@ namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
 /// Enforces <see cref="ProgramAnalysisDiagnostics.LentReferenceEscapes"/> (ownership-system Requirements 4.4, 5.2,
-/// 6.2, 11 and 12.2 to 12.4); a constructor chain's unrestricted parameter, a closure capture and a local that
-/// outlives the binding keep it too. A bare <c>ref</c> parameter carries no ownership, so neither its value nor a
-/// pass to one is judged here.
+/// 6.2, 11 and 12.2 to 12.4); a closure capture and a local that outlives the binding keep it too. A bare <c>ref</c>
+/// parameter carries no ownership, so neither its value nor a pass to one is judged here. Nothing is lent to a .NET
+/// parameter: an owned value passed there is moved, so a lease is cloned or refused as for an owned parameter.
 /// </summary>
 internal sealed partial class OwnershipFlow
 {
@@ -42,18 +41,6 @@ internal sealed partial class OwnershipFlow
 
                 break;
 
-            case InvocationExpression invocation:
-                HandOff(state, invocation, invocation.Arguments, invocation.Method is { } called ? $"'{called.Name}'" : "a function value");
-                break;
-
-            case NewExpression creation:
-                HandOff(state, creation, creation.Arguments, $"'{creation.Type.Name}'");
-                break;
-
-            case ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry:
-                HandOff(state, entry, [entry.Value], $"'{add.Name}'");
-                break;
-
             case ReturnStatement { Value: { } value, IsRef: false } returned when Returning(returned) is { } from:
                 Escape(state, value, "return", from);
                 break;
@@ -77,46 +64,6 @@ internal sealed partial class OwnershipFlow
 
                 break;
         }
-    }
-
-    internal void JudgeChained(Expression argument, Parameter parameter, Constructor chained)
-    {
-        if(Keeps(parameter.Modifier) && HandOuts.Foreign(chained, parameter))
-        {
-            Escape(Nothing, argument, "pass", $"to unrestricted parameter '{parameter.Name}' of '{chained.DeclaringType?.Name ?? chained.Name}'");
-        }
-    }
-
-    private void HandOff(State state, object call, IReadOnlyList<Expression> arguments, string callee)
-    {
-        if(call is InvocationExpression { Parameters: null } or NewExpression { Constructor: null })
-        {
-            foreach(var argument in arguments)
-            {
-                Escape(state, argument, "pass", $"to {callee}");
-            }
-
-            return;
-        }
-
-        foreach(var (argument, parameter) in CallArguments.Of(call, OwnedSlots.Clones) ?? [])
-        {
-            if(Keeps(parameter.Modifier) && HandOuts.Foreign(Callee(call), parameter))
-            {
-                Escape(state, argument, "pass", $"to unrestricted parameter '{parameter.Name}' of {callee}");
-            }
-        }
-    }
-
-    private static Method? Callee(object call)
-    {
-        return call switch
-        {
-            InvocationExpression invocation => invocation.Method,
-            NewExpression creation => creation.Constructor,
-            ObjectInitializerAssignment entry => entry.Add,
-            _ => null,
-        };
     }
 
     private void Escape(State state, IEnumerable<Expression> elements, string destination)
@@ -220,11 +167,6 @@ internal sealed partial class OwnershipFlow
 
         return !locals.IsLoan(value) || !state.Leases.TryGetValue(value, out var loans) || loans.IsEmpty
             || loans.Any(loan => Tracked(loan.Lender) || LentKind(state, loan.Lender.Root, seen) is not null) ? kind : null;
-    }
-
-    internal static bool Keeps(ParameterModifier modifier)
-    {
-        return modifier is { Ownership: OwnershipKind.Unrestricted, IsRef: false, Direction: not ByRefDirection.Out };
     }
 
     internal static string? StoredIn(Expression target, Func<LocalVariable, Expression?> referent)

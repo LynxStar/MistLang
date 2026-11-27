@@ -281,9 +281,9 @@ public sealed class InferredTierTests
     [InlineData("changes this through an alias the binder may clone", false)]
     [InlineData("hands a clone of this to an owned parameter", false)]
     [InlineData("hands this to a parameter the hand-out rule refuses", false)]
-    [InlineData("hands this to an owned parameter", true)]
-    [InlineData("hands an alias of this to an owned parameter", true)]
-    public void AConstructionRetainsThisOnlyWhereItsConstructorHandsItOut(string constructor, bool retains)
+    [InlineData("hands this to an owned parameter", false)]
+    [InlineData("hands an alias of this to an owned parameter", false)]
+    public void AConstructionRetainsThisOnlyWhereItsConstructorHandsItOutUnrefused(string constructor, bool retains)
     {
         var engine = Class("Gauge", new MemberModifiers { IsOwned = true });
         var me = Local("me", engine, infers: true);

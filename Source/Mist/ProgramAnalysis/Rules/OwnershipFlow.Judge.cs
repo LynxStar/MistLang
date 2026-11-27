@@ -113,7 +113,6 @@ internal sealed partial class OwnershipFlow
                     else if(Tracked(source) && MovesInto(declaration.Local, source))
                     {
                         JudgeAction(state, source, initializer, Action.Move);
-                        JudgeShared(state, initializer, $"owned binding '{declaration.Local.Name}'", Honoured(declaration.Local) == OwnershipKind.Owned);
                     }
                 }
 
@@ -165,11 +164,6 @@ internal sealed partial class OwnershipFlow
                     }
                 }
 
-                if(owning is not null && SharedThrough(state, value) is { } kept)
-                {
-                    context.Report(ProgramAnalysisDiagnostics.OwnedReturnNotOwned, value.Node, [value], new NameValue(owning.Name), new NameValue(kept.Reason));
-                }
-
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: InvocationExpression invocation }:
@@ -196,7 +190,7 @@ internal sealed partial class OwnershipFlow
                 {
                     JudgeArguments(state, CallScope(state), entry);
                 }
-                else if(OwnedProvenance.OwnershipOf(entry.Member, holder: null, OwnedSlots.Clones) == OwnershipKind.Owned)
+                else if(TakesEntry(entry))
                 {
                     foreach(var source in MovedSources(entry.Value).Where(Tracked))
                     {
@@ -256,14 +250,13 @@ internal sealed partial class OwnershipFlow
             context.Report(ProgramAnalysisDiagnostics.LeaseViolation, receiver.Node, [receiver], new NameValue(lent.Display), new EnumValue("mutate"), new EnumValue(Display(kind)));
         }
 
-        if(ThisTiers.OwnedSlot(target) is { } destination)
+        if(TakesStore(target))
         {
             foreach(var stored in MovedSources(value).Where(Tracked).ToList())
             {
                 if(!RefusedInCall(call, stored, value, Action.Move))
                 {
                     JudgeAction(state, stored, value, Action.Move);
-                    JudgeShared(state, value, destination, owned: true);
                 }
 
                 call = Hold(call, stored, value, Action.Move);
@@ -282,9 +275,9 @@ internal sealed partial class OwnershipFlow
             call = JudgeMoves(state, call, operand, into: null);
         }
 
-        foreach(var (argument, parameter) in pairs)
+        foreach(var (argument, _, modifier) in pairs)
         {
-            var taken = CallAction(argument, parameter);
+            var taken = CallAction(argument, modifier);
             var places = MovedSources(argument).Where(Tracked).ToList();
 
             foreach(var place in places)
@@ -293,8 +286,6 @@ internal sealed partial class OwnershipFlow
                 {
                     continue;
                 }
-
-                var modifier = parameter.Modifier;
 
                 if(!modifier.IsRef && modifier.Ownership is not (OwnershipKind.Frozen or OwnershipKind.Borrowed)
                     && InstalledHit(state, place) is { } installed)
@@ -306,10 +297,9 @@ internal sealed partial class OwnershipFlow
                 {
                     RefuseLoanConsumption(place, argument, "pass", loanKind);
                 }
-                else if(!modifier.IsRef && ConsumesResultArgument(argument, parameter))
+                else if(!modifier.IsRef && ConsumesResultArgument(argument, modifier))
                 {
                     JudgeAction(state, place, argument, Action.Move);
-                    JudgeShared(state, argument, $"owned parameter '{parameter.Name}'", owned: true);
                 }
             }
 
@@ -346,7 +336,6 @@ internal sealed partial class OwnershipFlow
         else if(method.DeclaredThisTier == ThisTier.Owned && Tracked(held))
         {
             JudgeAction(state, held, receiver, Action.Move);
-            JudgeShared(state, receiver, $"the receiver of '{method.Name}', which it takes owned", owned: true);
         }
         else if(StateOf(state, held) != Held.Live)
         {
@@ -431,24 +420,6 @@ internal sealed partial class OwnershipFlow
         {
             context.Report(ProgramAnalysisDiagnostics.CompositeState, at.Node, [at], new EnumValue(Verb(action)), new NameValue(place.Display), new NameValue(child.RelativeTo(place)), new EnumValue(Describe(held)));
         }
-    }
-
-    private void JudgeShared(State state, Expression source, string destination, bool owned)
-    {
-        if(owned && SharedThrough(state, source) is { } kept)
-        {
-            context.Report(ProgramAnalysisDiagnostics.OwnedSourceNotOwned, source.Node, [source], new NameValue(destination), new NameValue(kept.Reason));
-        }
-    }
-
-    private static Kept? SharedThrough(State state, Expression source)
-    {
-        if(Place.Of(OwnershipAnalyzer.Unwrapped(source)) is not { } place || !state.Shared.TryGetValue(place.Root, out var kept))
-        {
-            return null;
-        }
-
-        return place.IsRoot || kept.Field is null || kept.Field == place.Path[0].Name ? kept : null;
     }
 
     private (Place Lent, Lease Kind)? Lent(State state, Place place, Action action, bool evaluated)
@@ -583,7 +554,7 @@ internal sealed partial class OwnershipFlow
 
     private static bool TakesOwned(object call, Expression read)
     {
-        return CallArguments.Of(call, OwnedSlots.Clones)?.FirstOrDefault(pair => ReferenceEquals(pair.Argument, read)) is { Parameter.Modifier.Ownership: OwnershipKind.Owned };
+        return CallArguments.Of(call, OwnedSlots.Clones)?.FirstOrDefault(pair => ReferenceEquals(pair.Argument, read)) is { Taken.Ownership: OwnershipKind.Owned };
     }
 
     private static OwnershipKind Honoured(LocalVariable local)

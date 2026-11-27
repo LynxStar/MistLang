@@ -72,7 +72,7 @@ internal static class OwnedProvenance
     }
 
     public static IReadOnlyList<Expression> AtParameters(
-        CloneDerivation clones, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters)
+        CloneDerivation clones, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, Method? callee)
     {
         if(parameters is null)
         {
@@ -83,12 +83,17 @@ internal static class OwnedProvenance
 
         for(var i = 0; i < arguments.Count; i++)
         {
-            adjusted.Add(i < parameters.Count
-                ? At(clones, parameters[i].Modifier.Ownership, arguments[i], parameters[i].Modifier.IsRef)
-                : arguments[i]);
+            var parameter = i < parameters.Count ? parameters[i] : ForeignMembers.Is(callee) ? CallArguments.ParameterAt(parameters, i) : null;
+            var taken = parameter is null ? default : ForeignMembers.Taken(parameter, callee, arguments[i], clones);
+            adjusted.Add(parameter is null ? arguments[i] : At(clones, taken.Ownership, arguments[i], taken.IsRef));
         }
 
         return adjusted;
+    }
+
+    public static OwnershipKind StoreTier(Expression target, Expression value, CloneDerivation clones)
+    {
+        return ForeignMembers.Setter(target) is not null && OwnedTypes.IsOwnedValue(value.Type, clones) ? OwnershipKind.Owned : OwnershipOf(target, clones);
     }
 
     public static OwnershipKind OwnershipOf(Expression target, CloneDerivation clones)

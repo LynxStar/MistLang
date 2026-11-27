@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -28,7 +29,8 @@ internal sealed record HandOut(MistDiagnostic Descriptor, Expression? Value, IMi
 /// reads types only. A refused hand-out never runs, so it changes no state (2.4): <see cref="For"/> names the values
 /// the ownership flow leaves alone. One mistake gets one report, so a destination another rule refuses -- a tier the
 /// declaration rules refuse, a field the field rules refuse -- and a value inside a closure the capture rule refuses
-/// are skipped; a .NET-declared callee or setter keeps its own handling (2.6).
+/// are skipped. A .NET-declared parameter or setter takes what it is given (11.1, which 2.6 puts first), and a .NET
+/// member called on an owned value is <see cref="ClrBoundary"/>'s refusal (11.2).
 /// </summary>
 internal static class HandOuts
 {
@@ -88,16 +90,14 @@ internal static class HandOuts
             && !OwnedTypes.IsOwnedType(extended, clones) ? callee.BlockClosing.Apply(extended, interner) : null;
     }
 
-    public static bool Foreign(Method? callee, object? destination)
+    public static bool Taken(Method? callee, object? destination)
     {
-        return (callee is not null && (Foreign(callee.Modifiers) || (callee.DeclaringType is { Modifiers: var declaring } && Foreign(declaring))))
-            || destination switch
-            {
-                Parameter parameter => callee is not null && Declared(callee, parameter).DeclarationNode is null,
-                Property property => Foreign(property.Modifiers) || (property.DeclaringType is { Modifiers: var owner } && Foreign(owner)),
-                Indexer indexer => Foreign(indexer.Modifiers) || (indexer.DeclaringType is { Modifiers: var holder } && Foreign(holder)),
-                _ => false,
-            };
+        return destination switch
+        {
+            Parameter => ForeignMembers.Is(callee),
+            Property or Indexer => ForeignMembers.Is(destination),
+            _ => false,
+        };
     }
 
     public static Parameter Declared(Method? callee, Parameter parameter)
@@ -112,12 +112,20 @@ internal static class HandOuts
         {
             var refused = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
 
-            foreach(var found in Of(BodyWalker.DescendantsAndSelf(body), context))
+            var nodes = BodyWalker.DescendantsAndSelf(body).ToList();
+
+            foreach(var found in Of(nodes, context))
             {
                 if(found.Value is { } value)
                 {
                     Leaves(value, found.To, context, refused);
                 }
+            }
+
+            foreach(var obligation in ClrBoundary.Obligations(nodes, context.Model.Clones))
+            {
+                _ = refused.Add(obligation.Value);
+                refused.UnionWith(OwnershipAnalyzer.Selected(obligation.Value));
             }
 
             return refused;
@@ -167,7 +175,7 @@ internal static class HandOuts
     {
         var clones = context.Model.Clones;
 
-        if(target.At is not { } at || Foreign(target.Callee, target.Destination) || RefusedElsewhere(target, clones)
+        if(target.At is not { } at || Taken(target.Callee, target.Destination) || RefusedElsewhere(target, clones)
             || (target.Value is { } held && OwnershipAnalyzer.Selected(held).Any(captured.Contains)))
         {
             return null;
@@ -185,8 +193,10 @@ internal static class HandOuts
             return new HandOut(ProgramAnalysisDiagnostics.UnprovenOwnedValue, target.Value, from, target.To, at, target.About);
         }
 
-        return Refuses(from, target.To, clones, context.Model.TypeInterner)
-            ? new HandOut(ProgramAnalysisDiagnostics.OwnedValueShared, target.Value, from, target.To, at, target.About)
+        var to = target.Destination is Parameter declared && ValuePack.PackParameterOf(declared) is { } pack ? pack : target.To;
+
+        return Refuses(from, to, clones, context.Model.TypeInterner)
+            ? new HandOut(ProgramAnalysisDiagnostics.OwnedValueShared, target.Value, from, to, at, target.About)
             : null;
     }
 
@@ -274,13 +284,13 @@ internal static class HandOuts
 
                 break;
 
-            case InvocationExpression { Method: { } callee } call when Receiver(call, context) is var (receiver, type)
+            case InvocationExpression { Method: { } callee } call when !ForeignMembers.Is(callee) && Receiver(call, context) is var (receiver, type)
                 && ReceiverRefusal(callee, type, clones, context.Model.TypeInterner) is { } shared:
                 yield return new HandOut(ProgramAnalysisDiagnostics.OwnedValueShared, receiver, type, shared, receiver?.Node ?? call.Node, [receiver ?? call]) { OfThis = receiver is null };
                 break;
 
             case ExtensionPropertyAccessExpression { Block.ResolvedReceiverType: { } extended } access
-                when OwnedTypes.IsOwnedValue(Source(access.Receiver).Type, clones) && OwnedTypes.Unwrapped(extended) is not (TypeParameter or ErrorType)
+                when !ForeignMembers.Is(access.Property) && OwnedTypes.IsOwnedValue(Source(access.Receiver).Type, clones) && OwnedTypes.Unwrapped(extended) is not (TypeParameter or ErrorType)
                     && !OwnedTypes.IsOwnedType(extended, clones):
                 yield return new HandOut(ProgramAnalysisDiagnostics.OwnedValueShared, access.Receiver, Source(access.Receiver).Type, extended, access.Receiver.Node, [access.Receiver]);
                 break;
@@ -315,11 +325,6 @@ internal static class HandOuts
     private static bool Converts(IMistType from, IMistType to, TypeInterner? interner)
     {
         return ConversionClassifier.Classify(from, to, interner) is ConversionKind.Identity or ConversionKind.Implicit or ConversionKind.Explicit;
-    }
-
-    private static bool Foreign(MemberModifiers modifiers)
-    {
-        return modifiers.IsClrProjected || modifiers.IsIntrinsic;
     }
 
     private static void Leaves(Expression value, IMistType to, AnalysisContext context, HashSet<Expression> refused)

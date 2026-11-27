@@ -37,7 +37,7 @@ public sealed class BareRefDecisionTests
     [InlineData("owned local of a string", "ref", null, null)]
     [InlineData("unrestricted local", "ref", null, null)]
     [InlineData("untiered local of an owned type", "ref", "owned value", "q")]
-    [InlineData("borrowed parameter", "ref", null, null)]
+    [InlineData("borrowed parameter", "ref", "lease", "b")]
     [InlineData("ref local", "ref", null, null)]
     [InlineData("static field", "ref", null, null)]
     public void OnlyAnOwnedBindingOrOwnedFieldThatCanChangeIsRefusedABareRef(string argument, string parameter, string? kind, string? name)

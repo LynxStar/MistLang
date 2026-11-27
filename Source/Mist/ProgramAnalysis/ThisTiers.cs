@@ -60,11 +60,11 @@ internal sealed class ThisTiers
                 CompoundAssignmentExpression compound when WritesOwnedField(compound.Target) => ThisTier.Borrowed,
                 SwapExpression or ReplaceExpression when Exchanges.Written(node).Any(WritesOwnedField) => ThisTier.Borrowed,
                 InvocationExpression { Method: { } callee } invocation when invocation.Receiver is MemberAccessExpression { Receiver: ThisExpression } || IsImplicit(invocation)
-                    => Max(Required(callee), Lent(invocation.Arguments, invocation.Parameters)),
+                    => Max(Required(callee), Lent(invocation)),
                 InvocationExpression { Method: { } callee } invocation when ReceiverOf(invocation) is { } path && IsOwnedPath(path) && OwnedSlots.IsOwnedValue(path.Type)
-                    => Max(FromPath(Consumes(callee) ? ThisTier.Owned : Required(callee)), Lent(invocation.Arguments, invocation.Parameters)),
-                InvocationExpression invocation => Lent(invocation.Arguments, invocation.Parameters),
-                NewExpression creation => Lent(creation.Arguments, creation.Constructor?.ParametersList),
+                    => Max(FromPath(Consumes(callee) ? ThisTier.Owned : Required(callee)), Lent(invocation)),
+                InvocationExpression invocation => Lent(invocation),
+                NewExpression creation => Lent(creation),
                 _ => ThisTier.None,
             };
 
@@ -175,10 +175,10 @@ internal sealed class ThisTiers
         {
             var reached = node switch
             {
-                InvocationExpression invocation => LendsThis(invocation.Arguments, invocation.Parameters)
+                InvocationExpression invocation => LendsThis(invocation)
                     || (invocation.Method is { Modifiers.IsStatic: false, DeclaringType: { } declaring } && ReceiverOf(invocation) is null or ThisExpression
                         && !ReferenceEquals(declaring, method.DeclaringType)),
-                NewExpression creation => LendsThis(creation.Arguments, creation.Constructor?.ParametersList),
+                NewExpression creation => LendsThis(creation),
                 LocalDeclarationStatement { Initializer: { } value } => LocalOwnership.SelectsThis(value),
                 AssignmentExpression assignment => Deconstructions.Pairs(assignment)
                     .Any(pair => pair.Target is LocalReferenceExpression && LocalOwnership.SelectsThis(pair.Value)),
@@ -223,18 +223,10 @@ internal sealed class ThisTiers
         return path is MemberAccessExpression { Receiver: var receiver } && receiver is not ThisExpression ? RootOf(receiver) : path;
     }
 
-    private static bool LendsThis(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters)
+    private static bool LendsThis(object call)
     {
-        for(var i = 0; parameters is not null && i < arguments.Count && i < parameters.Count; i++)
-        {
-            if(OwnershipAnalyzer.Unwrapped(arguments[i]) is ThisExpression
-                && (parameters[i].Modifier.Ownership is OwnershipKind.Owned or OwnershipKind.Borrowed || parameters[i].Modifier is { IsRef: true, IsReadonly: false }))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return (CallArguments.Of(call, OwnedSlots.Clones) ?? []).Any(pair => OwnershipAnalyzer.Unwrapped(pair.Argument) is ThisExpression
+            && (pair.Taken.Ownership is OwnershipKind.Owned or OwnershipKind.Borrowed || pair.Taken is { IsRef: true, IsReadonly: false }));
     }
 
     private static IEnumerable<Field> OwnedFieldsOf(MemberType? declaring)
@@ -261,19 +253,21 @@ internal sealed class ThisTiers
         found[field] = found.TryGetValue(field, out var known) ? known | use : use;
     }
 
-    private static ThisTier Lent(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters)
+    private static ThisTier Lent(object call)
     {
         var lent = ThisTier.None;
 
-        for(var i = 0; parameters is not null && i < arguments.Count && i < parameters.Count; i++)
+        foreach(var (argument, parameter, taken) in CallArguments.Of(call, OwnedSlots.Clones) ?? [])
         {
-            if(arguments[i] is ThisExpression self && (!IsValue(self.Type) || OwnedSlots.IsOwnedValue(self.Type)))
+            var demand = taken is { Ownership: OwnershipKind.Owned, IsRef: false } ? ThisTier.Owned : LendTier(parameter);
+
+            if(argument is ThisExpression self && (!IsValue(self.Type) || OwnedSlots.IsOwnedValue(self.Type)))
             {
-                lent = Max(lent, LendTier(parameters[i]));
+                lent = Max(lent, OwnedSlots.IsOwnedValue(self.Type) ? demand : LendTier(parameter));
             }
-            else if(OwnershipAnalyzer.Unwrapped(arguments[i]) is var path && IsOwnedPath(path) && OwnedSlots.IsOwnedValue(path.Type))
+            else if(OwnershipAnalyzer.Unwrapped(argument) is var path && IsOwnedPath(path) && OwnedSlots.IsOwnedValue(path.Type))
             {
-                lent = Max(lent, FromPath(parameters[i].Modifier.Ownership == OwnershipKind.Owned ? ThisTier.Owned : LendTier(parameters[i])));
+                lent = Max(lent, FromPath(demand));
             }
         }
 

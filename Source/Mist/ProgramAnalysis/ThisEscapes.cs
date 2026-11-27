@@ -34,7 +34,8 @@ internal static class ThisEscapes
     /// Whether a construction of an owned value type can leave <c>this</c> with another holder (ownership-v3 Requirement 1.3).
     /// <see cref="Of"/> counts every use of <c>this</c> that is not a receiver. Here a use that hands nothing out does not
     /// count: a lend to a Mist lease parameter, a scrutinee, or an alias whose own uses are walked as <c>this</c>. Neither
-    /// does a use a hand-out rule already refuses, since a refused hand-out never runs.
+    /// does a use a rule already refuses, since a refused hand-out never runs: a hand-out to a shared destination, and a
+    /// move into an owned or .NET-declared parameter, which needs <c>this</c> owned and an object under construction is not.
     /// </summary>
     public static bool Retains(NewExpression allocation)
     {
@@ -269,38 +270,20 @@ internal static class ThisEscapes
                 case LocalFunctionStatement:
                     return BodyWalker.ChildrenOf(node).Any(child => Leaks(child, node));
 
-                case Expression argument when Aliases(OwnershipAnalyzer.Unwrapped(argument)) && Passed(parent, argument) is { } parameter:
-                    return !(parameter.Modifier is { Ownership: OwnershipKind.Borrowed or OwnershipKind.Frozen } or { IsRef: true, IsReadonly: true }
-                        || HandOuts.Refuses(owned!, parameter.Type, OwnedSlots.Clones, interner: null));
+                case Expression argument when Aliases(OwnershipAnalyzer.Unwrapped(argument)) && Passed(parent, argument) is { } pair:
+                    return !(pair.Taken is { Ownership: OwnershipKind.Borrowed or OwnershipKind.Frozen or OwnershipKind.Owned } or { IsRef: true, IsReadonly: true }
+                        || HandOuts.Refuses(owned!, pair.Parameter.Type, OwnedSlots.Clones, interner: null));
 
                 default:
                     return null;
             }
         }
 
-        private static Parameter? Passed(object? parent, Expression argument)
+        private static CallArgument? Passed(object? parent, Expression argument)
         {
-            var (callee, arguments, parameters) = parent switch
-            {
-                InvocationExpression call => (call.Method, call.Arguments, call.Parameters),
-                NewExpression creation => (creation.Constructor, creation.Arguments, creation.Constructor?.ParametersList),
-                _ => (null, null, null),
-            };
-
-            if(arguments is null || parameters is null)
-            {
-                return null;
-            }
-
-            for(var i = 0; i < arguments.Count && i < parameters.Count; i++)
-            {
-                if(ReferenceEquals(arguments[i], argument))
-                {
-                    return HandOuts.Foreign(callee, parameters[i]) ? null : parameters[i];
-                }
-            }
-
-            return null;
+            return parent is InvocationExpression or NewExpression
+                ? CallArguments.Of(parent, OwnedSlots.Clones)?.FirstOrDefault(pair => ReferenceEquals(pair.Argument, argument)) is { Argument: not null } pair ? pair : null
+                : null;
         }
     }
 

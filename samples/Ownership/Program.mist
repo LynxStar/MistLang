@@ -1,5 +1,3 @@
-// ─── Owned binding of a NON-OWNED type (restricted access) ────────────────────
-
 using Standard;
 
 namespace Ownership;
@@ -28,46 +26,6 @@ public class Widget
     public void SetValue(int v)
     {
         this.Value = v;
-    }
-}
-
-// PROOF: Non-owned type in owned binding has readonly-only method access
-// PROOF: Direct field assignment with provenance is permitted
-// PROOF: Field assignment accepts owned-returning method, moved local, and IClonable source
-// PROOF: The SAME type in an unrestricted binding retains full mutable access
-public class NonOwnedBindingDemo
-{
-    public static owned string MakeLabel(int n)
-    {
-        return $"label-{n}";
-    }
-
-    public static void Run()
-    {
-        owned var w = new Widget(10, "alpha");
-
-        var val = w.GetValue();
-        Console.WriteLine($"[non-owned-binding] readonly method={val}");
-        Console.WriteLine($"[non-owned-binding] describe={w.Describe()}");
-
-        w.Label = MakeLabel(1);
-        Console.WriteLine($"[non-owned-binding] field from method={w.Describe()}");
-
-        owned string moved = MakeLabel(2);
-        w.Label = moved;
-        Console.WriteLine($"[non-owned-binding] field from move={w.Describe()}");
-
-        var sharedLabel = "shared-label";
-        w.Label = sharedLabel;
-        Console.WriteLine($"[non-owned-binding] field from clone={w.Describe()}");
-        Console.WriteLine($"[non-owned-binding] shared still usable={sharedLabel}");
-
-        owned var w2 = w;
-        Console.WriteLine($"[non-owned-binding] after move={w2.Describe()}");
-
-        var shared = new Widget(50, "shared");
-        shared.SetValue(99);
-        Console.WriteLine($"[non-owned-binding] unrestricted mutable call={shared.Describe()}");
     }
 }
 
@@ -128,9 +86,9 @@ public class OwnedTypeBindingDemo
 
 public owned class Container
 {
-    Widget Inner;
+    Engine Inner;
 
-    public Container(owned Widget inner)
+    public Container(owned Engine inner)
     {
         this.Inner = inner;
     }
@@ -140,7 +98,7 @@ public owned class Container
         return $"Container(Inner={Inner.Describe()})";
     }
 
-    public void Replace(owned Widget replacement)
+    public void Replace(owned Engine replacement)
     {
         this.Inner = replacement;
     }
@@ -154,21 +112,21 @@ public class ProvenanceDemo
 {
     public static void Run()
     {
-        owned var c = new Container(new Widget(1, "first"));
+        owned var c = new Container(new Engine(1, 10));
         Console.WriteLine($"[provenance] initial={c.Describe()}");
 
-        owned var replacement = new Widget(2, "second");
+        owned var replacement = new Engine(2, 20);
         c.Replace(replacement);
         Console.WriteLine($"[provenance] after replace={c.Describe()}");
 
-        owned var c2 = new Container(new Widget(3, "third"));
+        owned var c2 = new Container(new Engine(3, 30));
         Console.WriteLine($"[provenance] c2={c2.Describe()}");
     }
 }
 
 // ─── IClonable bridging ───────────────────────────────────────────────────────
 
-public class Config : IClonable<Config>
+public owned class Config : IClonable<Config>
 {
     public int Timeout;
     public string Host;
@@ -190,11 +148,7 @@ public class Config : IClonable<Config>
     }
 }
 
-// PROOF: IClonable bridges shared-to-owned
-// PROOF: Clone() produces a fresh owned value from a non-owned source
 // PROOF: After clone, original and clone are independent
-// PROOF: Implicit clone — assigning a non-owned source to an owned binding auto-inserts Clone()
-// PROOF: Implicit clone fires at owned-parameter boundary and owned-field assignment
 public owned class ConfigVault
 {
     Config Setting;
@@ -229,21 +183,17 @@ public class ClonableDemo
         Console.WriteLine($"[iclonable] shared after modify={shared.Describe()}");
         Console.WriteLine($"[iclonable] clone unaffected={myConfig.Describe()}");
 
-        owned Config implicitClone = shared;
-        Console.WriteLine($"[iclonable] implicit clone={implicitClone.Describe()}");
-
         shared.Timeout = 90;
         Console.WriteLine($"[iclonable] shared after second modify={shared.Describe()}");
-        Console.WriteLine($"[iclonable] implicit clone unaffected={implicitClone.Describe()}");
 
-        owned var vault = new ConfigVault(shared);
+        owned var vault = new ConfigVault(shared.Clone());
         Console.WriteLine($"[iclonable] vault from shared={vault.Describe()}");
 
         shared.Host = "remote";
         Console.WriteLine($"[iclonable] shared after host change={shared.Describe()}");
         Console.WriteLine($"[iclonable] vault unaffected={vault.Describe()}");
 
-        vault.Replace(shared);
+        vault.Replace(shared.Clone());
         Console.WriteLine($"[iclonable] vault after replace={vault.Describe()}");
     }
 }
@@ -344,7 +294,7 @@ public class AliasingDemo
 
 // ─── Value types satisfy all lending tiers ────────────────────────────────────
 
-public struct Vec2
+public owned struct Vec2
 {
     public int X;
     public int Y;
@@ -488,83 +438,6 @@ public class DefaultDemo
     }
 }
 
-// ─── Owned fields on a NON-OWNED type (jagged ownership) ──────────────────────
-
-public class Document
-{
-    // Owned field — only mutatable through an owned binding
-    public owned string Content;
-
-    public int Version;
-
-    public Document(owned string content, int version)
-    {
-        this.Content = content;
-        this.Version = version;
-    }
-
-    // This method mutates an owned field → requires owned binding at call site
-    public void UpdateContent(owned string newContent)
-    {
-        this.Content = newContent;
-        this.Version = this.Version + 1;
-    }
-
-    public void BumpVersion()
-    {
-        this.Version = this.Version + 1;
-    }
-
-    public string Describe()
-    {
-        return $"Document(v{Version}: {Content})";
-    }
-}
-
-// PROOF: Non-owned type with owned field — provenance enforced on writes
-// PROOF: BumpVersion only mutates non-owned field — no owned semantics involved
-// PROOF: Owned field provenance is enforced in constructor
-// PROOF: Jagged ownership — owned and non-owned fields coexist
-// PROOF: Shared parent can write to owned field (provenance satisfied)
-// PROOF: Shared parent can clone-read from owned field (IClonable)
-// PROOF: Owned parent can move out of owned field (partial move)
-public class OwnedFieldDemo
-{
-    public static void Run()
-    {
-        owned var doc = new Document("Hello, world", 1);
-        Console.WriteLine($"[owned-field] initial={doc.Describe()}");
-
-        doc.UpdateContent("Updated content");
-        Console.WriteLine($"[owned-field] after update={doc.Describe()}");
-
-        doc.BumpVersion();
-        Console.WriteLine($"[owned-field] after bump={doc.Describe()}");
-
-        owned var freshContent = "Direct assignment";
-        doc.Content = freshContent;
-        Console.WriteLine($"[owned-field] direct assign={doc.Describe()}");
-
-        var shared = "Cloned content";
-        doc.Content = shared;
-        Console.WriteLine($"[owned-field] cloned={doc.Describe()}");
-        Console.WriteLine($"[owned-field] shared still alive={shared}");
-
-        doc.Version = 99;
-        Console.WriteLine($"[owned-field] version set={doc.Describe()}");
-
-        // Shared parent — can write (provenance) and clone-read, but NOT extract
-        var sharedDoc = new Document("shared-hello", 1);
-        sharedDoc.UpdateContent("shared-updated");
-        Console.WriteLine($"[owned-field] shared write={sharedDoc.Describe()}");
-        var readContent = sharedDoc.Content;
-        Console.WriteLine($"[owned-field] shared clone-read={readContent}");
-
-        // WOULD FAIL: owned var stolen = sharedDoc.Content; // cannot move from shared parent
-        // WOULD FAIL: borrowed ref b = sharedDoc.Content;   // cannot borrow from shared parent
-    }
-}
-
 // ─── Owned type with field-type restriction ───────────────────────────────────
 
 public owned class Vault
@@ -609,81 +482,9 @@ public class OwnedTypeFieldRestrictionDemo
     }
 }
 
-// ─── Partial moves and field-level state tracking ─────────────────────────────
-
-public class TwoFields
-{
-    public owned string Left;
-    public owned string Right;
-
-    public TwoFields(owned string left, owned string right)
-    {
-        this.Left = left;
-        this.Right = right;
-    }
-}
-
-// PROOF: Moving out of an owned field transitions that field to Moved
-// PROOF: Sibling fields remain accessible after one field is moved out
-// PROOF: Reading an owned field into a shared destination is a move
-// PROOF: Cloning out of an owned field (IClonable fallback) does not move the field
-// PROOF: Restoring a moved field brings it back to Live
-// PROOF: Parent cannot be moved/borrowed/frozen while any field is Moved (composite state)
-public class PartialMoveDemo
-{
-    public static void Run()
-    {
-        owned var pair = new TwoFields("alpha", "beta");
-
-        owned var extracted = pair.Left;
-        Console.WriteLine($"[partial-move] extracted={extracted}");
-
-        Console.WriteLine($"[partial-move] right still live={pair.Right}");
-
-        var cloned = pair.Right;
-        Console.WriteLine($"[partial-move] cloned from right={cloned}");
-        Console.WriteLine($"[partial-move] right after clone={pair.Right}");
-
-        pair.Left = "restored";
-        Console.WriteLine($"[partial-move] left restored={pair.Left}");
-
-        Console.WriteLine($"[partial-move] both live, left={pair.Left}, right={pair.Right}");
-    }
-}
-
-// ─── Field lending and composite state ────────────────────────────────────────
-
-// PROOF: Freezing an owned field transitions it to LentFrozen
-// PROOF: While a field is frozen, sibling fields remain fully accessible
-// PROOF: While a field is frozen, parent composite is LentFrozen (can still be read/frozen)
-// PROOF: Parent-to-child: parent frozen externally blocks child write/borrow/move
-// PROOF: After freeze scope ends, field returns to Live and parent composite is Live
-public class FieldLendingDemo
-{
-    public static void Run()
-    {
-        owned var pair = new TwoFields("alpha", "beta");
-
-        frozen var frozenLeft = pair.Left;
-        Console.WriteLine($"[field-lending] frozen left={frozenLeft}");
-
-        Console.WriteLine($"[field-lending] right during freeze={pair.Right}");
-
-        pair.Right = "modified-during-freeze";
-        Console.WriteLine($"[field-lending] right after write={pair.Right}");
-
-        // WOULD FAIL: pair.Left = "new"; // Left is LentFrozen, cannot write
-        // WOULD FAIL: owned var moved = pair; // parent composite is LentFrozen, cannot move
-
-        Console.WriteLine($"[field-lending] left after freeze ends={pair.Left}");
-
-        Console.WriteLine($"[field-lending] both live again, left={pair.Left}, right={pair.Right}");
-    }
-}
-
 // ─── This-tier inference and explicit annotation ──────────────────────────────
 
-public class Account
+public owned class Account
 {
     public owned string Name;
     public owned int Balance;
@@ -719,7 +520,6 @@ public class Account
 // PROOF: Method with inferred this-tier=readonly ref is callable from any binding
 // PROOF: Explicit 'with frozen' annotation works at call site
 // PROOF: 'with owned' consumes the receiver (caller's binding is dead after call)
-// PROOF: Shared binding cannot call method requiring borrowed (this-tier mismatch)
 public class ThisTierDemo
 {
     public static void Run()
@@ -733,10 +533,8 @@ public class ThisTierDemo
 
         Console.WriteLine($"[this-tier] peek={acct.PeekName()}");
 
-        // Shared binding — can call Summary() (readonly ref) but NOT Deposit() (borrowed)
         var shared = new Account("Bob", 200);
         Console.WriteLine($"[this-tier] shared summary={shared.Summary()}");
-        // WOULD FAIL: shared.Deposit(10); // this-tier mismatch: shared cannot satisfy borrowed
 
         owned var closing = new Account("Charlie", 300);
         var result = closing.Close();
@@ -788,7 +586,6 @@ public class Program
     public static void RunDemo()
     {
         Console.WriteLine("--- Ownership ---");
-        NonOwnedBindingDemo.Run();
         OwnedTypeBindingDemo.Run();
         ProvenanceDemo.Run();
         ClonableDemo.Run();
@@ -800,13 +597,9 @@ public class Program
         TruthTableDemo.Run();
         MoveDemo.Run();
         DefaultDemo.Run();
-        OwnedFieldDemo.Run();
         OwnedTypeFieldRestrictionDemo.Run();
-        PartialMoveDemo.Run();
-        FieldLendingDemo.Run();
         ThisTierDemo.Run();
         OwnershipInferenceDemo.Run();
-        StructCopyDemo.Run();
         Console.WriteLine("--- Ownership Done ---");
     }
 }

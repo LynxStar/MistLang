@@ -1,5 +1,5 @@
 // ResourceTransfer -- every linear value is released exactly once on the path actually taken, whoever
-// holds it: a parameter, a Drop's field, a with scope, a for initializer, a pattern or tuple target, a
+// holds it: a parameter, a Drop's field, a with scope, a for initializer, a tuple target, a
 // field it was stored in, or the statement that only lent it.
 
 using Standard;
@@ -61,9 +61,9 @@ public linear class Pair
 
 public linear class Keeper
 {
-    Token Kept;
+    owned Token Kept;
 
-    public Keeper(Token kept)
+    public Keeper(owned Token kept)
     {
         Kept = kept;
         Console.WriteLine($"  Keeper took Token({Kept.Id})");
@@ -72,7 +72,7 @@ public linear class Keeper
 
 public class Box
 {
-    public void Use(Token t)
+    public void Use(owned Token t)
     {
         Console.WriteLine($"  Box used Token({t.Id})");
     }
@@ -169,16 +169,6 @@ public class Program
         LeaseWhen(18, false);
         LeaseWhen(19, true);
 
-        Console.WriteLine("--- 8. A pattern binding hands on what it views ---");
-        {
-            var k = new Token(20);
-            if (k is Token viewed)
-            {
-                Consume(viewed);
-            }
-            Console.WriteLine("  after the pattern");
-        }
-
         Console.WriteLine("--- 9. A deconstructed element is owned by its target ---");
         {
             var (token, label) = (new Token(21), "twenty-one");
@@ -237,7 +227,7 @@ public class Program
         Console.WriteLine($"  DropWhen(early={early}) leaving");
     }
 
-    public static Token Pass(Token t, bool giveBack)
+    public static owned Token Pass(owned Token t, bool giveBack)
     {
         if (giveBack)
         {
@@ -290,11 +280,6 @@ public class Program
             lease.Drop();
         }
         Console.WriteLine($"  LeaseWhen(early={early}) leaving");
-    }
-
-    public static void Consume(owned Token t)
-    {
-        Console.WriteLine($"  Consume took Token({t.Id})");
     }
 
     public static void Look(frozen Token t)

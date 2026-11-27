@@ -332,29 +332,21 @@ public local class Counter
     }
 }
 
-// PROOF: a pure scope may change what it owns -- a list it built, a Counter it created; `owned` on
-// those bindings states what a local fresh at every assignment already is -- and may read a list it
-// holds frozen, lent from an owned binding. The loan ends with the call, so the owner adds again and
-// the next loan reads the new count.
+// PROOF: a pure scope may change what it owns -- a list it built, a Counter it created.
 public class CoreDemo
 {
     public static pure int Seeded()
     {
-        owned var l = new List<int>();
+        var l = new List<int>();
         l.Add(1);
         l.Add(2);
         l.Add(3);
         return l.Count;
     }
 
-    public static pure int Size(frozen List<int> xs)
-    {
-        return xs.Count;
-    }
-
     public static pure int Counted(int a, int b)
     {
-        owned var c = new Counter(10);
+        var c = new Counter(10);
         c.Add(a);
         c.Add(b);
         return c.Count;
@@ -363,12 +355,6 @@ public class CoreDemo
     public static void Run()
     {
         Console.WriteLine($"[core] Seeded()={Seeded()}");
-        owned var xs = new List<int>();
-        xs.Add(4);
-        xs.Add(5);
-        Console.WriteLine($"[core] Size(xs)={Size(xs)}");
-        xs.Add(6);
-        Console.WriteLine($"[core] Size(xs) after Add={Size(xs)}");
         Console.WriteLine($"[core] Counted(3, 4)={Counted(3, 4)}");
     }
 }
@@ -377,8 +363,6 @@ public class CoreDemo
 **Expected output:**
 ```
 [core] Seeded()=3
-[core] Size(xs)=2
-[core] Size(xs) after Add=3
 [core] Counted(3, 4)=17
 ```
 

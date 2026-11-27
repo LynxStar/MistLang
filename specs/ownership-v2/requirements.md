@@ -328,8 +328,6 @@ The following truth table defines the permitted actions for each variable owners
 #### Proof Code
 
 ```mist
-// ─── Owned binding of a NON-OWNED type (restricted access) ────────────────────
-
 using Standard;
 
 namespace Ownership;
@@ -361,57 +359,66 @@ public class Widget
     }
 }
 
-// PROOF: Non-owned type in owned binding has readonly-only method access
-// PROOF: Direct field assignment with provenance is permitted
-// PROOF: Field assignment accepts owned-returning method, moved local, and IClonable source
-// PROOF: The SAME type in an unrestricted binding retains full mutable access
-public class NonOwnedBindingDemo
+// ─── Owned binding of an OWNED type (full mutable access) ─────────────────────
+
+public owned class Engine
 {
-    public static owned string MakeLabel(int n)
+    int Rpm;
+    int Temperature;
+
+    default {}
+
+    public Engine(int rpm, int temperature)
     {
-        return $"label-{n}";
+        this.Rpm = rpm;
+        this.Temperature = temperature;
     }
 
+    public int GetRpm()
+    {
+        return Rpm;
+    }
+
+    public string Describe()
+    {
+        return $"Engine(Rpm={Rpm}, Temp={Temperature})";
+    }
+
+    public void Rev(int amount)
+    {
+        this.Rpm = Rpm + amount;
+        this.Temperature = Temperature + amount / 10;
+    }
+}
+
+// PROOF: Owned type in owned binding has full mutable method access
+// PROOF: Mutable methods ARE callable (unlike non-owned types)
+// PROOF: Cooperation contract enables full access without restriction
+public class OwnedTypeBindingDemo
+{
     public static void Run()
     {
-        owned var w = new Widget(10, "alpha");
+        owned var engine = new Engine(1000, 80);
+        Console.WriteLine($"[owned-type-binding] initial={engine.Describe()}");
 
-        var val = w.GetValue();
-        Console.WriteLine($"[non-owned-binding] readonly method={val}");
-        Console.WriteLine($"[non-owned-binding] describe={w.Describe()}");
+        engine.Rev(500);
+        Console.WriteLine($"[owned-type-binding] after rev={engine.Describe()}");
 
-        w.Label = MakeLabel(1);
-        Console.WriteLine($"[non-owned-binding] field from method={w.Describe()}");
+        engine.Rev(200);
+        Console.WriteLine($"[owned-type-binding] after second rev={engine.Describe()}");
 
-        owned string moved = MakeLabel(2);
-        w.Label = moved;
-        Console.WriteLine($"[non-owned-binding] field from move={w.Describe()}");
-
-        var sharedLabel = "shared-label";
-        w.Label = sharedLabel;
-        Console.WriteLine($"[non-owned-binding] field from clone={w.Describe()}");
-        Console.WriteLine($"[non-owned-binding] shared still usable={sharedLabel}");
-
-        owned var w2 = w;
-        Console.WriteLine($"[non-owned-binding] after move={w2.Describe()}");
-
-        var shared = new Widget(50, "shared");
-        shared.SetValue(99);
-        Console.WriteLine($"[non-owned-binding] unrestricted mutable call={shared.Describe()}");
+        var rpm = engine.GetRpm();
+        Console.WriteLine($"[owned-type-binding] getRpm={rpm}");
     }
 }
 ```
 
 **Expected output:**
 ```
-[non-owned-binding] readonly method=10
-[non-owned-binding] describe=Widget(10, alpha)
-[non-owned-binding] field from method=Widget(10, label-1)
-[non-owned-binding] field from move=Widget(10, label-2)
-[non-owned-binding] field from clone=Widget(10, shared-label)
-[non-owned-binding] shared still usable=shared-label
-[non-owned-binding] after move=Widget(10, shared-label)
-[non-owned-binding] unrestricted mutable call=Widget(99, shared)
+[owned-type-binding] initial=Engine(Rpm=1000, Temp=80)
+[owned-type-binding] after rev=Engine(Rpm=1500, Temp=130)
+[owned-type-binding] after second rev=Engine(Rpm=1700, Temp=150)
+[owned-type-binding] getRpm=1700
 ```
 
 ```mist

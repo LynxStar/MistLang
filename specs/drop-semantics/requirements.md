@@ -308,9 +308,9 @@ public linear class FileHandle
 // PROOF: linear type whose Drop returns a value — container dies, value escapes
 public linear class LinearBox<T> where T : linear
 {
-    T Value;
+    owned T Value;
 
-    public LinearBox(T value)
+    public LinearBox(owned T value)
     {
         this.Value = value;
     }
@@ -400,13 +400,13 @@ public linear class Session
 
 public class Sink
 {
-    public static void ConsumeHandle(FileHandle h)
+    public static void ConsumeHandle(owned FileHandle h)
     {
         Console.WriteLine($"  Sink consumed FileHandle({h.GetFd()})");
         // PROOF: Drop() fires here at function exit
     }
 
-    public static FileHandle PassThrough(FileHandle h)
+    public static owned FileHandle PassThrough(owned FileHandle h)
     {
         Console.WriteLine($"  PassThrough FileHandle({h.GetFd()})");
         // PROOF: Drop() NOT called — h is returned (ownership transferred)
@@ -563,7 +563,7 @@ public class Program
         Console.WriteLine($"  DropWhen({early}) leaving");
     }
 
-    public static FileHandle KeepOrReplace(int fd, bool keep)
+    public static owned FileHandle KeepOrReplace(int fd, bool keep)
     {
         var f = new FileHandle(fd);
         if (keep)

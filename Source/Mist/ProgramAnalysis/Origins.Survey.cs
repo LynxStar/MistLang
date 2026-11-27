@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis;
 
@@ -55,6 +56,12 @@ internal sealed partial class Origins
 
                 case CompoundAssignmentExpression compound:
                     Assign(compound.Target, compound, values);
+
+                    if(compound.Operator is { Modifiers.IsIntrinsic: false } compoundOperator)
+                    {
+                        MarkHanded([compound.Target, compound.Value], compoundOperator.ParametersList);
+                    }
+
                     break;
 
                 case SwapExpression or ReplaceExpression:
@@ -73,8 +80,7 @@ internal sealed partial class Origins
                         MarkStructAssigned(ThisTiers.ReceiverOf(invocation));
                     }
 
-                    if(invocation.Method is { Modifiers.IsStatic: false } called && ThisTiers.ReceiverOf(invocation) is { } receiver
-                        && (ThisEscapes.Leaks(called) || (IsExtension(called) && !called.Modifiers.IsPure)))
+                    if(invocation.Method is { Modifiers.IsStatic: false } called && ThisTiers.ReceiverOf(invocation) is { } receiver && ThisEscapes.Leaks(called))
                     {
                         MarkEscaped(receiver);
                     }
@@ -85,7 +91,7 @@ internal sealed partial class Origins
                     MarkEscaped(access.Receiver);
                     break;
 
-                case ExtensionPropertyAccessExpression extension:
+                case ExtensionPropertyAccessExpression extension when Leaks(extension):
                     MarkEscaped(extension.Receiver);
                     break;
 
@@ -200,15 +206,15 @@ internal sealed partial class Origins
 
         foreach(var (holder, list) in values)
         {
-            copies[holder] = list.Select(CopiedLocal).OfType<LocalVariable>().ToList();
+            copies[holder] = list.SelectMany(Sources).Where(source => Shares(source.Type)).ToList();
         }
 
         foreach(var (binding, source) in bound)
         {
-            if(source.Hops.Count == 0 && CopiedLocal(source.Scrutinee) is { } scrutinee)
+            if(source.Hops.Count == 0)
             {
                 _ = copies.TryAdd(binding, []);
-                copies[binding].Add(scrutinee);
+                copies[binding].AddRange(Sources(source.Scrutinee).Where(scrutinee => Shares(scrutinee.Type)));
             }
         }
 
@@ -226,22 +232,36 @@ internal sealed partial class Origins
         }
     }
 
-    private static LocalVariable? CopiedLocal(Expression value)
+    private static IEnumerable<LocalVariable> Sources(Expression value)
     {
-        var copied = Stripped(value) switch
+        return Stripped(value) switch
         {
-            LocalReferenceExpression reference => reference.Local,
-            MethodGroupExpression { Receiver: { } receiver } => (Stripped(receiver) as LocalReferenceExpression)?.Local,
-            FunctionReferenceExpression { Receiver: { } receiver } => (Stripped(receiver) as LocalReferenceExpression)?.Local,
-            _ => null,
+            LocalReferenceExpression reference => [reference.Local],
+            MethodGroupExpression { Receiver: { } receiver } => Sources(receiver).Where(local => Shares(local.Type)),
+            FunctionReferenceExpression { Receiver: { } receiver } => Sources(receiver).Where(local => Shares(local.Type)),
+            SwitchExpression chosen => chosen.Arms.SelectMany(arm => Sources(arm.Result)),
+            CoalesceExpression coalesce => Sources(coalesce.Left).Concat(Sources(coalesce.Right)),
+            AssignmentExpression assignment => Sources(assignment.Value),
+            _ => [],
         };
-
-        return copied is not null && !ThisTiers.IsValue(copied.Type) ? copied : null;
     }
 
-    private static bool IsExtension(Method method)
+    public static bool Shares(IMistType type, HashSet<StructType>? visiting = null)
     {
-        return (method.DeclaringBlock ?? method.ClosedBlock ?? method.SourceDeclaration?.DeclaringBlock) is not null;
+        return type switch
+        {
+            StructType { IsIntrinsic: true } => false,
+            StructType structure => (visiting ??= new(ReferenceEqualityComparer.Instance)).Add(structure)
+                && structure.FieldsList.Any(field => !field.Modifiers.IsStatic && Shares(field.Type, visiting)),
+            ITupleType tuple => tuple.ElementTypes.Any(element => Shares(element, visiting)),
+            _ => ThisTiers.IsValue(type) || !IsUnchangeable(type),
+        };
+    }
+
+    private static bool Leaks(ExtensionPropertyAccessExpression access)
+    {
+        return access.Block?.Receiver is not { } receiver
+            || new[] { access.Property.Getter, access.Property.Setter }.Any(accessor => accessor is { IsAuto: false } && ThisEscapes.LeaksReceiver(accessor, receiver));
     }
 
     private static bool Leaks(PropertyAccessor? getter, PropertyAccessor? setter)
@@ -263,6 +283,11 @@ internal sealed partial class Origins
             MarkStructAssigned(ReceiverOf(target));
             MarkEscaped(value);
             return;
+        }
+
+        if(local.Local.IsRef || local.Local.Parameter?.Modifier.IsRef == true)
+        {
+            MarkEscaped(value);
         }
 
         _ = assigned.Add(local.Local);
@@ -359,7 +384,7 @@ internal sealed partial class Origins
     {
         for(var i = 0; i < arguments.Count; i++)
         {
-            if(parameters is null || i >= parameters.Count || parameters[i].Modifier.Ownership != OwnershipKind.Owned)
+            if(parameters is null || i >= parameters.Count || !(parameters[i].Modifier.Ownership is OwnershipKind.Owned || IsLease(parameters[i].Modifier)))
             {
                 MarkEscaped(arguments[i]);
             }
@@ -376,14 +401,12 @@ internal sealed partial class Origins
 
     private void MarkEscaped(Expression value)
     {
-        if(Stripped(value) is LocalReferenceExpression reference)
-        {
-            _ = escaped.Add(reference.Local);
-        }
-        else if(CopiedLocal(value) is { } receiver)
-        {
-            _ = escaped.Add(receiver);
-        }
+        escaped.UnionWith(Sources(value));
+    }
+
+    private static bool IsLease(ParameterModifier modifier)
+    {
+        return modifier.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen || modifier is { IsReadonly: true, IsRef: true };
     }
 
     private void MarkCaptured(IEnumerable<LocalVariable> parameters, IReadOnlyList<object> inside)

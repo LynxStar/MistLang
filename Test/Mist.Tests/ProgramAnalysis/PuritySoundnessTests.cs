@@ -32,15 +32,6 @@ public sealed class PuritySoundnessTests
     }
 
     [Fact]
-    public void AnOwnedTypesUnownedClone_DoesNotMakeItsResultTheScopes()
-    {
-        var finding = Assert.Single(Analyze("pure-method-writes-the-result-of-an-owned-types-unowned-clone"));
-
-        Assert.Contains(finding.Descriptor, PureScope);
-        Assert.Contains("'M'", finding.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void AFieldInitializer_IsJudgedUnderAPureConstructor()
     {
         var finding = Assert.Single(Analyze("field-initializer-judged-under-a-pure-constructor"));

@@ -20,6 +20,14 @@ public sealed class FreshCloneTests
     [InlineData("fresh-user-operator")]
     [InlineData("closed-copy-of-a-fresh-extension-method")]
     [InlineData("method-group-held-but-not-stored")]
+    [InlineData("extension-method-writing-its-receiver")]
+    [InlineData("extension-property-reading-its-receiver")]
+    [InlineData("pure-extension-method-with-a-plain-result")]
+    [InlineData("user-operator-borrowing-its-operands")]
+    [InlineData("setter-that-keeps-nothing")]
+    [InlineData("indexer-on-a-fresh-local-that-keeps-nothing")]
+    [InlineData("pattern-binding-of-a-fresh-local")]
+    [InlineData("switch-of-fresh-values")]
     public void AFreshReturnIsAdmitted(string fragment)
     {
         Assert.Empty(new FreshCloneFragments().Analyze(fragment));
@@ -38,13 +46,23 @@ public sealed class FreshCloneTests
     [InlineData("construction-leaking-this", "not a value this body creates")]
     [InlineData("owned-clone-taking-this-owned", "'this' is the receiver")]
     [InlineData("abstract-default-body", "'Make' is not shown to return a fresh value")]
-    [InlineData("extension-clone-returning-its-receiver", "local 'self'")]
+    [InlineData("extension-clone-returning-its-receiver", "'self' is the receiver")]
     [InlineData("copied-through-another-local", "local 'c'")]
     [InlineData("copied-through-a-pattern-binding", "local 'c'")]
     [InlineData("captured-by-a-stored-method-group", "local 'c'")]
     [InlineData("given-to-a-leaking-setter", "local 'c'")]
     [InlineData("used-as-an-indexer-argument", "local 'c'")]
     [InlineData("given-to-a-user-operator", "local 'c'")]
+    [InlineData("given-to-a-compound-user-operator", "local 'c'")]
+    [InlineData("stored-through-a-ref-parameter", "'Make' is not shown to return a fresh value")]
+    [InlineData("stored-through-a-ref-local", "local 'c'")]
+    [InlineData("stored-through-a-switch-arm", "local 'c'")]
+    [InlineData("stored-through-a-coalesce", "local 'c'")]
+    [InlineData("struct-copy-stored", "local 'b'")]
+    [InlineData("extension-method-keeping-its-receiver", "local 'c'")]
+    [InlineData("extension-property-keeping-its-receiver", "local 'c'")]
+    [InlineData("pure-member-handing-back-its-receiver", "local 'c'")]
+    [InlineData("ref-returning-call", "'Slot' is not shown to return a fresh value")]
     [InlineData("mapped-filler", "'this' is the receiver")]
     public void AReturnThatIsNotFreshIsRefusedAtTheReturn(string fragment, string reason)
     {
@@ -72,6 +90,15 @@ public sealed class FreshCloneTests
     public void AMemberTheRuleDoesNotGovernIsNotJudged(string fragment)
     {
         Assert.Empty(new FreshCloneFragments().Analyze(fragment));
+    }
+
+    [Theory]
+    [InlineData("an-extension-call-that-keeps-nothing")]
+    [InlineData("an-extension-property-read-that-keeps-nothing")]
+    [InlineData("a-user-operator-borrowing-its-operands")]
+    public void AnOwnedReturnIsNotLostToAUseThatKeepsNothing(string use)
+    {
+        Assert.Empty(new FreshCloneFragments().OwnedReturnAfter(use));
     }
 
     [Fact]

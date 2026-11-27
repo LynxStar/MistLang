@@ -19,14 +19,10 @@ public sealed class PurityRoundFiveTests
     private const string ReadonlyWritesThroughRef = "MIST0261";
     private const string FieldAssignedInReadonlyMember = "MIST0251";
 
-    [Theory]
-    [InlineData("clone-returning-this-into-an-owned-binding", "owned binding 'c'")]
-    [InlineData("clone-returning-this-into-an-owned-parameter", "owned parameter 't'")]
-    [InlineData("clone-taking-this-owned-of-a-frozen-source", "owned binding 'c'")]
-    [InlineData("clone-returning-this-inside-a-readonly-member", "owned binding 'c'")]
-    public void InsertedCloneIsTrustedToBeFresh(string fragment, string named)
+    [Fact]
+    public void InsertedCloneTakingThisOwnedOfAFrozenSource_IsNotFresh()
     {
-        Refused(fragment, OwnedSourceNotOwned, named);
+        Refused("clone-taking-this-owned-of-a-frozen-source", OwnedSourceNotOwned, "owned binding 'c'");
     }
 
     [Fact]

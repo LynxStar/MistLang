@@ -145,10 +145,12 @@ internal sealed class FreshReturns(CloneDerivation clones)
         private readonly FreshReturns summaries;
         private readonly Origins origins;
         private readonly HashSet<LocalVariable> fresh = new(ReferenceEqualityComparer.Instance);
+        private readonly LocalVariable? receiver;
 
         public Judgment(FreshReturns summaries, object root, Method? member)
         {
             this.summaries = summaries;
+            receiver = member?.DeclaringBlock?.Receiver;
             origins = new Origins(root, member, ScopeKind.Readonly);
 
             foreach(var local in BodyWalker.DescendantsAndSelf(root).OfType<LocalReferenceExpression>().Select(reference => reference.Local).Distinct())
@@ -182,6 +184,7 @@ internal sealed class FreshReturns(CloneDerivation clones)
             return Fresh(value) ? null : OwnershipAnalyzer.Unwrapped(value) switch
             {
                 ThisExpression => "'this' is the receiver, which the caller still holds",
+                LocalReferenceExpression { Local: var self } when ReferenceEquals(self, receiver) => $"'{self.Name}' is the receiver, which the caller still holds",
                 LocalReferenceExpression { Local: { Parameter: not null } parameter } => $"parameter '{parameter.Name}' holds a value the caller gave",
                 LocalReferenceExpression { Local: var local } => $"local '{local.Name}' holds a value that is not fresh, or that something else was given",
                 FieldReferenceExpression field => $"field '{field.Field.Name}' is storage other references reach",

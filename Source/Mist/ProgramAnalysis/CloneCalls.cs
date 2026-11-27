@@ -31,7 +31,8 @@ internal static class CloneCalls
         }
 
         return declared.IsDerivedClone || IsSlot(declared)
-            || (declared is { Body: not null, DeclaringType: ConcreteType declaring } && !OwnedDeclarations.IsOwned(declaring));
+            || (declared is { Body: not null } && (declared.DeclaringType ?? declared.DeclaringBlock?.ResolvedReceiverType) is { } declaring
+                && declaring is ConcreteType or ConstructedType { Definition: ConcreteType } && !OwnedDeclarations.IsOwned(declaring));
     }
 
     public static bool YieldsOwned(InvocationExpression call)

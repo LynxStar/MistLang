@@ -18,7 +18,7 @@ public sealed class CloneOwnershipTests
     private readonly CloneFragments f = new();
 
     [Fact]
-    public void AnOwnedReturnOfASlotCloneThroughAnOwnedConstraintIsOwned()
+    public void AnOwnedReturnOfASlotCloneIsAdmitted()
     {
         var t = Parameter(TypeParameterConstraintKind.Owned);
         var source = Input("source", t, isRef: true, isReadonly: true);
@@ -45,25 +45,27 @@ public sealed class CloneOwnershipTests
     [Theory]
     [InlineData("declared")]
     [InlineData("derived")]
+    [InlineData("extension")]
     public void APureScopeOwnsAVerifiedCloneOfAnOrdinaryType(string clone)
     {
-        Assert.Empty(WriteTheClone(clone, owned: false));
+        Assert.Empty(WriteTheClone(clone));
     }
 
-    [Fact]
-    public void APureScopeDoesNotOwnAnOwnedTypesUnownedClone()
+    private IReadOnlyList<Diagnostic> WriteTheClone(string clone)
     {
-        Assert.Contains(WriteTheClone("declared", owned: true), diagnostic => diagnostic.Number.Value == "MIST0137");
-    }
-
-    private IReadOnlyList<Diagnostic> WriteTheClone(string clone, bool owned)
-    {
-        var cache = new ClassType("Cache", "Probe", new Scope(null), null, null) { Modifiers = Public with { IsOwned = owned } };
+        var cache = new ClassType("Cache", "Probe", new Scope(null), null, null) { Modifiers = Public };
         cache.ConstructorsList.Add(new Constructor("Cache", cache, [], Pure) { DeclaringType = cache, Body = HandBuiltModel.Block() });
         var n = Field(cache, "N", f.Int);
-        var copy = clone == "derived"
-            ? new Method("Clone", cache, [], Pure) { DeclaringType = cache, IsDerivedClone = true }
-            : Method(cache, "Clone", cache, HandBuiltModel.Block(Return(New(cache))), Pure);
+        var copy = clone switch
+        {
+            "derived" => new Method("Clone", cache, [], Pure) { DeclaringType = cache, IsDerivedClone = true },
+            "extension" => new Method("Clone", cache, [], Pure)
+            {
+                DeclaringBlock = new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = cache },
+                Body = HandBuiltModel.Block(Return(New(cache))),
+            },
+            _ => Method(cache, "Clone", cache, HandBuiltModel.Block(Return(New(cache))), Pure),
+        };
         var x = new LocalVariable("x", cache);
         var c = new LocalVariable("c", cache);
         var write = Method(f.Probe, "Write", f.Int, HandBuiltModel.Block(

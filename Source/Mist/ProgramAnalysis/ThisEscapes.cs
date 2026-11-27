@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -10,8 +11,10 @@ namespace Mist.ProgramAnalysis;
 /// <summary>
 /// Freshness requires the whole constructor chain and its initializers to keep this private;
 /// locals retain exclusivity only while calling members that do likewise. Pure members cannot
-/// store this externally. A bodiless method is untrusted, but a bodiless runtime constructor
-/// is trusted to build what it returns.
+/// store this externally, but one can still hand it back, so only a pure member whose result and
+/// parameters cannot carry this is trusted unread. An extension member's receiver is its this.
+/// A bodiless method is untrusted, but a bodiless runtime constructor is trusted to build what
+/// it returns.
 /// </summary>
 internal static class ThisEscapes
 {
@@ -24,20 +27,25 @@ internal static class ThisEscapes
 
     public static bool Leaks(object member)
     {
-        return Known.GetValue(member, key => new StrongBox<bool>(Walk(key))).Value;
+        return Known.GetValue(member, key => new StrongBox<bool>(Walk(key, null))).Value;
     }
 
-    private static bool Walk(object start)
+    public static bool LeaksReceiver(PropertyAccessor accessor, LocalVariable receiver)
+    {
+        return Known.GetValue(accessor, key => new StrongBox<bool>(Walk(key, receiver))).Value;
+    }
+
+    private static bool Walk(object start, LocalVariable? receiver)
     {
         var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);
-        var pending = new Stack<object>();
-        pending.Push(start);
+        var pending = new Stack<(object Member, LocalVariable? Self)>();
+        pending.Push((start, receiver));
 
-        while(pending.Count > 0)
+        while(pending.TryPop(out var next))
         {
-            var member = pending.Pop();
+            var member = Declared(next.Member);
 
-            if(!visited.Add(member) || IsPure(member))
+            if(!visited.Add(member) || Trusted(member))
             {
                 continue;
             }
@@ -47,9 +55,11 @@ internal static class ThisEscapes
                 return true;
             }
 
+            var self = next.Self ?? ReceiverOf(member);
+
             foreach(var root in Roots(member))
             {
-                if(Leaks(root, parent: null, pending))
+                if(Leaks(root, parent: null, pending, self))
                 {
                     return true;
                 }
@@ -57,20 +67,30 @@ internal static class ThisEscapes
 
             if(PurityJudge.ChainedOf(member) is { } chained)
             {
-                pending.Push(chained);
+                pending.Push((chained, null));
             }
         }
 
         return false;
     }
 
-    private static bool IsPure(object member)
+    private static object Declared(object member)
+    {
+        return member is Method { ClosedBlock: not null, SourceDeclaration: { } declaration } ? declaration : member;
+    }
+
+    private static LocalVariable? ReceiverOf(object member)
+    {
+        return member is Method { DeclaringBlock.Receiver: { } receiver } ? receiver : null;
+    }
+
+    private static bool Trusted(object member)
     {
         return member switch
         {
-            Method method => method.Modifiers.IsPure,
+            Constructor constructor => constructor.Modifiers.IsPure,
+            Method method => method.Modifiers.IsPure && !Origins.Shares(method.ReturnType) && !method.ParametersList.Any(parameter => parameter.Modifier.IsRef),
             ConcreteType type => type.Modifiers.IsPure,
-            PropertyAccessor accessor => accessor.OwnModifiers?.IsPure == true,
             _ => false,
         };
     }
@@ -124,47 +144,46 @@ internal static class ThisEscapes
         }
     }
 
-    private static bool Leaks(object node, object? parent, Stack<object> pending)
+    private static bool Leaks(object node, object? parent, Stack<(object Member, LocalVariable? Self)> pending, LocalVariable? self)
     {
         switch(node)
         {
-            case ThisExpression when !IsReceiverOf(parent, node):
+            case Expression receiver when IsThis(receiver, self) && !IsReceiverOf(parent, node):
                 return true;
 
-            case LambdaExpression or LocalFunctionStatement when BodyWalker.DescendantsAndSelf(node).Any(ReachesThis):
+            case LambdaExpression or LocalFunctionStatement when BodyWalker.DescendantsAndSelf(node).Any(inner => ReachesThis(inner, self)):
                 return true;
 
-            case FunctionReferenceExpression { Method.Modifiers.IsStatic: false, Receiver: null or ThisExpression }:
+            case FunctionReferenceExpression { Method.Modifiers.IsStatic: false, Receiver: var receiver } when receiver is null || IsThis(receiver, self):
                 return true;
 
-            case InvocationExpression { Method: { Modifiers.IsStatic: false } method } call when ThisTiers.ReceiverOf(call) is null or ThisExpression:
-                if(method.DeclaringType is null && ThisTiers.ReceiverOf(call) is ThisExpression && !method.Modifiers.IsPure)
-                {
-                    return true;
-                }
-
-                pending.Push(method);
+            case InvocationExpression { Method: { Modifiers.IsStatic: false } method } call when ThisTiers.ReceiverOf(call) is not { } receiver || IsThis(receiver, self):
+                pending.Push((method, null));
                 break;
 
-            case MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult { Property: var property } }:
-                Push(property.Getter, property.Setter, pending);
+            case MemberAccessExpression { Member: PropertyResult { Property: var property } } access when IsThis(access.Receiver, self):
+                Push(property.Getter, property.Setter, null, pending);
                 break;
 
             case PropertyReferenceExpression { Property: { Modifiers.IsStatic: false } property }:
-                Push(property.Getter, property.Setter, pending);
+                Push(property.Getter, property.Setter, null, pending);
                 break;
 
-            case IndexExpression { Receiver: ThisExpression, Indexer: { } indexer }:
-                Push(indexer.Getter, indexer.Setter, pending);
+            case IndexExpression { Indexer: { } indexer } index when IsThis(index.Receiver, self):
+                Push(indexer.Getter, indexer.Setter, null, pending);
                 break;
 
-            case ExtensionPropertyAccessExpression { Receiver: ThisExpression, Property.Getter: var getter } when getter?.OwnModifiers?.IsPure != true:
+            case ExtensionPropertyAccessExpression { Block.Receiver: { } blockReceiver } extension when IsThis(extension.Receiver, self):
+                Push(extension.Property.Getter, extension.Property.Setter, blockReceiver, pending);
+                break;
+
+            case ExtensionPropertyAccessExpression extension when IsThis(extension.Receiver, self):
                 return true;
         }
 
         foreach(var child in BodyWalker.ChildrenOf(node))
         {
-            if(Leaks(child, node, pending))
+            if(Leaks(child, node, pending, self))
             {
                 return true;
             }
@@ -184,20 +203,25 @@ internal static class ThisEscapes
         };
     }
 
-    private static bool ReachesThis(object node)
+    private static bool IsThis(Expression expression, LocalVariable? self)
     {
-        return node is ThisExpression or FieldReferenceExpression { Field.Modifiers.IsStatic: false } or PropertyReferenceExpression { Property.Modifiers.IsStatic: false }
+        return expression is ThisExpression || (self is not null && expression is LocalReferenceExpression reference && ReferenceEquals(reference.Local, self));
+    }
+
+    private static bool ReachesThis(object node, LocalVariable? self)
+    {
+        return (node is Expression expression && IsThis(expression, self)) || node is FieldReferenceExpression { Field.Modifiers.IsStatic: false } or PropertyReferenceExpression { Property.Modifiers.IsStatic: false }
             or BackingFieldReferenceExpression
             || (node is InvocationExpression { Method: { Modifiers.IsStatic: false, DeclaringType: not null } } call && ThisTiers.ReceiverOf(call) is null);
     }
 
-    private static void Push(PropertyAccessor? getter, PropertyAccessor? setter, Stack<object> pending)
+    private static void Push(PropertyAccessor? getter, PropertyAccessor? setter, LocalVariable? receiver, Stack<(object Member, LocalVariable? Self)> pending)
     {
         foreach(var accessor in new[] { getter, setter })
         {
             if(accessor is { IsAuto: false })
             {
-                pending.Push(accessor);
+                pending.Push((accessor, receiver));
             }
         }
     }

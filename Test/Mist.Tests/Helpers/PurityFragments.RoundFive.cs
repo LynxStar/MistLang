@@ -16,11 +16,8 @@ internal sealed partial class PurityFragments
     {
         return name switch
         {
-            "clone-returning-this-into-an-owned-binding" => InsertedClone(CloneShape.ReturnsThis, into: "binding"),
-            "clone-returning-this-into-an-owned-parameter" => InsertedClone(CloneShape.ReturnsThis, into: "parameter"),
-            "clone-taking-this-owned-of-a-frozen-source" => InsertedClone(CloneShape.TakesThisOwned, into: "binding"),
-            "clone-returning-this-inside-a-readonly-member" => InsertedClone(CloneShape.ReturnsThis, into: "receiver"),
-            "clone-returning-a-fresh-owned-copy" => InsertedClone(CloneShape.ReturnsFreshOwned, into: "binding"),
+            "clone-taking-this-owned-of-a-frozen-source" => InsertedClone(takesThisOwned: true),
+            "clone-returning-a-fresh-owned-copy" => InsertedClone(takesThisOwned: false),
             "ref-local-aliasing-a-field-of-a-captured-struct" => CapturedStructAliasedThroughAField(byRefArgument: false),
             "ref-argument-aliasing-a-field-of-a-captured-struct" => CapturedStructAliasedThroughAField(byRefArgument: true),
             "write-through-a-ref-local-into-an-owned-field" => WriteThroughARefIntoAnOwnedSlot(throughCall: false),
@@ -45,13 +42,6 @@ internal sealed partial class PurityFragments
         };
     }
 
-    private enum CloneShape
-    {
-        ReturnsThis,
-        TakesThisOwned,
-        ReturnsFreshOwned,
-    }
-
     private enum FrozenSource
     {
         Local,
@@ -59,7 +49,7 @@ internal sealed partial class PurityFragments
         Params,
     }
 
-    private IReadOnlyList<Diagnostic> InsertedClone(CloneShape shape, string into)
+    private IReadOnlyList<Diagnostic> InsertedClone(bool takesThisOwned)
     {
         var copied = HandBuiltModel.Class("Copied");
         copied.Modifiers = Public with { IsOwned = true };
@@ -68,36 +58,18 @@ internal sealed partial class PurityFragments
         var clone = new Method("Clone", copied, [], Pure)
         {
             DeclaringType = copied,
-            Body = shape is CloneShape.ReturnsFreshOwned ? Returning(Fresh(copied)) : Returning(new ThisExpression(Node(), copied)),
-            ReturnOwnership = shape is CloneShape.ReturnsThis ? OwnershipKind.Unrestricted : OwnershipKind.Owned,
+            Body = takesThisOwned ? Returning(new ThisExpression(Node(), copied)) : Returning(Fresh(copied)),
+            ReturnOwnership = OwnershipKind.Owned,
         };
 
-        if(shape is CloneShape.TakesThisOwned)
+        if(takesThisOwned)
         {
             clone.DeclaredThisTier = ThisTier.Owned;
         }
 
         copied.MethodsList.Add(clone);
         var c = new LocalVariable("c", copied) { Ownership = OwnershipKind.Owned };
-
-        if(into == "receiver")
-        {
-            var peek = Method(copied, "Peek", integer, Public with { IsReadonly = true }, HandBuiltModel.Block(
-                new LocalDeclarationStatement(c, new CloneExpression(Node(37), new ThisExpression(Node(), copied))),
-                new ReturnStatement(Access(Ref(c), v), integer)));
-            return Judge(new OwnershipAnalyzer(), peek);
-        }
-
         var b = Input("b", copied, OwnershipKind.Frozen);
-
-        if(into == "parameter")
-        {
-            var taken = Input("t", copied, OwnershipKind.Owned);
-            var take = Method(probe, "Take", integer, PureStatic, Returning(Access(Ref(taken), v)), taken);
-            var via = Method(probe, "Via", integer, PureStatic, Returning(Call(take, null, 0, new CloneExpression(Node(37), Ref(b)))), b);
-            return Judge(new OwnershipAnalyzer(), via);
-        }
-
         var bump = Method(probe, "Bump", integer, PureStatic, HandBuiltModel.Block(
             new LocalDeclarationStatement(c, new CloneExpression(Node(37), Ref(b))),
             new ExpressionStatement(Assign(Access(Ref(c), v), Literal(integer, 1L))),

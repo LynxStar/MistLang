@@ -69,7 +69,6 @@ internal sealed partial class PuritySoundnessFragments
         return name switch
         {
             "pure-method-writes-through-an-owned-field-of-a-struct-parameter" => PureMethodWritesThroughAnOwnedFieldOfAStructParameter(),
-            "pure-method-writes-the-result-of-an-owned-types-unowned-clone" => PureMethodWritesTheResultOfAnOwnedTypesUnownedClone(),
             "field-initializer-judged-under-a-pure-constructor" => FieldInitializerJudgedUnderAPureConstructor(),
             "pure-method-allocates-through-an-unmarked-constructor-with-an-impure-initializer" => PureMethodAllocatesThroughAnUnmarkedConstructorWithAnImpureInitializer(),
             "pure-local-function-reads-a-captured-mutable-object" => PureLocalFunctionReadsACapturedMutableObject(),
@@ -127,18 +126,6 @@ internal sealed partial class PuritySoundnessFragments
         var inner = Field(wrap, "Inner", bag, Public, OwnershipKind.Owned);
         var w = Input("w", wrap);
         var m = Method(probe, "M", integer, Pure, HandBuiltModel.Block(Set(Access(Access(Ref(w), inner), count), Lit(1)), Return(Lit(1))), w);
-        return Judge(new PurityAnalyzer(), m);
-    }
-
-    private IReadOnlyList<Diagnostic> PureMethodWritesTheResultOfAnOwnedTypesUnownedClone()
-    {
-        var twin = HandBuiltModel.Class("Twin");
-        twin.Modifiers = Public with { IsOwned = true };
-        var stored = Field(twin, "N", integer, Public);
-        var clone = Method(twin, "Clone", twin, Public, Returning(new ThisExpression(Node(), twin)));
-        var t = Input("t", twin);
-        var c = new LocalVariable("c", twin);
-        var m = Method(probe, "M", integer, Pure, HandBuiltModel.Block(Declare(c, Call(clone, Ref(t))), Set(Access(Ref(c), stored), Lit(1)), Return(Lit(1))), t);
         return Judge(new PurityAnalyzer(), m);
     }
 

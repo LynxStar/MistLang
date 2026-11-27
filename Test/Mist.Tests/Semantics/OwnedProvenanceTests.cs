@@ -62,14 +62,12 @@ public sealed class OwnedProvenanceTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("clone-through", true, null)]
-    [InlineData("clone-through", false, "MIST0264")]
-    [InlineData("declared-owned", true, null)]
-    [InlineData("copy", true, "MIST0264")]
-    public void AnOwnedBindingInitializedByAConversion_YieldsOwnershipExactlyWhereTheBinderLeftItUncloned(
-        string conversion, bool cloneDeclaresOwned, string? expected)
+    [InlineData("clone-through", null)]
+    [InlineData("declared-owned", null)]
+    [InlineData("copy", "MIST0264")]
+    public void AnOwnedBindingInitializedByAConversion_YieldsOwnershipExactlyWhereTheBinderLeftItUncloned(string conversion, string? expected)
     {
-        var types = new Types(cloneDeclaresOwned);
+        var types = new Types();
         var cast = types.Cast(conversion);
         var copy = new LocalVariable("copy", cast.Type) { Ownership = OwnershipKind.Owned };
         var body = HandBuiltModel.Block(new LocalDeclarationStatement(copy, cast), new ReturnStatement(null, null));
@@ -105,6 +103,47 @@ public sealed class OwnedProvenanceTests
 
         Assert.Equal(cloned, bound is CloneExpression);
         Assert.Same(read, cloned ? ((CloneExpression)bound).Source : bound);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(OwnershipKind.Borrowed, false, true)]
+    [InlineData(OwnershipKind.Frozen, false, true)]
+    [InlineData(OwnershipKind.Unrestricted, true, true)]
+    [InlineData(OwnershipKind.Owned, false, false)]
+    public void ALeaseOfAnOwnedValueBoundToAnOwnedDestination_IsCloned(OwnershipKind tier, bool readonlyRef, bool cloned)
+    {
+        var source = new LocalReferenceExpression(HandBuiltModel.Node(), Lease(tier, readonlyRef));
+
+        Assert.Equal(cloned, OwnedProvenance.At(NoClones, OwnershipKind.Owned, source) is CloneExpression);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(OwnershipKind.Borrowed, false)]
+    [InlineData(OwnershipKind.Frozen, false)]
+    [InlineData(OwnershipKind.Unrestricted, true)]
+    public void ALeaseOfAnOwnedValueClonedIntoAnOwnedBinding_IsNotAMove(OwnershipKind tier, bool readonlyRef)
+    {
+        var lease = Lease(tier, readonlyRef);
+        var model = new HandBuiltModel();
+        var copy = new LocalVariable("copy", lease.Type) { Ownership = OwnershipKind.Owned };
+        var bound = OwnedProvenance.At(NoClones, OwnershipKind.Owned, new LocalReferenceExpression(HandBuiltModel.Node(), lease));
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(copy, bound), new ReturnStatement(null, null));
+        var probe = HandBuiltModel.Class("Probe");
+        var run = new Method("Run", model.Type("Void"), [lease.Parameter!], default) { DeclaringType = probe, Body = body };
+        probe.MethodsList.Add(run);
+
+        Assert.Empty(model.Analyze(new OwnershipAnalyzer(), body, [], probe, run));
+    }
+
+    private static LocalVariable Lease(OwnershipKind tier, bool readonlyRef)
+    {
+        var engine = HandBuiltModel.Class("Engine");
+        engine.Modifiers = new MemberModifiers { IsOwned = true };
+        engine.MethodsList.Add(new Method("Clone", engine, [], new MemberModifiers { IsOwned = true }) { DeclaringType = engine });
+        var modifier = new ParameterModifier(readonlyRef, readonlyRef, tier);
+        return new LocalVariable("e", engine) { Ownership = tier, IsRef = readonlyRef, IsReadonly = readonlyRef, Parameter = new Parameter("e", engine, modifier) };
     }
 
     [Theory]
@@ -166,9 +205,9 @@ public sealed class OwnedProvenanceTests
         private readonly ClassType cash = HandBuiltModel.Class("Cash");
         private readonly Method nodeClone;
 
-        public Types(bool cloneDeclaresOwned = true)
+        public Types()
         {
-            var modifiers = new MemberModifiers { IsOwned = cloneDeclaresOwned };
+            var modifiers = new MemberModifiers { IsOwned = true };
             node.Modifiers = copy.Modifiers = cash.Modifiers = new MemberModifiers { IsOwned = true };
             nodeClone = new Method("Clone", node, [], modifiers) { DeclaringType = node };
             node.MethodsList.Add(nodeClone);

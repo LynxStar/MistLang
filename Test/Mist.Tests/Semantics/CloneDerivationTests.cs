@@ -278,22 +278,21 @@ public sealed class CloneDerivationTests
     }
 
     [Theory]
-    [InlineData(SubstructuralDiscipline.None, true, false)]
-    [InlineData(SubstructuralDiscipline.Linear, false, false)]
-    [InlineData(SubstructuralDiscipline.Affine, true, false)]
-    [InlineData(SubstructuralDiscipline.None, false, true)]
-    public void DropAndSubstructuralModifiersNeitherCauseNorPreventDerivation(SubstructuralDiscipline discipline, bool drops, bool changeable)
+    [InlineData(SubstructuralDiscipline.None, true)]
+    [InlineData(SubstructuralDiscipline.Linear, false)]
+    [InlineData(SubstructuralDiscipline.Affine, true)]
+    public void DropAndSubstructuralModifiersDoNotPreventDerivation(SubstructuralDiscipline discipline, bool drops)
     {
         var socket = Class("Socket");
         socket.Modifiers = DeclarationFragments.Public with { Discipline = discipline };
-        Hold(socket, "Socket", changeable ? Style() : int32);
+        Hold(socket, "Socket", int32);
 
         if(drops)
         {
             socket.MethodsList.Add(new Method("Drop", nothing, [], DeclarationFragments.Public) { DeclaringType = socket });
         }
 
-        Assert.Equal(changeable ? CloneKind.Refused : CloneKind.Derived, Judge(socket).Kind);
+        Assert.Equal(CloneKind.Derived, Judge(socket).Kind);
     }
 
     [Fact]

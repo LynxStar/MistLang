@@ -10,6 +10,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
+[Trait("Tier", "3")]
 public sealed class CloneConversionEmissionTests
 {
     private const string Types = """

@@ -29,6 +29,8 @@ internal sealed class ExtensionPropertyAccessExpression(
 
     public Property Property { get; } = property;
 
+    public ExtensionBlock? Block { get; init; }
+
     /// <summary>
     /// The static class the block emitted as. Carried rather than derived, because the block that
     /// declared the property is the only thing that knows it and the emitter has no route back.

@@ -567,7 +567,10 @@ internal static class PostfixBinder
                 receiver,
                 extensionProperty.Property,
                 extensionProperty.Block.CarrierName,
-                extensionProperty.Property.Type);
+                extensionProperty.Property.Type)
+            {
+                Block = extensionProperty.Block,
+            };
         }
 
         // DeclaredType and not every resolved type: `Length` on an array is a type PARAMETER, and it

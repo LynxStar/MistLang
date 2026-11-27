@@ -12,7 +12,7 @@ using static Mist.Tests.Helpers.CloneFragments;
 
 namespace Mist.Tests.Helpers;
 
-internal sealed class FreshCloneFragments
+internal sealed partial class FreshCloneFragments
 {
     private readonly CloneFragments f = new();
     private readonly ClassType cache;
@@ -77,7 +77,7 @@ internal sealed class FreshCloneFragments
             "parameterised-clone" => f.Analyze(new CloneFreshnessAnalyzer(), Method(cache, "Clone", cache, HandBuiltModel.Block(Return(This(cache))), null, new Parameter("depth", f.Int))),
             "extension-clone-of-an-owned-type" => ExtensionCloneReturningItsReceiver(owned: true),
             "only-the-unfresh-return" => Judge(If(f.Condition(), Return(New(cache))), Return(This(cache, 37))),
-            _ => throw new ArgumentException($"no fresh-clone fragment named '{name}'", nameof(name)),
+            _ => Survey(name),
         };
     }
 

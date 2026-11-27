@@ -42,6 +42,20 @@ public sealed class CloneCallDecisionTests
         Assert.True(CloneCalls.IsTrusted(Clone(cache, Return(New(cache)))));
     }
 
+    [Fact]
+    public void AnExtensionBlockCloneOfAnOrdinaryTypeIsTrustedBecauseItIsVerified()
+    {
+        var cache = Class("Cache");
+
+        Assert.True(CloneCalls.IsTrusted(ExtensionClone(cache, HandBuiltModel.Block(Return(New(cache))))));
+    }
+
+    private static Method ExtensionClone(ClassType? receiver, Block body)
+    {
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = receiver };
+        return new Method("Clone", receiver ?? Class("Cache"), [], Public) { DeclaringBlock = block, Body = body };
+    }
+
     [Theory]
     [InlineData("bodiless")]
     [InlineData("owned-type")]
@@ -52,7 +66,8 @@ public sealed class CloneCallDecisionTests
     [InlineData("static")]
     [InlineData("parameterised")]
     [InlineData("misnamed")]
-    [InlineData("extension-block")]
+    [InlineData("extension-block-of-an-owned-type")]
+    [InlineData("extension-block-with-no-receiver")]
     public void ACloneNothingVerifiesIsNotTrusted(string shape)
     {
         var cache = Class("Cache");
@@ -68,7 +83,8 @@ public sealed class CloneCallDecisionTests
             "static" => Method(cache, "Clone", cache, body, Public with { IsStatic = true }),
             "parameterised" => Method(cache, "Clone", cache, body, null, new Parameter("depth", f.Int)),
             "misnamed" => Method(cache, "Copy", cache, body),
-            _ => new Method("Clone", cache, [], Public) { DeclaringBlock = new ExtensionBlock("self", "Probe", new Scope(null), null), Body = body },
+            "extension-block-of-an-owned-type" => ExtensionClone(Class("Engine", owned: true), body),
+            _ => ExtensionClone(null, body),
         };
 
         Assert.False(CloneCalls.IsTrusted(method));

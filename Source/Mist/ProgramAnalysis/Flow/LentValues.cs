@@ -26,7 +26,7 @@ internal static class LentValues
         {
             if(parameters[i].Modifier is { IsRef: false, Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed }
                 && LocalLifetimes.IsTracked(arguments[i].Type)
-                && arguments[i] is InvocationExpression or NewExpression or CloneExpression { IsElided: false })
+                && (arguments[i] is InvocationExpression or NewExpression || (arguments[i] is CloneExpression clone && !LocalOwnership.IsElided(clone))))
             {
                 yield return (arguments[i], parameters[i]);
             }
@@ -49,7 +49,7 @@ internal static class LentValues
         }
 
         return Rules.OwnershipAnalyzer.Selected(value).Where(leaf => LocalLifetimes.IsTracked(leaf.Type)
-            && leaf is NewExpression or CloneExpression { IsElided: false } or InvocationExpression);
+            && (leaf is NewExpression or InvocationExpression || (leaf is CloneExpression clone && !LocalOwnership.IsElided(clone))));
     }
 
     public static List<Expression> Within(Expression root)
@@ -110,7 +110,7 @@ internal static class LentValues
             _ => null,
         };
 
-        return scrutinee is not null && Rules.OwnershipAnalyzer.Unwrapped(scrutinee) is InvocationExpression or NewExpression or CloneExpression { IsElided: false }
+        return scrutinee is not null && Rules.OwnershipAnalyzer.Unwrapped(scrutinee) is var tested && (tested is InvocationExpression or NewExpression || (tested is CloneExpression clone && !LocalOwnership.IsElided(clone)))
             && ResultTypes.Of(scrutinee.Type) is null && ResultTransfers.Inspection(scrutinee.Type) is null && LocalLifetimes.IsTracked(scrutinee.Type)
                 ? scrutinee : null;
     }

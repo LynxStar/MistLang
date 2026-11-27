@@ -120,7 +120,7 @@ internal static class BodyWalker
         add<LocalDeclarationStatement>(s => [s.Initializer]);
         add<LocalFunctionStatement>(s => [s.Body]);
         add<ReturnStatement>(s => [s.Value]);
-        add<TupleDeconstructionStatement>(s => [s.Initializer, .. s.ElementConversions]);
+        add<TupleDeconstructionStatement>(s => [s.Initializer, s.LeaseSplit, .. s.ElementConversions]);
         add<UnsupportedStatement>(_ => []);
         add<WhileStatement>(s => [s.Condition, s.Body]);
         add<WithBlockStatement>(s => [s.Value, s.Body]);

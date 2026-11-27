@@ -124,7 +124,7 @@ internal sealed class LocalDemands
             case LocalDeclarationStatement { Initializer: { } value } declaration:
                 Demand(value, Declared(declaration.Local), value);
                 break;
-            case TupleDeconstructionStatement deconstruction when OwnershipAnalyzer.Unwrapped(deconstruction.Initializer) is not TupleLiteralExpression:
+            case TupleDeconstructionStatement { LeaseSplit: null } deconstruction when OwnershipAnalyzer.Unwrapped(deconstruction.Initializer) is not TupleLiteralExpression:
                 Demand(deconstruction.Initializer, ThisTier.Owned, deconstruction.Initializer);
                 break;
             case AssignmentExpression assignment:

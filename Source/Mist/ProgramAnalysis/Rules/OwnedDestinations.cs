@@ -94,7 +94,7 @@ internal static class OwnedDestinations
                     Require(context, operand, "the deconstruction that takes it apart", method, origins);
                 }
 
-                if(Unwrapped(deconstruction.Initializer) is TupleLiteralExpression taken && taken.Elements.Count == deconstruction.Targets.Count)
+                if(Unwrapped(LocalOwnership.Taken(deconstruction)) is TupleLiteralExpression taken && taken.Elements.Count == deconstruction.Targets.Count)
                 {
                     for(var i = 0; i < taken.Elements.Count; i++)
                     {
@@ -127,7 +127,7 @@ internal static class OwnedDestinations
                 Require(context, entry.Value, destination, method, origins);
                 break;
 
-            case CloneExpression { CopiesOwnedFields: true, IsElided: false } copy when OwnedStructCopies.Of(copy.Type, context.Model.Clones).Refusal is { } refusal:
+            case CloneExpression { CopiesOwnedFields: true } copy when !LocalOwnership.IsElided(copy) && OwnedStructCopies.Of(copy.Type, context.Model.Clones).Refusal is { } refusal:
                 var reason = CloneDerivation.Describe(copy.Type, refusal);
                 if(!refusal.Remedied)
                 {
@@ -367,7 +367,7 @@ internal static class OwnedDestinations
                 new NameValue($"owned field '{field}' still holds it, and only an owned binding may take a value out of one"));
         }
         else if(Unwrapped(value) is LocalReferenceExpression { Local: var local } && !OwnershipAnalyzer.Tracked(local) && !(LocalOwnership.IsCandidate(local) && locals.Of(local) == ThisTier.Owned) && !locals.OwnsBinding(local)
-            && OwnershipFlow.Changeable(local.Type))
+            && OwnershipFlow.Changeable(local.Type) && !(method?.DeclaredThisTier == ThisTier.Owned && ReferenceEquals(local, ThisTiers.ExtensionReceiver(method))))
         {
             context.Report(
                 ProgramAnalysisDiagnostics.OwnedSourceNotOwned, value.Node, [value], new NameValue(destination),

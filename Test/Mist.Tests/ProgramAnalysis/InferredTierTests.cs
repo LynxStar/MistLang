@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -335,9 +336,73 @@ public sealed class InferredTierTests
         Assert.Equal(["MIST0227"], f.Model.Analyze(new OwnershipAnalyzer(), body).Select(diagnostic => diagnostic.Number.Value));
     }
 
+    [Fact]
+    public void AFreshLocalStoredInAnOwnedFieldAndThenReturnedIsRefusedOnceAsMoved()
+    {
+        var keeper = Class("Keeper", new MemberModifiers { IsOwned = true });
+        var last = Hold(keeper, "Last", f.Engine);
+        var b = Local("b", f.Engine, infers: true);
+        var stored = Assign(Access(This(keeper), last), new CloneExpression(HandBuiltModel.Node(), Ref(b)) { PendingFrom = b });
+        var body = HandBuiltModel.Block(Declare(b, New(f.Engine)), Run(stored), new ReturnStatement(Ref(b, 37), f.Engine));
+
+        var found = Diagnose(body);
+        Assert.Equal("MIST0227", Assert.Single(found).Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(found[0].Location).Offset);
+    }
+
+    [Fact]
+    public void AnInferredLeaseOfAnOwnedTupleIsTakenApartIntoAClonePerOwnedElement()
+    {
+        var (body, split, u) = TupleCopy(lenderReadLater: true, cloned: true);
+
+        Assert.True(LocalOwnership.For(body).IsLoan(u));
+        Assert.Same(split.LeaseSplit, LocalOwnership.Taken(split));
+        Assert.Empty(Diagnose(body));
+    }
+
+    [Fact]
+    public void AnInferredOwnerOfAnOwnedTupleIsConsumedByItsDeconstruction()
+    {
+        var (body, split, u) = TupleCopy(lenderReadLater: false, cloned: true);
+
+        Assert.Equal(ThisTier.Owned, LocalOwnership.For(body).Of(u));
+        Assert.Same(split.Initializer, LocalOwnership.Taken(split));
+        Assert.Equal(["MIST0227"], Diagnose(body).Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Fact]
+    public void AnInferredLeaseOfAnOwnedTupleWhoseElementCannotBeClonedIsRefusedOnce()
+    {
+        var (body, split, _) = TupleCopy(lenderReadLater: true, cloned: false);
+
+        Assert.Same(split.Initializer, LocalOwnership.Taken(split));
+        Assert.Equal("MIST0569", Assert.Single(Diagnose(body)).Number.Value);
+    }
+
     private IReadOnlyList<Diagnostic> Diagnose(Block body)
     {
         return [.. f.Model.Analyze(new OwnershipAnalyzer(), body), .. f.Model.Analyze(new TierAnalyzer(), body), .. f.Model.Analyze(new TierInferenceAnalyzer(), body)];
+    }
+
+    private (Block Body, TupleDeconstructionStatement Split, LocalVariable Copy) TupleCopy(bool lenderReadLater, bool cloned)
+    {
+        var pair = Tuple(f.Engine, f.Int32);
+        var t = Local("t", pair, infers: true);
+        var u = Local("u", pair, infers: true);
+        var a = Local("a", f.Engine, infers: true);
+        var n = Local("n", f.Int32, infers: true);
+        var first = new MemberAccessExpression(HandBuiltModel.Node(), Ref(u), "Item1", f.Engine);
+        var second = new MemberAccessExpression(HandBuiltModel.Node(), Ref(u), "Item2", f.Int32);
+        var split = new TupleDeconstructionStatement([a, n], Ref(u))
+        {
+            LeaseSplit = cloned ? Literal(pair, new CloneExpression(first.Node, first) { PendingFrom = u }, second) : null,
+        };
+        var peek = Static("Peek", f.Void, Declared("p", OwnershipKind.Frozen, type: pair));
+        Statement after = lenderReadLater ? Run(Pass(peek, Ref(t))) : Run(Pass(peek, Ref(u)));
+        var body = HandBuiltModel.Block(
+            Declare(t, Literal(pair, New(f.Engine), HandBuiltModel.Literal(f.Int32, 2))), Declare(u, Into(u, Ref(t), from: t)), split, Run(CallOn(Ref(a), f.Rev)), after);
+        FlowGraphs.Shared.Register(body);
+        return (body, split, u);
     }
 
     private LocalVariable Lease(string name, OwnershipKind tier)

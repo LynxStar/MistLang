@@ -382,7 +382,7 @@ internal sealed partial class Origins
 
     private Origin OfClone(CloneExpression clone)
     {
-        if(clone.IsElided)
+        if(LocalOwnership.IsElided(clone))
         {
             return Of(clone.Source);
         }

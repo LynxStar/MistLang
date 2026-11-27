@@ -20,6 +20,7 @@ internal sealed class ThisTiers
     private readonly HashSet<Method> visiting = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Method, IReadOnlyDictionary<Field, FieldUse>> uses = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Method> visitingUses = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Method> byLocation = new(ReferenceEqualityComparer.Instance);
 
     public static string Display(ThisTier tier)
     {
@@ -40,6 +41,7 @@ internal sealed class ThisTiers
 
     public ThisTier Inferred(Method method)
     {
+        method = method.ClosedBlock is not null ? method.SourceDeclaration ?? method : method;
         if(inferred.TryGetValue(method, out var known))
         {
             return known;
@@ -50,21 +52,58 @@ internal sealed class ThisTiers
             return ThisTier.None;
         }
 
+        var receiver = ExtensionReceiver(method);
+        var needed = Needed(method.Body, receiver);
+        if(receiver is not null && IsValue(receiver.Type) && (method.DeclaredThisTier ?? needed) == ThisTier.Borrowed)
+        {
+            _ = byLocation.Add(method);
+            needed = Needed(method.Body, null);
+        }
+
+        _ = visiting.Remove(method);
+        inferred[method] = needed;
+        return needed;
+    }
+
+    /// <summary>
+    /// In a member of an extension block over an owned value type the block's receiver stands where <c>this</c> stands
+    /// in a member of the type, at the member's own tier, except an owned struct's receiver at borrowed: that one would
+    /// need passing by location, which the backend does not do for a receiver, so it keeps the reading it had.
+    /// </summary>
+    public LocalVariable? Receiver(object? member)
+    {
+        if(member is not Method method || ExtensionReceiver(method) is not { } receiver)
+        {
+            return null;
+        }
+
+        var declaration = method.ClosedBlock is not null ? method.SourceDeclaration ?? method : method;
+        _ = Inferred(declaration);
+        return byLocation.Contains(declaration) || (IsValue(receiver.Type) && declaration.DeclaredThisTier == ThisTier.Borrowed) ? null : receiver;
+    }
+
+    public static LocalVariable? ExtensionReceiver(Method? method)
+    {
+        return (method?.SourceDeclaration ?? method)?.DeclaringBlock?.Receiver is { } receiver && OwnedSlots.IsOwnedValue(receiver.Type) ? receiver : null;
+    }
+
+    private ThisTier Needed(Block body, LocalVariable? receiver)
+    {
         var needed = ThisTier.None;
 
-        foreach(var node in BodyWalker.DescendantsAndSelf(method.Body))
+        foreach(var node in BodyWalker.DescendantsAndSelf(body))
         {
             var demand = node switch
             {
-                AssignmentExpression assignment when Deconstructions.Pairs(assignment).Any(pair => WritesOwnedField(pair.Target)) => ThisTier.Borrowed,
-                CompoundAssignmentExpression compound when WritesOwnedField(compound.Target) => ThisTier.Borrowed,
-                SwapExpression or ReplaceExpression when Exchanges.Written(node).Any(WritesOwnedField) => ThisTier.Borrowed,
-                InvocationExpression { Method: { } callee } invocation when invocation.Receiver is MemberAccessExpression { Receiver: ThisExpression } || IsImplicit(invocation)
-                    => Max(Required(callee), Lent(invocation)),
-                InvocationExpression { Method: { } callee } invocation when ReceiverOf(invocation) is { } path && IsOwnedPath(path) && OwnedSlots.IsOwnedValue(path.Type)
-                    => Max(FromPath(Consumes(callee) ? ThisTier.Owned : Required(callee)), Lent(invocation)),
-                InvocationExpression invocation => Lent(invocation),
-                NewExpression creation => Lent(creation),
+                AssignmentExpression assignment when Deconstructions.Pairs(assignment).Any(pair => IsOwnedPath(pair.Target, receiver)) => ThisTier.Borrowed,
+                CompoundAssignmentExpression compound when IsOwnedPath(compound.Target, receiver) => ThisTier.Borrowed,
+                SwapExpression or ReplaceExpression when Exchanges.Written(node).Any(written => IsOwnedPath(written, receiver)) => ThisTier.Borrowed,
+                InvocationExpression { Method: { } callee } invocation when(invocation.Receiver is MemberAccessExpression { Receiver: var self } && IsSelf(self, receiver)) || IsImplicit(invocation)
+                    => Max(Required(callee), Lent(invocation, receiver)),
+                InvocationExpression { Method: { } callee } invocation when ReceiverOf(invocation) is { } path && IsOwnedPath(path, receiver) && OwnedSlots.IsOwnedValue(path.Type)
+                    => Max(FromPath(Consumes(callee) ? ThisTier.Owned : Required(callee)), Lent(invocation, receiver)),
+                InvocationExpression invocation => Lent(invocation, receiver),
+                NewExpression creation => Lent(creation, receiver),
                 _ => ThisTier.None,
             };
 
@@ -74,15 +113,18 @@ internal sealed class ThisTiers
             }
         }
 
-        var locals = LocalDemands.Of(method.Body, this);
-        foreach(var local in locals.Candidates.Where(local => locals.ValuesOf(local).Any(LocalOwnership.SelectsThis)))
+        var locals = LocalDemands.Of(body, this);
+        foreach(var local in locals.Candidates.Where(local => locals.ValuesOf(local).Any(value => LocalOwnership.SelectsThis(value, receiver))))
         {
             needed = Max(needed, FromPath(locals.Required(local)));
         }
 
-        _ = visiting.Remove(method);
-        inferred[method] = needed;
         return needed;
+    }
+
+    public static bool IsSelf(Expression expression, LocalVariable? receiver)
+    {
+        return expression is ThisExpression || (receiver is not null && expression is LocalReferenceExpression { Local: var local } && ReferenceEquals(local, receiver));
     }
 
     public IReadOnlyDictionary<Field, FieldUse> FieldUses(Method method)
@@ -253,7 +295,7 @@ internal sealed class ThisTiers
         found[field] = found.TryGetValue(field, out var known) ? known | use : use;
     }
 
-    private static ThisTier Lent(object call)
+    private static ThisTier Lent(object call, LocalVariable? receiver = null)
     {
         var lent = ThisTier.None;
 
@@ -261,11 +303,11 @@ internal sealed class ThisTiers
         {
             var demand = taken is { Ownership: OwnershipKind.Owned, IsRef: false } ? ThisTier.Owned : LendTier(parameter);
 
-            if(argument is ThisExpression self && (!IsValue(self.Type) || OwnedSlots.IsOwnedValue(self.Type)))
+            if(IsSelf(argument, receiver) && (!IsValue(argument.Type) || OwnedSlots.IsOwnedValue(argument.Type)))
             {
                 lent = Max(lent, LendTier(parameter));
             }
-            else if(OwnershipAnalyzer.Unwrapped(argument) is var path && IsOwnedPath(path) && OwnedSlots.IsOwnedValue(path.Type))
+            else if(OwnershipAnalyzer.Unwrapped(argument) is var path && IsOwnedPath(path, receiver) && OwnedSlots.IsOwnedValue(path.Type))
             {
                 lent = Max(lent, FromPath(demand));
             }
@@ -289,13 +331,13 @@ internal sealed class ThisTiers
         return invocation is { Receiver: MethodReferenceExpression, Method: { Modifiers.IsStatic: false, DeclaringType: not null } };
     }
 
-    private static bool IsOwnedPath(Expression expression)
+    private static bool IsOwnedPath(Expression expression, LocalVariable? self = null)
     {
         return expression switch
         {
             FieldReferenceExpression { Field: var field } => OwnedSlots.IsOwned(field, field.DeclaringType),
             MemberAccessExpression { Receiver: var receiver, Member: FieldResult { Field: var field } }
-                => OwnedSlots.IsOwned(field, receiver.Type) && (receiver is ThisExpression || IsOwnedPath(receiver)),
+                => OwnedSlots.IsOwned(field, receiver.Type) && (IsSelf(receiver, self) || IsOwnedPath(receiver, self)),
             _ => false,
         };
     }
@@ -313,11 +355,6 @@ internal sealed class ThisTiers
     private static ThisTier Max(ThisTier left, ThisTier right)
     {
         return left > right ? left : right;
-    }
-
-    private static bool WritesOwnedField(Expression target)
-    {
-        return IsOwnedPath(target);
     }
 
     public ThisTier Provided(Expression? receiver, object? enclosing, object? root = null)

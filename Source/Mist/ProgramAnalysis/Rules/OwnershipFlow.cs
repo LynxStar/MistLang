@@ -354,7 +354,8 @@ internal sealed partial class OwnershipFlow(
 
     internal static IEnumerable<Place> MovedSources(Expression value, IReadOnlySet<Expression> refused, LocalOwnership? locals = null)
     {
-        return (locals ?? LocalOwnership.Empty).Selected(value).Where(leaf => !refused.Contains(leaf)).SelectMany(LocalOwnership.Sources).Distinct();
+        var inferred = locals ?? LocalOwnership.Empty;
+        return inferred.Selected(value).Where(leaf => !refused.Contains(leaf)).SelectMany(LocalOwnership.Sources).Where(place => !inferred.IsReceiver(place.Root)).Distinct();
     }
 
     private State Move(State state, Place place, Expression at)

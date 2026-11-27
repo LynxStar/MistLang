@@ -94,11 +94,12 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
             return false;
         }
 
+        var receiver = ThisTiers.ExtensionReceiver(method);
         return Unwrapped(value) switch
         {
-            ThisExpression => method?.DeclaredThisTier == ThisTier.Owned,
+            var self when ThisTiers.IsSelf(self, receiver) => method?.DeclaredThisTier == ThisTier.Owned,
             FieldReferenceExpression field => OwnedSlots.IsV2(field.Field) || IsOwnDrop(method),
-            MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => OwnedSlots.IsV2(found.Field) || IsOwnDrop(method),
+            MemberAccessExpression { Receiver: var holder, Member: FieldResult found } when ThisTiers.IsSelf(holder, receiver) => OwnedSlots.IsV2(found.Field) || IsOwnDrop(method),
             _ => false,
         };
     }

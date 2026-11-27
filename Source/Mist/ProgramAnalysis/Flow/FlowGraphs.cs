@@ -15,7 +15,7 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 {
     private static readonly ConditionalWeakTable<ProgramModelClass, FlowGraphs> Compiles = new();
 
-    private static readonly FlowGraphs Unowned = new() { Loose = new() };
+    private static readonly FlowGraphs Unowned = new() { Loose = new(), LoosePending = new() };
 
     private static readonly CloneDerivation NoClones = new([]);
 
@@ -24,9 +24,17 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     private readonly ConcurrentDictionary<object, Body> held = new(ReferenceEqualityComparer.Instance);
 
+    private readonly ConcurrentDictionary<CloneExpression, object> walkedPending = new(ReferenceEqualityComparer.Instance);
+
+    private readonly ConditionalWeakTable<object, object> declaredMembers = new();
+
     private Dictionary<object, object>? members;
 
+    private Dictionary<CloneExpression, object>? modelPending;
+
     private ConditionalWeakTable<object, Body>? Loose { get; init; }
+
+    private ConditionalWeakTable<CloneExpression, object>? LoosePending { get; init; }
 
     private ProgramModelClass? Model { get; init; }
 
@@ -79,6 +87,11 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     public object? MemberOf(object root)
     {
+        if(declaredMembers.TryGetValue(root, out var declared))
+        {
+            return declared;
+        }
+
         if(Model is null)
         {
             return null;
@@ -89,9 +102,48 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
         return members.GetValueOrDefault(root);
     }
 
+    public object? DecidingRootOf(CloneExpression clone)
+    {
+        if(Model is not null)
+        {
+            var decided = LazyInitializer.EnsureInitialized(ref modelPending, () => PendingIn(Model));
+            if(decided.TryGetValue(clone, out var root))
+            {
+                return root;
+            }
+        }
+
+        if(LoosePending is not null)
+        {
+            return LoosePending.TryGetValue(clone, out var loose) ? loose : null;
+        }
+
+        return walkedPending.GetValueOrDefault(clone);
+    }
+
+    private static Dictionary<CloneExpression, object> PendingIn(ProgramModelClass model)
+    {
+        var found = new Dictionary<CloneExpression, object>(ReferenceEqualityComparer.Instance);
+        foreach(var body in SourceBodies.Of(model))
+        {
+            foreach(var clone in BodyWalker.DescendantsAndSelf(body.Root).OfType<CloneExpression>().Where(clone => clone.IsPending))
+            {
+                _ = found.TryAdd(clone, body.Root);
+            }
+        }
+
+        return found;
+    }
+
     public void Register(object root)
     {
         _ = Of(root);
+    }
+
+    public void Register(object root, object member)
+    {
+        _ = Of(root);
+        _ = declaredMembers.TryAdd(root, member);
     }
 
     private Body Of(object root)
@@ -105,6 +157,12 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
         {
             switch(node)
             {
+                case CloneExpression { IsPending: true } clone when LoosePending is not null:
+                    LoosePending.AddOrUpdate(clone, root);
+                    break;
+                case CloneExpression { IsPending: true } clone:
+                    walkedPending[clone] = root;
+                    break;
                 case LambdaExpression lambda when((object?)lambda.Body ?? lambda.Result) is { } body:
                     _ = Built(body, lambda, lambda.Parameters);
                     break;

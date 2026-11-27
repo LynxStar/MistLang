@@ -25,6 +25,7 @@ internal sealed class LocalOwnership
     private readonly Dictionary<LocalVariable, (Expression Site, Expression? Initializer)> failures = new(ReferenceEqualityComparer.Instance);
     private readonly LocalDemands? demands;
     private readonly ThisTier self = ThisTier.Owned;
+    private readonly LocalVariable? receiver;
     private readonly bool ownDrop;
 
     private LocalOwnership()
@@ -50,6 +51,7 @@ internal sealed class LocalOwnership
         var tiers = new ThisTiers();
         var member = FlowGraphs.Shared.MemberOf(root);
         self = ThisTiers.Source(member, root, tiers);
+        receiver = tiers.Receiver(member);
         ownDrop = member is Method method && OwnershipAnalyzer.IsOwnDrop(method);
         demands = LocalDemands.Of(root, tiers);
         var candidates = demands.Candidates.ToList();
@@ -112,12 +114,6 @@ internal sealed class LocalOwnership
         {
             inferred[local] = required[local] > ThisTier.ReadonlyRef ? required[local] : ThisTier.ReadonlyRef;
         }
-
-        foreach(var clone in nodes.OfType<CloneExpression>().Where(clone => clone.IsPending
-            && (clone.PendingInto is null || inferred.ContainsKey(clone.PendingInto)) && (clone.PendingFrom is null || inferred.ContainsKey(clone.PendingFrom))))
-        {
-            clone.IsElided = !Applies(clone);
-        }
     }
 
     public IEnumerable<(LocalVariable Local, Expression Site, Expression? Initializer)> Failures => failures.Select(pair => (pair.Key, pair.Value.Site, pair.Value.Initializer));
@@ -161,6 +157,11 @@ internal sealed class LocalOwnership
             return found;
         }
 
+        if(IsReceiver(local))
+        {
+            return self;
+        }
+
         if(refusedLambdaParameters.Contains(local))
         {
             return ThisTier.Owned;
@@ -197,6 +198,26 @@ internal sealed class LocalOwnership
 
         return (clone.PendingInto is not { } into || Of(into) == ThisTier.Owned)
             && (clone.PendingFrom is { } from ? Of(from) : SourceOf(clone.Source)) < ThisTier.Owned;
+    }
+
+    /// <summary>
+    /// Whether a pending clone is left out, answered by the inference of the body that holds it, which every consumer reaches
+    /// through the compile's per-root cache, so the answer does not depend on which consumer asks first. A clone no inference
+    /// decides is made.
+    /// </summary>
+    public static bool IsElided(CloneExpression clone)
+    {
+        return clone.IsPending && FlowGraphs.Shared.DecidingRootOf(clone) is { } root && For(root) is var locals && locals.Decides(clone) && !locals.Applies(clone);
+    }
+
+    public static Expression Taken(TupleDeconstructionStatement deconstruction)
+    {
+        return deconstruction.LeaseSplit is { } split && split.Elements.OfType<CloneExpression>().All(clone => !IsElided(clone)) ? split : deconstruction.Initializer;
+    }
+
+    private bool Decides(CloneExpression clone)
+    {
+        return (clone.PendingInto is null || inferred.ContainsKey(clone.PendingInto)) && (clone.PendingFrom is null || inferred.ContainsKey(clone.PendingFrom));
     }
 
     public Expression Effective(Expression expression)
@@ -280,15 +301,20 @@ internal sealed class LocalOwnership
         };
     }
 
-    public static bool SelectsThis(Expression value)
+    public static bool SelectsThis(Expression value, LocalVariable? receiver = null)
     {
-        return OwnershipAnalyzer.Selected(value).Any(leaf => OwnershipAnalyzer.Unwrapped(leaf is CloneExpression { IsPending: true } clone ? clone.Source : leaf) is ThisExpression);
+        return OwnershipAnalyzer.Selected(value).Any(leaf => ThisTiers.IsSelf(OwnershipAnalyzer.Unwrapped(leaf is CloneExpression { IsPending: true } clone ? clone.Source : leaf), receiver));
     }
 
     private static ThisTier Least(Expression expression, Func<Expression, ThisTier> tier)
     {
         var leaves = OwnershipAnalyzer.Selected(expression).ToList();
         return leaves.Count == 0 ? ThisTier.None : leaves.Min(tier);
+    }
+
+    public bool IsReceiver(LocalVariable local)
+    {
+        return receiver is not null && ReferenceEquals(local, receiver);
     }
 
     public bool IsCaptured(LocalVariable local)
@@ -320,7 +346,7 @@ internal sealed class LocalOwnership
             return false;
         }
 
-        if(leaf is ThisExpression)
+        if(ThisTiers.IsSelf(leaf, receiver))
         {
             return self < ThisTier.Owned;
         }
@@ -360,7 +386,7 @@ internal sealed class LocalOwnership
 
     private IEnumerable<Place> Places(LocalVariable local)
     {
-        return demands!.ValuesOf(local).SelectMany(value => Leaves(value, local)).SelectMany(Sources).Distinct();
+        return demands!.ValuesOf(local).SelectMany(value => Leaves(value, local)).SelectMany(Sources).Where(place => !IsReceiver(place.Root)).Distinct();
     }
 
     private void Forward(IReadOnlyList<LocalVariable> candidates, Dictionary<LocalVariable, ThisTier> required)
@@ -473,7 +499,7 @@ internal sealed class LocalOwnership
             case FieldReferenceExpression:
                 return !ownDrop;
             case MemberAccessExpression { Receiver: var receiver, Member: FieldResult }:
-                if(OwnershipAnalyzer.Unwrapped(receiver) is ThisExpression)
+                if(ThisTiers.IsSelf(OwnershipAnalyzer.Unwrapped(receiver), this.receiver))
                 {
                     return !ownDrop;
                 }
@@ -498,7 +524,7 @@ internal sealed class LocalOwnership
 
         var anchored = demands!.ValuesOf(local).SelectMany(value => Leaves(value, local)).All(leaf => OwnershipAnalyzer.Unwrapped(leaf) switch
         {
-            ThisExpression => false,
+            var root when ThisTiers.IsSelf(root, receiver) => false,
             LocalReferenceExpression { Local: var source } when IsCandidate(source) => Anchored(source, visiting),
             var other => !Ungranted(other, visiting),
         });

@@ -81,6 +81,8 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
             public static owned Margin Make() { return new Margin(); }
 
             public static void Split(readonly ref (Config, int) p) { var (a, n) = p; }
+
+            public static void Unpack() { var t = (new Config(), 1); var u = t; var (a, n) = u; }
         }
         """;
 
@@ -172,6 +174,20 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
         var literal = Assert.IsType<TupleLiteralExpression>(split.Initializer);
 
         _ = Assert.IsType<CloneExpression>(literal.Elements[0]);
+        Assert.IsNotType<CloneExpression>(literal.Elements[1]);
+    }
+
+    [Fact]
+    [Trait("Tier", "3")]
+    public void TakingApartAnUntieredCopyOfAnOwnedTupleMarksAClonePerOwnedElementForItsTierToDecide()
+    {
+        var model = BuildModel("", extraTypes: "", extraPreamble: "", out _);
+        var sink = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Shop"]);
+        var split = Assert.IsType<TupleDeconstructionStatement>(sink.MethodsList.Single(method => method.Name == "Unpack").Body!.Statements[2]);
+        var source = Assert.IsType<LocalReferenceExpression>(split.Initializer);
+        var literal = Assert.IsType<TupleLiteralExpression>(split.LeaseSplit);
+
+        Assert.Same(source.Local, Assert.IsType<CloneExpression>(literal.Elements[0]).PendingFrom);
         Assert.IsNotType<CloneExpression>(literal.Elements[1]);
     }
 

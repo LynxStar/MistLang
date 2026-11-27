@@ -28,7 +28,7 @@ internal static class Deconstructions
         {
             AssignmentExpression { Target: TupleLiteralExpression } assignment => Elements(assignment)
                 .Select(element => element.Operand).OfType<Expression>().Distinct(ReferenceEqualityComparer.Instance).Cast<Expression>(),
-            TupleDeconstructionStatement { Initializer: var initializer } when Unwrapped(initializer) is not TupleLiteralExpression => [initializer],
+            TupleDeconstructionStatement deconstruction when LocalOwnership.Taken(deconstruction) is var taken && Unwrapped(taken) is not TupleLiteralExpression => [taken],
             _ => [],
         };
     }
@@ -70,7 +70,7 @@ internal static class Deconstructions
                     return ReferenceEquals(assignment.Value, node) && At(assignment.Target, path) is TupleLiteralExpression target
                         && target.Elements.Count == literal.Elements.Count;
                 case TupleDeconstructionStatement deconstruction:
-                    return path.Count == 0 && ReferenceEquals(deconstruction.Initializer, node) && deconstruction.Targets.Count == literal.Elements.Count;
+                    return path.Count == 0 && (ReferenceEquals(deconstruction.Initializer, node) || ReferenceEquals(deconstruction.LeaseSplit, node)) && deconstruction.Targets.Count == literal.Elements.Count;
                 default:
                     return false;
             }

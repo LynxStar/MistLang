@@ -125,7 +125,7 @@ internal sealed partial class OwnershipFlow
 
     private static TupleLiteralExpression? SplitLiteral(TupleDeconstructionStatement deconstruction)
     {
-        return OwnershipAnalyzer.Unwrapped(deconstruction.Initializer) is TupleLiteralExpression literal && literal.Elements.Count == deconstruction.Targets.Count
+        return OwnershipAnalyzer.Unwrapped(LocalOwnership.Taken(deconstruction)) is TupleLiteralExpression literal && literal.Elements.Count == deconstruction.Targets.Count
             ? literal : null;
     }
 

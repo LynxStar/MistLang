@@ -15,5 +15,12 @@ internal sealed class TupleDeconstructionStatement(
 
     public Expression Initializer { get; } = initializer;
 
+    /// <summary>
+    /// For a source whose tier is still to be inferred, the source taken apart into a clone of each owned element, which
+    /// is what the deconstruction takes when the source turns out a lease (ownership-v3 Requirements 6.5 and 10.5);
+    /// <see cref="ProgramAnalysis.LocalOwnership.Taken"/> answers which of the two it takes.
+    /// </summary>
+    public TupleLiteralExpression? LeaseSplit { get; init; }
+
     public IReadOnlyList<ImplicitConversionExpression?> ElementConversions { get; } = elementConversions ?? [.. targets.Select(_ => (ImplicitConversionExpression?)null)];
 }

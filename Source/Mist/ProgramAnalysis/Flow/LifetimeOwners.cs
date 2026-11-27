@@ -260,7 +260,7 @@ internal sealed class LifetimeOwners
                     {
                         Declare(declaration, block);
                     }
-                    else if(statement is TupleDeconstructionStatement { Initializer: TupleLiteralExpression tuple } deconstruction
+                    else if(statement is TupleDeconstructionStatement deconstruction && LocalOwnership.Taken(deconstruction) is TupleLiteralExpression tuple
                         && tuple.Elements.Count == deconstruction.Targets.Count)
                     {
                         for(var i = 0; i < tuple.Elements.Count; i++)

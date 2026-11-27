@@ -234,7 +234,7 @@ internal static partial class PurityJudge
                     JudgeLocalRead(local);
                     break;
 
-                case CloneExpression { CopiesOwnedFields: false, IsElided: false } clone:
+                case CloneExpression { CopiesOwnedFields: false } clone when !LocalOwnership.IsElided(clone):
                     JudgeClone(clone);
                     break;
 

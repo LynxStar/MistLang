@@ -1,6 +1,7 @@
 using System.Globalization;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -809,7 +810,8 @@ internal static partial class BodyEmitter
     private static void EmitDeconstruction(
         TupleDeconstructionStatement deconstruction, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        using var hoisted = EmitHoisted(deconstruction.Initializer, writer, diagnostics);
+        var taken = LocalOwnership.Taken(deconstruction);
+        using var hoisted = EmitHoisted(taken, writer, diagnostics);
 
         if(deconstruction.ElementConversions.All(conversion => conversion is null))
         {
@@ -817,7 +819,7 @@ internal static partial class BodyEmitter
                 target => $"{TypeNameEmitter.EmitInferable(target.Type)} {LocalNames.Of(target)}");
 
             writer.Write($"({string.Join(", ", targets)}) = ");
-            EmitExpression(deconstruction.Initializer, writer, diagnostics);
+            EmitExpression(taken, writer, diagnostics);
             writer.Append(";");
             writer.AppendLine();
             return;
@@ -825,8 +827,8 @@ internal static partial class BodyEmitter
 
         var tuple = $"__tuple{deconstruction.Initializer.Node.Span.Start}";
 
-        writer.Write($"{TypeNameEmitter.EmitInferable(deconstruction.Initializer.Type)} {tuple} = ");
-        EmitExpression(deconstruction.Initializer, writer, diagnostics);
+        writer.Write($"{TypeNameEmitter.EmitInferable(taken.Type)} {tuple} = ");
+        EmitExpression(taken, writer, diagnostics);
         writer.Append(";");
         writer.AppendLine();
 
@@ -1142,7 +1144,7 @@ internal static partial class BodyEmitter
                 writer.Append(asyncBlock.IsValueTask ? "))" : ")");
                 break;
 
-            case CloneExpression { IsElided: true } pending:
+            case CloneExpression pending when LocalOwnership.IsElided(pending):
                 EmitExpression(pending.Source, writer, diagnostics);
                 break;
 

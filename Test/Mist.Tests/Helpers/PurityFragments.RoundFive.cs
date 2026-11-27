@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Tests.Helpers;
 
@@ -27,7 +28,7 @@ internal sealed partial class PurityFragments
             "owned-field-read-into-a-local-then-parent-moved" => OwnedFieldReadThenParentMoved(restored: false),
             "owned-field-read-into-a-local-restored-before-the-move" => OwnedFieldReadThenParentMoved(restored: true),
             "owned-binding-stored-into-a-tuple-then-moved" => OwnedBindingStoredIntoATupleThenMoved(),
-            "owned-return-of-a-fresh-local-kept-by-a-field" => OwnedReturnOfAFreshLocalKeptByAField(),
+            "owned-return-of-a-local-moved-into-a-field" => OwnedReturnOfALocalMovedIntoAField(),
             "struct-ref-return-written-in-a-pure-method" => StructRefReturnWritten(readonlyMember: false),
             "struct-ref-return-written-in-a-readonly-member" => StructRefReturnWritten(readonlyMember: true),
             "enum-variant-of-a-class-holding-mutable-state" => EnumVariantOfAClassHoldingMutableState(),
@@ -180,12 +181,12 @@ internal sealed partial class PurityFragments
         return Judge(new OwnershipAnalyzer(), main);
     }
 
-    private IReadOnlyList<Diagnostic> OwnedReturnOfAFreshLocalKeptByAField()
+    private IReadOnlyList<Diagnostic> OwnedReturnOfALocalMovedIntoAField()
     {
         var nest = HandBuiltModel.Class("Nest");
         var last = Field(nest, "Last", box, ownership: OwnershipKind.Owned);
         _ = PureConstructor(nest);
-        var b = new LocalVariable("b", box);
+        var b = OwnedLocal("b", box);
         var make = new Method("Make", box, [], Local)
         {
             DeclaringType = nest,
@@ -283,7 +284,8 @@ internal sealed partial class PurityFragments
     {
         var leaker = HandBuiltModel.OwnedClass("Leaker");
         var v = Field(leaker, "V", integer);
-        var keep = new Method("Keep", unit, [new Parameter("l", leaker)], Static) { DeclaringType = probe };
+        var registry = new ClassType("Registry", "System", new Scope(null), null, null) { Modifiers = Public with { IsClrProjected = true } };
+        var keep = new Method("Keep", unit, [new Parameter("l", model.Type("Object"))], Static with { IsClrProjected = true }) { DeclaringType = registry };
 
         Statement body = leaks
             ? new ExpressionStatement(Call(keep, null, 0, new ThisExpression(Node(), leaker)))

@@ -13,7 +13,7 @@ public sealed class PurityRoundFiveTests
     private const string StoresUnowned = "MIST0141";
     private const string PureFunctionRequired = "MIST0142";
     private const string OwnedSourceNotOwned = "MIST0264";
-    private const string OwnedReturnNotOwned = "MIST0263";
+    private const string UseAfterMove = "MIST0227";
     private const string ReadonlyCallsMutable = "MIST0257";
     private const string ReadonlyAllocatesMutable = "MIST0260";
     private const string ReadonlyWritesThroughRef = "MIST0261";
@@ -78,9 +78,9 @@ public sealed class PurityRoundFiveTests
     }
 
     [Fact]
-    public void OwnedReturnOfAFreshLocalThatAlsoEscapedIntoAField()
+    public void OwnedReturnOfALocalAlreadyMovedIntoAField()
     {
-        Refused("owned-return-of-a-fresh-local-kept-by-a-field", OwnedReturnNotOwned, "local 'b'");
+        Refused("owned-return-of-a-local-moved-into-a-field", UseAfterMove, "'b' has been moved");
     }
 
     [Fact]

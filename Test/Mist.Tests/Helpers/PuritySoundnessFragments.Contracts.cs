@@ -17,18 +17,18 @@ namespace Mist.Tests.Helpers;
 
 internal sealed partial class PuritySoundnessFragments
 {
-    private IReadOnlyList<Diagnostic> StructLocalReadonlyMemberReadsThroughAnOwnedFieldOfACopy()
+    private IReadOnlyList<Diagnostic> StructLocalReadonlyMemberReadsThroughAReferenceFieldOfACopy()
     {
-        var (cell, inner) = OwnedCell();
-        var look = Method(cell, "Look", integer, LocalReadonly, Returning(Access(Bare(inner), crated)));
+        var (cell, inner) = ReferenceCell();
+        var look = Method(cell, "Look", integer, LocalReadonly, Returning(Access(Bare(inner), count)));
         return Judge(new PurityAnalyzer(), look);
     }
 
-    private IReadOnlyList<Diagnostic> CallsAnUnmarkedStructMemberWritingThroughAnOwnedField(IProgramAnalyzer analyzer, MemberModifiers caller)
+    private IReadOnlyList<Diagnostic> CallsAnUnmarkedStructMemberWritingThroughAReferenceField(IProgramAnalyzer analyzer, MemberModifiers caller)
     {
-        var (cell, inner) = OwnedCell();
-        var bump = Method(cell, "Bump", unit, Public, HandBuiltModel.Block(Set(Access(Bare(inner), crated), Lit(42))));
-        var c = Input("c", cell, OwnershipKind.Borrowed);
+        var (cell, inner) = ReferenceCell();
+        var bump = Method(cell, "Bump", unit, Public, HandBuiltModel.Block(Set(Access(Bare(inner), count), Lit(42))));
+        var c = Input("c", cell);
         var poke = Method(probe, "Poke", integer, caller, HandBuiltModel.Block(Statement(Call(bump, Ref(c))), Return(Lit(0))), c);
         return Judge(analyzer, poke);
     }
@@ -184,11 +184,11 @@ internal sealed partial class PuritySoundnessFragments
         return model.Analyze(new ConformanceAnalyzer(), types: [contract, grid]);
     }
 
-    private (StructType Cell, Field Inner) OwnedCell()
+    private (StructType Cell, Field Inner) ReferenceCell()
     {
         var cell = HandBuiltModel.Struct("Cell");
-        var inner = Field(cell, "Inner", crate, Public, OwnershipKind.Owned);
-        var given = Input("inner", crate, OwnershipKind.Owned);
+        var inner = Field(cell, "Inner", bag, Public);
+        var given = Input("inner", bag);
         _ = Constructor(cell, Pure, HandBuiltModel.Block(Set(Bare(inner), Ref(given))), given);
         return (cell, inner);
     }

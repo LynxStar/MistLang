@@ -18,18 +18,18 @@ public sealed class PuritySoundnessRoundTwoTests
     private const string CallsMutable = "MIST0257";
 
     [Fact]
-    public void AStructsLocalReadonlyMember_MayNotReadThroughAnOwnedReferenceFieldOfTheCopy()
+    public void AStructsLocalReadonlyMember_MayNotReadThroughAReferenceFieldOfTheCopy()
     {
-        var finding = Assert.Single(Analyze("struct-local-readonly-member-reads-through-an-owned-field-of-a-copy"));
+        var finding = Assert.Single(Analyze("struct-local-readonly-member-reads-through-a-reference-field-of-a-copy"));
 
         Assert.Equal(ReadsMutable, finding.Number.Value);
         Assert.Contains("'Look'", finding.Message, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("pure-method-calls-an-unmarked-struct-member-writing-through-an-owned-field", CallsImpure)]
-    [InlineData("readonly-method-calls-an-unmarked-struct-member-writing-through-an-owned-field", CallsMutable)]
-    public void AnUnmarkedStructMemberWritingThroughAnOwnedReferenceField_IsNotLocalToTheHolderOfACopy(string fragment, string expected)
+    [InlineData("pure-method-calls-an-unmarked-struct-member-writing-through-a-reference-field", CallsImpure)]
+    [InlineData("readonly-method-calls-an-unmarked-struct-member-writing-through-a-reference-field", CallsMutable)]
+    public void AnUnmarkedStructMemberWritingThroughAReferenceField_IsNotLocalToTheHolderOfACopy(string fragment, string expected)
     {
         var finding = Assert.Single(Analyze(fragment));
 

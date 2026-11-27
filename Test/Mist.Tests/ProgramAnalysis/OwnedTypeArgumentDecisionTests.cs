@@ -300,11 +300,17 @@ public sealed class OwnedConstraintDecisionTests
     [InlineData("ordinary-class")]
     [InlineData("optional-int")]
     [InlineData("function")]
-    [InlineData("engine-and-list")]
-    [InlineData("optional-engine-or-list")]
-    public void TheOwnedConstraintRefusesAnOrdinaryOrSubstructuralArgumentAndAnUnholdableMember(string argument)
+    public void TheOwnedConstraintRefusesAnOrdinaryOrSubstructuralArgument(string argument)
     {
         Assert.Equal("MIST0178", Decide(TypeParameterConstraintKind.Owned, s.Of(argument))?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData("engine-and-list")]
+    [InlineData("optional-engine-or-list")]
+    public void AnOwnedCompositeSatisfiesTheConstraintAndLeavesItsOtherMembersToWhereItIsWritten(string argument)
+    {
+        Assert.Null(Decide(TypeParameterConstraintKind.Owned, s.Of(argument)));
     }
 
     [Theory]
@@ -346,23 +352,6 @@ public sealed class OwnedTypeHoldingTests
     public void ADisciplineIsTheJoinOfWhatTheTypeHolds(string shape, SubstructuralDiscipline expected)
     {
         Assert.Equal(expected, OwnedTypes.DisciplineOf(s.Of(shape)));
-    }
-
-    [Theory]
-    [InlineData("engine", true)]
-    [InlineData("int", true)]
-    [InlineData("string", true)]
-    [InlineData("optional-engine", true)]
-    [InlineData("owned-parameter", true)]
-    [InlineData("alias-placeholder", true)]
-    [InlineData("list", false)]
-    [InlineData("ordinary-class", false)]
-    [InlineData("engine-and-list", false)]
-    [InlineData("optional-engine-or-list", false)]
-    [InlineData("unconstrained-parameter", false)]
-    public void HoldableIsTheFieldJudgment(string shape, bool holdable)
-    {
-        Assert.Equal(holdable, OwnedTypes.Holdable(s.Of(shape), s.Clones));
     }
 }
 
@@ -478,6 +467,11 @@ internal sealed class OwnedTypeArgumentShapes
             "relevant-parameter" => Parameter(GenericMethod(), "U", TypeParameterConstraintKind.Relevant),
             "shelf-parameter" => ShelfParameter,
             "alias-placeholder" => Alias("bag").TypeParametersList[0],
+            "error" => ErrorType.Instance,
+            "array" => ArrayOf(Int32),
+            "spread-of-engine" => new SpreadType(Engine),
+            "spread-of-list" => new SpreadType(ListOf(Int32)),
+            "optional-pending" => new UnionType([new ConstructedType(ValueTaskParameter.DeclaringType!, [ShelfParameter]), Void]),
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
     }

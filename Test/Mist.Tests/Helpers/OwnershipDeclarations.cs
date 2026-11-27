@@ -94,6 +94,11 @@ internal static class OwnershipDeclarations
                     task.Modifiers = DeclarationFragments.Public with { IsIntrinsic = true, Discipline = SubstructuralDiscipline.Relevant };
                     fieldType = fragment.Built.Interner.GetOrCreateConstructedType(task, [fragment.Built.Type("Int32")]);
                 }
+                else if(name == "linear-tuple-field-in-owned-container")
+                {
+                    container.Modifiers = container.Modifiers with { IsOwned = true };
+                    fieldType = new TupleType([fragment.Built.Type("Int32"), held]);
+                }
                 else if(name == "relevant-struct-field-in-linear-container")
                 {
                     fieldType = new StructType("Lease", "Refusal", new Scope(null), null, DeclarationFragments.At<Generated.BodyTypeTypeDeclarationNode>())

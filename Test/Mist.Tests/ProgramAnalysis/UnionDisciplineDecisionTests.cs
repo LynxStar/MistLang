@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -116,8 +117,8 @@ public sealed class UnionDisciplineDecisionTests
     [Fact]
     public void AnArrayRefusesAUnionThatMayHoldALinearValue()
     {
-        Assert.Equal(SubstructuralDiscipline.Linear, DisciplineAnalyzer.ArrayRefuses(Optional(f.Token)));
-        Assert.Null(DisciplineAnalyzer.ArrayRefuses(new UnionType([f.Plain, Text])));
+        Assert.Equal("MIST0458", OwnedTypeArguments.Element(Optional(f.Token), ElementPosition.ArrayElement, new CloneDerivation([]))?.Descriptor.Number.Value);
+        Assert.Null(OwnedTypeArguments.Element(new UnionType([f.Plain, Text]), ElementPosition.ArrayElement, new CloneDerivation([])));
     }
 
     [Fact]

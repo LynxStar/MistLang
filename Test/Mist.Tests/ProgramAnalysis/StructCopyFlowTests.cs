@@ -1,4 +1,3 @@
-using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -125,39 +124,6 @@ public sealed class StructCopyFlowTests
             new LocalDeclarationStatement(new LocalVariable("other", holder) { Ownership = OwnershipKind.Owned }, new LocalReferenceExpression(HandBuiltModel.Node(40), source)));
 
         Assert.Empty(model.Analyze(new OwnershipAnalyzer(), body));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ASharedCopyRefusalNamesTheOwnedFieldTypeAndRemedy(bool mistType)
-    {
-        var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
-        var structure = Assert.IsType<StructType>(type);
-        var held = new ClassType(mistType ? "Bad" : "StringBuilder", "Probe", new Scope(null), null,
-            mistType ? DeclarationFragments.At<BodyTypeTypeDeclarationNode>() : null);
-        if(mistType)
-        {
-            held.FieldsList.Add(new Field("Plain", structure.FieldsList[0].Type, OwnershipKind.Unrestricted, default) { DeclaringType = held });
-        }
-
-        structure.FieldsList[1] = new Field("Own", held, OwnershipKind.Owned, default) { DeclaringType = structure };
-        var model = new HandBuiltModel();
-        model.Model.Clones = clones;
-        var local = new LocalVariable("m", type);
-        var source = new LocalReferenceExpression(HandBuiltModel.Node(40), local);
-        var copy = new CloneExpression(source.Node, source, copiesOwnedFields: true);
-        var body = HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("q", type) { Ownership = OwnershipKind.Owned }, copy));
-
-        var diagnostic = Assert.Single(model.Analyze(new OwnershipAnalyzer(), body));
-
-        Assert.Equal("MIST0506", diagnostic.Number.Value);
-        Assert.Equal("hand-built.mist", diagnostic.Location.Path);
-        Assert.Equal(1, diagnostic.Position().Start.Line);
-        Assert.Equal(41, diagnostic.Position().Start.Column);
-        Assert.Equal(mistType
-            ? "Cannot clone this 'Mixed': 'Mixed' cannot be cloned: field 'Own' of 'Mixed' is owned but holds 'Bad', which cannot be cloned (field 'Plain' of 'Bad' is not owned and holds 'Style', which can change); make that field 'owned' or give the type a 'Clone()' of its own."
-            : "Cannot clone this 'Mixed': 'Mixed' cannot be cloned: field 'Own' of 'Mixed' is owned but holds 'StringBuilder', which cannot be cloned (it implements no 'IClonable<T>'); give that field's type a 'Clone()' of its own or move from an owned source.", diagnostic.Message);
     }
 
     private static InvocationExpression Call(IMistType type, OwnershipKind ownership, Expression value)

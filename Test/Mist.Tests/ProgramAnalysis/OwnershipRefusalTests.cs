@@ -301,6 +301,7 @@ public sealed class OwnershipRefusalTests
     [InlineData("relevant-struct-field-in-linear-container", "MIST0240")]
     [InlineData("relevant-class-field-in-linear-container", "MIST0237")]
     [InlineData("relevant-auto-property-in-linear-container", "MIST0240")]
+    [InlineData("linear-tuple-field-in-owned-container", "MIST0240")]
     [InlineData("linear-auto-property-in-unrestricted-container", "MIST0240")]
     [InlineData("affine-auto-property-in-unrestricted-container", "MIST0240")]
     [InlineData("unconstrained-type-parameter-field-in-relevant-container", "MIST0241")]

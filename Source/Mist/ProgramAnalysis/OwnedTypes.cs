@@ -1,3 +1,4 @@
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -110,16 +111,16 @@ internal static class OwnedTypes
     {
         return Unwrapped(type) switch
         {
-            UnionType union => Join(union.Constituents.Select(DisciplineOf)),
-            ITupleType tuple => Join(tuple.ElementTypes.Select(DisciplineOf)),
-            TypeParameter parameter => Join(parameter.ConstraintsList.OfType<KeywordConstraint>().Select(constraint => constraint.Kind switch
+            UnionType union => UnionMembers.Strictest(union.Constituents.Select(DisciplineOf)),
+            ITupleType tuple => UnionMembers.Strictest(tuple.ElementTypes.Select(DisciplineOf)),
+            TypeParameter parameter => UnionMembers.Strictest(parameter.ConstraintsList.OfType<KeywordConstraint>().Select(constraint => constraint.Kind switch
             {
                 TypeParameterConstraintKind.Linear => SubstructuralDiscipline.Linear,
                 TypeParameterConstraintKind.Affine => SubstructuralDiscipline.Affine,
                 TypeParameterConstraintKind.Relevant => SubstructuralDiscipline.Relevant,
                 _ => SubstructuralDiscipline.None,
             })),
-            var unwrapped => Join([ResultTransfers.Discipline(unwrapped), .. Declarations(unwrapped).Select(declaration => declaration.Discipline)]),
+            var unwrapped => UnionMembers.Strictest([ResultTransfers.Discipline(unwrapped), .. Declarations(unwrapped).Select(declaration => declaration.Discipline)]),
         };
     }
 
@@ -131,39 +132,25 @@ internal static class OwnedTypes
     /// <summary>
     /// Requirement 4.1's field judgment, with <paramref name="assumed"/> naming the type parameters a caller
     /// knows are only ever closed by holdable arguments. A placeholder of an alias or a newtype is judged again
-    /// wherever the declaration is used, so it holds here.
+    /// wherever the declaration is used, so it holds here. An owned union or tuple holds as the Owned_Type it is;
+    /// its other members are Requirement 4.4's, judged where it is written.
     /// </summary>
     internal static bool Holdable(IMistType type, CloneDerivation clones, Func<TypeParameter, bool> assumed)
     {
         return Unwrapped(type) switch
         {
+            ErrorType or NotProjectedType or UnknownType or UnknownValueType => true,
+            SpreadType spread => Holdable(spread.Operand, clones, assumed),
+            TypeParameter parameter => ConstrainedOwned(parameter) || IsPlaceholder(parameter) || assumed(parameter),
+            var unwrapped when IsOwnedType(unwrapped, clones) || clones.Judge(unwrapped).Kind == CloneKind.Unchangeable => true,
             UnionType union => union.Constituents.All(constituent => Holdable(constituent, clones, assumed)),
             ITupleType tuple => tuple.ElementTypes.All(element => Holdable(element, clones, assumed)),
-            TypeParameter parameter => ConstrainedOwned(parameter) || IsPlaceholder(parameter) || assumed(parameter),
-            var unwrapped => IsOwnedType(unwrapped, clones) || clones.Judge(unwrapped).Kind == CloneKind.Unchangeable,
+            _ => false,
         };
     }
 
     public static bool IsPlaceholder(TypeParameter parameter)
     {
         return parameter.DeclaringMethod is null && parameter.DeclaringType is TypeAlias or Newtype;
-    }
-
-    private static SubstructuralDiscipline Join(IEnumerable<SubstructuralDiscipline> disciplines)
-    {
-        var joined = SubstructuralDiscipline.None;
-
-        foreach(var discipline in disciplines)
-        {
-            joined = (joined, discipline) switch
-            {
-                (_, SubstructuralDiscipline.None) => joined,
-                (SubstructuralDiscipline.None, _) => discipline,
-                _ when joined == discipline => joined,
-                _ => SubstructuralDiscipline.Linear,
-            };
-        }
-
-        return joined;
     }
 }

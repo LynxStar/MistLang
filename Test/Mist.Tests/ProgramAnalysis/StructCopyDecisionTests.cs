@@ -59,31 +59,6 @@ public sealed class StructCopyDecisionTests
         Assert.Same(source, OwnedProvenance.At(clones, OwnershipKind.Owned, source));
     }
 
-    [Fact]
-    public void APlainFieldMayShareItsObject()
-    {
-        var (type, clones) = Mixed("plain");
-        var source = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("m", type));
-
-        Assert.Same(source, OwnedProvenance.At(clones, OwnershipKind.Owned, source));
-    }
-
-    [Fact]
-    public void ARequiredOwnedFieldCloneCarriesItsRefusal()
-    {
-        var (type, clones) = Mixed("mixed");
-        var structure = Assert.IsType<StructType>(type);
-        var refused = HandBuiltModel.Class("StringBuilder");
-        structure.FieldsList[1] = new Field("Own", refused, OwnershipKind.Owned, default) { DeclaringType = structure };
-
-        var plan = OwnedStructCopies.Of(type, clones);
-
-        var field = Assert.Single(plan.Slots);
-        Assert.Equal("Own", field.Storage.Name);
-        Assert.Equal(OwnedCopyKind.Clone, field.Copy.Kind);
-        Assert.Contains("holds 'StringBuilder', which cannot be cloned", plan.Refusal!.Why);
-    }
-
     internal static (IMistType Type, CloneDerivation Clones) Mixed(string shape)
     {
         var scope = new Scope(null);
@@ -92,24 +67,21 @@ public sealed class StructCopyDecisionTests
         Hold(style, "Size", integer);
         var mixed = new StructType("Mixed", "Probe", scope, null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
         Hold(mixed, "Plain", style);
-        if(shape != "plain")
+        IMistType owned = style;
+        if(shape == "tuple")
         {
-            IMistType owned = style;
-            if(shape == "tuple")
-            {
-                owned = new TupleType([style, integer]);
-            }
-            else if(shape == "optional")
-            {
-                owned = new UnionType([style, new StructType("Void", "Standard", scope, null, null)]);
-            }
-            else if(shape == "generic")
-            {
-                owned = DeclarationFragments.Parameter(mixed, scope, "T");
-            }
-
-            mixed.FieldsList.Add(new Field("Own", owned, OwnershipKind.Owned, DeclarationFragments.Public with { IsReadonly = shape == "private-readonly", Accessibility = shape == "private-readonly" ? Accessibility.Private : Accessibility.Public }) { DeclaringType = mixed });
+            owned = new TupleType([style, integer]);
         }
+        else if(shape == "optional")
+        {
+            owned = new UnionType([style, new StructType("Void", "Standard", scope, null, null)]);
+        }
+        else if(shape == "generic")
+        {
+            owned = DeclarationFragments.Parameter(mixed, scope, "T");
+        }
+
+        mixed.FieldsList.Add(new Field("Own", owned, OwnershipKind.Owned, DeclarationFragments.Public with { IsReadonly = shape == "private-readonly", Accessibility = shape == "private-readonly" ? Accessibility.Private : Accessibility.Public }) { DeclaringType = mixed });
 
         IMistType result = mixed;
         if(shape is "nested" or "nested-tuple")

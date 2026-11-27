@@ -123,7 +123,7 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            JudgeField(context, container, slot.Name, OwnershipAnalyzer.Substructural(slot.Type), at);
+            JudgeField(context, container, slot.Name, OwnedTypes.DisciplineOf(slot.Type), at);
         }
     }
 

@@ -11,7 +11,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// <summary>
 /// A field type is judged by the standing its own declaration settled (ownership-v3 Requirement 4.1), so nothing
 /// here walks the owner's graph. An owned union or tuple passes at the field and its other members are judged where
-/// it is written; an owned base judges its own storage, so the inherited-slot walk stops there.
+/// it is written; an owned base judges its own storage, so the inherited-slot walk stops there. A type inside which
+/// <see cref="OwnedTypeArguments"/> refuses an instantiation is reported there, as that instantiation, and not again.
 /// </summary>
 internal static class OwnedFieldTypes
 {
@@ -26,7 +27,7 @@ internal static class OwnedFieldTypes
             {
                 var type = substitution.Apply(slot.Type, interner: null);
 
-                if(WhyRefused(type, clones) is { } reason)
+                if(WhyRefused(type, clones) is { } reason && !OwnedTypeArguments.RefusesWithin(type, clones))
                 {
                     yield return new Violation(slot, ReferenceEquals(declaring, owned) ? null : declaring, type, reason);
                 }
@@ -70,7 +71,7 @@ internal static class OwnedFieldTypes
             return null;
         }
 
-        foreach(var part in parts.Where(part => !ReferenceEquals(part, owned)))
+        foreach(var part in parts.Where(part => !ReferenceEquals(part, owned) && !OwnedTypeArguments.RefusesWithin(part, clones)))
         {
             if(Refusal(part, clones) is var (member, predicate))
             {
@@ -91,17 +92,16 @@ internal static class OwnedFieldTypes
 
     private static (IMistType Member, string Predicate)? Refusal(IMistType type, CloneDerivation clones)
     {
+        if(OwnedTypes.Holdable(type, clones))
+        {
+            return null;
+        }
+
         var unwrapped = OwnedTypes.Unwrapped(type);
 
         if(unwrapped is SpreadType spread)
         {
             return Refusal(spread.Operand, clones);
-        }
-
-        if(unwrapped is ErrorType or NotProjectedType or UnknownType or UnknownValueType
-            || OwnedTypes.IsOwnedType(unwrapped, clones) || clones.Judge(unwrapped).Kind == CloneKind.Unchangeable)
-        {
-            return null;
         }
 
         if(Parts(unwrapped) is { } parts)

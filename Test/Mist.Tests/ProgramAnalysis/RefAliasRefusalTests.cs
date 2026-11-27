@@ -31,20 +31,7 @@ public sealed class RefAliasRefusalTests
     }
 
     [Theory]
-    [InlineData("A4")]
-    [InlineData("ref return stored directly")]
-    public void ARefReturnOfAnOwnedFieldStoredInAStaticIsRefusedAtTheStore(string program)
-    {
-        var diagnostic = Assert.Single(f.Analyze(new OwnershipAnalyzer(), Program(program)));
-
-        Assert.Equal("MIST0486", diagnostic.Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
-        Assert.Contains("Cannot store owned value 'p.Kept' in non-owning field 'S'", diagnostic.Message, StringComparison.Ordinal);
-    }
-
-    [Theory]
     [InlineData("ref local of an owned int passed by ref")]
-    [InlineData("ref return of a plain field passed by ref")]
     public void AnAliasOfStorageThatIsNotOwnedOrCannotChangeIsStillPassed(string program)
     {
         var body = Program(program);

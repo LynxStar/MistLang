@@ -109,7 +109,7 @@ internal static class MemberBinder
         foreach(var property in memberType.PropertiesList)
         {
             property.Initializer = AtSlot(
-                OwnedProvenance.IsOwned(property), BodyBinder.BindInitializer(property.Initializer, property.Type, memberType.Scope, context), context);
+                owned: false, BodyBinder.BindInitializer(property.Initializer, property.Type, memberType.Scope, context), context);
         }
     }
 

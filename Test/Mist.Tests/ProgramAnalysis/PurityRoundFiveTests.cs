@@ -60,12 +60,6 @@ public sealed class PurityRoundFiveTests
     }
 
     [Fact]
-    public void WithOwnedMethodReturningThisOnAnUnrestrictedAliasGivesAnExternalObjectAsOwn()
-    {
-        Refused("with-owned-return-of-this-through-an-unrestricted-alias", Writes, "field 'N'");
-    }
-
-    [Fact]
     public void OwnedFieldReadIntoAnUnrestrictedLocalMovesItOutOfTheOwner()
     {
         Refused("owned-field-read-into-a-local-then-parent-moved", "MIST0234", "owned field 'Items' is moved");
@@ -75,12 +69,6 @@ public sealed class PurityRoundFiveTests
     public void OwnedFieldReadIntoALocal_RestoredBeforeTheMove_IsAdmitted()
     {
         Admitted("owned-field-read-into-a-local-restored-before-the-move");
-    }
-
-    [Fact]
-    public void OwnedBindingStoredIntoANonOwningFieldIsRefusedAtTheStore()
-    {
-        Refused("owned-binding-stored-into-a-field-then-moved", "MIST0486", "non-owning field 'Plain'");
     }
 
     [Fact]

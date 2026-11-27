@@ -88,7 +88,7 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
             public static owned Margin Make() { return new Margin(); }
         }
 
-        public class Seeded
+        public owned class Seeded
         {
             public static Config Source = new Config();
             public owned Config Seed = Source;

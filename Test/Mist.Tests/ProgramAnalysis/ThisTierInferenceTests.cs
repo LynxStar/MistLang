@@ -136,6 +136,11 @@ public sealed class ThisTierInferenceTests
 
     private Field CellField(string name, OwnershipKind ownership)
     {
+        if(ownership == OwnershipKind.Owned)
+        {
+            cell.Modifiers = cell.Modifiers with { IsOwned = true };
+        }
+
         return new Field(name, model.Type("Int32"), ownership, default) { DeclaringType = cell };
     }
 

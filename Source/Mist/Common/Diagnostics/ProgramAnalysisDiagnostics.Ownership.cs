@@ -112,16 +112,6 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("kind", SlotKind.Enum), new Slot("member", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("memberType", SlotKind.Type), new Slot("reason", SlotKind.Name)]);
 
-    public static readonly MistDiagnostic OwnedSubstructuralBinding = new(
-        DiagnosticNumber.Mint("MIST0238"),
-        Title: "Owned on substructural type",
-        Template: "The 'owned' specifier cannot be applied to '{member}' of {discipline} type '{type}': a substructural type carries its own discipline.",
-        Description: "An affine or linear type already dictates how its values move, so marking a binding of it 'owned' is redundant and contradictory. Remove the specifier.",
-        Category: DiagnosticCategory.Own,
-        Policy: PolicyClass.Fixed,
-        DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("member", SlotKind.Name), new Slot("discipline", SlotKind.Enum), new Slot("type", SlotKind.Type)]);
-
     public static readonly MistDiagnostic ConflictingDiscipline = new(
         DiagnosticNumber.Mint("MIST0239"),
         Title: "Conflicting disciplines",

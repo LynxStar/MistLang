@@ -44,15 +44,15 @@ internal sealed partial class OwnershipFlow
                 break;
 
             case InvocationExpression invocation:
-                HandOff(state, invocation.Arguments, invocation.Parameters, invocation.Method is { } called ? $"'{called.Name}'" : "a function value");
+                HandOff(state, invocation, invocation.Arguments, invocation.Method is { } called ? $"'{called.Name}'" : "a function value");
                 break;
 
             case NewExpression creation:
-                HandOff(state, creation.Arguments, creation.Constructor?.ParametersList, $"'{creation.Type.Name}'");
+                HandOff(state, creation, creation.Arguments, $"'{creation.Type.Name}'");
                 break;
 
             case ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry:
-                HandOff(state, [entry.Value], add.ParametersList, $"'{add.Name}'");
+                HandOff(state, entry, [entry.Value], $"'{add.Name}'");
                 break;
 
             case ObjectInitializerAssignment { IsTargetFailed: false } entry when OwnedProvenance.OwnershipOf(entry.Member, holder: null, OwnedSlots.Clones) != OwnershipKind.Owned:
@@ -96,25 +96,23 @@ internal sealed partial class OwnershipFlow
         }
     }
 
-    private void HandOff(State state, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, string callee)
+    private void HandOff(State state, object call, IReadOnlyList<Expression> arguments, string callee)
     {
-        for(var i = 0; i < arguments.Count; i++)
+        if(call is InvocationExpression { Parameters: null } or NewExpression { Constructor: null })
         {
-            var parameter = parameters switch
+            foreach(var argument in arguments)
             {
-                null => null,
-                _ when i < parameters.Count => parameters[i],
-                [.., { IsFlattened: true } last] => last,
-                _ => null,
-            };
-
-            if(parameters is null)
-            {
-                Escape(state, arguments[i], "pass", $"to {callee}");
+                Escape(state, argument, "pass", $"to {callee}");
             }
-            else if(parameter is not null && Keeps(parameter.Modifier))
+
+            return;
+        }
+
+        foreach(var (argument, parameter) in CallArguments.Of(call, OwnedSlots.Clones) ?? [])
+        {
+            if(Keeps(parameter.Modifier))
             {
-                Escape(state, arguments[i], "pass", $"to unrestricted parameter '{parameter.Name}' of {callee}");
+                Escape(state, argument, "pass", $"to unrestricted parameter '{parameter.Name}' of {callee}");
             }
         }
     }

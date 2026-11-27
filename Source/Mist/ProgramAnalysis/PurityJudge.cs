@@ -411,7 +411,7 @@ internal static partial class PurityJudge
 
         private Slot SlotOf(Property property, Expression? receiver)
         {
-            return new Slot(HolderOf(property, receiver), property.Modifiers.IsOwned && !property.Modifiers.IsStatic, receiver is null or ThisExpression);
+            return new Slot(HolderOf(property, receiver), Owned: false, receiver is null or ThisExpression);
         }
 
         private bool JudgeLocalWrite(LocalReferenceExpression reference)
@@ -489,7 +489,6 @@ internal static partial class PurityJudge
 
             var owned = entry.Member switch
             {
-                PropertyResult { Property: var property } => property.Modifiers.IsOwned,
                 FieldResult { Field: var field } => OwnedSlots.IsV2(field),
                 _ => false,
             };

@@ -30,9 +30,7 @@ public sealed class ResourceTransferDecisionTests
                 {
                     foreach(var ownership in new[] { OwnershipKind.Unrestricted, OwnershipKind.Owned })
                     {
-                        cases.Add(shape, discipline, ownership,
-                            discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine
-                            || (shape == "class" && ownership == OwnershipKind.Owned));
+                        cases.Add(shape, discipline, ownership, discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine);
                     }
                 }
             }

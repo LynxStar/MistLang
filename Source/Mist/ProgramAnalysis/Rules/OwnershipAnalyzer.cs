@@ -54,7 +54,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
     private static Method? OwningMethod(SourceRoot root, CloneDerivation clones)
     {
         return root.Member is Method { Body: { } body } method && ReferenceEquals(body, root.Root) && ReturnsOwned(method)
-            && !FreshReturns.Judged(method, clones) ? method : null;
+            && !FreshReturns.Judged(method, clones) && !DeclarationTiers.Refuses(method, clones) ? method : null;
     }
 
     internal static bool ReturnsOwned(Method method)
@@ -92,13 +92,27 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
             return Unwrapped(value) is not LocalReferenceExpression { Local: { Ownership: not OwnershipKind.Owned } local } || !origins.Escapes(local);
         }
 
-        return method?.DeclaredThisTier == ThisTier.Owned && Unwrapped(value) switch
+        if(method?.DeclaredThisTier != ThisTier.Owned && !IsOwnDrop(method))
         {
-            ThisExpression => true,
-            FieldReferenceExpression field => OwnedSlots.IsV2(field.Field),
-            MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => OwnedSlots.IsV2(found.Field),
+            return false;
+        }
+
+        return Unwrapped(value) switch
+        {
+            ThisExpression => method?.DeclaredThisTier == ThisTier.Owned,
+            FieldReferenceExpression field => OwnedSlots.IsV2(field.Field) || IsOwnDrop(method),
+            MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => OwnedSlots.IsV2(found.Field) || IsOwnDrop(method),
             _ => false,
         };
+    }
+
+    /// <summary>
+    /// A type's own <c>Drop()</c> consumes the whole object, so a field it hands back leaves nothing behind
+    /// (ownership-v3 Requirements 1.8 and 9.2).
+    /// </summary>
+    internal static bool IsOwnDrop(Method? method)
+    {
+        return method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: ConcreteType };
     }
 
     internal static string? HeldByAnotherOwner(Expression value, Method? method)
@@ -117,7 +131,6 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
         {
             FieldReferenceExpression reference when owned(reference.Field, reference.Field.DeclaringType) => (reference.Field.Name, null),
             MemberAccessExpression { Member: FieldResult found } access when owned(found.Field, access.Receiver.Type) => (found.Field.Name, access.Receiver),
-            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers: { IsOwned: true, IsStatic: false } } property } } access => (property.Name, access.Receiver),
             _ => (null, null),
         };
 
@@ -215,7 +228,8 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
             return true;
         }
 
-        return local.Ownership == OwnershipKind.Owned && (OwnedSlots.IsOwnedValue(local.Type) || !ThisTiers.IsValue(local.Type) || ResultTransfers.Payloads(local.Type).Count > 0);
+        return DeclarationTiers.Honoured(local, OwnedSlots.Clones) == OwnershipKind.Owned
+            && (OwnedSlots.IsOwnedValue(local.Type) || ResultTransfers.Payloads(local.Type).Count > 0);
     }
 
     internal static SubstructuralDiscipline Substructural(IMistType type)

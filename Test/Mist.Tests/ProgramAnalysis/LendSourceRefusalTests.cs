@@ -22,10 +22,6 @@ public sealed class LendSourceRefusalTests
     [InlineData("T2", "borrowed", true, "static field 'Hook.S'")]
     [InlineData("T3", "frozen", false, "static field 'Hook.S'")]
     [InlineData("T4", "frozen", true, "static field 'Hook.S'")]
-    [InlineData("T5", "borrowed", false, "field 'this.In'")]
-    [InlineData("T6", "borrowed", true, "field 'this.In'")]
-    [InlineData("T7", "borrowed", false, "field 'p.In'")]
-    [InlineData("T8", "borrowed", false, "field 'p.In'")]
     [InlineData("T9", "borrowed", false, "element of 'arr'")]
     [InlineData("T10", "borrowed", false, "result of 'Get'")]
     [InlineData("function value result", "borrowed", false, "result of 'g'")]
@@ -69,21 +65,6 @@ public sealed class LendSourceRefusalTests
         Assert.Equal("MIST0230", diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
         Assert.Contains($"unrestricted {refused} to borrowed parameter 'x'", diagnostic.Message, StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AConstructionThatKeepsThisCannotBeLent(bool argument)
-    {
-        var (statements, _, _) = Lend(argument ? "T12" : "T11", "borrowed", argument);
-
-        var diagnostic = Assert.Single(f.Analyze(new TierAnalyzer(), HandBuiltModel.Block([.. statements])));
-
-        Assert.Equal("MIST0507", diagnostic.Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
-        Assert.Contains("neither fresh, moved from an owned binding, nor of a type that cannot change", diagnostic.Message, StringComparison.Ordinal);
-        Assert.Contains("'Leaky' lets 'this' escape", diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -166,9 +147,6 @@ public sealed class LendSourceRefusalTests
                 var p = new LocalVariable("p", f.Holder) { Ownership = OwnershipKind.Owned };
                 statements.Add(Declare(p, Fresh(f.Holder)));
                 source = Access(Ref(p), f.In, 37);
-                break;
-            case "T8":
-                source = Access(Ref(Parameter("p", f.Holder, Tier("borrowed"))), f.In, 37);
                 break;
             case "T9":
                 var arr = new LocalVariable("arr", f.BoxArray);

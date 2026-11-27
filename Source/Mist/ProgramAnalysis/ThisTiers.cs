@@ -334,13 +334,12 @@ internal sealed class ThisTiers
 
     public static ThisTier Declared(LocalVariable local)
     {
-        return local switch
+        return DeclarationTiers.Honoured(local, OwnedSlots.Clones) switch
         {
-            { Ownership: OwnershipKind.Owned } => ThisTier.Owned,
-            { Ownership: OwnershipKind.Borrowed } => ThisTier.Borrowed,
-            { Ownership: OwnershipKind.Frozen } => ThisTier.Frozen,
-            { IsRef: true, Parameter.Modifier.IsReadonly: true } or { IsRef: true, IsReadonly: true } => ThisTier.ReadonlyRef,
-            { Parameter: not null } => ThisTier.None,
+            OwnershipKind.Owned => ThisTier.Owned,
+            OwnershipKind.Borrowed => ThisTier.Borrowed,
+            OwnershipKind.Frozen => ThisTier.Frozen,
+            _ when local is { IsRef: true, Parameter.Modifier.IsReadonly: true } or { IsRef: true, IsReadonly: true } => ThisTier.ReadonlyRef,
             _ => ThisTier.None,
         };
     }
@@ -351,8 +350,6 @@ internal sealed class ThisTiers
         {
             FieldReferenceExpression { Field: var field } when OwnedSlots.IsOwned(target) => $"owned field '{field.Name}'",
             MemberAccessExpression { Member: FieldResult { Field: var field } } when OwnedSlots.IsOwned(target) => $"owned field '{field.Name}'",
-            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers: { IsOwned: true, IsStatic: false } } property } } => $"owned property '{property.Name}'",
-            PropertyReferenceExpression { Property: { Modifiers: { IsOwned: true, IsStatic: false } } property } => $"owned property '{property.Name}'",
             _ => null,
         };
     }

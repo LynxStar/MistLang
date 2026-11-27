@@ -316,7 +316,7 @@ public linear class LinearBox<T> where T : linear
     }
 
     // PROOF: Drop() returns the contained value — caller can capture it
-    public T Drop()
+    public owned T Drop()
     {
         Console.WriteLine($"  LinearBox.Drop() called, yielding value");
         return Value;

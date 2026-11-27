@@ -32,7 +32,7 @@ internal sealed partial class OwnershipFlow
             foreach(var moved in LocalOwnership.Sources(value).Where(source => Tracked(source) && MovesInto(written.Local, source)))
             {
                 JudgeAction(state, moved, value, Action.Move);
-                JudgeShared(state, value, $"owned binding '{written.Local.Name}'", written.Local.Ownership == OwnershipKind.Owned);
+                JudgeShared(state, value, $"owned binding '{written.Local.Name}'", Honoured(written.Local) == OwnershipKind.Owned);
             }
         }
     }

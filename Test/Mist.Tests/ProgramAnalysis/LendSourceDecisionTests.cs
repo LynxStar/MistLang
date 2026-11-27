@@ -16,9 +16,6 @@ public sealed class LendSourceDecisionTests
 
     [Theory]
     [InlineData("static field", ThisTier.None)]
-    [InlineData("plain field of this", ThisTier.None)]
-    [InlineData("plain field of an owned local", ThisTier.None)]
-    [InlineData("plain field of a borrowed parameter", ThisTier.None)]
     [InlineData("array element", ThisTier.None)]
     [InlineData("call not returning owned", ThisTier.None)]
     [InlineData("construction keeping this", ThisTier.None)]
@@ -71,9 +68,6 @@ public sealed class LendSourceDecisionTests
         return source switch
         {
             "static field" => Static(f.S),
-            "plain field of this" => Access(new ThisExpression(HandBuiltModel.Node(), f.Holder), f.In),
-            "plain field of an owned local" => Access(Ref(owned), f.In),
-            "plain field of a borrowed parameter" => Access(Ref(Parameter("p", f.Holder, Tier("borrowed"))), f.In),
             "array element" => f.Element(Ref(new LocalVariable("arr", f.BoxArray))),
             "call not returning owned" => Call(made),
             "construction keeping this" => Leaky(),

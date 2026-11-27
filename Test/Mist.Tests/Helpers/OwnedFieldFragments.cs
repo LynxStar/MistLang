@@ -14,8 +14,8 @@ namespace Mist.Tests.Helpers;
 internal sealed class OwnedFieldFragments
 {
     private readonly HandBuiltModel model = new();
-    private readonly ClassType engine = HandBuiltModel.Class("Engine");
-    private readonly ClassType pair = HandBuiltModel.Class("Pair");
+    private readonly ClassType engine = HandBuiltModel.OwnedClass("Engine");
+    private readonly ClassType pair = HandBuiltModel.OwnedClass("Pair");
     private readonly ClassType integer;
     private readonly ClassType unit;
     private readonly Field n;
@@ -38,7 +38,7 @@ internal sealed class OwnedFieldFragments
         n = Field(engine, "N", integer);
         engineConstructor = new Constructor("Engine", engine, [], default) { DeclaringType = engine, Body = HandBuiltModel.Block() };
         engine.ConstructorsList.Add(engineConstructor);
-        engine.MethodsList.Add(new Method("Clone", engine, [], default) { DeclaringType = engine, Body = DeclarationFragments.Returning(Fresh()) });
+        engine.MethodsList.Add(new Method("Clone", engine, [], new MemberModifiers { IsOwned = true }) { DeclaringType = engine, Body = DeclarationFragments.Returning(Fresh()) });
         left = Field(pair, "Left", engine, OwnershipKind.Owned);
         right = Field(pair, "Right", engine, OwnershipKind.Owned);
         name = Field(pair, "Name", model.Type("String"), OwnershipKind.Owned);
@@ -176,7 +176,7 @@ internal sealed class OwnedFieldFragments
 
     private IReadOnlyList<Diagnostic> ThisLend(string fragment)
     {
-        ConcreteType cell = fragment == "this-lend-struct" ? HandBuiltModel.Struct("Cell") : HandBuiltModel.Class("Cell");
+        ConcreteType cell = fragment == "this-lend-struct" ? HandBuiltModel.OwnedStruct("Cell") : HandBuiltModel.OwnedClass("Cell");
         var borrow = Static("Borrow", new Parameter("x", cell, new ParameterModifier(false, false, OwnershipKind.Borrowed)));
         var freeze = Static("Freeze", new Parameter("x", cell, new ParameterModifier(false, false, OwnershipKind.Frozen)));
         var callee = fragment == "this-lend-readonly-ref-to-frozen" ? freeze : borrow;

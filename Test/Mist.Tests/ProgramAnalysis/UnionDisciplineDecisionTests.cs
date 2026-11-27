@@ -122,14 +122,6 @@ public sealed class UnionDisciplineDecisionTests
     }
 
     [Fact]
-    public void AnOwnedBindingOfAUnionIsNotRefusedForItsMembersDiscipline()
-    {
-        Assert.Null(DisciplineAnalyzer.OwnedBindingRefused(new UnionType([f.Token, Text])));
-        Assert.Null(DisciplineAnalyzer.OwnedBindingRefused(Optional(f.Once)));
-        Assert.Equal(SubstructuralDiscipline.Linear, DisciplineAnalyzer.OwnedBindingRefused(f.Token));
-    }
-
-    [Fact]
     public void PurityReadsTheDropOfEveryMemberAUnionCanRelease()
     {
         var ticket = Droppable("Ticket", SubstructuralDiscipline.Linear);

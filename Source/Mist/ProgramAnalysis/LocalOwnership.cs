@@ -4,7 +4,6 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
@@ -53,25 +52,29 @@ internal sealed class LocalOwnership
             }
         }
 
-        void arguments(IReadOnlyList<Expression> values, IReadOnlyList<Parameter>? parameters)
+        void arguments(object call)
         {
-            for(var i = 0; parameters is not null && i < values.Count && i < parameters.Count; i++)
+            foreach(var (value, parameter) in CallArguments.Of(call, OwnedSlots.Clones) ?? [])
             {
-                var parameter = parameters[i];
-                if(TierAnalyzer.BareRef(parameter.Modifier) && OwnershipAnalyzer.Unwrapped(values[i]) is LocalReferenceExpression { Local: var passed })
+                if(TierAnalyzer.BareRef(parameter.Modifier) && OwnershipAnalyzer.Unwrapped(value) is LocalReferenceExpression { Local: var passed })
                 {
                     _ = passedByRef.Add(passed);
                 }
 
                 var required = parameter.Modifier.Ownership == OwnershipKind.Owned
-                    || (!parameter.Modifier.IsRef && parameter.Modifier.Ownership == OwnershipKind.Unrestricted && Exclusive(values[i]))
+                    || (!parameter.Modifier.IsRef && parameter.Modifier.Ownership == OwnershipKind.Unrestricted && Exclusive(value))
                     ? ThisTier.Owned : ThisTiers.LendTier(parameter);
-                demand(values[i], required);
+                demand(value, required);
             }
         }
 
         foreach(var node in nodes)
         {
+            if(CallArguments.IsOperatorCall(node))
+            {
+                arguments(node);
+            }
+
             switch(node)
             {
                 case InvocationExpression call:
@@ -80,16 +83,16 @@ internal sealed class LocalOwnership
                         demand(receiver, method.Name == "Drop" && Exclusive(receiver) ? ThisTier.Owned : tiers.Required(method));
                     }
 
-                    arguments(call.Arguments, call.Parameters);
+                    arguments(call);
                     break;
-                case NewExpression creation:
-                    arguments(creation.Arguments, creation.Constructor?.ParametersList);
+                case NewExpression or ObjectInitializerAssignment:
+                    arguments(node);
                     break;
                 case ReturnStatement { Value: { } value, IsRef: false }:
                     demand(value, ThisTier.Owned);
                     break;
                 case LocalDeclarationStatement { Initializer: { } value } declaration:
-                    demand(value, declaration.Local.Ownership switch
+                    demand(value, DeclarationTiers.Honoured(declaration.Local, OwnedSlots.Clones) switch
                     {
                         OwnershipKind.Owned => ThisTier.Owned,
                         OwnershipKind.Borrowed => ThisTier.Borrowed,
@@ -285,16 +288,14 @@ internal sealed class LocalOwnership
             FieldReferenceExpression { Field: var field } when lending && OwnedSlots.IsOwned(field, field.DeclaringType)
                 && (OwnedSlots.IsOwnedValue(leaf.Type) || Origins.IsUnchangeable(leaf.Type)) => ThisTier.Owned,
             LocalReferenceExpression or FieldReferenceExpression => Provided(leaf),
-            PropertyReferenceExpression { Property.Modifiers: { IsOwned: true, IsStatic: false } } => ThisTier.Owned,
             MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } when OwnedSlots.IsV2(field) => Holder(receiver, lending),
             MemberAccessExpression { Member: FieldResult } when !lending && Place.Of(leaf) is { } slot && OnNewSlot(slot) => Holder(((MemberAccessExpression)leaf).Receiver, lending),
             MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } when lending && OwnedSlots.IsOwned(field, receiver.Type)
                 && OwnedSlots.IsOwnedValue(leaf.Type) => Held(receiver, lending),
-            MemberAccessExpression { Member: PropertyResult { Property.Modifiers: { IsOwned: true, IsStatic: false } }, Receiver: var receiver } => Holder(receiver, lending),
             MemberAccessExpression { Member: FieldResult } => lending && Unchangeable(leaf.Type) ? ThisTier.Owned : ThisTier.None,
             MemberAccessExpression { Member: PropertyResult } or PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression
                 => Unchangeable(leaf.Type) ? ThisTier.Owned : ThisTier.None,
-            InvocationExpression call when call.Signature is not ({ Modifiers.IsOwned: true } or { ReturnOwnership: OwnershipKind.Owned })
+            InvocationExpression call when(call.Signature is not { } signature || !DeclarationTiers.GivesOwned(signature))
                 && !Exclusive(call) && !CloneCalls.YieldsOwned(call) && !Unchangeable(call.Type) => ThisTier.None,
             NewExpression creation when IsLeaky(creation) => ThisTier.None,
             _ => ThisTier.Owned,

@@ -37,7 +37,6 @@ public sealed class RefAliasDecisionTests
     [Theory]
     [InlineData("ref local of an owned int")]
     [InlineData("ref local of an unrestricted local")]
-    [InlineData("ref return of a plain field")]
     [InlineData("ref return of a method with no body")]
     [InlineData("ref return of a parameter the callee reassigns")]
     [InlineData("recursive ref return")]
@@ -85,10 +84,8 @@ public sealed class RefAliasDecisionTests
                 var rn = new LocalVariable("rn", Int32) { IsRef = true };
                 return (Ref(rn), HandBuiltModel.Block(Declare(n, HandBuiltModel.Literal(Int32, 5L)), Declare(rn, Ref(n))));
             case "ref local of an unrestricted local":
-                var u = new LocalVariable("u", f.Box);
-                return (Ref(r), HandBuiltModel.Block(Declare(u, Fresh(f.Box)), Declare(r, Ref(u))));
-            case "ref return of a plain field":
-                return (Call(Returning("Plain", Access(This(), f.In)), Ref(p)), HandBuiltModel.Block(declareP));
+                var u = new LocalVariable("u", f.Hook);
+                return (Ref(r), HandBuiltModel.Block(Declare(u, Fresh(f.Hook)), Declare(r, Ref(u))));
             case "ref return of a method with no body":
                 var bodiless = new Method("Get", f.Box, [], new MemberModifiers { IsRef = true }) { DeclaringType = f.Holder };
                 return (Call(bodiless, Ref(p)), HandBuiltModel.Block(declareP));

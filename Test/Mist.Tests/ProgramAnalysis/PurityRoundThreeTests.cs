@@ -12,7 +12,6 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class PurityRoundThreeTests
 {
     private const string OwnedSourceNotOwned = "MIST0264";
-    private const string OwnedReturnNotOwned = "MIST0263";
     private const string Writes = "MIST0137";
     private const string ReadsMutable = "MIST0138";
     private const string CallsImpure = "MIST0139";
@@ -47,18 +46,6 @@ public sealed class PurityRoundThreeTests
     public void OwnedConstructorParameterFedAnUnrestrictedOrFrozenReference(string fragment)
     {
         Refused(fragment, OwnedSourceNotOwned, "owned parameter 'inner'");
-    }
-
-    [Fact]
-    public void OwnedFieldInitializerAliasesASharedReference()
-    {
-        Refused("owned-field-initializer-aliases-an-unowned-return", OwnedSourceNotOwned, "owned field 'Inner'");
-    }
-
-    [Fact]
-    public void OwnedSlotProvenanceIsEnforcedOutsidePureScopes()
-    {
-        Refused("unmarked-method-stores-an-unrestricted-parameter-in-an-owned-field", OwnedSourceNotOwned, "owned field 'B'");
     }
 
     [Theory]
@@ -107,12 +94,6 @@ public sealed class PurityRoundThreeTests
     public void AReadonlyClassHoldingOnlyStableValues_StillCannotChange()
     {
         Admitted("pure-method-stores-a-readonly-class-of-stable-values");
-    }
-
-    [Fact]
-    public void OwnedReturnOfASharedReadonlyClassInstanceHoldingAMutableOwnedField()
-    {
-        Refused("owned-return-of-a-static-readonly-class-holding-an-owned-mutable-field", OwnedReturnNotOwned, "'Get'");
     }
 
     [Theory]

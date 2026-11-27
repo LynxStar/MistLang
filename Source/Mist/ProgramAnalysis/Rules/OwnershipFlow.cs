@@ -101,7 +101,7 @@ internal sealed partial class OwnershipFlow(
         {
             var argument = constructor.ChainArgumentsList[i];
 
-            if(target.ParametersList[i].Modifier.Ownership == OwnershipKind.Owned)
+            if(target.ParametersList[i].Modifier.Ownership == OwnershipKind.Owned && !DeclarationTiers.Refuses(target.ParametersList[i], target, OwnedSlots.Clones))
             {
                 state = LocalOwnership.Sources(argument).Where(Tracked)
                     .Aggregate(state, (current, source) => current with { Moved = current.Moved.SetItem(source, new Moved(argument, Dropped: false)) });
@@ -167,6 +167,11 @@ internal sealed partial class OwnershipFlow(
             && expression is not (ResultIdentityExpression or ElementReadExpression) && ResultTransfers.Source(expression) is { } transfer && Place.Of(transfer) is { } transferred)
         {
             return Move(state, transferred, expression);
+        }
+
+        if(step is { Kind: FlowStepKind.Evaluate, Node: var operation } && CallArguments.IsOperatorCall(operation))
+        {
+            state = MoveArguments(HandArguments(state, operation, "an operator"), operation);
         }
 
         switch(step)
@@ -279,8 +284,8 @@ internal sealed partial class OwnershipFlow(
                 return anonymous.Values.Aggregate(state, (kept, value) => Keep(kept, value, "an anonymous object"));
 
             case { Kind: FlowStepKind.Evaluate, Node: InvocationExpression invocation }:
-                state = HandArguments(state, invocation.Arguments, invocation.Parameters, invocation.Method is { } called ? $"'{called.Name}'" : "a function value");
-                state = MoveArguments(state, invocation.Arguments, invocation.Parameters);
+                state = HandArguments(state, invocation, invocation.Method is { } called ? $"'{called.Name}'" : "a function value");
+                state = MoveArguments(state, invocation);
 
                 if(ThisTiers.ReceiverOf(invocation) is { } receiver)
                 {
@@ -300,14 +305,14 @@ internal sealed partial class OwnershipFlow(
                 return state;
 
             case { Kind: FlowStepKind.Evaluate, Node: NewExpression creation }:
-                state = HandArguments(state, creation.Arguments, creation.Constructor?.ParametersList, $"'{creation.Type.Name}'");
-                return MoveArguments(state, creation.Arguments, creation.Constructor?.ParametersList);
+                state = HandArguments(state, creation, $"'{creation.Type.Name}'");
+                return MoveArguments(state, creation);
 
             case { Kind: FlowStepKind.Evaluate, Node: ObjectInitializerAssignment { IsTargetFailed: false } entry }:
                 if(entry.Add is { } add)
                 {
-                    state = HandArguments(state, [entry.Value], add.ParametersList, $"'{add.Name}'");
-                    return MoveArguments(state, [entry.Value], add.ParametersList);
+                    state = HandArguments(state, entry, $"'{add.Name}'");
+                    return MoveArguments(state, entry);
                 }
 
                 if(OwnedProvenance.OwnershipOf(entry.Member, holder: null, OwnedSlots.Clones) == OwnershipKind.Owned)
@@ -371,25 +376,19 @@ internal sealed partial class OwnershipFlow(
         };
     }
 
-    private State HandArguments(State state, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, string callee)
+    private State HandArguments(State state, object call, string callee)
     {
-        for(var i = 0; i < arguments.Count; i++)
+        if(call is InvocationExpression { Parameters: null } or NewExpression { Constructor: null })
         {
-            var parameter = parameters switch
-            {
-                null => null,
-                _ when i < parameters.Count => parameters[i],
-                [.., { IsFlattened: true } last] => last,
-                _ => null,
-            };
+            return (call is InvocationExpression invocation ? invocation.Arguments : ((NewExpression)call).Arguments)
+                .Aggregate(state, (current, argument) => Hand(current, argument, callee));
+        }
 
-            if(parameters is null)
+        foreach(var (argument, parameter) in CallArguments.Of(call, OwnedSlots.Clones) ?? [])
+        {
+            if(Hands(parameter.Modifier))
             {
-                state = Hand(state, arguments[i], callee);
-            }
-            else if(parameter is not null && Hands(parameter.Modifier))
-            {
-                state = Hand(state, arguments[i], $"parameter '{parameter.Name}' of {callee}");
+                state = Hand(state, argument, $"parameter '{parameter.Name}' of {callee}");
             }
         }
 
@@ -459,13 +458,13 @@ internal sealed partial class OwnershipFlow(
                 && parameter.Modifier.Ownership is not (OwnershipKind.Borrowed or OwnershipKind.Frozen));
     }
 
-    private State MoveArguments(State state, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters)
+    private State MoveArguments(State state, object call)
     {
-        for(var i = 0; i < arguments.Count && parameters is not null && i < parameters.Count; i++)
+        foreach(var (argument, parameter) in CallArguments.Of(call, OwnedSlots.Clones) ?? [])
         {
-            if(ConsumesResultArgument(arguments[i], parameters[i]))
+            if(ConsumesResultArgument(argument, parameter))
             {
-                state = LocalOwnership.Sources(arguments[i]).Aggregate(state, (current, source) => Move(current, source, arguments[i]));
+                state = LocalOwnership.Sources(argument).Aggregate(state, (current, source) => Move(current, source, argument));
             }
         }
 
@@ -524,10 +523,18 @@ internal sealed partial class OwnershipFlow(
             };
         }
 
+        return DeclarationTiers.Honoured(recipient, OwnedSlots.Clones) switch
+        {
+            OwnershipKind.Frozen => Lease.Frozen,
+            OwnershipKind.Borrowed => Lease.Borrowed,
+            _ => RefLease(recipient),
+        };
+    }
+
+    private static Lease? RefLease(LocalVariable recipient)
+    {
         return recipient switch
         {
-            { Ownership: OwnershipKind.Frozen } => Lease.Frozen,
-            { Ownership: OwnershipKind.Borrowed } => Lease.Borrowed,
             { IsRef: true, IsReadonly: true } => Lease.ReadonlyRef,
             { IsRef: true } => Lease.Ref,
             _ => null,
@@ -541,7 +548,7 @@ internal sealed partial class OwnershipFlow(
             return false;
         }
 
-        return Place.Tracked(source) || recipient.Ownership == OwnershipKind.Owned
+        return Place.Tracked(source) || DeclarationTiers.Honoured(recipient, OwnedSlots.Clones) == OwnershipKind.Owned
             || (recipient.InfersOwnership && locals.Of(recipient) == ThisTier.Owned);
     }
 

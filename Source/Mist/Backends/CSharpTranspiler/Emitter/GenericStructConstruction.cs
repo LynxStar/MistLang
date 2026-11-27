@@ -19,7 +19,7 @@ internal static class GenericStructConstruction
         foreach(var slot in CloneDemand.Constructions(type).SelectMany(copy => copy.Slots))
         {
             var storage = slot.Storage;
-            var owned = storage.Field is { } field ? OwnedProvenance.IsOwned(field) : OwnedProvenance.IsOwned(storage.Property!) || type.IsOwned;
+            var owned = storage.Field is { } field ? OwnedProvenance.IsOwned(field) : type.IsOwned;
             if(!owned && ContainsParameter(TypeNameEmitter.Closed(storage.Type)))
             {
                 slots[storage.Member] = new OwnedCopySlot(storage, new OwnedCopy(storage.Type, OwnedCopyKind.Generic, [], []));

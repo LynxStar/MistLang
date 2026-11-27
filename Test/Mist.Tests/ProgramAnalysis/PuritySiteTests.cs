@@ -17,7 +17,6 @@ public sealed class PuritySiteTests
     [InlineData("pure-constructor-chains-to-an-unmarked-one")]
     [InlineData("generic-type-test-instantiated-with-a-pure-function-type")]
     [InlineData("pure-abstract-member-implemented-impurely")]
-    [InlineData("owned-slot-answered-by-an-unowned-return")]
     [InlineData("default-entry-not-consistent")]
     [InlineData("readonly-method-reads-a-mutable-getter-in-a-property-pattern")]
     [InlineData("static-initializer-lambda-converting-to-a-pure-function-type")]

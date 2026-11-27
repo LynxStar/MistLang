@@ -28,9 +28,9 @@ public sealed class OwnedDestinationDecisionTests
     private readonly HandBuiltModel model = new();
     private readonly ClassType unit;
     private readonly ClassType integer;
-    private readonly ClassType box = HandBuiltModel.Class("Box");
+    private readonly ClassType box = Owned("Box");
     private readonly Constructor fresh;
-    private readonly ClassType holder = HandBuiltModel.Class("Holder");
+    private readonly ClassType holder = Owned("Holder");
     private readonly Field shared;
     private readonly List<MistType> declared = [];
 
@@ -42,28 +42,6 @@ public sealed class OwnedDestinationDecisionTests
         box.ConstructorsList.Add(fresh);
         shared = Field(holder, "Shared", box, OwnershipKind.Unrestricted, isStatic: true);
         declared.AddRange([box, holder]);
-    }
-
-    [Theory]
-    [InlineData(true, false, true)]
-    [InlineData(true, true, false)]
-    [InlineData(false, false, false)]
-    public void AnOwnedInstancePropertyInitializerIsAnOwnedDestination(bool owned, bool isStatic, bool refused)
-    {
-        var initializer = StaticRead(shared, 37);
-        var property = new Property("Inner", box, Public with { IsOwned = owned, IsStatic = isStatic }) { DeclaringType = holder, Initializer = initializer };
-        holder.PropertiesList.Add(property);
-
-        var findings = Judge(initializer, property);
-
-        if(refused)
-        {
-            AssertRefused(Assert.Single(findings), "owned property 'Inner'", SharedStatic);
-        }
-        else
-        {
-            Assert.Empty(findings);
-        }
     }
 
     [Theory]
@@ -101,10 +79,6 @@ public sealed class OwnedDestinationDecisionTests
 
     public static TheoryData<string, string> Destinations => new()
     {
-        { "backing-field", "owned property 'Slot'" },
-        { "property", "owned property 'Slot'" },
-        { "member-property", "owned property 'Slot'" },
-        { "initializer-property", "owned property 'Slot'" },
         { "initializer-field", "owned field 'Kept'" },
         { "ref-return", "the slot 'At' returns a reference to" },
     };
@@ -113,44 +87,9 @@ public sealed class OwnedDestinationDecisionTests
     [MemberData(nameof(Destinations))]
     public void AStoreOutsideAPromisedScopeNamesTheOwnedSlotItFills(string target, string destination)
     {
-        var (method, _) = Store(target, Public);
+        var method = Store(target, Public);
 
         AssertRefused(Assert.Single(Judge(method.Body!, method)), destination, ParameterNotOwned);
-    }
-
-    [Theory]
-    [InlineData("static-member-property")]
-    [InlineData("static-property")]
-    [InlineData("unowned-member-property")]
-    public void AStoreIntoASlotThatIsNotOwnedIsNotJudgedHere(string target)
-    {
-        var (method, _) = Store(target, Public);
-
-        Assert.Empty(Judge(method.Body!, method));
-    }
-
-    [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public void ACompoundStoreIntoAnOwnedFieldIsLeftToPurityOnlyInAPromisedScope(bool local, bool refused)
-    {
-        var slot = Field(holder, "Slot", box, OwnershipKind.Owned);
-        var plus = new Operator(OperatorKind.Plus, box, [new Parameter("left", box), new Parameter("right", integer)], Public with { IsStatic = true }) { DeclaringType = box };
-        var compound = new CompoundAssignmentExpression(HandBuiltModel.Node(37), new FieldReferenceExpression(HandBuiltModel.Node(), slot), BinaryOperatorKind.Add,
-            HandBuiltModel.Literal(integer, 1L), box, plus, IncrementForm.None);
-        var method = Method("Bump", Public with { IsLocal = local }, HandBuiltModel.Block(new ExpressionStatement(compound)));
-
-        var findings = Judge(method.Body!, method);
-
-        if(refused)
-        {
-            Assert.Equal("MIST0264", Assert.Single(findings).Number.Value);
-            Assert.StartsWith("Cannot move this value into owned field 'Slot': ", findings[0].Message, StringComparison.Ordinal);
-        }
-        else
-        {
-            Assert.Empty(findings);
-        }
     }
 
     [Theory]
@@ -204,7 +143,7 @@ public sealed class OwnedDestinationDecisionTests
     [InlineData(OwnershipKind.Owned, "owned-parameter", false)]
     public void OnlyAnOwnedBindingMayTakeAValueOutOfAnOwnedFieldOfASharedParent(OwnershipKind parent, string destination, bool refused)
     {
-        var car = HandBuiltModel.Class("Car");
+        var car = Owned("Car");
         var front = Field(car, "Front", box, OwnershipKind.Owned);
         var make = new Constructor(car.Name, car, [], Public) { DeclaringType = car, Body = HandBuiltModel.Block() };
         car.ConstructorsList.Add(make);
@@ -276,8 +215,8 @@ public sealed class OwnedDestinationDecisionTests
     [InlineData(true, false)]
     public void ANestedDefaultEntryIsJudgedAgainstTheFieldsOfTheTypeItBinds(bool bound, bool owned)
     {
-        var part = HandBuiltModel.Class("Part");
-        _ = Field(part, "Inner", box, owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted);
+        var part = owned ? Owned("Part") : HandBuiltModel.Class("Part");
+        _ = Field(part, "Inner", owned ? box : integer, OwnershipKind.Unrestricted);
         var partSlot = Field(holder, "Part", part, OwnershipKind.Unrestricted);
         holder.DefaultBlock = new DefaultBlock(
             [new DefaultBindingEntry(partSlot.Name, bound ? part : null, [new DefaultValueEntry("Inner", StaticRead(shared, 37))], new DefaultTypeBindingDefaultFieldInitializerNode())],
@@ -299,7 +238,7 @@ public sealed class OwnedDestinationDecisionTests
     public void ANestedDefaultEntryUnderAnInterfaceFieldIsJudgedAgainstTheBoundType()
     {
         var contract = new AbstractType("IPart", "Probe", new Scope(null), null, null);
-        var part = HandBuiltModel.Class("Part");
+        var part = Owned("Part");
         part.BaseAbstractTypes.Add(contract);
         _ = Field(part, "Inner", box, OwnershipKind.Owned);
         var partSlot = Field(holder, "Part", contract, OwnershipKind.Unrestricted);
@@ -319,39 +258,31 @@ public sealed class OwnedDestinationDecisionTests
         AssertRefused(Assert.Single(JudgeDefaults(holder)), "owned field 'Inner'", SharedStatic);
     }
 
-    private (Method Method, Property Slot) Store(string target, MemberModifiers modifiers)
+    private Method Store(string target, MemberModifiers modifiers)
     {
-        var isStatic = target is "static-member-property" or "static-property";
-        var slot = new Property("Slot", box, Public with { IsOwned = target != "unowned-member-property", IsStatic = isStatic }) { DeclaringType = holder };
-        holder.PropertiesList.Add(slot);
         var kept = Field(holder, "Kept", box, OwnershipKind.Owned);
         var ext = Input("ext");
-        var self = new ThisExpression(HandBuiltModel.Node(), holder);
         Statement statement;
-        if(target is "initializer-property" or "initializer-field")
+        if(target == "initializer-field")
         {
-            var entry = target == "initializer-field"
-                ? new ObjectInitializerAssignment(HandBuiltModel.Node(), kept.Name, Ref(ext, 37), box, member: new FieldResult(kept, holder, []))
-                : new ObjectInitializerAssignment(HandBuiltModel.Node(), slot.Name, Ref(ext, 37), box, member: new PropertyResult(slot, holder, []));
+            var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), kept.Name, Ref(ext, 37), box, member: new FieldResult(kept, holder, []));
             var make = new Constructor(holder.Name, holder, [], Public) { DeclaringType = holder, Body = HandBuiltModel.Block() };
             holder.ConstructorsList.Add(make);
             statement = new ExpressionStatement(new NewExpression(HandBuiltModel.Node(), holder, [], make, [entry], []));
         }
         else
         {
-            Expression destination = target switch
-            {
-                "backing-field" => new BackingFieldReferenceExpression(HandBuiltModel.Node(), slot),
-                "property" or "static-property" => new PropertyReferenceExpression(HandBuiltModel.Node(), slot),
-                "member-property" or "unowned-member-property" => new MemberAccessExpression(HandBuiltModel.Node(), self, slot.Name, box, member: new PropertyResult(slot, holder, [])),
-                "static-member-property" => new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), holder), slot.Name, box,
-                    member: new PropertyResult(slot, holder, [])),
-                _ => Call(Method("At", Public with { IsRef = true }, null)),
-            };
-            statement = new ExpressionStatement(Assign(destination, Ref(ext, 37)));
+            statement = new ExpressionStatement(Assign(Call(Method("At", Public with { IsRef = true }, null)), Ref(ext, 37)));
         }
 
-        return (Method("Take", modifiers, HandBuiltModel.Block(statement), ext), slot);
+        return Method("Take", modifiers, HandBuiltModel.Block(statement), ext);
+    }
+
+    private static ClassType Owned(string name)
+    {
+        var type = HandBuiltModel.Class(name);
+        type.Modifiers = new MemberModifiers { IsOwned = true };
+        return type;
     }
 
     private (Constructor Chaining, Expression First) Chain(List<Parameter> targetParameters, params Expression[] arguments)
@@ -409,7 +340,7 @@ public sealed class OwnedDestinationDecisionTests
 
     private LocalVariable Input(string name)
     {
-        return new LocalVariable(name, box) { Parameter = new Parameter(name, box) };
+        return new LocalVariable(name, box) { Ownership = OwnershipKind.Borrowed, Parameter = new Parameter(name, box, new ParameterModifier(false, false, OwnershipKind.Borrowed)) };
     }
 
     private NewExpression New()

@@ -18,7 +18,8 @@ public sealed class OwnershipDecisionTests : ProgramModelProbe
         "MIST0227", "MIST0228", "MIST0229", "MIST0230",
         "MIST0234", "MIST0235",
         "MIST0231", "MIST0232", "MIST0233",
-        "MIST0236", "MIST0238", "MIST0239",
+        "MIST0236", "MIST0239",
+        "MIST0553", "MIST0554", "MIST0555", "MIST0556", "MIST0557", "MIST0558", "MIST0559", "MIST0560",
         "MIST0240", "MIST0241",
         "MIST0242", "MIST0243", "MIST0244",
         "MIST0251", "MIST0252",
@@ -75,7 +76,7 @@ public sealed class OwnershipDecisionTests : ProgramModelProbe
             }
         }
 
-        public class Account
+        public owned class Account
         {
             public owned int Balance;
             public int Plain;
@@ -113,7 +114,7 @@ public sealed class OwnershipDecisionTests : ProgramModelProbe
             }
         }
 
-        public class Car
+        public owned class Car
         {
             public owned Engine Front;
             public Engine Spare;
@@ -135,7 +136,7 @@ public sealed class OwnershipDecisionTests : ProgramModelProbe
             }
         }
 
-        public struct Vec2
+        public owned struct Vec2
         {
             public int X;
 
@@ -182,7 +183,7 @@ public sealed class OwnershipDecisionTests : ProgramModelProbe
             public Resource Shared;
             public Task<int> Work;
 
-            public Session(Handle h, Resource r, Task<int> w)
+            public Session(owned Handle h, Resource r, Task<int> w)
             {
                 this.Held = h;
                 this.Shared = r;
@@ -198,7 +199,7 @@ public sealed class OwnershipDecisionTests : ProgramModelProbe
         {
             public T Value;
 
-            public LinearBox(T value)
+            public LinearBox(owned T value)
             {
                 this.Value = value;
             }
@@ -269,7 +270,7 @@ public sealed class OwnershipDecisionTests : ProgramModelProbe
             }
         }
 
-        public class Keeper
+        public owned class Keeper
         {
             public Engine Field;
 
@@ -280,8 +281,8 @@ public sealed class OwnershipDecisionTests : ProgramModelProbe
 
             public void Store(owned Engine e)
             {
-                this.Field = e;
                 Console.WriteLine(e.Get());
+                this.Field = e;
             }
         }
 
@@ -296,11 +297,11 @@ public sealed class OwnershipDecisionTests : ProgramModelProbe
             public static void Hand(readonly ref Engine e) { View(e); Consume(e); }
             public static void Borrow2(borrowed Vec2 v) { Console.WriteLine(v.X); }
             public static void Freeze2(frozen Vec2 v) { Console.WriteLine(v.X); }
-            public static void Take(Handle h) { Console.WriteLine(h.Get()); }
-            public static void Read(Account a) { Console.WriteLine(a.Read()); }
-            public static void Bump(Account a) { a.BumpPlain(); }
+            public static void Take(borrowed Handle h) { Console.WriteLine(h.Get()); }
+            public static void Read(frozen Account a) { Console.WriteLine(a.Read()); }
+            public static void Bump(borrowed Account a) { a.BumpPlain(); }
             public static void Twice(borrowed Account a) { a.DepositTwice(); }
-            public static Account Make() { return new Account(1); }
+            public static owned Account Make() { return new Account(1); }
             public static Cursor Advance(Cursor c) { return new Cursor(c.Pos + 1); }
             public static int Sum(Span<int> s) { return s[0]; }
         
@@ -356,7 +357,7 @@ public sealed class OwnershipDecisionTests : ProgramModelProbe
     }
 
     [Theory]
-    [InlineData("owned var w = new Widget(1); w.SetValue(2);")]
+    [InlineData("var w = new Widget(1); w.SetValue(2);")]
     [InlineData("var a = new Account(1); a.Deposit(1); var closed = a.Close();")]
     [InlineData("owned var a = new Account(1); a.Deposit(1); a.Deposit(1); Console.WriteLine(a.Read());")]
     [InlineData("Helpers.Read(new Account(1));")]

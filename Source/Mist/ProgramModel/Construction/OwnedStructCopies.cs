@@ -75,7 +75,7 @@ internal static class OwnedStructCopies
         {
             foreach(var storage in InstanceStorage.Of(current))
             {
-                var owns = storage.Field is { } field ? OwnedProvenance.IsOwned(field) : OwnedProvenance.IsOwned(storage.Property!) || current.IsOwned;
+                var owns = storage.Field is { } field ? OwnedProvenance.IsOwned(field) : current.IsOwned;
                 var copy = Read(substitution.Apply(storage.Type, interner: null), clones, owns, visiting);
                 if(copy.Required)
                 {

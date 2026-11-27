@@ -147,7 +147,6 @@ public sealed class OwnedFieldTypeDecisionTests
         var violation = Assert.Single(OwnedFieldTypes.Of(holder, Clones));
 
         Assert.Same(text, violation.Slot.Property);
-        Assert.Null(violation.InheritedFrom);
     }
 
     [Fact]
@@ -157,23 +156,6 @@ public sealed class OwnedFieldTypeDecisionTests
         holder.FieldsList.Add(new Field("Cache", stringBuilder, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = holder });
 
         Assert.Empty(OwnedFieldTypes.Of(holder, Clones));
-    }
-
-    [Fact]
-    public void AFieldInheritedFromANonOwnedBaseIsJudged()
-    {
-        var root = Declared("Root");
-        Hold(root, "Text", stringBuilder);
-        var middle = Declared("Middle");
-        middle.BaseType = root;
-        Hold(middle, "Count", int32);
-        var holder = Owned("Holder");
-        holder.BaseType = middle;
-
-        var violation = Assert.Single(OwnedFieldTypes.Of(holder, Clones));
-
-        Assert.Equal("Text", violation.Slot.Name);
-        Assert.Same(root, violation.InheritedFrom);
     }
 
     [Fact]
@@ -199,22 +181,6 @@ public sealed class OwnedFieldTypeDecisionTests
 
         Assert.Empty(OwnedFieldTypes.Of(holder, Clones));
         Assert.Equal("Text", Assert.Single(OwnedFieldTypes.Of(middle, Clones)).Slot.Name);
-    }
-
-    [Fact]
-    public void AFieldInheritedFromAGenericBaseIsJudgedAtTheBaseArguments()
-    {
-        var box = Declared("Box");
-        Hold(box, "Value", DeclarationFragments.Parameter(box, box.Scope, "T"));
-        var admitted = Owned("Admitted");
-        admitted.BaseType = model.Interner.GetOrCreateConstructedType(box, [int32]);
-        var refused = Owned("Refused");
-        refused.BaseType = model.Interner.GetOrCreateConstructedType(box, [stringBuilder]);
-
-        Assert.Empty(OwnedFieldTypes.Of(admitted, Clones));
-        var violation = Assert.Single(OwnedFieldTypes.Of(refused, Clones));
-        Assert.Same(stringBuilder, violation.Type);
-        Assert.Equal(Ordinary, violation.Reason);
     }
 
     [Theory]
@@ -259,21 +225,6 @@ public sealed class OwnedFieldTypeDecisionTests
         Assert.Equal("MIST0237", diagnostic.Number.Value);
         Assert.Equal(38, diagnostic.Position().Start.Column);
         Assert.Equal($"Field 'P' of owned type 'Doc' has type 'Pair', {Ordinary}. {Rule}", diagnostic.Message);
-    }
-
-    [Fact]
-    public void AnInheritedRefusalIsReportedAtTheOwnedTypeNamingTheBase()
-    {
-        var root = fragment.Class("Root");
-        root.FieldsList.Add(new Field("Text", stringBuilder, OwnershipKind.Unrestricted, default) { DeclaringType = root, DeclarationNode = HandBuiltModel.Node(37) });
-        var holder = fragment.Class("Holder");
-        holder.Modifiers = DeclarationFragments.Public with { IsOwned = true };
-        holder.BaseType = root;
-
-        var diagnostic = Assert.Single(fragment.Run(new OwnedFieldTypeAnalyzer()));
-
-        Assert.Equal(11, diagnostic.Position().Start.Column);
-        Assert.Equal($"Field 'Root.Text' of owned type 'Holder' has type 'StringBuilder', {Ordinary}. {Rule}", diagnostic.Message);
     }
 
     [Fact]

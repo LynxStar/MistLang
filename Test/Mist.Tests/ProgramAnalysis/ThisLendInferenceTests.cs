@@ -64,6 +64,7 @@ public sealed class ThisLendInferenceTests
     [Fact]
     public void SwappingTwoOwnedFieldsOfThis_NeedsABorrowAndReadsAndWritesBoth()
     {
+        cell.Modifiers = cell.Modifiers with { IsOwned = true };
         var left = new Field("Left", cell, OwnershipKind.Owned, default) { DeclaringType = cell };
         var right = new Field("Right", cell, OwnershipKind.Owned, default) { DeclaringType = cell };
         var self = new ThisExpression(HandBuiltModel.Node(), cell);

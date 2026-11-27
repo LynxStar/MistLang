@@ -29,18 +29,8 @@ internal static class OwnedDestinations
                 Require(context, field.Initializer, $"owned field '{field.Name}'", method, origins);
                 break;
 
-            case Property { Initializer: { } initializer, Modifiers: { IsOwned: true, IsStatic: false } } property when ReferenceEquals(initializer, root.Root):
-                Require(context, initializer, $"owned property '{property.Name}'", method, origins);
-                break;
-
-            case Constructor { ChainedConstructor: { } chained } constructor when root.Root is Expression argument:
-                var index = constructor.ChainArgumentsList.IndexOf(argument);
-
-                if(index >= 0 && index < chained.ParametersList.Count && IsOwned(chained.ParametersList[index]))
-                {
-                    Require(context, argument, $"owned parameter '{chained.ParametersList[index].Name}'", method, origins);
-                }
-
+            case Constructor { ChainedConstructor: not null } when TierAnalyzer.ChainedParameter(root) is { } chained && IsOwned(chained):
+                Require(context, (Expression)root.Root, $"owned parameter '{chained.Name}'", method, origins);
                 break;
         }
 
@@ -51,14 +41,14 @@ internal static class OwnedDestinations
     {
         switch(node)
         {
-            case LocalDeclarationStatement { Local: { Ownership: OwnershipKind.Owned } local, Initializer: { } value }:
+            case LocalDeclarationStatement { Local: var local, Initializer: { } value } when Owned(local):
                 Require(context, value, $"owned binding '{local.Name}'", method, origins, extracts: true);
                 break;
 
             case AssignmentExpression or SwapExpression or ReplaceExpression:
                 foreach(var (target, value) in node is AssignmentExpression assignment ? Deconstructions.Pairs(assignment) : Exchanges.Stores(node))
                 {
-                    if(target is LocalReferenceExpression { Local: { Ownership: OwnershipKind.Owned } local })
+                    if(target is LocalReferenceExpression { Local: var local } && Owned(local))
                     {
                         Require(context, value, $"owned binding '{local.Name}'", method, origins, extracts: true);
                     }
@@ -70,7 +60,7 @@ internal static class OwnedDestinations
 
                 break;
 
-            case CompoundAssignmentExpression { Target: LocalReferenceExpression { Local: { Ownership: OwnershipKind.Owned } local } } compound:
+            case CompoundAssignmentExpression { Target: LocalReferenceExpression { Local: var local } } compound when Owned(local):
                 Require(context, compound, $"owned binding '{local.Name}'", method, origins, extracts: true);
                 break;
 
@@ -93,17 +83,17 @@ internal static class OwnedDestinations
                 break;
 
             case InvocationExpression invocation:
-                Arguments(context, invocation.Arguments, invocation.Parameters, method, origins);
                 RequireDerivable(context, invocation);
-                break;
-
-            case NewExpression allocation:
-                Arguments(context, allocation.Arguments, allocation.Constructor?.ParametersList, method, origins);
                 break;
 
             case CastExpression { Operator: CastOperator { CopiesDerivedClone: true } } cast:
                 RequireDerivable(context, cast, context.Model.Clones.Judge(cast.Operand.Type).Kind == CloneKind.Refused ? cast.Operand.Type : cast.TargetType);
                 break;
+        }
+
+        if(CallArguments.Of(node, context.Model.Clones) is { } arguments)
+        {
+            Arguments(context, arguments, method, origins);
         }
 
         var nested = storesJudgedByPurity && node is not (LambdaExpression or LocalFunctionStatement);
@@ -155,14 +145,11 @@ internal static class OwnedDestinations
     }
 
     private static void Arguments(
-        AnalysisContext context, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, Method? method, Origins origins)
+        AnalysisContext context, IReadOnlyList<(Expression Argument, Parameter Parameter)> arguments, Method? method, Origins origins)
     {
-        for(var i = 0; parameters is not null && i < arguments.Count && i < parameters.Count; i++)
+        foreach(var (argument, parameter) in arguments.Where(pair => IsOwned(pair.Parameter)))
         {
-            if(IsOwned(parameters[i]))
-            {
-                Require(context, arguments[i], $"owned parameter '{parameters[i].Name}'", method, origins);
-            }
+            Require(context, argument, $"owned parameter '{parameter.Name}'", method, origins);
         }
     }
 
@@ -171,14 +158,17 @@ internal static class OwnedDestinations
         return parameter.Modifier.Ownership == OwnershipKind.Owned && !parameter.IsFlattened;
     }
 
+    private static bool Owned(LocalVariable local)
+    {
+        return DeclarationTiers.Honoured(local, OwnedSlots.Clones) == OwnershipKind.Owned;
+    }
+
     private static string? Destination(Expression target, Origins origins)
     {
         return target switch
         {
             FieldReferenceExpression { Field: var field } when OwnedSlots.IsOwned(field, field.DeclaringType) => $"owned field '{field.Name}'",
-            BackingFieldReferenceExpression { Property: { Modifiers: { IsOwned: true, IsStatic: false } } backed } => $"owned property '{backed.Name}'",
             MemberAccessExpression { Member: var member, Receiver: var receiver } => Destination(member, receiver.Type),
-            PropertyReferenceExpression { Property: { Modifiers: { IsOwned: true, IsStatic: false } } property } => $"owned property '{property.Name}'",
             LocalReferenceExpression { Local: { IsRef: true } local } when origins.ReferentOf(local) is { } referent && IsOwningSlot(referent, origins) => $"the owned slot '{local.Name}' refers to",
             InvocationExpression { Signature: { Modifiers.IsRef: true } called } => $"the slot '{called.Name}' returns a reference to",
             _ => null,
@@ -201,7 +191,6 @@ internal static class OwnedDestinations
         return member switch
         {
             FieldResult { Field: var field } when OwnedSlots.IsOwned(field, holder) => $"owned field '{field.Name}'",
-            PropertyResult { Property: { Modifiers: { IsOwned: true, IsStatic: false } } property } => $"owned property '{property.Name}'",
             _ => null,
         };
     }

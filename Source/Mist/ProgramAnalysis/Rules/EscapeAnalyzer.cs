@@ -58,12 +58,12 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
             return ("ref struct", "a ref struct cannot live on the heap");
         }
 
-        return local switch
+        return DeclarationTiers.Honoured(local, OwnedSlots.Clones) switch
         {
-            { Ownership: OwnershipKind.Owned } => ("owned", "ownership transfer cannot be honoured by a closure"),
-            { Ownership: OwnershipKind.Borrowed } => ("borrowed", "its lease is bounded to the current scope"),
-            { Ownership: OwnershipKind.Frozen } => ("frozen", "its lease is bounded to the current scope"),
-            { IsRef: true } => ("readonly ref", "a reference cannot outlive its frame"),
+            OwnershipKind.Owned => ("owned", "ownership transfer cannot be honoured by a closure"),
+            OwnershipKind.Borrowed => ("borrowed", "its lease is bounded to the current scope"),
+            OwnershipKind.Frozen => ("frozen", "its lease is bounded to the current scope"),
+            _ when local.IsRef => ("readonly ref", "a reference cannot outlive its frame"),
             _ => (null, ""),
         };
     }

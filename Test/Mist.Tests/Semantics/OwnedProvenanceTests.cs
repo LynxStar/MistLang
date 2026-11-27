@@ -149,7 +149,6 @@ public sealed class OwnedProvenanceTests
     [Theory]
     [Trait("Tier", "1")]
     [InlineData("owned-field", OwnershipKind.Owned)]
-    [InlineData("plain-field", OwnershipKind.Unrestricted)]
     [InlineData("owned-local", OwnershipKind.Owned)]
     [InlineData("ref-local", OwnershipKind.Unrestricted)]
     public void AStoreIsReadAtTheTierItsSlotPromises(string slot, OwnershipKind expected)
@@ -182,16 +181,14 @@ public sealed class OwnedProvenanceTests
     private sealed class Holders
     {
         private readonly ClassType thing = HandBuiltModel.Class("Thing");
-        private readonly ClassType holder = HandBuiltModel.Class("Holder");
+        private readonly ClassType holder = HandBuiltModel.OwnedClass("Holder");
         private readonly Field item;
-        private readonly Field plain;
 
         public Holders()
         {
             thing.MethodsList.Add(new Method("Clone", thing, [], default) { DeclaringType = thing });
             item = new Field("Item", thing, OwnershipKind.Owned, default) { DeclaringType = holder };
-            plain = new Field("Plain", thing, OwnershipKind.Unrestricted, default) { DeclaringType = holder };
-            holder.FieldsList.AddRange([item, plain]);
+            holder.FieldsList.Add(item);
         }
 
         public MemberAccessExpression Read(OwnershipKind holding)
@@ -207,7 +204,6 @@ public sealed class OwnedProvenanceTests
             return slot switch
             {
                 "owned-field" => Access(h, item),
-                "plain-field" => Access(h, plain),
                 "owned-local" => new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("o", thing) { Ownership = OwnershipKind.Owned }),
                 _ => new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("r", thing) { IsRef = true, Ownership = OwnershipKind.Owned }),
             };

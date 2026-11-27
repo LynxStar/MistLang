@@ -3,6 +3,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramModel.Model;
 
@@ -29,6 +30,15 @@ internal sealed class LocalVariable(string name, IMistType type)
     /// clone is inserted. See <see cref="Construction.Binding.OwnedProvenance"/>.
     /// </summary>
     public OwnershipKind Ownership { get; init; }
+
+    /// <summary>
+    /// The tier the declaration spelled, before the binder promotes a Result local to <see cref="Ownership"/>
+    /// owned. The declaration rules judge what was written, so a promotion is never refused as a tier on an
+    /// ordinary type.
+    /// </summary>
+    public OwnershipKind WrittenOwnership { get; init; }
+
+    public SyntaxNode? DeclarationNode { get; init; }
 
     /// <summary>
     /// The <c>readonly</c> modifier as written. The backend reads it only PAIRED with

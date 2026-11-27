@@ -1,8 +1,6 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
@@ -80,18 +78,6 @@ public sealed class ResultFlowTests
 
         Assert.Equal(Mist.Common.Diagnostics.ProgramAnalysisDiagnostics.ResultErrorIsNotIdentity.Number, finding.Number);
         Assert.Equal(4, finding.Position().Start.Column);
-    }
-
-    [Fact]
-    public void AnOwnedFailureReturnKeepsTheEvaluatedCarriersProvenance()
-    {
-        var resource = Class("OwnedError");
-        var result = shapes.Result(shapes.Integer, resource);
-        var source = new LocalVariable("source", result) { Ownership = OwnershipKind.Owned };
-        var propagation = shapes.Propagate(new LocalReferenceExpression(Node(), source), result);
-        var body = Block(new LocalDeclarationStatement(source, Literal(result)));
-        var origins = new Origins(body, null, ScopeKind.Readonly);
-        Assert.True(OwnershipAnalyzer.YieldsOwned(propagation.FailureReturn.Value!, null, origins));
     }
 
     private static IEnumerable<FlowBlock> Reachable(FlowBlock start)

@@ -222,16 +222,6 @@ public sealed class OwnedSlotFlowTests
     }
 
     [Fact]
-    public void ADeclaredOwnedOrdinaryLocalStaysTrackedUntilTheDeclarationRules()
-    {
-        var c = Local("c", f.Counter, OwnershipKind.Owned);
-        var sink = Static("Sink", f.Void, Parameter("c", f.Counter, OwnershipKind.Owned));
-        var body = HandBuiltModel.Block(Declare(c, New(f.Counter)), Run(Call(sink, Ref(c))), Run(CallOn(Ref(c, 37), f.Bump)));
-
-        Assert.Equal("MIST0227", Assert.Single(Analyze(new OwnershipAnalyzer(), body)).Number.Value);
-    }
-
-    [Fact]
     public void AnUntieredOwnedValuePassedByBareRefIsRefused()
     {
         var e = Local("e", f.Engine, infers: true);

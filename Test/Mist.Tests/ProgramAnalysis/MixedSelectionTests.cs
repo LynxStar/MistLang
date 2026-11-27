@@ -46,7 +46,7 @@ public sealed class MixedSelectionTests
         {
             "binding" => Declare(f.Local("alias"), selected),
             "return" => Return(selected),
-            "field" => Run(Store(new Field("Value", f.Token, OwnershipKind.Owned, default), selected)),
+            "field" => Run(Store(new Field("Value", f.Token, OwnershipKind.Owned, default) { DeclaringType = HandBuiltModel.OwnedClass("Holder") }, selected)),
             "drop" => Run(DropOf(selected)),
             "install" => With(selected, HandBuiltModel.Block()),
             "initializer" => Run(Initialized(selected)),

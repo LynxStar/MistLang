@@ -1,6 +1,5 @@
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -12,38 +11,19 @@ namespace Mist.ProgramAnalysis.Rules;
 /// <summary>
 /// A field type is judged by the standing its own declaration settled (ownership-v3 Requirement 4.1), so nothing
 /// here walks the owner's graph. An owned union or tuple passes at the field and its other members are judged where
-/// it is written; an owned base judges its own storage, so the inherited-slot walk stops there. A type inside which
+/// it is written; a base of an owned type is owned (Requirement 1.2) and judges its own storage. A type inside which
 /// <see cref="OwnedTypeArguments"/> refuses an instantiation, or that holds <c>unknown</c>, is reported by that rule, and not again.
 /// </summary>
 internal static class OwnedFieldTypes
 {
     public static IEnumerable<Violation> Of(ConcreteType owned, CloneDerivation clones)
     {
-        var visited = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
-        var substitution = TypeSubstitution.Empty;
-
-        for(var declaring = owned; visited.Add(declaring);)
+        foreach(var slot in InstanceStorage.Of(owned))
         {
-            foreach(var slot in InstanceStorage.Of(declaring))
+            if(WhyRefused(slot.Type, clones) is { } reason && !OwnedTypeArguments.RefusesWithin(slot.Type, clones) && !StorageTypeValidation.ContainsUnknown(slot.Type))
             {
-                var type = substitution.Apply(slot.Type, interner: null);
-
-                if(WhyRefused(type, clones) is { } reason && !OwnedTypeArguments.RefusesWithin(type, clones) && !StorageTypeValidation.ContainsUnknown(type))
-                {
-                    yield return new Violation(slot, ReferenceEquals(declaring, owned) ? null : declaring, type, reason);
-                }
+                yield return new Violation(slot, slot.Type, reason);
             }
-
-            var baseType = declaring.BaseType is { } written ? substitution.Apply(written, interner: null) : null;
-
-            if((baseType is ConstructedType constructed ? constructed.Definition : baseType) is not ConcreteType { IsIntrinsic: false } next
-                || OwnedTypes.IsOwnedType(next, clones))
-            {
-                yield break;
-            }
-
-            substitution = TypeSubstitution.ForReceiver(baseType as ConstructedType);
-            declaring = next;
         }
     }
 
@@ -129,7 +109,7 @@ internal static class OwnedFieldTypes
         };
     }
 
-    public sealed record Violation(InstanceStorage Slot, ConcreteType? InheritedFrom, IMistType Type, string Reason);
+    public sealed record Violation(InstanceStorage Slot, IMistType Type, string Reason);
 
     public sealed record CompositeMember(CompositeKind Kind, IMistType Owned, IMistType Member, string Predicate);
 }

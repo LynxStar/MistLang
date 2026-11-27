@@ -29,16 +29,21 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
                         JudgeReceiver(context, tiers, invocation, method);
                     }
 
-                    JudgeArguments(context, tiers, invocation, invocation.Arguments, invocation.Parameters);
+                    JudgeArguments(context, tiers, invocation);
                     break;
 
-                case NewExpression creation:
-                    JudgeArguments(context, tiers, creation, creation.Arguments, creation.Constructor?.ParametersList);
+                case NewExpression or ObjectInitializerAssignment:
+                    JudgeArguments(context, tiers, (Expression?)(node as NewExpression) ?? ((ObjectInitializerAssignment)node).Value, node);
+                    break;
+
+                case Expression operation when CallArguments.IsOperatorCall(operation):
+                    JudgeArguments(context, tiers, operation);
                     break;
 
                 case LocalDeclarationStatement { Initializer: { } initializer } declaration:
-                    _ = JudgeExtraction(context, initializer, declaration.Local.Ownership, declaration.Local.IsRef);
-                    var required = declaration.Local.Ownership switch
+                    var honoured = DeclarationTiers.Honoured(declaration.Local, context.Model.Clones);
+                    _ = JudgeExtraction(context, initializer, honoured, declaration.Local.IsRef);
+                    var required = honoured switch
                     {
                         OwnershipKind.Borrowed => ThisTier.Borrowed,
                         OwnershipKind.Frozen => ThisTier.Frozen,
@@ -52,7 +57,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
                     {
                         if(target is LocalReferenceExpression { Local: var written })
                         {
-                            _ = JudgeExtraction(context, value, written.IsRef ? OwnershipKind.Unrestricted : written.Ownership, byReference: false);
+                            _ = JudgeExtraction(context, value, written.IsRef ? OwnershipKind.Unrestricted : DeclarationTiers.Honoured(written, context.Model.Clones), byReference: false);
                         }
                     }
 
@@ -69,6 +74,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
             }
 
             if(root.Member is Method { DeclaredThisTier: { } declared } method && ReferenceEquals(root.Root, method.Body)
+                && (method.DeclaringType ?? method.DeclaringBlock?.ResolvedReceiverType) is { } receiverType && OwnedTypes.IsOwnedType(receiverType, context.Model.Clones)
                 && tiers.Inferred(method) is var needed && needed > declared)
             {
                 context.Report(
@@ -82,7 +88,8 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
     {
         return root is { Member: Constructor { ChainedConstructor: { } chained } constructor, Root: Expression argument }
             && constructor.ChainArgumentsList.IndexOf(argument) is var index and >= 0
-            ? index < chained.ParametersList.Count ? chained.ParametersList[index] : chained.ParametersList is [.., { IsFlattened: true } last] ? last : null
+            && CallArguments.ParameterAt(chained.ParametersList, index) is { } parameter && !DeclarationTiers.Refuses(parameter, chained, OwnedSlots.Clones)
+            ? parameter
             : null;
     }
 
@@ -90,7 +97,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
     {
         var receiver = ThisTiers.ReceiverOf(invocation);
 
-        if(receiver is null || (ThisTiers.IsValue(receiver.Type) && !OwnedSlots.IsOwnedValue(receiver.Type)))
+        if(receiver is null || !OwnedTypes.IsOwnedType(receiver.Type, context.Model.Clones) || (ThisTiers.IsValue(receiver.Type) && !OwnedSlots.IsOwnedValue(receiver.Type)))
         {
             return;
         }
@@ -107,12 +114,11 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void JudgeArguments(
-        AnalysisContext context, ThisTiers tiers, Expression call, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters)
+    private static void JudgeArguments(AnalysisContext context, ThisTiers tiers, Expression call, object? node = null)
     {
-        for(var i = 0; parameters is not null && i < arguments.Count && i < parameters.Count; i++)
+        foreach(var (argument, parameter) in CallArguments.Of(node ?? call, context.Model.Clones) ?? [])
         {
-            JudgeArgument(context, tiers, call, arguments[i], parameters[i]);
+            JudgeArgument(context, tiers, call, argument, parameter);
         }
     }
 
@@ -150,7 +156,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
         return place.Root switch
         {
-            LocalReferenceExpression { Local: { IsRef: false, Ownership: OwnershipKind.Owned } local } => ("owned binding", local.Name),
+            LocalReferenceExpression { Local: { IsRef: false } local } when DeclarationTiers.Honoured(local, clones) == OwnershipKind.Owned => ("owned binding", local.Name),
             LocalReferenceExpression { Local: { IsRef: false, Ownership: OwnershipKind.Unrestricted } local } when OwnedTypes.IsOwnedValue(local.Type, clones) => ("owned value", local.Name),
             FieldReferenceExpression { Field: var field } when OwnedSlots.IsOwned(field, field.DeclaringType, clones) => ("owned field", field.Name),
             MemberAccessExpression { Member: FieldResult { Field: var field } } access when OwnedSlots.IsOwned(field, access.Receiver.Type, clones)
@@ -166,7 +172,8 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
     private static void JudgeAccess(AnalysisContext context, ThisTiers tiers, Expression call, Expression argument, ThisTier required, string target)
     {
-        if(required == ThisTier.None || (ThisTiers.IsValue(argument.Type) && !OwnedSlots.IsOwnedValue(argument.Type)) || OwnedProvenance.SharedExtraction(argument) is not null)
+        if(required == ThisTier.None || !OwnedTypes.IsOwnedType(argument.Type, context.Model.Clones)
+            || (ThisTiers.IsValue(argument.Type) && !OwnedSlots.IsOwnedValue(argument.Type)) || OwnedProvenance.SharedExtraction(argument) is not null)
         {
             return;
         }

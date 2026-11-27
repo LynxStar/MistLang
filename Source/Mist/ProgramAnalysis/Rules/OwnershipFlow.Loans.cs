@@ -19,7 +19,7 @@ internal sealed partial class OwnershipFlow
             return local.IsReadonly || local.Parameter is { Modifier.IsReadonly: true } ? "readonly ref" : "ref";
         }
 
-        return (local.Parameter?.Modifier.Ownership ?? local.Ownership) switch
+        return Honoured(local) switch
         {
             OwnershipKind.Frozen => "frozen",
             OwnershipKind.Borrowed => "borrowed",

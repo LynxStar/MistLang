@@ -136,17 +136,6 @@ public sealed class WithInstalledValueTests
         Assert.Empty(Analyze(body));
     }
 
-    [Theory]
-    [MemberData(nameof(Disciplines))]
-    public void PassingTheInstalledValueToAPlainParameterIsRefused(SubstructuralDiscipline discipline)
-    {
-        var r = Held(discipline);
-        var inspect = new Method("Inspect", f.Void, [new Parameter("lease", r.Type)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
-        var body = HandBuiltModel.Block(Declare(r, Fresh(r)), With(Ref(r), HandBuiltModel.Block(Run(f.Call(inspect, Ref(r))))));
-
-        Assert.Equal("MIST0479", Assert.Single(Analyze(body)).Number.Value);
-    }
-
     [Fact]
     public void LendingTheNamedBindingFrozenIsAdmitted()
     {

@@ -1,0 +1,161 @@
+using Mist.Common.Diagnostics;
+using Mist.Generated;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.OwnedSlotFragments;
+
+namespace Mist.Tests.ProgramAnalysis;
+
+/// <summary>
+/// A tier the declaration rules refuse is honoured by no other rule, so each of these mistakes is reported only at its
+/// declaration (ownership-v3 Requirements 1.4, 1.7, 3.1 and 3.4).
+/// </summary>
+[Trait("Tier", "2")]
+public sealed class RefusedTierSilenceTests
+{
+    private readonly OwnedSlotFragments f = new();
+
+    [Fact]
+    public void AnOwnedLocalOfAnOrdinaryTypeIsNeitherMovedNorBareRefProtected()
+    {
+        var c = Written("c", f.Counter, OwnershipKind.Owned);
+        var keep = Static("Keep", f.Void, Declared("k", f.Counter, OwnershipKind.Unrestricted));
+        var bump = Static("Bump", f.Void, Declared("k", f.Counter, OwnershipKind.Unrestricted, isRef: true));
+        var sink = Static("Sink", f.Void, Declared("k", f.Counter, OwnershipKind.Owned));
+        var body = HandBuiltModel.Block(
+            Declare(c, New(f.Counter)),
+            Run(Call(keep, Ref(c))), Run(Call(bump, Ref(c))), Run(Call(sink, Ref(c))), Run(CallOn(Ref(c), f.Bump)));
+
+        Assert.Empty(AllOwnershipRules(body));
+    }
+
+    [Fact]
+    public void ASharedValuePassedToAnOwnedParameterOfAnOrdinaryTypeIsNotJudgedAtTheCall()
+    {
+        var x = new LocalVariable("x", f.Counter);
+        var take = Static("Take", f.Void, Declared("c", f.Counter, OwnershipKind.Owned));
+        var body = HandBuiltModel.Block(Declare(x, New(f.Counter)), Run(Call(take, Ref(x))), Run(Call(take, Ref(x))));
+
+        Assert.Empty(AllOwnershipRules(body));
+    }
+
+    [Fact]
+    public void AFrozenOrdinaryParameterStoredInAFieldIsNotALeaseThatEscapes()
+    {
+        var cache = Class("Cache", default);
+        var held = Hold(cache, "Held", f.Counter);
+        var xs = Bound(Declared("xs", f.Counter, OwnershipKind.Frozen));
+        var keep = new Method("Keep", f.Void, [xs.Parameter!], DeclarationFragments.Public) { DeclaringType = cache };
+        var body = HandBuiltModel.Block(Run(Assign(new FieldReferenceExpression(HandBuiltModel.Node(), held), Ref(xs, 37))));
+
+        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body, owner: cache, member: keep));
+    }
+
+    [Fact]
+    public void AnOwnedValueGivenToAnUntieredParameterIsJudgedOnlyAtThatParameter()
+    {
+        var t = Written("t", f.Ticket, OwnershipKind.Owned);
+        var inspect = Static("Inspect", f.Void, Declared("t", f.Ticket, OwnershipKind.Unrestricted));
+        var finish = Static("Finish", f.Void, Declared("t", f.Ticket, OwnershipKind.Owned));
+        var frozen = Written("lease", f.Ticket, OwnershipKind.Frozen);
+        var body = HandBuiltModel.Block(
+            Declare(t, New(f.Ticket)), Run(Call(inspect, Ref(t))), Run(Call(inspect, Ref(t))),
+            HandBuiltModel.Block(Declare(frozen, Ref(t)), Run(Call(inspect, Ref(frozen)))),
+            Run(Call(finish, Ref(t))));
+
+        Assert.Empty(AllOwnershipRules(body));
+    }
+
+    [Fact]
+    public void AnOwnedResultOfAnOrdinaryTypeIsNotJudgedAsAnOwnedReturn()
+    {
+        var cache = Class("Cache", default);
+        var items = Hold(cache, "Items", f.Counter);
+        var snapshot = new Method("Snapshot", f.Counter, [], DeclarationFragments.Public with { IsOwned = true })
+        {
+            DeclaringType = cache,
+            DeclarationNode = HandBuiltModel.Node(37),
+            Body = DeclarationFragments.Returning(Access(This(cache), items, 40)),
+        };
+        cache.MethodsList.Add(snapshot);
+
+        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), snapshot.Body, [cache], cache, snapshot));
+    }
+
+    [Fact]
+    public void AnUntieredOwnedValueResultIsTrustedByItsCallers()
+    {
+        var make = new Method("Make", f.Engine, [], DeclarationFragments.Public with { IsStatic = true }) { DeclarationNode = HandBuiltModel.Node(37) };
+        var lend = Static("Lend", f.Void, Declared("e", f.Engine, OwnershipKind.Borrowed));
+        var mine = Written("mine", f.Engine, OwnershipKind.Owned);
+        var body = HandBuiltModel.Block(Declare(mine, Call(make)), Run(Call(lend, Call(make))));
+
+        Assert.Empty(AllOwnershipRules(body));
+    }
+
+    [Fact]
+    public void AnOrdinaryReceiverRaisesNoThisTierMismatch()
+    {
+        var grow = f.Method(f.Counter, "Grow", ThisTier.Borrowed);
+        var c = Bound(Declared("c", f.Counter, OwnershipKind.Frozen));
+        var plain = new LocalVariable("p", f.Counter);
+        var body = HandBuiltModel.Block(Run(CallOn(Ref(c), grow)), Declare(plain, New(f.Counter)), Run(CallOn(Ref(plain), grow)));
+
+        Assert.Empty(f.Model.Analyze(new TierAnalyzer(), body));
+    }
+
+    [Fact]
+    public void AnOrdinaryArgumentRaisesNoIncompatibleLend()
+    {
+        var lend = Static("Lend", f.Void, new Parameter("c", f.Counter, new ParameterModifier(false, false, OwnershipKind.Borrowed)));
+        var c = Bound(Declared("c", f.Counter, OwnershipKind.Frozen));
+        var body = HandBuiltModel.Block(Run(Call(lend, Ref(c))));
+
+        Assert.Empty(f.Model.Analyze(new TierAnalyzer(), body));
+    }
+
+    [Fact]
+    public void AnOwnedValuePassedToAMalformedRefOwnedParameterIsNotMoved()
+    {
+        var e = Written("e", f.Engine, OwnershipKind.Owned);
+        var steal = Static("Steal", f.Void, Declared("e", f.Engine, OwnershipKind.Owned, isRef: true, refFirst: true));
+        var body = HandBuiltModel.Block(Declare(e, New(f.Engine)), Run(Call(steal, Ref(e))), Run(CallOn(Ref(e, 37), f.Rev)));
+
+        Assert.Empty(AllOwnershipRules(body));
+    }
+
+    [Fact]
+    public void AnOwnedValuePassedByBareRefToADotNetParameterIsStillRefused()
+    {
+        var e = Written("e", f.Engine, OwnershipKind.Owned);
+        var native = Static("Exchange", f.Void, Parameter("location", f.Engine, OwnershipKind.Unrestricted, isRef: true));
+        var body = HandBuiltModel.Block(Declare(e, New(f.Engine)), Run(Call(native, Ref(e, 37))));
+
+        Assert.Equal("MIST0509", Assert.Single(f.Model.Analyze(new TierAnalyzer(), body)).Number.Value);
+    }
+
+    private IReadOnlyList<Diagnostic> AllOwnershipRules(Block body)
+    {
+        return [.. f.Model.Analyze(new OwnershipAnalyzer(), body), .. f.Model.Analyze(new TierAnalyzer(), body), .. f.Model.Analyze(new EscapeAnalyzer(), body)];
+    }
+
+    private static Parameter Declared(string name, IMistType type, OwnershipKind ownership, bool isRef = false, bool refFirst = false)
+    {
+        return new Parameter(name, type, new ParameterModifier(false, isRef, ownership))
+        {
+            DeclarationNode = DeclarationFragments.At<ParameterNode>(37),
+            RefPrecedesOwnership = refFirst,
+        };
+    }
+
+    private static LocalVariable Written(string name, IMistType type, OwnershipKind ownership)
+    {
+        return new LocalVariable(name, type) { Ownership = ownership, WrittenOwnership = ownership, DeclarationNode = HandBuiltModel.Node(37) };
+    }
+}

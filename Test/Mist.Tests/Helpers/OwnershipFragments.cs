@@ -15,7 +15,7 @@ namespace Mist.Tests.Helpers;
 internal sealed class OwnershipFragments
 {
     private readonly HandBuiltModel model = new();
-    private readonly ClassType engine = HandBuiltModel.Class("Engine");
+    private readonly ClassType engine = HandBuiltModel.OwnedClass("Engine");
 
     public IReadOnlyList<Diagnostic> Analyze(string name)
     {
@@ -52,7 +52,7 @@ internal sealed class OwnershipFragments
             or "ref-struct-as-type-argument" or "ref-struct-field-in-class" or "affine-field-in-relevant-container"
             or "linear-field-in-unrestricted-container" or "linear-field-in-affine-container"
             or "task-field-in-unrestricted-container" or "unconstrained-type-parameter-field-in-linear-container"
-            or "owned-binding-of-linear-type" or "relevant-struct-field-in-linear-container" or "relevant-class-field-in-linear-container"
+            or "relevant-struct-field-in-linear-container" or "relevant-class-field-in-linear-container"
             or "relevant-auto-property-in-linear-container" or "owned-constrained-type-parameter-field-in-linear-container"
             or "unconstrained-type-parameter-field-in-relevant-container" or "linear-auto-property-in-unrestricted-container"
             or "affine-auto-property-in-unrestricted-container" || name.Contains("-tuple-field-in-", StringComparison.Ordinal)
@@ -314,7 +314,7 @@ internal sealed class OwnershipFragments
         if(name == "shared-extract")
         {
             var access = new MemberAccessExpression(HandBuiltModel.Node(37), new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("car", engine)), "Front", engine,
-                member: new FieldResult(new Field("Front", engine, OwnershipKind.Owned, default), engine, []));
+                member: new FieldResult(new Field("Front", engine, OwnershipKind.Owned, default) { DeclaringType = engine }, engine, []));
             return model.Analyze(new TierAnalyzer(), new LocalDeclarationStatement(new LocalVariable("f", engine) { Ownership = OwnershipKind.Owned }, access));
         }
 

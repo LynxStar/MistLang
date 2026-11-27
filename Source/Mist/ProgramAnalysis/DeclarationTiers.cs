@@ -1,0 +1,144 @@
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
+
+namespace Mist.ProgramAnalysis;
+
+internal enum SiteKind
+{
+    Local,
+    Parameter,
+    OperatorParameter,
+    Return,
+    CastResult,
+    OperatorResult,
+    ConstructorResult,
+    Field,
+    StaticField,
+    This,
+    Property,
+    Indexer,
+    IndexerParameter,
+    LocalFunctionResult,
+    LambdaParameter,
+    LambdaResult,
+}
+
+internal enum TierFault
+{
+    NoTierPosition,
+    LeaseField,
+    TierOnOrdinaryType,
+    ParameterNeedsTier,
+    ResultNotOwned,
+}
+
+internal sealed record DeclarationSite(
+    SiteKind Kind, string Name, IMistType Type, WrittenTier Tier, SyntaxNode? At, bool IsAsync = false, bool StorageRefused = false, string? Member = null);
+
+/// <summary>
+/// The one decision over what a declaration wrote (ownership-v3 Requirements 1.4, 1.7, 1.8, 1.11 and 3.1): the
+/// first fault that applies wins, so one site gets one complaint. A tier this refuses is honoured by no other rule
+/// (<see cref="Honoured"/>, <see cref="Refuses(Parameter, Method?, CloneDerivation)"/>), and a refused result is read
+/// as the <c>owned</c> one its fix writes (<see cref="GivesOwned"/>), so no caller is refused for trusting it: one
+/// mistake, one diagnostic. A promoted Result local wrote no tier, so it keeps the one the binder gave it.
+/// </summary>
+internal static class DeclarationTiers
+{
+    public static TierFault? Judge(DeclarationSite site, CloneDerivation clones)
+    {
+        if(OwnedTypes.Unwrapped(site.Type) is ErrorType || site.Tier.Tier == Tier.Malformed || site.StorageRefused)
+        {
+            return null;
+        }
+
+        if(site is { Kind: SiteKind.LocalFunctionResult or SiteKind.OperatorResult, Tier.Tier: Tier.Owned })
+        {
+            return null;
+        }
+
+        if(site.Kind is SiteKind.Property or SiteKind.Indexer or SiteKind.IndexerParameter or SiteKind.LocalFunctionResult
+                or SiteKind.LambdaParameter or SiteKind.LambdaResult or SiteKind.OperatorResult
+            && OwnedTypes.IsOwnedValue(site.Type, clones))
+        {
+            return TierFault.NoTierPosition;
+        }
+
+        if(site is { Kind: SiteKind.Field or SiteKind.StaticField, Tier.Tier: Tier.Borrowed or Tier.Frozen })
+        {
+            return TierFault.LeaseField;
+        }
+
+        if(site.Tier.WritesKeyword && !OwnedTypes.IsOwnedType(site.Type, clones))
+        {
+            return TierFault.TierOnOrdinaryType;
+        }
+
+        if(site is { Kind: SiteKind.Parameter or SiteKind.OperatorParameter, Tier.Tier: Tier.None or Tier.Ref or Tier.RefWithSpecifier }
+            && OwnedTypes.IsOwnedValue(site.Type, clones))
+        {
+            return TierFault.ParameterNeedsTier;
+        }
+
+        if(site is { Kind: SiteKind.Return or SiteKind.CastResult, IsAsync: false, Tier.Tier: Tier.None or Tier.Borrowed or Tier.Frozen }
+            && OwnedTypes.IsOwnedValue(site.Type, clones))
+        {
+            return TierFault.ResultNotOwned;
+        }
+
+        return null;
+    }
+
+    public static bool Refuses(Parameter parameter, Method? owner, CloneDerivation clones)
+    {
+        return parameter.DeclarationNode is not null
+            && (WrittenTiers.Of(parameter, owner).Tier == Tier.Malformed || Judge(DeclarationSites.Site(parameter, owner), clones) is not null);
+    }
+
+    public static bool Refuses(Method method, CloneDerivation clones)
+    {
+        return method.DeclarationNode is not null && Judge(DeclarationSites.Result(method), clones) is not null;
+    }
+
+    public static bool GivesOwned(Method method)
+    {
+        return method.Modifiers.IsOwned || method.ReturnOwnership == OwnershipKind.Owned || Refuses(method, OwnedSlots.Clones);
+    }
+
+    public static OwnershipKind Honoured(LocalVariable local, CloneDerivation clones)
+    {
+        if(local.Ownership == OwnershipKind.Unrestricted)
+        {
+            return OwnershipKind.Unrestricted;
+        }
+
+        if(local.Parameter is { } parameter)
+        {
+            return WrittenTiers.Of(parameter, owner: null).Tier is Tier.RefWithSpecifier or Tier.Malformed || !OwnedTypes.IsOwnedType(local.Type, clones)
+                ? OwnershipKind.Unrestricted
+                : local.Ownership;
+        }
+
+        return local.WrittenOwnership != OwnershipKind.Unrestricted && !OwnedTypes.IsOwnedType(local.Type, clones)
+            ? OwnershipKind.Unrestricted
+            : local.Ownership;
+    }
+
+    public static IMistType? OrdinaryBase(ConcreteType type, CloneDerivation clones)
+    {
+        return type.BaseType is { } baseType && OwnedTypes.IsOwnedType(type, clones) && !OwnedTypes.IsOwnedType(baseType, clones)
+            ? baseType
+            : null;
+    }
+
+    public static string ValidTiers(SiteKind kind)
+    {
+        return kind == SiteKind.OperatorParameter
+            ? "'owned', 'borrowed' or 'frozen'"
+            : "'owned', 'borrowed', 'borrowed ref', 'frozen' or 'readonly ref'";
+    }
+}

@@ -44,9 +44,24 @@ internal sealed class DeclarationPlacementAnalyzer : IProgramAnalyzer
             }
         }
 
-        foreach(var parameter in DeclaredParameters(context).Where(WritesRefBorrowed))
+        var operands = context.Types.OfType<ConcreteType>().SelectMany(type => type.OperatorsList.Concat<Method>(type.CastOperatorsList))
+            .SelectMany(callable => callable.ParametersList).ToHashSet(ReferenceEqualityComparer.Instance);
+
+        foreach(var parameter in DeclaredParameters(context))
         {
-            Report(context, parameter.DeclarationNode, DeclarationModifierDiagnostics.SlotBorrowWrittenRefFirst, new NameValue(parameter.Name));
+            var refusal = parameter switch
+            {
+                _ when WritesRefBorrowed(parameter) => DeclarationModifierDiagnostics.SlotBorrowWrittenRefFirst,
+                _ when operands.Contains(parameter) => null,
+                { Modifier: { IsReadonly: true, IsRef: true, Ownership: OwnershipKind.Borrowed } } => DeclarationModifierDiagnostics.ReadonlySlotBorrow,
+                { Modifier: { IsRef: true, Ownership: OwnershipKind.Owned } } => DeclarationModifierDiagnostics.RefWithOwned,
+                _ => null,
+            };
+
+            if(refusal is not null)
+            {
+                Report(context, parameter.DeclarationNode, refusal, new NameValue(parameter.Name));
+            }
         }
     }
 

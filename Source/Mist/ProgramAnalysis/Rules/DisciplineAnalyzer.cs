@@ -1,11 +1,8 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -13,10 +10,9 @@ namespace Mist.ProgramAnalysis.Rules;
 /// <summary>
 /// What a declaration alone decides about ownership and disciplines: `owned` on an abstract, a static field
 /// marked `owned` or holding an owned value (ownership-v3 Requirement 1.10), `owned` beside a discipline that
-/// implies or excludes it, `ref` on a class, an owned binding of a value whose discipline already governs it,
-/// and the containment matrix -- a linear container holds anything but a relevant value, an affine one affine
-/// or unrestricted, a relevant one relevant or unrestricted, and every other container only unrestricted, a type
-/// parameter counting as what its constraint says and as nothing at all when it says nothing inside a
+/// implies or excludes it, `ref` on a class, and the containment matrix -- a linear container holds anything but
+/// a relevant value, an affine one affine or unrestricted, a relevant one relevant or unrestricted, and every
+/// other container only unrestricted, a type parameter counting as what its constraint says and as nothing at all when it says nothing inside a
 /// disciplined container. The matrix applies on top of <see cref="OwnedFieldTypes"/> (Requirement 4.3), so a slot
 /// that rule refuses is not judged again. An array is such an other container, judged where it is made.
 /// </summary>
@@ -47,24 +43,6 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
         }
 
         ClosedContainment.Judge(context);
-
-        foreach(var node in context.Nodes)
-        {
-            if(node is LocalDeclarationStatement { Local: { Ownership: OwnershipKind.Owned } local, Initializer: { } initializer }
-                && OwnedBindingRefused(local.Type) is { } discipline)
-            {
-                context.Report(
-                    ProgramAnalysisDiagnostics.OwnedSubstructuralBinding, initializer.Node, [initializer],
-                    new NameValue(local.Name), new EnumValue(Display(discipline)), DiagnosticSnapshot.Type(local.Type));
-            }
-        }
-    }
-
-    internal static SubstructuralDiscipline? OwnedBindingRefused(IMistType type)
-    {
-        return UnionMembers.Of(type) is null && OwnershipAnalyzer.Substructural(type) is not SubstructuralDiscipline.None and var discipline
-            ? discipline
-            : null;
     }
 
     internal static bool StaticOwned(Field field, CloneDerivation clones)

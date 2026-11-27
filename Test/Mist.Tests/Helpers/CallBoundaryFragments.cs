@@ -14,9 +14,9 @@ namespace Mist.Tests.Helpers;
 internal sealed class CallBoundaryFragments
 {
     private readonly HandBuiltModel model = new();
-    private readonly ClassType cell = HandBuiltModel.Class("Cell");
-    private readonly ClassType pair = HandBuiltModel.Class("Pair");
-    private readonly ClassType sink = HandBuiltModel.Class("Sink");
+    private readonly ClassType cell = HandBuiltModel.OwnedClass("Cell");
+    private readonly ClassType pair = HandBuiltModel.OwnedClass("Pair");
+    private readonly ClassType sink = HandBuiltModel.OwnedClass("Sink");
     private readonly ClassType probe = HandBuiltModel.Class("Probe");
     private readonly ClassType integer;
     private readonly ClassType text;

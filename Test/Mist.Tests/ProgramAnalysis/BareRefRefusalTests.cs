@@ -56,7 +56,6 @@ public sealed class BareRefRefusalTests
     [Theory]
     [InlineData("owned value that cannot change")]
     [InlineData("owned binding lent borrowed")]
-    [InlineData("plain field of an owned parent")]
     [InlineData("unrestricted local")]
     [InlineData("owned binding by readonly ref")]
     public void WhatIsNeitherAnOwnedBindingNorAnOwnedFieldThatCanChangeIsStillPassed(string program)
@@ -113,11 +112,9 @@ public sealed class BareRefRefusalTests
                 return (HandBuiltModel.Block(Declare(n, HandBuiltModel.Literal(n.Type)), Pass("Bump", "ref", Ref(n))), null, null);
             case "owned binding lent borrowed":
                 return (HandBuiltModel.Block([.. declareB, Pass("Set", "borrowed", Ref(b))]), null, null);
-            case "plain field of an owned parent":
-                return (HandBuiltModel.Block([.. declareP, Pass("Renew", "ref", Access(Ref(p), f.In))]), null, null);
             case "unrestricted local":
-                var u = new LocalVariable("u", f.Box);
-                return (HandBuiltModel.Block(Declare(u, Static(f.S)), Pass("Keep", "ref", Ref(u))), null, null);
+                var u = new LocalVariable("u", f.Hook);
+                return (HandBuiltModel.Block(Declare(u, Fresh(f.Hook)), Pass("Keep", "ref", Ref(u))), null, null);
             default:
                 return (HandBuiltModel.Block([.. declareB, Pass("Peek", "readonly ref", Ref(b))]), null, null);
         }

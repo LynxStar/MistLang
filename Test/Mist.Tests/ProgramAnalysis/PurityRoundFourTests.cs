@@ -14,12 +14,6 @@ public sealed class PurityRoundFourTests
     private const string ReadonlyContractNotMet = "MIST0187";
 
     [Fact]
-    public void FrozenLocalDeclaredOverAnUnrestrictedInput()
-    {
-        Refused("frozen-local-declared-over-an-unrestricted-input", ReadsMutable, "field 'N'");
-    }
-
-    [Fact]
     public void FrozenLocalDeclaredOverAnOwnedBinding_ReadsWhatTheScopeOwns()
     {
         Admitted("frozen-local-declared-over-an-owned-binding");
@@ -27,7 +21,6 @@ public sealed class PurityRoundFourTests
 
     [Theory]
     [InlineData("frozen-parameter-lent-a-field-of-an-unrestricted-input", "'h.Items'")]
-    [InlineData("frozen-parameter-lent-a-call-result", "lent to 'Size'")]
     public void FrozenParameterLentANonLocalArgument(string fragment, string named)
     {
         Refused(fragment, ReadsMutable, named);

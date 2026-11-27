@@ -26,7 +26,7 @@ public sealed class OriginsClassificationTests
     private readonly ClassType integer;
     private readonly ClassType boolean;
     private readonly ClassType item = HandBuiltModel.Class("Item");
-    private readonly ClassType box = HandBuiltModel.Class("Box");
+    private readonly ClassType box = HandBuiltModel.OwnedClass("Box");
     private readonly StructType pair = HandBuiltModel.Struct("Pair");
     private readonly ClassType widget = HandBuiltModel.Class("Widget");
     private readonly ClassType action = HandBuiltModel.Class("Action");
@@ -37,21 +37,16 @@ public sealed class OriginsClassificationTests
         integer = model.Type("Int32");
         boolean = model.Type("Boolean");
         _ = Declare(box, "Kept", item, OwnershipKind.Owned);
-        _ = Declare(box, "Shared", item, OwnershipKind.Unrestricted);
         _ = Declare(box, "Next", box, OwnershipKind.Owned);
-        _ = Declare(box, "Link", box, OwnershipKind.Unrestricted);
         _ = Declare(pair, "Kept", item, OwnershipKind.Owned);
         level = Declare(widget, "Level", integer, OwnershipKind.Unrestricted);
     }
 
     [Theory]
     [InlineData("made", "Kept", "Own")]
-    [InlineData("made", "Shared", "External")]
     [InlineData("given", "Kept", "External")]
     [InlineData("copy", "Kept", "External")]
     [InlineData("made", "Next.Kept", "Own")]
-    [InlineData("made", "Link.Kept", "External")]
-    [InlineData("made", "Next.Shared", "External")]
     public void AFieldBoundThroughAPropertyPatternIsOwnOnlyThroughOwnedFieldsOfAnOwningReference(string scrutinee, string path, string expected)
     {
         var made = new LocalVariable("made", box);

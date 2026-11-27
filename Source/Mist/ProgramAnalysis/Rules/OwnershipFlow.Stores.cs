@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -135,14 +134,8 @@ internal sealed partial class OwnershipFlow
         return OwnershipAnalyzer.Unwrapped(expression) switch
         {
             MemberAccessExpression { Receiver: var receiver, Member: FieldResult { Field: var field } } when Place.Holds(field, receiver.Type) => (receiver, field.Name),
-            MemberAccessExpression { Receiver: var receiver, Member: PropertyResult { Property: var property } } when Holds(property) => (receiver, property.Name),
             _ => null,
         };
-    }
-
-    private static bool Holds(Property property)
-    {
-        return OwnedProvenance.IsOwned(property) && property.Getter is { IsAuto: true } && !ThisTiers.IsValue(property.Type) && !Origins.IsUnchangeable(property.Type);
     }
 
     private static string? OwnedPathOfThis(Expression expression)
@@ -150,10 +143,7 @@ internal sealed partial class OwnershipFlow
         return OwnershipAnalyzer.Unwrapped(expression) switch
         {
             FieldReferenceExpression { Field: var field } when OwnedSlots.IsOwned(field, field.DeclaringType) => field.Name,
-            PropertyReferenceExpression { Property: var property } when Holds(property) => property.Name,
-            BackingFieldReferenceExpression { Property: var backed } when OwnedProvenance.IsOwned(backed) => backed.Name,
             MemberAccessExpression { Receiver: var receiver, Member: FieldResult { Field: var field } } when OwnedSlots.IsOwned(field, receiver.Type) => PathUnderThis(receiver, field.Name),
-            MemberAccessExpression { Receiver: var receiver, Member: PropertyResult { Property: var property } } when Holds(property) => PathUnderThis(receiver, property.Name),
             _ => null,
         };
     }

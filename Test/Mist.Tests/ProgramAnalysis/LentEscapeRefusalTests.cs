@@ -29,7 +29,6 @@ public sealed class LentEscapeRefusalTests
     [InlineData("S8", "store borrowed 'x' in an element of 'a'")]
     [InlineData("S9", "store borrowed 'x' in 'X'")]
     [InlineData("S10", "store borrowed 'x' in 'X'")]
-    [InlineData("S11", "store borrowed 'x' in 'h.X'")]
     [InlineData("S12", "store borrowed 'x' in 'Hook.S'")]
     [InlineData("S13", "store borrowed 'o' in 'Hook.S'")]
     [InlineData("out parameter", "store borrowed 'x' in parameter 'y', which its caller holds")]
@@ -147,11 +146,6 @@ public sealed class LentEscapeRefusalTests
                     ? new Constructor("W", w, [x.Parameter!], default) { Body = body, DeclaringType = w }
                     : new Method("Keep", f.Model.Type("Void"), [x.Parameter!], default) { Body = body, DeclaringType = w };
                 return (body, w, declared);
-            case "S11":
-                var h = Parameter("h", f.Holder, default);
-                extra.Add(h);
-                keep = HandBuiltModel.Block(Run(Store(Access(Ref(h), Member(f.Holder, "X", f.Box)), Ref(x, 37))));
-                break;
             case "S13":
                 var b13 = new LocalVariable("b", f.Box) { Ownership = OwnershipKind.Owned };
                 var o = new LocalVariable("o", f.Box) { Ownership = OwnershipKind.Borrowed };

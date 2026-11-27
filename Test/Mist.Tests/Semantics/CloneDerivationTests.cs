@@ -32,24 +32,6 @@ public sealed class CloneDerivationTests
         Assert.True(Clones().Derives(point));
     }
 
-    [Theory]
-    [InlineData("declared")]
-    [InlineData("conformance")]
-    [InlineData("derived")]
-    public void AnOwnedFieldIsMetByATypeThatImplementsIClonableHoweverItDoes(string how)
-    {
-        IMistType held = how switch
-        {
-            "declared" => WithDeclaredClone(Class("Config")),
-            "conformance" => Conforming(new ClassType("Shell", "System", new Scope(null), null, null)),
-            _ => Style(),
-        };
-        var page = Class("Page");
-        Hold(page, "Title", held, owned: true);
-
-        Assert.Equal(CloneKind.Derived, Judge(page).Kind);
-    }
-
     [Fact]
     public void EveryFieldOfAnOwnedTypeCountsAsOwned()
     {
@@ -376,14 +358,13 @@ public sealed class CloneDerivationTests
         return type;
     }
 
-    private ClassType Conforming(ClassType type)
-    {
-        type.BaseAbstractTypes.Add(model.Interner.GetOrCreateConstructedType(clonable, [type]));
-        return type;
-    }
-
     private static void Hold(ConcreteType holder, string name, IMistType type, bool owned = false)
     {
+        if(owned)
+        {
+            holder.Modifiers = holder.Modifiers with { IsOwned = true };
+        }
+
         holder.FieldsList.Add(new Field(name, type, owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted, default) { DeclaringType = holder });
     }
 }

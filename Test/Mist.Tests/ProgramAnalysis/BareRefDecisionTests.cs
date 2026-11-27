@@ -35,7 +35,6 @@ public sealed class BareRefDecisionTests
     [InlineData("owned local of a struct holding an int", "ref", null, null)]
     [InlineData("owned local of an int", "ref", null, null)]
     [InlineData("owned local of a string", "ref", null, null)]
-    [InlineData("plain field of an owned local", "ref", null, null)]
     [InlineData("unrestricted local", "ref", null, null)]
     [InlineData("untiered local of an owned type", "ref", "owned value", "q")]
     [InlineData("borrowed parameter", "ref", null, null)]
@@ -77,8 +76,7 @@ public sealed class BareRefDecisionTests
             "owned local of a struct holding an int" => Ref(new LocalVariable("s", Struct("Count", Int32)) { Ownership = OwnershipKind.Owned }),
             "owned local of an int" => Ref(new LocalVariable("n", Int32) { Ownership = OwnershipKind.Owned }),
             "owned local of a string" => Ref(new LocalVariable("s", f.Model.Type("String")) { Ownership = OwnershipKind.Owned }),
-            "plain field of an owned local" => Access(Ref(owned), f.In),
-            "unrestricted local" => Ref(new LocalVariable("b", f.Box)),
+            "unrestricted local" => Ref(new LocalVariable("b", f.Hook)),
             "untiered local of an owned type" => Ref(new LocalVariable("q", OwnedClass("Q")) { InfersOwnership = true }),
             "borrowed parameter" => Ref(Parameter("b", f.Box, Tier("borrowed"))),
             "ref local" => Ref(new LocalVariable("r", f.Box) { IsRef = true, Ownership = OwnershipKind.Owned }),

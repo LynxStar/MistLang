@@ -70,6 +70,11 @@ internal sealed class DelegateResolver
             {
                 case ThisTierWithClauseWithClauseNode tierClause:
                     thisTier = MapOwnershipSpecifierToThisTier(tierClause.Tier);
+                    if(thisTier is null)
+                    {
+                        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.RefThisTier, tierClause, null);
+                    }
+
                     break;
 
                 case ContextWithClauseWithClauseNode contextClause:
@@ -85,7 +90,7 @@ internal sealed class DelegateResolver
         return (contextBindings, thisTier);
     }
 
-    private static ThisTier MapOwnershipSpecifierToThisTier(OwnershipSpecifierNode specifier)
+    private static ThisTier? MapOwnershipSpecifierToThisTier(OwnershipSpecifierNode specifier)
     {
         return specifier switch
         {
@@ -93,7 +98,7 @@ internal sealed class DelegateResolver
             BorrowedSpecifierOwnershipSpecifierNode => ThisTier.Borrowed,
             FrozenSpecifierOwnershipSpecifierNode => ThisTier.Frozen,
             ReadonlyRefSpecifierOwnershipSpecifierNode => ThisTier.ReadonlyRef,
-            _ => throw new InvalidOperationException($"Unrecognized ownership specifier node: {specifier.GetType().Name}")
+            _ => null,
         };
     }
 

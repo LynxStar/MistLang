@@ -127,6 +127,15 @@ public sealed class MemberBodyConstructionTests
     }
 
     [Fact]
+    public void AWithRefTierIsRefusedAndRecordsNoTier()
+    {
+        var constructor = BuildConstructor([], new ThisTierWithClauseWithClauseNode { Tier = new RefSpecifierOwnershipSpecifierNode() });
+
+        Assert.Equal("MIST0561", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+        Assert.Null(constructor.DeclaredThisTier);
+    }
+
+    [Fact]
     public void AnAsyncConstructorThatChoosesTheTierOfThisIsRefusedForBoth()
     {
         _ = BuildConstructor(

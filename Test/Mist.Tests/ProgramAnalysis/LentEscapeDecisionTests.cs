@@ -71,9 +71,6 @@ public sealed class LentEscapeDecisionTests
 
     [Theory]
     [InlineData("static field", "in 'Hook.S'")]
-    [InlineData("field of this", "in 'this.In'")]
-    [InlineData("implicit field of this", "in 'In'")]
-    [InlineData("field of a parameter", "in 'h.In'")]
     [InlineData("array element", "in an element of 'a'")]
     [InlineData("out parameter", "in parameter 'y', which its caller holds")]
     [InlineData("ref parameter", "in parameter 'y', which its caller holds")]
@@ -88,9 +85,6 @@ public sealed class LentEscapeDecisionTests
         Expression written = target switch
         {
             "static field" => Static(f.S),
-            "field of this" => Access(new ThisExpression(HandBuiltModel.Node(), f.Holder), f.In),
-            "implicit field of this" => new FieldReferenceExpression(HandBuiltModel.Node(), f.In),
-            "field of a parameter" => Access(Ref(Parameter("h", f.Holder, default)), f.In),
             "array element" => f.Element(Ref(new LocalVariable("a", f.BoxArray))),
             "out parameter" => Ref(Parameter("y", f.Box, Tier("out"))),
             "ref parameter" => Ref(Parameter("y", f.Box, Tier("ref"))),

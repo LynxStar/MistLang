@@ -90,9 +90,12 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
                 if(SlotSignatures.OwesOwnedReturn(slot, substitution, interner, context.Model.Clones) && !SlotSignatures.ReturnsOwned(answering))
                 {
-                    context.Report(
-                        ProgramAnalysisDiagnostics.SlotReturnNotOwned, answering.DeclarationNode ?? at, [],
-                        DiagnosticSnapshot.Type(concrete), new NameValue(SlotSignatures.Display(slot, substitution, interner, owed: true)), DiagnosticSnapshot.Type(abstractType), new NameValue(answering.Name));
+                    if(!DeclarationTiers.Refuses(answering, context.Model.Clones) && !DeclarationTiers.Refuses(slot, context.Model.Clones))
+                    {
+                        context.Report(
+                            ProgramAnalysisDiagnostics.SlotReturnNotOwned, answering.DeclarationNode ?? at, [],
+                            DiagnosticSnapshot.Type(concrete), new NameValue(SlotSignatures.Display(slot, substitution, interner, owed: true)), DiagnosticSnapshot.Type(abstractType), new NameValue(answering.Name));
+                    }
                 }
                 else if(CloneCalls.IsSlot(slot) && answering.DeclaredThisTier == ThisTier.Owned)
                 {

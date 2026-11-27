@@ -31,12 +31,12 @@ internal sealed class OwnedFieldTypeAnalyzer : IProgramAnalyzer
 
             foreach(var violation in OwnedFieldTypes.Of(type, clones))
             {
-                if(((violation.InheritedFrom is null ? violation.Slot.DeclarationNode : null) ?? Declarations.NodeOf(type)) is { } at)
+                if((violation.Slot.DeclarationNode ?? Declarations.NodeOf(type)) is { } at)
                 {
                     context.Report(
                         ProgramAnalysisDiagnostics.OwnedFieldType, at, [],
                         new EnumValue(violation.Slot.Property is null ? "Field" : "Property"),
-                        new NameValue(violation.InheritedFrom is { } inheritedFrom ? $"{TypeDisplay.Mist(inheritedFrom)}.{violation.Slot.Name}" : violation.Slot.Name),
+                        new NameValue(violation.Slot.Name),
                         DiagnosticSnapshot.Type(type), DiagnosticSnapshot.Type(violation.Type), new NameValue(violation.Reason));
                 }
             }

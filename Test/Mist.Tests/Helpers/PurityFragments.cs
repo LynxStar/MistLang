@@ -32,7 +32,7 @@ internal sealed partial class PurityFragments
     private readonly ClassType probe = HandBuiltModel.Class("Probe");
     private readonly ClassType clock = HandBuiltModel.Class("Clock");
     private readonly Field ticks;
-    private readonly ClassType box = HandBuiltModel.Class("Box");
+    private readonly ClassType box = HandBuiltModel.OwnedClass("Box");
     private readonly Field n;
     private readonly ClassType bag = HandBuiltModel.Class("Bag");
     private readonly Field count;
@@ -161,7 +161,7 @@ internal sealed partial class PurityFragments
 
     private IReadOnlyList<Diagnostic> FrozenMethodGroupToPureFunc()
     {
-        var cold = HandBuiltModel.Class("Cold");
+        var cold = HandBuiltModel.OwnedClass("Cold");
         var held = Field(cold, "Count", integer);
         var peek = Method(cold, "Peek", integer, Pure, Returning(new FieldReferenceExpression(Node(), held)));
         peek.DeclaredThisTier = ThisTier.Frozen;
@@ -585,6 +585,11 @@ internal sealed partial class PurityFragments
     private static Field Field(
         ConcreteType owner, string name, IMistType type, bool isStatic = false, bool isReadonly = false, OwnershipKind ownership = OwnershipKind.Unrestricted)
     {
+        if(ownership == OwnershipKind.Owned && !isStatic)
+        {
+            owner.Modifiers = owner.Modifiers with { IsOwned = true };
+        }
+
         var field = new Field(name, type, ownership, Public with { IsStatic = isStatic, IsReadonly = isReadonly }) { DeclaringType = owner };
         owner.FieldsList.Add(field);
         return field;

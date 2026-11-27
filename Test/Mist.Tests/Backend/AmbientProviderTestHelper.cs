@@ -62,13 +62,14 @@ internal static class AmbientProviderTestHelper
             // and construction branches on it -- NewtypeBuilder synthesizes the Value accessor
             // only for intrinsic sources -- so an unflagged shell would diverge from a real
             // compilation exactly where a test is trying to observe it. The primitives, String and
-            // Regex carry `readonly` too, which an enum base and a readonly constraint are judged by.
+            // Regex carry `readonly owned` too, which an enum base, a readonly constraint and an ownership tier are judged by.
             if(type is ConcreteType concrete)
             {
                 concrete.Modifiers = concrete.Modifiers with
                 {
                     IsIntrinsic = true,
                     IsReadonly = readonlyNames.Contains(type.Name),
+                    IsOwned = readonlyNames.Contains(type.Name),
                     IsPure = readonlyNames.Contains(type.Name),
                 };
             }

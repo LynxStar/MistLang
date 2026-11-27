@@ -3,6 +3,7 @@ using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -29,6 +30,11 @@ internal sealed class HandBuiltModel
         if(!primitives.TryGetValue(name, out var type))
         {
             type = new ClassType(name, "Standard", new Scope(null), null, null);
+            if(WellKnownTypes.PrimitiveTypes.Any(primitive => primitive.Name == name) || name is "String")
+            {
+                type.Modifiers = new MemberModifiers { IsIntrinsic = true, IsOwned = true, IsReadonly = true };
+            }
+
             primitives.Add(name, type);
         }
 
@@ -38,6 +44,16 @@ internal sealed class HandBuiltModel
     public static ClassType Class(string name, MistType? baseType = null)
     {
         return new ClassType(name, "Probe", new Scope(null), null, null) { BaseType = baseType };
+    }
+
+    public static ClassType OwnedClass(string name, MistType? baseType = null)
+    {
+        return new ClassType(name, "Probe", new Scope(null), null, null) { BaseType = baseType, Modifiers = new MemberModifiers { IsOwned = true } };
+    }
+
+    public static StructType OwnedStruct(string name)
+    {
+        return new StructType(name, "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsOwned = true } };
     }
 
     public static StructType Struct(string name)

@@ -26,11 +26,11 @@ internal sealed class LendFragments
 
     public HandBuiltModel Model { get; } = new();
 
-    public ClassType Box { get; } = HandBuiltModel.Class("Box");
+    public ClassType Box { get; } = HandBuiltModel.OwnedClass("Box");
 
     public ClassType Hook { get; } = HandBuiltModel.Class("Hook");
 
-    public ClassType Holder { get; } = HandBuiltModel.Class("P");
+    public ClassType Holder { get; } = HandBuiltModel.OwnedClass("P");
 
     public ClassType Boxes { get; } = HandBuiltModel.Class("Boxes");
 

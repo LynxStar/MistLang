@@ -204,6 +204,38 @@ public sealed class DeclarationPlacementTests
         Assert.Contains(diagnostics, d => d.Message.Contains("Parameter 'a' is written 'ref borrowed'", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true, true, OwnershipKind.Borrowed, false, "MIST0559")]
+    [InlineData(false, true, OwnershipKind.Owned, true, "MIST0560")]
+    [InlineData(true, true, OwnershipKind.Owned, true, "MIST0560")]
+    [InlineData(false, true, OwnershipKind.Borrowed, false, null)]
+    [InlineData(true, true, OwnershipKind.Unrestricted, false, null)]
+    [InlineData(false, true, OwnershipKind.Frozen, true, null)]
+    public void AReadonlySlotBorrowAndRefWithOwnedAreRefusedOnce(bool isReadonly, bool isRef, OwnershipKind ownership, bool refFirst, string? refused)
+    {
+        var fragment = new DeclarationFragments();
+        var node = fragment.Class("Node");
+        var parameter = new Parameter("p", node, new ParameterModifier(isReadonly, isRef, ownership)) { RefPrecedesOwnership = refFirst, DeclarationNode = DeclarationFragments.At<ParameterNode>(30) };
+        DeclarationFragments.Method(node, "Take", node).ParametersList.Add(parameter);
+
+        var diagnostics = fragment.Run(new DeclarationPlacementAnalyzer());
+
+        Assert.Equal(refused, diagnostics.SingleOrDefault()?.Number.Value);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void RefWithOwnedOnAnOperatorIsLeftToTheOperatorRefusal()
+    {
+        var fragment = new DeclarationFragments();
+        var node = fragment.Class("Node");
+        var parameter = new Parameter("p", node, new ParameterModifier(false, true, OwnershipKind.Owned)) { RefPrecedesOwnership = true, DeclarationNode = DeclarationFragments.At<ParameterNode>(30) };
+        node.OperatorsList.Add(new Operator(OperatorKind.Minus, node, [parameter], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = node });
+
+        Assert.Equal("MIST0041", Assert.Single(fragment.Run(new DeclarationPlacementAnalyzer())).Number.Value);
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void ANewtypeCloneDoesNotRepeatItsSourcesRefusal()

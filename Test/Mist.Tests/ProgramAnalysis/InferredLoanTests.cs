@@ -120,7 +120,7 @@ public sealed class InferredLoanTests
     [Fact]
     public void LendingThroughAliasesConstrainsAFreshOrdinarySourceToOwn()
     {
-        var account = HandBuiltModel.Class("Account");
+        var account = HandBuiltModel.OwnedClass("Account");
         var original = new LocalVariable("original", account) { InfersOwnership = true };
         var alias = new LocalVariable("alias", account) { InfersOwnership = true };
         var inspect = new Method("Inspect", f.Void, [Owned("value", account, OwnershipKind.Borrowed)], new MemberModifiers { IsStatic = true });
@@ -137,7 +137,7 @@ public sealed class InferredLoanTests
     [InlineData(OwnershipKind.Frozen)]
     public void ExplicitLoansCannotAcquireRightsFromASharedInput(OwnershipKind ownership)
     {
-        var account = HandBuiltModel.Class("Account");
+        var account = HandBuiltModel.OwnedClass("Account");
         var input = new LocalVariable("input", account) { Parameter = Owned("input", account, OwnershipKind.Unrestricted) };
         var alias = new LocalVariable("alias", account) { Ownership = ownership };
         var body = HandBuiltModel.Block(Declare(alias, Ref(input)));
@@ -147,7 +147,7 @@ public sealed class InferredLoanTests
     [Fact]
     public void AReadonlyViewAllowsTheSourceToMutateWithoutAcquiringMutableRights()
     {
-        var account = HandBuiltModel.Class("Account");
+        var account = HandBuiltModel.OwnedClass("Account");
         var original = new LocalVariable("original", account) { Ownership = OwnershipKind.Owned };
         var alias = new LocalVariable("alias", account) { InfersOwnership = true };
         var mutate = new Method("Mutate", f.Void, [], default) { DeclaredThisTier = ThisTier.Borrowed };
@@ -171,7 +171,7 @@ public sealed class InferredLoanTests
     [InlineData(true)]
     public void AFieldWriteThroughTheSourceLeavesALiveAliasOnlyAReadonlyView(bool compound)
     {
-        var account = HandBuiltModel.Class("Account");
+        var account = HandBuiltModel.OwnedClass("Account");
         var balance = new Field("Balance", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = account };
         account.FieldsList.Add(balance);
         var original = new LocalVariable("original", account) { Ownership = OwnershipKind.Owned };
@@ -194,8 +194,8 @@ public sealed class InferredLoanTests
     [Fact]
     public void AnInferredOwnerPreservesOwnedFieldExtractionAsAMove()
     {
-        var account = HandBuiltModel.Class("Account");
-        var resource = HandBuiltModel.Class("Resource");
+        var account = HandBuiltModel.OwnedClass("Account");
+        var resource = HandBuiltModel.OwnedClass("Resource");
         var field = new Field("Value", resource, OwnershipKind.Owned, default) { DeclaringType = account };
         account.FieldsList.Add(field);
         var original = new LocalVariable("original", account) { InfersOwnership = true };

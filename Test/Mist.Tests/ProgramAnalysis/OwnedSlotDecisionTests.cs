@@ -62,7 +62,7 @@ public sealed class OwnedSlotDecisionTests
     [Theory]
     [InlineData("owned Engine", true)]
     [InlineData("Ticket?", true)]
-    [InlineData("owned Counter", true)]
+    [InlineData("owned Counter", false)]
     [InlineData("owned Margin", true)]
     [InlineData("owned Vec2", false)]
     [InlineData("Engine", false)]

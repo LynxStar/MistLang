@@ -133,7 +133,7 @@ internal sealed partial class Origins
             FieldReferenceExpression field => Through(This, field.Field, thisType),
             MemberAccessExpression { Member: FieldResult found } access => Through(Of(access.Receiver), found.Field, HolderTypeOf(access.Receiver)),
             MemberAccessExpression { Member: EnumMemberResult } variant => IsUnchangeable(variant.Type) ? Origin.Own : Origin.External,
-            BackingFieldReferenceExpression backing => Through(This, backing.Property, thisType),
+            BackingFieldReferenceExpression backing => Through(This, backing.Property),
             IndexExpression { Indexer: null } element => ThisTiers.IsValue(element.Type) ? Of(element.Receiver) : Origin.External,
             _ => ThisTiers.IsValue(expression.Type) && !IsView(expression.Type) ? Origin.Own : Origin.External,
         };
@@ -154,19 +154,9 @@ internal sealed partial class Origins
         return OwnedSlots.IsV2(field) && (holderType is null || !ThisTiers.IsValue(holderType)) ? holder : Origin.External;
     }
 
-    public static Origin Through(Origin holder, Property property, IMistType? holderType)
+    public static Origin Through(Origin holder, Property property)
     {
-        if(property.Modifiers.IsStatic)
-        {
-            return Origin.External;
-        }
-
-        if(ThisTiers.IsValue(property.Type))
-        {
-            return holder;
-        }
-
-        return property.Modifiers.IsOwned && (holderType is null || !ThisTiers.IsValue(holderType)) ? holder : Origin.External;
+        return !property.Modifiers.IsStatic && ThisTiers.IsValue(property.Type) ? holder : Origin.External;
     }
 
     public static bool IsView(IMistType type)
@@ -363,7 +353,7 @@ internal sealed partial class Origins
 
     private static bool ReturnsOwned(Method method)
     {
-        return method.Modifiers.IsOwned || method.ReturnOwnership == OwnershipKind.Owned;
+        return DeclarationTiers.GivesOwned(method);
     }
 
     private Origin OfOwnedReturn(InvocationExpression call)
@@ -418,8 +408,8 @@ internal sealed partial class Origins
         {
             FieldReferenceExpression field => OwnedSlots.IsV2(field.Field),
             MemberAccessExpression { Member: FieldResult found } => OwnedSlots.IsV2(found.Field),
-            MemberAccessExpression { Member: PropertyResult { Property.Modifiers: var modifiers } } => modifiers.IsRef || modifiers is { IsOwned: true, IsStatic: false },
-            PropertyReferenceExpression { Property.Modifiers: var modifiers } => modifiers.IsRef || modifiers is { IsOwned: true, IsStatic: false },
+            MemberAccessExpression { Member: PropertyResult { Property.Modifiers: var modifiers } } => modifiers.IsRef,
+            PropertyReferenceExpression { Property.Modifiers: var modifiers } => modifiers.IsRef,
             InvocationExpression { Signature.Modifiers.IsRef: true } or IndexExpression { Indexer.Modifiers.IsRef: true } => true,
             LocalReferenceExpression { Local: { IsRef: true } local } => ReferentOf(local) is { } inner && IsOwnedSlot(inner),
             _ => false,

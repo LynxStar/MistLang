@@ -29,7 +29,7 @@ public sealed class StructCopyFlowTests
         {
             "parameter" => new ExpressionStatement(Call(type, OwnershipKind.Owned, value)),
             "field" => new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(),
-                new FieldReferenceExpression(HandBuiltModel.Node(), new Field("Held", type, OwnershipKind.Owned, default)), value, type)),
+                new FieldReferenceExpression(HandBuiltModel.Node(), new Field("Held", type, OwnershipKind.Owned, default) { DeclaringType = HandBuiltModel.OwnedClass("Holder") }), value, type)),
             _ => new LocalDeclarationStatement(new LocalVariable("q", type) { Ownership = OwnershipKind.Owned }, value),
         };
         var body = HandBuiltModel.Block(

@@ -43,8 +43,8 @@ public sealed class ThisTierDecisionTests
     }
 
     [Theory]
-    [InlineData("owned-property-access", "owned property 'Item'")]
-    [InlineData("owned-property-reference", "owned property 'Item'")]
+    [InlineData("owned-property-access", null)]
+    [InlineData("owned-property-reference", null)]
     [InlineData("owned-field-access", "owned field 'Item'")]
     [InlineData("owned-field-reference", "owned field 'Item'")]
     [InlineData("static-owned-property-access", null)]
@@ -52,13 +52,14 @@ public sealed class ThisTierDecisionTests
     [InlineData("plain-property-access", null)]
     [InlineData("plain-field-access", null)]
     [InlineData("plain-field-reference", null)]
-    public void OnlyAnOwnedInstanceFieldOrProperty_IsAnOwnedSlot_NamedByItsKind(string target, string? slot)
+    public void OnlyAnInstanceFieldOfAnOwnedType_IsAnOwnedSlot(string target, string? slot)
     {
         var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("c", cell));
         var owned = target.Contains("owned", StringComparison.Ordinal);
         Expression written;
         if(target.Contains("field", StringComparison.Ordinal))
         {
+            cell.Modifiers = cell.Modifiers with { IsOwned = owned };
             var field = new Field("Item", cell, owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted, default) { DeclaringType = cell };
             written = target.EndsWith("reference", StringComparison.Ordinal)
                 ? new FieldReferenceExpression(HandBuiltModel.Node(), field)

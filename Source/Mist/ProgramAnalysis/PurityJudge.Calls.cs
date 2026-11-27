@@ -211,7 +211,7 @@ internal static partial class PurityJudge
 
             if(method is not { DeclaredThisTier: ThisTier.Frozen, Modifiers.IsStatic: false, DeclaringType: { } declaring }
                 || silenced.Contains(invocation)
-                || receiver is Origin.Own || (receiver is Origin.Frozen && kind is ScopeKind.Pure)
+                || receiver is Origin.Own || (receiver is Origin.Frozen && kind is ScopeKind.Pure) || !OwnedTypes.IsOwnedType(declaring, OwnedSlots.Clones)
                 || ThisTiers.IsValue(through?.Type ?? declaring) || Origins.IsUnchangeable(through?.Type ?? declaring)
                 || TierAnalyzer.RefusesReceiver(through, ThisTier.Frozen, localOwnership))
             {
@@ -235,7 +235,8 @@ internal static partial class PurityJudge
             for(var i = 0; i < arguments.Count && i < parameters.Count; i++)
             {
                 var argument = arguments[i];
-                var lent = parameters[i].Modifier.Ownership == OwnershipKind.Frozen && !TierAnalyzer.RefusesLend(argument, ThisTier.Frozen, localOwnership);
+                var lent = parameters[i].Modifier.Ownership == OwnershipKind.Frozen && !DeclarationTiers.Refuses(parameters[i], owner: null, OwnedSlots.Clones)
+                    && !TierAnalyzer.RefusesLend(argument, ThisTier.Frozen, localOwnership);
                 var whole = i == flattened && arguments.Count == parameters.Count && parameters[i].Type is not ITupleType
                     && ParamsCollection.IsHandedWhole(Unwrapped(argument).Type);
 

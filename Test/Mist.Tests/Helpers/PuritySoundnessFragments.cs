@@ -388,6 +388,11 @@ internal sealed partial class PuritySoundnessFragments
 
     private static Field Field(ConcreteType owner, string name, IMistType type, MemberModifiers modifiers, OwnershipKind ownership = OwnershipKind.Unrestricted)
     {
+        if(ownership == OwnershipKind.Owned && !modifiers.IsStatic)
+        {
+            owner.Modifiers = owner.Modifiers with { IsOwned = true };
+        }
+
         var field = new Field(name, type, ownership, modifiers) { DeclaringType = owner };
         owner.FieldsList.Add(field);
         return field;

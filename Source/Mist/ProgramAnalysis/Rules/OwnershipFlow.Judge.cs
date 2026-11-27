@@ -67,6 +67,11 @@ internal sealed partial class OwnershipFlow
             return;
         }
 
+        if(step is { Kind: FlowStepKind.Evaluate, Node: var operation } && CallArguments.IsOperatorCall(operation))
+        {
+            JudgeArguments(state, CallScope(state), CallArguments.Of(operation, OwnedSlots.Clones) ?? []);
+        }
+
         switch(step)
         {
             case { Kind: FlowStepKind.Evaluate, Node: Expression read } when Place.Of(read) is { } place:
@@ -105,7 +110,7 @@ internal sealed partial class OwnershipFlow
                     else if(Tracked(source) && MovesInto(declaration.Local, source))
                     {
                         JudgeAction(state, source, initializer, Action.Move);
-                        JudgeShared(state, initializer, $"owned binding '{declaration.Local.Name}'", declaration.Local.Ownership == OwnershipKind.Owned);
+                        JudgeShared(state, initializer, $"owned binding '{declaration.Local.Name}'", Honoured(declaration.Local) == OwnershipKind.Owned);
                     }
                 }
 
@@ -172,17 +177,17 @@ internal sealed partial class OwnershipFlow
                     }
                 }
 
-                JudgeArguments(state, call, invocation.Arguments, invocation.Parameters);
+                JudgeArguments(state, call, CallArguments.Of(invocation, OwnedSlots.Clones) ?? []);
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: NewExpression creation }:
-                JudgeArguments(state, CallScope(state), creation.Arguments, creation.Constructor?.ParametersList);
+                JudgeArguments(state, CallScope(state), CallArguments.Of(creation, OwnedSlots.Clones) ?? []);
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: ObjectInitializerAssignment { IsTargetFailed: false } entry }:
-                if(entry.Add is { } add)
+                if(entry.Add is not null)
                 {
-                    JudgeArguments(state, CallScope(state), [entry.Value], add.ParametersList);
+                    JudgeArguments(state, CallScope(state), CallArguments.Of(entry, OwnedSlots.Clones) ?? []);
                 }
                 else if(OwnedProvenance.OwnershipOf(entry.Member, holder: null, OwnedSlots.Clones) == OwnershipKind.Owned)
                 {
@@ -252,7 +257,7 @@ internal sealed partial class OwnershipFlow
                 foreach(var moved in LocalOwnership.Sources(value).Where(source => Tracked(source) && MovesInto(written.Local, source)))
                 {
                     JudgeAction(state, moved, value, Action.Move);
-                    JudgeShared(state, value, $"owned binding '{written.Local.Name}'", written.Local.Ownership == OwnershipKind.Owned);
+                    JudgeShared(state, value, $"owned binding '{written.Local.Name}'", Honoured(written.Local) == OwnershipKind.Owned);
                 }
 
                 continue;
@@ -298,42 +303,42 @@ internal sealed partial class OwnershipFlow
         }
     }
 
-    private void JudgeArguments(State state, State call, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters)
+    private void JudgeArguments(State state, State call, IReadOnlyList<(Expression Argument, Parameter Parameter)> pairs)
     {
-        for(var i = 0; i < arguments.Count && parameters is not null && i < parameters.Count; i++)
+        foreach(var (argument, parameter) in pairs)
         {
-            var taken = CallAction(arguments[i], parameters[i]);
-            var places = LocalOwnership.Sources(arguments[i]).Where(Tracked).ToList();
+            var taken = CallAction(argument, parameter);
+            var places = LocalOwnership.Sources(argument).Where(Tracked).ToList();
 
             foreach(var place in places)
             {
-                if(taken is { } action && RefusedInCall(call, place, arguments[i], action))
+                if(taken is { } action && RefusedInCall(call, place, argument, action))
                 {
                     continue;
                 }
 
-                var modifier = parameters[i].Modifier;
+                var modifier = parameter.Modifier;
 
                 if(!modifier.IsRef && modifier.Ownership is not (OwnershipKind.Frozen or OwnershipKind.Borrowed)
                     && InstalledHit(state, place) is { } installed)
                 {
-                    RefuseInstalledConsumption(installed, arguments[i], "pass");
+                    RefuseInstalledConsumption(installed, argument, "pass");
                 }
                 else if(!modifier.IsRef && modifier.Ownership is not (OwnershipKind.Frozen or OwnershipKind.Borrowed)
                     && LoanAccess(state, place) is { } loanKind)
                 {
-                    RefuseLoanConsumption(place, arguments[i], "pass", loanKind);
+                    RefuseLoanConsumption(place, argument, "pass", loanKind);
                 }
-                else if(!modifier.IsRef && ConsumesResultArgument(arguments[i], parameters[i]))
+                else if(!modifier.IsRef && ConsumesResultArgument(argument, parameter))
                 {
-                    JudgeAction(state, place, arguments[i], Action.Move);
-                    JudgeShared(state, arguments[i], $"owned parameter '{parameters[i].Name}'", owned: true);
+                    JudgeAction(state, place, argument, Action.Move);
+                    JudgeShared(state, argument, $"owned parameter '{parameter.Name}'", owned: true);
                 }
             }
 
             if(taken is { } held)
             {
-                call = places.Aggregate(call, (current, place) => Hold(current, place, arguments[i], held));
+                call = places.Aggregate(call, (current, place) => Hold(current, place, argument, held));
             }
         }
     }
@@ -577,23 +582,18 @@ internal sealed partial class OwnershipFlow
             LocalDeclarationStatement declaration => ReferenceEquals(declaration.Initializer, read),
             AssignmentExpression assignment => ReferenceEquals(assignment.Value, read)
                 && (assignment.Target is LocalReferenceExpression || ThisTiers.OwnedSlot(assignment.Target) is not null),
-            InvocationExpression invocation => TakesOwned(invocation.Arguments, invocation.Parameters, read),
-            NewExpression creation => TakesOwned(creation.Arguments, creation.Constructor?.ParametersList, read),
-            _ => false,
+            var call => TakesOwned(call, read),
         };
     }
 
-    private static bool TakesOwned(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, Expression read)
+    private static bool TakesOwned(object call, Expression read)
     {
-        for(var i = 0; parameters is not null && i < arguments.Count && i < parameters.Count; i++)
-        {
-            if(ReferenceEquals(arguments[i], read))
-            {
-                return parameters[i].Modifier.Ownership == OwnershipKind.Owned;
-            }
-        }
+        return CallArguments.Of(call, OwnedSlots.Clones)?.FirstOrDefault(pair => ReferenceEquals(pair.Argument, read)) is { Parameter.Modifier.Ownership: OwnershipKind.Owned };
+    }
 
-        return false;
+    private static OwnershipKind Honoured(LocalVariable local)
+    {
+        return DeclarationTiers.Honoured(local, OwnedSlots.Clones);
     }
 
     private static bool IsReceiverOf(object move, Expression read)

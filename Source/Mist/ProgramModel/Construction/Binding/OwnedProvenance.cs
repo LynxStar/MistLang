@@ -66,8 +66,6 @@ internal static class OwnedProvenance
         {
             LocalReferenceExpression { Local: { IsRef: false } local } => local.Ownership,
             FieldReferenceExpression { Field: var field } => IsOwnedSlot(field, field.DeclaringType, clones) ? OwnershipKind.Owned : OwnershipKind.Unrestricted,
-            BackingFieldReferenceExpression { Property: var backed } => IsOwned(backed) ? OwnershipKind.Owned : OwnershipKind.Unrestricted,
-            PropertyReferenceExpression { Property: var property } => IsOwned(property) ? OwnershipKind.Owned : OwnershipKind.Unrestricted,
             MemberAccessExpression { Member: var member, Receiver: var receiver } => OwnershipOf(member, receiver.Type, clones),
             _ => OwnershipKind.Unrestricted,
         };
@@ -78,7 +76,6 @@ internal static class OwnedProvenance
         return member switch
         {
             FieldResult { Field: var field } when IsOwnedSlot(field, holder, clones) => OwnershipKind.Owned,
-            PropertyResult { Property: var property } when IsOwned(property) => OwnershipKind.Owned,
             _ => OwnershipKind.Unrestricted,
         };
     }
@@ -91,12 +88,8 @@ internal static class OwnedProvenance
     public static bool IsOwned(Field field)
     {
         return !field.Modifiers.IsStatic
-            && (field.Ownership == OwnershipKind.Owned || field.Modifiers.IsOwned || field.DeclaringType is { Modifiers.IsOwned: true });
-    }
-
-    public static bool IsOwned(Property property)
-    {
-        return property.Modifiers is { IsOwned: true, IsStatic: false };
+            && (field.DeclaringType is { Modifiers.IsOwned: true }
+                || ((field.Ownership == OwnershipKind.Owned || field.Modifiers.IsOwned) && OwnedDeclarations.IsOwned(field.DeclaringType)));
     }
 
     public static (Field Field, LocalVariable Holder)? SharedExtraction(Expression source)

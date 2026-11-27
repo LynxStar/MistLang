@@ -82,6 +82,8 @@ internal static class ExchangeBinder
             IsRef = MemberTypeBuilder.IsRefSpecifier(specifier),
             IsReadonly = isReadonly || specifier is ReadonlyRefSpecifierOwnershipSpecifierNode,
             Ownership = MemberTypeBuilder.ResolveOwnership(specifier),
+            WrittenOwnership = MemberTypeBuilder.ResolveOwnership(specifier),
+            DeclarationNode = node,
             InfersOwnership = declared is null && specifier is null,
             IsFailed = declared?.IsFailed == true || PriorFailure.Of(taken),
             FailureSource = taken,

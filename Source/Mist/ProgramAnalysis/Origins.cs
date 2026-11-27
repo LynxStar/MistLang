@@ -112,6 +112,9 @@ internal sealed partial class Origins
             TypeReferenceExpression or NamespaceReferenceExpression or MethodGroupExpression
                 or MethodReferenceExpression or FunctionReferenceExpression => Origin.External,
             InvocationExpression call when ReturnsOwned(call) => OfOwnedReturn(call),
+            BinaryExpression { Operator: { } called } when ReturnsOwned(called) => Origin.Own,
+            UnaryExpression { Operator: { } called } when ReturnsOwned(called) => Origin.Own,
+            CompoundAssignmentExpression { Operator: { } called } when ReturnsOwned(called) => Origin.Own,
             InvocationExpression { Method: { } called } when CloneCalls.IsTrusted(called) => Origin.Own,
             InvocationExpression call when ResultTransfers.Payloads(call.Type).Count > 0
                 => IsUnchangeable(call.Type) || ResultTransfers.Discipline(call.Type) != SubstructuralDiscipline.None ? Origin.Own : Origin.External,

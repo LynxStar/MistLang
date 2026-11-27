@@ -15,7 +15,6 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "2")]
 public sealed class OwnedValueStoreTests
 {
-
     [Theory]
     [InlineData("initializer")]
     [InlineData("member")]
@@ -48,43 +47,99 @@ public sealed class OwnedValueStoreTests
     }
 
     [Theory]
-    [InlineData("shared", "member")]
-    [InlineData("shared", "initializer")]
-    [InlineData("non-owning-field", "member")]
-    [InlineData("non-owning-field", "initializer")]
-    public void AValueReadThroughARefLocalThatLeavesNoOwnedAliasIsAdmitted(string aliased, string store)
+    [InlineData("initializer")]
+    [InlineData("member")]
+    [InlineData("direct")]
+    [InlineData("static")]
+    [InlineData("coalescing")]
+    [InlineData("direct-coalescing")]
+    public void AnOwnedBindingCannotEscapeIntoAFieldOfAnOrdinaryType(string store)
     {
-        var plain = new Stores();
-        var f = new Stores(type: plain.Item);
-        var local = new LocalVariable("value", f.Item) { Ownership = aliased == "shared" ? OwnershipKind.Unrestricted : OwnershipKind.Owned };
-        var holder = new LocalVariable("holder", plain.Holder);
-        var slot = new LocalVariable("slot", f.Item) { IsRef = true };
-        var body = HandBuiltModel.Block(new LocalDeclarationStatement(local, Stores.Fresh(f.Item)),
-            new LocalDeclarationStatement(holder, Stores.Fresh(plain.Holder)),
-            new LocalDeclarationStatement(slot, aliased == "non-owning-field"
-                ? plain.Access(new LocalReferenceExpression(HandBuiltModel.Node(), holder), plain.Field)
-                : new LocalReferenceExpression(HandBuiltModel.Node(), local)),
-            f.Store(store, new LocalReferenceExpression(HandBuiltModel.Node(37), slot)));
+        var (f, engine) = Shared();
+        var local = new LocalVariable("value", engine) { Ownership = OwnershipKind.Owned, WrittenOwnership = OwnershipKind.Owned };
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(local, Stores.Fresh(engine)), f.Store(store, Erased(f, new LocalReferenceExpression(HandBuiltModel.Node(), local))));
 
-        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body));
+        var diagnostic = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body));
+
+        Assert.Equal("MIST0486", diagnostic.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+        Assert.Contains("'value'", diagnostic.Message);
+        Assert.Contains("'Value'", diagnostic.Message);
     }
 
     [Theory]
-    [InlineData("shared-holder", "member")]
-    [InlineData("shared-holder", "initializer")]
-    [InlineData("non-owning-field", "member")]
-    [InlineData("non-owning-field", "initializer")]
-    public void AFieldReadThroughARefLocalReceiverThatLeavesNoOwnedAliasIsAdmitted(string aliased, string store)
+    [InlineData("initializer")]
+    [InlineData("member")]
+    [InlineData("coalescing")]
+    public void ARejectedStoreDoesNotMakeALaterOwnedMoveLookShared(string store)
     {
-        var source = new Stores(owning: aliased == "shared-holder");
-        var f = new Stores(type: source.Item);
-        var holder = new LocalVariable("owner", source.Holder) { Ownership = aliased == "shared-holder" ? OwnershipKind.Unrestricted : OwnershipKind.Owned };
-        var slot = new LocalVariable("slot", source.Holder) { IsRef = true };
-        var body = HandBuiltModel.Block(new LocalDeclarationStatement(holder, Stores.Fresh(source.Holder)),
-            new LocalDeclarationStatement(slot, new LocalReferenceExpression(HandBuiltModel.Node(), holder)),
-            f.Store(store, source.Access(new LocalReferenceExpression(HandBuiltModel.Node(), slot), source.Field, 37)));
+        var (f, engine) = Shared();
+        var local = new LocalVariable("value", engine) { Ownership = OwnershipKind.Owned, WrittenOwnership = OwnershipKind.Owned };
+        var moved = new LocalVariable("moved", engine) { Ownership = OwnershipKind.Owned, WrittenOwnership = OwnershipKind.Owned };
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(local, Stores.Fresh(engine)),
+            f.Store(store, Erased(f, new LocalReferenceExpression(HandBuiltModel.Node(), local))),
+            new LocalDeclarationStatement(moved, new LocalReferenceExpression(HandBuiltModel.Node(73), local)));
 
-        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body));
+        var diagnostic = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body));
+
+        Assert.Equal("MIST0486", diagnostic.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+    }
+
+    [Theory]
+    [InlineData("initializer")]
+    [InlineData("member")]
+    [InlineData("coalescing")]
+    public void AnOwnedFieldOfAnOwnedLocalCannotEscapeIntoAFieldOfAnOrdinaryType(string store)
+    {
+        var (f, engine) = Shared();
+        var owner = new Stores(owning: true, type: engine, ownedHolder: true);
+        var local = new LocalVariable("owner", owner.Holder) { Ownership = OwnershipKind.Owned, WrittenOwnership = OwnershipKind.Owned };
+        var value = owner.Access(new LocalReferenceExpression(HandBuiltModel.Node(), local), owner.Field);
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(local, Stores.Fresh(owner.Holder)), f.Store(store, Erased(f, value)));
+
+        var diagnostic = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body));
+
+        Assert.Equal("MIST0486", diagnostic.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+        Assert.Contains("'owner.Value'", diagnostic.Message);
+    }
+
+    [Theory]
+    [InlineData("initializer", false)]
+    [InlineData("member", false)]
+    [InlineData("initializer", true)]
+    [InlineData("member", true)]
+    public void AFieldOfAnOwnedThisCannotEscapeIntoAFieldOfAnOrdinaryType(string store, bool explicitThis)
+    {
+        var (f, engine) = Shared();
+        var owner = new Stores(owning: true, type: engine, ownedHolder: true);
+        Expression value = explicitThis
+            ? owner.Access(new ThisExpression(HandBuiltModel.Node(), owner.Holder), owner.Field)
+            : new FieldReferenceExpression(HandBuiltModel.Node(), owner.Field);
+        var body = HandBuiltModel.Block(f.Store(store, Erased(f, value)));
+
+        var diagnostic = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body, owner: owner.Holder, member: owner.Method(ThisTier.Borrowed)));
+
+        Assert.Equal("MIST0486", diagnostic.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+    }
+
+    [Theory]
+    [InlineData("initializer")]
+    [InlineData("member")]
+    [InlineData("coalescing")]
+    public void AnOwnedReceiverCannotEscapeIntoAFieldOfAnOrdinaryType(string store)
+    {
+        var (f, engine) = Shared();
+        var receiver = new Stores(type: engine, ownedHolder: true);
+        var body = HandBuiltModel.Block(f.Store(store, Erased(f, new ThisExpression(HandBuiltModel.Node(), receiver.Holder))));
+
+        var diagnostic = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body, owner: receiver.Holder, member: receiver.Method(ThisTier.Owned)));
+
+        Assert.Equal("MIST0486", diagnostic.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+        Assert.Contains("'this'", diagnostic.Message);
     }
 
     [Theory]
@@ -178,6 +233,17 @@ public sealed class OwnedValueStoreTests
         Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body));
     }
 
+    private static (Stores Destination, ClassType Engine) Shared()
+    {
+        var model = new HandBuiltModel();
+        return (new Stores(type: model.Type("Object")), Stores.OwnedClass("Engine"));
+    }
+
+    private static ImplicitConversionExpression Erased(Stores destination, Expression value)
+    {
+        return new ImplicitConversionExpression(HandBuiltModel.Node(37), value, destination.Item, []);
+    }
+
     private static (Stores Owner, Stores Middle) Nested(bool middleOwned)
     {
         var middle = new Stores(owning: true);
@@ -214,6 +280,11 @@ public sealed class OwnedValueStoreTests
             var type = HandBuiltModel.Class(name);
             type.Modifiers = new MemberModifiers { IsOwned = true };
             return type;
+        }
+
+        public Method Method(ThisTier? receiver)
+        {
+            return new Method("Store", Model.Type("Void"), [], default) { DeclaringType = Holder, DeclaredThisTier = receiver };
         }
 
         public static NewExpression Fresh(IMistType type)

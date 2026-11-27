@@ -25,7 +25,6 @@ internal enum SiteKind
     IndexerParameter,
     LocalFunctionResult,
     LambdaParameter,
-    LambdaResult,
 }
 
 internal enum TierFault
@@ -62,7 +61,7 @@ internal static class DeclarationTiers
         }
 
         if(site.Kind is SiteKind.Property or SiteKind.Indexer or SiteKind.IndexerParameter or SiteKind.LocalFunctionResult
-                or SiteKind.LambdaParameter or SiteKind.LambdaResult or SiteKind.OperatorResult
+                or SiteKind.LambdaParameter or SiteKind.OperatorResult
             && OwnedTypes.IsOwnedValue(site.Type, clones))
         {
             return TierFault.NoTierPosition;
@@ -102,6 +101,11 @@ internal static class DeclarationTiers
     public static bool Refuses(Method method, CloneDerivation clones)
     {
         return method.DeclarationNode is not null && Judge(DeclarationSites.Result(method), clones) is not null;
+    }
+
+    public static bool RefusesParameter(LocalVariable local, CloneDerivation clones)
+    {
+        return local.Parameter is { } parameter && Refuses(parameter, owner: null, clones);
     }
 
     public static bool GivesOwned(Method method)

@@ -27,7 +27,8 @@ public sealed class DeclarationTierSiteTests
 
     [Theory]
     [InlineData("untiered parameter", "MIST0555", "Parameter 'e' of 'Inspect' has the owned value type 'Engine' but no tier.")]
-    [InlineData("ref frozen parameter", "MIST0555", "Parameter 'e' of 'Peek'")]
+    [InlineData("ref frozen parameter", "MIST0555", "Parameter 'e' of 'Peek' has the owned value type 'Engine' but 'ref' with 'frozen', which is not a tier.")]
+    [InlineData("bare ref parameter", "MIST0555", "Parameter 'e' of 'Swap' has the owned value type 'Engine' but only 'ref', which is not a tier.")]
     [InlineData("abstract slot parameter", "MIST0554", "Parameter 'xs' is written 'frozen', but its type 'Counter' is an ordinary type")]
     [InlineData("untiered result", "MIST0556", "'Make' returns the owned value type 'Token' without 'owned'")]
     [InlineData("with borrowed on an ordinary class", "MIST0554", "The receiver 'this' of 'Set' is written 'borrowed'")]
@@ -55,7 +56,6 @@ public sealed class DeclarationTierSiteTests
     [InlineData("local function result", "MIST0557")]
     [InlineData("async local function result", "MIST0557")]
     [InlineData("untargeted lambda parameter", "MIST0557")]
-    [InlineData("untargeted lambda result", "MIST0557")]
     [InlineData("typed owned local", "MIST0554")]
     [InlineData("uninitialized frozen local", "MIST0554")]
     [InlineData("moving type pattern", "MIST0554")]
@@ -69,6 +69,7 @@ public sealed class DeclarationTierSiteTests
 
     [Theory]
     [InlineData("targeted lambda parameter")]
+    [InlineData("untargeted lambda result")]
     [InlineData("promoted local")]
     [InlineData("owned local of an owned type")]
     [InlineData("readonly ref local of an ordinary type")]
@@ -99,6 +100,9 @@ public sealed class DeclarationTierSiteTests
         {
             case "untiered parameter":
                 Add(host, Method("Inspect", f.Void, Static, Parameter("e", f.Engine, false, false, OwnershipKind.Unrestricted)));
+                break;
+            case "bare ref parameter":
+                Add(host, Method("Swap", f.Void, Static, Parameter("e", f.Engine, false, true, OwnershipKind.Unrestricted)));
                 break;
             case "ref frozen parameter":
                 Add(host, Method("Peek", f.Void, Static, Parameter("e", f.Engine, false, true, OwnershipKind.Frozen, refFirst: true)));

@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -27,15 +28,15 @@ internal sealed partial class LifetimeFragments
         Once = Disciplined("Once", SubstructuralDiscipline.Affine);
         Plain = Disciplined("Plain", SubstructuralDiscipline.None);
         Sink = HandBuiltModel.Class("Sink");
-        Take = Static("Take", Void, new Parameter("t", Token));
+        Take = Declared("Take", Void, returnsOwned: false, Owned("t", Token));
         Lend = Static("Lend", Void, new Parameter("t", Token, new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted)));
-        Pair = Static("Pair", Void, new Parameter("t", Token), new Parameter("n", Int32));
+        Pair = Declared("Pair", Void, returnsOwned: false, Owned("t", Token), new Parameter("n", Int32));
         Risky = Static("Risky", Int32);
-        Make = Static("Make", Token);
+        Make = Declared("Make", Token, returnsOwned: true);
         Peek = Static("Peek", Void, new Parameter("t", Token, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Frozen)));
         Flag = new LocalVariable("flag", Boolean);
         Box = HandBuiltModel.Class("Box");
-        Use = new Method("Use", Void, [new Parameter("t", Token)], default) { DeclaringType = Box };
+        Use = new Method("Use", Void, [Owned("t", Token)], default) { DeclaringType = Box, DeclarationNode = HandBuiltModel.Node() };
         Box.MethodsList.Add(Use);
         Holder = Disciplined("Holder", SubstructuralDiscipline.Linear, withDrop: false);
         First = new Field("First", Token, OwnershipKind.Unrestricted, default) { DeclaringType = Holder };
@@ -255,6 +256,22 @@ internal sealed partial class LifetimeFragments
 
         type.ConstructorsList.Add(new Constructor(name, type, [new Parameter("id", Int32)], default) { DeclaringType = type });
         return type;
+    }
+
+    private static Parameter Owned(string name, IMistType type)
+    {
+        return new Parameter(name, type, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Owned)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) };
+    }
+
+    private Method Declared(string name, IMistType returns, bool returnsOwned, params Parameter[] parameters)
+    {
+        var method = new Method(name, returns, [.. parameters], new MemberModifiers { IsStatic = true, IsOwned = returnsOwned })
+        {
+            DeclaringType = Sink,
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        Sink.MethodsList.Add(method);
+        return method;
     }
 
     private Method Static(string name, IMistType returns, params Parameter[] parameters)

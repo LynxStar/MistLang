@@ -334,6 +334,11 @@ internal sealed class ThisTiers
 
     public static ThisTier Declared(LocalVariable local)
     {
+        if(DeclarationTiers.RefusesParameter(local, OwnedSlots.Clones))
+        {
+            return ThisTier.Owned;
+        }
+
         return DeclarationTiers.Honoured(local, OwnedSlots.Clones) switch
         {
             OwnershipKind.Owned => ThisTier.Owned,

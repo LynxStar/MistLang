@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -45,6 +46,21 @@ public sealed class DeclarationTierCascadeTests : ProgramModelProbe
     [InlineData("with-borrowed-on-ordinary", "MIST0554", "public class Dial { public int N; public void Set() with borrowed { this.N = 1; } }", "var d = new Dial(); d.Set(); d.Set();")]
     [InlineData("untiered-parameter", "MIST0555", "public class Look { public static int Inspect(Engine e) { return e.Rpm; } }",
         "owned var e = new Engine(1); var a = Look.Inspect(e); var b = Look.Inspect(e); frozen Engine lease = e; var c = Look.Inspect(lease);")]
+    [InlineData("untiered-parameter-lent", "MIST0555",
+        "public class Look { public static void Lend(borrowed Engine e) { } public static void Freeze(frozen Engine e) { } public static int Use(Engine e) { e.Rev(); Lend(e); Freeze(e); return e.Rpm; } }",
+        "owned var e = new Engine(1); var n = Look.Use(e);")]
+    [InlineData("untiered-parameter-returned", "MIST0555", "public class Look { public static owned Engine Pass(Engine e) { return e; } }",
+        "owned var e = new Engine(1); owned var f = Look.Pass(e);")]
+    [InlineData("ref-frozen-parameter-lent", "MIST0555", "public class Look { public static void Lend(borrowed Engine e) { } public static void Peek(ref frozen Engine e) { e.Rev(); Lend(e); } }",
+        "owned var e = new Engine(1); Look.Peek(ref e);")]
+    [InlineData("lambda-parameter", "MIST0557", "public class Look { public static void Lend(borrowed Engine e) { } }",
+        "var f = (Engine e) => { e.Rev(); Look.Lend(e); return 0; };")]
+    [InlineData("indexer-parameter", "MIST0557", "public owned class Shop { int n; public int this[Engine k] { get { k.Rev(); return this.n; } } }",
+        "owned var s = new Shop();")]
+    [InlineData("lambda-result", "MIST0538", "", "var g = () => new Engine(2);")]
+    [InlineData("operator-result-compound", "MIST0557",
+        "public owned class Tok { public int V; public Tok(int v) { this.V = v; } public static Tok operator +(borrowed Tok a, borrowed Tok b) { return new Tok(a.V + b.V); } }",
+        "owned var a = new Tok(1); owned var b = new Tok(2); a += b; owned var c = a + b; a = a + b;")]
     [InlineData("untiered-result", "MIST0556", "public class Shop { public static Engine Make() { return new Engine(1); } public static void Lend(borrowed Engine e) { e.Rev(); } }",
         "owned var e = Shop.Make(); Shop.Lend(Shop.Make()); e.Rev();")]
     [InlineData("owned-value-property", "MIST0557", "public owned class Garage { public Engine Main { get; set; } public Garage() { this.Main = new Engine(1); } }",
@@ -77,6 +93,20 @@ public sealed class DeclarationTierCascadeTests : ProgramModelProbe
         Assert.Equal(written, local.WrittenOwnership);
         Assert.Equal(written, local.Ownership);
         Assert.NotNull(local.DeclarationNode);
+    }
+
+    [Fact]
+    public void APromotedResultLocalRecordsThatItWroteNoTier()
+    {
+        var model = BuildModel(
+            "var r = Shop.Make();", "public class Shop { public static owned Standard.Result<Engine, int> Make() { return new Standard.Result<Engine, int>(); } }", "", out _,
+            referenced: "namespace Standard; public class Result<T, E> { }");
+        var run = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Probe"]).MethodsList.Single(method => method.Name == "Run");
+
+        var local = run.Body!.Statements.OfType<LocalDeclarationStatement>().Single().Local;
+
+        Assert.Equal(OwnershipKind.Owned, local.Ownership);
+        Assert.Equal(OwnershipKind.Unrestricted, local.WrittenOwnership);
     }
 
     private List<Diagnostic> Analyse(string statements, string types)

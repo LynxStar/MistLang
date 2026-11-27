@@ -99,6 +99,51 @@ public sealed class RefusedTierSilenceTests
         Assert.Empty(AllOwnershipRules(body));
     }
 
+    [Theory]
+    [InlineData("untiered")]
+    [InlineData("bare ref")]
+    [InlineData("ref frozen")]
+    public void AnOwnedValueParameterWithNoTierGivesEveryAccessItsBodyAsksFor(string spelling)
+    {
+        var e = Bound(spelling switch
+        {
+            "untiered" => Declared("e", f.Engine, OwnershipKind.Unrestricted),
+            "bare ref" => Declared("e", f.Engine, OwnershipKind.Unrestricted, isRef: true),
+            _ => Declared("e", f.Engine, OwnershipKind.Frozen, isRef: true, refFirst: true),
+        });
+        var lend = Static("Lend", f.Void, Declared("e", f.Engine, OwnershipKind.Borrowed));
+        var freeze = Static("Freeze", f.Void, Declared("e", f.Engine, OwnershipKind.Frozen));
+        var body = HandBuiltModel.Block(Run(CallOn(Ref(e), f.Rev)), Run(Call(lend, Ref(e))), Run(Call(freeze, Ref(e))));
+
+        Assert.Empty(AllOwnershipRules(body));
+    }
+
+    [Fact]
+    public void AnUntieredOwnedValueParameterReturnedOwnedIsNotJudgedAgain()
+    {
+        var e = Bound(Declared("e", f.Engine, OwnershipKind.Unrestricted));
+        var pass = new Method("Pass", f.Engine, [e.Parameter!], DeclarationFragments.Public with { IsStatic = true, IsOwned = true })
+        {
+            DeclarationNode = HandBuiltModel.Node(30),
+            Body = DeclarationFragments.Returning(Ref(e, 37)),
+        };
+
+        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), pass.Body, member: pass));
+    }
+
+    [Fact]
+    public void AnUntargetedLambdasOwnedValueParameterGivesEveryAccessItsBodyAsksFor()
+    {
+        var e = new LocalVariable("e", f.Engine);
+        var lend = Static("Lend", f.Void, Declared("e", f.Engine, OwnershipKind.Borrowed));
+        var takes = f.Model.Interner.GetOrCreateFunctionType([f.Engine], f.Void, false);
+        var lambda = new LambdaExpression(
+            HandBuiltModel.Node(37), [e], null, HandBuiltModel.Block(Run(CallOn(Ref(e), f.Rev)), Run(Call(lend, Ref(e)))), false, takes);
+        var body = HandBuiltModel.Block(Run(lambda));
+
+        Assert.Empty(AllOwnershipRules(body));
+    }
+
     [Fact]
     public void AnOrdinaryReceiverRaisesNoThisTierMismatch()
     {

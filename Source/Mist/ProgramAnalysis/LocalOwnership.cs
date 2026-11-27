@@ -20,6 +20,7 @@ internal sealed class LocalOwnership
     private readonly HashSet<LocalVariable> resolving = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> captured;
     private readonly HashSet<LocalVariable> passedByRef = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<LocalVariable> refusedLambdaParameters = new(ReferenceEqualityComparer.Instance);
 
     private LocalOwnership()
     {
@@ -32,6 +33,12 @@ internal sealed class LocalOwnership
         var nodes = BodyWalker.DescendantsAndSelf(root).ToList();
         declarations = nodes.OfType<LocalDeclarationStatement>().ToDictionary(declaration => declaration.Local);
         captured = Captures.Captured(nodes);
+        foreach(var lambda in nodes.OfType<LambdaExpression>().Where(lambda => !lambda.IsTargetTyped))
+        {
+            refusedLambdaParameters.UnionWith(lambda.Parameters.Where(parameter
+                => DeclarationTiers.Judge(DeclarationSites.LambdaParameter(parameter, lambda), OwnedSlots.Clones) is not null));
+        }
+
         foreach(var scope in nodes.OfType<WithBlockStatement>().Where(scope => scope.Binding is not null))
         {
             bindings[scope.Binding!] = scope.Value;
@@ -235,6 +242,11 @@ internal sealed class LocalOwnership
         if(inferred.TryGetValue(local, out var found))
         {
             return found;
+        }
+
+        if(refusedLambdaParameters.Contains(local))
+        {
+            return ThisTier.Owned;
         }
 
         if(bindings.TryGetValue(local, out var installed) && resolving.Add(local))

@@ -101,6 +101,11 @@ internal static class DeclarationSites
         return new DeclarationSite(SiteKind.Local, local.Name, local.Type, WrittenTiers.Of(local), at);
     }
 
+    public static DeclarationSite LambdaParameter(LocalVariable parameter, LambdaExpression lambda)
+    {
+        return new DeclarationSite(SiteKind.LambdaParameter, parameter.Name, parameter.Type, WrittenTier.None, lambda.Node);
+    }
+
     private static IEnumerable<DeclarationSite> Members(MemberType type, CloneDerivation clones)
     {
         if(type is ConcreteType concrete)
@@ -180,12 +185,7 @@ internal static class DeclarationSites
             case LambdaExpression { IsTargetTyped: false } lambda:
                 foreach(var parameter in lambda.Parameters)
                 {
-                    yield return new DeclarationSite(SiteKind.LambdaParameter, parameter.Name, parameter.Type, WrittenTier.None, lambda.Node);
-                }
-
-                if(!lambda.IsAsync && lambda.Type is IFunctionType signature)
-                {
-                    yield return new DeclarationSite(SiteKind.LambdaResult, "=>", signature.ReturnType, WrittenTier.None, lambda.Node);
+                    yield return LambdaParameter(parameter, lambda);
                 }
 
                 break;

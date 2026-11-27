@@ -51,7 +51,8 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
             case TierFault.ParameterNeedsTier:
                 context.Report(
                     ProgramAnalysisDiagnostics.ParameterNeedsTier, at, [],
-                    new NameValue(site.Name), new NameValue(site.Member ?? ""), DiagnosticSnapshot.Type(site.Type), new NameValue(DeclarationTiers.ValidTiers(site.Kind)));
+                    new NameValue(site.Name), new NameValue(site.Member ?? ""), DiagnosticSnapshot.Type(site.Type), new EnumValue(Written(site.Tier.Tier)),
+                    new NameValue(DeclarationTiers.ValidTiers(site.Kind)));
                 break;
 
             case TierFault.ResultNotOwned:
@@ -75,8 +76,17 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
             SiteKind.Indexer => "Indexer",
             SiteKind.IndexerParameter => "Indexer parameter",
             SiteKind.LocalFunctionResult => "The result of local function",
-            SiteKind.LambdaParameter => "Lambda parameter",
-            _ => "The result of the lambda",
+            _ => "Lambda parameter",
+        };
+    }
+
+    private static string Written(Tier tier)
+    {
+        return tier switch
+        {
+            Tier.Ref => "only 'ref', which is not a tier",
+            Tier.RefWithSpecifier => "'ref' with 'frozen', which is not a tier",
+            _ => "no tier",
         };
     }
 }

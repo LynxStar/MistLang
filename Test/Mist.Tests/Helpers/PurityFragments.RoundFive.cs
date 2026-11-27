@@ -236,6 +236,7 @@ internal sealed partial class PurityFragments
         var slotted = HandBuiltModel.Struct("Slotted");
         var x = Field(slotted, "X", integer);
         var holder = HandBuiltModel.Class("Holder");
+        holder.Modifiers = new MemberModifiers { IsOwned = true };
         var c = Field(holder, "C", slotted);
         _ = PureConstructor(holder);
 

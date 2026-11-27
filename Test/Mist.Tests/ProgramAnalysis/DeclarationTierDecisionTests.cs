@@ -84,8 +84,10 @@ public sealed class DeclarationTierDecisionTests
     [InlineData("None", "OperatorParameter")]
     public void AnUntieredBareRefOrRefFrozenOwnedValueParameterNeedsATier(string tier, string kind)
     {
-        Assert.Equal(TierFault.ParameterNeedsTier, DeclarationTiers.Judge(Site(K(kind), f.Engine, T(tier)), f.Clones));
-        Assert.Equal(TierFault.ParameterNeedsTier, DeclarationTiers.Judge(Site(K(kind), f.Token, T(tier)), f.Clones));
+        foreach(var shape in new[] { "engine", "token", "owned-parameter", "linear-parameter" })
+        {
+            Assert.Equal(TierFault.ParameterNeedsTier, DeclarationTiers.Judge(Site(K(kind), f.Of(shape), T(tier)), f.Clones));
+        }
     }
 
     [Fact]
@@ -132,7 +134,10 @@ public sealed class DeclarationTierDecisionTests
     [InlineData("Owned", "CastResult", null)]
     public void AnOwnedValueResultMustBeOwned(string tier, string kind, string? expected)
     {
-        Assert.Equal(expected, DeclarationTiers.Judge(Site(K(kind), f.Token, T(tier)), f.Clones)?.ToString());
+        foreach(var shape in new[] { "token", "owned-parameter", "linear-parameter" })
+        {
+            Assert.Equal(expected, DeclarationTiers.Judge(Site(K(kind), f.Of(shape), T(tier)), f.Clones)?.ToString());
+        }
     }
 
     [Theory]
@@ -150,7 +155,6 @@ public sealed class DeclarationTierDecisionTests
     [InlineData("IndexerParameter")]
     [InlineData("LocalFunctionResult")]
     [InlineData("LambdaParameter")]
-    [InlineData("LambdaResult")]
     [InlineData("OperatorResult")]
     public void AMemberWithNoTierPositionCannotTakeOrGiveAnOwnedValue(string kind)
     {

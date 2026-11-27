@@ -27,12 +27,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic ParameterNeedsTier = new(
         DiagnosticNumber.Mint("MIST0555"),
         Title: "Owned value parameter needs a tier",
-        Template: "Parameter '{parameter}' of '{member}' has the owned value type '{type}' but no tier. Write one of {tiers}.",
+        Template: "Parameter '{parameter}' of '{member}' has the owned value type '{type}' but {written}. Write one of {tiers}.",
         Description: "A parameter of an owned value type must say what the call does with the caller's value: take it, lend it, or lend a view of it. With no tier, or with a bare 'ref' or a 'ref' that names a specifier, the parameter would be a shared reference to an owned value. Write the tier the callee needs.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("parameter", SlotKind.Name), new Slot("member", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("tiers", SlotKind.Name)]);
+        Slots: [new Slot("parameter", SlotKind.Name), new Slot("member", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("written", SlotKind.Enum), new Slot("tiers", SlotKind.Name)]);
 
     public static readonly MistDiagnostic ResultNotOwned = new(
         DiagnosticNumber.Mint("MIST0556"),
@@ -47,8 +47,8 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic NoTierPosition = new(
         DiagnosticNumber.Mint("MIST0557"),
         Title: "Owned value with no tier position",
-        Template: "{kind} '{member}' takes or gives the owned value type '{type}', and it has no position for a tier. Only a method, constructor, operator or cast can take or give an owned value.",
-        Description: "A property, an indexer, a local function's result, a lambda's parameter or result and an operator's result have nowhere to write a tier, so nothing could say whether the owned value is taken, lent or handed over. They cannot take or give an owned value. Use a method with a tiered parameter or an 'owned' result instead.",
+        Template: "{kind} '{member}' takes or gives the owned value type '{type}', and it has no position for a tier. Only a method, constructor or cast can give an owned value, and only a method, constructor, operator or cast can take one.",
+        Description: "A property, an indexer, a local function's result, a lambda's parameter and an operator's result have nowhere to write a tier, so nothing could say whether the owned value is taken, lent or handed over. They cannot take or give an owned value. Use a method or cast with a tiered parameter or an 'owned' result instead.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

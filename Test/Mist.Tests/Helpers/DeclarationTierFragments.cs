@@ -29,6 +29,8 @@ internal sealed class DeclarationTierFragments
         Unconstrained = DeclarationFragments.Parameter(Counter, Counter.Scope, "T");
         Constrained = DeclarationFragments.Parameter(Engine, Engine.Scope, "U");
         Constrained.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+        LinearConstrained = DeclarationFragments.Parameter(Token, Token.Scope, "V");
+        LinearConstrained.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
         Function = Model.Interner.GetOrCreateFunctionType([Engine], Int32, false);
         Array = Model.Interner.GetOrCreateConstructedType(Model.Type("Array<,>"), [Int32, Model.Interner.GetOrCreateUnknownValue(Int32)]);
     }
@@ -51,6 +53,8 @@ internal sealed class DeclarationTierFragments
 
     public TypeParameter Constrained { get; }
 
+    public TypeParameter LinearConstrained { get; }
+
     public IMistType Function { get; }
 
     public IMistType Array { get; }
@@ -69,6 +73,7 @@ internal sealed class DeclarationTierFragments
             "func" => Function,
             "array" => Array,
             "owned-parameter" => Constrained,
+            "linear-parameter" => LinearConstrained,
             _ => Unconstrained,
         };
     }

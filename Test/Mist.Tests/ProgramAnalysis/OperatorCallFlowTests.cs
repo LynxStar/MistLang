@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.OwnedSlotFragments;
 
@@ -83,17 +84,69 @@ public sealed class OperatorCallFlowTests
         Assert.Equal(call, judged(asOperator: true));
     }
 
-    [Fact]
-    public void ADropReturningItsFieldIsOwned()
+    [Theory]
+    [InlineData("linear")]
+    [InlineData("affine")]
+    [InlineData("with owned")]
+    public void ADropThatConsumesItsReceiverMayReturnItsFieldOwned(string shape)
     {
-        var owned = new Method("Drop", f.Engine, [], DeclarationFragments.Public with { IsOwned = true })
+        var (holder, field) = shape switch
         {
-            DeclaringType = f.Rig,
-            Body = DeclarationFragments.Returning(Access(This(f.Rig), f.First, 37)),
+            "linear" => (f.Rig, f.First),
+            "affine" => (f.Pass, f.Held),
+            _ => (f.Dog, f.Collar),
         };
-        f.Rig.MethodsList.Add(owned);
+        var drop = new Method("Drop", f.Engine, [], DeclarationFragments.Public with { IsOwned = true })
+        {
+            DeclaringType = holder,
+            DeclaredThisTier = shape == "with owned" ? ThisTier.Owned : null,
+            Body = DeclarationFragments.Returning(Access(This(holder), field, 37)),
+        };
+        holder.MethodsList.Add(drop);
 
-        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), owned.Body, [f.Rig], f.Rig, owned));
+        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), drop.Body, [holder], holder, drop));
+    }
+
+    [Fact]
+    public void APlainOwnedTypesDropReturningItsFieldStaysRefused()
+    {
+        var drop = new Method("Drop", f.Engine, [], DeclarationFragments.Public with { IsOwned = true })
+        {
+            DeclaringType = f.Dog,
+            Body = DeclarationFragments.Returning(Access(This(f.Dog), f.Collar, 37)),
+        };
+        f.Dog.MethodsList.Add(drop);
+
+        var diagnostic = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), drop.Body, [f.Dog], f.Dog, drop));
+
+        Assert.Equal("MIST0263", diagnostic.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+    }
+
+    [Theory]
+    [InlineData("binary")]
+    [InlineData("unary")]
+    [InlineData("compound")]
+    public void AnOperatorResultTheDeclarationRulesRefuseIsTrustedAsOwned(string shape)
+    {
+        var a = Local("a", f.Engine, OwnershipKind.Owned);
+        var b = Local("b", f.Engine, OwnershipKind.Owned);
+        var c = Local("c", f.Engine, OwnershipKind.Owned);
+        var plus = new Operator(OperatorKind.Plus, f.Engine, [Declared("a", f.Engine, OwnershipKind.Borrowed), Declared("b", f.Engine, OwnershipKind.Borrowed)], Static)
+        {
+            DeclaringType = f.Engine,
+            DeclarationNode = HandBuiltModel.Node(30),
+        };
+        var negate = new Operator(OperatorKind.Minus, f.Engine, [Declared("a", f.Engine, OwnershipKind.Borrowed)], Static) { DeclaringType = f.Engine, DeclarationNode = HandBuiltModel.Node(30) };
+        Statement use = shape switch
+        {
+            "binary" => Declare(c, new BinaryExpression(HandBuiltModel.Node(37), Ref(a), BinaryOperatorKind.Add, Ref(b), f.Engine) { Operator = plus }),
+            "unary" => Declare(c, new UnaryExpression(HandBuiltModel.Node(37), UnaryOperatorKind.Negate, Ref(a), f.Engine) { Operator = negate }),
+            _ => Run(new CompoundAssignmentExpression(HandBuiltModel.Node(37), Ref(a), BinaryOperatorKind.Add, Ref(b), f.Engine, plus, IncrementForm.None)),
+        };
+        var body = HandBuiltModel.Block(Declare(a, New(f.Engine)), Declare(b, New(f.Engine)), use);
+
+        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body));
     }
 
     [Fact]

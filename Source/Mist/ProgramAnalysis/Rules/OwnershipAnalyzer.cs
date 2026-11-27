@@ -82,7 +82,8 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
 
     internal static bool YieldsOwned(Expression value, Method? method, Origins origins)
     {
-        if(Origins.IsUnchangeable(value.Type) && !OwnedSlots.IsOwnedValue(value.Type))
+        if((Origins.IsUnchangeable(value.Type) && !OwnedSlots.IsOwnedValue(value.Type))
+            || (Unwrapped(value) is LocalReferenceExpression { Local: var parameter } && DeclarationTiers.RefusesParameter(parameter, OwnedSlots.Clones)))
         {
             return true;
         }
@@ -107,12 +108,14 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
     }
 
     /// <summary>
-    /// A type's own <c>Drop()</c> consumes the whole object, so a field it hands back leaves nothing behind
-    /// (ownership-v3 Requirements 1.8 and 9.2).
+    /// A type's own <c>Drop()</c> may hand back a field only where calling it consumes the whole object, so the field
+    /// leaves nothing behind (ownership-v3 Requirements 1.8 and 9.2): a linear or affine type's, or one taking
+    /// <c>this</c> owned. On any other type an explicit call is an ordinary call, and the field would gain a second owner.
     /// </summary>
     internal static bool IsOwnDrop(Method? method)
     {
-        return method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: ConcreteType };
+        return method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: ConcreteType declaring }
+            && (method.DeclaredThisTier == ThisTier.Owned || Substructural(declaring) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine);
     }
 
     internal static string? HeldByAnotherOwner(Expression value, Method? method)

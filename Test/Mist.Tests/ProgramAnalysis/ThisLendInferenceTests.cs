@@ -61,6 +61,27 @@ public sealed class ThisLendInferenceTests
         Assert.Equal(FieldUse.Writes, uses[right]);
     }
 
+    [Fact]
+    public void SwappingTwoOwnedFieldsOfThis_NeedsABorrowAndReadsAndWritesBoth()
+    {
+        var left = new Field("Left", cell, OwnershipKind.Owned, default) { DeclaringType = cell };
+        var right = new Field("Right", cell, OwnershipKind.Owned, default) { DeclaringType = cell };
+        var self = new ThisExpression(HandBuiltModel.Node(), cell);
+        var rotate = new Method("Rotate", model.Type("Void"), [], default)
+        {
+            DeclaringType = cell,
+            Body = HandBuiltModel.Block(new ExpressionStatement(new SwapExpression(HandBuiltModel.Node(), Access(self, left), Access(self, right), model.Type("Void")))),
+        };
+        cell.MethodsList.Add(rotate);
+
+        var tiers = new ThisTiers();
+        var uses = tiers.FieldUses(rotate);
+
+        Assert.Equal(ThisTier.Borrowed, tiers.Inferred(rotate));
+        Assert.Equal(FieldUse.Reads | FieldUse.Writes, uses[left]);
+        Assert.Equal(FieldUse.Reads | FieldUse.Writes, uses[right]);
+    }
+
     private Method Lending(ConcreteType type, OwnershipKind lent)
     {
         var take = new Method("Take", model.Type("Void"), [new Parameter("x", type, new ParameterModifier(false, false, lent))], new MemberModifiers { IsStatic = true });

@@ -517,6 +517,8 @@ rule ForStatement = FOR LEFT_PARENTHESIS initializer:ForInitializer? SEMICOLON c
 rule ForInitializer
     = variableDeclaration:TypeReference name:(IDENTIFIER | DISCARD) EQUAL initializer:Expression  as ForInitializerVariableDeclaration
     | varDeclaration:VAR name:(IDENTIFIER | DISCARD) EQUAL initializer:Expression                 as ForInitializerVarDeclaration
+    | type:TypeReference name:(IDENTIFIER | DISCARD) COLON_EQUAL source:VoidCoalescing             as ForInitializerTypedTake
+    | VAR name:(IDENTIFIER | DISCARD) COLON_EQUAL source:VoidCoalescing                            as ForInitializerInferredTake
     | expression:Expression                                                            as ForInitializerExpression
     ;
 

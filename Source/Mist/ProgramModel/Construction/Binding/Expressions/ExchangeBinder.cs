@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using StormSyntaxNode = Storm.Runtime.SyntaxNode;
+using StormToken = Storm.Runtime.Token;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
@@ -26,6 +27,7 @@ internal static class ExchangeBinder
             value = ExpressionBinder.BindExpression(valueNode, ctx, context);
         }
 
+        Widen(ctx, slot);
         return new ReplaceExpression(node, slot, Stored(value, slot, context), slot.Type);
     }
 
@@ -35,25 +37,45 @@ internal static class ExchangeBinder
         {
             var left = Operand(node.Left, ctx, context);
             var right = Operand(node.Right, ctx, context);
+            Widen(ctx, left, right);
             return new ExpressionStatement(new SwapExpression(node, left, right, context.Resolver.LookupWellKnown(WellKnownTypes.Void)));
         }
 
         var target = Operand(node.Left, ctx, context);
         var taken = Taken(node.Right, ctx, context);
+        Widen(ctx, target, taken.Slot);
         return new ExpressionStatement(new AssignmentExpression(node, target, Stored(taken, target, context), target.Type));
     }
 
     public static LocalDeclarationStatement BindDeclaration(TakeDeclarationStatementNode node, BindingContext ctx, BuilderContext context)
     {
-        var (name, typeNode, specifier, isReadonly, source) = node switch
+        return node switch
         {
-            TypedTakeDeclarationTakeDeclarationStatementNode typed => (typed.Name, typed.Type, typed.OwnershipSpecifier, typed.ReadonlyModifier is not null, typed.Source),
-            InferredTakeDeclarationTakeDeclarationStatementNode inferred => (inferred.Name, null, inferred.OwnershipSpecifier, inferred.ReadonlyModifier is not null, inferred.Source),
+            TypedTakeDeclarationTakeDeclarationStatementNode typed
+                => BindDeclaration(node, typed.Name, typed.Type, typed.OwnershipSpecifier, typed.ReadonlyModifier is not null, typed.Source, ctx, context),
+            InferredTakeDeclarationTakeDeclarationStatementNode inferred
+                => BindDeclaration(node, inferred.Name, null, inferred.OwnershipSpecifier, inferred.ReadonlyModifier is not null, inferred.Source, ctx, context),
             _ => throw new InvalidOperationException($"ICE: no take declaration binds a {node.GetType().Name}."),
         };
+    }
 
+    public static LocalDeclarationStatement BindDeclaration(ForInitializerNode node, BindingContext ctx, BuilderContext context)
+    {
+        return node switch
+        {
+            ForInitializerTypedTakeForInitializerNode typed => BindDeclaration(node, typed.Name, typed.Type, null, false, typed.Source, ctx, context),
+            ForInitializerInferredTakeForInitializerNode inferred => BindDeclaration(node, inferred.Name, null, null, false, inferred.Source, ctx, context),
+            _ => throw new InvalidOperationException($"ICE: no take declaration binds a {node.GetType().Name}."),
+        };
+    }
+
+    private static LocalDeclarationStatement BindDeclaration(
+        StormSyntaxNode node, StormToken name, TypeReferenceNode? typeNode, OwnershipSpecifierNode? specifier, bool isReadonly, VoidCoalescingNode source,
+        BindingContext ctx, BuilderContext context)
+    {
         TypeResolution? declared = typeNode is null ? null : context.Resolver.ResolveWithFailure(typeNode, ctx.Scope);
         var taken = Taken(source, ctx, context);
+        Widen(ctx, taken.Slot);
         var local = new LocalVariable(name.Lexeme, declared?.Type ?? taken.Type)
         {
             IsDiscard = name.Lexeme == "_",
@@ -72,7 +94,10 @@ internal static class ExchangeBinder
     private static ReplaceExpression Taken(VoidCoalescingNode sourceNode, BindingContext ctx, BuilderContext context)
     {
         var source = Operand(sourceNode, ctx, context);
-        return new ReplaceExpression(sourceNode, source, new DefaultExpression(sourceNode, source.Type), source.Type, isTake: true);
+        Expression fill = OptionalUnion.ContainsVoid(source.Type)
+            ? new VoidLiteralExpression(sourceNode, VoidReading.Absence, source.Type)
+            : new DefaultExpression(sourceNode, source.Type);
+        return new ReplaceExpression(sourceNode, source, fill, source.Type, isTake: true);
     }
 
     private static Expression Operand(VoidCoalescingNode node, BindingContext ctx, BuilderContext context)
@@ -83,17 +108,23 @@ internal static class ExchangeBinder
             operand = OperatorBinder.BindVoidCoalescing(node, ctx, context);
         }
 
-        if(operand is not LocalReferenceExpression { Local: var local } reference)
+        return operand is LocalReferenceExpression { IsNarrowed: true } reference ? new LocalReferenceExpression(reference.Node, reference.Local) : operand;
+    }
+
+    private static void Widen(BindingContext ctx, params Expression[] operands)
+    {
+        if(ctx.Scope is not BodyScope body)
         {
-            return operand;
+            return;
         }
 
-        if(ctx.Scope is BodyScope body)
+        foreach(var operand in operands)
         {
-            body.Narrow(local, null);
+            if(operand is LocalReferenceExpression { Local: var local })
+            {
+                body.Narrow(local, null);
+            }
         }
-
-        return reference.IsNarrowed ? new LocalReferenceExpression(reference.Node, local) : reference;
     }
 
     private static Expression Stored(Expression value, Expression slot, BuilderContext context)

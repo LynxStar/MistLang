@@ -278,7 +278,8 @@ internal sealed partial class StructuredContextFragments
 
     private IReadOnlyList<Diagnostic> Names(string name)
     {
-        var bound = new LocalVariable("s", text) { IsContextBound = name != "name-of-an-ordinary-local-assigned" };
+        var bound = new LocalVariable("s", text) { IsContextBound = !name.StartsWith("name-of-an-ordinary-local", StringComparison.Ordinal) };
+        var other = new LocalVariable("other", text);
         var byRef = new Method("Fill", text, [new Parameter("slot", text, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref))], Static) { DeclaringType = probe };
         var byValue = new Method("Show", text, [new Parameter("shown", text)], Static) { DeclaringType = probe };
         probe.MethodsList.AddRange([byRef, byValue]);
@@ -287,6 +288,8 @@ internal sealed partial class StructuredContextFragments
         {
             "name-of-a-clause-assigned" or "name-of-an-ordinary-local-assigned" =>
                 Run(new AssignmentExpression(HandBuiltModel.Node(Site), Ref(bound), HandBuiltModel.Literal(text), text)),
+            "name-of-a-clause-swapped" or "name-of-an-ordinary-local-swapped" => Run(new SwapExpression(HandBuiltModel.Node(), Ref(other), Ref(bound, Site), model.Type("Void"))),
+            "name-of-a-clause-replaced" => Run(new ReplaceExpression(HandBuiltModel.Node(), Ref(bound, Site), HandBuiltModel.Literal(text), text)),
             "name-of-a-clause-passed-by-ref" => Run(Pass(byRef, Ref(bound, Site))),
             "name-of-a-clause-passed-by-value" => Run(Pass(byValue, Ref(bound, Site))),
             "name-of-a-clause-aliased-by-a-ref-local" => new LocalDeclarationStatement(new LocalVariable("alias", text) { IsRef = true }, Ref(bound, Site)),

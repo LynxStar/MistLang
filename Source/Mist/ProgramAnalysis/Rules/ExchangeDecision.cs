@@ -1,4 +1,6 @@
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -9,7 +11,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// location twice. A property or an indexer is refused even when it returns by reference, and so is a call
 /// that does: the operand must be named from this scope, so a path is followed down to the local, parameter,
 /// <c>this</c> or type it starts from. Two operands are the same location only when that follows from their
-/// shape alone: an index is compared only when both are one literal or one local.
+/// shape alone, a ref local read as the location it was bound to: an index is compared only when both are one
+/// literal or one local.
 /// </summary>
 internal static class ExchangeDecision
 {
@@ -20,27 +23,35 @@ internal static class ExchangeDecision
             PropertyReferenceExpression { Property: var property } => $"property '{property.Name}'",
             MemberAccessExpression { Member: PropertyResult { Property: var property } } => $"property '{property.Name}'",
             ExtensionPropertyAccessExpression { Property: var property } => $"extension property '{property.Name}'",
-            IndexExpression { Indexer: not null } index => $"the indexer of '{TypeDisplay.Mist(index.Receiver.Type)}'",
+            IndexExpression index when !IsElement(index) => $"the indexer of '{TypeDisplay.Mist(index.Receiver.Type)}'",
             InvocationExpression { Method: { } method } => $"the result of '{method.Name}'",
             InvocationExpression => "the result of a call",
             _ => StorageLocations.NotAssignable(operand) ?? Unnamed(operand),
         };
     }
 
-    public static bool SameLocation(Expression left, Expression right)
+    public static bool SameLocation(Expression left, Expression right, Func<LocalVariable, Expression?>? referent = null)
     {
-        return (Normalized(left), Normalized(right)) switch
+        referent ??= _ => null;
+        var (first, second) = (Normalized(left, referent), Normalized(right, referent));
+
+        if(StaticField(first) is { } one && StaticField(second) is { } other)
+        {
+            return ReferenceEquals(one, other);
+        }
+
+        return (first, second) switch
         {
             (LocalReferenceExpression a, LocalReferenceExpression b) => ReferenceEquals(a.Local, b.Local),
             (ThisExpression, ThisExpression) => true,
             (TypeReferenceExpression a, TypeReferenceExpression b) => ReferenceEquals(a.ReferencedType, b.ReferencedType),
             (BackingFieldReferenceExpression a, BackingFieldReferenceExpression b) => ReferenceEquals(a.Property, b.Property),
             (MemberAccessExpression { Member: FieldResult a } x, MemberAccessExpression { Member: FieldResult b } y)
-                => ReferenceEquals(a.Field, b.Field) && SameLocation(x.Receiver, y.Receiver),
+                => ReferenceEquals(a.Field, b.Field) && SameLocation(x.Receiver, y.Receiver, referent),
             (FieldReferenceExpression a, FieldReferenceExpression b) => ReferenceEquals(a.Field, b.Field),
             (FieldReferenceExpression a, MemberAccessExpression { Member: FieldResult b, Receiver: ThisExpression }) => ReferenceEquals(a.Field, b.Field),
             (MemberAccessExpression { Member: FieldResult a, Receiver: ThisExpression }, FieldReferenceExpression b) => ReferenceEquals(a.Field, b.Field),
-            (IndexExpression { Indexer: null } a, IndexExpression { Indexer: null } b) => SameIndex(a.Index, b.Index) && SameLocation(a.Receiver, b.Receiver),
+            (IndexExpression a, IndexExpression b) when IsElement(a) && IsElement(b) => SameIndex(a.Index, b.Index, referent) && SameLocation(a.Receiver, b.Receiver, referent),
             _ => false,
         };
     }
@@ -49,7 +60,7 @@ internal static class ExchangeDecision
     {
         var root = operand;
 
-        while(root is MemberAccessExpression { Member: FieldResult } or IndexExpression { Indexer: null })
+        while(root is MemberAccessExpression { Member: FieldResult } || (root is IndexExpression element && IsElement(element)))
         {
             root = root is MemberAccessExpression access ? access.Receiver : ((IndexExpression)root).Receiver;
         }
@@ -60,14 +71,34 @@ internal static class ExchangeDecision
             : $"storage reached through {StorageLocations.NotALocation(root) ?? "a computed value"}";
     }
 
-    private static Expression Normalized(Expression operand)
+    private static bool IsElement(IndexExpression index)
     {
-        return operand is ImplicitConversionExpression { Operator: null } conversion ? Normalized(conversion.Operand) : operand;
+        return index.Indexer is null && StorageLocations.HoldsElements(index.Receiver.Type);
     }
 
-    private static bool SameIndex(Expression left, Expression right)
+    private static Field? StaticField(Expression operand)
     {
-        return (Normalized(left), Normalized(right)) switch
+        return operand switch
+        {
+            FieldReferenceExpression { Field: { Modifiers.IsStatic: true } field } => field,
+            MemberAccessExpression { Member: FieldResult { Field: { Modifiers.IsStatic: true } field } } => field,
+            _ => null,
+        };
+    }
+
+    private static Expression Normalized(Expression operand, Func<LocalVariable, Expression?> referent)
+    {
+        return operand switch
+        {
+            ImplicitConversionExpression { Operator: null } conversion => Normalized(conversion.Operand, referent),
+            LocalReferenceExpression { Local: { IsRef: true, Parameter: null } alias } when referent(alias) is { } aliased => Normalized(aliased, referent),
+            _ => operand,
+        };
+    }
+
+    private static bool SameIndex(Expression left, Expression right, Func<LocalVariable, Expression?> referent)
+    {
+        return (Normalized(left, referent), Normalized(right, referent)) switch
         {
             (LiteralExpression a, LiteralExpression b) => a.Value is not null && Equals(a.Value, b.Value),
             (LocalReferenceExpression a, LocalReferenceExpression b) => ReferenceEquals(a.Local, b.Local),

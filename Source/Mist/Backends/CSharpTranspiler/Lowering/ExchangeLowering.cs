@@ -5,7 +5,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// The exchange operators, written as calls taking each operand by reference, so that C# evaluates an operand's
 /// receiver and index once, left to right, before any value moves, and a replace stays an expression wherever it
-/// stands. The helpers belong to the backend: Standard declares nothing for them (ownership-v3 Requirement 8.10).
+/// stands. A replace names its slot's type, since C# infers none from a value such as an <c>int</c> constant
+/// stored in a <c>byte</c>. The helpers belong to the backend: Standard declares nothing for them (ownership-v3
+/// Requirement 8.10).
 /// </summary>
 internal static class ExchangeLowering
 {
@@ -28,10 +30,10 @@ internal static class ExchangeLowering
         return $"MistExchange.Swap(ref {left}, ref {right})";
     }
 
-    public static string Replace(string slot, string value)
+    public static string Replace(string slot, string value, string? slotType)
     {
         used = true;
-        return $"MistExchange.Replace(ref {slot}, {value})";
+        return slotType is null ? $"MistExchange.Replace(ref {slot}, {value})" : $"MistExchange.Replace<{slotType}>(ref {slot}, {value})";
     }
 
     public static void Emit(CSharpWriter writer)

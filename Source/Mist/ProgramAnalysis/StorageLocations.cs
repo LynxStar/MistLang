@@ -83,7 +83,7 @@ internal static class StorageLocations
         return !isStatic && ThisTiers.IsValue(Requirement.Unrefined(receiver.Type)) ? NotALocation(receiver) : null;
     }
 
-    private static bool HoldsElements(IMistType receiver)
+    public static bool HoldsElements(IMistType receiver)
     {
         return Requirement.Unrefined(receiver) is ConstructedType { Definition.FullyQualifiedName: var name }
             && (name == WellKnownTypes.Array.FullyQualifiedName

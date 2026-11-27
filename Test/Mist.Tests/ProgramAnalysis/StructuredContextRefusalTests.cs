@@ -186,6 +186,8 @@ public sealed class StructuredContextRefusalTests
 
     [Theory]
     [InlineData("name-of-a-clause-assigned", "is not reassignable.")]
+    [InlineData("name-of-a-clause-swapped", "is not reassignable.")]
+    [InlineData("name-of-a-clause-replaced", "is not reassignable.")]
     [InlineData("name-of-a-clause-passed-by-ref", "is not reassignable, so it cannot be passed as a ref argument.")]
     [InlineData("name-of-a-clause-aliased-by-a-ref-local", "is not reassignable, so it cannot be bound to ref local 'alias'.")]
     public void ANameStandingForAnAmbientValueIsNeverGivenAnother(string caseName, string expected)
@@ -199,6 +201,7 @@ public sealed class StructuredContextRefusalTests
 
     [Theory]
     [InlineData("name-of-an-ordinary-local-assigned")]
+    [InlineData("name-of-an-ordinary-local-swapped")]
     [InlineData("name-of-a-clause-passed-by-value")]
     [InlineData("name-of-a-clause-aliased-by-a-readonly-ref-local")]
     public void ReadingAContextBoundNameOrAssigningAnOrdinaryOneIsAdmitted(string caseName)

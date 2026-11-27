@@ -61,6 +61,18 @@ public sealed class ExchangeParsingTests
     }
 
     [Fact]
+    public void AForInitializerDeclaresByATake()
+    {
+        var (tokens, diagnostics) = Tokens((TokenKind.VAR, "var"), (TokenKind.IDENTIFIER, "n"), (TokenKind.COLON_EQUAL, ":="), (TokenKind.IDENTIFIER, "head"));
+
+        var inferred = Assert.IsType<ForInitializerInferredTakeForInitializerNode>(MistParser.ParseForInitializer(tokens, diagnostics));
+
+        Assert.Equal("n", inferred.Name.Lexeme);
+        Assert.Equal("head", Identifier(inferred.Source));
+        Assert.Empty(diagnostics.Entries);
+    }
+
+    [Fact]
     public void AReplaceIsAnAssignmentThatAssociatesToTheRight()
     {
         var (tokens, diagnostics) = Tokens((TokenKind.IDENTIFIER, "old"), (TokenKind.EQUAL, "="), (TokenKind.IDENTIFIER, "s"),

@@ -30,7 +30,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
                     {
                         context.Report(
                             ProgramAnalysisDiagnostics.TakeDeclarationTypeDiffers, take.Slot.Node, [take],
-                            new NameValue(local.Local.Name), DiagnosticSnapshot.Type(local.Local.Type), DiagnosticSnapshot.Type(take.Type));
+                            new NameValue(local.Local.Name), RefinementFindings.Snapshot(local.Local.Type), RefinementFindings.Snapshot(take.Type));
                     }
 
                     break;
@@ -43,7 +43,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
                     && !Assignability.Identical(swap.Left.Type, swap.Right.Type):
                     context.Report(
                         ProgramAnalysisDiagnostics.SwapTypesDiffer, swap.Node, [swap.Left, swap.Right],
-                        DiagnosticSnapshot.Type(swap.Left.Type), DiagnosticSnapshot.Type(swap.Right.Type));
+                        RefinementFindings.Snapshot(swap.Left.Type), RefinementFindings.Snapshot(swap.Right.Type));
                     break;
 
                 case ReplaceExpression { IsTake: false } replace when ExchangeDecision.NotAnOperand(replace.Slot) is null:

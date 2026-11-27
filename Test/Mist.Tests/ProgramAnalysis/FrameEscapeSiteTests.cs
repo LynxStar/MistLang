@@ -112,6 +112,30 @@ public sealed class FrameEscapeSiteTests
         AssertSite(f.Model.Analyze(new EscapeAnalyzer(), body), "MIST0266", $"cannot be stored in {destination}:");
     }
 
+    [Theory]
+    [InlineData("swapped")]
+    [InlineData("replaced")]
+    public void StackMemoryStoredByAnExchangeWhereItOutlivesTheFrameIsRefusedAtTheValue(string form)
+    {
+        var st = Local("st", f.Span);
+        var p = Parameter("p", f.Span);
+        Expression exchange = form == "swapped"
+            ? new SwapExpression(HandBuiltModel.Node(), Ref(p), Ref(st, 37), f.Model.Type("Void"))
+            : new ReplaceExpression(HandBuiltModel.Node(), Ref(p), Ref(st, 37), f.Span);
+
+        AssertSite(f.Model.Analyze(new EscapeAnalyzer(), HandBuiltModel.Block(Declare(st, f.Stackalloc()), Run(exchange))), "MIST0266", "cannot be stored in parameter 'p':");
+    }
+
+    [Fact]
+    public void TwoStackSpansOfOneFrameAreSwapped()
+    {
+        var st = Local("st", f.Span);
+        var other = Local("other", f.Span);
+        var body = HandBuiltModel.Block(Declare(st, f.Stackalloc()), Declare(other, f.Stackalloc()), Run(new SwapExpression(HandBuiltModel.Node(), Ref(st), Ref(other), f.Model.Type("Void"))));
+
+        Assert.Empty(f.Model.Analyze(new EscapeAnalyzer(), body));
+    }
+
     [Fact]
     public void StackMemoryLentBesideAHeapHolderTheCallCouldStoreItInIsRefusedAtTheArgument()
     {

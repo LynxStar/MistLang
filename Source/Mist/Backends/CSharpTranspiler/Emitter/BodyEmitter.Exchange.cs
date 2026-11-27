@@ -15,8 +15,17 @@ internal static partial class BodyEmitter
     {
         var slot = RenderLocation(replace.Slot, diagnostics);
         var value = new CSharpWriter();
-        EmitEntering(replace.Value, replace.Slot.Type, value, diagnostics);
-        writer.Append(ExchangeLowering.Replace(slot, value.ToString()));
+        if(replace is { IsTake: true, Value: DefaultExpression fill } && DefaultSynthesis.StorageZero(fill.Type) is { } zero)
+        {
+            value.Append(zero);
+        }
+        else
+        {
+            EmitEntering(replace.Value, replace.Slot.Type, value, diagnostics);
+        }
+
+        var slotType = AnonymousReach.Mentions(replace.Slot.Type) ? null : TypeNameEmitter.Emit(replace.Slot.Type);
+        writer.Append(ExchangeLowering.Replace(slot, value.ToString(), slotType));
     }
 
     private static string RenderLocation(Expression location, DiagnosticBag diagnostics)

@@ -1,4 +1,3 @@
-using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -62,6 +61,25 @@ public sealed class ExchangeDecisionTests
     }
 
     [Fact]
+    public void AnIntrinsicIndexerIsRefusedThoughTheModelBindsNoIndexerForIt()
+    {
+        var list = HandBuiltRefinements.Local(h.Sequence("List"), "list");
+
+        Assert.StartsWith("the indexer of 'List", ExchangeDecision.NotAnOperand(h.At(list, h.Literal(0L))), StringComparison.Ordinal);
+        Assert.StartsWith("storage reached through", ExchangeDecision.NotAnOperand(FieldOf(h.At(list, h.Literal(0L)), Field("Plain"))), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ABarePropertyAndAnExtensionPropertyAreRefused()
+    {
+        var count = new Property("Count", h.Int, new MemberModifiers()) { DeclaringType = owner };
+        var holder = HandBuiltRefinements.Local(owner, "holder");
+
+        Assert.Equal("property 'Count'", ExchangeDecision.NotAnOperand(new PropertyReferenceExpression(HandBuiltModel.Node(), count)));
+        Assert.Equal("extension property 'Count'", ExchangeDecision.NotAnOperand(new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), holder, count, "HolderExtensions", h.Int)));
+    }
+
+    [Fact]
     public void AFieldOfACallResultIsNotNamedFromTheScope()
     {
         var through = FieldOf(Call("Make", owner), Field("Plain"));
@@ -99,6 +117,45 @@ public sealed class ExchangeDecisionTests
     }
 
     [Fact]
+    public void AStaticFieldIsOneLocationWhetherOrNotItsTypeIsWritten()
+    {
+        var shared = new Field("Shared", h.Int, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
+        var qualified = FieldOf(new TypeReferenceExpression(HandBuiltModel.Node(), owner), shared);
+        var bare = new FieldReferenceExpression(HandBuiltModel.Node(), shared);
+
+        Assert.True(ExchangeDecision.SameLocation(qualified, bare));
+        Assert.True(ExchangeDecision.SameLocation(bare, qualified));
+        Assert.False(ExchangeDecision.SameLocation(qualified, new FieldReferenceExpression(HandBuiltModel.Node(), Field("Plain"))));
+    }
+
+    [Fact]
+    public void ARefLocalIsTheLocationItWasBoundTo()
+    {
+        var a = new LocalVariable("a", h.Int);
+        var alias = new LocalVariable("alias", h.Int) { IsRef = true };
+        var other = new LocalVariable("other", h.Int) { IsRef = true };
+        Expression? bound(LocalVariable local)
+        {
+            return ReferenceEquals(local, alias) ? HandBuiltRefinements.Read(a) : null;
+        }
+
+        Assert.True(ExchangeDecision.SameLocation(HandBuiltRefinements.Read(alias), HandBuiltRefinements.Read(a), bound));
+        Assert.True(ExchangeDecision.SameLocation(HandBuiltRefinements.Read(a), HandBuiltRefinements.Read(alias), bound));
+        Assert.False(ExchangeDecision.SameLocation(HandBuiltRefinements.Read(alias), HandBuiltRefinements.Read(a)));
+        Assert.False(ExchangeDecision.SameLocation(HandBuiltRefinements.Read(other), HandBuiltRefinements.Read(a), bound));
+    }
+
+    [Fact]
+    public void ABackingFieldIsTheSameLocationOnlyForItsOwnProperty()
+    {
+        var count = new Property("Count", h.Int, new MemberModifiers()) { DeclaringType = owner };
+        var size = new Property("Size", h.Int, new MemberModifiers()) { DeclaringType = owner };
+
+        Assert.True(ExchangeDecision.SameLocation(new BackingFieldReferenceExpression(HandBuiltModel.Node(), count), new BackingFieldReferenceExpression(HandBuiltModel.Node(), count)));
+        Assert.False(ExchangeDecision.SameLocation(new BackingFieldReferenceExpression(HandBuiltModel.Node(), count), new BackingFieldReferenceExpression(HandBuiltModel.Node(), size)));
+    }
+
+    [Fact]
     public void ElementsAreTheSameOnlyAtOneLiteralOrOneLocalIndex()
     {
         var items = new LocalVariable("items", h.Sequence());
@@ -109,13 +166,6 @@ public sealed class ExchangeDecisionTests
         Assert.True(ExchangeDecision.SameLocation(h.At(HandBuiltRefinements.Read(items), HandBuiltRefinements.Read(i)), h.At(HandBuiltRefinements.Read(items), HandBuiltRefinements.Read(i))));
         Assert.False(ExchangeDecision.SameLocation(h.At(HandBuiltRefinements.Read(items), h.Literal(0L)), h.At(HandBuiltRefinements.Read(items), h.Literal(1L))));
         Assert.False(ExchangeDecision.SameLocation(h.At(HandBuiltRefinements.Read(items), HandBuiltRefinements.Read(i)), h.At(HandBuiltRefinements.Read(items), HandBuiltRefinements.Read(j))));
-    }
-
-    [Fact]
-    public void ATakeFillUsesItsOwnRefusal()
-    {
-        Assert.Same(ProgramAnalysisDiagnostics.TakeSourceNotDefaultable, DefaultabilityAnalyzer.Refusal(fillsATake: true));
-        Assert.Same(ProgramAnalysisDiagnostics.NotDefaultable, DefaultabilityAnalyzer.Refusal(fillsATake: false));
     }
 
     [Fact]

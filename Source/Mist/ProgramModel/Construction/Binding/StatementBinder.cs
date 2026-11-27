@@ -546,6 +546,9 @@ internal static class StatementBinder
                 return BindLocalDeclaration(
                     varDecl, varDecl.Name, varDecl.Initializer, null, null, false, ctx, context);
 
+            case ForInitializerTypedTakeForInitializerNode or ForInitializerInferredTakeForInitializerNode:
+                return ExchangeBinder.BindDeclaration(node, ctx, context);
+
             case ForInitializerExpressionForInitializerNode expr:
                 {
                     var expression = ExpressionBinder.BindExpression(expr.Expression, ctx, context);

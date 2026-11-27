@@ -23,6 +23,7 @@ public sealed class ExchangeFlowTests
 
         Assert.Equal(Order(evaluated, items, position, value, slot, replace).Order(), Order(evaluated, items, position, value, slot, replace));
         _ = Assert.Single(evaluated, node => ReferenceEquals(node, slot));
+        _ = Assert.Single(evaluated, node => ReferenceEquals(node, position));
     }
 
     [Fact]

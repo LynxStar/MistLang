@@ -1,3 +1,4 @@
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -25,9 +26,19 @@ public sealed class ExchangeBindingTests : ProgramModelProbe
                 this.Next = next;
             }
         }
+
+        public owned class Cell
+        {
+            public Cell? Next;
+
+            public Cell()
+            {
+                this.Next = void;
+            }
+        }
         """;
 
-    protected override string Preamble { get; } = "var holder = new Node(1, void); var a = 1; var b = 2;";
+    protected override string Preamble { get; } = "var holder = new Node(1, void); var a = 1; var b = 2; var cell = new Cell();";
 
     [Fact]
     public void ASwapBindsBothOperandsAsLocations()
@@ -41,24 +52,65 @@ public sealed class ExchangeBindingTests : ProgramModelProbe
     [Fact]
     public void ATakeIntoAnExistingLocationAssignsTheReplaceOfItsSourceWithItsDefault()
     {
-        var assignment = Assert.IsType<AssignmentExpression>(Assert.IsType<ExpressionStatement>(BodyIn("Node? held = void; held := holder.Next;").Statements[^1]).Expression);
+        var assignment = Assert.IsType<AssignmentExpression>(Assert.IsType<ExpressionStatement>(BodyIn("int held = 0; held := a;").Statements[^1]).Expression);
 
         var taken = Assert.IsType<ReplaceExpression>(assignment.Value);
         Assert.True(taken.IsTake);
         Assert.Equal("held", Assert.IsType<LocalReferenceExpression>(assignment.Target).Local.Name);
-        Assert.Equal("Next", Assert.IsType<MemberAccessExpression>(taken.Slot).MemberName);
+        Assert.Equal("a", Assert.IsType<LocalReferenceExpression>(taken.Slot).Local.Name);
         Assert.Same(taken.Slot.Type, Assert.IsType<DefaultExpression>(taken.Value).Type);
+    }
+
+    [Theory]
+    [InlineData("Node? held = void; held := holder.Next;")]
+    [InlineData("Node | string | void wide = \"w\"; var held := wide;")]
+    public void ATakeFromASourceThatCanHoldVoidLeavesVoidBehind(string statements)
+    {
+        var last = BodyIn(statements).Statements[^1];
+        var value = last is LocalDeclarationStatement declaration ? declaration.Initializer : Assert.IsType<AssignmentExpression>(Assert.IsType<ExpressionStatement>(last).Expression).Value;
+
+        var taken = Assert.IsType<ReplaceExpression>(value);
+        Assert.Equal(VoidReading.Absence, Assert.IsType<VoidLiteralExpression>(taken.Value).Reading);
+        Assert.Same(taken.Slot.Type, taken.Value.Type);
     }
 
     [Fact]
     public void ATakeDeclarationIsALocalInitializedByTheTake()
     {
-        var typed = DeclarationIn("owned Node? top := holder.Next;", "");
+        var typed = DeclarationIn("owned Cell? top := cell.Next;", "");
         var inferred = DeclarationIn("var top := holder.Next;", "");
 
         Assert.True(Assert.IsType<ReplaceExpression>(typed.Initializer).IsTake);
         Assert.Equal(OwnershipKind.Owned, typed.Local.Ownership);
         Assert.Same(Assert.IsType<ReplaceExpression>(inferred.Initializer).Type, inferred.Local.Type);
+    }
+
+    [Theory]
+    [InlineData("for (var n := holder.Next; n is Node; n = void) { }")]
+    [InlineData("for (Node? n := holder.Next; n is Node; n = void) { }")]
+    public void AForInitializerDeclaresItsLocalByATake(string loop)
+    {
+        var initializer = Assert.IsType<LocalDeclarationStatement>(Assert.IsType<ForStatement>(BodyIn(loop).Statements[^1]).Initializer);
+
+        Assert.Equal("n", initializer.Local.Name);
+        Assert.True(Assert.IsType<ReplaceExpression>(initializer.Initializer).IsTake);
+    }
+
+    [Theory]
+    [InlineData("Node? cur = holder; cur ??= new Node(0, void); cur := cur.Next;")]
+    [InlineData("Node? cur = holder; cur ??= new Node(0, void); Node? old = cur =: cur.Next;")]
+    [InlineData("Node? cur = holder; cur ??= new Node(0, void); cur :=: cur.Next;")]
+    public void AnOperandReadThroughANarrowedLocalIsBoundBeforeTheExchangeWidensIt(string statements)
+    {
+        Assert.Empty(BuildRun(statements).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+    }
+
+    [Fact]
+    public void AnExchangeWidensItsLocalOperandForWhatFollows()
+    {
+        var errors = BuildRun("Node? cur = holder; cur ??= new Node(0, void); cur := cur.Next; var after = cur.Next;").Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+
+        Assert.Equal("MIST0301", Assert.Single(errors).Number.Value);
     }
 
     [Fact]

@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
@@ -12,6 +13,11 @@ namespace Mist.Tests.Backend;
 public sealed class ExchangeEmissionTests
 {
     private readonly HandBuiltModel model = new();
+
+    public ExchangeEmissionTests()
+    {
+        model.Type("Int32").Modifiers = new MemberModifiers { IsIntrinsic = true };
+    }
 
     private IMistType Int => model.Type("Int32");
 
@@ -32,7 +38,28 @@ public sealed class ExchangeEmissionTests
         var slot = new IndexExpression(HandBuiltModel.Node(), items, Call("Next"), Int);
         var replace = new ReplaceExpression(HandBuiltModel.Node(), slot, HandBuiltModel.Literal(Int, 9), Int);
 
-        Assert.Equal("MistExchange.Replace(ref items[Next()], 9)", Emit(replace));
+        Assert.Equal("MistExchange.Replace<int>(ref items[Next()], 9)", Emit(replace));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AReplaceNamesItsSlotsTypeSoANarrowSlotTakesAnIntConstant()
+    {
+        var small = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("small", model.Type("Byte")));
+        var replace = new ReplaceExpression(HandBuiltModel.Node(), small, HandBuiltModel.Literal(Int, 7), small.Type);
+
+        Assert.Equal("MistExchange.Replace<byte>(ref small, 7)", Emit(replace));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ATakeFromAnOptionalLeavesAbsenceBehind()
+    {
+        var optional = model.Interner.GetOrCreateUnionType([Int, model.Type("Void")]);
+        var source = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("b", optional));
+        var taken = new ReplaceExpression(HandBuiltModel.Node(), source, new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, optional), optional, isTake: true);
+
+        Assert.Equal("MistExchange.Replace<int?>(ref b, null)", Emit(taken));
     }
 
     [Fact]
@@ -42,7 +69,33 @@ public sealed class ExchangeEmissionTests
         var taken = new ReplaceExpression(HandBuiltModel.Node(), Local("b"), new DefaultExpression(HandBuiltModel.Node(), Int), Int, isTake: true);
         var take = new AssignmentExpression(HandBuiltModel.Node(), Local("a"), taken, Int);
 
-        Assert.StartsWith("a = MistExchange.Replace(ref b, ", Emit(take), StringComparison.Ordinal);
+        Assert.Equal("a = MistExchange.Replace<int>(ref b, default(int))", Emit(take));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void TheHelpersAreWrittenOnlyWhenAnOperatorWasLowered()
+    {
+        ExchangeLowering.Reset();
+        Assert.False(ExchangeLowering.Used());
+
+        _ = ExchangeLowering.Swap("a", "b");
+        Assert.True(ExchangeLowering.Used());
+
+        ExchangeLowering.Reset();
+        _ = ExchangeLowering.Replace("a", "1", "int");
+        Assert.True(ExchangeLowering.Used());
+        ExchangeLowering.Reset();
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AReplaceWhoseResultIsUnusedIsAStatementAsItIsWithoutADiscard()
+    {
+        var writer = new CSharpWriter();
+        BodyEmitter.EmitStatement(new ExpressionStatement(new ReplaceExpression(HandBuiltModel.Node(), Local("a"), HandBuiltModel.Literal(Int, 1), Int)), writer, new DiagnosticBag());
+
+        Assert.Equal("MistExchange.Replace<int>(ref a, 1);", writer.ToString().Trim());
     }
 
     [Fact]

@@ -91,6 +91,28 @@ public sealed class ResultFlowTests
         Assert.Equal(Mist.Common.Diagnostics.ProgramAnalysisDiagnostics.ResultErrorIsNotIdentity.Number, finding.Number);
     }
 
+    [Theory]
+    [InlineData("taken")]
+    [InlineData("replaced")]
+    public void AProvenErrorMovedOutByAnExchangeIsStillAnErrorWhereItLandsAndNotWhereItLeft(string form)
+    {
+        var error = new LocalVariable("error", shapes.Text) { IsKnownResultError = true };
+        var landed = new LocalVariable("landed", shapes.Text);
+        var known = new IsPatternExpression(Node(), Literal(shapes.Text, "failure"), new CatchAllPattern(Node(), shapes.Text, error), shapes.Boolean);
+        var moved = new ReplaceExpression(
+            Node(), new LocalReferenceExpression(Node(), error),
+            form == "taken" ? new DefaultExpression(Node(), shapes.Text) : Literal(shapes.Text, "plain"), shapes.Text, isTake: form == "taken");
+        var landedIdentity = new ResultIdentityExpression(Node(3), new LocalReferenceExpression(Node(3), landed));
+        var leftIdentity = new ResultIdentityExpression(Node(4), new LocalReferenceExpression(Node(4), error));
+        var body = Block(new IfStatement(known, Block(
+            new LocalDeclarationStatement(landed, moved), new ExpressionStatement(landedIdentity), new ExpressionStatement(leftIdentity)), null));
+
+        var finding = Assert.Single(shapes.Built.Analyze(new ResultAnalyzer(), body));
+
+        Assert.Equal(Mist.Common.Diagnostics.ProgramAnalysisDiagnostics.ResultErrorIsNotIdentity.Number, finding.Number);
+        Assert.Equal(4, finding.Position().Start.Column);
+    }
+
     [Fact]
     public void AFreshResultInspectionRetainsItsCarrierUntilTheBoundPayloadTransfers()
     {

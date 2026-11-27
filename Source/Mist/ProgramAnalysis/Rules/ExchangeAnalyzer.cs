@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -9,6 +10,11 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
 
     public void Analyze(AnalysisContext context)
     {
+        var referents = context.Nodes.OfType<LocalDeclarationStatement>()
+            .Where(declaration => declaration.Local is { IsRef: true, Parameter: null } && declaration.Initializer is not null)
+            .DistinctBy(declaration => declaration.Local)
+            .ToDictionary(declaration => declaration.Local, declaration => declaration.Initializer!);
+
         foreach(var node in context.Nodes)
         {
             switch(node)
@@ -24,7 +30,7 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
 
                 case AssignmentExpression assignment when Exchanges.TakeOf(assignment) is { } take:
                     if(Judge(context, assignment.Target, "take into", ":=") && ExchangeDecision.NotAnOperand(take.Slot) is null
-                        && ExchangeDecision.SameLocation(assignment.Target, take.Slot))
+                        && ExchangeDecision.SameLocation(assignment.Target, take.Slot, local => referents.GetValueOrDefault(local)))
                     {
                         context.Report(ProgramAnalysisDiagnostics.TakeFromItself, assignment.Node, [assignment.Target, take.Slot], new NameValue(Describe(take.Slot)));
                     }

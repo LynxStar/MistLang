@@ -137,6 +137,26 @@ public sealed class OwnedProvenanceTests
         Assert.Empty(model.Analyze(new OwnershipAnalyzer(), body, [], probe, run));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("a tuple literal", false)]
+    [InlineData("a spread read of an owned local", false)]
+    [InlineData("a spread read of a borrowed local", true)]
+    public void AnOwnedTupleElementIsClonedOnlyFromALease(string source, bool cloned)
+    {
+        var engine = Lease(OwnershipKind.Owned, readonlyRef: false).Type;
+        var pair = new TupleType([engine, engine]);
+        var holder = new LocalVariable("pair", pair) { Ownership = source == "a spread read of an owned local" ? OwnershipKind.Owned : OwnershipKind.Borrowed };
+        Expression value = source == "a tuple literal"
+            ? new TupleLiteralExpression(HandBuiltModel.Node(), [new NewExpression(HandBuiltModel.Node(), engine, [], null, [], []), new NewExpression(HandBuiltModel.Node(), engine, [], null, [], [])], [null, null], pair)
+            : new MemberAccessExpression(HandBuiltModel.Node(90), new LocalReferenceExpression(HandBuiltModel.Node(), holder), "Item1", engine);
+
+        var bound = OwnedProvenance.At(NoClones, OwnershipKind.Owned, value);
+
+        Assert.Equal(cloned, bound is CloneExpression);
+        Assert.True(cloned || ReferenceEquals(bound, value));
+    }
+
     private static LocalVariable Lease(OwnershipKind tier, bool readonlyRef)
     {
         var engine = HandBuiltModel.Class("Engine");

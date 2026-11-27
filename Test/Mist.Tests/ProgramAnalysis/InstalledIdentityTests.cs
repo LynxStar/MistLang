@@ -220,10 +220,13 @@ public sealed class InstalledIdentityTests
         var lease = f.Local("lease", r.Type, ownership);
         var rebound = HandBuiltModel.Block(Declare(r, Fresh(r.Type)), With(Ref(r), HandBuiltModel.Block(
             Declare(lease, Ref(r)), Run(Assign(r, Fresh(r.Type))), Run(f.Count(r)), Run(Drop(r)))));
+        var afterTheLoan = HandBuiltModel.Block(Declare(r, Fresh(r.Type)), With(Ref(r), HandBuiltModel.Block(
+            HandBuiltModel.Block(Declare(lease, Ref(r)), Run(f.Count(lease))), Run(Assign(r, Fresh(r.Type))), Run(f.Count(r)), Run(Drop(r)))));
         var retained = HandBuiltModel.Block(Declare(r, Fresh(r.Type)), With(Ref(r), HandBuiltModel.Block(
             Declare(lease, Ref(r)), Run(Assign(r, Fresh(r.Type))), Run(Drop(lease)))));
 
         Assert.Equal(["MIST0229"], Analyze(rebound).Select(diagnostic => diagnostic.Number.Value));
+        Assert.Empty(Analyze(afterTheLoan));
         Assert.Contains(Analyze(retained), diagnostic => diagnostic.Number.Value == "MIST0479");
     }
 

@@ -46,6 +46,69 @@ public sealed class LocalWriteFlowTests
     }
 
     [Theory]
+    [InlineData("dead before the write", false)]
+    [InlineData("read after the write", true)]
+    [InlineData("read earlier in the loop that writes", true)]
+    public void AnInferredViewRefusesRebindingItsLenderOnlyWhileItIsStillRead(string view, bool refused)
+    {
+        var a = Local("a", f.Engine, OwnershipKind.Owned);
+        var seen = Local("view", f.Engine, infers: true);
+        var rebind = Run(Assign(Ref(a, 37), New(f.Engine)));
+        Statement[] uses = view switch
+        {
+            "dead before the write" => [Run(Pass(Read(), Ref(seen))), rebind, Run(Pass(Keep(), Ref(a)))],
+            "read after the write" => [rebind, Run(Pass(Read(), Ref(seen)))],
+            _ => [new WhileStatement(HandBuiltModel.Literal(f.Int32, 1L), HandBuiltModel.Block(Run(Pass(Read(), Ref(seen))), rebind))],
+        };
+
+        var found = Analyze([Declare(a, New(f.Engine)), Declare(seen, Ref(a)), .. uses]);
+
+        Assert.Equal(refused ? ["MIST0229"] : [], found.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Theory]
+    [InlineData("the whole holder rebound", "MIST0234")]
+    [InlineData("a call that writes the lent field", "MIST0235")]
+    public void AnInferredViewOfAFieldRefusesWritingItThroughItsHolder(string write, string expected)
+    {
+        var rig = Local("rig", f.Rig, OwnershipKind.Owned);
+        var first = Local("first", f.Engine, infers: true);
+        var reset = f.Body(f.Rig, "Reset", ThisTier.Borrowed, Run(Assign(Access(This(f.Rig), f.First), New(f.Engine))));
+        Statement writing = write == "the whole holder rebound" ? Run(Assign(Ref(rig, 37), New(f.Rig))) : Run(CallOn(Ref(rig), reset, 37));
+
+        var found = Analyze(Declare(rig, New(f.Rig)), Declare(first, Access(Ref(rig), f.First)), writing, Run(Pass(Read(), Ref(first))));
+
+        Assert.Equal([expected], found.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Fact]
+    public void AWriteThroughASlotBorrowIsJudgedOnTheParameterItself()
+    {
+        var slot = Bound(new Parameter("s", f.Engine, new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Borrowed)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(37) });
+        var seen = Local("view", f.Engine, infers: true);
+
+        var found = Analyze(Declare(seen, Ref(slot)), Run(Assign(Ref(slot, 37), New(f.Engine))), Run(Pass(Read(), Ref(seen))));
+
+        Assert.Equal(["MIST0229"], found.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Theory]
+    [InlineData("an assignment")]
+    [InlineData("a replace")]
+    public void AStoreThatMovesItsOwnTargetIsOneUseAfterMove(string store)
+    {
+        var e = Local("e", f.Engine, OwnershipKind.Owned);
+        Statement moving = store == "an assignment"
+            ? Run(Assign(Ref(e), Ref(e, 37)))
+            : Declare(Local("old", f.Engine, OwnershipKind.Owned), new ReplaceExpression(HandBuiltModel.Node(), Ref(e), Ref(e, 37), f.Engine));
+
+        var found = Analyze(Declare(e, New(f.Engine)), moving);
+
+        Assert.Equal(["MIST0227"], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal(37, Assert.IsType<SourceRange>(found[0].Location).Offset);
+    }
+
+    [Theory]
     [InlineData(OwnershipKind.Frozen, false, true)]
     [InlineData(OwnershipKind.Borrowed, false, true)]
     [InlineData(OwnershipKind.Unrestricted, true, false)]
@@ -126,6 +189,17 @@ public sealed class LocalWriteFlowTests
         var found = Analyze(statements);
 
         Assert.Equal(refused ? ["MIST0568"] : [], found.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Theory]
+    [InlineData("an assignment")]
+    [InlineData("a replace")]
+    public void ASlotBorrowOwnsWhatItIsGiven(string store)
+    {
+        var slot = Bound(new Parameter("s", f.Engine, new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Borrowed)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(37) });
+        Expression given = store == "an assignment" ? Assign(Ref(slot), New(f.Engine)) : new ReplaceExpression(HandBuiltModel.Node(), Ref(slot), New(f.Engine), f.Engine);
+
+        Assert.Empty(Analyze(Run(given)));
     }
 
     private IReadOnlyList<Diagnostic> Analyze(params Statement[] statements)

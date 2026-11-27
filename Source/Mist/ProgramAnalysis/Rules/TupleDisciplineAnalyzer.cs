@@ -4,19 +4,20 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// A STAND-IN for the gap ownership-v3 records under Requirement 14: nothing drops or tracks a tuple member by member,
-/// so a tuple whose members carry a discipline (<see cref="OwnedTypes.UndroppedTuple"/>) may not exist. Fields and type
-/// arguments are refused where they are declared; this closes the rest. A value of such a type is created only by a
-/// tuple literal that is not taken apart where it is written, and is held only by a declaration that writes the type,
-/// so those two are refused and every other holder -- an inferred local, a deconstruction target -- can only be given
-/// a value one of them already refused. A literal whose destination is a declaration refused here or by the
-/// declaration rules is not reported again.
+/// A STAND-IN for a gap no spec records yet: nothing drops or tracks a tuple member by member, so a tuple whose members
+/// carry a discipline (<see cref="OwnedTypes.UndroppedTuple"/>) may not exist. Fields and constrained type arguments
+/// are refused where they are declared; this closes the rest. A value of such a type is created only by a tuple literal
+/// that is not taken apart where it is written, and is held only by a declaration that writes the type, so those two
+/// are refused and every other holder -- an inferred local, a deconstruction target, a type parameter -- can only be
+/// given a value one of them already refused. A literal is not reported again only where its destination is a Mist
+/// declaration that writes the tuple type itself, which this rule or the declaration rules refuse.
 /// </summary>
 internal sealed class TupleDisciplineAnalyzer : IProgramAnalyzer
 {
@@ -28,8 +29,7 @@ internal sealed class TupleDisciplineAnalyzer : IProgramAnalyzer
 
         foreach(var site in DeclarationSites.Of(context))
         {
-            if(site is { At: { } at, Kind: SiteKind.Parameter or SiteKind.OperatorParameter or SiteKind.IndexerParameter or SiteKind.Return or SiteKind.OperatorResult or SiteKind.CastResult }
-                && context.IsInSource(at) && OwnedTypes.UndroppedTuple(site.Type) && DeclarationTiers.Judge(site, clones) is null)
+            if(site is { At: { } at } && Judged(site.Kind) && context.IsInSource(at) && OwnedTypes.UndroppedTuple(site.Type) && DeclarationTiers.Judge(site, clones) is null)
             {
                 Report(context, at, Holder(site), site.Type);
             }
@@ -57,6 +57,12 @@ internal sealed class TupleDisciplineAnalyzer : IProgramAnalyzer
         }
     }
 
+    private static bool Judged(SiteKind kind)
+    {
+        return kind is SiteKind.Parameter or SiteKind.OperatorParameter or SiteKind.IndexerParameter or SiteKind.LambdaParameter
+            or SiteKind.Return or SiteKind.OperatorResult or SiteKind.CastResult or SiteKind.LocalFunctionResult;
+    }
+
     private static bool Written(SyntaxNode declaration)
     {
         return declaration is TypedVariableDeclarationVariableDeclarationStatementNode or ForInitializerVariableDeclarationForInitializerNode;
@@ -74,22 +80,40 @@ internal sealed class TupleDisciplineAnalyzer : IProgramAnalyzer
         var declared = parents.TryGetValue(node, out var destination) ? destination switch
         {
             LocalDeclarationStatement { Local: { DeclarationNode: { } at } local } declaration when ReferenceEquals(declaration.Initializer, node) && Written(at) => local.Type,
-            ReturnStatement { TargetType: { } returned } => returned,
-            InvocationExpression invocation => At(invocation.Arguments, node, invocation.ParameterTypes),
-            NewExpression creation => At(creation.Arguments, node, creation.Constructor?.ParametersList.ConvertAll(parameter => parameter.Type)),
+            ReturnStatement { TargetType: { } returned } when !InLambda(destination, parents) => returned,
+            InvocationExpression invocation => At(invocation.Arguments, node, invocation.Parameters),
+            NewExpression creation => At(creation.Arguments, node, creation.Constructor?.ParametersList),
             _ => null,
         } : null;
 
         return declared is not null && OwnedTypes.UndroppedTuple(declared);
     }
 
-    private static IMistType? At(IReadOnlyList<Expression> arguments, object argument, IReadOnlyList<IMistType>? types)
+    private static bool InLambda(object node, IReadOnlyDictionary<object, object> parents)
+    {
+        while(parents.TryGetValue(node, out var parent))
+        {
+            switch(parent)
+            {
+                case LambdaExpression:
+                    return true;
+                case LocalFunctionStatement:
+                    return false;
+            }
+
+            node = parent;
+        }
+
+        return false;
+    }
+
+    private static IMistType? At(IReadOnlyList<Expression> arguments, object argument, IReadOnlyList<Parameter>? parameters)
     {
         for(var i = 0; i < arguments.Count; i++)
         {
             if(ReferenceEquals(arguments[i], argument))
             {
-                return types is not null && i < types.Count ? types[i] : null;
+                return parameters is not null && CallArguments.ParameterAt(parameters, i) is { DeclarationNode: not null } parameter ? parameter.Type : null;
             }
         }
 
@@ -100,7 +124,7 @@ internal sealed class TupleDisciplineAnalyzer : IProgramAnalyzer
     {
         return site.Kind switch
         {
-            SiteKind.Return or SiteKind.OperatorResult or SiteKind.CastResult => $"the result of '{site.Name}'",
+            SiteKind.Return or SiteKind.OperatorResult or SiteKind.CastResult or SiteKind.LocalFunctionResult => $"the result of '{site.Name}'",
             _ => $"parameter '{site.Name}'",
         };
     }

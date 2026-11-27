@@ -61,6 +61,7 @@ public sealed class HandOutRefusalTests
     [InlineData("user conversion operand")]
     [InlineData("extension property of an abstract type")]
     [InlineData("argument of a specialized extension member")]
+    [InlineData("initializer entry")]
     public void AnOwnedValueHandedOutAsASharedReferenceIsOneReportAndStaysLive(string site)
     {
         var e = Written("e", f.Engine, OwnershipKind.Owned);
@@ -130,9 +131,9 @@ public sealed class HandOutRefusalTests
             "local function reading this, as a function value" => Declare(new LocalVariable("g", function), new FunctionReferenceExpression(HandBuiltModel.Node(37), null, look.Function, function)),
             _ => new ReturnStatement(new FunctionReferenceExpression(HandBuiltModel.Node(37), null, look.Function, function), function),
         };
-        var member = f.Body(f.Engine, "Use", ThisTier.Borrowed, look, statement);
+        var member = f.Body(f.Engine, "Use", ThisTier.Owned, look, statement, Run(Pass(keep, This(f.Engine))));
 
-        var diagnostic = Assert.Single(f.Model.Analyze(new HandOutAnalyzer(), member.Body, owner: f.Engine, member: member));
+        var diagnostic = Assert.Single(AllOwnershipRules(member.Body!, f.Engine, member));
 
         Assert.Equal("MIST0486", diagnostic.Number.Value);
         Assert.Contains("'this'", diagnostic.Message);
@@ -231,9 +232,10 @@ public sealed class HandOutRefusalTests
             "an owned local in an async block" => Run(new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(Run(Pass(measure, Ref(owned, 37)))), f.Int32, false)),
             _ => Run(new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(Run(Pass(stash, Conversion(Ref(lent, 37), shape)))), f.Int32, false)),
         };
+        var read = Static("Read", f.Void, Declared("e", f.Engine, OwnershipKind.Unrestricted, isRef: true));
         var body = captured.StartsWith("an owned", StringComparison.Ordinal)
             ? HandBuiltModel.Block(Declare(owned, New(f.Engine)), task, Run(Pass(keep, Ref(owned))))
-            : HandBuiltModel.Block(task);
+            : HandBuiltModel.Block(task, Run(Pass(read, Ref(lent))));
 
         var diagnostic = Assert.Single(AllOwnershipRules(body));
 
@@ -281,7 +283,8 @@ public sealed class HandOutRefusalTests
         {
             "declaration" => Declare(s, Conversion(e, shape)),
             "argument" => Run(Pass(stash, Conversion(e, shape))),
-            "return" => new ReturnStatement(Conversion(e, shape), shape),
+            "return" => new IfStatement(new LiteralExpression(HandBuiltModel.Node(), true, f.Int32), HandBuiltModel.Block(new ReturnStatement(Conversion(e, shape), shape)), null),
+            "initializer entry" => Run(Holder(Conversion(e, shape))),
             "cast" => Declare(s, new CastExpression(HandBuiltModel.Node(), e, shape, [], shape)),
             "as" => Declare(s, new AsExpression(HandBuiltModel.Node(), e, shape, AsConversionKind.Widening, null, shape)),
             "pattern" => Run(new IsPatternExpression(HandBuiltModel.Node(), e, new TypeTestPattern(HandBuiltModel.Node(), shape, s), f.Int32)),
@@ -345,13 +348,21 @@ public sealed class HandOutRefusalTests
         return new BinaryExpression(HandBuiltModel.Node(), e, BinaryOperatorKind.Add, new LiteralExpression(HandBuiltModel.Node(), 1, f.Int32), f.Int32) { Operator = plus };
     }
 
-    private IReadOnlyList<Diagnostic> AllOwnershipRules(Block body)
+    private IReadOnlyList<Diagnostic> AllOwnershipRules(Block body, MistType? owner = null, object? member = null)
     {
         return
         [
-            .. f.Model.Analyze(new OwnershipAnalyzer(), body), .. f.Model.Analyze(new HandOutAnalyzer(), body),
-            .. f.Model.Analyze(new TierAnalyzer(), body), .. f.Model.Analyze(new EscapeAnalyzer(), body),
+            .. f.Model.Analyze(new OwnershipAnalyzer(), body, owner: owner, member: member), .. f.Model.Analyze(new HandOutAnalyzer(), body, owner: owner, member: member),
+            .. f.Model.Analyze(new TierAnalyzer(), body, owner: owner, member: member), .. f.Model.Analyze(new EscapeAnalyzer(), body, owner: owner, member: member),
         ];
+    }
+
+    private NewExpression Holder(Expression value)
+    {
+        var holder = Class("Shelf", default);
+        var held = Hold(holder, "S", shape);
+
+        return new NewExpression(HandBuiltModel.Node(), holder, [], null, [new ObjectInitializerAssignment(HandBuiltModel.Node(), "S", value, shape, member: new FieldResult(held, holder, []))], []);
     }
 
     private static ImplicitConversionExpression Conversion(Expression value, IMistType to)

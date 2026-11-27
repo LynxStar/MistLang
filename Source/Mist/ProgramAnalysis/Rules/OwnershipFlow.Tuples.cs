@@ -7,15 +7,15 @@ namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
 /// A tuple literal that is not taken apart where it is written builds an owned tuple, so each owned value it holds
-/// moves into it (ownership-v3 Requirement 4.4). One that holds a value whose discipline a tuple cannot keep is refused
-/// and changes nothing (<see cref="TupleDisciplineAnalyzer"/>). A deconstruction declaration gives each target its
+/// moves into it (ownership-v3 Requirement 4.4). One that holds a value whose discipline a tuple cannot keep
+/// (<see cref="TupleDisciplineAnalyzer"/>), or a member 4.4 refuses, is refused and changes nothing. A deconstruction declaration gives each target its
 /// element as a declaration gives its local a value; one over a tuple not written as a literal consumes it whole.
 /// </summary>
 internal sealed partial class OwnershipFlow
 {
     private bool Builds(TupleLiteralExpression tuple)
     {
-        return OwnedSlots.IsOwnedValue(tuple.Type) && !OwnedTypes.UndroppedTuple(tuple.Type) && !Deconstructions.IsSplit(tuple, parents);
+        return OwnedDestinations.Builds(tuple, parents, OwnedSlots.Clones);
     }
 
     private State Built(State state, TupleLiteralExpression tuple)

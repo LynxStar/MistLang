@@ -94,8 +94,7 @@ internal static class OwnedDestinations
 
                 break;
 
-            case TupleLiteralExpression literal when OwnedTypes.IsOwnedValue(literal.Type, context.Model.Clones) && !OwnedTypes.UndroppedTuple(literal.Type)
-                && !Deconstructions.IsSplit(literal, parents):
+            case TupleLiteralExpression literal when Builds(literal, parents, context.Model.Clones):
                 foreach(var element in literal.Elements.Where(element => OwnedTypes.IsOwnedValue(element.Type, context.Model.Clones)))
                 {
                     Require(context, element, "an owned tuple", method, origins);
@@ -143,7 +142,8 @@ internal static class OwnedDestinations
                 Require(context, operand, "the call its spread fills", method, origins);
             }
 
-            Arguments(context, [.. arguments.Where(pair => !consumed.Any(spread => spread.Slots.Any(slot => ReferenceEquals(slot.Argument, pair.Argument))))], method, origins);
+            var whole = consumed.Concat(RefusedSpreads(node, arguments, context.Model.TypeInterner)).ToList();
+            Arguments(context, [.. arguments.Where(pair => !whole.Any(spread => spread.Slots.Any(slot => ReferenceEquals(slot.Argument, pair.Argument))))], method, origins);
         }
 
         var nested = storesJudgedByPurity && node is not (LambdaExpression or LocalFunctionStatement);
@@ -157,8 +157,26 @@ internal static class OwnedDestinations
     internal static IEnumerable<(Expression Operand, IReadOnlyList<(Expression Argument, Parameter Parameter)> Slots)> ConsumedSpreads(
         object call, IReadOnlyList<(Expression Argument, Parameter Parameter)> pairs, TypeInterner? interner)
     {
+        return Spreads(call, pairs, interner, refused: false);
+    }
+
+    internal static bool Builds(TupleLiteralExpression literal, IReadOnlyDictionary<object, object> parents, CloneDerivation clones)
+    {
+        return OwnedTypes.IsOwnedValue(literal.Type, clones) && !OwnedTypes.UndroppedTuple(literal.Type) && !Deconstructions.IsSplit(literal, parents)
+            && literal.Elements.All(element => OwnedTypes.Holdable(element.Type, clones));
+    }
+
+    private static IEnumerable<(Expression Operand, IReadOnlyList<(Expression Argument, Parameter Parameter)> Slots)> RefusedSpreads(
+        object call, IReadOnlyList<(Expression Argument, Parameter Parameter)> pairs, TypeInterner? interner)
+    {
+        return Spreads(call, pairs, interner, refused: true);
+    }
+
+    private static IEnumerable<(Expression Operand, IReadOnlyList<(Expression Argument, Parameter Parameter)> Slots)> Spreads(
+        object call, IReadOnlyList<(Expression Argument, Parameter Parameter)> pairs, TypeInterner? interner, bool refused)
+    {
         return Deconstructions.Spreads(pairs).Where(spread => Deconstructions.Consumes(spread.Slots, parameter => HandOuts.Foreign(Callee(call), parameter))
-            && !HandOuts.RefusesAny(spread.Slots.Where(slot => !HandOuts.Foreign(Callee(call), slot.Parameter)).Select(slot => (slot.Argument.Type, slot.Parameter.Type)), OwnedSlots.Clones, interner));
+            && refused == HandOuts.RefusesAny(spread.Slots.Where(slot => !HandOuts.Foreign(Callee(call), slot.Parameter)).Select(slot => (slot.Argument.Type, slot.Parameter.Type)), OwnedSlots.Clones, interner));
     }
 
     private static Method? Callee(object call)
@@ -189,7 +207,7 @@ internal static class OwnedDestinations
     {
         var tier = DeclarationTiers.Honoured(local, OwnedSlots.Clones);
 
-        if(tier is not (OwnershipKind.Borrowed or OwnershipKind.Frozen))
+        if(local.IsRef || local.Parameter is { Modifier.IsRef: true } || tier is not (OwnershipKind.Borrowed or OwnershipKind.Frozen))
         {
             return;
         }

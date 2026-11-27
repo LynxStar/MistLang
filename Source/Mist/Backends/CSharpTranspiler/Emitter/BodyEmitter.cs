@@ -266,12 +266,12 @@ internal static partial class BodyEmitter
             }
 
             if(statements[i] is TupleDeconstructionStatement deconstruction
-                && deconstruction.Targets.Any(target => LifetimeLowering.Active.ReleaseOf(target) is not LifetimeRelease.None))
+                && deconstruction.Targets.Where(target => LifetimeLowering.ReleaseOf(target, Remainder(statements, i + 1)) is not LifetimeRelease.None).ToList() is { Count: > 0 } releasing)
             {
                 EmitStatement(deconstruction, writer, diagnostics);
                 var held = new List<(string?, string)>();
 
-                foreach(var target in deconstruction.Targets.Where(target => LifetimeLowering.Active.ReleaseOf(target) is not LifetimeRelease.None))
+                foreach(var target in releasing)
                 {
                     held.Add((LifetimeLowering.Flag(target, owned: true, writer), Released(LocalNames.Of(target), target.Type)));
                 }

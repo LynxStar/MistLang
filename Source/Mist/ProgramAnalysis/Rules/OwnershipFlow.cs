@@ -327,12 +327,6 @@ internal sealed partial class OwnershipFlow(
 
     private State HandArguments(State state, object call, string callee)
     {
-        if(call is InvocationExpression { Parameters: null } or NewExpression { Constructor: null })
-        {
-            return (call is InvocationExpression invocation ? invocation.Arguments : ((NewExpression)call).Arguments)
-                .Aggregate(state, (current, argument) => Hand(current, argument, callee));
-        }
-
         foreach(var (argument, parameter) in CallArguments.Of(call, OwnedSlots.Clones) ?? [])
         {
             if(Hands(parameter.Modifier) && HandOuts.Foreign(Callee(call), parameter))

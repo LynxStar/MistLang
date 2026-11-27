@@ -124,11 +124,11 @@ internal sealed partial class OwnershipFlow
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }:
-                JudgeStores(state, [.. Deconstructions.Elements(assignment)]);
+                JudgeStores(graph, state, step.Node, [.. Deconstructions.Elements(assignment)]);
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }:
-                JudgeStores(state, [.. Exchanges.Stores(step.Node).Select(store => (store.Target, store.Value, (Expression?)null))]);
+                JudgeStores(graph, state, step.Node, [.. Exchanges.Stores(step.Node).Select(store => (store.Target, store.Value, (Expression?)null))]);
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: TupleLiteralExpression tuple } when Builds(tuple):

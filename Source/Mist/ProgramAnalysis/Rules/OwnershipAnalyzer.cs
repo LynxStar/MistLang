@@ -204,6 +204,11 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
             {
                 blocks[declaration.Local] = block;
             }
+
+            foreach(var target in block.Statements.OfType<TupleDeconstructionStatement>().SelectMany(deconstruction => deconstruction.Targets))
+            {
+                blocks[target] = block;
+            }
         }
 
         return blocks;

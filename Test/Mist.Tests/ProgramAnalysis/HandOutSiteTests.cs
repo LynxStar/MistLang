@@ -83,21 +83,26 @@ public sealed class HandOutSiteTests
     [InlineData("tuple pattern")]
     [InlineData("property pattern")]
     [InlineData("deconstruction")]
+    [InlineData("spread filling an owned slot")]
     public void ARefusedBindingOfAPartLeavesTheWholeUsable(string site)
     {
         var s = new LocalVariable("s", shape);
         var edge = f.Margin.FieldsList.Single(field => field.Name == "Edge");
-        var pairType = Tuple(f.Engine, f.Int32);
+        var pairType = site.StartsWith("spread", StringComparison.Ordinal) ? Tuple(f.Engine, f.Engine) : Tuple(f.Engine, f.Int32);
         var whole = Local("whole", site == "property pattern" ? f.Margin : pairType, OwnershipKind.Owned);
+        var take = Static("Take", f.Void, Declared("a", f.Engine, OwnershipKind.Owned), Declared("b", shape));
+        var spread = Ref(whole);
         Statement refused = site switch
         {
+            "spread filling an owned slot" => Run(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), take),
+                [Spread(spread, 1), Spread(spread, 2)], f.Void, take, [f.Engine, shape])),
             "tuple pattern" => Run(Is(Ref(whole), new TuplePattern(HandBuiltModel.Node(), [new TypeTestPattern(HandBuiltModel.Node(37), shape, s), new CatchAllPattern(HandBuiltModel.Node(), f.Int32, null)], Tuple(shape, f.Int32), null, null))),
             "property pattern" => Run(Is(Ref(whole), new PropertyPattern(HandBuiltModel.Node(), f.Margin, [Member(edge, new TypeTestPattern(HandBuiltModel.Node(37), shape, s))]))),
             _ => new TupleDeconstructionStatement([s, new LocalVariable("n", f.Int32)], Ref(whole, 37)),
         };
         var keep = Static("Keep", f.Void, Declared("whole", whole.Type, OwnershipKind.Owned));
         var body = HandBuiltModel.Block(
-            Declare(whole, site == "property pattern" ? New(f.Margin) : Literal(pairType, New(f.Engine), One())), refused,
+            Declare(whole, site == "property pattern" ? New(f.Margin) : Literal(pairType, New(f.Engine), pairType.ElementTypes[1] == f.Engine ? New(f.Engine) : One())), refused,
             Run(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), keep), [Ref(whole)], f.Void, keep, [whole.Type])));
 
         var found = f.Model.Analyze(new OwnershipAnalyzer(), body).Concat(f.Model.Analyze(new HandOutAnalyzer(), body)).ToList();
@@ -106,12 +111,32 @@ public sealed class HandOutSiteTests
     }
 
     [Fact]
-    public void ADeconstructionHandingOutTwoAlikeElementsIsOneReport()
+    public void ADeconstructionHandingOutTwoAlikeElementsIsOneReportAndConsumesNothing()
     {
-        var pair = Local("pair", Tuple(f.Engine, f.Engine), OwnershipKind.Owned);
-        var body = HandBuiltModel.Block(new TupleDeconstructionStatement([new LocalVariable("a", shape), new LocalVariable("b", shape)], Ref(pair, 37)));
+        var both = Tuple(f.Engine, f.Engine);
+        var pair = Local("pair", both, OwnershipKind.Owned);
+        var keep = Static("Keep", f.Void, Declared("pair", both, OwnershipKind.Owned));
+        var body = HandBuiltModel.Block(
+            Declare(pair, Literal(both, New(f.Engine), New(f.Engine))),
+            new TupleDeconstructionStatement([new LocalVariable("a", shape), new LocalVariable("b", shape)], Ref(pair, 37)),
+            Run(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), keep), [Ref(pair)], f.Void, keep, [both])));
 
-        Assert.Equal("MIST0486", Assert.Single(f.Model.Analyze(new HandOutAnalyzer(), body)).Number.Value);
+        var found = f.Model.Analyze(new OwnershipAnalyzer(), body).Concat(f.Model.Analyze(new HandOutAnalyzer(), body));
+
+        Assert.Equal("MIST0486", Assert.Single(found).Number.Value);
+    }
+
+    [Fact]
+    public void ACallThatResolvedToNothingHandsNothingOut()
+    {
+        var e = Local("e", f.Engine, OwnershipKind.Owned);
+        var keep = Static("Keep", f.Void, Declared("e", f.Engine, OwnershipKind.Owned));
+        var body = HandBuiltModel.Block(
+            Declare(e, New(f.Engine)),
+            Run(new InvocationExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("unknown", UnknownType.Instance)), [Ref(e)], UnknownType.Instance, null, null)),
+            Run(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), keep), [Ref(e)], f.Void, keep, [f.Engine])));
+
+        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body));
     }
 
     [Theory]
@@ -165,6 +190,11 @@ public sealed class HandOutSiteTests
     private static PropertySubpattern Member(Field field, Pattern pattern)
     {
         return new PropertySubpattern(HandBuiltModel.Node(), field.Name, pattern, field.Type, new FieldResult(field, field.DeclaringType!, []));
+    }
+
+    private static MemberAccessExpression Spread(Expression operand, int item)
+    {
+        return new MemberAccessExpression(HandBuiltModel.Node(90), operand, $"Item{item}", ((TupleType)operand.Type).ElementTypes[item - 1]);
     }
 
     private LiteralExpression One()

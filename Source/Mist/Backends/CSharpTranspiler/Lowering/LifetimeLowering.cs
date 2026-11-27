@@ -123,6 +123,18 @@ internal static class LifetimeLowering
         return DropInsertion.ReleaseOf(declaration, remainder, Active);
     }
 
+    public static LifetimeRelease ReleaseOf(LocalVariable target, IReadOnlyList<Statement> remainder)
+    {
+        var release = DropInsertion.ReleaseOf(target, remainder, Active);
+
+        if(released is not null && release is LifetimeRelease.AtExit && !Active.Covers(target))
+        {
+            _ = released.Add(target);
+        }
+
+        return release;
+    }
+
     public static string? Declare(
         LocalDeclarationStatement declaration, LifetimeRelease release, CSharpWriter writer, DiagnosticBag diagnostics)
     {

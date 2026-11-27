@@ -257,6 +257,18 @@ internal static class DropInsertion
             ;
     }
 
+    public static LifetimeRelease ReleaseOf(LocalVariable target, IReadOnlyList<Statement> remainder, LifetimePlan lifetimes)
+    {
+        if(lifetimes.Covers(target))
+        {
+            return lifetimes.ReleaseOf(target);
+        }
+
+        return Releases(target.Type) && !IsAwaitable(target.Type) && !remainder.Any(statement => Moves(statement, Same(target)))
+            ? LifetimeRelease.AtExit
+            : LifetimeRelease.None;
+    }
+
     /// <summary>
     /// Whether a scope owes this type anything on the way out, by either route: a drop it can call, or
     /// an AWAIT. A task is relevant, so a scope holding one owes its completion the same way it owes a

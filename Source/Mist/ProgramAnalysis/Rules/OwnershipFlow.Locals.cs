@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -11,8 +12,10 @@ namespace Mist.ProgramAnalysis.Rules;
 /// move is made against the state before the statement, and then each local takes what its new value held before the
 /// statement, so that <c>(a, b) = (b, a)</c> leaves both live. A tuple the statement takes apart is consumed once, as a
 /// whole, and its elements move nothing of their own. A lease target moves nothing and replaces its loans. Writing a
-/// local writes its own place, which a frozen, borrowed or copied loan of it refuses; a ref local stands for what it
-/// refers to. What an exchange means for an owned value beyond that is ownership-v3 Requirements 8.6, 8.7 and 9.
+/// local writes its own place, which a frozen or borrowed loan of it refuses, and so does a copied loan whose holder is
+/// read again after the write; a ref local stands for what it refers to. A store whose value moves its own target is
+/// two moves of one place in one step. What an exchange means for an owned value beyond that is ownership-v3
+/// Requirements 8.6, 8.7 and 9.
 /// </summary>
 internal sealed partial class OwnershipFlow
 {
@@ -76,7 +79,7 @@ internal sealed partial class OwnershipFlow
         return MovedSources(value).SelectMany(source => ValuesOf(state.Values, source).Select(held => new Loan(source, lease, held))).ToImmutableHashSet();
     }
 
-    private void JudgeStores(State state, IReadOnlyList<(Expression Target, Expression Value, Expression? Operand)> stores)
+    private void JudgeStores(FlowGraph graph, State state, object node, IReadOnlyList<(Expression Target, Expression Value, Expression? Operand)> stores)
     {
         var call = CallScope(state);
 
@@ -87,7 +90,11 @@ internal sealed partial class OwnershipFlow
 
         foreach(var (target, value, operand) in stores)
         {
-            if(target is not LocalReferenceExpression { Local: var local })
+            if(operand is null && SelfMove(node, target, value) is { } self)
+            {
+                context.Report(ProgramAnalysisDiagnostics.UseAfterMove, value.Node, [value], new NameValue(self.Display), new EnumValue("moved"));
+            }
+            else if(target is not LocalReferenceExpression { Local: var local })
             {
                 call = JudgeWrite(state, call, target, value);
             }
@@ -104,13 +111,71 @@ internal sealed partial class OwnershipFlow
             }
         }
 
+        var live = Live(state, graph, node);
+
         foreach(var (target, _, _) in stores)
         {
             if(target is LocalReferenceExpression { Local: var local } && WrittenPlace(local) is { } place && OwnedSlots.IsOwnedValue(place.Type))
             {
-                JudgeAction(state, place, target, Action.Write, evaluated: false);
+                JudgeAction(live, place, target, Action.Write, evaluated: false);
             }
         }
+    }
+
+    private Place? SelfMove(object node, Expression target, Expression value)
+    {
+        if(node is not ReplaceExpression && target is not LocalReferenceExpression { Local.IsRef: false })
+        {
+            return null;
+        }
+
+        var written = MovedSources(target).ToHashSet();
+        return MovedSources(value).Where(Tracked).FirstOrDefault(written.Contains);
+    }
+
+    private static State Live(State state, FlowGraph graph, object node)
+    {
+        var dead = state.Leases.Where(pair => pair.Value.Any(loan => loan.Kind == Lease.Copied) && !ReadAfter(graph, node, pair.Key)).ToList();
+
+        return state with
+        {
+            Leases = state.Leases.SetItems(dead.Select(pair => KeyValuePair.Create(pair.Key, pair.Value.Where(loan => loan.Kind != Lease.Copied).ToImmutableHashSet()))),
+        };
+    }
+
+    private static bool ReadAfter(FlowGraph graph, object node, LocalVariable holder)
+    {
+        var pending = new Stack<(FlowBlock Block, int Start)>();
+        var entered = new HashSet<FlowBlock>(ReferenceEqualityComparer.Instance);
+
+        foreach(var block in graph.Blocks)
+        {
+            for(var i = 0; i < block.Steps.Count; i++)
+            {
+                if(block.Steps[i] is { Kind: FlowStepKind.Evaluate, Node: var at } && ReferenceEquals(at, node))
+                {
+                    pending.Push((block, i + 1));
+                }
+            }
+        }
+
+        while(pending.TryPop(out var next))
+        {
+            for(var i = next.Start; i < next.Block.Steps.Count; i++)
+            {
+                if(next.Block.Steps[i] is { Kind: FlowStepKind.Evaluate, Node: LocalReferenceExpression { Local: var read } } && ReferenceEquals(read, holder))
+                {
+                    return true;
+                }
+            }
+
+            foreach(var successor in next.Block.Successors.Where(entered.Add))
+            {
+                pending.Push((successor, 0));
+            }
+        }
+
+        return false;
     }
 
     private State JudgeMoves(State state, State call, Expression value, LocalVariable? into)

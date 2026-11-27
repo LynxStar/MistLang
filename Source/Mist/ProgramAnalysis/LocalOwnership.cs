@@ -51,7 +51,7 @@ internal sealed class LocalOwnership
         var tiers = new ThisTiers();
         var member = FlowGraphs.Shared.MemberOf(root);
         self = ThisTiers.Source(member, root, tiers);
-        receiver = tiers.Receiver(member);
+        receiver = tiers.Receiver(member, root);
         ownDrop = member is Method method && OwnershipAnalyzer.IsOwnDrop(method);
         demands = LocalDemands.Of(root, tiers);
         var candidates = demands.Candidates.ToList();

@@ -11,10 +11,10 @@ using static Mist.Tests.Helpers.OwnedSlotFragments;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// The emitter asks the inference of the body that holds a pending clone whether it is made, so emitting a body no
-/// analyzer has run over writes what analysis decided.
+/// The seam between Stage 5's tier inference and Stage 6's body emission: the emitter asks the inference of the body that
+/// holds a pending clone whether it is made, so emitting a body no analyzer has run over writes what analysis decided.
 /// </summary>
-[Trait("Tier", "2")]
+[Trait("Tier", "4")]
 public sealed class PendingCloneEmissionTests
 {
     private readonly OwnedSlotFragments f = new();

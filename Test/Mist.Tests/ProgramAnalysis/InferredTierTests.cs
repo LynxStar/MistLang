@@ -350,10 +350,12 @@ public sealed class InferredTierTests
         Assert.Equal(37, Assert.IsType<SourceRange>(found[0].Location).Offset);
     }
 
-    [Fact]
-    public void AnInferredLeaseOfAnOwnedTupleIsTakenApartIntoAClonePerOwnedElement()
+    [Theory]
+    [InlineData("the lender")]
+    [InlineData("the copy")]
+    public void AnInferredLeaseOfAnOwnedTupleIsTakenApartIntoAClonePerOwnedElement(string readLater)
     {
-        var (body, split, u) = TupleCopy(lenderReadLater: true, cloned: true);
+        var (body, split, u) = TupleCopy(readLater, cloned: true);
 
         Assert.True(LocalOwnership.For(body).IsLoan(u));
         Assert.Same(split.LeaseSplit, LocalOwnership.Taken(split));
@@ -363,17 +365,17 @@ public sealed class InferredTierTests
     [Fact]
     public void AnInferredOwnerOfAnOwnedTupleIsConsumedByItsDeconstruction()
     {
-        var (body, split, u) = TupleCopy(lenderReadLater: false, cloned: true);
+        var (body, split, u) = TupleCopy(readLater: null, cloned: true);
 
         Assert.Equal(ThisTier.Owned, LocalOwnership.For(body).Of(u));
         Assert.Same(split.Initializer, LocalOwnership.Taken(split));
-        Assert.Equal(["MIST0227"], Diagnose(body).Select(diagnostic => diagnostic.Number.Value));
+        Assert.Empty(Diagnose(body));
     }
 
     [Fact]
     public void AnInferredLeaseOfAnOwnedTupleWhoseElementCannotBeClonedIsRefusedOnce()
     {
-        var (body, split, _) = TupleCopy(lenderReadLater: true, cloned: false);
+        var (body, split, _) = TupleCopy(readLater: "the lender", cloned: false);
 
         Assert.Same(split.Initializer, LocalOwnership.Taken(split));
         Assert.Equal("MIST0569", Assert.Single(Diagnose(body)).Number.Value);
@@ -384,7 +386,7 @@ public sealed class InferredTierTests
         return [.. f.Model.Analyze(new OwnershipAnalyzer(), body), .. f.Model.Analyze(new TierAnalyzer(), body), .. f.Model.Analyze(new TierInferenceAnalyzer(), body)];
     }
 
-    private (Block Body, TupleDeconstructionStatement Split, LocalVariable Copy) TupleCopy(bool lenderReadLater, bool cloned)
+    private (Block Body, TupleDeconstructionStatement Split, LocalVariable Copy) TupleCopy(string? readLater, bool cloned)
     {
         var pair = Tuple(f.Engine, f.Int32);
         var t = Local("t", pair, infers: true);
@@ -398,9 +400,14 @@ public sealed class InferredTierTests
             LeaseSplit = cloned ? Literal(pair, new CloneExpression(first.Node, first) { PendingFrom = u }, second) : null,
         };
         var peek = Static("Peek", f.Void, Declared("p", OwnershipKind.Frozen, type: pair));
-        Statement after = lenderReadLater ? Run(Pass(peek, Ref(t))) : Run(Pass(peek, Ref(u)));
+        Statement[] after = readLater switch
+        {
+            "the lender" => [Run(Pass(peek, Ref(t)))],
+            "the copy" => [Run(Pass(peek, Ref(u)))],
+            _ => [],
+        };
         var body = HandBuiltModel.Block(
-            Declare(t, Literal(pair, New(f.Engine), HandBuiltModel.Literal(f.Int32, 2))), Declare(u, Into(u, Ref(t), from: t)), split, Run(CallOn(Ref(a), f.Rev)), after);
+            [Declare(t, Literal(pair, New(f.Engine), HandBuiltModel.Literal(f.Int32, 2))), Declare(u, Into(u, Ref(t), from: t)), split, Run(CallOn(Ref(a), f.Rev)), .. after]);
         FlowGraphs.Shared.Register(body);
         return (body, split, u);
     }

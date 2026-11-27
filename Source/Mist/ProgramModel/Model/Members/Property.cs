@@ -18,6 +18,8 @@ internal sealed class Property(
 
     public MemberType? DeclaringType { get; init; }
 
+    public ExtensionBlock? DeclaringBlock { get; init; }
+
     public Storm.Runtime.SyntaxNode? DeclarationNode { get; init; }
 
     public TypeParameter? ProjectedParameter { get; init; }

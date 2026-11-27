@@ -68,23 +68,33 @@ internal sealed class ThisTiers
     /// <summary>
     /// In a member of an extension block over an owned value type the block's receiver stands where <c>this</c> stands
     /// in a member of the type, at the member's own tier, except an owned struct's receiver at borrowed: that one would
-    /// need passing by location, which the backend does not do for a receiver, so it keeps the reading it had.
+    /// need passing by location, which the backend does not do for a receiver, so that receiver is read as an untiered source.
     /// </summary>
-    public LocalVariable? Receiver(object? member)
+    public LocalVariable? Receiver(object? member, object? root = null)
     {
-        if(member is not Method method || ExtensionReceiver(method) is not { } receiver)
+        switch(member)
         {
-            return null;
+            case Method method when ExtensionReceiver(method) is { } receiver:
+                var declaration = method.ClosedBlock is not null ? method.SourceDeclaration ?? method : method;
+                _ = Inferred(declaration);
+                return byLocation.Contains(declaration) || (IsValue(receiver.Type) && declaration.DeclaredThisTier == ThisTier.Borrowed) ? null : receiver;
+            case Property property when ExtensionReceiver(property) is { } receiver:
+                return IsValue(receiver.Type) && Source(property, root, this) == ThisTier.Borrowed ? null : receiver;
+            default:
+                return null;
         }
-
-        var declaration = method.ClosedBlock is not null ? method.SourceDeclaration ?? method : method;
-        _ = Inferred(declaration);
-        return byLocation.Contains(declaration) || (IsValue(receiver.Type) && declaration.DeclaredThisTier == ThisTier.Borrowed) ? null : receiver;
     }
 
-    public static LocalVariable? ExtensionReceiver(Method? method)
+    public static LocalVariable? ExtensionReceiver(object? member)
     {
-        return (method?.SourceDeclaration ?? method)?.DeclaringBlock?.Receiver is { } receiver && OwnedSlots.IsOwnedValue(receiver.Type) ? receiver : null;
+        var block = member switch
+        {
+            Method method => (method.SourceDeclaration ?? method).DeclaringBlock,
+            Property property => property.DeclaringBlock,
+            _ => null,
+        };
+
+        return block?.Receiver is { } receiver && OwnedSlots.IsOwnedValue(receiver.Type) ? receiver : null;
     }
 
     private ThisTier Needed(Block body, LocalVariable? receiver)

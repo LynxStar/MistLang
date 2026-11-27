@@ -79,7 +79,8 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.ThisTierInsufficient, method.DeclarationNode!, [],
-                    new NameValue(method.Name), new EnumValue(ThisTiers.Display(declared)), new EnumValue(ThisTiers.Display(needed)));
+                    new NameValue(method.Name), new EnumValue(ThisTiers.Display(declared)), new EnumValue(ThisTiers.Display(needed)),
+                    new NameValue(method.DeclaringBlock?.Receiver?.Name ?? "this"));
             }
         }
     }
@@ -182,13 +183,14 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
     private static void JudgeAccess(AnalysisContext context, ThisTiers tiers, Expression call, Expression argument, ThisTier required, string target)
     {
+        var locals = LocalOwnership.For(context.RootOf(call) ?? call);
         if(required == ThisTier.None || !OwnedTypes.IsOwnedType(argument.Type, context.Model.Clones)
-            || (ThisTiers.IsValue(argument.Type) && !OwnedSlots.IsOwnedValue(argument.Type)) || OwnedProvenance.SharedExtraction(argument) is not null)
+            || (ThisTiers.IsValue(argument.Type) && !OwnedSlots.IsOwnedValue(argument.Type))
+            || (OwnedProvenance.SharedExtraction(argument) is { Holder: var holder } && !locals.IsReceiver(holder)))
         {
             return;
         }
 
-        var locals = LocalOwnership.For(context.RootOf(call) ?? call);
         var given = argument is ThisExpression ? tiers.Provided(argument, context.MemberOf(call), context.RootOf(call)) : locals.Lends(argument);
 
         if(given >= required)

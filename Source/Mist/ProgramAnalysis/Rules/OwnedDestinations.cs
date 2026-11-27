@@ -357,7 +357,7 @@ internal static class OwnedDestinations
         {
             context.Report(
                 ProgramAnalysisDiagnostics.OwnedSourceNotOwned, value.Node, [value], new NameValue(destination),
-                new NameValue(OwnershipAnalyzer.Unowned(value) + WhyNotCloned(context, value.Type)));
+                new NameValue(OwnershipAnalyzer.Unowned(value, method) + WhyNotCloned(context, value.Type)));
         }
         else if(!extracts && !OwnedTypes.IsCopyable(value.Type, context.Model.Clones) && OwnershipAnalyzer.HeldInSlot(value, method) is { } field
             && Place.Of(Unwrapped(value)) is not { IsRoot: false })
@@ -367,7 +367,7 @@ internal static class OwnedDestinations
                 new NameValue($"owned field '{field}' still holds it, and only an owned binding may take a value out of one"));
         }
         else if(Unwrapped(value) is LocalReferenceExpression { Local: var local } && !OwnershipAnalyzer.Tracked(local) && !(LocalOwnership.IsCandidate(local) && locals.Of(local) == ThisTier.Owned) && !locals.OwnsBinding(local)
-            && OwnershipFlow.Changeable(local.Type) && !(method?.DeclaredThisTier == ThisTier.Owned && ReferenceEquals(local, ThisTiers.ExtensionReceiver(method))))
+            && OwnershipFlow.Changeable(local.Type))
         {
             context.Report(
                 ProgramAnalysisDiagnostics.OwnedSourceNotOwned, value.Node, [value], new NameValue(destination),

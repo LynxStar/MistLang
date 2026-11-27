@@ -55,12 +55,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic ThisTierInsufficient = new(
         DiagnosticNumber.Mint("MIST0232"),
         Title: "Declared this tier too low",
-        Template: "Method '{member}' declares 'with {declared}' but its body requires at least {required} access to 'this'.",
-        Description: "The method's 'with' clause declares one access tier to 'this', but the operations in its body need a higher one. Raise the declared tier, or remove the operations that need more access.",
+        Template: "Method '{member}' declares 'with {declared}' but its body requires at least {required} access to '{receiver}'.",
+        Description: "The method's 'with' clause declares one access tier to its receiver ('this', or an extension block's receiver), but the operations in its body need a higher one. Raise the declared tier, or remove the operations that need more access.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("member", SlotKind.Name), new Slot("declared", SlotKind.Enum), new Slot("required", SlotKind.Enum)]);
+        Slots: [new Slot("member", SlotKind.Name), new Slot("declared", SlotKind.Enum), new Slot("required", SlotKind.Enum), new Slot("receiver", SlotKind.Name)]);
 
     public static readonly MistDiagnostic SharedExtract = new(
         DiagnosticNumber.Mint("MIST0233"),

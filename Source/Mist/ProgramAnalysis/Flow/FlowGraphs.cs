@@ -26,8 +26,6 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     private readonly ConcurrentDictionary<CloneExpression, object> walkedPending = new(ReferenceEqualityComparer.Instance);
 
-    private readonly ConditionalWeakTable<object, object> declaredMembers = new();
-
     private Dictionary<object, object>? members;
 
     private Dictionary<CloneExpression, object>? modelPending;
@@ -87,11 +85,6 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     public object? MemberOf(object root)
     {
-        if(declaredMembers.TryGetValue(root, out var declared))
-        {
-            return declared;
-        }
-
         if(Model is null)
         {
             return null;
@@ -138,12 +131,6 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
     public void Register(object root)
     {
         _ = Of(root);
-    }
-
-    public void Register(object root, object member)
-    {
-        _ = Of(root);
-        _ = declaredMembers.TryAdd(root, member);
     }
 
     private Body Of(object root)

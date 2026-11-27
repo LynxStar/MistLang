@@ -68,7 +68,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
 
             if(child is ReturnStatement { Value: { } value } && !YieldsOwned(value, method, origins))
             {
-                context.Report(ProgramAnalysisDiagnostics.OwnedReturnNotOwned, value.Node, [value], new NameValue(method.Name), new NameValue(Unowned(value)));
+                context.Report(ProgramAnalysisDiagnostics.OwnedReturnNotOwned, value.Node, [value], new NameValue(method.Name), new NameValue(Unowned(value, method)));
             }
 
             JudgeOwnedReturns(context, method, child, origins);
@@ -94,12 +94,11 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
             return false;
         }
 
-        var receiver = ThisTiers.ExtensionReceiver(method);
         return Unwrapped(value) switch
         {
-            var self when ThisTiers.IsSelf(self, receiver) => method?.DeclaredThisTier == ThisTier.Owned,
+            ThisExpression => method?.DeclaredThisTier == ThisTier.Owned,
             FieldReferenceExpression field => OwnedSlots.IsV2(field.Field) || IsOwnDrop(method),
-            MemberAccessExpression { Receiver: var holder, Member: FieldResult found } when ThisTiers.IsSelf(holder, receiver) => OwnedSlots.IsV2(found.Field) || IsOwnDrop(method),
+            MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => OwnedSlots.IsV2(found.Field) || IsOwnDrop(method),
             _ => false,
         };
     }
@@ -137,11 +136,13 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
         return field is not null && !(method?.DeclaredThisTier == ThisTier.Owned && receiver is null or ThisExpression) ? field : null;
     }
 
-    internal static string Unowned(Expression value)
+    internal static string Unowned(Expression value, Method? method = null)
     {
         return Unwrapped(value) switch
         {
             ThisExpression => "'this' is the receiver, which the caller still holds",
+            LocalReferenceExpression { Local: var local } when ReferenceEquals(local, ThisTiers.ExtensionReceiver(method))
+                => $"'{local.Name}' is the receiver, which the caller still holds",
             LocalReferenceExpression { Local: { Parameter: not null } parameter } => $"parameter '{parameter.Name}' is not owned, so the caller may still hold its value",
             LocalReferenceExpression { Local: var local } => $"local '{local.Name}' is neither owned nor a fresh value nothing else keeps",
             FieldReferenceExpression field => $"field '{field.Field.Name}' is storage other references reach",

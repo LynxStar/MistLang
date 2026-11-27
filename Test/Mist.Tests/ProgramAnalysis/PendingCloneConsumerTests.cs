@@ -1,7 +1,9 @@
+using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -78,6 +80,30 @@ public sealed class PendingCloneConsumerTests
     }
 
     [Fact]
+    public void PurityAsksTheMembersInferenceForACloneInsideALocalFunction()
+    {
+        var take = new Method("Take", f.Void, [Tiered("e", OwnershipKind.Owned)], new MemberModifiers { IsStatic = true, IsPure = true, Accessibility = Accessibility.Public });
+        var x = Local("x", f.Engine, infers: true);
+        var copy = new CloneExpression(HandBuiltModel.Node(), This(f.Engine)) { PendingInto = x };
+        var inner = new LocalFunctionStatement(
+            new Method("Inner", f.Void, [], new MemberModifiers { IsPure = true }) { Body = HandBuiltModel.Block(Declare(x, copy), Run(Pass(take, Ref(x)))) }, []);
+        var body = HandBuiltModel.Block(inner);
+        var member = new Method("Hand", f.Void, [], DeclarationFragments.Public) { DeclaringType = f.Engine, DeclaredThisTier = ThisTier.Frozen, Body = body };
+        f.Engine.MethodsList.Add(member);
+        var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
+        unit.Types.Add(f.Engine);
+        f.Model.Model.AddSelfAssembly("Probe", isLibrary: true).CompilationUnits.Add(unit);
+        using var entered = FlowGraphs.Enter(f.Model.Model);
+
+        var found = Assert.Single(f.Model.Analyze(new PurityAnalyzer(), body, member: member));
+
+        Assert.Equal("MIST0139", found.Number.Value);
+        Assert.Contains("'Clone'", found.Message, StringComparison.Ordinal);
+        Assert.False(LocalOwnership.For(inner.Body).Applies(copy));
+        Assert.True(LocalOwnership.For(body).Applies(copy));
+    }
+
+    [Fact]
     public void OwnedDestinationsDoNotRefuseALeftOutCopyOfAStructTheyCannotCopy()
     {
         var (gauge, clones) = StructCopyDecisionTests.Unclonable();
@@ -87,8 +113,12 @@ public sealed class PendingCloneConsumerTests
         var copy = new CloneExpression(HandBuiltModel.Node(), Ref(p), copiesOwnedFields: true) { PendingInto = x };
         var body = HandBuiltModel.Block(Declare(x, copy), Run(Pass(Static("Peek", f.Void, Tiered("g", OwnershipKind.Frozen, gauge)), Ref(x))));
         FlowGraphs.Shared.Register(body);
+        var diagnostics = new DiagnosticBag();
+        var context = f.Model.Context(new OwnershipAnalyzer(), diagnostics, root: body);
 
-        Assert.DoesNotContain(f.Model.Analyze(new OwnershipAnalyzer(), body), diagnostic => diagnostic.Number.Value == "MIST0506");
+        OwnedDestinations.Judge(context, context.Bodies[0]);
+
+        Assert.DoesNotContain(diagnostics.ToImmutableArray(), diagnostic => diagnostic.Number.Value == "MIST0506");
     }
 
     [Fact]

@@ -44,7 +44,7 @@ public sealed class ExtensionReceiverTierTests
         var block = Block(f.Engine);
         var member = Member(block, "M", null, Statements(body, Ref(block.Receiver!)));
         var twin = f.Body(f.Engine, "M", null, Statements(body, This(f.Engine)));
-        FlowGraphs.Shared.Register(member.Body!, member);
+        using var entered = Entered(block);
 
         Assert.Equal(ThisTiers.Source(twin, null, new ThisTiers()), ThisTiers.Source(member, null, new ThisTiers()));
         Assert.Equal(tier, ThisTiers.Source(member, null, new ThisTiers()));
@@ -57,9 +57,69 @@ public sealed class ExtensionReceiverTierTests
     {
         var block = Block(f.Engine);
         var member = Member(block, "M", ThisTier.Frozen, Statements("changes a copy", Ref(block.Receiver!)));
-        FlowGraphs.Shared.Register(member.Body!, member);
+        using var entered = Entered(block);
 
-        Assert.Contains(Diagnose(member.Body!, member), diagnostic => diagnostic.Number.Value == "MIST0232");
+        var refusal = Assert.Single(Diagnose(member.Body!, member), diagnostic => diagnostic.Number.Value == "MIST0232");
+        Assert.Contains("access to 'self'", refusal.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnOwnedMemberCannotHandItsReceiverOnAsAnOwnedValue()
+    {
+        var block = Block(f.Ticket);
+        var take = Static("Take", f.Void, new Parameter("t", f.Ticket, new ParameterModifier(false, false, OwnershipKind.Owned))
+        {
+            DeclarationNode = DeclarationFragments.At<ParameterNode>(37),
+        });
+        var member = Member(block, "M", ThisTier.Owned, Run(Pass(take, Ref(block.Receiver!))), Run(Pass(take, Ref(block.Receiver!, 37))));
+        using var entered = Entered(block);
+
+        var found = Diagnose(member.Body!, member);
+
+        Assert.Contains(found, diagnostic => diagnostic.Number.Value == "MIST0227" && diagnostic.Location is SourceRange { Offset: 37 });
+        Assert.Equal(2, found.Count(diagnostic => diagnostic.Number.Value == "MIST0264" && diagnostic.Message.Contains("'self' is the receiver", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void AFieldLentThroughTheReceiverIsJudgedAtTheMembersTier()
+    {
+        var block = Block(f.Rig);
+        var member = Member(block, "M", ThisTier.ReadonlyRef, Run(Pass(freeze, Access(Ref(block.Receiver!), f.First))));
+        var twin = new Method("M", f.Void, [], DeclarationFragments.Public)
+        {
+            DeclaringType = f.Rig,
+            DeclaredThisTier = ThisTier.ReadonlyRef,
+            Body = HandBuiltModel.Block(Run(Pass(freeze, Access(This(f.Rig), f.First)))),
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        f.Rig.MethodsList.Add(twin);
+        using var entered = Entered(block, f.Rig);
+
+        var found = Diagnose(member.Body!, member).Select(diagnostic => diagnostic.Number.Value).Order();
+
+        Assert.Equal(["MIST0230", "MIST0232"], found);
+        Assert.Equal(found, Diagnose(twin.Body!, twin).Select(diagnostic => diagnostic.Number.Value).Order());
+    }
+
+    [Theory]
+    [InlineData("reads", null)]
+    [InlineData("changes the receiver", "MIST0231")]
+    public void AGetterHoldsTheReceiverAtReadonlyRefAsAnInstanceGetterHoldsThis(string body, string? refused)
+    {
+        var block = Block(f.Engine);
+        var getter = Getter(body, Ref(block.Receiver!));
+        var property = new Property("P", f.Int32, DeclarationFragments.Public) { DeclaringBlock = block, Getter = getter };
+        block.PropertiesList.Add(property);
+        var twinGetter = Getter(body, This(f.Engine));
+        var twin = new Property("P", f.Int32, DeclarationFragments.Public) { DeclaringType = f.Engine, Getter = twinGetter };
+        f.Engine.PropertiesList.Add(twin);
+        using var entered = Entered(block, f.Engine);
+
+        var found = Diagnose(getter.Body!, property).Select(diagnostic => diagnostic.Number.Value);
+
+        Assert.Equal(ThisTier.ReadonlyRef, LocalOwnership.For(getter.Body!).Of(block.Receiver!));
+        Assert.Equal(refused is null ? [] : [refused], found);
+        Assert.Equal(found, Diagnose(twinGetter.Body!, twin).Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Theory]
@@ -68,6 +128,8 @@ public sealed class ExtensionReceiverTierTests
     [InlineData(ThisTier.Owned, OwnershipKind.Borrowed, "MIST0231")]
     [InlineData(ThisTier.Borrowed, OwnershipKind.Borrowed, null)]
     [InlineData(ThisTier.Frozen, OwnershipKind.Frozen, null)]
+    [InlineData(ThisTier.ReadonlyRef, OwnershipKind.Frozen, null)]
+    [InlineData(ThisTier.ReadonlyRef, OwnershipKind.Borrowed, null)]
     public void ACallLendsTheReceiverAtTheMembersTier(ThisTier tier, OwnershipKind given, string? refused)
     {
         var block = Block(f.Engine);
@@ -78,6 +140,18 @@ public sealed class ExtensionReceiverTierTests
         var found = f.Model.Analyze(new TierAnalyzer(), body).Select(diagnostic => diagnostic.Number.Value);
 
         Assert.Equal(refused is null ? [] : [refused], found);
+    }
+
+    [Theory]
+    [InlineData(ThisTier.Borrowed, OwnershipKind.Frozen)]
+    [InlineData(ThisTier.ReadonlyRef, OwnershipKind.Borrowed)]
+    public void ACallConflictsWithAnOutstandingLeaseAsAnInstanceCallDoes(ThisTier tier, OwnershipKind lease)
+    {
+        var member = Member(Block(f.Engine), "M", tier);
+        var twin = f.Method(f.Engine, "M", tier);
+
+        Assert.Equal(["MIST0229"], Conflict(member, lease));
+        Assert.Equal(["MIST0229"], Conflict(twin, lease));
     }
 
     [Fact]
@@ -117,14 +191,22 @@ public sealed class ExtensionReceiverTierTests
     }
 
     [Fact]
-    public void AGenericOrUnknownReceiverIsNotHeldAtATier()
+    public void AGenericReceiverIsNotHeldAtATierAndItsCallIsNoHandOut()
     {
         var block = Block(DeclarationFragments.Parameter(f.Engine, f.Engine.Scope, "T"));
         var generic = Member(block, "G", null, Run(CallOn(Ref(block.Receiver!), f.Rev)));
-        var unknown = Member(Block(UnknownType.Instance), "U", null);
 
         Assert.Null(new ThisTiers().Receiver(generic));
+        Assert.Empty(CallSide(generic));
+    }
+
+    [Fact]
+    public void AnUnknownReceiverIsNotHeldAtATierAndItsCallHandsTheValueOut()
+    {
+        var unknown = Member(Block(UnknownType.Instance), "U", null);
+
         Assert.Null(new ThisTiers().Receiver(unknown));
+        Assert.Equal(["MIST0486"], CallSide(unknown));
     }
 
     private Statement[] Statements(string body, Expression self)
@@ -137,6 +219,39 @@ public sealed class ExtensionReceiverTierTests
             "changes a copy" => [Declare(me, self), Run(CallOn(Ref(me), f.Rev))],
             _ => [Run(CallOn(self, f.Rev))],
         };
+    }
+
+    private IEnumerable<string> Conflict(Method member, OwnershipKind lease)
+    {
+        var e = Local("e", f.Engine, infers: true);
+        var held = new LocalVariable("held", f.Engine) { Ownership = lease };
+        Statement use = lease == OwnershipKind.Frozen ? Run(Pass(freeze, Ref(held))) : Run(CallOn(Ref(held), f.Rev));
+        var body = HandBuiltModel.Block(Declare(e, New(f.Engine)), Declare(held, Ref(e)), Run(CallOn(Ref(e), member)), use);
+
+        return f.Model.Analyze(new OwnershipAnalyzer(), body).Select(diagnostic => diagnostic.Number.Value);
+    }
+
+    private IEnumerable<string> CallSide(Method member)
+    {
+        var e = Local("e", f.Engine, infers: true);
+        var body = HandBuiltModel.Block(Declare(e, New(f.Engine)), Run(CallOn(Ref(e), member)));
+
+        return [.. Diagnose(body, null).Select(diagnostic => diagnostic.Number.Value), .. f.Model.Analyze(new HandOutAnalyzer(), body).Select(diagnostic => diagnostic.Number.Value)];
+    }
+
+    private PropertyAccessor Getter(string body, Expression self)
+    {
+        Statement first = body == "reads" ? Run(Pass(read, self)) : Run(CallOn(self, f.Rev));
+        return new PropertyAccessor { Body = HandBuiltModel.Block(first, new ReturnStatement(HandBuiltModel.Literal(f.Int32, 1L), f.Int32)) };
+    }
+
+    private IDisposable Entered(ExtensionBlock block, params DeclaredType[] types)
+    {
+        var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
+        unit.Extensions.Add(block);
+        unit.Types.AddRange(types);
+        f.Model.Model.AddSelfAssembly("Probe", isLibrary: true).CompilationUnits.Add(unit);
+        return FlowGraphs.Enter(f.Model.Model);
     }
 
     private static ExtensionBlock Block(IMistType receiver)
@@ -157,7 +272,7 @@ public sealed class ExtensionReceiverTierTests
         return method;
     }
 
-    private IReadOnlyList<Diagnostic> Diagnose(Block body, Method? member)
+    private IReadOnlyList<Diagnostic> Diagnose(Block body, object? member)
     {
         return [.. f.Model.Analyze(new OwnershipAnalyzer(), body, member: member), .. f.Model.Analyze(new TierAnalyzer(), body, member: member),
             .. f.Model.Analyze(new TierInferenceAnalyzer(), body, member: member)];

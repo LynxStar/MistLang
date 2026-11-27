@@ -35,9 +35,12 @@ internal sealed partial class OwnershipFlow(
     Method? owning,
     LocalOwnership? inferred = null,
     bool ownedReceiver = false,
-    IReadOnlySet<LocalVariable>? own = null) : IFlowLattice<OwnershipFlow.State>
+    IReadOnlySet<LocalVariable>? own = null,
+    IReadOnlySet<Expression>? handOuts = null) : IFlowLattice<OwnershipFlow.State>
 {
     private readonly LocalOwnership locals = inferred ?? LocalOwnership.Empty;
+
+    private readonly IReadOnlySet<Expression> refused = handOuts ?? new HashSet<Expression>();
 
     public static readonly State Nothing = new(
         ImmutableDictionary<Place, Moved>.Empty,
@@ -166,7 +169,7 @@ internal sealed partial class OwnershipFlow(
         if(step is { Kind: FlowStepKind.Evaluate, Node: Expression expression }
             && expression is not (ResultIdentityExpression or ElementReadExpression) && ResultTransfers.Source(expression) is { } transfer && Place.Of(transfer) is { } transferred)
         {
-            return Move(state, transferred, expression);
+            return Refused(transfer) ? state : Move(state, transferred, expression);
         }
 
         if(step is { Kind: FlowStepKind.Evaluate, Node: var operation } && CallArguments.IsOperatorCall(operation))
@@ -184,7 +187,7 @@ internal sealed partial class OwnershipFlow(
                     return state;
                 }
 
-                var sources = LocalOwnership.Sources(initializer).ToList();
+                var sources = Handed(initializer).ToList();
                 if(LeaseOf(declaration.Local) is { } lease)
                 {
                     var loans = sources.SelectMany(source => ValuesOf(state.Values, source).Select(value => new Loan(source, lease, value))).ToImmutableHashSet();
@@ -228,17 +231,12 @@ internal sealed partial class OwnershipFlow(
                 };
 
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { IsCoalescing: false, Target: LocalReferenceExpression target } assignment }:
-                if(RefusedAliasStore(target, assignment.Value) is not null)
-                {
-                    return state;
-                }
-
                 if(Tracked(Place.Of(target.Local)) || !target.Local.IsRef)
                 {
                     state = BindValue(state, target.Local, assignment.Value, assignment, assignment: true);
                 }
 
-                return LocalOwnership.Sources(assignment.Value).Where(source => MovesInto(target.Local, source)).Aggregate(state, (current, source) => Move(current, source, assignment.Value));
+                return Handed(assignment.Value).Where(source => MovesInto(target.Local, source)).Aggregate(state, (current, source) => Move(current, source, assignment.Value));
 
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression { Target: LocalReferenceExpression target } compound }:
                 return Tracked(Place.Of(target.Local)) ? BindValue(state, target.Local, compound, compound, assignment: true) : state;
@@ -275,7 +273,7 @@ internal sealed partial class OwnershipFlow(
                 return state;
 
             case { Kind: FlowStepKind.Evaluate, Node: ReturnStatement { Value: { } returned } }:
-                return LocalOwnership.Sources(returned).Aggregate(state, (current, source) => Move(current, source, returned));
+                return Handed(returned).Aggregate(state, (current, source) => Move(current, source, returned));
 
             case { Kind: FlowStepKind.Evaluate, Node: TupleLiteralExpression tuple }:
                 return tuple.Elements.Aggregate(state, (kept, element) => Keep(kept, element, "a tuple"));
@@ -289,7 +287,7 @@ internal sealed partial class OwnershipFlow(
 
                 if(ThisTiers.ReceiverOf(invocation) is { } receiver)
                 {
-                    foreach(var held in LocalOwnership.Sources(receiver).Where(Tracked))
+                    foreach(var held in Handed(receiver).Where(Tracked))
                     {
                         if(invocation.Method?.DeclaredThisTier == ThisTier.Owned || IsDrop(invocation))
                         {
@@ -317,15 +315,16 @@ internal sealed partial class OwnershipFlow(
 
                 if(OwnedProvenance.OwnershipOf(entry.Member, holder: null, OwnedSlots.Clones) == OwnershipKind.Owned)
                 {
-                    return LocalOwnership.Sources(entry.Value).Aggregate(state, (current, source) => Move(current, source, entry.Value));
+                    return Handed(entry.Value).Aggregate(state, (current, source) => Move(current, source, entry.Value));
                 }
 
-                return entry.Member is FieldResult && OwnedStoreSources(entry.Value).Any() ? state : Keep(state, entry.Value, $"'{entry.MemberName}'");
+                return entry.Member is FieldResult { Field: var stored } && OwnedFieldTypes.RefusedAtDeclaration(stored, OwnedSlots.Clones)
+                    ? state : Keep(state, entry.Value, $"'{entry.MemberName}'");
 
             case { Kind: FlowStepKind.Evaluate, Node: ArrayLiteralExpression literal }:
                 foreach(var element in literal.Elements)
                 {
-                    state = LocalOwnership.Sources(element).Aggregate(state, (current, source) => Move(current, source, element));
+                    state = Handed(element).Aggregate(state, (current, source) => Move(current, source, element));
                 }
 
                 return state;
@@ -355,10 +354,15 @@ internal sealed partial class OwnershipFlow(
 
         if(ThisTiers.OwnedSlot(target) is not null)
         {
-            return LocalOwnership.Sources(value).Aggregate(state, (current, source) => Move(current, source, value));
+            return Handed(value).Aggregate(state, (current, source) => Move(current, source, value));
         }
 
-        if((target is FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }) && OwnedStoreSources(value).Any())
+        if((target switch
+        {
+            FieldReferenceExpression reference => reference.Field,
+            MemberAccessExpression { Member: FieldResult found } => found.Field,
+            _ => null,
+        }) is { } field && OwnedFieldTypes.RefusedAtDeclaration(field, OwnedSlots.Clones))
         {
             return state;
         }
@@ -368,6 +372,11 @@ internal sealed partial class OwnershipFlow(
 
     private State Keep(State state, Expression value, string where)
     {
+        if(Refused(value))
+        {
+            return state;
+        }
+
         return HolderOf(value) switch
         {
             (var local, null) => Share(state, local, $"'{local.Name}' is also held by {where}, where it was stored without a move", null),
@@ -402,6 +411,11 @@ internal sealed partial class OwnershipFlow(
 
     private State Hand(State state, Expression argument, string recipient)
     {
+        if(Refused(argument))
+        {
+            return state;
+        }
+
         foreach(var source in LocalOwnership.Sources(argument))
         {
             var values = ValuesOf(state.Values, source);
@@ -464,11 +478,21 @@ internal sealed partial class OwnershipFlow(
         {
             if(ConsumesResultArgument(argument, parameter))
             {
-                state = LocalOwnership.Sources(argument).Aggregate(state, (current, source) => Move(current, source, argument));
+                state = Handed(argument).Aggregate(state, (current, source) => Move(current, source, argument));
             }
         }
 
         return state;
+    }
+
+    private bool Refused(Expression value)
+    {
+        return refused.Contains(value) || refused.Contains(OwnershipAnalyzer.Unwrapped(value));
+    }
+
+    private IEnumerable<Place> Handed(Expression value)
+    {
+        return OwnershipAnalyzer.Selected(value).Where(leaf => !refused.Contains(leaf)).SelectMany(LocalOwnership.Sources).Distinct();
     }
 
     private State Move(State state, Place place, Expression at)

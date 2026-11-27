@@ -23,13 +23,7 @@ internal sealed partial class OwnershipFlow
                 continue;
             }
 
-            if(RefusedAliasStore(written, value) is { } aliased)
-            {
-                JudgeNonOwningFieldStore(value, aliased);
-                continue;
-            }
-
-            foreach(var moved in LocalOwnership.Sources(value).Where(source => Tracked(source) && MovesInto(written.Local, source)))
+            foreach(var moved in Handed(value).Where(source => Tracked(source) && MovesInto(written.Local, source)))
             {
                 JudgeAction(state, moved, value, Action.Move);
                 JudgeShared(state, value, $"owned binding '{written.Local.Name}'", Honoured(written.Local) == OwnershipKind.Owned);
@@ -45,15 +39,15 @@ internal sealed partial class OwnershipFlow
         foreach(var (target, value) in stores)
         {
             state = target is LocalReferenceExpression written
-                ? LocalOwnership.Sources(value).Where(source => MovesInto(written.Local, source)).Aggregate(state, (current, source) => Move(current, source, value))
+                ? Handed(value).Where(source => MovesInto(written.Local, source)).Aggregate(state, (current, source) => Move(current, source, value))
                 : Stored(state, target, value);
         }
 
         foreach(var (target, value) in stores)
         {
-            if(target is LocalReferenceExpression { Local: var local } written)
+            if(target is LocalReferenceExpression { Local: var local })
             {
-                if(RefusedAliasStore(written, value) is not null || (local.IsRef && !Tracked(Place.Of(local))))
+                if(local.IsRef && !Tracked(Place.Of(local)))
                 {
                     continue;
                 }

@@ -300,7 +300,8 @@ internal sealed class LocalOwnership
             FieldReferenceExpression { Field: var field } when lending && OwnedSlots.IsOwned(field, field.DeclaringType)
                 && (OwnedSlots.IsOwnedValue(leaf.Type) || Origins.IsUnchangeable(leaf.Type)) => ThisTier.Owned,
             LocalReferenceExpression or FieldReferenceExpression => Provided(leaf),
-            MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } when OwnedSlots.IsV2(field) => Holder(receiver, lending),
+            MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } when OwnedSlots.IsV2(field)
+                => lending && OwnedSlots.IsOwnedValue(leaf.Type) ? Held(receiver, lending) : Holder(receiver, lending),
             MemberAccessExpression { Member: FieldResult } when !lending && Place.Of(leaf) is { } slot && OnNewSlot(slot) => Holder(((MemberAccessExpression)leaf).Receiver, lending),
             MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } when lending && OwnedSlots.IsOwned(field, receiver.Type)
                 && OwnedSlots.IsOwnedValue(leaf.Type) => Held(receiver, lending),

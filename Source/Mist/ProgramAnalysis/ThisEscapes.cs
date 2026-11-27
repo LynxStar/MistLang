@@ -208,7 +208,7 @@ internal static class ThisEscapes
         return expression is ThisExpression || (self is not null && expression is LocalReferenceExpression reference && ReferenceEquals(reference.Local, self));
     }
 
-    private static bool ReachesThis(object node, LocalVariable? self)
+    internal static bool ReachesThis(object node, LocalVariable? self)
     {
         return (node is Expression expression && IsThis(expression, self)) || node is FieldReferenceExpression { Field.Modifiers.IsStatic: false } or PropertyReferenceExpression { Property.Modifiers.IsStatic: false }
             or BackingFieldReferenceExpression

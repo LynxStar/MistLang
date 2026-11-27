@@ -44,6 +44,7 @@ internal static class ProgramAnalysisRunner
         new DefiniteAssignmentAnalyzer(),
         new StampabilityAnalyzer(),
         new OwnershipAnalyzer(),
+        new HandOutAnalyzer(),
         new CloneFreshnessAnalyzer(),
         new TierAnalyzer(),
         new DisciplineAnalyzer(),

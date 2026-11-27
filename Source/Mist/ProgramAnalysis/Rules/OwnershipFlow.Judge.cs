@@ -5,7 +5,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -63,7 +62,11 @@ internal sealed partial class OwnershipFlow
         if(step is { Kind: FlowStepKind.Evaluate, Node: Expression expression }
             && expression is not (ResultIdentityExpression or ElementReadExpression) && ResultTransfers.Source(expression) is { } transfer && Place.Of(transfer) is { } transferred && Place.Tracked(transferred))
         {
-            JudgeAction(state, transferred, transfer, Action.Move);
+            if(!Refused(transfer))
+            {
+                JudgeAction(state, transferred, transfer, Action.Move);
+            }
+
             return;
         }
 
@@ -97,7 +100,7 @@ internal sealed partial class OwnershipFlow
                 break;
 
             case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Initializer: { } initializer } declaration }:
-                foreach(var source in LocalOwnership.Sources(initializer))
+                foreach(var source in Handed(initializer))
                 {
                     if(LeaseOf(declaration.Local) is { } lease)
                     {
@@ -131,11 +134,6 @@ internal sealed partial class OwnershipFlow
                 JudgeWrite(state, coalescing.Target, coalescing.Value);
                 break;
 
-            case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { IsCoalescing: true, Target: LocalReferenceExpression alias } coalescing }
-                when RefusedAliasStore(alias, coalescing.Value) is { } aliased:
-                JudgeNonOwningFieldStore(coalescing.Value, aliased);
-                break;
-
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression { Target: LocalReferenceExpression target } }
                 when Place.Of(target) is { } read:
                 JudgeRead(state, target, read);
@@ -146,7 +144,7 @@ internal sealed partial class OwnershipFlow
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: ReturnStatement { Value: { } value, IsRef: false } }:
-                foreach(var returned in LocalOwnership.Sources(value))
+                foreach(var returned in Handed(value))
                 {
                     if(InstalledHit(state, returned) is { } installed)
                     {
@@ -170,7 +168,7 @@ internal sealed partial class OwnershipFlow
 
                 if(ThisTiers.ReceiverOf(invocation) is { } receiver)
                 {
-                    foreach(var held in LocalOwnership.Sources(receiver))
+                    foreach(var held in Handed(receiver))
                     {
                         JudgeReceiver(state, invocation, receiver, held);
                         call = Tracked(held) ? Hold(call, held, receiver, ReceiverAction(invocation)) : call;
@@ -191,14 +189,10 @@ internal sealed partial class OwnershipFlow
                 }
                 else if(OwnedProvenance.OwnershipOf(entry.Member, holder: null, OwnedSlots.Clones) == OwnershipKind.Owned)
                 {
-                    foreach(var source in LocalOwnership.Sources(entry.Value).Where(Tracked))
+                    foreach(var source in Handed(entry.Value).Where(Tracked))
                     {
                         JudgeAction(state, source, entry.Value, Action.Move);
                     }
-                }
-                else if(entry.Member is FieldResult { Field: var field })
-                {
-                    JudgeNonOwningFieldStore(entry.Value, field);
                 }
 
                 break;
@@ -206,7 +200,7 @@ internal sealed partial class OwnershipFlow
             case { Kind: FlowStepKind.Evaluate, Node: ArrayLiteralExpression literal }:
                 foreach(var element in literal.Elements)
                 {
-                    foreach(var source in LocalOwnership.Sources(element).Where(Tracked))
+                    foreach(var source in Handed(element).Where(Tracked))
                     {
                         JudgeAction(state, source, element, Action.Move);
                     }
@@ -215,7 +209,7 @@ internal sealed partial class OwnershipFlow
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: LambdaExpression or AsyncBlockExpression or LocalFunctionStatement } when graph.Nested.TryGetValue(step.Node, out var nested):
-                new OwnershipFlow(context, tiers, declaringBlocks, scopes, parents, owning: null, locals, ownedReceiver, Captures.Of(step.Node)?.Own ?? own).Judge(nested, state);
+                new OwnershipFlow(context, tiers, declaringBlocks, scopes, parents, owning: null, locals, ownedReceiver, Captures.Of(step.Node)?.Own ?? own, refused).Judge(nested, state);
                 break;
         }
     }
@@ -248,13 +242,7 @@ internal sealed partial class OwnershipFlow
         {
             if(target is LocalReferenceExpression written)
             {
-                if(RefusedAliasStore(written, value) is { } aliased)
-                {
-                    JudgeNonOwningFieldStore(value, aliased);
-                    continue;
-                }
-
-                foreach(var moved in LocalOwnership.Sources(value).Where(source => Tracked(source) && MovesInto(written.Local, source)))
+                foreach(var moved in Handed(value).Where(source => Tracked(source) && MovesInto(written.Local, source)))
                 {
                     JudgeAction(state, moved, value, Action.Move);
                     JudgeShared(state, value, $"owned binding '{written.Local.Name}'", Honoured(written.Local) == OwnershipKind.Owned);
@@ -286,20 +274,11 @@ internal sealed partial class OwnershipFlow
 
         if(ThisTiers.OwnedSlot(target) is { } destination)
         {
-            foreach(var stored in LocalOwnership.Sources(value).Where(Tracked))
+            foreach(var stored in Handed(value).Where(Tracked))
             {
                 JudgeAction(state, stored, value, Action.Move);
                 JudgeShared(state, value, destination, owned: true);
             }
-        }
-        else if((target switch
-        {
-            FieldReferenceExpression reference => reference.Field,
-            MemberAccessExpression { Member: FieldResult found } => found.Field,
-            _ => null,
-        }) is { } field)
-        {
-            JudgeNonOwningFieldStore(value, field);
         }
     }
 
@@ -308,7 +287,7 @@ internal sealed partial class OwnershipFlow
         foreach(var (argument, parameter) in pairs)
         {
             var taken = CallAction(argument, parameter);
-            var places = LocalOwnership.Sources(argument).Where(Tracked).ToList();
+            var places = Handed(argument).Where(Tracked).ToList();
 
             foreach(var place in places)
             {

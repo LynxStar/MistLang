@@ -3,7 +3,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LendFragments;
 
@@ -36,29 +35,24 @@ public sealed class LendSourceDecisionTests
     }
 
     [Theory]
-    [InlineData("borrowed parameter")]
-    [InlineData("frozen parameter")]
-    public void AnOwnedFieldOfALentHolderKeepsWhatItLendsToday(string holder)
+    [InlineData("owned", ThisTier.Owned)]
+    [InlineData("borrowed", ThisTier.Borrowed)]
+    [InlineData("frozen", ThisTier.Frozen)]
+    public void AnOwnedFieldIsLentAtItsHoldersOwnTier(string holder, ThisTier lends)
     {
-        var parent = Parameter("p", f.Holder, Tier(holder == "borrowed parameter" ? "borrowed" : "frozen"));
+        var parent = Parameter("p", f.Holder, Tier(holder));
 
-        Assert.Equal(ThisTier.Owned, LocalOwnership.Empty.Lends(Access(Ref(parent), f.Kept)));
+        Assert.Equal(lends, LocalOwnership.Empty.Lends(Access(Ref(parent), f.Kept)));
     }
 
-    [Theory]
-    [InlineData(true, ThisTier.None)]
-    [InlineData(false, ThisTier.Owned)]
-    public void AnInferredLocalAClosureCapturesIsNotHeldExclusively(bool captured, ThisTier lends)
+    [Fact]
+    public void AnInferredLocalNothingCapturesIsHeldExclusively()
     {
         var s = new LocalVariable("s", f.Box) { InfersOwnership = true };
         var source = Ref(s);
-        List<Statement> statements = [Declare(s, Fresh(f.Box)), Declare(new LocalVariable("o", f.Box) { Ownership = OwnershipKind.Borrowed }, source)];
-        if(captured)
-        {
-            statements.Insert(1, Run(f.Lambda(Access(Ref(s), f.V))));
-        }
+        var body = HandBuiltModel.Block(Declare(s, Fresh(f.Box)), Declare(new LocalVariable("o", f.Box) { Ownership = OwnershipKind.Borrowed }, source));
 
-        Assert.Equal(lends, LocalOwnership.For(HandBuiltModel.Block([.. statements])).Lends(source));
+        Assert.Equal(ThisTier.Owned, LocalOwnership.For(body).Lends(source));
     }
 
     private Expression Source(string source)

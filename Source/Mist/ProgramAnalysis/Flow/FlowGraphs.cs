@@ -62,6 +62,19 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
         return Interlocked.CompareExchange(ref body.Ownership, inferred, null) ?? inferred;
     }
 
+    public IReadOnlySet<Expression> HandOutsOf(object root, Func<object, IReadOnlySet<Expression>> refused)
+    {
+        var body = Of(root);
+        if(body.HandOuts is { } known)
+        {
+            return known;
+        }
+
+        var found = refused(root);
+
+        return Interlocked.CompareExchange(ref body.HandOuts, found, null) ?? found;
+    }
+
     public void Register(object root)
     {
         _ = Of(root);
@@ -125,6 +138,8 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
     private sealed class Body(FlowGraph graph)
     {
         public LocalOwnership? Ownership;
+
+        public IReadOnlySet<Expression>? HandOuts;
 
         public FlowGraph Graph { get; } = graph;
     }

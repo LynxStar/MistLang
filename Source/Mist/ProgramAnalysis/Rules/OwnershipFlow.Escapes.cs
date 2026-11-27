@@ -90,7 +90,7 @@ internal sealed partial class OwnershipFlow
 
     internal void JudgeChained(Expression argument, Parameter parameter, Constructor chained)
     {
-        if(Keeps(parameter.Modifier))
+        if(Keeps(parameter.Modifier) && HandOuts.Foreign(chained, parameter))
         {
             Escape(Nothing, argument, "pass", $"to unrestricted parameter '{parameter.Name}' of '{chained.DeclaringType?.Name ?? chained.Name}'");
         }
@@ -110,11 +110,22 @@ internal sealed partial class OwnershipFlow
 
         foreach(var (argument, parameter) in CallArguments.Of(call, OwnedSlots.Clones) ?? [])
         {
-            if(Keeps(parameter.Modifier))
+            if(Keeps(parameter.Modifier) && HandOuts.Foreign(Callee(call), parameter))
             {
                 Escape(state, argument, "pass", $"to unrestricted parameter '{parameter.Name}' of {callee}");
             }
         }
+    }
+
+    private static Method? Callee(object call)
+    {
+        return call switch
+        {
+            InvocationExpression invocation => invocation.Method,
+            NewExpression creation => creation.Constructor,
+            ObjectInitializerAssignment entry => entry.Add,
+            _ => null,
+        };
     }
 
     private void Escape(State state, IEnumerable<Expression> elements, string destination)
@@ -132,7 +143,7 @@ internal sealed partial class OwnershipFlow
 
     private void Escape(State state, Expression value, string action, Func<LocalVariable, string?> destination)
     {
-        foreach(var leaf in OwnershipAnalyzer.Selected(value))
+        foreach(var leaf in OwnershipAnalyzer.Selected(value).Where(leaf => !refused.Contains(leaf)))
         {
             if(LentIn(state, leaf, destination) is var (lent, tier, reached))
             {
@@ -292,5 +303,15 @@ internal sealed partial class OwnershipFlow
         }
 
         return false;
+    }
+
+    // A ref local stands for the storage its declaration names, so a store through it or of it is judged
+    // as a store to or of that storage. A ref parameter has no declaration here: what it stands for is
+    // the caller's and stays unknown.
+    private Expression? Aliased(LocalVariable alias)
+    {
+        return alias.IsRef && declaringBlocks.TryGetValue(alias, out var home)
+            && home.Statements.OfType<LocalDeclarationStatement>().FirstOrDefault(candidate => ReferenceEquals(candidate.Local, alias)) is { Initializer: { } aliased }
+            ? OwnershipAnalyzer.Unwrapped(aliased) : null;
     }
 }

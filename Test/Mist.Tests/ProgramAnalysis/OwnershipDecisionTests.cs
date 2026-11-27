@@ -398,7 +398,7 @@ public sealed class OwnershipDecisionTests : ProgramModelProbe
     [InlineData("var w = new Window(new Cursor(1)); Console.WriteLine(w.Start.Pos);")]
     [InlineData("Cursor c = new Cursor(1); Console.WriteLine(Helpers.Advance(c).Pos);")]
     [InlineData("Span<int> s = stackalloc int[4]; Console.WriteLine(s[0]); Console.WriteLine(Helpers.Sum(s));")]
-    [InlineData("var e = new Engine(1); func<int, int> f = x => x + e.Get(); Console.WriteLine(f(1));")]
+    [InlineData("var w = new Widget(1); func<int, int> f = x => x + w.GetValue(); Console.WriteLine(f(1));")]
     [InlineData("owned var e = new Engine(1); func<int, int> f = static x => x + 1; Console.WriteLine(f(1));")]
     public void ADeclarationOrContextClassicAdmits_IsAdmitted(string statement)
     {

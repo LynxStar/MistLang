@@ -29,7 +29,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
             var graph = context.GraphOf(root);
             var owning = OwningMethod(root, context.Model.Clones);
             var flow = new OwnershipFlow(context, tiers, DeclaringBlocks(root.Root), WithScopes.Of(root.Root), Parents(root.Root), owning, LocalOwnership.For(root.Root),
-                ownedReceiver: root.Member is Method { DeclaredThisTier: ThisTier.Owned });
+                ownedReceiver: root.Member is Method { DeclaredThisTier: ThisTier.Owned }, handOuts: HandOuts.For(root.Root, context));
             flow.Judge(graph, flow.Entry(root));
 
             if(TierAnalyzer.ChainedParameter(root) is { } chained && root.Member is Constructor { ChainedConstructor: { } target })

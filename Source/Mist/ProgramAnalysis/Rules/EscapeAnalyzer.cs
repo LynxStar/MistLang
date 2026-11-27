@@ -22,34 +22,63 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
             switch(node)
             {
                 case LambdaExpression { IsStatic: false } lambda:
-                    JudgeCaptures(context, "lambda", Captures.OwnNames(lambda.Parameters, Captures.Inside(lambda)), Captures.Inside(lambda));
+                    JudgeCaptures(context, lambda, "lambda", Captures.OwnNames(lambda.Parameters, Captures.Inside(lambda)), Captures.Inside(lambda), every: true);
                     break;
 
                 case LocalFunctionStatement { Function.Modifiers.IsStatic: false } function:
-                    JudgeCaptures(context, "local function", Captures.OwnNames(function.Parameters, Captures.Inside(function)), Captures.Inside(function));
+                    JudgeCaptures(context, null, "local function", Captures.OwnNames(function.Parameters, Captures.Inside(function)), Captures.Inside(function), every: true);
+                    break;
+
+                case AsyncBlockExpression block:
+                    var body = BodyWalker.DescendantsAndSelf(block.Body).ToList();
+                    JudgeCaptures(context, block, "task body", Captures.OwnNames([], body), body, every: false);
+                    break;
+
+                case AsyncExpression lifted:
+                    var operand = BodyWalker.DescendantsAndSelf(lifted.Operand).ToList();
+                    JudgeCaptures(context, lifted, "task body", Captures.OwnNames([], operand), operand, every: false);
                     break;
             }
         }
     }
 
+    /// <summary>
+    /// A closure is a second holder of everything it captures, so it never holds an owned value or a lease of one,
+    /// whatever tier the local has (ownership-v3 Requirements 2.5 and 12.3), nor <c>this</c> of an owned value; a
+    /// local function may read <c>this</c> (local-functions Requirement 3.4). One capture is one mistake, so each
+    /// captured local is reported once per closure.
+    /// </summary>
     private static void JudgeCaptures(
-        AnalysisContext context, string closure, HashSet<LocalVariable> own, IReadOnlyList<object> inside)
+        AnalysisContext context, Expression? closure, string kind, HashSet<LocalVariable> own, IReadOnlyList<object> inside, bool every)
     {
-        foreach(var reference in inside.OfType<LocalReferenceExpression>())
+        foreach(var reference in inside.OfType<LocalReferenceExpression>().Where(reference => !own.Contains(reference.Local)).DistinctBy(reference => reference.Local))
         {
-            if(own.Contains(reference.Local))
-            {
-                continue;
-            }
+            var (discipline, reason) = Why(reference.Local);
 
-            var (kind, reason) = Why(reference.Local);
-
-            if(kind is not null)
+            if(discipline is not null && (every || (discipline != "readonly ref" && discipline != "ref struct")))
             {
-                context.Report(ProgramAnalysisDiagnostics.CapturedBinding, reference.Node, [reference], new EnumValue(kind), new NameValue(reference.Local.Name), new EnumValue(closure), new NameValue(reason));
+                context.Report(ProgramAnalysisDiagnostics.CapturedBinding, reference.Node, [reference], new EnumValue(discipline), new NameValue(reference.Local.Name), new EnumValue(kind), new NameValue(reason));
             }
         }
+
+        if(closure is not null && context.OwnerOf(closure) is { } owner && OwnedTypes.IsOwnedValue(owner, context.Model.Clones) && ThisReach.Reaches(Body(closure)))
+        {
+            context.Report(ProgramAnalysisDiagnostics.CapturedBinding, closure.Node, [closure], new EnumValue("owned"), new NameValue("this"), new EnumValue(kind), new NameValue(OwnedValue));
+        }
     }
+
+    private static object Body(Expression closure)
+    {
+        return closure switch
+        {
+            LambdaExpression lambda => (object?)lambda.Body ?? lambda.Result!,
+            AsyncBlockExpression block => block.Body,
+            AsyncExpression lifted => lifted.Operand,
+            _ => closure,
+        };
+    }
+
+    private const string OwnedValue = "an owned value has exactly one holder, and the closure would be another";
 
     internal static (string? Kind, string Reason) Why(LocalVariable local)
     {
@@ -64,6 +93,7 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
             OwnershipKind.Borrowed => ("borrowed", "its lease is bounded to the current scope"),
             OwnershipKind.Frozen => ("frozen", "its lease is bounded to the current scope"),
             _ when local.IsRef => ("readonly ref", "a reference cannot outlive its frame"),
+            _ when OwnedSlots.IsOwnedValue(local.Type) => ("owned", OwnedValue),
             _ => (null, ""),
         };
     }

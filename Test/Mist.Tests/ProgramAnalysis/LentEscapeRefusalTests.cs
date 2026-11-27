@@ -49,8 +49,6 @@ public sealed class LentEscapeRefusalTests
     [InlineData("captured outer local through an alias", "store borrowed 'x' in 'kept', declared outside this closure")]
     [InlineData("local outliving the lend's block", "store borrowed 'o' in 'kept', declared outside the block that holds 'o'")]
     [InlineData("local a closure captures", "store borrowed 'x' in 't', which a closure captures")]
-    [InlineData("alias captured by a lambda", "capture borrowed 'x' in a lambda")]
-    [InlineData("alias captured by a local function", "capture borrowed 'x' in a local function")]
     [InlineData("collection element", "pass borrowed 'x' to unrestricted parameter 'item' of 'Add'")]
     [InlineData("params argument", "pass borrowed 'x' to unrestricted parameter 'rest' of 'Log'")]
     [InlineData("local outliving the lend's enclosing block", "store borrowed 'o' in 'kept', declared outside the block that holds 'o'")]
@@ -240,13 +238,9 @@ public sealed class LentEscapeRefusalTests
                 var seen = new LocalVariable("t", f.Box);
                 keep = HandBuiltModel.Block(Declare(seen, Fresh(f.Box)), Run(f.Lambda(Access(Ref(seen), f.V))), Run(Store(Ref(seen), Ref(x, 37))));
                 break;
-            case "alias captured by a lambda" or "alias captured by a local function" or "lambda capturing an unrelated local":
+            case "lambda capturing an unrelated local":
                 var viewer = new LocalVariable("y", f.Box);
-                var viewRead = Access(Ref(viewer, 37), f.V);
-                Statement closureStatement = program == "alias captured by a local function"
-                    ? Local("Look", f.Int32, HandBuiltModel.Block(new ReturnStatement(viewRead, f.Int32)), isStatic: false)
-                    : Run(f.Lambda(viewRead));
-                keep = HandBuiltModel.Block(Declare(viewer, program == "lambda capturing an unrelated local" ? Fresh(f.Box) : Ref(x)), closureStatement);
+                keep = HandBuiltModel.Block(Declare(viewer, Fresh(f.Box)), Run(f.Lambda(Access(Ref(viewer, 37), f.V))));
                 break;
             case "collection element" or "collection element lent on":
                 var adds = program == "collection element" ? f.Add

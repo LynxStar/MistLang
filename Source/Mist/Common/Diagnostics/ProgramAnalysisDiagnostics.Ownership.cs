@@ -452,15 +452,25 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("action", SlotKind.Enum), new Slot("variable", SlotKind.Name)]);
 
-    public static readonly MistDiagnostic OwnedValueInNonOwningField = new(
+    public static readonly MistDiagnostic OwnedValueShared = new(
         DiagnosticNumber.Mint("MIST0486"),
-        Title: "Owned value stored in non-owning field",
-        Template: "Cannot store owned value '{value}' in non-owning field '{field}': the field would retain an alias outside the value's ownership and lifetime guarantees.",
-        Description: "A non-owning field cannot retain a value held by an owned binding. Make the field owning, or explicitly clone the value before storing it.",
+        Title: "Owned value handed out shared",
+        Template: "Cannot hand {value}, an owned value of type '{type}', to '{destination}': there it would be a shared reference, and an owned value has exactly one holder.",
+        Description: "A value of an owned type that is not a copyable value has one holder at a time, so it cannot be bound, stored, passed, returned or captured where a reference with no ownership tier is expected: an interface or other abstract type, 'unknown', a function type, an unconstrained type parameter, an anonymous object, or 'this' inside a default implementation or an extension of such a type. Use the owned type itself with a tier, generic code constrained 'owned', or a member the owned type declares; or pass a 'Clone()'. The refused hand-out leaves the value where it was.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("value", SlotKind.Name), new Slot("field", SlotKind.Name)]);
+        Slots: [new Slot("value", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("destination", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic UnprovenOwnedValue = new(
+        DiagnosticNumber.Mint("MIST0566"),
+        Title: "Owned value from an unproven source",
+        Template: "Cannot narrow {value} of type '{from}' to the owned value type '{to}': a value of '{from}' may have other holders, so nothing proves the result owned.",
+        Description: "A value of an ordinary type, such as an interface, 'unknown' or an unconstrained type parameter, is a shared reference that any number of places may reach. A cast, an 'as' or a type pattern that narrows it to an owned value type would make one of those references look like the value's one owner. Keep owned values in owned places from their creation, and test or convert the owned value itself.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("value", SlotKind.Name), new Slot("from", SlotKind.Type), new Slot("to", SlotKind.Type)]);
 
     public static readonly MistDiagnostic LentConstructionNotFresh = new(
         DiagnosticNumber.Mint("MIST0507"),

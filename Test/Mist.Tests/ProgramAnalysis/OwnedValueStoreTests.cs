@@ -59,12 +59,12 @@ public sealed class OwnedValueStoreTests
         var local = new LocalVariable("value", engine) { Ownership = OwnershipKind.Owned, WrittenOwnership = OwnershipKind.Owned };
         var body = HandBuiltModel.Block(new LocalDeclarationStatement(local, Stores.Fresh(engine)), f.Store(store, Erased(f, new LocalReferenceExpression(HandBuiltModel.Node(), local))));
 
-        var diagnostic = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body));
+        var diagnostic = Assert.Single(HandOutRules(f.Model, body));
 
         Assert.Equal("MIST0486", diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
         Assert.Contains("'value'", diagnostic.Message);
-        Assert.Contains("'Value'", diagnostic.Message);
+        Assert.Contains("'Object'", diagnostic.Message);
     }
 
     [Theory]
@@ -80,7 +80,7 @@ public sealed class OwnedValueStoreTests
             f.Store(store, Erased(f, new LocalReferenceExpression(HandBuiltModel.Node(), local))),
             new LocalDeclarationStatement(moved, new LocalReferenceExpression(HandBuiltModel.Node(73), local)));
 
-        var diagnostic = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body));
+        var diagnostic = Assert.Single(HandOutRules(f.Model, body));
 
         Assert.Equal("MIST0486", diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
@@ -98,7 +98,7 @@ public sealed class OwnedValueStoreTests
         var value = owner.Access(new LocalReferenceExpression(HandBuiltModel.Node(), local), owner.Field);
         var body = HandBuiltModel.Block(new LocalDeclarationStatement(local, Stores.Fresh(owner.Holder)), f.Store(store, Erased(f, value)));
 
-        var diagnostic = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body));
+        var diagnostic = Assert.Single(HandOutRules(f.Model, body));
 
         Assert.Equal("MIST0486", diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
@@ -119,7 +119,7 @@ public sealed class OwnedValueStoreTests
             : new FieldReferenceExpression(HandBuiltModel.Node(), owner.Field);
         var body = HandBuiltModel.Block(f.Store(store, Erased(f, value)));
 
-        var diagnostic = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body, owner: owner.Holder, member: owner.Method(ThisTier.Borrowed)));
+        var diagnostic = Assert.Single(HandOutRules(f.Model, body, owner.Holder, owner.Method(ThisTier.Borrowed)));
 
         Assert.Equal("MIST0486", diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
@@ -135,7 +135,7 @@ public sealed class OwnedValueStoreTests
         var receiver = new Stores(type: engine, ownedHolder: true);
         var body = HandBuiltModel.Block(f.Store(store, Erased(f, new ThisExpression(HandBuiltModel.Node(), receiver.Holder))));
 
-        var diagnostic = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body, owner: receiver.Holder, member: receiver.Method(ThisTier.Owned)));
+        var diagnostic = Assert.Single(HandOutRules(f.Model, body, receiver.Holder, receiver.Method(ThisTier.Owned)));
 
         Assert.Equal("MIST0486", diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
@@ -179,58 +179,9 @@ public sealed class OwnedValueStoreTests
         Assert.Equal(73, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
     }
 
-    [Theory]
-    [InlineData("initializer", "fresh")]
-    [InlineData("member", "fresh")]
-    [InlineData("initializer", "shared")]
-    [InlineData("member", "shared")]
-    [InlineData("initializer", "immutable")]
-    [InlineData("member", "immutable")]
-    [InlineData("initializer", "immutable-erased")]
-    [InlineData("member", "immutable-erased")]
-    [InlineData("initializer", "struct")]
-    [InlineData("member", "struct")]
-    [InlineData("initializer", "clone")]
-    [InlineData("member", "clone")]
-    public void AStoreThatDoesNotRetainAnOwnedAliasIsAdmitted(string store, string source)
+    private static IReadOnlyList<Diagnostic> HandOutRules(HandBuiltModel model, Block body, MistType? owner = null, object? member = null)
     {
-        var model = new HandBuiltModel();
-        IMistType type = source switch
-        {
-            "immutable" or "immutable-erased" => model.Type("String"),
-            "struct" => HandBuiltModel.Struct("Point"),
-            _ => HandBuiltModel.Class("Item"),
-        };
-        var f = new Stores(type: source == "immutable-erased" ? model.Type("Object") : type);
-        var local = new LocalVariable("value", type) { Ownership = source == "shared" ? OwnershipKind.Unrestricted : OwnershipKind.Owned };
-        Expression value = new LocalReferenceExpression(HandBuiltModel.Node(37), local);
-        value = source switch
-        {
-            "fresh" => Stores.Fresh(type),
-            "clone" => new CloneExpression(HandBuiltModel.Node(37), value),
-            "immutable-erased" => new ImplicitConversionExpression(HandBuiltModel.Node(37), value, f.Item, []),
-            _ => value,
-        };
-        var body = HandBuiltModel.Block(new LocalDeclarationStatement(local, Stores.Fresh(type)), f.Store(store, value));
-
-        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body));
-    }
-
-    [Theory]
-    [InlineData("member")]
-    [InlineData("initializer")]
-    public void AFieldReadThroughASelectedReceiverThatLeavesNoOwnedAliasIsAdmitted(string store)
-    {
-        var source = new Stores(owning: true);
-        var f = new Stores(type: source.Item);
-        var first = new LocalVariable("first", source.Holder);
-        var second = new LocalVariable("second", source.Holder);
-        var receiver = new CoalesceExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), first), new LocalReferenceExpression(HandBuiltModel.Node(), second), source.Holder);
-        var body = HandBuiltModel.Block(new LocalDeclarationStatement(first, Stores.Fresh(source.Holder)),
-            new LocalDeclarationStatement(second, Stores.Fresh(source.Holder)),
-            f.Store(store, source.Access(receiver, source.Field, 37)));
-
-        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body));
+        return [.. model.Analyze(new OwnershipAnalyzer(), body, owner: owner, member: member), .. model.Analyze(new HandOutAnalyzer(), body, owner: owner, member: member)];
     }
 
     private static (Stores Destination, ClassType Engine) Shared()

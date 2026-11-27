@@ -120,6 +120,8 @@ internal sealed class BaseTypeResolver
 
     private IMistType ResolveBaseTypeRef(BaseTypeRefNode baseTypeRef, MemberType typeDef)
     {
+        context.ProgramModel.ConstructorConstraintClosures.MarkSite(baseTypeRef, ClosingSite.ImplementsList, typeDef);
+
         return baseTypeRef.Enclosing is { } enclosing
             ? scopeResolver.ResolveNestedGeneric(baseTypeRef.Name, enclosing.OuterArgs, enclosing.Nested, baseTypeRef.TypeArgs, typeDef.Scope, baseTypeRef)
             : scopeResolver.ResolveNamed(baseTypeRef.Name, baseTypeRef.TypeArgs, typeDef.Scope, baseTypeRef);

@@ -85,6 +85,12 @@ internal static class ClosedContainment
             {
                 case TypeParameter parameter when container.TypeParametersList.Contains(parameter) && DisciplineAnalyzer.Constrained(parameter) is null:
                     var argument = closing.Apply(parameter, interner);
+
+                    if(OwnedTypes.IsOwnedValue(argument, context.Model.Clones))
+                    {
+                        break;
+                    }
+
                     var held = argument is TypeParameter forwarded
                         ? DisciplineAnalyzer.Constrained(forwarded) ?? SubstructuralDiscipline.None
                         : OwnershipAnalyzer.Substructural(argument);

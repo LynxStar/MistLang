@@ -4,7 +4,6 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
-using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -58,18 +57,6 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
                     ProgramAnalysisDiagnostics.OwnedSubstructuralBinding, initializer.Node, [initializer],
                     new NameValue(local.Name), new EnumValue(Display(discipline)), DiagnosticSnapshot.Type(local.Type));
             }
-
-            var element = node switch
-            {
-                ArrayLiteralExpression literal => literal.ElementType,
-                ArrayCreationExpression creation => creation.ElementType,
-                _ => null,
-            };
-
-            if(element is not null && ArrayRefuses(element) is { } held && node is Expression array)
-            {
-                context.Report(ProgramAnalysisDiagnostics.ArrayElementDiscipline, array.Node, [array], new EnumValue(Display(held)), DiagnosticSnapshot.Type(element));
-            }
         }
     }
 
@@ -94,12 +81,6 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
                 context.Report(ProgramAnalysisDiagnostics.StaticOwnedField, at, [], new NameValue(field.Name), DiagnosticSnapshot.Type(declaring, declaring.Name));
             }
         }
-    }
-
-    internal static SubstructuralDiscipline? ArrayRefuses(IMistType element)
-    {
-        var held = element is TypeParameter parameter ? Constrained(parameter) : OwnershipAnalyzer.Substructural(element);
-        return held is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine && !RefStructs.Is(element) ? held : null;
     }
 
     private static void JudgeContainer(AnalysisContext context, ConcreteType container)

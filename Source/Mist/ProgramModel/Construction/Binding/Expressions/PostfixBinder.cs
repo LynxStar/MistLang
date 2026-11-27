@@ -123,7 +123,11 @@ internal static class PostfixBinder
 
         var typeArgs = context.Resolver.BindPack(definition, context.Resolver.ResolveTypeArguments(node.TypeArgs, ctx.Scope, definition), node);
         var enclosing = context.Resolver.InheritedEnclosing(definition, ctx.Scope);
-        context.ProgramModel.ConstructorConstraintClosures.RecordStampableType(definition, typeArgs, node, enclosing, ctx.Scope);
+        if(definition is not TypeAlias)
+        {
+            context.ProgramModel.ConstructorConstraintClosures.RecordType(definition, typeArgs, node, enclosing, ctx.Scope);
+        }
+
         var type = definition is TypeAlias alias
             ? context.Resolver.ExpandAlias(alias, typeArgs, node, ctx.Scope)
             : context.Resolver.Construct(definition, typeArgs, ctx.Scope, enclosing);

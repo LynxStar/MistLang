@@ -50,6 +50,12 @@ internal sealed class ConformanceBuilder
 
             var definition = scopeResolver.ResolveNamedType(arityName, pending.Scope, decl);
             var typeArgs = scopeResolver.ResolveTypeArguments(typeArgList, pending.Scope, definition);
+
+            if(conformingType is MistType conforming)
+            {
+                context.ProgramModel.ConstructorConstraintClosures.MarkSite(decl, ClosingSite.Conformance, conforming);
+            }
+
             context.ProgramModel.ConstructorConstraintClosures.RecordType(definition, typeArgs, decl, boundIn: pending.Scope);
             abstractType = context.ProgramModel.TypeInterner.GetOrCreateConstructedType(definition, typeArgs);
         }

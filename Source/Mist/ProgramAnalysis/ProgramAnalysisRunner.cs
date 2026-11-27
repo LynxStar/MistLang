@@ -30,6 +30,7 @@ internal static class ProgramAnalysisRunner
         new DeclarationShapeAnalyzer(),
         new DeclarationPlacementAnalyzer(),
         new ConstraintAnalyzer(),
+        new OwnedTypeArgumentAnalyzer(),
         new DefaultabilityAnalyzer(),
         new UnknownClosureAnalyzer(),
         new ConformanceAnalyzer(),

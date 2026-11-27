@@ -105,4 +105,65 @@ internal static class OwnedTypes
             _ => type,
         };
     }
+
+    public static SubstructuralDiscipline DisciplineOf(IMistType type)
+    {
+        return Unwrapped(type) switch
+        {
+            UnionType union => Join(union.Constituents.Select(DisciplineOf)),
+            ITupleType tuple => Join(tuple.ElementTypes.Select(DisciplineOf)),
+            TypeParameter parameter => Join(parameter.ConstraintsList.OfType<KeywordConstraint>().Select(constraint => constraint.Kind switch
+            {
+                TypeParameterConstraintKind.Linear => SubstructuralDiscipline.Linear,
+                TypeParameterConstraintKind.Affine => SubstructuralDiscipline.Affine,
+                TypeParameterConstraintKind.Relevant => SubstructuralDiscipline.Relevant,
+                _ => SubstructuralDiscipline.None,
+            })),
+            var unwrapped => Join([ResultTransfers.Discipline(unwrapped), .. Declarations(unwrapped).Select(declaration => declaration.Discipline)]),
+        };
+    }
+
+    public static bool Holdable(IMistType type, CloneDerivation clones)
+    {
+        return Holdable(type, clones, static _ => false);
+    }
+
+    /// <summary>
+    /// Requirement 4.1's field judgment, with <paramref name="assumed"/> naming the type parameters a caller
+    /// knows are only ever closed by holdable arguments. A placeholder of an alias or a newtype is judged again
+    /// wherever the declaration is used, so it holds here.
+    /// </summary>
+    internal static bool Holdable(IMistType type, CloneDerivation clones, Func<TypeParameter, bool> assumed)
+    {
+        return Unwrapped(type) switch
+        {
+            UnionType union => union.Constituents.All(constituent => Holdable(constituent, clones, assumed)),
+            ITupleType tuple => tuple.ElementTypes.All(element => Holdable(element, clones, assumed)),
+            TypeParameter parameter => ConstrainedOwned(parameter) || IsPlaceholder(parameter) || assumed(parameter),
+            var unwrapped => IsOwnedType(unwrapped, clones) || clones.Judge(unwrapped).Kind == CloneKind.Unchangeable,
+        };
+    }
+
+    public static bool IsPlaceholder(TypeParameter parameter)
+    {
+        return parameter.DeclaringMethod is null && parameter.DeclaringType is TypeAlias or Newtype;
+    }
+
+    private static SubstructuralDiscipline Join(IEnumerable<SubstructuralDiscipline> disciplines)
+    {
+        var joined = SubstructuralDiscipline.None;
+
+        foreach(var discipline in disciplines)
+        {
+            joined = (joined, discipline) switch
+            {
+                (_, SubstructuralDiscipline.None) => joined,
+                (SubstructuralDiscipline.None, _) => discipline,
+                _ when joined == discipline => joined,
+                _ => SubstructuralDiscipline.Linear,
+            };
+        }
+
+        return joined;
+    }
 }

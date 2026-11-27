@@ -160,7 +160,7 @@ public sealed class OwnershipRefusalTests
         Expression made = creation == "literal"
             ? new ArrayLiteralExpression(HandBuiltModel.Node(37), type, [LifetimeFragments.Ref(source)], array)
             : new ArrayCreationExpression(HandBuiltModel.Node(37), type, HandBuiltModel.Literal(f.Int32, 1), array);
-        var diagnostics = f.Model.Analyze(new DisciplineAnalyzer(), HandBuiltModel.Block(LifetimeFragments.Declare(source, LifetimeFragments.Fresh(type)), LifetimeFragments.Run(made)));
+        var diagnostics = f.Model.Analyze(new OwnedTypeArgumentAnalyzer(), HandBuiltModel.Block(LifetimeFragments.Declare(source, LifetimeFragments.Fresh(type)), LifetimeFragments.Run(made)));
 
         if(!refused)
         {
@@ -305,16 +305,15 @@ public sealed class OwnershipRefusalTests
     [InlineData("affine-auto-property-in-unrestricted-container", "MIST0240")]
     [InlineData("unconstrained-type-parameter-field-in-relevant-container", "MIST0241")]
     [InlineData("relevant-argument-closing-a-linear-container", "MIST0237")]
-    [InlineData("linear-argument-closing-a-generic-alias", "MIST0240")]
-    [InlineData("linear-argument-closing-an-unconstrained-field", "MIST0240")]
-    [InlineData("linear-argument-reaching-an-unconstrained-field-through-a-wrapper", "MIST0240")]
+    [InlineData("relevant-argument-closing-a-generic-alias", "MIST0240")]
+    [InlineData("relevant-argument-closing-an-unconstrained-field", "MIST0240")]
+    [InlineData("relevant-argument-reaching-an-unconstrained-field-through-a-wrapper", "MIST0240")]
     [InlineData("unrestricted-to-borrowed-parameter", "MIST0230")]
     [InlineData("unrestricted-to-frozen-parameter", "MIST0230")]
     [InlineData("use-after-consuming-call", "MIST0227")]
     [InlineData("use-after-move-by-assignment", "MIST0227")]
     [InlineData("use-after-move-in-else-branch", "MIST0227")]
     [InlineData("use-after-move-in-one-branch", "MIST0227")]
-    [InlineData("use-after-move-into-array-literal", "MIST0227")]
     [InlineData("use-after-move-into-owned-binding", "MIST0227")]
     [InlineData("use-after-move-into-owned-constructor-parameter", "MIST0227")]
     [InlineData("use-after-move-into-owned-parameter", "MIST0227")]
@@ -334,7 +333,7 @@ public sealed class OwnershipRefusalTests
     [InlineData("owned-field-frozen-then-write")]
     [InlineData("owned-field-move-then-whole-move")]
     [InlineData("shared-extract-frozen")]
-    [InlineData("linear-argument-closing-an-unconstrained-field")]
+    [InlineData("relevant-argument-closing-an-unconstrained-field")]
     [InlineData("this-tier-mismatch-unrestricted-parameter")]
     [InlineData("lambda-captures-owned-binding")]
     [InlineData("stack-span-returned")]

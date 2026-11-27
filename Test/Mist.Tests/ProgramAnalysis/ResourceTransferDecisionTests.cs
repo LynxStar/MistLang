@@ -2,6 +2,7 @@
 
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -72,7 +73,9 @@ public sealed class ResourceTransferDecisionTests
         var element = shape == "type-parameter" ? Constrained(discipline) : f.DisciplinedValue(shape, discipline);
         var refused = discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine && shape != "ref-struct";
 
-        Assert.Equal(refused ? discipline : null, DisciplineAnalyzer.ArrayRefuses(element));
+        var decided = OwnedTypeArguments.Element(element, ElementPosition.ArrayElement, new CloneDerivation([]));
+
+        Assert.Equal(refused, decided?.Descriptor.Number.Value == "MIST0458");
     }
 
     [Fact]

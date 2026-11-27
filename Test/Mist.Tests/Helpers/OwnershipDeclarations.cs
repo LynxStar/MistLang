@@ -139,13 +139,16 @@ internal static class OwnershipDeclarations
         var t = DeclarationFragments.Parameter(box, box.Scope, "T");
         box.FieldsList.Add(new Field("Item", t, default, default) { DeclaringType = box, DeclarationNode = HandBuiltModel.Node() });
         var resource = fragment.Class("Resource");
-        resource.Modifiers = DeclarationFragments.Public with { Discipline = SubstructuralDiscipline.Linear };
+        resource.Modifiers = DeclarationFragments.Public with
+        {
+            Discipline = name.StartsWith("relevant-", StringComparison.Ordinal) ? SubstructuralDiscipline.Relevant : SubstructuralDiscipline.Linear,
+        };
         var registry = fragment.Built.Model.ConstructorConstraintClosures;
         var interner = fragment.Built.Interner;
 
         switch(name)
         {
-            case "linear-argument-closing-an-unconstrained-field":
+            case "relevant-argument-closing-an-unconstrained-field":
                 registry.RecordType(box, [resource], HandBuiltModel.Node(37));
                 break;
             case "plain-argument-closing-an-unconstrained-field":
@@ -156,7 +159,7 @@ internal static class OwnershipDeclarations
                 t.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Affine));
                 registry.RecordType(box, [resource], HandBuiltModel.Node(37));
                 break;
-            case "linear-argument-reaching-an-unconstrained-field-through-a-wrapper":
+            case "relevant-argument-reaching-an-unconstrained-field-through-a-wrapper":
                 var wrapper = fragment.Class("Wrapper");
                 var u = DeclarationFragments.Parameter(wrapper, wrapper.Scope, "U");
                 wrapper.FieldsList.Add(new Field("Inner", interner.GetOrCreateConstructedType(box, [u]), default, default) { DeclaringType = wrapper, DeclarationNode = HandBuiltModel.Node() });
@@ -170,7 +173,7 @@ internal static class OwnershipDeclarations
                 box.FieldsList[0] = new Field("Item", t, default, default) { DeclaringType = box, DeclarationNode = HandBuiltModel.Node(37) };
                 registry.RecordType(box, [guard], HandBuiltModel.Node(20));
                 return [.. fragment.Run(new DisciplineAnalyzer()), .. fragment.Run(new OwnedFieldTypeAnalyzer())];
-            case "linear-argument-closing-a-generic-alias":
+            case "relevant-argument-closing-a-generic-alias":
                 var alias = fragment.Alias("Wrap", box);
                 var aliased = DeclarationFragments.Parameter(alias, alias.Scope, "T");
                 alias.AliasedType = interner.GetOrCreateConstructedType(box, [aliased]);

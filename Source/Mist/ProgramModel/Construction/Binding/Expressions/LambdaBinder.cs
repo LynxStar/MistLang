@@ -172,6 +172,7 @@ internal static class LambdaBinder
             IsAsync = isAsync,
             IsPure = promises.IsPure,
             IsLocal = promises.IsLocal,
+            IsTargetTyped = returnType is not null,
             UnionCarrierDelegateType = isGeneralUnion ? unionArm ?? functionType : null,
         };
     }
@@ -239,6 +240,7 @@ internal static class LambdaBinder
             IsAsync = isAsync,
             IsPure = promises.IsPure,
             IsLocal = promises.IsLocal,
+            IsTargetTyped = returnType is not null,
             UnionCarrierDelegateType = isGeneralUnion ? unionArm ?? functionType : null,
         };
     }

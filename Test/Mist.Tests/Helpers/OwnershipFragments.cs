@@ -112,9 +112,6 @@ internal sealed class OwnershipFragments
                 var constructor = new Constructor("Holder", engine, [new Parameter("inner", localType, new ParameterModifier(false, false, OwnershipKind.Owned))], default);
                 move = new ExpressionStatement(new NewExpression(HandBuiltModel.Node(), engine, [Ref(lender)], constructor, [], [localType]));
                 break;
-            case "use-after-move-into-array-literal":
-                move = new ExpressionStatement(new ArrayLiteralExpression(HandBuiltModel.Node(), localType, [Ref(lender)], model.Interner.GetOrCreateConstructedType(model.Type("Array<,>"), [localType])));
-                break;
             case "use-after-move-by-assignment":
                 statements.Add(new LocalDeclarationStatement(recipient, HandBuiltModel.Literal(localType)));
                 move = new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), Ref(recipient), Ref(lender), localType));

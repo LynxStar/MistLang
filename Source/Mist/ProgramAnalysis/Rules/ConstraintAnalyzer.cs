@@ -113,7 +113,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
     private static void Judge(AnalysisContext context, TypeArgumentClosing closing, TypeParameterConstraint declared)
     {
         var decision = closing.Argument is TypeParameter
-            ? ConstraintEntailment.Decide(closing, declared, context.Model.TypeInterner)
+            ? ConstraintEntailment.Decide(closing, declared, context.Model.TypeInterner, context.Model.Clones)
             : Decide(closing, declared, context.Model.TypeInterner, context.Model.Clones);
 
         if(decision is not { } descriptor
@@ -148,7 +148,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         }
     }
 
-    internal static MistDiagnostic? Decide(TypeArgumentClosing closing, TypeParameterConstraint declared, TypeInterner interner, CloneDerivation? clones = null)
+    internal static MistDiagnostic? Decide(TypeArgumentClosing closing, TypeParameterConstraint declared, TypeInterner interner, CloneDerivation clones)
     {
         if(closing.Argument is ErrorType || Closed(declared, closing.Closing, interner) is not { } constraint)
         {
@@ -160,10 +160,10 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
 
         var satisfied = constraint switch
         {
-            TypeConstraint typed when clones is not null && ClonesByDerivation(argument, typed.ConstraintType) => clones.Judge(argument).Kind != CloneKind.Refused,
+            TypeConstraint typed when ClonesByDerivation(argument, typed.ConstraintType) => clones.Judge(argument).Kind != CloneKind.Refused,
             TypeConstraint typed => Is(argument, typed.ConstraintType, interner),
             ConstructorConstraint constructor => HasConstructor(argument, constructor.ParameterTypes, interner),
-            KeywordConstraint keyword => Keyword(keyword.Kind, argument, definition),
+            KeywordConstraint keyword => Keyword(keyword.Kind, argument, definition, clones),
             _ => true,
         };
 
@@ -239,7 +239,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         };
     }
 
-    private static bool Keyword(TypeParameterConstraintKind kind, IMistType argument, IMistType definition)
+    private static bool Keyword(TypeParameterConstraintKind kind, IMistType argument, IMistType definition, CloneDerivation clones)
     {
         return kind switch
         {
@@ -250,13 +250,23 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
                 : Stampability.IsStampable(argument),
             TypeParameterConstraintKind.Readonly => definition is not MemberType || Declarations.IsReadonly(definition),
             TypeParameterConstraintKind.Mutable => !Declarations.IsReadonly(definition),
-            TypeParameterConstraintKind.Owned => definition is not MemberType member || member.Modifiers.IsOwned,
-            TypeParameterConstraintKind.Linear => Discipline(definition, SubstructuralDiscipline.Linear),
-            TypeParameterConstraintKind.Affine => Discipline(definition, SubstructuralDiscipline.Affine),
+            TypeParameterConstraintKind.Owned => Owned(argument, clones) && OwnedTypes.DisciplineOf(argument) is not (SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine),
+            TypeParameterConstraintKind.Linear => Owned(argument, clones) && OwnedTypes.DisciplineOf(argument) == SubstructuralDiscipline.Linear,
+            TypeParameterConstraintKind.Affine => Owned(argument, clones) && OwnedTypes.DisciplineOf(argument) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine,
             TypeParameterConstraintKind.Relevant => Discipline(definition, SubstructuralDiscipline.Relevant),
             TypeParameterConstraintKind.Default => Defaultability.HasDefault(argument),
             _ => true,
         };
+    }
+
+    /// <summary>
+    /// Ownership-v3 Requirement 5.1: an owned argument whose members an owned type may hold. Linear satisfying
+    /// affine is substructural-field-discipline 6.2's lattice, which 5.1 keeps.
+    /// </summary>
+    private static bool Owned(IMistType argument, CloneDerivation clones)
+    {
+        return OwnedTypes.IsOwnedType(argument, clones)
+            && OwnedTypes.Holdable(argument, clones, parameter => OwnedTypeArguments.HoldsOnlyHoldable(parameter, clones));
     }
 
     private static bool Discipline(IMistType definition, SubstructuralDiscipline required)

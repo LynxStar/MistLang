@@ -76,7 +76,7 @@ internal sealed class CompositeApplicationRegistry
 
         if(closed.Count > 0)
         {
-            Record(kind, closed, node, boundIn);
+            applications.Add(new CompositeApplication(kind, closed, node, boundIn, ThroughAlias: true));
         }
     }
 
@@ -100,6 +100,8 @@ internal enum CompositeKind
     Tuple,
     Array,
     TypeArgument,
+    Function,
 }
 
-internal sealed record CompositeApplication(CompositeKind Kind, IReadOnlyList<IMistType> Parts, SyntaxNode Node, Scope? BoundIn = null);
+/// <param name="Parts">A function's parameters, then its result last.</param>
+internal sealed record CompositeApplication(CompositeKind Kind, IReadOnlyList<IMistType> Parts, SyntaxNode Node, Scope? BoundIn = null, bool ThroughAlias = false);

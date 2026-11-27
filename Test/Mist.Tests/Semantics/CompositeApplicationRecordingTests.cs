@@ -71,6 +71,16 @@ public sealed class CompositeApplicationRecordingTests
     }
 
     [Fact]
+    public void AWrittenFunctionTypeIsRecordedWithItsResultLast()
+    {
+        var function = new FuncSingleTypeRefSingleTypeRefNode { TypeArgs = BindingFragments.TypeArguments("Widget", "Gadget") };
+
+        _ = resolver.Resolve(new TypeReferenceNode { First = function }, scope);
+
+        AssertRecorded(CompositeKind.Function, function, widget, gadget);
+    }
+
+    [Fact]
     public void ANamedTypeRecordsNoComposite()
     {
         _ = resolver.Resolve(BindingFragments.TypeName("Widget"), scope);

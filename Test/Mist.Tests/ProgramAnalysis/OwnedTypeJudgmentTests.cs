@@ -1,0 +1,290 @@
+using Mist.Generated;
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.ProgramAnalysis;
+
+[Trait("Tier", "1")]
+public sealed class OwnedTypeJudgmentTests
+{
+    private readonly StructType int32 = Intrinsic(new StructType("Int32", "Standard", new Scope(null), null, null), owned: true, readOnly: true);
+    private readonly ClassType text = Intrinsic(new ClassType("String", "Standard", new Scope(null), null, null), owned: true, readOnly: true);
+    private readonly ClassType list = new("List<>", "System.Collections.Generic", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public };
+    private readonly StructType nothing = new("Void", "Standard", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()) { Modifiers = DeclarationFragments.Public };
+    private readonly ClassType engine;
+    private readonly ClassType counter;
+
+    public OwnedTypeJudgmentTests()
+    {
+        engine = Class("Engine", new MemberModifiers { IsOwned = true });
+        Hold(engine, "Rpm", int32);
+        counter = Class("Counter", default);
+        Hold(counter, "Count", int32);
+        _ = DeclarationFragments.Parameter(list, list.Scope, "T");
+    }
+
+    [Theory]
+    [InlineData("int")]
+    [InlineData("string")]
+    [InlineData("readonly-owned-struct")]
+    public void AnUnchangeableOwnedTypeIsCopyableAndNoOwnedValue(string shape)
+    {
+        var type = Of(shape);
+        var clones = new CloneDerivation([]);
+
+        Assert.True(OwnedTypes.IsOwnedType(type, clones));
+        Assert.True(OwnedTypes.IsCopyable(type, clones));
+        Assert.False(OwnedTypes.IsOwnedValue(type, clones));
+    }
+
+    [Theory]
+    [InlineData("engine")]
+    [InlineData("subclass")]
+    [InlineData("subclass-of-constructed")]
+    [InlineData("constructed")]
+    [InlineData("optional")]
+    [InlineData("tuple")]
+    [InlineData("named-tuple")]
+    [InlineData("linear-struct")]
+    [InlineData("affine-struct")]
+    [InlineData("dropping-struct")]
+    [InlineData("newtype")]
+    [InlineData("newtype-clone")]
+    [InlineData("alias")]
+    [InlineData("refinement")]
+    [InlineData("owned-parameter")]
+    [InlineData("linear-parameter")]
+    [InlineData("affine-parameter")]
+    [InlineData("value-task")]
+    [InlineData("recursive")]
+    public void AnOwnedTypeThatIsNotCopyableIsAnOwnedValue(string shape)
+    {
+        var type = Of(shape);
+        var clones = new CloneDerivation(Declared());
+
+        Assert.True(OwnedTypes.IsOwnedType(type, clones));
+        Assert.False(OwnedTypes.IsCopyable(type, clones));
+        Assert.True(OwnedTypes.IsOwnedValue(type, clones));
+    }
+
+    [Theory]
+    [InlineData("counter")]
+    [InlineData("optional-int")]
+    [InlineData("tuple-of-int-and-list")]
+    [InlineData("unconstrained-parameter")]
+    [InlineData("relevant-parameter")]
+    [InlineData("relevant-class")]
+    [InlineData("task")]
+    [InlineData("array")]
+    [InlineData("abstract")]
+    [InlineData("owned-abstract")]
+    [InlineData("function")]
+    [InlineData("void")]
+    public void AnOrdinaryTypeIsNeitherOwnedNorAnOwnedValue(string shape)
+    {
+        var type = Of(shape);
+        var clones = new CloneDerivation(Declared());
+
+        Assert.False(OwnedTypes.IsOwnedType(type, clones));
+        Assert.False(OwnedTypes.IsOwnedValue(type, clones));
+    }
+
+    [Theory]
+    [InlineData("newtype-int")]
+    [InlineData("newtype-clone-int")]
+    [InlineData("alias-int")]
+    [InlineData("refinement-int")]
+    public void ANewtypeAliasOrRefinementOfIntIsCopyable(string shape)
+    {
+        var type = Of(shape);
+        var clones = new CloneDerivation([]);
+
+        Assert.True(OwnedTypes.IsOwnedType(type, clones));
+        Assert.True(OwnedTypes.IsCopyable(type, clones));
+        Assert.False(OwnedTypes.IsOwnedValue(type, clones));
+    }
+
+    [Fact]
+    public void AnUnchangeableTypeWithASynthesizedDropIsNotCopyable()
+    {
+        var seal = Struct("Seal", new MemberModifiers { IsReadonly = true, Discipline = SubstructuralDiscipline.Relevant });
+        Hold(seal, "Id", int32);
+        _ = DeclarationFragments.Method(seal, "Drop", nothing);
+        var holder = Struct("Holder", new MemberModifiers { IsReadonly = true, Discipline = SubstructuralDiscipline.Relevant });
+        Hold(holder, "Inner", seal);
+        var plain = Struct("Plain", new MemberModifiers { IsReadonly = true, Discipline = SubstructuralDiscipline.Relevant });
+        Hold(plain, "Id", int32);
+        var clones = new CloneDerivation([seal, holder, plain]);
+
+        Assert.Equal(CloneKind.Unchangeable, clones.Judge(holder).Kind);
+        Assert.False(OwnedTypes.IsCopyable(holder, clones));
+        Assert.True(OwnedTypes.IsCopyable(plain, clones));
+    }
+
+    [Fact]
+    public void AChangeableOrdinaryTypeIsNotCopyable()
+    {
+        Assert.False(OwnedTypes.IsCopyable(counter, new CloneDerivation([counter])));
+    }
+
+    private IMistType Of(string shape)
+    {
+        return shape switch
+        {
+            "int" => int32,
+            "string" => text,
+            "readonly-owned-struct" => Holding(Struct("Point", new MemberModifiers { IsOwned = true, IsReadonly = true }), int32),
+            "engine" => engine,
+            "subclass" => Derived(engine),
+            "subclass-of-constructed" => Derived(new ConstructedType(OwnedBox(), [int32])),
+            "constructed" => new ConstructedType(OwnedBox(), [int32]),
+            "optional" => new UnionType([engine, nothing]),
+            "tuple" => new TupleType([int32, engine]),
+            "named-tuple" => new NamedTupleType(new TupleType([int32, engine]), ["count", "engine"]),
+            "linear-struct" => Holding(Struct("Ticket", new MemberModifiers { Discipline = SubstructuralDiscipline.Linear }), int32),
+            "affine-struct" => Holding(Struct("Ticket", new MemberModifiers { Discipline = SubstructuralDiscipline.Affine }), int32),
+            "dropping-struct" => Dropping(Holding(Struct("Lease", new MemberModifiers { IsOwned = true, IsReadonly = true }), int32)),
+            "newtype" => Newtype("Motor", engine),
+            "newtype-clone" => Clone("Motor", engine),
+            "alias" => Alias("Motor", engine),
+            "refinement" => new RefinedType(engine, HandBuiltModel.Node()),
+            "owned-parameter" => Parameter(TypeParameterConstraintKind.Owned),
+            "linear-parameter" => Parameter(TypeParameterConstraintKind.Linear),
+            "affine-parameter" => Parameter(TypeParameterConstraintKind.Affine),
+            "value-task" => new ConstructedType(Task("ValueTask<>", SubstructuralDiscipline.Linear), [int32]),
+            "recursive" => Recursive(),
+            "counter" => counter,
+            "optional-int" => new UnionType([int32, nothing]),
+            "tuple-of-int-and-list" => new TupleType([int32, new ConstructedType(list, [int32])]),
+            "unconstrained-parameter" => Parameter(null),
+            "relevant-parameter" => Parameter(TypeParameterConstraintKind.Relevant),
+            "relevant-class" => Class("Guard", new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant }),
+            "task" => new ConstructedType(Task("Task<>", SubstructuralDiscipline.Relevant), [int32]),
+            "array" => new ConstructedType(Intrinsic(new ClassType("Array<,>", "Standard", new Scope(null), null, null), owned: false, readOnly: false), [engine, new LiftedType(int32, 3L)]),
+            "abstract" => new AbstractType("IEngine", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()) { Modifiers = DeclarationFragments.Public },
+            "owned-abstract" => new AbstractType("IEngine", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()) { Modifiers = DeclarationFragments.Public with { IsOwned = true } },
+            "function" => new FunctionType([int32], engine),
+            "void" => nothing,
+            "newtype-int" => Newtype("Meters", int32),
+            "newtype-clone-int" => Clone("Meters", int32),
+            "alias-int" => Alias("Meters", int32),
+            "refinement-int" => new RefinedType(int32, HandBuiltModel.Node()),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+    }
+
+    private List<MistType> Declared()
+    {
+        return [engine, counter];
+    }
+
+    private static T Intrinsic<T>(T type, bool owned, bool readOnly) where T : ConcreteType
+    {
+        type.Modifiers = DeclarationFragments.Public with { IsIntrinsic = true, IsOwned = owned, IsReadonly = readOnly };
+        return type;
+    }
+
+    private static ClassType Class(string name, MemberModifiers modifiers)
+    {
+        return new ClassType(name, "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
+        {
+            Modifiers = modifiers with { Accessibility = Accessibility.Public },
+        };
+    }
+
+    private static StructType Struct(string name, MemberModifiers modifiers)
+    {
+        return new StructType(name, "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
+        {
+            Modifiers = modifiers with { Accessibility = Accessibility.Public },
+        };
+    }
+
+    private static ConcreteType Holding(ConcreteType type, IMistType held)
+    {
+        Hold(type, "Id", held);
+        return type;
+    }
+
+    private ConcreteType Dropping(ConcreteType type)
+    {
+        _ = DeclarationFragments.Method(type, "Drop", nothing);
+        return type;
+    }
+
+    private static ClassType Derived(IMistType baseType)
+    {
+        var derived = Class("Turbo", default);
+        derived.BaseType = (MistType)baseType;
+        return derived;
+    }
+
+    private ClassType OwnedBox()
+    {
+        var box = Class("Box<>", new MemberModifiers { IsOwned = true });
+        Hold(box, "Value", DeclarationFragments.Parameter(box, box.Scope, "T"));
+        Hold(box, "Count", int32);
+        return box;
+    }
+
+    private static Newtype Newtype(string name, IMistType source)
+    {
+        return new Newtype(name, "Probe", new Scope(null), null, DeclarationFragments.At<NewtypeDeclarationNode>()) { SourceType = source };
+    }
+
+    private static ConcreteType Clone(string name, ConcreteType source)
+    {
+        ConcreteType clone = source is StructType
+            ? new StructType(name, "Probe", new Scope(null), null, source.DeclarationNode)
+            : new ClassType(name, "Probe", new Scope(null), null, source.DeclarationNode);
+        clone.Modifiers = source.Modifiers;
+        clone.CloneSource = source;
+        clone.CloneSourceType = source;
+        return clone;
+    }
+
+    private static TypeAlias Alias(string name, IMistType aliased)
+    {
+        return new TypeAlias(name, "Probe", new Scope(null), null, DeclarationFragments.At<TypeAliasDeclarationNode>()) { AliasedType = aliased };
+    }
+
+    private static TypeParameter Parameter(TypeParameterConstraintKind? constraint)
+    {
+        var holder = Class("Holder<>", default);
+        var parameter = DeclarationFragments.Parameter(holder, holder.Scope, "T");
+        if(constraint is { } kind)
+        {
+            parameter.ConstraintsList.Add(new KeywordConstraint(kind));
+        }
+
+        return parameter;
+    }
+
+    private static ClassType Task(string name, SubstructuralDiscipline discipline)
+    {
+        var task = Intrinsic(new ClassType(name, "Standard", new Scope(null), null, null), owned: false, readOnly: false);
+        task.Modifiers = task.Modifiers with { Discipline = discipline };
+        _ = DeclarationFragments.Parameter(task, task.Scope, "TResult");
+        return task;
+    }
+
+    private ClassType Recursive()
+    {
+        var node = Class("Node", new MemberModifiers { IsOwned = true });
+        Hold(node, "Next", new UnionType([node, nothing]));
+        Hold(node, "Value", int32);
+        return node;
+    }
+
+    private static void Hold(ConcreteType holder, string name, IMistType type)
+    {
+        holder.FieldsList.Add(new Field(name, type, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = holder });
+    }
+}

@@ -1,7 +1,10 @@
 using System.Runtime.CompilerServices;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -20,9 +23,23 @@ internal static class ThisEscapes
 {
     private static readonly ConditionalWeakTable<object, StrongBox<bool>> Known = [];
 
+    private static readonly ConditionalWeakTable<object, StrongBox<bool>> Retaining = [];
+
     public static bool Of(NewExpression allocation)
     {
         return (allocation.Constructor ?? (object?)PurityJudge.ImplicitConstructorOf(allocation)) is { } constructor && Leaks(constructor);
+    }
+
+    /// <summary>
+    /// Whether a construction of an owned value type can leave <c>this</c> with another holder (ownership-v3 Requirement 1.3).
+    /// <see cref="Of"/> counts every use of <c>this</c> that is not a receiver. Here a use that hands nothing out does not
+    /// count: a lend to a Mist lease parameter, a scrutinee, or an alias whose own uses are walked as <c>this</c>. Neither
+    /// does a use a hand-out rule already refuses, since a refused hand-out never runs.
+    /// </summary>
+    public static bool Retains(NewExpression allocation)
+    {
+        return (allocation.Constructor ?? (object?)PurityJudge.ImplicitConstructorOf(allocation)) is { } constructor
+            && Retaining.GetValue(constructor, key => new StrongBox<bool>(Walk(key, null, retaining: true))).Value;
     }
 
     public static bool Leaks(object member)
@@ -35,7 +52,7 @@ internal static class ThisEscapes
         return Known.GetValue(accessor, key => new StrongBox<bool>(Walk(key, receiver))).Value;
     }
 
-    private static bool Walk(object start, LocalVariable? receiver)
+    private static bool Walk(object start, LocalVariable? receiver, bool retaining = false)
     {
         var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);
         var pending = new Stack<(object Member, LocalVariable? Self)>();
@@ -56,10 +73,11 @@ internal static class ThisEscapes
             }
 
             var self = next.Self ?? ReceiverOf(member);
+            var walk = new Walker(pending, self, retaining ? OwnerOf(member) : null);
 
             foreach(var root in Roots(member))
             {
-                if(Leaks(root, parent: null, pending, self))
+                if(walk.Leaks(root, parent: null))
                 {
                     return true;
                 }
@@ -144,52 +162,138 @@ internal static class ThisEscapes
         }
     }
 
-    private static bool Leaks(object node, object? parent, Stack<(object Member, LocalVariable? Self)> pending, LocalVariable? self)
+    private static MemberType? OwnerOf(object member)
     {
-        switch(node)
+        var owner = member switch
         {
-            case Expression receiver when IsThis(receiver, self) && !IsReceiverOf(parent, node):
-                return true;
+            Method method => method.DeclaringType,
+            ConcreteType type => type,
+            _ => null,
+        };
 
-            case LambdaExpression or LocalFunctionStatement when BodyWalker.DescendantsAndSelf(node).Any(inner => ReachesThis(inner, self)):
-                return true;
+        return owner is not null && OwnedTypes.IsOwnedValue(owner, OwnedSlots.Clones) ? owner : null;
+    }
 
-            case FunctionReferenceExpression { Method.Modifiers.IsStatic: false, Receiver: var receiver } when receiver is null || IsThis(receiver, self):
-                return true;
+    private sealed class Walker(Stack<(object Member, LocalVariable? Self)> pending, LocalVariable? self, MemberType? owned)
+    {
+        private readonly HashSet<LocalVariable> aliases = new(ReferenceEqualityComparer.Instance);
 
-            case InvocationExpression { Method: { Modifiers.IsStatic: false } method } call when ThisTiers.ReceiverOf(call) is not { } receiver || IsThis(receiver, self):
-                pending.Push((method, null));
-                break;
-
-            case MemberAccessExpression { Member: PropertyResult { Property: var property } } access when IsThis(access.Receiver, self):
-                Push(property.Getter, property.Setter, null, pending);
-                break;
-
-            case PropertyReferenceExpression { Property: { Modifiers.IsStatic: false } property }:
-                Push(property.Getter, property.Setter, null, pending);
-                break;
-
-            case IndexExpression { Indexer: { } indexer } index when IsThis(index.Receiver, self):
-                Push(indexer.Getter, indexer.Setter, null, pending);
-                break;
-
-            case ExtensionPropertyAccessExpression { Block.Receiver: { } blockReceiver } extension when IsThis(extension.Receiver, self):
-                Push(extension.Property.Getter, extension.Property.Setter, blockReceiver, pending);
-                break;
-
-            case ExtensionPropertyAccessExpression extension when IsThis(extension.Receiver, self):
-                return true;
+        private bool IsThisOrAlias(Expression expression)
+        {
+            return IsThis(expression, self) || (expression is LocalReferenceExpression { Local: var local } && aliases.Contains(local));
         }
 
-        foreach(var child in BodyWalker.ChildrenOf(node))
+        public bool Leaks(object node, object? parent)
         {
-            if(Leaks(child, node, pending, self))
+            if(owned is not null && Retained(node, parent) is { } retained)
             {
-                return true;
+                return retained;
+            }
+
+            switch(node)
+            {
+                case Expression receiver when IsThisOrAlias(receiver) && !IsReceiverOf(parent, node):
+                    return true;
+
+                case LambdaExpression or LocalFunctionStatement when BodyWalker.DescendantsAndSelf(node).Any(inner => ReachesThis(inner, self)):
+                    return true;
+
+                case FunctionReferenceExpression { Method.Modifiers.IsStatic: false, Receiver: var receiver } when receiver is null || IsThisOrAlias(receiver):
+                    return true;
+
+                case InvocationExpression { Method: { Modifiers.IsStatic: false } method } call when ThisTiers.ReceiverOf(call) is not { } receiver || IsThisOrAlias(receiver):
+                    pending.Push((method, null));
+                    break;
+
+                case MemberAccessExpression { Member: PropertyResult { Property: var property } } access when IsThisOrAlias(access.Receiver):
+                    Push(property.Getter, property.Setter, null, pending);
+                    break;
+
+                case PropertyReferenceExpression { Property: { Modifiers.IsStatic: false } property }:
+                    Push(property.Getter, property.Setter, null, pending);
+                    break;
+
+                case IndexExpression { Indexer: { } indexer } index when IsThisOrAlias(index.Receiver):
+                    Push(indexer.Getter, indexer.Setter, null, pending);
+                    break;
+
+                case ExtensionPropertyAccessExpression { Block.Receiver: { } blockReceiver } extension when IsThisOrAlias(extension.Receiver):
+                    Push(extension.Property.Getter, extension.Property.Setter, blockReceiver, pending);
+                    break;
+
+                case ExtensionPropertyAccessExpression extension when IsThisOrAlias(extension.Receiver):
+                    return true;
+            }
+
+            foreach(var child in BodyWalker.ChildrenOf(node))
+            {
+                if(Leaks(child, node))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool? Retained(object node, object? parent)
+        {
+            switch(node)
+            {
+                case LocalDeclarationStatement { Initializer: { } value } declaration when OwnershipAnalyzer.Selected(value).Any(IsThisOrAlias):
+                    _ = aliases.Add(declaration.Local);
+                    return OwnershipAnalyzer.Selected(value).Where(leaf => !IsThisOrAlias(leaf)).Any(leaf => Leaks(leaf, declaration));
+
+                case AssignmentExpression { Target: LocalReferenceExpression { Local: var written }, Value: var value } when OwnershipAnalyzer.Selected(value).Any(IsThisOrAlias):
+                    _ = aliases.Add(written);
+                    return OwnershipAnalyzer.Selected(value).Where(leaf => !IsThisOrAlias(leaf)).Any(leaf => Leaks(leaf, node));
+
+                case IsPatternExpression { Scrutinee: var scrutinee } test when IsThisOrAlias(OwnershipAnalyzer.Unwrapped(scrutinee)):
+                    aliases.UnionWith(BodyWalker.DescendantsAndSelf(test.Pattern).OfType<Pattern>().Select(pattern => pattern.Binding).OfType<LocalVariable>());
+                    return Leaks(test.Pattern, test);
+
+                case LambdaExpression when BodyWalker.DescendantsAndSelf(node).Any(inner => ReachesThis(inner, self)):
+                    return false;
+
+                case FunctionReferenceExpression { Method.Modifiers.IsStatic: false, Receiver: var receiver } when receiver is null || IsThisOrAlias(receiver):
+                    return false;
+
+                case LocalFunctionStatement:
+                    return BodyWalker.ChildrenOf(node).Any(child => Leaks(child, node));
+
+                case Expression argument when IsThisOrAlias(OwnershipAnalyzer.Unwrapped(argument)) && Passed(parent, argument) is { } parameter:
+                    return !(parameter.Modifier is { Ownership: OwnershipKind.Borrowed or OwnershipKind.Frozen } or { IsRef: true, IsReadonly: true }
+                        || HandOuts.Refuses(owned!, parameter.Type, OwnedSlots.Clones, interner: null));
+
+                default:
+                    return null;
             }
         }
 
-        return false;
+        private static Parameter? Passed(object? parent, Expression argument)
+        {
+            var (callee, arguments, parameters) = parent switch
+            {
+                InvocationExpression call => (call.Method, call.Arguments, call.Parameters),
+                NewExpression creation => (creation.Constructor, creation.Arguments, creation.Constructor?.ParametersList),
+                _ => (null, null, null),
+            };
+
+            if(arguments is null || parameters is null)
+            {
+                return null;
+            }
+
+            for(var i = 0; i < arguments.Count && i < parameters.Count; i++)
+            {
+                if(ReferenceEquals(arguments[i], argument))
+                {
+                    return HandOuts.Foreign(callee, parameters[i]) ? null : parameters[i];
+                }
+            }
+
+            return null;
+        }
     }
 
     private static bool IsReceiverOf(object? parent, object node)

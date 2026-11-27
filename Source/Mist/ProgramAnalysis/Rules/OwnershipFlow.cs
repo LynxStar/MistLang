@@ -108,7 +108,7 @@ internal sealed partial class OwnershipFlow(
 
             if(target.ParametersList[i].Modifier.Ownership == OwnershipKind.Owned && !DeclarationTiers.Refuses(target.ParametersList[i], target, OwnedSlots.Clones))
             {
-                state = MovedSources(argument, HandOuts.For(argument, context)).Where(Tracked)
+                state = MovedSources(argument, HandOuts.For(argument, context), locals).Where(Tracked)
                     .Aggregate(state, (current, source) => current with { Moved = current.Moved.SetItem(source, new Moved(argument, Dropped: false)) });
             }
         }
@@ -217,7 +217,8 @@ internal sealed partial class OwnershipFlow(
                     : state;
 
             case { Kind: FlowStepKind.Introduce, Node: WithBlockStatement introduced, Variable: { } binding }:
-                return Install(BindValue(state, binding, introduced.Value, introduced), introduced);
+                state = Install(BindValue(state, binding, introduced.Value, introduced), introduced);
+                return Takes(introduced, binding) ? MovedSources(introduced.Value).Aggregate(state, (current, source) => Move(current, source, introduced.Value)) : state;
 
             case { Kind: FlowStepKind.Introduce, Node: TupleDeconstructionStatement deconstruction, Variable: { } target }:
                 return Introduced(state, deconstruction, target);
@@ -433,12 +434,12 @@ internal sealed partial class OwnershipFlow(
 
     private IEnumerable<Place> MovedSources(Expression value)
     {
-        return MovedSources(value, refused);
+        return MovedSources(value, refused, locals);
     }
 
-    internal static IEnumerable<Place> MovedSources(Expression value, IReadOnlySet<Expression> refused)
+    internal static IEnumerable<Place> MovedSources(Expression value, IReadOnlySet<Expression> refused, LocalOwnership? locals = null)
     {
-        return OwnershipAnalyzer.Selected(value).Where(leaf => !refused.Contains(leaf)).SelectMany(LocalOwnership.Sources).Distinct();
+        return (locals ?? LocalOwnership.Empty).Selected(value).Where(leaf => !refused.Contains(leaf)).SelectMany(LocalOwnership.Sources).Distinct();
     }
 
     private State Move(State state, Place place, Expression at)
@@ -483,6 +484,11 @@ internal sealed partial class OwnershipFlow(
 
     private Lease? LeaseOf(LocalVariable recipient)
     {
+        if(locals.Failed(recipient))
+        {
+            return null;
+        }
+
         if(locals.IsLoan(recipient))
         {
             return locals.Of(recipient) switch
@@ -514,19 +520,27 @@ internal sealed partial class OwnershipFlow(
 
     private bool MovesInto(LocalVariable recipient, Place source)
     {
-        if(!recipient.IsRef && LeaseOf(recipient) is not null)
+        if((!recipient.IsRef && LeaseOf(recipient) is not null) || locals.Failed(recipient))
         {
             return false;
         }
 
-        return Place.Tracked(source) || DeclarationTiers.Honoured(recipient, OwnedSlots.Clones) == OwnershipKind.Owned
-            || (recipient.InfersOwnership && locals.Of(recipient) == ThisTier.Owned);
+        if(LocalOwnership.IsCandidate(recipient))
+        {
+            return locals.Of(recipient) == ThisTier.Owned && locals.Of(source.Root) == ThisTier.Owned;
+        }
+
+        return Place.Tracked(source) || DeclarationTiers.Honoured(recipient, OwnedSlots.Clones) == OwnershipKind.Owned;
+    }
+
+    private bool Takes(WithBlockStatement scope, LocalVariable binding)
+    {
+        return OwnedSlots.IsOwnedValue(binding.Type) && !binding.IsRef && binding.Ownership is not (OwnershipKind.Borrowed or OwnershipKind.Frozen) && !locals.IsView(scope.Value);
     }
 
     private bool Tracked(Place place)
     {
-        return Place.Tracked(place) || (place.Root.InfersOwnership && locals.Of(place.Root) == ThisTier.Owned
-            && ((!ThisTiers.IsValue(place.Root.Type) && !Origins.IsUnchangeable(place.Root.Type)) || OwnedSlots.IsOwnedValue(place.Root.Type)));
+        return Place.Tracked(place) || (LocalOwnership.IsCandidate(place.Root) && locals.Of(place.Root) == ThisTier.Owned && !locals.Failed(place.Root));
     }
 
     internal static bool Changeable(IMistType type)

@@ -218,8 +218,8 @@ internal sealed partial class OwnershipFlow
             return null;
         }
 
-        return !locals.IsLoan(value) || (state.Leases.TryGetValue(value, out var loans)
-            && loans.Any(loan => Tracked(loan.Lender) || LentKind(state, loan.Lender.Root, seen) is not null)) ? kind : null;
+        return !locals.IsLoan(value) || !state.Leases.TryGetValue(value, out var loans) || loans.IsEmpty
+            || loans.Any(loan => Tracked(loan.Lender) || LentKind(state, loan.Lender.Root, seen) is not null) ? kind : null;
     }
 
     internal static bool Keeps(ParameterModifier modifier)

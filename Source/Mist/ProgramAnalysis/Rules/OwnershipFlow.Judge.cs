@@ -119,6 +119,14 @@ internal sealed partial class OwnershipFlow
 
                 break;
 
+            case { Kind: FlowStepKind.Introduce, Node: WithBlockStatement scope, Variable: { } binding } when Takes(scope, binding):
+                foreach(var source in MovedSources(scope.Value).Where(Tracked))
+                {
+                    JudgeAction(state, source, scope.Value, Action.Move);
+                }
+
+                break;
+
             case { Kind: FlowStepKind.Introduce, Node: TupleDeconstructionStatement deconstruction, Variable: { } target }:
                 JudgeIntroduced(state, deconstruction, target);
                 break;

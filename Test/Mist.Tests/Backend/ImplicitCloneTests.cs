@@ -93,9 +93,23 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
 
     [Fact]
     [Trait("Tier", "3")]
-    public void AnUntieredBindingIsNotCloned()
+    public void AnUntieredBindingOfALeaseIsOnlyAPendingCloneIntoItself()
     {
-        _ = Assert.IsType<LocalReferenceExpression>(InitializerOf("Config c = shared;"));
+        var declaration = DeclarationIn("Config c = shared;", extraTypes: "");
+        var clone = Assert.IsType<CloneExpression>(declaration.Initializer);
+
+        Assert.Same(declaration.Local, clone.PendingInto);
+        Assert.Null(clone.PendingFrom);
+    }
+
+    [Fact]
+    [Trait("Tier", "3")]
+    public void AnUntieredSourceIsMarkedForTheOwnedBindingToDecide()
+    {
+        var clone = Assert.IsType<CloneExpression>(InitializerOf("var e = new Config();\nowned var f = e;"));
+
+        Assert.Null(clone.PendingInto);
+        Assert.Equal("e", clone.PendingFrom?.Name);
     }
 
     [Theory]
@@ -161,13 +175,13 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
         _ = Assert.IsType<CloneExpression>(Assert.Single(creation.Initializer).Value);
     }
 
-    [Theory]
+    [Fact]
     [Trait("Tier", "3")]
-    [InlineData("var k = new Keeper();\nGear read = k.Held;", true)]
-    [InlineData("owned var k = new Keeper();\nGear read = k.Held;", false)]
-    public void AnOwnedFieldReadThroughAHolder_IsClonedOnlyWhereTheHolderIsShared(string statements, bool cloned)
+    public void AnUntieredReadOfAnOwnedHoldersFieldIsOnlyAPendingClone()
     {
-        Assert.Equal(cloned, InitializerOf(statements) is CloneExpression);
+        var declaration = DeclarationIn("owned var k = new Keeper();\nGear read = k.Held;", extraTypes: "");
+
+        Assert.Same(declaration.Local, Assert.IsType<CloneExpression>(declaration.Initializer).PendingInto);
     }
 
     [Theory]

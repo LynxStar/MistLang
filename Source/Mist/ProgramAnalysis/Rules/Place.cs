@@ -43,7 +43,7 @@ internal sealed class Place : IEquatable<Place>
             ResultIdentityExpression identity => Of(identity.Operand),
             LocalReferenceExpression { Local: var local } => Of(local),
             MemberAccessExpression { Receiver: var receiver, Member: FieldResult { Field: var field }, Type: var type }
-                when Holds(field, receiver.Type) && Of(receiver) is { } holder && (Tracked(holder) || holder.Root.InfersOwnership) => holder.Child(field, type),
+                when Holds(field, receiver.Type) && Of(receiver) is { } holder && (Tracked(holder) || LocalOwnership.IsCandidate(holder.Root)) => holder.Child(field, type),
             _ => null,
         };
     }

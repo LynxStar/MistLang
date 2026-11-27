@@ -24,6 +24,8 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     private readonly ConcurrentDictionary<object, Body> held = new(ReferenceEqualityComparer.Instance);
 
+    private Dictionary<object, object>? members;
+
     private ConditionalWeakTable<object, Body>? Loose { get; init; }
 
     private ProgramModelClass? Model { get; init; }
@@ -73,6 +75,18 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
         var found = refused(root);
 
         return Interlocked.CompareExchange(ref body.HandOuts, found, null) ?? found;
+    }
+
+    public object? MemberOf(object root)
+    {
+        if(Model is null)
+        {
+            return null;
+        }
+
+        members ??= SourceBodies.Of(Model).Where(body => body.Member is not null)
+            .GroupBy(body => body.Root, ReferenceEqualityComparer.Instance).ToDictionary(group => group.Key!, group => group.First().Member!, ReferenceEqualityComparer.Instance);
+        return members.GetValueOrDefault(root);
     }
 
     public void Register(object root)

@@ -7,18 +7,27 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class LocalOwnershipDecisionTests
 {
     [Theory]
-    [InlineData(ThisTier.None, ThisTier.Borrowed, true, false, false, false, ThisTier.None)]
-    [InlineData(ThisTier.Frozen, ThisTier.Borrowed, true, false, false, false, ThisTier.Frozen)]
-    [InlineData(ThisTier.ReadonlyRef, ThisTier.Owned, true, false, false, true, ThisTier.ReadonlyRef)]
-    [InlineData(ThisTier.Owned, ThisTier.Borrowed, false, false, false, false, ThisTier.Owned)]
-    [InlineData(ThisTier.Owned, ThisTier.Borrowed, true, true, false, false, ThisTier.Borrowed)]
-    [InlineData(ThisTier.Owned, ThisTier.Frozen, true, true, true, false, ThisTier.Frozen)]
-    [InlineData(ThisTier.Owned, ThisTier.Owned, true, true, false, false, ThisTier.Owned)]
-    [InlineData(ThisTier.Owned, ThisTier.None, true, false, false, false, ThisTier.None)]
-    [InlineData(ThisTier.Owned, ThisTier.None, true, false, false, true, ThisTier.Owned)]
-    public void CandidateRespectsProvenanceUsesAndDiscipline(ThisTier source, ThisTier required, bool forwards,
-        bool later, bool overlapping, bool exclusive, ThisTier expected)
+    [InlineData(ThisTier.None, true, false, false, false, false, ThisTier.None)]
+    [InlineData(ThisTier.Frozen, true, false, false, false, false, ThisTier.Frozen)]
+    [InlineData(ThisTier.ReadonlyRef, true, true, false, false, false, ThisTier.ReadonlyRef)]
+    [InlineData(ThisTier.Owned, false, true, false, false, false, ThisTier.Owned)]
+    [InlineData(ThisTier.Owned, true, false, false, false, false, ThisTier.Owned)]
+    [InlineData(ThisTier.Owned, true, true, false, false, false, ThisTier.Borrowed)]
+    [InlineData(ThisTier.Owned, true, true, true, false, false, ThisTier.Frozen)]
+    [InlineData(ThisTier.Owned, true, true, true, true, false, ThisTier.ReadonlyRef)]
+    [InlineData(ThisTier.Borrowed, true, true, true, false, false, ThisTier.Frozen)]
+    public void ACandidateTakesTheMostItsSourceGrantsUnderItsLaterUses(ThisTier source, bool forwards, bool later, bool overlapping, bool mutating, bool copied, ThisTier expected)
     {
-        Assert.Equal(expected, LocalOwnership.Choose(source, required, forwards, later, overlapping, exclusive));
+        Assert.Equal(expected, LocalOwnership.Choose(source, forwards, later, overlapping, mutating, copied));
+    }
+
+    [Theory]
+    [InlineData(ThisTier.Owned, true, ThisTier.Frozen)]
+    [InlineData(ThisTier.Borrowed, false, ThisTier.Frozen)]
+    [InlineData(ThisTier.ReadonlyRef, false, ThisTier.ReadonlyRef)]
+    [InlineData(ThisTier.Owned, false, ThisTier.Owned)]
+    public void ANonCopyableOwnedStructIsNeverAnInferredBorrow(ThisTier source, bool later, ThisTier expected)
+    {
+        Assert.Equal(expected, LocalOwnership.Choose(source, forwards: true, later, overlapping: false, mutatingOverlap: false, copied: true));
     }
 }

@@ -39,8 +39,7 @@ public sealed class PurityRoundThreeTests
 
     [Theory]
     [InlineData("owned-constructor-parameter-fed-a-frozen-reference")]
-    [InlineData("owned-constructor-parameter-fed-a-plain-local")]
-    public void OwnedConstructorParameterFedAnUnrestrictedOrFrozenReference(string fragment)
+    public void OwnedConstructorParameterFedAFrozenReference(string fragment)
     {
         Refused(fragment, OwnedSourceNotOwned, "owned parameter 'inner'");
     }
@@ -48,6 +47,7 @@ public sealed class PurityRoundThreeTests
     [Theory]
     [InlineData("owned-binding-moved-from-an-owned-binding")]
     [InlineData("owned-constructor-parameter-fed-an-owned-local")]
+    [InlineData("owned-constructor-parameter-fed-an-untiered-local")]
     public void AnOwnedDestination_TakesWhatNothingElseHolds(string fragment)
     {
         Admitted(fragment);

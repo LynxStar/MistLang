@@ -1,0 +1,259 @@
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+
+namespace Mist.ProgramAnalysis;
+
+/// <summary>
+/// The candidates of one body and what their own uses and writes ask of them, read without any local's tier, so that
+/// <see cref="ThisTiers"/> can read a local's demand on <c>this</c> before <see cref="LocalOwnership"/> exists.
+/// </summary>
+internal sealed class LocalDemands
+{
+    private readonly Dictionary<LocalVariable, List<(ThisTier Tier, Expression Site)>> uses = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, List<Expression>> values = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<LocalVariable> consumed = new(ReferenceEqualityComparer.Instance);
+
+    private LocalDemands(IReadOnlyList<object> nodes, ThisTiers tiers)
+    {
+        foreach(var node in nodes)
+        {
+            switch(node)
+            {
+                case LocalDeclarationStatement { Local: var local } when LocalOwnership.IsCandidate(local):
+                    Add(local);
+                    if(node is LocalDeclarationStatement { Initializer: { } initializer })
+                    {
+                        values[local].Add(initializer);
+                    }
+
+                    break;
+
+                case TupleDeconstructionStatement deconstruction:
+                    var literal = OwnershipAnalyzer.Unwrapped(deconstruction.Initializer) as TupleLiteralExpression;
+                    for(var i = 0; i < deconstruction.Targets.Count; i++)
+                    {
+                        if(LocalOwnership.IsCandidate(deconstruction.Targets[i]))
+                        {
+                            Add(deconstruction.Targets[i]);
+                            if(literal is not null && literal.Elements.Count == deconstruction.Targets.Count)
+                            {
+                                values[deconstruction.Targets[i]].Add(literal.Elements[i]);
+                            }
+                            else
+                            {
+                                _ = consumed.Add(deconstruction.Targets[i]);
+                            }
+                        }
+                    }
+
+                    break;
+            }
+        }
+
+        foreach(var node in nodes)
+        {
+            Collect(node, tiers);
+        }
+    }
+
+    public IReadOnlyCollection<LocalVariable> Candidates => values.Keys;
+
+    public static LocalDemands Of(object root, ThisTiers tiers)
+    {
+        return new LocalDemands(BodyWalker.DescendantsAndSelf(root).ToList(), tiers);
+    }
+
+    public IReadOnlyList<Expression> ValuesOf(LocalVariable local)
+    {
+        return values.TryGetValue(local, out var found) ? found : [];
+    }
+
+    public bool IsConsumedSplit(LocalVariable local)
+    {
+        return consumed.Contains(local);
+    }
+
+    public IReadOnlyList<(ThisTier Tier, Expression Site)> UsesOf(LocalVariable local)
+    {
+        return uses.TryGetValue(local, out var found) ? found : [];
+    }
+
+    public ThisTier Required(LocalVariable local)
+    {
+        return UsesOf(local).Select(use => use.Tier).DefaultIfEmpty(ThisTier.None).Max();
+    }
+
+    private void Add(LocalVariable local)
+    {
+        _ = values.TryAdd(local, []);
+        _ = uses.TryAdd(local, []);
+    }
+
+    private void Collect(object node, ThisTiers tiers)
+    {
+        if(CallArguments.IsOperatorCall(node))
+        {
+            Arguments(node);
+        }
+
+        switch(node)
+        {
+            case InvocationExpression call:
+                if(ThisTiers.ReceiverOf(call) is { } receiver && call.Method is { } method)
+                {
+                    Demand(receiver, method.Name == "Drop" && method.ParametersList.Count == 0 && Exclusive(receiver) ? ThisTier.Owned : tiers.Required(method), call);
+                }
+
+                Arguments(call);
+                break;
+            case NewExpression or ObjectInitializerAssignment:
+                Arguments(node);
+                if(node is ObjectInitializerAssignment { Add: null, Value: var entry } initialized && Owning(initialized.Member))
+                {
+                    Demand(entry, ThisTier.Owned, entry);
+                }
+
+                break;
+            case ReturnStatement { Value: { } value, IsRef: false }:
+                Demand(value, ThisTier.Owned, value);
+                break;
+            case LocalDeclarationStatement { Initializer: { } value } declaration:
+                Demand(value, Declared(declaration.Local), value);
+                break;
+            case TupleDeconstructionStatement deconstruction when OwnershipAnalyzer.Unwrapped(deconstruction.Initializer) is not TupleLiteralExpression:
+                Demand(deconstruction.Initializer, ThisTier.Owned, deconstruction.Initializer);
+                break;
+            case AssignmentExpression assignment:
+                foreach(var (target, value) in Deconstructions.Pairs(assignment))
+                {
+                    Write(target, value);
+                }
+
+                break;
+            case CompoundAssignmentExpression compound:
+                Write(compound.Target, compound);
+                break;
+            case SwapExpression or ReplaceExpression:
+                foreach(var written in Exchanges.Written(node))
+                {
+                    Demand(written, ThisTier.Owned, written);
+                }
+
+                foreach(var (target, value) in Exchanges.Stores(node))
+                {
+                    if(target is LocalReferenceExpression { Local: var local } && values.TryGetValue(local, out var known))
+                    {
+                        known.Add(value);
+                    }
+                    else if(ThisTiers.OwnedSlot(target) is not null)
+                    {
+                        Demand(value, ThisTier.Owned, value);
+                    }
+                }
+
+                break;
+        }
+    }
+
+    private void Write(Expression target, Expression value)
+    {
+        if(target is LocalReferenceExpression { Local: var local })
+        {
+            if(values.TryGetValue(local, out var known))
+            {
+                known.Add(value);
+            }
+            else if(local is { IsRef: false })
+            {
+                Demand(value, Declared(local), value);
+            }
+
+            return;
+        }
+
+        if(ThisTiers.OwnedSlot(target) is not null)
+        {
+            Demand(value, ThisTier.Owned, value);
+            Path(target, ThisTier.Borrowed, target);
+        }
+    }
+
+    private void Arguments(object call)
+    {
+        foreach(var (value, parameter) in CallArguments.Of(call, OwnedSlots.Clones) ?? [])
+        {
+            var required = parameter.Modifier switch
+            {
+                { Ownership: OwnershipKind.Owned } or { IsRef: true, IsReadonly: false, Ownership: OwnershipKind.Borrowed } => ThisTier.Owned,
+                { Ownership: OwnershipKind.Borrowed } => ThisTier.Borrowed,
+                { Ownership: OwnershipKind.Frozen } => ThisTier.Frozen,
+                { IsRef: true, IsReadonly: true } => ThisTier.ReadonlyRef,
+                { IsRef: false, Ownership: OwnershipKind.Unrestricted } when Exclusive(value) => ThisTier.Owned,
+                _ => ThisTier.None,
+            };
+            Demand(value, required, value);
+        }
+    }
+
+    private void Demand(Expression expression, ThisTier required, Expression site)
+    {
+        if(required == ThisTier.None)
+        {
+            return;
+        }
+
+        foreach(var leaf in OwnershipAnalyzer.Selected(expression))
+        {
+            if(leaf is LocalReferenceExpression { Local: var local } && uses.TryGetValue(local, out var known))
+            {
+                known.Add((required, site));
+            }
+            else
+            {
+                Path(leaf, required, site);
+            }
+        }
+    }
+
+    private void Path(Expression leaf, ThisTier required, Expression site)
+    {
+        if(leaf is MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } && OwnedSlots.IsOwned(field, receiver.Type)
+            && OwnedSlots.IsOwnedValue(leaf.Type))
+        {
+            var reached = required < ThisTier.Borrowed ? required : ThisTier.Borrowed;
+            if(OwnershipAnalyzer.Unwrapped(receiver) is LocalReferenceExpression { Local: var root } && uses.TryGetValue(root, out var known))
+            {
+                known.Add((reached, site));
+            }
+            else
+            {
+                Path(receiver, reached, site);
+            }
+        }
+    }
+
+    private static ThisTier Declared(LocalVariable local)
+    {
+        return DeclarationTiers.Honoured(local, OwnedSlots.Clones) switch
+        {
+            OwnershipKind.Owned => ThisTier.Owned,
+            OwnershipKind.Borrowed => ThisTier.Borrowed,
+            OwnershipKind.Frozen => ThisTier.Frozen,
+            _ => ThisTier.None,
+        };
+    }
+
+    private static bool Owning(LookupResult? member)
+    {
+        return member is FieldResult { Field: var field } && OwnedSlots.IsOwned(field, field.DeclaringType);
+    }
+
+    private static bool Exclusive(Expression expression)
+    {
+        return OwnershipAnalyzer.Substructural(expression.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine;
+    }
+}

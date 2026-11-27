@@ -209,6 +209,7 @@ internal sealed class FreshReturns(CloneDerivation clones)
                 DefaultExpression or ArrayCreationExpression or ArrayLiteralExpression or LiteralExpression or VoidLiteralExpression
                     or InterpolatedStringExpression or AnonymousObjectExpression => true,
                 TupleLiteralExpression tuple => tuple.Elements.All(Fresh),
+                CloneExpression { IsElided: true } elided => Fresh(elided.Source),
                 CloneExpression clone => clone.CopiesOwnedFields || (PurityJudge.CloneOf(clone.Type) is { } called && Calls(called)),
                 InvocationExpression { Signature.Modifiers.IsRef: true } => false,
                 InvocationExpression { Method: { } called } => Calls(called),

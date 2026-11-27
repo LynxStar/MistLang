@@ -202,7 +202,7 @@ internal sealed partial class ReadonlyInference(Func<object, Promise>? inferred 
             UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } unaryOperator } => Unproven(unaryOperator, callees),
             CastExpression { Operator: { Modifiers.IsIntrinsic: false } conversion } => Unproven(conversion, callees),
             ImplicitConversionExpression { Operator: { Modifiers.IsIntrinsic: false } conversion } => Unproven(conversion, callees),
-            CloneExpression clone => CloneWrites(clone, origins, callees),
+            CloneExpression { IsElided: false } clone => CloneWrites(clone, origins, callees),
             InvocationExpression { Method: null } call => CallsFunctionValue(call, origins, callees),
             InvocationExpression invocation => (!OwnLocalCallee(invocation, origins) && Unproven(invocation.Method, callees))
                 || ComparesWriting(ElementComparisons.Of(invocation, out _), callees),

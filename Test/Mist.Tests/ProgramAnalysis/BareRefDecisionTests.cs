@@ -24,7 +24,7 @@ public sealed class BareRefDecisionTests
     [InlineData("owned local", "out", "owned binding", "b")]
     [InlineData("owned parameter", "ref", "owned binding", "b")]
     [InlineData("owned field of an owned local", "ref", "owned field", "p.Kept")]
-    [InlineData("owned field of an unrestricted local", "ref", "owned field", "p.Kept")]
+    [InlineData("owned field of an untiered local", "ref", "owned field", "p.Kept")]
     [InlineData("owned field of a borrowed parameter", "ref", "owned field", "p.Kept")]
     [InlineData("field of an owned type", "ref", "owned field", "q.In")]
     [InlineData("owned field of this", "ref", "owned field", "Kept")]
@@ -68,7 +68,7 @@ public sealed class BareRefDecisionTests
             "owned local" => Ref(new LocalVariable("b", f.Box) { Ownership = OwnershipKind.Owned }),
             "owned parameter" => Ref(Parameter("b", f.Box, Tier("owned"))),
             "owned field of an owned local" => Access(Ref(owned), f.Kept),
-            "owned field of an unrestricted local" => Access(Ref(new LocalVariable("p", f.Holder)), f.Kept),
+            "owned field of an untiered local" => Access(Ref(new LocalVariable("p", f.Holder) { InfersOwnership = true }), f.Kept),
             "owned field of a borrowed parameter" => Access(Ref(Parameter("p", f.Holder, Tier("borrowed"))), f.Kept),
             "field of an owned type" => OfOwnedType(),
             "owned field of this" => new FieldReferenceExpression(HandBuiltModel.Node(), f.Kept),

@@ -74,6 +74,12 @@ internal sealed class ThisTiers
             }
         }
 
+        var locals = LocalDemands.Of(method.Body, this);
+        foreach(var local in locals.Candidates.Where(local => locals.ValuesOf(local).Any(value => OwnershipAnalyzer.Selected(value).Any(leaf => leaf is ThisExpression))))
+        {
+            needed = Max(needed, FromPath(locals.Required(local)));
+        }
+
         _ = visiting.Remove(method);
         inferred[method] = needed;
         return needed;
@@ -320,16 +326,40 @@ internal sealed class ThisTiers
         return IsOwnedPath(target);
     }
 
-    public ThisTier Provided(Expression? receiver, object? enclosing)
+    public ThisTier Provided(Expression? receiver, object? enclosing, object? root = null)
     {
         return receiver switch
         {
             null => ThisTier.Owned,
-            ThisExpression => enclosing is Method { } method and not Constructor ? Required(method) : ThisTier.Owned,
+            ThisExpression => Source(enclosing, root, this),
             LocalReferenceExpression local => Declared(local.Local),
             FieldReferenceExpression field => OwnedSlots.IsOwned(field.Field, field.Field.DeclaringType) ? ThisTier.Owned : ThisTier.None,
             _ => ThisTier.Owned,
         };
+    }
+
+    /// <summary>
+    /// What <c>this</c> provides inside a body (ownership-v3 Requirement 13 with owned-fields Requirement 17): the member's
+    /// own tier, at least readonly ref; borrowed while the object is being built or set, or in its own <c>Drop()</c>, where
+    /// only its owned paths are owned (Requirement 9.2); readonly ref in a getter. A body whose member is unknown keeps owned.
+    /// </summary>
+    public static ThisTier Source(object? member, object? root, ThisTiers tiers)
+    {
+        return member switch
+        {
+            Constructor or Field => ThisTier.Borrowed,
+            Method { DeclaredThisTier: ThisTier.Owned } => ThisTier.Owned,
+            Method method when OwnershipAnalyzer.IsOwnDrop(method) => ThisTier.Borrowed,
+            Method method => Max(ThisTier.ReadonlyRef, tiers.Required(method)),
+            Property property when root is not null => Accessor(PurityInference.AccessorOf(property.Getter, property.Setter, root), property.Getter),
+            Indexer indexer when root is not null => Accessor(PurityInference.AccessorOf(indexer.Getter, indexer.Setter, root), indexer.Getter),
+            _ => ThisTier.Owned,
+        };
+    }
+
+    private static ThisTier Accessor(PropertyAccessor? accessor, PropertyAccessor? getter)
+    {
+        return accessor is null ? ThisTier.Owned : ReferenceEquals(accessor, getter) ? ThisTier.ReadonlyRef : ThisTier.Borrowed;
     }
 
     public static ThisTier Declared(LocalVariable local)

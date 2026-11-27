@@ -18,8 +18,17 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// </summary>
 internal static class OwnedProvenance
 {
-    public static Expression At(CloneDerivation clones, OwnershipKind target, Expression source, bool byReference = false)
+    public static Expression At(CloneDerivation clones, OwnershipKind target, Expression source, bool byReference = false, LocalVariable? into = null)
     {
+        if(into is not null && LocalOwnership.IsCandidate(into, clones))
+        {
+            target = OwnershipKind.Owned;
+        }
+        else
+        {
+            into = null;
+        }
+
         if(byReference || target is OwnershipKind.Frozen or OwnershipKind.Borrowed)
         {
             return source;
@@ -30,14 +39,34 @@ internal static class OwnedProvenance
             return target == OwnershipKind.Owned && !Owns(source)
                 && ResultTransfers.Discipline(source.Type) == SubstructuralDiscipline.None
                 && OwnedStructCopies.Of(source.Type, clones).Required
-                    ? new CloneExpression(source.Node, source, copiesOwnedFields: true)
+                    ? Pending(new CloneExpression(source.Node, source, copiesOwnedFields: true), into, clones)
                     : source;
         }
 
-        return (target == OwnershipKind.Owned && !Owns(source)) || SharedExtraction(source) is not null
-            ? new CloneExpression(source.Node, source)
+        return (target == OwnershipKind.Owned && !Owns(source)) || SharedExtraction(source, clones) is not null
+            ? Pending(new CloneExpression(source.Node, source), into, clones)
             : source
             ;
+    }
+
+    private static CloneExpression Pending(CloneExpression clone, LocalVariable? into, CloneDerivation clones)
+    {
+        if(Unwrapped(clone.Source) is LocalReferenceExpression { Local: var from } && LocalOwnership.IsCandidate(from, clones))
+        {
+            return new CloneExpression(clone.Node, clone.Source, clone.CopiesOwnedFields) { PendingInto = into, PendingFrom = from };
+        }
+
+        return into is null ? clone : new CloneExpression(clone.Node, clone.Source, clone.CopiesOwnedFields) { PendingInto = into };
+    }
+
+    private static Expression Unwrapped(Expression expression)
+    {
+        return expression switch
+        {
+            ImplicitConversionExpression { Operator: null } conversion => Unwrapped(conversion.Operand),
+            CastExpression { Operator: null } cast => Unwrapped(cast.Operand),
+            _ => expression,
+        };
     }
 
     public static IReadOnlyList<Expression> AtParameters(
@@ -92,13 +121,13 @@ internal static class OwnedProvenance
                 || ((field.Ownership == OwnershipKind.Owned || field.Modifiers.IsOwned) && OwnedDeclarations.IsOwned(field.DeclaringType)));
     }
 
-    public static (Field Field, LocalVariable Holder)? SharedExtraction(Expression source)
+    public static (Field Field, LocalVariable Holder)? SharedExtraction(Expression source, CloneDerivation? clones = null)
     {
         return source is MemberAccessExpression
         {
             Receiver: LocalReferenceExpression { Local: { Ownership: OwnershipKind.Unrestricted, IsRef: false } holder },
             Member: FieldResult { Field: var field },
-        } && IsOwned(field)
+        } && IsOwned(field) && !LocalOwnership.IsCandidate(holder, clones ?? OwnedSlots.Clones)
             ? (field, holder)
             : null;
     }

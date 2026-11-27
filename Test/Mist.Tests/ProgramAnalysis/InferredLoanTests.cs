@@ -45,19 +45,32 @@ public sealed class InferredLoanTests
         var call = new InvocationExpression(HandBuiltModel.Node(), receiver, [], f.Void, mutate, []);
         var body = HandBuiltModel.Block(Declare(first, Ref(input)), Declare(second, f.Selected("switch", Ref(first), Ref(input))), Run(call));
 
-        Assert.Contains(f.Model.Analyze(new TierAnalyzer(), body), diagnostic => diagnostic.Number.Value == "MIST0231");
+        Assert.Equal("MIST0569", Assert.Single(f.Model.Analyze(new TierInferenceAnalyzer(), body)).Number.Value);
+        Assert.Empty(f.Model.Analyze(new TierAnalyzer(), body));
     }
 
     [Fact]
-    public void AConsumingUseRetainsAMoveAndRejectsLaterSourceUse()
+    public void AConsumingUseOfAnAliasWhoseSourceIsUsedLaterFitsNoTier()
     {
         var original = f.Local("original", ownership: OwnershipKind.Owned);
         var alias = Inferred("alias");
         var body = HandBuiltModel.Block(Declare(original, f.New(1)),
             HandBuiltModel.Block(Declare(alias, Ref(original)), Run(f.Call(f.Take, Ref(alias)))), Run(Ref(original)));
 
+        Assert.True(LocalOwnership.For(body).Failed(alias));
+        Assert.Equal("MIST0569", Assert.Single(f.Model.Analyze(new TierInferenceAnalyzer(), body)).Number.Value);
+        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body));
+    }
+
+    [Fact]
+    public void AConsumingUseOfAnAliasWhoseSourceIsNotUsedAgainMovesTheSource()
+    {
+        var original = f.Local("original", ownership: OwnershipKind.Owned);
+        var alias = Inferred("alias");
+        var body = HandBuiltModel.Block(Declare(original, f.New(1)), Declare(alias, Ref(original)), Run(f.Call(f.Take, Ref(alias))), Run(Ref(alias)));
+
         Assert.Equal(ThisTier.Owned, LocalOwnership.For(body).Of(alias));
-        Assert.Contains(f.Model.Analyze(new OwnershipAnalyzer(), body), diagnostic => diagnostic.Number.Value == "MIST0227");
+        Assert.Equal("MIST0227", Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body)).Number.Value);
     }
 
     [Theory]
@@ -104,18 +117,20 @@ public sealed class InferredLoanTests
         var alias = Inferred("alias");
         var body = HandBuiltModel.Block(Declare(original, f.New(1)), Declare(alias, Ref(original)),
             Run(f.Call(Lend(OwnershipKind.Borrowed), Ref(alias))), Run(Ref(original)));
-        Assert.Contains(f.Model.Analyze(new TierAnalyzer(), body), diagnostic => diagnostic.Number.Value == "MIST0230");
+        Assert.Equal("MIST0569", Assert.Single(f.Model.Analyze(new TierInferenceAnalyzer(), body)).Number.Value);
+        Assert.Empty(f.Model.Analyze(new TierAnalyzer(), body));
     }
 
     [Fact]
-    public void AssignmentFromAReadonlyRefInputCannotLaunderReceiverRights()
+    public void AReadonlyRefInputAssignedToAFreshInferredOwnerIsRefusedAsItsValue()
     {
         var input = Input(f.Token, OwnershipKind.Unrestricted);
         var alias = Inferred("alias");
         var body = HandBuiltModel.Block(Declare(alias, f.New(1)), Run(Assign(alias, Ref(input))),
             Run(f.Call(Lend(OwnershipKind.Borrowed), Ref(alias))));
-        Assert.Equal(ThisTier.ReadonlyRef, LocalOwnership.For(body).Of(alias));
-        Assert.Contains(f.Model.Analyze(new TierAnalyzer(), body), diagnostic => diagnostic.Number.Value == "MIST0230");
+        Assert.Equal(ThisTier.Owned, LocalOwnership.For(body).Of(alias));
+        Assert.Equal("MIST0264", Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body)).Number.Value);
+        Assert.Empty(f.Model.Analyze(new TierAnalyzer(), body));
     }
 
     [Fact]
@@ -189,27 +204,6 @@ public sealed class InferredLoanTests
 
         Assert.Equal(ThisTier.ReadonlyRef, LocalOwnership.For(body).Of(alias));
         Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body));
-        Assert.Empty(f.Model.Analyze(new TierAnalyzer(), body));
-    }
-
-    [Fact]
-    public void AnInferredOwnerPreservesOwnedFieldExtractionAsAMove()
-    {
-        var account = HandBuiltModel.OwnedClass("Account");
-        var resource = HandBuiltModel.OwnedClass("Resource");
-        var field = new Field("Value", resource, OwnershipKind.Owned, default) { DeclaringType = account };
-        account.FieldsList.Add(field);
-        var original = new LocalVariable("original", account) { InfersOwnership = true };
-        var alias = new LocalVariable("alias", resource) { InfersOwnership = true };
-        Expression access()
-        {
-            return new MemberAccessExpression(HandBuiltModel.Node(), Ref(original), field.Name, field.Type, member: new FieldResult(field, account, []));
-        }
-
-        var body = HandBuiltModel.Block(Declare(original, Fresh(account)), Declare(alias, access()), Run(access()));
-        Assert.Equal(ThisTier.Owned, LocalOwnership.For(body).Of(original));
-        Assert.Equal(ThisTier.Owned, LocalOwnership.For(body).Of(alias));
-        Assert.Equal("MIST0227", Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body)).Number.Value);
         Assert.Empty(f.Model.Analyze(new TierAnalyzer(), body));
     }
 

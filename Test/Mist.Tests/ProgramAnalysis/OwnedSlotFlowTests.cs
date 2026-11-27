@@ -79,7 +79,7 @@ public sealed class OwnedSlotFlowTests
             Declare(first, Access(Ref(p), f.First)),
             Run(Call(keep, new CloneExpression(lent.Node, lent))));
 
-        Assert.Equal(ThisTier.None, LocalOwnership.For(body).Of(first));
+        Assert.Equal(ThisTier.Borrowed, LocalOwnership.For(body).Of(first));
         Assert.Empty(AnalyzeTiersAndOwnership(body));
     }
 

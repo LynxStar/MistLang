@@ -19,12 +19,12 @@ internal sealed class WithScopes
         foreach(var scope in BodyWalker.DescendantsAndSelf(root).OfType<WithBlockStatement>())
         {
             var leaves = OwnershipAnalyzer.Selected(scope.Value).ToList();
-            if(OwnershipAnalyzer.Resolved(scope.Value) is LocalReferenceExpression reference && Protects(reference.Local))
+            if(OwnershipAnalyzer.Resolved(scope.Value) is LocalReferenceExpression reference && Releases(reference.Local))
             {
                 scopes.enters[scope.Value] = scope;
                 scopes.leaves[scope.Body] = scope;
             }
-            else if(leaves.Any(leaf => Place.Of(leaf) is { } place && Protects(place.Root)))
+            else if(leaves.Any(leaf => Place.Of(leaf) is { } place && Releases(place.Root)))
             {
                 foreach(var leaf in leaves)
                 {
@@ -55,13 +55,16 @@ internal sealed class WithScopes
 
     private static bool Installs(LocalVariable local)
     {
-        return Protects(local) && !local.IsRef && local.Ownership is not (OwnershipKind.Frozen or OwnershipKind.Borrowed)
+        return Releases(local) && !local.IsRef && local.Ownership is not (OwnershipKind.Frozen or OwnershipKind.Borrowed)
             && local.Parameter is not { Modifier: { IsRef: true } or { Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed } };
     }
 
-    private static bool Protects(LocalVariable local)
+    /// <summary>
+    /// A with scope owns an owned value it installs that is not a lease, and releases it at its end when the type has a
+    /// <c>Drop()</c>, which is what the emitter does (ownership-v3 Requirement 13.4).
+    /// </summary>
+    public static bool Releases(LocalVariable local)
     {
-        return OwnershipAnalyzer.Substructural(local.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine
-            && PurityJudge.Drops(local.Type, awaitable: false).Any();
+        return OwnedSlots.IsOwnedValue(local.Type) && PurityJudge.Drops(local.Type, awaitable: false).Any();
     }
 }

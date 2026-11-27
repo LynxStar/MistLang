@@ -8,16 +8,25 @@ namespace Mist.ProgramAnalysis.Flow;
 
 internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVariable, int>>
 {
-    private readonly Dictionary<LocalVariable, HashSet<LocalVariable>> sources;
-    private readonly Dictionary<LocalVariable, Block> homes;
+    private const int Active = 1;
+    private const int Left = 2;
+    private const int HandedOff = 4;
 
-    private InferenceUses(object root, IReadOnlyList<LocalDeclarationStatement> candidates)
+    private readonly IReadOnlyDictionary<LocalVariable, IReadOnlyCollection<LocalVariable>> sources;
+    private readonly Dictionary<LocalVariable, Block> homes;
+    private readonly Dictionary<LocalVariable, Expression> mutations = new(ReferenceEqualityComparer.Instance);
+
+    private InferenceUses(object root, IReadOnlyDictionary<LocalVariable, IReadOnlyCollection<LocalVariable>> sources)
     {
-        sources = candidates.ToDictionary(declaration => declaration.Local,
-            declaration => declaration.Initializer is { } value ? LocalOwnership.Sources(value).Select(place => place.Root).ToHashSet() : []);
-        homes = BodyWalker.DescendantsAndSelf(root).OfType<Block>()
-            .SelectMany(block => block.Statements.OfType<LocalDeclarationStatement>().Select(declaration => (declaration.Local, Block: block)))
-            .ToDictionary(pair => pair.Local, pair => pair.Block);
+        this.sources = sources;
+        homes = new(ReferenceEqualityComparer.Instance);
+        foreach(var block in BodyWalker.DescendantsAndSelf(root).OfType<Block>())
+        {
+            foreach(var local in block.Statements.SelectMany(LocalOwnership.Declared))
+            {
+                _ = homes.TryAdd(local, block);
+            }
+        }
     }
 
     public HashSet<LocalVariable> Later { get; } = [];
@@ -26,23 +35,41 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
 
     public HashSet<LocalVariable> MutatingOverlap { get; } = [];
 
-    public static InferenceUses Of(object root, IReadOnlyList<LocalDeclarationStatement> candidates, FlowGraph graph)
+    public HashSet<LocalVariable> ReadAfterHandOff { get; } = [];
+
+    public Expression? Mutation(LocalVariable local)
     {
-        var uses = new InferenceUses(root, candidates);
-        var mutations = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        return mutations.GetValueOrDefault(local);
+    }
+
+    public static InferenceUses Of(object root, IReadOnlyDictionary<LocalVariable, IReadOnlyCollection<LocalVariable>> sources, FlowGraph graph)
+    {
+        var uses = new InferenceUses(root, sources);
+        var mutating = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        var rebound = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
         var tiers = new ThisTiers();
-        foreach(var call in BodyWalker.DescendantsAndSelf(root).OfType<InvocationExpression>())
+        foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {
+            if(node is AssignmentExpression { IsCoalescing: false, Target: LocalReferenceExpression target })
+            {
+                _ = rebound.Add(target);
+            }
+
+            if(node is not InvocationExpression call)
+            {
+                continue;
+            }
+
             if(call.Method is { } method && tiers.Required(method) >= ThisTier.Borrowed && ThisTiers.ReceiverOf(call) is { } receiver)
             {
-                mutations.UnionWith(BodyWalker.DescendantsAndSelf(receiver).OfType<LocalReferenceExpression>());
+                mutating.UnionWith(BodyWalker.DescendantsAndSelf(receiver).OfType<LocalReferenceExpression>());
             }
 
             for(var i = 0; call.Parameters is { } parameters && i < parameters.Count && i < call.Arguments.Count; i++)
             {
                 if(parameters[i].Modifier.Ownership == OwnershipKind.Borrowed)
                 {
-                    mutations.UnionWith(BodyWalker.DescendantsAndSelf(call.Arguments[i]).OfType<LocalReferenceExpression>());
+                    mutating.UnionWith(BodyWalker.DescendantsAndSelf(call.Arguments[i]).OfType<LocalReferenceExpression>());
                 }
             }
         }
@@ -50,19 +77,24 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
         FlowSolution<ImmutableDictionary<LocalVariable, int>>.Solve(graph, uses, ImmutableDictionary<LocalVariable, int>.Empty)
             .Replay((state, step) =>
             {
-                if(step is { Kind: FlowStepKind.Evaluate, Node: LocalReferenceExpression reference })
+                if(step is { Kind: FlowStepKind.Evaluate, Node: LocalReferenceExpression reference } && !rebound.Contains(reference))
                 {
+                    if((state.GetValueOrDefault(reference.Local) & HandedOff) != 0)
+                    {
+                        _ = uses.ReadAfterHandOff.Add(reference.Local);
+                    }
+
                     foreach(var (local, active) in state)
                     {
-                        if(uses.sources[local].Contains(reference.Local))
+                        if(uses.SourcesOf(local).Contains(reference.Local))
                         {
                             _ = uses.Later.Add(local);
-                            if((active & 1) != 0)
+                            if((active & Active) != 0)
                             {
                                 _ = uses.Overlapping.Add(local);
-                                if(mutations.Contains(reference))
+                                if(mutating.Contains(reference))
                                 {
-                                    _ = uses.MutatingOverlap.Add(local);
+                                    uses.Mutated(local, reference);
                                 }
                             }
                         }
@@ -82,17 +114,28 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
                         var written = BodyWalker.DescendantsAndSelf(target).OfType<LocalReferenceExpression>().Select(reference => reference.Local).ToHashSet();
                         foreach(var (local, active) in state)
                         {
-                            if((active & 1) != 0 && uses.sources[local].Overlaps(written))
+                            if((active & Active) != 0 && uses.SourcesOf(local).Any(written.Contains))
                             {
                                 _ = uses.Later.Add(local);
                                 _ = uses.Overlapping.Add(local);
-                                _ = uses.MutatingOverlap.Add(local);
+                                uses.Mutated(local, target);
                             }
                         }
                     }
                 }
             });
         return uses;
+    }
+
+    private IReadOnlyCollection<LocalVariable> SourcesOf(LocalVariable local)
+    {
+        return sources.TryGetValue(local, out var found) ? found : [];
+    }
+
+    private void Mutated(LocalVariable local, Expression at)
+    {
+        _ = MutatingOverlap.Add(local);
+        _ = mutations.TryAdd(local, at);
     }
 
     public ImmutableDictionary<LocalVariable, int> Join(ImmutableDictionary<LocalVariable, int> left, ImmutableDictionary<LocalVariable, int> right)
@@ -115,15 +158,25 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
         return step switch
         {
             { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement declaration } when sources.ContainsKey(declaration.Local)
-                => state.SetItem(declaration.Local, 1),
-            { Kind: FlowStepKind.Leave, Node: Block block } => state.SetItems(state.Where(pair => homes.GetValueOrDefault(pair.Key) == block).Select(pair => new KeyValuePair<LocalVariable, int>(pair.Key, 2))),
+                => state.SetItem(declaration.Local, Active),
+            { Kind: FlowStepKind.Introduce, Node: TupleDeconstructionStatement, Variable: { } target } when sources.ContainsKey(target)
+                => state.SetItem(target, Active),
+            { Kind: FlowStepKind.Evaluate, Node: CloneExpression { PendingFrom: { } from, PendingInto: null } } when sources.ContainsKey(from)
+                => state.SetItem(from, state.GetValueOrDefault(from) | HandedOff),
+            { Kind: FlowStepKind.Leave, Node: Block block } => state.SetItems(state.Where(pair => homes.GetValueOrDefault(pair.Key) == block).Select(pair => new KeyValuePair<LocalVariable, int>(pair.Key, Left))),
             { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { Target: LocalReferenceExpression reference } }
-                => state.RemoveRange(state.Keys.Where(local => sources[local].Contains(reference.Local))),
+                => Rebound(state, reference.Local),
             { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression { Target: LocalReferenceExpression incremented } }
-                => state.RemoveRange(state.Keys.Where(local => sources[local].Contains(incremented.Local))),
+                => Rebound(state, incremented.Local),
             { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }
-                => state.RemoveRange(state.Keys.Where(local => Exchanges.Written(step.Node).OfType<LocalReferenceExpression>().Any(written => sources[local].Contains(written.Local)))),
+                => Exchanges.Written(step.Node).OfType<LocalReferenceExpression>().Aggregate(state, (current, written) => Rebound(current, written.Local)),
             _ => state,
         };
+    }
+
+    private ImmutableDictionary<LocalVariable, int> Rebound(ImmutableDictionary<LocalVariable, int> state, LocalVariable written)
+    {
+        state = state.RemoveRange(state.Keys.Where(local => SourcesOf(local).Contains(written)));
+        return state.TryGetValue(written, out var known) ? state.SetItem(written, known & ~HandedOff) : state;
     }
 }

@@ -1,9 +1,11 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
@@ -15,23 +17,24 @@ internal sealed class LocalOwnership
     public static readonly LocalOwnership Empty = new();
 
     private readonly Dictionary<LocalVariable, ThisTier> inferred = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<LocalVariable, LocalDeclarationStatement> declarations;
     private readonly Dictionary<LocalVariable, Expression> bindings = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> resolving = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> captured;
-    private readonly HashSet<LocalVariable> passedByRef = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> refusedLambdaParameters = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<LocalVariable> owners = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, (Expression Site, Expression? Initializer)> failures = new(ReferenceEqualityComparer.Instance);
+    private readonly LocalDemands? demands;
+    private readonly ThisTier self = ThisTier.Owned;
+    private readonly bool ownDrop;
 
     private LocalOwnership()
     {
-        declarations = [];
         captured = [];
     }
 
     private LocalOwnership(object root)
     {
         var nodes = BodyWalker.DescendantsAndSelf(root).ToList();
-        declarations = nodes.OfType<LocalDeclarationStatement>().ToDictionary(declaration => declaration.Local);
         captured = Captures.Captured(nodes);
         foreach(var lambda in nodes.OfType<LambdaExpression>().Where(lambda => !lambda.IsTargetTyped))
         {
@@ -44,197 +47,111 @@ internal sealed class LocalOwnership
             bindings[scope.Binding!] = scope.Value;
         }
 
-        var candidates = declarations.Values.Where(declaration => declaration.Local.InfersOwnership).ToList();
-        var demands = candidates.ToDictionary(declaration => declaration.Local, _ => ThisTier.None);
         var tiers = new ThisTiers();
-
-        void demand(Expression expression, ThisTier required)
+        var member = FlowGraphs.Shared.MemberOf(root);
+        self = ThisTiers.Source(member, root, tiers);
+        ownDrop = member is Method method && OwnershipAnalyzer.IsOwnDrop(method);
+        demands = LocalDemands.Of(root, tiers);
+        var candidates = demands.Candidates.ToList();
+        var homes = new Dictionary<LocalVariable, Statement>(ReferenceEqualityComparer.Instance);
+        foreach(var statement in nodes.OfType<Block>().SelectMany(block => block.Statements))
         {
-            foreach(var local in OwnershipAnalyzer.Selected(expression).OfType<LocalReferenceExpression>().Select(reference => reference.Local))
+            foreach(var local in Declared(statement))
             {
-                if(demands.TryGetValue(local, out var known) && required > known)
-                {
-                    demands[local] = required;
-                }
+                _ = homes.TryAdd(local, statement);
             }
         }
 
-        void arguments(object call)
+        var required = new Dictionary<LocalVariable, ThisTier>(ReferenceEqualityComparer.Instance);
+        var sources = new Dictionary<LocalVariable, IReadOnlyCollection<LocalVariable>>(ReferenceEqualityComparer.Instance);
+        foreach(var local in candidates)
         {
-            foreach(var (value, parameter) in CallArguments.Of(call, OwnedSlots.Clones) ?? [])
+            required[local] = demands.Required(local);
+            sources[local] = Places(local).Select(place => place.Root).ToHashSet();
+            inferred[local] = ThisTier.Owned;
+            if(demands.IsConsumedSplit(local) || demands.ValuesOf(local).Any(value => Leaves(value, local).Any(Fresh)))
             {
-                if(TierAnalyzer.BareRef(parameter.Modifier) && OwnershipAnalyzer.Unwrapped(value) is LocalReferenceExpression { Local: var passed })
-                {
-                    _ = passedByRef.Add(passed);
-                }
-
-                var required = parameter.Modifier.Ownership == OwnershipKind.Owned
-                    || (!parameter.Modifier.IsRef && parameter.Modifier.Ownership == OwnershipKind.Unrestricted && Exclusive(value))
-                    ? ThisTier.Owned : ThisTiers.LendTier(parameter);
-                demand(value, required);
+                _ = owners.Add(local);
             }
         }
 
-        foreach(var node in nodes)
-        {
-            if(CallArguments.IsOperatorCall(node))
-            {
-                arguments(node);
-            }
-
-            switch(node)
-            {
-                case InvocationExpression call:
-                    if(ThisTiers.ReceiverOf(call) is { } receiver && call.Method is { } method)
-                    {
-                        demand(receiver, method.Name == "Drop" && Exclusive(receiver) ? ThisTier.Owned : tiers.Required(method));
-                    }
-
-                    arguments(call);
-                    break;
-                case NewExpression or ObjectInitializerAssignment:
-                    arguments(node);
-                    break;
-                case ReturnStatement { Value: { } value, IsRef: false }:
-                    demand(value, ThisTier.Owned);
-                    break;
-                case LocalDeclarationStatement { Initializer: { } value } declaration:
-                    demand(value, DeclarationTiers.Honoured(declaration.Local, OwnedSlots.Clones) switch
-                    {
-                        OwnershipKind.Owned => ThisTier.Owned,
-                        OwnershipKind.Borrowed => ThisTier.Borrowed,
-                        OwnershipKind.Frozen => ThisTier.Frozen,
-                        _ => ThisTier.None,
-                    });
-                    break;
-                case AssignmentExpression assignment when ThisTiers.OwnedSlot(assignment.Target) is not null:
-                    demand(assignment.Value, ThisTier.Owned);
-                    break;
-                case CompoundAssignmentExpression compound when ThisTiers.OwnedSlot(compound.Target) is not null:
-                    demand(compound, ThisTier.Owned);
-                    break;
-                case SwapExpression or ReplaceExpression:
-                    foreach(var (_, value) in Exchanges.Stores(node).Where(store => ThisTiers.OwnedSlot(store.Target) is not null))
-                    {
-                        demand(value, ThisTier.Owned);
-                    }
-
-                    break;
-            }
-        }
-
-        var uses = InferenceUses.Of(root, candidates, FlowGraphs.Shared.GraphOf(root));
+        Forward(candidates, required);
+        var uses = InferenceUses.Of(root, sources, FlowGraphs.Shared.GraphOf(root));
         var installed = nodes.OfType<WithBlockStatement>().ToList();
-        var assigned = nodes.OfType<AssignmentExpression>().Select(assignment => (assignment.Target, assignment.Value))
-            .Concat(nodes.OfType<CompoundAssignmentExpression>().Select(compound => (compound.Target, Value: (Expression)compound)))
-            .Concat(nodes.SelectMany(Exchanges.Stores))
-            .Where(write => write.Target is LocalReferenceExpression)
-            .GroupBy(write => ((LocalReferenceExpression)write.Target).Local)
-            .ToDictionary(group => group.Key, group => group.Select(write => write.Value).ToList());
-        foreach(var declaration in candidates)
+
+        var settled = false;
+        while(!settled)
         {
-            inferred[declaration.Local] = ThisTier.Owned;
+            Settle(candidates, uses, installed, homes);
+            settled = true;
+            foreach(var local in candidates.Where(local => !owners.Contains(local) && inferred[local] > ThisTier.None && inferred[local] < required[local] && ByClone(local)))
+            {
+                _ = owners.Add(local);
+                settled = false;
+            }
         }
 
-        bool changed;
-        do
+        foreach(var local in candidates)
         {
-            changed = false;
-            foreach(var declaration in candidates)
+            if(demands.ValuesOf(local).SelectMany(value => Leaves(value, local)).FirstOrDefault(leaf => Ungranted(leaf, [])) is { } ungranted)
             {
-                if(declaration.Initializer is not { } value)
-                {
-                    continue;
-                }
-
-                var required = demands[declaration.Local];
-                var forwarded = Sources(value).Concat(assigned.TryGetValue(declaration.Local, out var writes)
-                    ? writes.SelectMany(Sources) : []);
-                foreach(var source in forwarded)
-                {
-                    if((required > ThisTier.None || !source.IsRoot) && demands.TryGetValue(source.Root, out var known))
-                    {
-                        var needed = required == ThisTier.Owned && !OnNewSlot(source) ? ThisTier.Owned : ThisTier.Borrowed;
-                        if(known < needed)
-                        {
-                            demands[source.Root] = needed;
-                            changed = true;
-                        }
-                    }
-                }
+                failures[local] = (demands.ValuesOf(local).First(value => Leaves(value, local).Contains(ungranted)), ungranted);
             }
-        } while(changed);
+            else if(uses.Mutation(local) is { } mutation && ThisTiers.IsValue(local.Type) && inferred[local] == ThisTier.ReadonlyRef && !owners.Contains(local))
+            {
+                failures[local] = (mutation, null);
+            }
+            else if(inferred[local] > ThisTier.None && inferred[local] < required[local]
+                && demands.UsesOf(local).FirstOrDefault(use => use.Tier > ThisTier.ReadonlyRef) is { Site: { } site })
+            {
+                failures[local] = (site, null);
+            }
+        }
 
-        do
+        foreach(var local in failures.Keys)
         {
-            changed = false;
-            foreach(var declaration in candidates)
-            {
-                var local = declaration.Local;
-                if(declaration.Initializer is not { } value)
-                {
-                    continue;
-                }
+            inferred[local] = required[local] > ThisTier.ReadonlyRef ? required[local] : ThisTier.ReadonlyRef;
+        }
 
-                var required = demands[local];
-                var source = SourceOf(value);
-                if(assigned.TryGetValue(local, out var writes))
-                {
-                    source = writes.Aggregate(source, (available, written) => (ThisTier)Math.Min((int)available, (int)SourceOf(written)));
-                }
-
-                var places = Sources(value).ToList();
-                var pinned = places.Any(place => place.Root.IsContextBound) || installed.Any(scope => BodyWalker.DescendantsAndSelf(scope.Body).Contains(declaration)
-                    && Sources(scope.Value).Any(place => places.Contains(place)));
-                var later = uses.Later.Contains(local) || pinned;
-                var chosen = Choose(source, required, places.Count != 0, later, uses.Overlapping.Contains(local), Exclusive(value), uses.MutatingOverlap.Contains(local));
-                var inferredTier = places.Exists(OnNewSlot) ? (ThisTier)Math.Min((int)chosen, (int)ThisTier.Borrowed)
-                    : places.Exists(place => !place.IsRoot) ? source : chosen;
-                if(Shared(local))
-                {
-                    inferredTier = ThisTier.None;
-                }
-
-                if(inferredTier != inferred[local])
-                {
-                    inferred[local] = inferredTier;
-                    changed = true;
-                }
-
-
-            }
-        } while(changed);
+        foreach(var clone in nodes.OfType<CloneExpression>().Where(clone => clone.IsPending
+            && (clone.PendingInto is null || inferred.ContainsKey(clone.PendingInto)) && (clone.PendingFrom is null || inferred.ContainsKey(clone.PendingFrom))))
+        {
+            clone.IsElided = !Applies(clone);
+        }
     }
+
+    public IEnumerable<(LocalVariable Local, Expression Site, Expression? Initializer)> Failures => failures.Select(pair => (pair.Key, pair.Value.Site, pair.Value.Initializer));
 
     public static LocalOwnership For(object root)
     {
         return FlowGraphs.Shared.OwnershipOf(root, static value => new LocalOwnership(value));
     }
 
-    public static ThisTier Choose(ThisTier source, ThisTier required, bool forwards, bool later, bool overlapping, bool exclusive, bool mutatingOverlap = false)
+    public static bool IsCandidate(LocalVariable local, CloneDerivation clones)
+    {
+        return local is { InfersOwnership: true, Ownership: OwnershipKind.Unrestricted, IsRef: false, Parameter: null } && OwnedTypes.IsOwnedValue(local.Type, clones);
+    }
+
+    public static bool IsCandidate(LocalVariable local)
+    {
+        return IsCandidate(local, OwnedSlots.Clones);
+    }
+
+    public static ThisTier Choose(ThisTier source, bool forwards, bool later, bool overlapping, bool mutatingOverlap = false, bool copied = false)
     {
         if(source == ThisTier.None)
         {
             return ThisTier.None;
         }
 
-        if(required == ThisTier.Owned)
-        {
-            return source;
-        }
+        var cap = forwards && later ? mutatingOverlap ? ThisTier.ReadonlyRef : overlapping ? ThisTier.Frozen : ThisTier.Borrowed : ThisTier.Owned;
+        var chosen = source < cap ? source : cap;
+        return copied && chosen == ThisTier.Borrowed ? ThisTier.Frozen : chosen;
+    }
 
-        if(!exclusive && required == ThisTier.None)
-        {
-            return ThisTier.None;
-        }
-
-        var cap = ThisTier.Owned;
-        if(forwards && later)
-        {
-            cap = mutatingOverlap ? ThisTier.ReadonlyRef : overlapping ? ThisTier.Frozen : ThisTier.Borrowed;
-        }
-
-        return source < cap ? source : cap;
+    public bool Failed(LocalVariable local)
+    {
+        return failures.ContainsKey(local);
     }
 
     public ThisTier Of(LocalVariable local)
@@ -251,7 +168,7 @@ internal sealed class LocalOwnership
 
         if(bindings.TryGetValue(local, out var installed) && resolving.Add(local))
         {
-            var provided = SourceOf(installed);
+            var provided = OwnedSlots.IsOwnedValue(local.Type) && !IsView(installed) ? ThisTier.Owned : SourceOf(installed);
             _ = resolving.Remove(local);
             return provided;
         }
@@ -267,6 +184,32 @@ internal sealed class LocalOwnership
         return ThisTiers.Declared(local);
     }
 
+    /// <summary>
+    /// A pending clone is made only where the local it fills is owned and its source is a lease; otherwise it is its
+    /// bare source, so the value moves (ownership-v3 Requirements 6.5 and 13.1).
+    /// </summary>
+    public bool Applies(CloneExpression clone)
+    {
+        if(!clone.IsPending)
+        {
+            return true;
+        }
+
+        return (clone.PendingInto is not { } into || Of(into) == ThisTier.Owned)
+            && (clone.PendingFrom is { } from ? Of(from) : SourceOf(clone.Source)) < ThisTier.Owned;
+    }
+
+    public Expression Effective(Expression expression)
+    {
+        return OwnershipAnalyzer.Unwrapped(expression) is CloneExpression clone && !Applies(clone) ? Effective(clone.Source) : expression;
+    }
+
+    public IEnumerable<Expression> Selected(Expression expression)
+    {
+        return OwnershipAnalyzer.Selected(expression).SelectMany(leaf => Effective(leaf) is var effective && !ReferenceEquals(effective, leaf)
+            ? OwnershipAnalyzer.Selected(effective) : [leaf]);
+    }
+
     public ThisTier Provided(Expression expression)
     {
         return Least(expression, leaf => leaf switch
@@ -277,12 +220,6 @@ internal sealed class LocalOwnership
         });
     }
 
-    /// <summary>
-    /// The access a <c>borrowed</c> or <c>frozen</c> binding or argument can take from a source, which only an
-    /// exclusive holder gives (ownership-v2 Requirement 9.6): an owned or lent binding, an owned member of a
-    /// holder that is not shared (owned-fields Requirement 2), a construction keeping <c>this</c> private, or a
-    /// call returning owned. What an owned member of a lent holder gives is not narrowed here.
-    /// </summary>
     public ThisTier Lends(Expression expression)
     {
         return Held(expression, lending: true);
@@ -297,8 +234,11 @@ internal sealed class LocalOwnership
     {
         return Least(expression, leaf => leaf switch
         {
+            CloneExpression { IsPending: true } clone => Applies(clone) ? ThisTier.Owned : Held(clone.Source, lending),
+            ThisExpression => self,
             FieldReferenceExpression { Field: var field } when lending && OwnedSlots.IsOwned(field, field.DeclaringType)
                 && (OwnedSlots.IsOwnedValue(leaf.Type) || Origins.IsUnchangeable(leaf.Type)) => ThisTier.Owned,
+            FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult } when ownDrop && OwnedSlots.IsOwned(leaf) => ThisTier.Owned,
             LocalReferenceExpression or FieldReferenceExpression => Provided(leaf),
             MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } when OwnedSlots.IsV2(field)
                 => lending && OwnedSlots.IsOwnedValue(leaf.Type) ? Held(receiver, lending) : Holder(receiver, lending),
@@ -310,7 +250,7 @@ internal sealed class LocalOwnership
                 => Unchangeable(leaf.Type) ? ThisTier.Owned : ThisTier.None,
             InvocationExpression call when(call.Signature is not { } signature || !DeclarationTiers.GivesOwned(signature))
                 && !Exclusive(call) && !CloneCalls.YieldsOwned(call) && !Unchangeable(call.Type) => ThisTier.None,
-            NewExpression creation when IsLeaky(creation) => ThisTier.None,
+            NewExpression creation when Retains(creation) => ThisTier.None,
             _ => ThisTier.Owned,
         });
     }
@@ -321,9 +261,21 @@ internal sealed class LocalOwnership
         return lending && held > ThisTier.None ? ThisTier.Owned : held;
     }
 
-    public static bool IsLeaky(NewExpression creation)
+    public static bool Retains(NewExpression creation)
     {
-        return !ThisTiers.IsValue(creation.Type) && ThisEscapes.Of(creation);
+        return OwnedSlots.IsOwnedValue(creation.Type) ? ThisEscapes.Retains(creation) : !ThisTiers.IsValue(creation.Type) && ThisEscapes.Of(creation);
+    }
+
+    public static bool Fresh(Expression leaf)
+    {
+        return leaf switch
+        {
+            NewExpression creation => !Retains(creation),
+            CloneExpression clone => !clone.IsPending,
+            DefaultExpression or ReplaceExpression or TupleLiteralExpression => true,
+            InvocationExpression call => CloneCalls.YieldsOwned(call) || (call.Signature is { } signature && DeclarationTiers.GivesOwned(signature)),
+            _ => false,
+        };
     }
 
     private static ThisTier Least(Expression expression, Func<Expression, ThisTier> tier)
@@ -337,24 +289,26 @@ internal sealed class LocalOwnership
         return captured.Contains(local);
     }
 
-    private bool Shared(LocalVariable local)
-    {
-        return ((captured.Contains(local) && (!ThisTiers.IsValue(local.Type) || OwnedSlots.IsOwnedValue(local.Type))) || passedByRef.Contains(local)) && !Unchangeable(local.Type)
-            && OwnershipAnalyzer.Substructural(local.Type) is not (SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine);
-    }
-
     public bool IsLoan(LocalVariable local)
     {
-        return inferred.TryGetValue(local, out var tier) && tier < ThisTier.Owned
-            && (tier > ThisTier.None || OwnershipAnalyzer.Substructural(local.Type) != SubstructuralDiscipline.Relevant)
-            && declarations[local].Initializer is { } value && Sources(value).Any();
+        return inferred.TryGetValue(local, out var tier) && tier < ThisTier.Owned;
     }
 
     public bool IsView(Expression expression)
     {
-        var leaves = OwnershipAnalyzer.Selected(expression).ToList();
+        var leaves = Selected(expression).ToList();
         return leaves.Count != 0 && leaves.All(leaf => LifetimeOwners.IsView(leaf)
             || (leaf is LocalReferenceExpression reference && IsLoan(reference.Local)));
+    }
+
+    public static IEnumerable<LocalVariable> Declared(Statement statement)
+    {
+        return statement switch
+        {
+            LocalDeclarationStatement declaration => [declaration.Local],
+            TupleDeconstructionStatement deconstruction => deconstruction.Targets,
+            _ => [],
+        };
     }
 
     public static IEnumerable<Place> Sources(Expression expression)
@@ -362,6 +316,157 @@ internal sealed class LocalOwnership
         return OwnershipAnalyzer.Selected(expression).Select(Place.Of).OfType<Place>()
             .Where(place => place.IsRoot || !ThisTiers.IsValue(place.Type) || OwnedSlots.IsOwnedValue(place.Type) || OwnershipAnalyzer.Substructural(place.Type) != SubstructuralDiscipline.None)
             .Distinct();
+    }
+
+    private static IEnumerable<Expression> Leaves(Expression value, LocalVariable local)
+    {
+        return OwnershipAnalyzer.Selected(value).SelectMany(leaf => leaf is CloneExpression { PendingInto: var into } clone && ReferenceEquals(into, local)
+            ? OwnershipAnalyzer.Selected(clone.Source) : [leaf]);
+    }
+
+    private IEnumerable<Place> Places(LocalVariable local)
+    {
+        return demands!.ValuesOf(local).SelectMany(value => Leaves(value, local)).SelectMany(Sources).Distinct();
+    }
+
+    private void Forward(IReadOnlyList<LocalVariable> candidates, Dictionary<LocalVariable, ThisTier> required)
+    {
+        bool changed;
+        do
+        {
+            changed = false;
+            foreach(var local in candidates)
+            {
+                foreach(var value in demands!.ValuesOf(local))
+                {
+                    foreach(var leaf in OwnershipAnalyzer.Selected(value))
+                    {
+                        var cloned = leaf is CloneExpression { PendingInto: var into } && ReferenceEquals(into, local);
+                        foreach(var source in Sources(cloned ? ((CloneExpression)leaf).Source : leaf))
+                        {
+                            if(ReferenceEquals(source.Root, local) || !required.TryGetValue(source.Root, out var known))
+                            {
+                                continue;
+                            }
+
+                            var needed = required[local] == ThisTier.Owned
+                                ? cloned ? ThisTier.None : source.IsRoot || !OnNewSlot(source) ? ThisTier.Owned : ThisTier.Borrowed
+                                : source.IsRoot ? required[local] : ThisTier.Borrowed;
+                            if(known < needed)
+                            {
+                                required[source.Root] = needed;
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+            }
+        } while(changed);
+    }
+
+    private void Settle(IReadOnlyList<LocalVariable> candidates, InferenceUses uses, IReadOnlyList<WithBlockStatement> installed, IReadOnlyDictionary<LocalVariable, Statement> homes)
+    {
+        bool changed;
+        do
+        {
+            changed = false;
+            foreach(var local in candidates)
+            {
+                var tier = owners.Contains(local) ? ThisTier.Owned : Infer(local, uses, installed, homes);
+                if(tier != inferred[local])
+                {
+                    inferred[local] = tier;
+                    changed = true;
+                }
+            }
+        } while(changed);
+    }
+
+    private ThisTier Infer(LocalVariable local, InferenceUses uses, IReadOnlyList<WithBlockStatement> installed, IReadOnlyDictionary<LocalVariable, Statement> homes)
+    {
+        var values = demands!.ValuesOf(local);
+        if(values.Count == 0)
+        {
+            return ThisTier.Owned;
+        }
+
+        var source = values.Select(value => Least(value, leaf => leaf is CloneExpression { PendingInto: var into } clone && ReferenceEquals(into, local)
+            ? SourceOf(clone.Source) : Held(leaf, lending: false))).Min();
+        var places = Places(local).ToList();
+        var home = homes.GetValueOrDefault(local);
+        var pinned = places.Any(place => place.Root.IsContextBound) || installed.Any(scope => home is not null && BodyWalker.DescendantsAndSelf(scope.Body).Contains(home)
+            && Sources(scope.Value).Any(place => places.Contains(place)));
+        var later = uses.Later.Contains(local) || pinned;
+        var chosen = Choose(source, places.Count != 0, later, uses.Overlapping.Contains(local), uses.MutatingOverlap.Contains(local), ThisTiers.IsValue(local.Type));
+        if(uses.ReadAfterHandOff.Contains(local) && chosen > ThisTier.Borrowed)
+        {
+            chosen = ThisTier.Borrowed;
+        }
+
+        return places.Exists(place => !place.IsRoot) && chosen > ThisTier.Borrowed ? ThisTier.Borrowed : chosen;
+    }
+
+    private bool ByClone(LocalVariable local)
+    {
+        var leased = false;
+        foreach(var leaf in demands!.ValuesOf(local).SelectMany(OwnershipAnalyzer.Selected))
+        {
+            if(leaf is CloneExpression { PendingInto: var into } clone && ReferenceEquals(into, local))
+            {
+                leased |= SourceOf(clone.Source) is > ThisTier.None and < ThisTier.Owned;
+            }
+            else if(Held(leaf, lending: false) < ThisTier.Owned)
+            {
+                return false;
+            }
+        }
+
+        return leased;
+    }
+
+    private bool Ungranted(Expression leaf, HashSet<LocalVariable> visiting)
+    {
+        if(!OwnedSlots.IsOwnedValue(leaf.Type) || !OwnedSlots.IsOwned(leaf))
+        {
+            return false;
+        }
+
+        switch(leaf)
+        {
+            case FieldReferenceExpression:
+                return !ownDrop;
+            case MemberAccessExpression { Receiver: var receiver, Member: FieldResult }:
+                if(OwnershipAnalyzer.Unwrapped(receiver) is ThisExpression)
+                {
+                    return !ownDrop;
+                }
+
+                if(Place.Of(leaf) is not { } place)
+                {
+                    return true;
+                }
+
+                return !Place.Tracked(place) && !(IsCandidate(place.Root) && Anchored(place.Root, visiting));
+            default:
+                return false;
+        }
+    }
+
+    private bool Anchored(LocalVariable local, HashSet<LocalVariable> visiting)
+    {
+        if(!visiting.Add(local))
+        {
+            return true;
+        }
+
+        var anchored = demands!.ValuesOf(local).SelectMany(value => Leaves(value, local)).All(leaf => OwnershipAnalyzer.Unwrapped(leaf) switch
+        {
+            ThisExpression => false,
+            LocalReferenceExpression { Local: var source } when IsCandidate(source) => Anchored(source, visiting),
+            var other => !Ungranted(other, visiting),
+        });
+        _ = visiting.Remove(local);
+        return anchored;
     }
 
     private static bool Unchangeable(IMistType type)

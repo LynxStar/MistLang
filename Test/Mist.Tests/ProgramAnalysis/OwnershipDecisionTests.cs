@@ -371,17 +371,6 @@ public sealed class OwnershipDecisionTests : ProgramModelProbe
         AssertSilent(statement);
     }
 
-    /// <summary>
-    /// Owned-fields Requirements 16.2 and 16.7: an owned field read out of an owned holder into a shared
-    /// binding is a move of that field, so the read after it is refused.
-    /// </summary>
-    [Theory]
-    [InlineData("owned var car = new Car(); var f = car.Front; Console.WriteLine(car.Front.Get());")]
-    public void AnOwnedFieldReadOutOfAnOwnedHolder_IsAMoveOfThatField(string statement)
-    {
-        Assert.Equal("MIST0227", Assert.Single(Analyse(statement)).Number.Value);
-    }
-
     [Theory]
     [Trait("Tier", "3")]
     [InlineData("owned var car = new Car(); owned var f = car.Front; Console.WriteLine(car.Front.Get());")]

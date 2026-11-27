@@ -1142,6 +1142,10 @@ internal static partial class BodyEmitter
                 writer.Append(asyncBlock.IsValueTask ? "))" : ")");
                 break;
 
+            case CloneExpression { IsElided: true } pending:
+                EmitExpression(pending.Source, writer, diagnostics);
+                break;
+
             case CloneExpression { CopiesOwnedFields: true } copy:
                 StructCopyEmitter.EmitExpression(copy, writer, diagnostics);
                 break;

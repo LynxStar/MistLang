@@ -26,7 +26,7 @@ internal sealed partial class PurityFragments
             "owned-binding-moved-from-an-owned-binding" => OwnedBindingMovedFromAnOwnedBinding(),
             "owned-method-parameter-fed-a-borrowed-reference" => OwnedMethodParameterFedABorrowedReference(),
             "owned-constructor-parameter-fed-a-frozen-reference" => OwnedConstructorParameterFedAFrozenReference(),
-            "owned-constructor-parameter-fed-a-plain-local" => OwnedConstructorParameterFedALocal(OwnershipKind.Unrestricted),
+            "owned-constructor-parameter-fed-an-untiered-local" => OwnedConstructorParameterFedALocal(OwnershipKind.Unrestricted),
             "owned-constructor-parameter-fed-an-owned-local" => OwnedConstructorParameterFedALocal(OwnershipKind.Owned),
             "ref-local-over-a-ref-returning-call-on-a-frozen-receiver" => RefReturningCall(OwnershipKind.Frozen, throughLocal: true),
             "write-through-a-ref-returning-call-on-a-frozen-receiver" => RefReturningCall(OwnershipKind.Frozen, throughLocal: false),
@@ -125,7 +125,7 @@ internal sealed partial class PurityFragments
     private IReadOnlyList<Diagnostic> OwnedConstructorParameterFedALocal(OwnershipKind tier)
     {
         var (holder, constructor) = OwningHolder();
-        var b = tier is OwnershipKind.Owned ? OwnedLocal("b", box) : new LocalVariable("b", box) { Ownership = tier };
+        var b = tier is OwnershipKind.Owned ? OwnedLocal("b", box) : new LocalVariable("b", box) { Ownership = tier, InfersOwnership = true };
         var h = new LocalVariable("h", holder);
         var main = Method(probe, "Main", unit, Static, HandBuiltModel.Block(
             new LocalDeclarationStatement(b, new NewExpression(Node(), box, [], box.ConstructorsList[0], [], [])),

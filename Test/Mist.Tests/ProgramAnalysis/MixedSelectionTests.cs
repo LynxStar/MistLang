@@ -74,17 +74,15 @@ public sealed class MixedSelectionTests
     [Theory]
     [InlineData("switch")]
     [InlineData("coalesce")]
-    public void InferredMixedAccessOwnsNoCleanupAndFreshAlternativesHaveIndependentLifetime(string selection)
+    public void AnInferredSelectionWithAFreshArmOwnsEveryArm(string selection)
     {
         var r = f.Local("r");
         var alias = new LocalVariable("alias", f.Token) { InfersOwnership = true };
         var declaration = Declare(alias, f.Selected(selection, Ref(r), f.New(2)));
         var body = HandBuiltModel.Block(Declare(r, f.New(1)), With(Ref(r), HandBuiltModel.Block(declaration, Run(f.Call(f.Peek, Ref(alias))))));
-        Assert.True(LocalOwnership.For(body).IsLoan(alias));
-        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body));
-        Assert.Empty(f.Model.Analyze(new TierAnalyzer(), body));
-        Assert.Equal(LifetimeRelease.None, LocalLifetimes.Plan(body).ReleaseOf(alias));
-        _ = Assert.Single(LentValues.LoanedBy(declaration, LocalOwnership.For(body)));
+
+        Assert.Equal(ThisTier.Owned, LocalOwnership.For(body).Of(alias));
+        Assert.Equal("MIST0479", Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body)).Number.Value);
     }
 
     private NewExpression Initialized(Expression value)

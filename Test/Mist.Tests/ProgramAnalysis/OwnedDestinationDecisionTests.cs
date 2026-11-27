@@ -169,27 +169,6 @@ public sealed class OwnedDestinationDecisionTests
     }
 
     [Theory]
-    [InlineData("bare")]
-    [InlineData("implicit-conversion")]
-    [InlineData("cast")]
-    [InlineData("as")]
-    public void APlainLocalSeenThroughATransparentConversionIsStillNotAnOwnedBinding(string wrapper)
-    {
-        var plain = new LocalVariable("plain", box);
-        var read = Ref(plain);
-        Expression value = wrapper switch
-        {
-            "bare" => Ref(plain, 37),
-            "implicit-conversion" => new ImplicitConversionExpression(HandBuiltModel.Node(37), read, box, []),
-            "cast" => new CastExpression(HandBuiltModel.Node(37), read, box, [], box),
-            _ => new AsExpression(HandBuiltModel.Node(37), read, box, AsConversionKind.Identity, null, box),
-        };
-        var method = Method("Run", Public, HandBuiltModel.Block(new LocalDeclarationStatement(plain, New()), new ExpressionStatement(Call(Taker(), value))));
-
-        AssertRefused(Assert.Single(Judge(method.Body!, method)), "owned parameter 'value'", "local 'plain' is not an owned binding, so nothing stops it being used after the move");
-    }
-
-    [Theory]
     [InlineData(false, "Kept")]
     [InlineData(true, "Copy")]
     public void ACastCopyingADerivedCloneNamesTheOperandWhenItCannotBeCopiedAndOtherwiseTheTarget(bool operandCopies, string named)

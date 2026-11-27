@@ -84,7 +84,7 @@ internal static class ExchangeBinder
             Ownership = MemberTypeBuilder.ResolveOwnership(specifier),
             WrittenOwnership = MemberTypeBuilder.ResolveOwnership(specifier),
             DeclarationNode = node,
-            InfersOwnership = declared is null && specifier is null,
+            InfersOwnership = specifier is null,
             IsFailed = declared?.IsFailed == true || PriorFailure.Of(taken),
             FailureSource = taken,
         };

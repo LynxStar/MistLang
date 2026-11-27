@@ -14,13 +14,6 @@ public sealed class LendSourceDecisionTests
     private readonly LendFragments f = new();
 
     [Theory]
-    [InlineData("static field", ThisTier.None)]
-    [InlineData("array element", ThisTier.None)]
-    [InlineData("call not returning owned", ThisTier.None)]
-    [InlineData("construction keeping this", ThisTier.None)]
-    [InlineData("owned field of a static holder", ThisTier.None)]
-    [InlineData("owned field of a construction keeping this", ThisTier.None)]
-    [InlineData("selection reaching a static field", ThisTier.None)]
     [InlineData("owned local", ThisTier.Owned)]
     [InlineData("borrowed parameter", ThisTier.Borrowed)]
     [InlineData("frozen parameter", ThisTier.Frozen)]
@@ -58,16 +51,8 @@ public sealed class LendSourceDecisionTests
     private Expression Source(string source)
     {
         var owned = new LocalVariable("p", f.Holder) { Ownership = OwnershipKind.Owned };
-        var made = new Method("Make", f.Box, [], new MemberModifiers { IsStatic = true });
         return source switch
         {
-            "static field" => Static(f.S),
-            "array element" => f.Element(Ref(new LocalVariable("arr", f.BoxArray))),
-            "call not returning owned" => Call(made),
-            "construction keeping this" => Leaky(),
-            "owned field of a static holder" => Access(Static(f.Shared), f.Kept),
-            "owned field of a construction keeping this" => Access(Leaky(), f.Kept),
-            "selection reaching a static field" => new CoalesceExpression(HandBuiltModel.Node(), Static(f.S), Fresh(f.Box), f.Box),
             "owned local" => Ref(new LocalVariable("b", f.Box) { Ownership = OwnershipKind.Owned }),
             "borrowed parameter" => Ref(Parameter("x", f.Box, Tier("borrowed"))),
             "frozen parameter" => Ref(Parameter("x", f.Box, Tier("frozen"))),

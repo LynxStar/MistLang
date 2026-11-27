@@ -78,6 +78,7 @@ internal static class StatementBinder
             Ownership = ownership,
             WrittenOwnership = ownership,
             DeclarationNode = node,
+            InfersOwnership = node.OwnershipSpecifier is null,
         };
 
         ctx.Scope.DeclareLocal(local, node, context.Diagnostics, node.Name.Span);
@@ -304,7 +305,7 @@ internal static class StatementBinder
             Ownership = ownership,
             WrittenOwnership = written,
             DeclarationNode = node,
-            InfersOwnership = declared is null && specifier is null,
+            InfersOwnership = specifier is null,
             IsFailed = declared?.IsFailed == true || (initializer is not null && PriorFailure.Of(initializer)),
             FailureSource = initializer,
         };
@@ -315,7 +316,7 @@ internal static class StatementBinder
             OperandFacts.Declared(ctx, body, local, initializer);
         }
 
-        return new LocalDeclarationStatement(local, initializer is null ? null : OwnedProvenance.At(context.ProgramModel.Clones, ownership, initializer, local.IsRef));
+        return new LocalDeclarationStatement(local, initializer is null ? null : OwnedProvenance.At(context.ProgramModel.Clones, ownership, initializer, local.IsRef, local));
     }
 
     /// <summary>
@@ -336,6 +337,7 @@ internal static class StatementBinder
         {
             var local = new LocalVariable(names[i].Lexeme, elementTypes?[i] ?? ErrorType.Instance)
             {
+                InfersOwnership = true,
                 IsFailed = elementTypes is null
                     || (initializer is TupleLiteralExpression literal && PriorFailure.Of(literal.Elements[i])),
             };
@@ -345,7 +347,7 @@ internal static class StatementBinder
 
         return elementTypes is null
             ? new UnsupportedStatement(node)
-            : new TupleDeconstructionStatement(targets, initializer);
+            : new TupleDeconstructionStatement(targets, SplitInto(initializer, targets, context));
     }
 
     /// <summary>
@@ -378,6 +380,7 @@ internal static class StatementBinder
         {
             var local = new LocalVariable(elementNodes[i].Name.Lexeme, declaredTypes[i])
             {
+                InfersOwnership = true,
                 IsFailed = resolutions[i].IsFailed || elementTypes is null
                     || (initializer is TupleLiteralExpression literal && PriorFailure.Of(literal.Elements[i])),
             };
@@ -393,7 +396,38 @@ internal static class StatementBinder
         var conversions = elementTypes.Select((element, i) => ImplicitConversions.At(
             new ElementReadExpression(node.Initializer, element), declaredTypes[i], interner) as ImplicitConversionExpression).ToList();
 
-        return new TupleDeconstructionStatement(targets, initializer, conversions);
+        return new TupleDeconstructionStatement(targets, SplitInto(initializer, targets, context), conversions);
+    }
+
+    /// <summary>
+    /// Each target is a local of its own, so the element it takes is judged as that local's value: a split literal's
+    /// element passes through <see cref="OwnedProvenance.At"/> for its target, and a Lease of an owned tuple is taken
+    /// apart into a clone of each owned element (ownership-v3 Requirements 6.5 and 10.5).
+    /// </summary>
+    private static Expression SplitInto(Expression initializer, IReadOnlyList<LocalVariable> targets, BuilderContext context)
+    {
+        var clones = context.ProgramModel.Clones;
+
+        if(initializer is TupleLiteralExpression literal && literal.Elements.Count == targets.Count)
+        {
+            var elements = literal.Elements.Select((element, i) => OwnedTypes.IsOwnedValue(element.Type, clones)
+                ? OwnedProvenance.At(clones, OwnershipKind.Unrestricted, element, into: targets[i]) : element).ToList();
+            return elements.SequenceEqual(literal.Elements)
+                ? literal
+                : new TupleLiteralExpression(literal.Node, elements, literal.ElementNames, literal.Type) { IsTargetTyped = literal.IsTargetTyped };
+        }
+
+        if(initializer is LocalReferenceExpression { Local: var lease } && (lease.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen ? !lease.IsRef : lease is { IsRef: true, IsReadonly: true })
+            && initializer.Type is ITupleType tuple && tuple.ElementTypes.Count == targets.Count && OwnedTypes.IsOwnedValue(tuple, clones))
+        {
+            var elements = tuple.ElementTypes.Select((type, i) => (Expression)new MemberAccessExpression(initializer.Node, initializer, $"Item{i + 1}", type)).ToList();
+            var cloned = elements.ConvertAll(element => OwnedTypes.IsOwnedValue(element.Type, clones) ? OwnedProvenance.At(clones, OwnershipKind.Owned, element) : element);
+            return cloned.Where((element, i) => OwnedTypes.IsOwnedValue(element.Type, clones)).All(element => element is CloneExpression)
+                ? new TupleLiteralExpression(initializer.Node, cloned, [.. cloned.Select(_ => (string?)null)], initializer.Type)
+                : initializer;
+        }
+
+        return initializer;
     }
 
     /// <summary>

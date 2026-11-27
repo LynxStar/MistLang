@@ -382,6 +382,11 @@ internal sealed partial class Origins
 
     private Origin OfClone(CloneExpression clone)
     {
+        if(clone.IsElided)
+        {
+            return Of(clone.Source);
+        }
+
         if(IsOwnCopy(clone.Type))
         {
             return Origin.Own;

@@ -445,8 +445,8 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic InstalledValueConsumed = new(
         DiagnosticNumber.Mint("MIST0479"),
         Title: "Installed value consumed",
-        Template: "Cannot {action} '{variable}' while a with scope holds it: the scope keeps the installed value live until it ends and releases it once.",
-        Description: "A with scope takes responsibility for the linear or affine value it installs until the scope ends, so that value may not be dropped, moved to an owned destination, returned, or otherwise consumed inside the scope. Use it without consuming it, or lend it, and let the scope release it on the way out.",
+        Template: "Cannot {action} '{variable}' once a with scope has taken it: the scope owns the installed value, keeps it live until it ends and then releases it.",
+        Description: "A with scope owns an owned value it installs that is not a lease, and releases it when the scope ends if its type has a Drop(). So that value may not be dropped, moved to an owned destination, returned, or otherwise consumed inside the scope, and after the scope it has been released. Use it without consuming it inside the scope, lend it, or install a clone or a lease of it instead.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -491,6 +491,16 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("tier", SlotKind.Enum), new Slot("variable", SlotKind.Name), new Slot("value", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic NoTierFits = new(
+        DiagnosticNumber.Mint("MIST0569"),
+        Title: "No tier fits a local",
+        Template: "No ownership tier fits local '{variable}': {reason}.",
+        Description: "A local of an owned value type declared with no tier takes the first of owned, borrowed, frozen and readonly ref that its value can grant and its uses allow, and is never a shared reference. When none fits, the first use that readonly ref cannot serve is refused. Declare the local with the tier it needs, give it a value that grants that tier, or use the place the value comes from directly.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("variable", SlotKind.Name), new Slot("reason", SlotKind.Name)]);
 
     public static readonly MistDiagnostic LentConstructionNotFresh = new(
         DiagnosticNumber.Mint("MIST0507"),

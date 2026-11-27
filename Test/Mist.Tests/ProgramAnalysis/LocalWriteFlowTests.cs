@@ -47,9 +47,10 @@ public sealed class LocalWriteFlowTests
 
     [Theory]
     [InlineData("dead before the write", false)]
-    [InlineData("read after the write", true)]
-    [InlineData("read earlier in the loop that writes", true)]
-    public void AnInferredViewRefusesRebindingItsLenderOnlyWhileItIsStillRead(string view, bool refused)
+    [InlineData("read after the write, its lender unread", false)]
+    [InlineData("read earlier in the loop that writes, its lender unread", false)]
+    [InlineData("read after the write, its lender read before it", true)]
+    public void AnInferredViewRefusesRebindingItsLenderOnlyWhileItIsALeaseStillRead(string view, bool refused)
     {
         var a = Local("a", f.Engine, OwnershipKind.Owned);
         var seen = Local("view", f.Engine, infers: true);
@@ -57,7 +58,8 @@ public sealed class LocalWriteFlowTests
         Statement[] uses = view switch
         {
             "dead before the write" => [Run(Pass(Read(), Ref(seen))), rebind, Run(Pass(Keep(), Ref(a)))],
-            "read after the write" => [rebind, Run(Pass(Read(), Ref(seen)))],
+            "read after the write, its lender unread" => [rebind, Run(Pass(Read(), Ref(seen)))],
+            "read after the write, its lender read before it" => [Run(CallOn(Ref(a), f.Rev)), rebind, Run(Pass(Read(), Ref(seen)))],
             _ => [new WhileStatement(HandBuiltModel.Literal(f.Int32, 1L), HandBuiltModel.Block(Run(Pass(Read(), Ref(seen))), rebind))],
         };
 

@@ -114,6 +114,24 @@ public sealed class HandOutRefusalTests
         Assert.Equal(refused ? ["MIST0486"] : [], f.Model.Analyze(new HandOutAnalyzer(), body).Select(diagnostic => diagnostic.Number.Value));
     }
 
+    [Fact]
+    public void AnOwnedValueInAMistValuePackIsHandedToThePacksTypeParameter()
+    {
+        var e = Written("e", f.Engine, OwnershipKind.Owned);
+        var count = Static("Count", f.Int32);
+        var pack = new TypeParameter("TArgs", 0, new Scope(null), null) { PackKind = TypePackKind.Unbracketed };
+        count.TypeParametersList.Add(pack);
+        count.ParametersList.Add(new Parameter("args", new TupleType([new SpreadType(pack)]), default) { IsFlattened = true });
+        var call = new InvocationExpression(
+            HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), count), [Ref(e, 37), HandBuiltModel.Literal(f.Int32, 2)], f.Int32, count, [new TupleType([f.Engine, f.Int32])]);
+        var body = HandBuiltModel.Block(Declare(e, New(f.Engine)), Run(call));
+
+        var diagnostic = Assert.Single(AllOwnershipRules(body));
+
+        Assert.Equal("MIST0486", diagnostic.Number.Value);
+        Assert.Contains("'TArgs'", diagnostic.Message, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("this passed")]
     [InlineData("implicit default")]
@@ -357,6 +375,7 @@ public sealed class HandOutRefusalTests
         [
             .. f.Model.Analyze(new OwnershipAnalyzer(), body, owner: owner, member: member), .. f.Model.Analyze(new HandOutAnalyzer(), body, owner: owner, member: member),
             .. f.Model.Analyze(new TierAnalyzer(), body, owner: owner, member: member), .. f.Model.Analyze(new EscapeAnalyzer(), body, owner: owner, member: member),
+            .. f.Model.Analyze(new ClrBoundaryAnalyzer(), body, owner: owner, member: member),
         ];
     }
 

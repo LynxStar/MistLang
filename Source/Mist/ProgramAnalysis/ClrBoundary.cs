@@ -1,7 +1,7 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -24,7 +24,7 @@ internal static class ClrBoundary
 {
     public static bool Obligation(IMistType argument)
     {
-        return ResultTransfers.Discipline(OwnedTypes.Unwrapped(argument)) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
+        return OwnedTypes.DisciplineOf(argument) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
     }
 
     public static bool ReceiverRefused(object? member, IMistType receiver, CloneDerivation clones)
@@ -32,7 +32,7 @@ internal static class ClrBoundary
         return member is not null && OwnedTypes.IsOwnedValue(receiver, clones) && ForeignMembers.Is(member) && !ForeignMembers.SuppliesContract(member as Method);
     }
 
-    public static bool FormatRefused(IMistType hole, bool interpolated, CloneDerivation clones, ThisTiers tiers)
+    public static bool FormatRefused(IMistType hole, bool interpolated, CloneDerivation clones, ThisTiers tiers, TypeInterner interner)
     {
         var formatted = OwnedTypes.Unwrapped(hole);
 
@@ -48,13 +48,13 @@ internal static class ClrBoundary
 
         if(OptionalUnion.InnerType(formatted) is { } inner)
         {
-            return FormatRefused(inner, interpolated, clones, tiers);
+            return FormatRefused(inner, interpolated, clones, tiers, interner);
         }
 
-        return Formatter(formatted, interpolated) is not { } formatter || ForeignMembers.Is(formatter) || tiers.Required(formatter) >= ThisTier.Borrowed;
+        return Formatter(formatted, interpolated, interner) is not { } formatter || ForeignMembers.Is(formatter) || tiers.Required(formatter) >= ThisTier.Borrowed;
     }
 
-    public static Method? Formatter(IMistType formatted, bool interpolated)
+    public static Method? Formatter(IMistType formatted, bool interpolated, TypeInterner interner)
     {
         if(interpolated && ClrCallbacks.Implements(formatted, "System.ISpanFormattable"))
         {
@@ -66,13 +66,17 @@ internal static class ClrBoundary
             return ClrCallbacks.Answering(formatted, "ToString", 2);
         }
 
-        return ClrCallbacks.Answering(formatted, "ToString", 0);
+        return ClrCallbacks.Answering(formatted, "ToString", 0) is { DeclaringType: ConcreteType declaring } plain
+            && NativeSlotFills.Of(declaring, interner).Any(fill => ReferenceEquals(fill.Filler.Member, plain))
+            ? plain
+            : null;
     }
 
     public static bool ResultRefused(object? member, IMistType result, CloneDerivation clones)
     {
         return ForeignMembers.Is(member) && !(member is Method method && TaskResult.IsDrop(method))
-            && OwnedTypes.IsOwnedValue(result, clones) && !ForeignMembers.ReturnsFreshTask(member, result, clones);
+            && ((OwnedTypes.IsOwnedValue(result, clones) && !ForeignMembers.ReturnsFreshTask(member, result, clones))
+                || (member is Method { TypeParametersList.Count: > 0 } && OwnedTypeArguments.RefusesWithin(result, clones)));
     }
 
     public static bool RefusedResult(Expression value, CloneDerivation clones)
@@ -156,7 +160,7 @@ internal static class ClrBoundary
 
     private static SubstructuralDiscipline Discipline(Expression value)
     {
-        return ResultTransfers.Discipline(OwnedTypes.Unwrapped(Source(value).Type));
+        return OwnedTypes.DisciplineOf(Source(value).Type);
     }
 
     private static string Name(object? member)

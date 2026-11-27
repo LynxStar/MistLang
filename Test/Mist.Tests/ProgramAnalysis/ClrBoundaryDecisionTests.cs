@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -24,6 +25,10 @@ public sealed class ClrBoundaryDecisionTests
     [InlineData("a relevant value", true)]
     [InlineData("an affine value", false)]
     [InlineData("an owned value with no discipline", false)]
+    [InlineData("a type parameter constrained linear", true)]
+    [InlineData("a type parameter constrained relevant", true)]
+    [InlineData("a type parameter constrained affine", false)]
+    [InlineData("a tuple holding a linear value", true)]
     public void OnlyALinearOrRelevantValueIsAnObligationDotNetWouldDrop(string value, bool obligation)
     {
         var relevant = OwnedSlotFragments.Class("Lease", new MemberModifiers { IsOwned = true, Discipline = SubstructuralDiscipline.Relevant });
@@ -35,6 +40,10 @@ public sealed class ClrBoundaryDecisionTests
             "a value task" => f.Model.Interner.GetOrCreateConstructedType(Task("ValueTask<>", SubstructuralDiscipline.Linear), [f.Int32]),
             "a relevant value" => relevant,
             "an affine value" => f.Pass,
+            "a type parameter constrained linear" => Constrained(TypeParameterConstraintKind.Linear),
+            "a type parameter constrained relevant" => Constrained(TypeParameterConstraintKind.Relevant),
+            "a type parameter constrained affine" => Constrained(TypeParameterConstraintKind.Affine),
+            "a tuple holding a linear value" => OwnedSlotFragments.Tuple(f.Int32, f.Ticket),
             _ => f.Engine,
         };
 
@@ -65,32 +74,36 @@ public sealed class ClrBoundaryDecisionTests
     [InlineData("a tuple holding an owned value", true, true)]
     [InlineData("a union of an owned value and a string", true, true)]
     [InlineData("an owned value with no formatter of its own", true, true)]
-    [InlineData("an owned value whose formatter reads it frozen", true, false)]
-    [InlineData("an optional of an owned value whose formatter reads it", true, false)]
-    [InlineData("an owned value whose formatter borrows it", true, true)]
-    [InlineData("an owned value whose formatter takes it owned", true, true)]
+    [InlineData("an owned value whose own ToString fills no .NET slot", true, true)]
+    [InlineData("an owned value whose ToString fills a .NET base's slot and reads it frozen", true, false)]
+    [InlineData("an owned value whose ToString fills a .NET base's slot and borrows it", true, true)]
     [InlineData("an IFormattable whose two-argument formatter reads it frozen", true, false)]
+    [InlineData("an IFormattable whose two-argument formatter borrows it", true, true)]
+    [InlineData("an IFormattable whose two-argument formatter takes it owned", true, true)]
+    [InlineData("an optional of an IFormattable whose formatter reads it frozen", true, false)]
     [InlineData("an IFormattable concatenated, which calls its formatter of no arguments", false, true)]
     [InlineData("a copyable value", true, false)]
-    public void AnOwnedValueIsFormattedOnlyByAMistFormatterThatReadsIt(string hole, bool interpolated, bool refused)
+    public void AnOwnedValueIsFormattedOnlyByAMistFormatterInADotNetSlotThatReadsIt(string hole, bool interpolated, bool refused)
     {
         var motor = OwnedSlotFragments.Class("Motor", new MemberModifiers { IsOwned = true });
         _ = OwnedSlotFragments.Hold(motor, "Rpm", f.Int32);
         var text = f.Model.Type("String");
         var type = hole switch
         {
-            "a tuple holding an owned value" => OwnedSlotFragments.Tuple(f.Int32, Formatted(motor, 0, ThisTier.ReadonlyRef)),
-            "a union of an owned value and a string" => f.Model.Interner.GetOrCreateUnionType([Formatted(motor, 0, ThisTier.ReadonlyRef), text]),
+            "a tuple holding an owned value" => OwnedSlotFragments.Tuple(f.Int32, Formattable(Formatted(motor, 2, ThisTier.Frozen))),
+            "a union of an owned value and a string" => f.Model.Interner.GetOrCreateUnionType([Formattable(Formatted(motor, 2, ThisTier.Frozen)), text]),
             "an owned value with no formatter of its own" => f.Engine,
-            "an owned value whose formatter reads it frozen" => Formatted(motor, 0, ThisTier.Frozen),
-            "an optional of an owned value whose formatter reads it" => f.Model.Interner.GetOrCreateUnionType([Formatted(motor, 0, ThisTier.ReadonlyRef), f.Void]),
-            "an owned value whose formatter borrows it" => Formatted(motor, 0, ThisTier.Borrowed),
-            "an owned value whose formatter takes it owned" => Formatted(motor, 0, ThisTier.Owned),
+            "an owned value whose own ToString fills no .NET slot" => Formatted(motor, 0, ThisTier.Frozen),
+            "an owned value whose ToString fills a .NET base's slot and reads it frozen" => Overriding(ThisTier.Frozen),
+            "an owned value whose ToString fills a .NET base's slot and borrows it" => Overriding(ThisTier.Borrowed),
+            "an IFormattable whose two-argument formatter borrows it" => Formattable(Formatted(motor, 2, ThisTier.Borrowed)),
+            "an IFormattable whose two-argument formatter takes it owned" => Formattable(Formatted(motor, 2, ThisTier.Owned)),
+            "an optional of an IFormattable whose formatter reads it frozen" => f.Model.Interner.GetOrCreateUnionType([Formattable(Formatted(motor, 2, ThisTier.Frozen)), f.Void]),
             "a copyable value" => f.Int32,
             _ => Formattable(Formatted(motor, 2, ThisTier.Frozen)),
         };
 
-        Assert.Equal(refused, ClrBoundary.FormatRefused(type, interpolated, f.Clones(), new ThisTiers()));
+        Assert.Equal(refused, ClrBoundary.FormatRefused(type, interpolated, f.Clones(), new ThisTiers(), f.Model.Interner));
     }
 
     [Theory]
@@ -101,12 +114,24 @@ public sealed class ClrBoundaryDecisionTests
     [InlineData("a task's own Drop returning an owned result", false)]
     [InlineData("a Mist method returning an owned value", false)]
     [InlineData("a .NET method returning a copyable value", false)]
+    [InlineData("a .NET method returning an owned generic type over an owned value", true)]
+    [InlineData("a generic .NET method returning an array of owned values", true)]
+    [InlineData("a generic .NET method returning a .NET enumerable of owned values", true)]
+    [InlineData("a generic .NET method returning an array of copyable values", false)]
+    [InlineData("a .NET conversion to an owned value", true)]
+    [InlineData("an intrinsic conversion the emitter supplies, to an owned value", false)]
     public void ADotNetResultOfAnOwnedValueTypeIsUnprovenUnlessItIsAFreshTask(string result, bool refused)
     {
         var valueTask = Task("ValueTask<>", SubstructuralDiscipline.Linear);
         var host = HandBuiltModel.Class("Api");
         (object Member, IMistType Type) found = result switch
         {
+            "a .NET method returning an owned generic type over an owned value" => Returning(Projected("Shelve", f.Engine), Shelved(f.Engine)),
+            "a generic .NET method returning an array of owned values" => Returning(Generic("ToArray"), ArrayOf(f.Engine)),
+            "a generic .NET method returning a .NET enumerable of owned values" => Returning(Generic("Repeat"), EnumerableOf(f.Engine)),
+            "a generic .NET method returning an array of copyable values" => Returning(Generic("ToArray"), ArrayOf(f.Int32)),
+            "a .NET conversion to an owned value" => (Conversion(new MemberModifiers { IsStatic = true, IsClrProjected = true }), f.Engine),
+            "an intrinsic conversion the emitter supplies, to an owned value" => (Conversion(new MemberModifiers { IsStatic = true, IsIntrinsic = true }), f.Engine),
             "a .NET method returning a value task of an owned result" => (Projected("FromResult", valueTask), f.Model.Interner.GetOrCreateConstructedType(valueTask, [f.Engine])),
             "a .NET method returning a value task of a copyable result" => (Projected("FromResult", valueTask), f.Model.Interner.GetOrCreateConstructedType(valueTask, [f.Int32])),
             "a .NET field of an owned value type" => (new Field("Kept", f.Engine, OwnershipKind.Unrestricted, new MemberModifiers { IsClrProjected = true }) { DeclaringType = host }, f.Engine),
@@ -163,6 +188,69 @@ public sealed class ClrBoundaryDecisionTests
         var method = new Method("CompareTo", f.Int32, [.. parameters], default) { DeclaringType = f.Engine, DeclaredThisTier = tier };
 
         Assert.Equal(fault, ClrBoundary.CallbackFault(method, f.Engine, f.Clones(), new ThisTiers()) is not null);
+    }
+
+    private static TypeParameter Constrained(TypeParameterConstraintKind kind)
+    {
+        var host = HandBuiltModel.Class("Pass<>");
+        var parameter = DeclarationFragments.Parameter(host, host.Scope, "T");
+        parameter.ConstraintsList.Add(new KeywordConstraint(kind));
+        return parameter;
+    }
+
+    private static (object Member, IMistType Type) Returning(Method method, IMistType result)
+    {
+        return (method, result);
+    }
+
+    private static Method Generic(string name)
+    {
+        var method = Projected(name, HandBuiltModel.Class("Object"));
+        method.TypeParametersList.Add(new TypeParameter("TSource", 0, new Scope(null), null));
+        return method;
+    }
+
+    private Method Conversion(MemberModifiers modifiers)
+    {
+        return new CastOperator(f.Engine, new Parameter("value", f.Int32), isImplicit: false, modifiers) { DeclaringType = HandBuiltModel.Class("Id") };
+    }
+
+    private IMistType Shelved(IMistType item)
+    {
+        return f.Model.Interner.GetOrCreateConstructedType(f.Shelf, [item]);
+    }
+
+    private IMistType ArrayOf(IMistType element)
+    {
+        var array = new ClassType("Array<,>", "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true } };
+        _ = DeclarationFragments.Parameter(array, array.Scope, "T");
+        _ = DeclarationFragments.Parameter(array, array.Scope, "N");
+        return new ConstructedType(array, [element, new LiftedType(f.Int32, 3L)]);
+    }
+
+    private IMistType EnumerableOf(IMistType element)
+    {
+        var enumerable = new AbstractType("IEnumerable<>", "System.Collections.Generic", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsClrProjected = true } };
+        _ = DeclarationFragments.Parameter(enumerable, enumerable.Scope, "T");
+        return f.Model.Interner.GetOrCreateConstructedType(enumerable, [element]);
+    }
+
+    private ClassType Overriding(ThisTier tier)
+    {
+        var shown = new ClassType("Shown", "Clr", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        _ = NativeSlotFragments.Slot(shown, "ToString", NativeSlotKind.Defaulted, f.Model.Type("String"));
+        var motor = OwnedSlotFragments.Class("Dial", new MemberModifiers { IsOwned = true });
+        motor.BaseType = shown;
+        _ = OwnedSlotFragments.Hold(motor, "Rpm", f.Int32);
+        motor.MethodsList.Add(new Method("ToString", f.Model.Type("String"), [], DeclarationFragments.Public)
+        {
+            DeclaringType = motor,
+            DeclaredThisTier = tier,
+            DeclarationNode = HandBuiltModel.Node(10),
+            Scope = new Scope(motor.Scope),
+            Body = HandBuiltModel.Block(),
+        });
+        return motor;
     }
 
     private ClassType Task(string name, SubstructuralDiscipline discipline)

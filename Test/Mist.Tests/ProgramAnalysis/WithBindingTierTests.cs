@@ -67,6 +67,21 @@ public sealed class WithBindingTierTests
         Assert.Equal(["MIST0479"], Diagnose(body).Select(diagnostic => diagnostic.Number.Value));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABindingRefusedAsAMoveWhileInstalledStaysLiveForItsNextUse(bool dotNet)
+    {
+        var e = ContextBound("e", f.Engine);
+        var handed = new CloneExpression(HandBuiltModel.Node(37), Ref(e, 37)) { PendingFrom = e };
+        var keep = dotNet
+            ? new Method("WriteLine", f.Void, [new Parameter("value", f.Model.Type("Object"))], new MemberModifiers { IsStatic = true, IsClrProjected = true }) { DeclaringType = HandBuiltModel.Class("Console") }
+            : Static("Keep", f.Void, Tiered("e", OwnershipKind.Owned, f.Engine));
+        var body = HandBuiltModel.Block(new WithBlockStatement(New(f.Engine), HandBuiltModel.Block(Run(Pass(keep, handed)), Run(CallOn(Ref(e), f.Rev))), e));
+
+        Assert.Equal(["MIST0479"], Diagnose(body).Select(diagnostic => diagnostic.Number.Value));
+    }
+
     [Fact]
     public void ABindingOfALinearLocalReadAgainIsReportedOnceAsAMove()
     {

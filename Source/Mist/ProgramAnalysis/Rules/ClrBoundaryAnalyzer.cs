@@ -92,7 +92,7 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
         {
             var type = Source(hole).Type;
 
-            if(ClrBoundary.FormatRefused(type, interpolated, clones, tiers))
+            if(ClrBoundary.FormatRefused(type, interpolated, clones, tiers, context.Model.TypeInterner))
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.ClrMemberOnOwnedValue, hole.Node, [hole],
@@ -118,7 +118,8 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
             _ => ((object?)null, (IMistType?)null, (Expression?)null),
         };
 
-        if(member is not null && result is not null && at is not null && ClrBoundary.ResultRefused(member, result, clones))
+        if(member is not null && result is not null && at is not null && ClrBoundary.ResultRefused(member, result, clones)
+            && (OwnedTypes.IsOwnedValue(result, clones) || !(CallArguments.Of(node, clones) ?? []).Any(pair => ClrBoundary.RefusedResult(pair.Argument, clones))))
         {
             context.Report(ProgramAnalysisDiagnostics.ClrResultUnproven, at.Node, [at], new NameValue(Name(member)), DiagnosticSnapshot.Type(result));
         }
@@ -126,14 +127,15 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
         foreach(var pair in CallArguments.Of(node, clones) ?? [])
         {
             if(pair.Taken.Direction == ByRefDirection.Out && CallArguments.Callee(node) is { } callee
-                && ClrBoundary.ResultRefused(callee, pair.Argument.Type, clones))
+                && ClrBoundary.ResultRefused(callee, pair.Argument.Type, clones)
+                && TierAnalyzer.PassedByBareRef(pair.Argument, pair.Parameter.Modifier, clones, context.RootOf(pair.Argument)) is null)
             {
                 context.Report(ProgramAnalysisDiagnostics.ClrResultUnproven, pair.Argument.Node, [pair.Argument], new NameValue(callee.Name), DiagnosticSnapshot.Type(pair.Argument.Type));
             }
         }
 
         if(node is ForEachStatement { GetEnumerator: { } enumerator, Current: { } current } loop && ForeignMembers.Is(enumerator)
-            && !Holds(loop.Collection.Type, clones) && ClrBoundary.ResultRefused(current, loop.Variable.Type, clones))
+            && !OwnedTypeArguments.RefusesWithin(loop.Collection.Type, clones) && ClrBoundary.ResultRefused(current, loop.Variable.Type, clones))
         {
             context.Report(ProgramAnalysisDiagnostics.ClrResultUnproven, loop.Collection.Node, [loop.Collection], new NameValue(current.Name), DiagnosticSnapshot.Type(loop.Variable.Type));
         }
@@ -144,7 +146,7 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
         var abstracts = type.BaseAbstractTypes.Cast<IMistType>().Concat(type.ConformancesList.Select(conformance => conformance.AbstractType));
         var judged = new HashSet<Method>(ReferenceEqualityComparer.Instance);
 
-        foreach(var slot in abstracts.Select(Definition).OfType<AbstractType>().SelectMany(abstraction => abstraction.MethodsList))
+        foreach(var slot in Reached(abstracts).SelectMany(abstraction => abstraction.MethodsList))
         {
             if(slot.Modifiers.IsStatic || !ForeignMembers.Is(slot) || ClrCallbacks.Answering(type, slot.Name, slot.ParametersList.Count) is not { } filler
                 || ForeignMembers.Is(filler) || !judged.Add(filler))
@@ -159,10 +161,23 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static bool Holds(IMistType type, CloneDerivation clones)
+    private static IEnumerable<AbstractType> Reached(IEnumerable<IMistType> abstracts)
     {
-        return OwnedTypes.Unwrapped(type) is ConstructedType constructed
-            && constructed.TypeArguments.Any(argument => OwnedTypes.IsOwnedValue(argument, clones) || Holds(argument, clones));
+        var visited = new HashSet<AbstractType>(ReferenceEqualityComparer.Instance);
+        var pending = new Stack<IMistType>(abstracts);
+
+        while(pending.TryPop(out var next))
+        {
+            if(Definition(next) is AbstractType definition && visited.Add(definition))
+            {
+                yield return definition;
+
+                foreach(var inherited in definition.BaseAbstractTypes)
+                {
+                    pending.Push(inherited);
+                }
+            }
+        }
     }
 
     private static IMistType Definition(IMistType type)

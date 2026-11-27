@@ -12,7 +12,8 @@ namespace Mist.ProgramModel;
 /// <summary>
 /// The members .NET declares, for the ownership-v3 boundary (Requirement 11): one projected from metadata, an
 /// <c>intrinsic</c> one whose behaviour the target supplies, one of the ambient assembly, and an instance member of
-/// Standard's universal <c>extension(unknown self)</c> block, whose body is a placeholder for the runtime's. Foreign is
+/// Standard's universal <c>extension(unknown self)</c> block, whose body is a placeholder for the runtime's. An intrinsic
+/// operator or conversion is the emitter's own arithmetic on the values it reads, so nothing reaches .NET there. Foreign is
 /// read from the member and its declaring type, never from a parameter's missing declaration node: a specialized or
 /// expanded Mist parameter has none either. An element indexer names a Storage_Location, not a call, so it is never
 /// foreign. The binder, Stage 5 and the backend all ask here.
@@ -78,6 +79,11 @@ internal static class ForeignMembers
 
     private static bool IsMethod(Method method)
     {
+        if(method is Operator or CastOperator)
+        {
+            return method.Modifiers.IsClrProjected || method.DeclaringType is { Modifiers.IsClrProjected: true } || Assembly(method.DeclaringType) == MistAssemblyKind.Ambient;
+        }
+
         return Declared(method.Modifiers, method.DeclaringType)
             || (!method.Modifiers.IsStatic && method.DeclaringBlock is { ResolvedReceiverType: UnknownType } block && InStandard(block.Scope));
     }

@@ -276,6 +276,19 @@ public sealed class InferredTierTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMoveOfThisAMemberCannotMakeDemandsNoTierOfIt(bool dotNet)
+    {
+        var keep = dotNet
+            ? new Method("Keep", f.Void, [new Parameter("o", f.Model.Type("Object"))], new MemberModifiers { IsStatic = true, IsClrProjected = true }) { DeclaringType = HandBuiltModel.Class("Registry") }
+            : Static("Hold", f.Void, Declared("g", OwnershipKind.Owned));
+        var dispose = f.Body(f.Engine, "Dispose", null, Run(Pass(keep, This(f.Engine))));
+
+        Assert.Equal(ThisTier.None, new ThisTiers().Inferred(dispose));
+    }
+
+    [Theory]
     [InlineData("lends this to a borrowed parameter", false)]
     [InlineData("reads through an alias of this", false)]
     [InlineData("changes this through an alias the binder may clone", false)]
@@ -283,6 +296,7 @@ public sealed class InferredTierTests
     [InlineData("hands this to a parameter the hand-out rule refuses", false)]
     [InlineData("hands this to an owned parameter", false)]
     [InlineData("hands an alias of this to an owned parameter", false)]
+    [InlineData("runs a member with no body on this", true)]
     public void AConstructionRetainsThisOnlyWhereItsConstructorHandsItOutUnrefused(string constructor, bool retains)
     {
         var engine = Class("Gauge", new MemberModifiers { IsOwned = true });
@@ -299,6 +313,7 @@ public sealed class InferredTierTests
             "hands a clone of this to an owned parameter" => [Run(Pass(keep, new CloneExpression(HandBuiltModel.Node(), This(engine))))],
             "hands this to a parameter the hand-out rule refuses" => [Run(Pass(stash, This(engine)))],
             "hands this to an owned parameter" => [Run(Pass(keep, This(engine)))],
+            "runs a member with no body on this" => [Run(CallOn(This(engine), f.Method(engine, "Peek", ThisTier.ReadonlyRef)))],
             _ => [Declare(me, Into(me, This(engine))), Run(Pass(keep, new CloneExpression(HandBuiltModel.Node(), Ref(me)) { PendingFrom = me }))],
         };
         var make = new Constructor("Gauge", f.Void, [], DeclarationFragments.Public) { DeclaringType = engine, Body = HandBuiltModel.Block(statements) };

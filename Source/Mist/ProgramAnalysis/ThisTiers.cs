@@ -263,7 +263,7 @@ internal sealed class ThisTiers
 
             if(argument is ThisExpression self && (!IsValue(self.Type) || OwnedSlots.IsOwnedValue(self.Type)))
             {
-                lent = Max(lent, OwnedSlots.IsOwnedValue(self.Type) ? demand : LendTier(parameter));
+                lent = Max(lent, LendTier(parameter));
             }
             else if(OwnershipAnalyzer.Unwrapped(argument) is var path && IsOwnedPath(path) && OwnedSlots.IsOwnedValue(path.Type))
             {

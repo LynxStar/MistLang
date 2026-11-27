@@ -95,7 +95,7 @@ public sealed class ClrBoundaryFlowTests
         Expression self = new ThisExpression(HandBuiltModel.Node(37), owner);
         var statement = program switch
         {
-            "a Mist member's bare GetHashCode" => Run(new InvocationExpression(HandBuiltModel.Node(37), new MethodReferenceExpression(HandBuiltModel.Node(37), Universal()), [], f.Int32, Universal(), [])),
+            "a Mist member's bare GetHashCode" => Run(new InvocationExpression(HandBuiltModel.Node(37), new MethodReferenceExpression(HandBuiltModel.Node(37), Universal("GetHashCode", f.Int32)), [], f.Int32, Universal("GetHashCode", f.Int32), [])),
             "a constructor handing a clone of its this to .NET" => Run(Pass(write, new CloneExpression(HandBuiltModel.Node(), self))),
             _ => Run(Pass(write, self)),
         };
@@ -109,13 +109,121 @@ public sealed class ClrBoundaryFlowTests
         Assert.Equal(expected is null ? [] : [expected], found.Select(diagnostic => diagnostic.Number.Value));
     }
 
+    [Theory]
+    [InlineData("a .NET property read on an owned value", "MIST0596")]
+    [InlineData("a .NET indexer read on an owned value", "MIST0596")]
+    [InlineData("a foreach over an owned value whose GetEnumerator is .NET's", "MIST0596")]
+    [InlineData("Standard's universal ToString called on an owned local", "MIST0596")]
+    [InlineData("an owned value from a .NET constructor", "MIST0597")]
+    [InlineData("an owned value from a .NET property", "MIST0597")]
+    [InlineData("an owned value from a .NET field", "MIST0597")]
+    [InlineData("an owned value through a .NET out argument", "MIST0597")]
+    [InlineData("a foreach whose .NET Current yields an owned value", "MIST0597")]
+    [InlineData("a linear value in a .NET property's initializer entry", "MIST0598")]
+    [InlineData("a borrowed lease of a linear value passed to .NET", "MIST0598")]
+    [InlineData("a slot borrow passed to a .NET bare ref", "MIST0509")]
+    [InlineData("an owned binding passed to a .NET out parameter", "MIST0509")]
+    [InlineData("a foreach over a generic .NET method's enumerable of owned values", "MIST0597")]
+    [InlineData("a generic .NET method over another's enumerable of owned values", "MIST0597")]
+    public void EachSiteWhereAnOwnedValueMeetsDotNetIsOneReport(string program, string expected)
+    {
+        var e = Written("e", f.Engine);
+        var x = Local("x", f.Engine, infers: true);
+        var slot = Local("slot", api);
+        var text = f.Model.Type("String");
+        var write = Native("WriteLine", Parameter("value", f.Model.Type("Object"), OwnershipKind.Unrestricted));
+        var enumerator = new Method("GetEnumerator", api, [], new MemberModifiers { IsClrProjected = true }) { DeclaringType = api };
+        var engines = new Property("Current", f.Engine, new MemberModifiers { IsClrProjected = true }) { DeclaringType = api };
+        var words = new Property("Current", text, new MemberModifiers { IsClrProjected = true }) { DeclaringType = api };
+        var named = new Property("Name", text, new MemberModifiers { IsClrProjected = true }) { DeclaringType = api };
+        var held = new Property("Held", f.Engine, new MemberModifiers { IsClrProjected = true }) { DeclaringType = api };
+        var boxed = new Property("Value", f.Model.Type("Object"), new MemberModifiers { IsClrProjected = true }) { DeclaringType = api };
+        var (parameter, statements) = program switch
+        {
+            "a .NET property read on an owned value" => (null, [Declare(e, New(f.Engine)), Run(Read(Ref(e, 37), named))]),
+            "a .NET indexer read on an owned value" => (null, [Declare(e, New(f.Engine)), Run(Indexed(Ref(e, 37)))]),
+            "a foreach over an owned value whose GetEnumerator is .NET's" =>
+                (null, [Declare(e, New(f.Engine)), new ForEachStatement(Local("w", text), Ref(e, 37), HandBuiltModel.Block()) { GetEnumerator = enumerator, Current = words }]),
+            "Standard's universal ToString called on an owned local" =>
+                (null, [Declare(e, New(f.Engine)), Run(CallOn(Ref(e, 37), Universal("ToString", text)))]),
+            "an owned value from a .NET constructor" => (null, [Declare(x, Created()), Run(CallOn(Ref(x), f.Rev))]),
+            "an owned value from a .NET property" => (null, [Declare(x, Read(Ref(slot), held, 37)), Run(CallOn(Ref(x), f.Rev))]),
+            "an owned value from a .NET field" => (null, [Declare(x, Access(Ref(slot), Kept(), 37)), Run(CallOn(Ref(x), f.Rev))]),
+            "an owned value through a .NET out argument" =>
+                (null, [Run(Pass(Native("Get", new Parameter("value", f.Engine, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Out))), Ref(new LocalVariable("r", f.Engine) { IsRef = true, Ownership = OwnershipKind.Owned }, 37)))]),
+            "a foreach whose .NET Current yields an owned value" =>
+                (null, [new ForEachStatement(Local("q", f.Engine), Ref(slot, 37), HandBuiltModel.Block()) { GetEnumerator = enumerator, Current = engines }]),
+            "an owned binding passed to a .NET out parameter" =>
+                (null, [Declare(e, New(f.Engine)), Run(Pass(Native("Get", new Parameter("value", f.Engine, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Out))), Ref(e, 37)))]),
+            "a foreach over a generic .NET method's enumerable of owned values" =>
+                (null, [new ForEachStatement(Local("q", f.Engine), Pass(Generic("Repeat", Enumerated(f.Engine)), [], 37), HandBuiltModel.Block()) { GetEnumerator = enumerator, Current = engines }]),
+            "a generic .NET method over another's enumerable of owned values" =>
+                (null, [Run(Pass(Generic("ToList", Enumerated(f.Engine), Parameter("source", Enumerated(f.Engine), OwnershipKind.Unrestricted)), [Pass(Generic("Repeat", Enumerated(f.Engine)), [], 37)], 0))]),
+            "a linear value in a .NET property's initializer entry" => (null, Obligation(t => Initialized(boxed, Ref(t, 37)))),
+            "a borrowed lease of a linear value passed to .NET" => Leased(f.Ticket, OwnershipKind.Borrowed, isRef: false, lease => Run(Pass(write, Ref(lease, 37)))),
+            _ => Leased(f.Engine, OwnershipKind.Borrowed, isRef: true, lease => Run(Pass(
+                Native("Bump", new Parameter("location", f.Engine, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref))), Ref(lease, 37)))),
+        };
+        var body = HandBuiltModel.Block(statements);
+        object? member = parameter is null ? null : new Method("Run", f.Void, [parameter], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Counter, Body = body };
+
+        var found = Every(body, member: member);
+
+        Assert.Equal([expected], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal(37, Assert.IsType<SourceRange>(Assert.Single(found).Location).Offset);
+    }
+
+    private static (Parameter, Statement[]) Leased(IMistType type, OwnershipKind tier, bool isRef, Func<LocalVariable, Statement> use)
+    {
+        var parameter = new Parameter("b", type, new ParameterModifier(false, isRef, tier)) { DeclarationNode = DeclarationFragments.At<Generated.ParameterNode>(0) };
+        var lease = new LocalVariable("b", type) { Ownership = tier, IsRef = isRef, Parameter = parameter };
+        return (parameter, [use(lease)]);
+    }
+
+    private static MemberAccessExpression Read(Expression receiver, Property property, int offset = 0)
+    {
+        return new MemberAccessExpression(HandBuiltModel.Node(offset), receiver, property.Name, property.Type, member: new PropertyResult(property, property.DeclaringType!, []));
+    }
+
+    private NewExpression Created()
+    {
+        var constructor = new Constructor("Engine", f.Engine, [], new MemberModifiers { IsClrProjected = true }) { DeclaringType = api };
+        return new NewExpression(HandBuiltModel.Node(37), f.Engine, [], constructor, [], []);
+    }
+
+    private NewExpression Initialized(Property property, Expression value)
+    {
+        var constructor = new Constructor("Api", api, [], new MemberModifiers { IsClrProjected = true }) { DeclaringType = api };
+        var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(37), property.Name, value, property.Type, member: new PropertyResult(property, api, []));
+        return new NewExpression(HandBuiltModel.Node(), api, [], constructor, [entry], []);
+    }
+
+    private Method Generic(string name, IMistType returns, params Parameter[] parameters)
+    {
+        var method = Native(name, returns, parameters);
+        method.TypeParametersList.Add(new TypeParameter("TSource", 0, new Scope(null), null));
+        return method;
+    }
+
+    private IMistType Enumerated(IMistType element)
+    {
+        var enumerable = new AbstractType("IEnumerable<>", "System.Collections.Generic", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsClrProjected = true } };
+        enumerable.TypeParametersList.Add(new TypeParameter("T", 0, enumerable.Scope, enumerable));
+        return f.Model.Interner.GetOrCreateConstructedType(enumerable, [element]);
+    }
+
+    private Field Kept()
+    {
+        return new Field("Kept", f.Engine, OwnershipKind.Unrestricted, new MemberModifiers { IsClrProjected = true }) { DeclaringType = api };
+    }
+
     private List<Diagnostic> Every(Block body, MistType? owner = null, object? member = null)
     {
         return
         [
             .. f.Model.Analyze(new OwnershipAnalyzer(), body, owner: owner, member: member), .. f.Model.Analyze(new HandOutAnalyzer(), body, owner: owner, member: member),
             .. f.Model.Analyze(new ClrBoundaryAnalyzer(), body, owner: owner, member: member), .. f.Model.Analyze(new TierAnalyzer(), body, owner: owner, member: member),
-            .. f.Model.Analyze(new TierInferenceAnalyzer(), body, owner: owner, member: member),
+            .. f.Model.Analyze(new TierInferenceAnalyzer(), body, owner: owner, member: member), .. f.Model.Analyze(new EscapeAnalyzer(), body, owner: owner, member: member),
         ];
     }
 
@@ -145,11 +253,10 @@ public sealed class ClrBoundaryFlowTests
         return new Parameter(name, f.Model.Type("Object"), new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.In));
     }
 
-    private IndexExpression Indexed()
+    private IndexExpression Indexed(Expression? receiver = null)
     {
-        var list = Local("list", api);
         var indexer = new Indexer(f.Model.Type("Object"), [new Parameter("index", f.Int32)], new MemberModifiers { IsClrProjected = true }) { DeclaringType = api };
-        return new IndexExpression(HandBuiltModel.Node(), Ref(list), HandBuiltModel.Literal(f.Int32, 0), f.Model.Type("Object")) { Indexer = indexer };
+        return new IndexExpression(HandBuiltModel.Node(), receiver ?? Ref(Local("list", api)), HandBuiltModel.Literal(f.Int32, 0), f.Model.Type("Object")) { Indexer = indexer };
     }
 
     private NewExpression Made(Expression argument)
@@ -170,7 +277,7 @@ public sealed class ClrBoundaryFlowTests
         return new BinaryExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(text, "x"), BinaryOperatorKind.Add, value, text);
     }
 
-    private Method Universal()
+    private Method Universal(string name, IMistType returns)
     {
         var assembly = new AssemblyScope(new ProgramScope(f.Model.Model), new MistAssembly("Standard", MistAssemblyKind.Standard), f.Model.Model, new DiagnosticBag());
         var block = new ExtensionBlock("self", "Standard", new ExtensionScope(new FileScope(assembly, f.Model.Model, new DiagnosticBag())), null)
@@ -178,7 +285,7 @@ public sealed class ClrBoundaryFlowTests
             ResolvedReceiverType = UnknownType.Instance,
         };
 
-        return new Method("GetHashCode", f.Int32, [], DeclarationFragments.Public) { DeclaringBlock = block, Body = HandBuiltModel.Block() };
+        return new Method(name, returns, [], DeclarationFragments.Public) { DeclaringBlock = block, Body = HandBuiltModel.Block() };
     }
 
     private static InvocationExpression Pass(Method method, params Expression[] arguments)

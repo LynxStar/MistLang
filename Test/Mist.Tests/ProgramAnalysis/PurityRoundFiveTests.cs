@@ -111,6 +111,12 @@ public sealed class PurityRoundFiveTests
     }
 
     [Fact]
+    public void ConstructionNotFreshWhenItsConstructorRunsAMemberThatMayKeepThis()
+    {
+        Refused("construction-whose-constructor-runs-a-bodiless-member-on-this", OwnedSourceNotOwned, "owned binding 'x'");
+    }
+
+    [Fact]
     public void AConstructionIsFreshAtItsCallerWhenItsConstructorsMoveOfThisToDotNetIsRefusedThere()
     {
         Admitted("construction-whose-constructor-hands-out-this");

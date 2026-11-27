@@ -131,6 +131,72 @@ public sealed class OwnedProvenanceTests
         Assert.True(cloned || ReferenceEquals(bound, value));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("a projected method's object parameter", true)]
+    [InlineData("a projected method's trailing params element", true)]
+    [InlineData("a Mist method's unrestricted parameter", false)]
+    public void ALeaseIsClonedAtADotNetParameterSinceItIsMovedThere(string parameter, bool cloned)
+    {
+        var f = new OwnedSlotFragments();
+        f.Engine.MethodsList.Add(new Method("Clone", f.Engine, [], new MemberModifiers { IsOwned = true }) { DeclaringType = f.Engine });
+        var value = new Parameter("value", f.Model.Type("Object"));
+        var callee = new Method("WriteLine", f.Void, [value], new MemberModifiers { IsStatic = true, IsClrProjected = !parameter.StartsWith("a Mist", StringComparison.Ordinal) })
+        {
+            DeclaringType = HandBuiltModel.Class("Console"),
+        };
+        var lease = new LocalVariable("b", f.Engine) { Ownership = OwnershipKind.Borrowed, Parameter = new Parameter("b", f.Engine, new ParameterModifier(false, false, OwnershipKind.Borrowed)) };
+        var b = new LocalReferenceExpression(HandBuiltModel.Node(), lease);
+        IReadOnlyList<Expression> arguments = parameter == "a projected method's trailing params element" ? [HandBuiltModel.Literal(f.Int32, 1), b] : [b];
+        IReadOnlyList<Parameter> parameters = parameter == "a projected method's trailing params element"
+            ? [new Parameter("format", f.Int32), new Parameter("values", f.Model.Type("Object")) { IsFlattened = true }]
+            : [value];
+
+        var bound = OwnedProvenance.AtParameters(f.Clones(), arguments, parameters, callee)[^1];
+
+        Assert.Equal(cloned, bound is CloneExpression { Source: var source } && ReferenceEquals(source, b));
+        Assert.True(cloned || ReferenceEquals(bound, b));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("a projected property", "an owned value", OwnershipKind.Owned)]
+    [InlineData("a projected indexer", "an owned value", OwnershipKind.Owned)]
+    [InlineData("a projected property", "a copyable value", OwnershipKind.Unrestricted)]
+    [InlineData("a Mist property", "an owned value", OwnershipKind.Unrestricted)]
+    public void AStoreIntoADotNetSetterTakesAnOwnedValueOwned(string target, string value, OwnershipKind expected)
+    {
+        var f = new OwnedSlotFragments();
+        var api = HandBuiltModel.Class("Api");
+        var projected = target != "a Mist property";
+        var property = new Property("Value", f.Model.Type("Object"), new MemberModifiers { IsClrProjected = projected }) { DeclaringType = api };
+        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("x", api));
+        Expression written = target == "a projected indexer"
+            ? new IndexExpression(HandBuiltModel.Node(), receiver, HandBuiltModel.Literal(f.Int32, 0), f.Model.Type("Object"))
+            {
+                Indexer = new Indexer(f.Model.Type("Object"), [new Parameter("index", f.Int32)], new MemberModifiers { IsClrProjected = true }) { DeclaringType = api },
+            }
+            : new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Value", property.Type, member: new PropertyResult(property, api, []));
+        Expression stored = value == "an owned value" ? new NewExpression(HandBuiltModel.Node(), f.Engine, [], null, [], []) : HandBuiltModel.Literal(f.Int32, 1);
+
+        Assert.Equal(expected, OwnedProvenance.StoreTier(written, stored, f.Clones()));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(true, "an owned value", OwnershipKind.Owned)]
+    [InlineData(true, "a copyable value", OwnershipKind.Unrestricted)]
+    [InlineData(false, "an owned value", OwnershipKind.Unrestricted)]
+    public void AnInitializerEntryForADotNetPropertyTakesAnOwnedValueOwned(bool projected, string value, OwnershipKind expected)
+    {
+        var f = new OwnedSlotFragments();
+        var api = HandBuiltModel.Class("Api");
+        var property = new Property("Value", f.Model.Type("Object"), new MemberModifiers { IsClrProjected = projected }) { DeclaringType = api };
+        Expression stored = value == "an owned value" ? new NewExpression(HandBuiltModel.Node(), f.Engine, [], null, [], []) : HandBuiltModel.Literal(f.Int32, 1);
+
+        Assert.Equal(expected, OwnedProvenance.EntryTier(new PropertyResult(property, api, []), stored, f.Clones()));
+    }
+
     private static LocalVariable Lease(OwnershipKind tier, bool readonlyRef)
     {
         var engine = HandBuiltModel.Class("Engine");

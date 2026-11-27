@@ -19,8 +19,7 @@ internal readonly record struct CallArgument(Expression Argument, Parameter Para
 /// Each argument of a call paired with the Mist or .NET parameter it fills, and the tier the argument is
 /// <see cref="CallArgument.Taken"/> at: the declared one, except that an owned value passed to a .NET parameter is
 /// moved into it (<see cref="ForeignMembers.Taken"/>). An operator or a user-declared cast is a call like a method's,
-/// so its tiered parameters move and lend what is passed; an intrinsic one is the emitter's own arithmetic on the values
-/// it reads, so nothing is passed to .NET there. A parameter whose declared tier
+/// so its tiered parameters move and lend what is passed. A parameter whose declared tier
 /// <see cref="DeclarationTiers"/> refuses is left out, so the refusal at the declaration is the only one.
 /// </summary>
 internal static class CallArguments
@@ -32,11 +31,11 @@ internal static class CallArguments
             InvocationExpression invocation => Paired(invocation.Arguments, invocation.Parameters, invocation.Signature, invocation.Method, clones),
             NewExpression creation => Paired(creation.Arguments, creation.Constructor?.ParametersList, creation.Constructor, creation.Constructor, clones),
             ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry => Paired([entry.Value], add.ParametersList, add, add, clones),
-            BinaryExpression { Operator: { } called } binary => Paired([binary.Left, binary.Right], called.ParametersList, called, Declared(called), clones),
-            UnaryExpression { Operator: { } called } unary => Paired([unary.Operand], called.ParametersList, called, Declared(called), clones),
-            CompoundAssignmentExpression { Operator: { } called } compound => Paired([compound.Target, compound.Value], called.ParametersList, called, Declared(called), clones),
-            CastExpression { Operator: { } called } cast => Paired([cast.Operand], called.ParametersList, called, Declared(called), clones),
-            ImplicitConversionExpression { Operator: { } called } conversion => Paired([conversion.Operand], called.ParametersList, called, Declared(called), clones),
+            BinaryExpression { Operator: { } called } binary => Paired([binary.Left, binary.Right], called.ParametersList, called, called, clones),
+            UnaryExpression { Operator: { } called } unary => Paired([unary.Operand], called.ParametersList, called, called, clones),
+            CompoundAssignmentExpression { Operator: { } called } compound => Paired([compound.Target, compound.Value], called.ParametersList, called, called, clones),
+            CastExpression { Operator: { } called } cast => Paired([cast.Operand], called.ParametersList, called, called, clones),
+            ImplicitConversionExpression { Operator: { } called } conversion => Paired([conversion.Operand], called.ParametersList, called, called, clones),
             _ => null,
         };
     }
@@ -55,11 +54,6 @@ internal static class CallArguments
             ImplicitConversionExpression conversion => conversion.Operator,
             _ => null,
         };
-    }
-
-    private static Method? Declared(Method called)
-    {
-        return called.Modifiers.IsIntrinsic ? null : called;
     }
 
     public static bool IsOperatorCall(object node)

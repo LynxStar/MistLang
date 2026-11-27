@@ -183,12 +183,6 @@ public sealed class LentEscapeRefusalTests
                 var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(x), new TypeTestPattern(HandBuiltModel.Node(), f.Box, bound), f.Model.Type("Boolean"));
                 keep = HandBuiltModel.Block(new IfStatement(test, HandBuiltModel.Block(Run(Store(hook, Ref(bound, 37)))), null));
                 break;
-            case "function value":
-                var action = f.Model.Interner.GetOrCreateFunctionType([f.Box], f.Model.Type("Void"));
-                var callback = Parameter("g", action, default);
-                extra.Add(callback);
-                keep = HandBuiltModel.Block(Run(new InvocationExpression(HandBuiltModel.Node(), Ref(callback), [Ref(x, 37)], f.Model.Type("Void"), null, null)));
-                break;
             case "coalescing":
                 keep = HandBuiltModel.Block(Run(new AssignmentExpression(HandBuiltModel.Node(), hook, Ref(x, 37), f.Box, isCoalescing: true)));
                 break;

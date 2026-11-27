@@ -330,7 +330,7 @@ internal sealed partial class OwnershipFlow(
         {
             if(ConsumesResultArgument(argument, taken))
             {
-                state = MovedSources(argument).Aggregate(state, (current, source) => Move(current, source, argument));
+                state = MovedSources(argument).Where(source => InstalledHit(state, source) is null).Aggregate(state, (current, source) => Move(current, source, argument));
             }
         }
 

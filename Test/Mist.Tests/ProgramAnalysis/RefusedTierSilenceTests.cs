@@ -211,7 +211,7 @@ public sealed class RefusedTierSilenceTests
         return
         [
             .. f.Model.Analyze(new OwnershipAnalyzer(), body), .. f.Model.Analyze(new TierAnalyzer(), body), .. f.Model.Analyze(new EscapeAnalyzer(), body),
-            .. f.Model.Analyze(new HandOutAnalyzer(), body),
+            .. f.Model.Analyze(new HandOutAnalyzer(), body), .. f.Model.Analyze(new ClrBoundaryAnalyzer(), body),
         ];
     }
 

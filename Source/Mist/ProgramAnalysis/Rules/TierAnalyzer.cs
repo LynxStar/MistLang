@@ -166,6 +166,8 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
             LocalReferenceExpression { Local: { IsRef: false, Ownership: OwnershipKind.Unrestricted } local } when OwnedTypes.IsOwnedValue(local.Type, clones) => ("owned value", local.Name),
             LocalReferenceExpression { Local: { IsRef: false } lease } when OwnedTypes.IsOwnedValue(lease.Type, clones)
                 && DeclarationTiers.Honoured(lease, clones) is OwnershipKind.Borrowed or OwnershipKind.Frozen => ("lease", lease.Name),
+            LocalReferenceExpression { Local: { IsRef: true } slot } when OwnedTypes.IsOwnedValue(slot.Type, clones)
+                && DeclarationTiers.Honoured(slot, clones) == OwnershipKind.Borrowed => ("slot borrow", slot.Name),
             FieldReferenceExpression { Field: var field } when OwnedSlots.IsOwned(field, field.DeclaringType, clones) => ("owned field", field.Name),
             MemberAccessExpression { Member: FieldResult { Field: var field } } access when OwnedSlots.IsOwned(field, access.Receiver.Type, clones)
                 => ("owned field", OwnershipFlow.Spelled(access) ?? field.Name),

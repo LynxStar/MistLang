@@ -96,6 +96,32 @@ public sealed class CallArgumentsTests
         Assert.Equal(expected, pairs.Select(pair => (pair.Argument, pair.Parameter)));
     }
 
+    [Theory]
+    [InlineData("an intrinsic operator", false)]
+    [InlineData("a projected operator", true)]
+    [InlineData("a projected method's object parameter", true)]
+    [InlineData("a projected method's ref parameter", false)]
+    [InlineData("a Mist method's unrestricted parameter", false)]
+    public void AnOwnedValueIsTakenOwnedOnlyByAParameterDotNetDeclares(string callee, bool moved)
+    {
+        var declared = new ParameterModifier(false, callee.EndsWith("ref parameter", StringComparison.Ordinal), OwnershipKind.Unrestricted);
+        var parameter = new Parameter("value", HandBuiltModel.Class("Object"), declared) { DeclarationNode = DeclarationFragments.At<Generated.ParameterNode>() };
+        var e = Value("e");
+        var modifiers = DeclarationFragments.Public with
+        {
+            IsStatic = true,
+            IsIntrinsic = callee == "an intrinsic operator",
+            IsClrProjected = callee.StartsWith("a projected", StringComparison.Ordinal),
+        };
+        object node = callee.EndsWith("operator", StringComparison.Ordinal)
+            ? new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, e, f.Int32) { Operator = new Operator(OperatorKind.Minus, f.Int32, [parameter], modifiers) }
+            : OwnedSlotFragments.Call(new Method("Take", f.Void, [parameter], modifiers), e);
+
+        var taken = Assert.Single(CallArguments.Of(node, f.Clones)!).Taken;
+
+        Assert.Equal(moved ? declared with { Ownership = OwnershipKind.Owned } : declared, taken);
+    }
+
     private LocalReferenceExpression Value(string name)
     {
         return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable(name, f.Engine));

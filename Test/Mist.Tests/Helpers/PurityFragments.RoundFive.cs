@@ -35,8 +35,9 @@ internal sealed partial class PurityFragments
             "frozen-local-reassigned" => FrozenBindingReassigned(FrozenSource.Local),
             "frozen-parameter-reassigned" => FrozenBindingReassigned(FrozenSource.Parameter),
             "params-array-reassigned" => FrozenBindingReassigned(FrozenSource.Params),
-            "construction-whose-constructor-hands-out-this" => ConstructionHandingOutThis(leaks: true),
-            "construction-whose-constructor-keeps-this-to-itself" => ConstructionHandingOutThis(leaks: false),
+            "construction-whose-constructor-hands-out-this" => ConstructionHandingOutThis("moves"),
+            "construction-whose-constructor-runs-a-bodiless-member-on-this" => ConstructionHandingOutThis("runs"),
+            "construction-whose-constructor-keeps-this-to-itself" => ConstructionHandingOutThis("keeps"),
             _ => RoundFiveSites(name),
         };
     }
@@ -280,16 +281,21 @@ internal sealed partial class PurityFragments
         return Judge(new PurityAnalyzer(), peek);
     }
 
-    private IReadOnlyList<Diagnostic> ConstructionHandingOutThis(bool leaks)
+    private IReadOnlyList<Diagnostic> ConstructionHandingOutThis(string constructs)
     {
         var leaker = HandBuiltModel.OwnedClass("Leaker");
         var v = Field(leaker, "V", integer);
         var registry = new ClassType("Registry", "System", new Scope(null), null, null) { Modifiers = Public with { IsClrProjected = true } };
         var keep = new Method("Keep", unit, [new Parameter("l", model.Type("Object"))], Static with { IsClrProjected = true }) { DeclaringType = registry };
 
-        Statement body = leaks
-            ? new ExpressionStatement(Call(keep, null, 0, new ThisExpression(Node(), leaker)))
-            : new ExpressionStatement(Assign(new FieldReferenceExpression(Node(), v), Literal(integer, 1L)));
+        var peek = new Method("Peek", unit, [], Public) { DeclaringType = leaker };
+        leaker.MethodsList.Add(peek);
+        Statement body = constructs switch
+        {
+            "moves" => new ExpressionStatement(Call(keep, null, 0, new ThisExpression(Node(), leaker))),
+            "runs" => new ExpressionStatement(Call(peek, new ThisExpression(Node(), leaker), 0)),
+            _ => new ExpressionStatement(Assign(new FieldReferenceExpression(Node(), v), Literal(integer, 1L))),
+        };
 
         var constructor = new Constructor("Leaker", leaker, [], Public) { DeclaringType = leaker, Body = HandBuiltModel.Block(body) };
         leaker.ConstructorsList.Add(constructor);

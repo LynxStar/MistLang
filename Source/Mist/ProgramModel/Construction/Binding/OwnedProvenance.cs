@@ -96,6 +96,13 @@ internal static class OwnedProvenance
         return ForeignMembers.Setter(target) is not null && OwnedTypes.IsOwnedValue(value.Type, clones) ? OwnershipKind.Owned : OwnershipOf(target, clones);
     }
 
+    public static OwnershipKind EntryTier(LookupResult? found, Expression value, CloneDerivation clones)
+    {
+        return found is PropertyResult { Property: var property } && ForeignMembers.Is(property) && OwnedTypes.IsOwnedValue(value.Type, clones)
+            ? OwnershipKind.Owned
+            : OwnershipOf(found, holder: null, clones);
+    }
+
     public static OwnershipKind OwnershipOf(Expression target, CloneDerivation clones)
     {
         return target switch

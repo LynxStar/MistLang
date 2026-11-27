@@ -90,7 +90,7 @@ internal static class OwnedTypes
         return type is ConstructedType constructed ? constructed.Definition : type;
     }
 
-    private static IMistType Unwrapped(IMistType type)
+    internal static IMistType Unwrapped(IMistType type)
     {
         return type switch
         {

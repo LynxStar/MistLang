@@ -14,298 +14,123 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "1")]
 public sealed class OwnedFieldTypeDecisionTests
 {
-    private const string NotOwnedOrClonable = "which is neither owned, clonable nor an unchangeable value type";
+    private const string Ordinary = "which is an ordinary type, neither owned nor unchangeable";
+    private const string Unconstrained = "which is a type parameter not constrained 'owned', 'linear' or 'affine'";
+    private const string Rule = "Every field of an owned type must be an owned type, an unchangeable type, or a type parameter constrained 'owned', 'linear' or 'affine', so that the owned type owns its whole graph.";
 
     private static readonly CloneDerivation Clones = new([]);
 
     private readonly HandBuiltModel model = new();
     private readonly DeclarationFragments fragment = new();
-    private readonly StructType int32 = new("Int32", "Standard", new Scope(null), null, null);
+    private readonly StructType int32 = new("Int32", "Standard", new Scope(null), null, null)
+    {
+        Modifiers = DeclarationFragments.Public with { IsIntrinsic = true, IsOwned = true, IsReadonly = true },
+    };
     private readonly AbstractType clonable = new("IClonable<>", "Standard", new Scope(null), null, null);
     private readonly ClassType stringBuilder = new("StringBuilder", "System.Text", new Scope(null), null, null);
     private readonly StructType nothing = new("Void", "Standard", new Scope(null), null, null);
-
-    [Fact]
-    public void AStructHoldingAChangeableObjectInAPlainFieldIsRefusedAtTheOwnedField()
-    {
-        var style = Declared("Style");
-        Hold(style, "Size", int32);
-        var pair = new StructType("Pair", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
-        Hold(pair, "S", style);
-        var doc = fragment.Class("Doc");
-        doc.Modifiers = DeclarationFragments.Public with { IsOwned = true };
-        doc.FieldsList.Add(new Field("P", pair, OwnershipKind.Unrestricted, default) { DeclaringType = doc, DeclarationNode = HandBuiltModel.Node(37) });
-
-        var diagnostic = Assert.Single(fragment.Run(new OwnedFieldTypeAnalyzer()));
-
-        Assert.Equal("MIST0237", diagnostic.Number.Value);
-        Assert.Equal(38, diagnostic.Position().Start.Column);
-        Assert.Equal(
-            "Field 'P' of owned type 'Doc' has type 'Pair', which is neither owned, clonable nor an unchangeable value type ('Pair' cannot be cloned: field 'S' of 'Pair' is not owned and holds 'Style', which can change; make that field 'owned' or give the type a 'Clone()' of its own). Every field of an owned type must be an owned type, implement 'IClonable<T>' (declared or derived from fields that all do), or be an unchangeable value type, so that the owned type owns its whole graph.",
-            diagnostic.Message);
-    }
+    private readonly ClassType engine = Owned("Engine");
 
     [Theory]
-    [InlineData("owned-struct")]
-    [InlineData("owned-field")]
-    [InlineData("ints")]
-    [InlineData("readonly")]
-    public void AStructWhoseGraphQualifiesIsAdmitted(string shape)
-    {
-        var style = Declared("Style");
-        Hold(style, "Size", int32);
-        if(shape == "readonly")
-        {
-            style.Modifiers = DeclarationFragments.Public with { IsReadonly = true };
-        }
-
-        var pair = new StructType("Pair", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
-        {
-            Modifiers = DeclarationFragments.Public with { IsOwned = shape == "owned-struct" },
-        };
-        Hold(pair, "S", shape == "ints" ? int32 : style, owned: shape == "owned-field");
-
-        Assert.Null(OwnedFieldTypes.WhyRefused(pair, Clones));
-    }
-
-    [Fact]
-    public void AnOwnedFieldTypeIsAdmitted()
-    {
-        var engine = Declared("Engine");
-        engine.Modifiers = DeclarationFragments.Public with { IsOwned = true };
-        Hold(engine, "Text", stringBuilder);
-
-        Assert.Null(OwnedFieldTypes.WhyRefused(engine, Clones));
-    }
-
-    [Fact]
-    public void ATypeDeclaringCloneIsAdmittedWhateverItHolds()
-    {
-        var config = Declared("Config");
-        Hold(config, "Text", stringBuilder);
-        _ = DeclarationFragments.Method(config, "Clone", config);
-
-        Assert.Null(OwnedFieldTypes.WhyRefused(config, Clones));
-    }
-
-    [Fact]
-    public void ATypeConformingToIClonableIsAdmitted()
-    {
-        var shell = new ClassType("Shell", "System", new Scope(null), null, null);
-        shell.BaseAbstractTypes.Add(Clonable(shell));
-
-        Assert.Null(OwnedFieldTypes.WhyRefused(shell, Clones));
-    }
-
-    [Fact]
-    public void ATypeWhoseFieldsAreAllClonableIsAdmittedByDerivation()
-    {
-        var text = new ClassType("String", "Standard", new Scope(null), null, null);
-        text.BaseAbstractTypes.Add(Clonable(text));
-        var widget = Declared("Widget");
-        Hold(widget, "Value", int32);
-        Hold(widget, "Label", text);
-
-        Assert.Null(OwnedFieldTypes.WhyRefused(widget, Clones));
-    }
-
-    [Fact]
-    public void ATypeThatHoldsItselfThroughAPlainFieldIsRefused()
-    {
-        var node = Declared("Node");
-        Hold(node, "Next", node);
-        Hold(node, "Value", int32);
-
-        Assert.Equal(
-            $"{NotOwnedOrClonable} ('Node' cannot be cloned: field 'Next' of 'Node' is not owned and holds 'Node', which can change; make that field 'owned' or give the type a 'Clone()' of its own)",
-            OwnedFieldTypes.WhyRefused(node, Clones));
-    }
-
-    [Fact]
-    public void ATypeThatHoldsItselfThroughAnOwnedFieldIsDerivedFromItsOtherFields()
-    {
-        var node = Declared("Node");
-        Hold(node, "Next", node, owned: true);
-        Hold(node, "Value", int32);
-
-        Assert.Null(OwnedFieldTypes.WhyRefused(node, Clones));
-    }
-
-    [Fact]
-    public void ATypeWithANonClonableFieldIsRefused()
-    {
-        var log = Declared("Log");
-        Hold(log, "Text", stringBuilder);
-
-        Assert.Equal(
-            $"{NotOwnedOrClonable} ('Log' cannot be cloned: field 'Text' of 'Log' is not owned and holds 'StringBuilder', which can change; make that field 'owned' or give the type a 'Clone()' of its own)",
-            OwnedFieldTypes.WhyRefused(log, Clones));
-    }
-
-    [Fact]
-    public void ANonClonableFieldTwoLevelsDownIsRefusedNamingBothLevels()
-    {
-        var log = Declared("Log");
-        Hold(log, "Text", stringBuilder);
-        var journal = Declared("Journal");
-        Hold(journal, "Count", int32);
-        Hold(journal, "Entries", log, owned: true);
-
-        Assert.Equal(
-            $"{NotOwnedOrClonable} ('Journal' cannot be cloned: field 'Entries' of 'Journal' is owned but holds 'Log', which cannot be cloned (field 'Text' of 'Log' is not owned and holds 'StringBuilder', which can change); make that field 'owned' or give the type a 'Clone()' of its own)",
-            OwnedFieldTypes.WhyRefused(journal, Clones));
-    }
-
-    [Fact]
-    public void AFieldThatIsNotOwnedAndHoldsAChangeableClassIsRefusedEvenWhenThatClassIsClonable()
-    {
-        var log = Declared("Log");
-        Hold(log, "Count", int32);
-        var journal = Declared("Journal");
-        Hold(journal, "Entries", log);
-
-        Assert.Null(OwnedFieldTypes.WhyRefused(log, Clones));
-        Assert.StartsWith($"{NotOwnedOrClonable} ('Journal' cannot be cloned: field 'Entries' of 'Journal' is not owned and holds 'Log'", OwnedFieldTypes.WhyRefused(journal, Clones));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AWideDeepGraphIsDerivedOncePerType(bool bottomRefused)
-    {
-        var level = Declared("A40");
-        Hold(level, "Value", bottomRefused ? stringBuilder : int32);
-
-        for(var i = 39; i >= 0; i--)
-        {
-            var above = Declared($"A{i}");
-            Hold(above, "Left", level, owned: true);
-            Hold(above, "Right", level, owned: true);
-            level = above;
-        }
-
-        var reason = OwnedFieldTypes.WhyRefused(level, Clones);
-
-        Assert.Equal(bottomRefused, reason?.StartsWith(NotOwnedOrClonable, StringComparison.Ordinal) == true);
-        Assert.Equal(bottomRefused, reason is not null);
-    }
-
-    [Fact]
-    public void ARefusalRetractsWhatWasAdmittedOnTheAssumptionItWasClonable()
-    {
-        var outer = Declared("Outer");
-        var inner = Declared("Inner");
-        Hold(outer, "Inner", inner, owned: true);
-        Hold(outer, "Text", stringBuilder);
-        Hold(inner, "Outer", outer, owned: true);
-
-        Assert.StartsWith(NotOwnedOrClonable, OwnedFieldTypes.WhyRefused(outer, Clones));
-        Assert.StartsWith(NotOwnedOrClonable, OwnedFieldTypes.WhyRefused(inner, Clones));
-    }
-
-    [Fact]
-    public void AClrShapedReferenceTypeWithoutCloneIsRefused()
-    {
-        Assert.Equal(NotOwnedOrClonable, OwnedFieldTypes.WhyRefused(stringBuilder, Clones));
-    }
-
-    [Theory]
+    [InlineData("owned-class")]
+    [InlineData("linear-class")]
+    [InlineData("affine-struct")]
+    [InlineData("unmodified-subclass")]
+    [InlineData("optional-owned")]
+    [InlineData("tuple-of-int-and-owned")]
+    [InlineData("owned-union-with-an-ordinary-member")]
+    [InlineData("newtype-of-owned")]
+    [InlineData("alias-of-owned")]
+    [InlineData("refinement-of-owned")]
     [InlineData("primitive")]
     [InlineData("enum")]
-    public void AnUnchangeableValueTypeIsAdmitted(string kind)
+    [InlineData("optional-int")]
+    [InlineData("readonly-class-of-ints")]
+    [InlineData("struct-of-ints")]
+    [InlineData("relevant-struct-of-ints")]
+    [InlineData("owned-parameter")]
+    [InlineData("linear-parameter")]
+    [InlineData("affine-parameter")]
+    [InlineData("optional-owned-parameter")]
+    [InlineData("unresolved")]
+    public void AnOwnedUnchangeableOrOwnedConstrainedFieldTypeIsAdmitted(string shape)
     {
-        var point = HandBuiltModel.Struct("Point");
-        Hold(point, "Text", stringBuilder);
-        IMistType type = kind switch
-        {
-            "struct" => point,
-            "primitive" => int32,
-            _ => HandBuiltModel.Enum("Color", int32),
-        };
-
-        Assert.Null(OwnedFieldTypes.WhyRefused(type, Clones));
+        Assert.Null(OwnedFieldTypes.WhyRefused(Admitted(shape), Clones));
     }
 
     [Theory]
-    [InlineData("owned")]
-    [InlineData("clonable")]
-    public void AConstrainedTypeParameterIsAdmitted(string constraint)
+    [InlineData("changeable-class")]
+    [InlineData("class-declaring-clone")]
+    [InlineData("class-implementing-iclonable")]
+    [InlineData("class-whose-fields-are-all-unchangeable")]
+    [InlineData("clr-class")]
+    [InlineData("struct-holding-a-changeable-class")]
+    [InlineData("interface")]
+    [InlineData("function")]
+    [InlineData("relevant-task")]
+    [InlineData("ordinary-generic-class")]
+    public void AnOrdinaryFieldTypeIsRefused(string shape)
     {
-        var box = Declared("Box");
-        var t = DeclarationFragments.Parameter(box, box.Scope, "T");
-        t.ConstraintsList.Add(constraint switch
-        {
-            "owned" => new KeywordConstraint(TypeParameterConstraintKind.Owned),
-            "struct" => new KeywordConstraint(TypeParameterConstraintKind.Struct),
-            _ => new TypeConstraint(Clonable(t)),
-        });
+        Assert.Equal(Ordinary, OwnedFieldTypes.WhyRefused(RefusedOrdinary(shape), Clones));
+    }
 
-        Assert.Null(OwnedFieldTypes.WhyRefused(t, Clones));
+    [Fact]
+    public void AnArrayIsRefusedAsAnOrdinaryType()
+    {
+        var array = new ClassType("Array<,>", "Standard", new Scope(null), null, null)
+        {
+            Modifiers = DeclarationFragments.Public with { IsIntrinsic = true },
+        };
+
+        Assert.Equal(
+            "which is an array, an ordinary type",
+            OwnedFieldTypes.WhyRefused(model.Interner.GetOrCreateConstructedType(array, [int32, new LiftedType(int32, 3L)]), Clones));
     }
 
     [Theory]
     [InlineData("none")]
     [InlineData("class")]
     [InlineData("struct")]
-    public void ATypeParameterNotConstrainedToOwnedOrClonableIsRefused(string constraint)
+    [InlineData("relevant")]
+    [InlineData("clonable")]
+    public void ATypeParameterNotConstrainedOwnedLinearOrAffineIsRefused(string constraint)
     {
         var box = Declared("Box");
         var t = DeclarationFragments.Parameter(box, box.Scope, "T");
-        if(constraint is "class" or "struct")
+        switch(constraint)
         {
-            t.ConstraintsList.Add(new KeywordConstraint(constraint == "struct" ? TypeParameterConstraintKind.Struct : TypeParameterConstraintKind.Class));
+            case "class":
+                t.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Class));
+                break;
+            case "struct":
+                t.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+                break;
+            case "relevant":
+                t.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Relevant));
+                break;
+            case "clonable":
+                t.ConstraintsList.Add(new TypeConstraint(model.Interner.GetOrCreateConstructedType(clonable, [t])));
+                break;
         }
 
-        Assert.Equal("a type parameter not constrained to an owned type or 'IClonable<T>'", OwnedFieldTypes.WhyRefused(t, Clones));
+        Assert.Equal(Unconstrained, OwnedFieldTypes.WhyRefused(t, Clones));
     }
 
     [Fact]
-    public void AGenericTypeIsDerivedThroughItsArguments()
-    {
-        var box = Declared("Box");
-        var t = DeclarationFragments.Parameter(box, box.Scope, "T");
-        Hold(box, "Value", t);
-
-        Assert.Null(OwnedFieldTypes.WhyRefused(model.Interner.GetOrCreateConstructedType(box, [int32]), Clones));
-        Assert.StartsWith(NotOwnedOrClonable, OwnedFieldTypes.WhyRefused(model.Interner.GetOrCreateConstructedType(box, [stringBuilder]), Clones));
-
-        var nested = model.Interner.GetOrCreateConstructedType(box, [model.Interner.GetOrCreateConstructedType(box, [stringBuilder])]);
-        Assert.StartsWith(NotOwnedOrClonable, OwnedFieldTypes.WhyRefused(nested, Clones));
-    }
-
-    [Fact]
-    public void AGenericFieldOverAnUnconstrainedParameterOfTheOwnedTypeIsRefused()
-    {
-        var box = Declared("Box");
-        Hold(box, "Value", DeclarationFragments.Parameter(box, box.Scope, "T"));
-        var holder = Declared("Holder");
-        var u = DeclarationFragments.Parameter(holder, holder.Scope, "U");
-
-        Assert.StartsWith(NotOwnedOrClonable, OwnedFieldTypes.WhyRefused(model.Interner.GetOrCreateConstructedType(box, [u]), Clones));
-    }
-
-    [Fact]
-    public void AnOptionalOrUnionTypeIsJudgedByItsConstituents()
+    public void AnOrdinaryUnionOrTupleIsRefusedNamingItsFirstRefusedMember()
     {
         var box = Declared("Box");
         var t = DeclarationFragments.Parameter(box, box.Scope, "T");
 
-        Assert.Equal(NotOwnedOrClonable, OwnedFieldTypes.WhyRefused(new UnionType([stringBuilder, nothing]), Clones));
-        Assert.Equal(NotOwnedOrClonable, OwnedFieldTypes.WhyRefused(new UnionType([int32, stringBuilder]), Clones));
-        Assert.Equal("a type parameter not constrained to an owned type or 'IClonable<T>'", OwnedFieldTypes.WhyRefused(new UnionType([t, nothing]), Clones));
-        Assert.Null(OwnedFieldTypes.WhyRefused(new UnionType([int32, nothing]), Clones));
-    }
-
-    [Fact]
-    public void ATypeHoldingAnOptionalIsDerivedThroughItsConstituents()
-    {
-        var cell = Declared("Cell");
-        Hold(cell, "Value", new UnionType([int32, nothing]));
-        var log = Declared("Log");
-        Hold(log, "Text", new UnionType([stringBuilder, nothing]));
-
-        Assert.Null(OwnedFieldTypes.WhyRefused(cell, Clones));
-        Assert.StartsWith(NotOwnedOrClonable, OwnedFieldTypes.WhyRefused(log, Clones));
+        Assert.Equal(
+            "whose member 'StringBuilder' is an ordinary type, neither owned nor unchangeable",
+            OwnedFieldTypes.WhyRefused(new UnionType([int32, stringBuilder]), Clones));
+        Assert.Equal(
+            "whose member 'StringBuilder' is an ordinary type, neither owned nor unchangeable",
+            OwnedFieldTypes.WhyRefused(new TupleType([int32, stringBuilder]), Clones));
+        Assert.Equal(
+            "whose member 'T' is a type parameter not constrained 'owned', 'linear' or 'affine'",
+            OwnedFieldTypes.WhyRefused(new UnionType([t, nothing]), Clones));
     }
 
     [Fact]
@@ -319,6 +144,15 @@ public sealed class OwnedFieldTypeDecisionTests
 
         Assert.Same(text, violation.Slot.Property);
         Assert.Null(violation.InheritedFrom);
+    }
+
+    [Fact]
+    public void AStaticFieldOfTheOwnedTypeIsNotThisRulesToJudge()
+    {
+        var holder = Owned("Holder");
+        holder.FieldsList.Add(new Field("Cache", stringBuilder, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = holder });
+
+        Assert.Empty(OwnedFieldTypes.Of(holder, Clones));
     }
 
     [Fact]
@@ -341,12 +175,26 @@ public sealed class OwnedFieldTypeDecisionTests
     [Fact]
     public void AnOwnedBaseJudgesItsOwnFields()
     {
-        var engine = Owned("Engine");
-        Hold(engine, "Text", stringBuilder);
+        var root = Owned("Root");
+        Hold(root, "Text", stringBuilder);
         var holder = Owned("Holder");
-        holder.BaseType = engine;
+        holder.BaseType = root;
 
         Assert.Empty(OwnedFieldTypes.Of(holder, Clones));
+    }
+
+    [Fact]
+    public void AnUnmodifiedSubclassOfAnOwnedTypeIsAnOwnedBaseThatJudgesItsOwnFields()
+    {
+        var root = Owned("Root");
+        var middle = Declared("Middle");
+        middle.BaseType = root;
+        Hold(middle, "Text", stringBuilder);
+        var holder = Owned("Holder");
+        holder.BaseType = middle;
+
+        Assert.Empty(OwnedFieldTypes.Of(holder, Clones));
+        Assert.Equal("Text", Assert.Single(OwnedFieldTypes.Of(middle, Clones)).Slot.Name);
     }
 
     [Fact]
@@ -362,7 +210,50 @@ public sealed class OwnedFieldTypeDecisionTests
         Assert.Empty(OwnedFieldTypes.Of(admitted, Clones));
         var violation = Assert.Single(OwnedFieldTypes.Of(refused, Clones));
         Assert.Same(stringBuilder, violation.Type);
-        Assert.Equal(NotOwnedOrClonable, violation.Reason);
+        Assert.Equal(Ordinary, violation.Reason);
+    }
+
+    [Theory]
+    [InlineData("linear")]
+    [InlineData("unmodified-subclass")]
+    public void ALinearTypeAndAnUnmodifiedSubclassOfAnOwnedTypeAreJudged(string shape)
+    {
+        var holder = fragment.Class("Holder");
+        if(shape == "linear")
+        {
+            holder.Modifiers = DeclarationFragments.Public with { Discipline = SubstructuralDiscipline.Linear };
+        }
+        else
+        {
+            var root = fragment.Class("Root");
+            root.Modifiers = DeclarationFragments.Public with { IsOwned = true };
+            holder.BaseType = root;
+        }
+
+        holder.FieldsList.Add(new Field("Text", stringBuilder, OwnershipKind.Unrestricted, default) { DeclaringType = holder, DeclarationNode = HandBuiltModel.Node(37) });
+
+        var diagnostic = Assert.Single(fragment.Run(new OwnedFieldTypeAnalyzer()));
+
+        Assert.Equal("MIST0237", diagnostic.Number.Value);
+        Assert.Equal(38, diagnostic.Position().Start.Column);
+    }
+
+    [Fact]
+    public void AStructHoldingAChangeableObjectIsRefusedAtTheOwnedField()
+    {
+        var style = Declared("Style");
+        Hold(style, "Size", int32);
+        var pair = new StructType("Pair", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
+        Hold(pair, "S", style);
+        var doc = fragment.Class("Doc");
+        doc.Modifiers = DeclarationFragments.Public with { IsOwned = true };
+        doc.FieldsList.Add(new Field("P", pair, OwnershipKind.Unrestricted, default) { DeclaringType = doc, DeclarationNode = HandBuiltModel.Node(37) });
+
+        var diagnostic = Assert.Single(fragment.Run(new OwnedFieldTypeAnalyzer()));
+
+        Assert.Equal("MIST0237", diagnostic.Number.Value);
+        Assert.Equal(38, diagnostic.Position().Start.Column);
+        Assert.Equal($"Field 'P' of owned type 'Doc' has type 'Pair', {Ordinary}. {Rule}", diagnostic.Message);
     }
 
     [Fact]
@@ -377,9 +268,7 @@ public sealed class OwnedFieldTypeDecisionTests
         var diagnostic = Assert.Single(fragment.Run(new OwnedFieldTypeAnalyzer()));
 
         Assert.Equal(11, diagnostic.Position().Start.Column);
-        Assert.Equal(
-            "Field 'Root.Text' of owned type 'Holder' has type 'StringBuilder', which is neither owned, clonable nor an unchangeable value type. Every field of an owned type must be an owned type, implement 'IClonable<T>' (declared or derived from fields that all do), or be an unchangeable value type, so that the owned type owns its whole graph.",
-            diagnostic.Message);
+        Assert.Equal($"Field 'Root.Text' of owned type 'Holder' has type 'StringBuilder', {Ordinary}. {Rule}", diagnostic.Message);
     }
 
     [Fact]
@@ -396,9 +285,124 @@ public sealed class OwnedFieldTypeDecisionTests
         Assert.Equal("hand-built.mist", diagnostic.Location.Path);
         Assert.Equal(1, diagnostic.Position().Start.Line);
         Assert.Equal(38, diagnostic.Position().Start.Column);
-        Assert.Equal(
-            "Field 'Text' of owned type 'Holder' has type 'StringBuilder', which is neither owned, clonable nor an unchangeable value type. Every field of an owned type must be an owned type, implement 'IClonable<T>' (declared or derived from fields that all do), or be an unchangeable value type, so that the owned type owns its whole graph.",
-            diagnostic.Message);
+        Assert.Equal($"Field 'Text' of owned type 'Holder' has type 'StringBuilder', {Ordinary}. {Rule}", diagnostic.Message);
+    }
+
+    private IMistType Admitted(string shape)
+    {
+        switch(shape)
+        {
+            case "owned-class":
+                Hold(engine, "Text", stringBuilder);
+                return engine;
+            case "linear-class":
+                return WithModifiers(Declared("Ticket"), new MemberModifiers { Discipline = SubstructuralDiscipline.Linear });
+            case "affine-struct":
+                return WithModifiers(DeclaredStruct("Ticket"), new MemberModifiers { Discipline = SubstructuralDiscipline.Affine });
+            case "unmodified-subclass":
+                var turbo = Declared("Turbo");
+                turbo.BaseType = engine;
+                return turbo;
+            case "optional-owned":
+                return new UnionType([engine, nothing]);
+            case "tuple-of-int-and-owned":
+                return new TupleType([int32, engine]);
+            case "owned-union-with-an-ordinary-member":
+                return new UnionType([engine, stringBuilder]);
+            case "newtype-of-owned":
+                return new Newtype("Motor", "Probe", new Scope(null), null, DeclarationFragments.At<NewtypeDeclarationNode>()) { SourceType = engine };
+            case "alias-of-owned":
+                return new TypeAlias("Motor", "Probe", new Scope(null), null, DeclarationFragments.At<TypeAliasDeclarationNode>()) { AliasedType = engine };
+            case "refinement-of-owned":
+                return new RefinedType(engine, HandBuiltModel.Node());
+            case "primitive":
+                return int32;
+            case "enum":
+                return HandBuiltModel.Enum("Color", int32);
+            case "optional-int":
+                return new UnionType([int32, nothing]);
+            case "readonly-class-of-ints":
+                var point = WithModifiers(Declared("Point"), new MemberModifiers { IsReadonly = true });
+                Hold(point, "X", int32);
+                return point;
+            case "struct-of-ints":
+                var vector = DeclaredStruct("Vector");
+                Hold(vector, "X", int32);
+                return vector;
+            case "relevant-struct-of-ints":
+                var lease = WithModifiers(DeclaredStruct("Lease"), new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant });
+                Hold(lease, "Id", int32);
+                return lease;
+            case "owned-parameter":
+                return Constrained(TypeParameterConstraintKind.Owned);
+            case "linear-parameter":
+                return Constrained(TypeParameterConstraintKind.Linear);
+            case "affine-parameter":
+                return Constrained(TypeParameterConstraintKind.Affine);
+            case "optional-owned-parameter":
+                return new UnionType([Constrained(TypeParameterConstraintKind.Owned), nothing]);
+            default:
+                return ErrorType.Instance;
+        }
+    }
+
+    private IMistType RefusedOrdinary(string shape)
+    {
+        switch(shape)
+        {
+            case "changeable-class":
+                var log = Declared("Log");
+                Hold(log, "Text", stringBuilder);
+                return log;
+            case "class-declaring-clone":
+                var config = Declared("Config");
+                Hold(config, "Text", stringBuilder);
+                _ = DeclarationFragments.Method(config, "Clone", config);
+                return config;
+            case "class-implementing-iclonable":
+                var shell = new ClassType("Shell", "System", new Scope(null), null, null);
+                shell.BaseAbstractTypes.Add(model.Interner.GetOrCreateConstructedType(clonable, [shell]));
+                return shell;
+            case "class-whose-fields-are-all-unchangeable":
+                var widget = Declared("Widget");
+                Hold(widget, "Value", int32);
+                return widget;
+            case "clr-class":
+                return stringBuilder;
+            case "struct-holding-a-changeable-class":
+                var pair = DeclaredStruct("Pair");
+                Hold(pair, "S", Declared("Style"));
+                return pair;
+            case "interface":
+                return new AbstractType("IEngine", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()) { Modifiers = DeclarationFragments.Public };
+            case "function":
+                return new FunctionType([int32], int32);
+            case "relevant-task":
+                var task = new ClassType("Task<>", "Standard", new Scope(null), null, null)
+                {
+                    Modifiers = DeclarationFragments.Public with { IsIntrinsic = true, Discipline = SubstructuralDiscipline.Relevant },
+                };
+                _ = DeclarationFragments.Parameter(task, task.Scope, "TResult");
+                return model.Interner.GetOrCreateConstructedType(task, [int32]);
+            default:
+                var box = Declared("Box");
+                Hold(box, "Value", DeclarationFragments.Parameter(box, box.Scope, "T"));
+                return model.Interner.GetOrCreateConstructedType(box, [int32]);
+        }
+    }
+
+    private static TypeParameter Constrained(TypeParameterConstraintKind kind)
+    {
+        var box = Declared("Box");
+        var t = DeclarationFragments.Parameter(box, box.Scope, "T");
+        t.ConstraintsList.Add(new KeywordConstraint(kind));
+        return t;
+    }
+
+    private static T WithModifiers<T>(T type, MemberModifiers modifiers) where T : ConcreteType
+    {
+        type.Modifiers = modifiers with { Accessibility = Accessibility.Public };
+        return type;
     }
 
     private static ClassType Declared(string name)
@@ -406,11 +410,14 @@ public sealed class OwnedFieldTypeDecisionTests
         return new ClassType(name, "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()) { Modifiers = DeclarationFragments.Public };
     }
 
+    private static StructType DeclaredStruct(string name)
+    {
+        return new StructType(name, "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()) { Modifiers = DeclarationFragments.Public };
+    }
+
     private static ClassType Owned(string name)
     {
-        var type = Declared(name);
-        type.Modifiers = DeclarationFragments.Public with { IsOwned = true };
-        return type;
+        return WithModifiers(Declared(name), new MemberModifiers { IsOwned = true });
     }
 
     private static Property AutoProperty(ConcreteType holder, string name, IMistType type)
@@ -425,13 +432,8 @@ public sealed class OwnedFieldTypeDecisionTests
         return property;
     }
 
-    private static void Hold(ConcreteType holder, string name, IMistType type, bool owned = false)
+    private static void Hold(ConcreteType holder, string name, IMistType type)
     {
-        holder.FieldsList.Add(new Field(name, type, owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted, default) { DeclaringType = holder });
-    }
-
-    private ConstructedType Clonable(IMistType itself)
-    {
-        return model.Interner.GetOrCreateConstructedType(clonable, [itself]);
+        holder.FieldsList.Add(new Field(name, type, OwnershipKind.Unrestricted, default) { DeclaringType = holder });
     }
 }

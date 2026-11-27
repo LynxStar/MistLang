@@ -443,7 +443,8 @@ internal sealed class CloneDerivation
             if(!IsInMist(definition))
             {
                 return definition is StructType { IsRef: false } structType && !(structType.IsIntrinsic && !structType.Modifiers.IsReadonly)
-                    ? (type as ConstructedType)?.TypeArguments.All(argument => Unchangeable(argument, visiting)) ?? true
+                    ? ((type as ConstructedType)?.TypeArguments.All(argument => Unchangeable(argument, visiting)) ?? true)
+                        && ImportedStorageUnchangeable(structType, type as ConstructedType, visiting)
                     : definition is { IsIntrinsic: true, Modifiers.IsReadonly: true } and not StructType;
             }
 
@@ -470,6 +471,21 @@ internal sealed class CloneDerivation
                 || descendants.TrueForAll(subclass => Unchangeable(Itself(subclass), visiting));
         }
 
+        /// <summary>
+        /// A reference assembly keeps a private <c>object</c> field in every struct that holds a reference, so the
+        /// listed fields show whether a .NET struct can change even when its layout is marked incomplete.
+        /// </summary>
+        private bool ImportedStorageUnchangeable(StructType definition, ConstructedType? receiver, HashSet<string> visiting)
+        {
+            if(definition.ImportedStorage is not { } imported)
+            {
+                return true;
+            }
+
+            var substitution = TypeSubstitution.ForReceiver(receiver);
+            return imported.Fields.All(field => Unchangeable(substitution.Apply(field.Type, interner: null), visiting));
+        }
+
         private static IMistType Unwrapped(IMistType type)
         {
             return type switch
@@ -480,6 +496,8 @@ internal sealed class CloneDerivation
                 RefinedType refined => Unwrapped(refined.BaseType),
                 LiftedType lifted => Unwrapped(lifted.Type),
                 Newtype { SourceType: { } source } => Unwrapped(source),
+                ConstructedType { Definition: Newtype { SourceType: { } source } } newtype
+                    => Unwrapped(TypeSubstitution.ForReceiver(newtype).Apply(source, interner: null)),
                 _ => type,
             };
         }

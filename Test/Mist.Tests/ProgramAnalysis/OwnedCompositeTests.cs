@@ -1,0 +1,89 @@
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.ProgramAnalysis;
+
+[Trait("Tier", "2")]
+public sealed class OwnedCompositeTests
+{
+    private readonly DeclarationFragments fragment = new();
+    private readonly ClassType engine;
+    private readonly ClassType builder;
+
+    public OwnedCompositeTests()
+    {
+        engine = fragment.Class("Engine");
+        engine.Modifiers = DeclarationFragments.Public with { IsOwned = true };
+        builder = fragment.Class("Builder");
+    }
+
+    [Fact]
+    public void AWrittenUnionIsRefusedOnceWhereItIsWritten()
+    {
+        fragment.Built.Model.CompositeApplications.Record(CompositeKind.Union, [engine, builder], HandBuiltModel.Node(37));
+
+        var diagnostic = Assert.Single(fragment.Run(new OwnedCompositeAnalyzer()));
+
+        Assert.Equal("MIST0532", diagnostic.Number.Value);
+        Assert.Equal(38, diagnostic.Position().Start.Column);
+        Assert.Equal(
+            "This union has owned value member 'Engine', so it is owned, and its member 'Builder' is an ordinary type, neither owned nor unchangeable. Every other member of an owned union or tuple must be an owned type, an unchangeable type, or a type parameter constrained 'owned', 'linear' or 'affine'.",
+            diagnostic.Message);
+    }
+
+    [Fact]
+    public void AGenericAliasClosedByAnOwnedValueIsRefusedAtTheClosing()
+    {
+        var alias = fragment.Alias("Maybe", builder);
+        var t = DeclarationFragments.Parameter(alias, alias.Scope, "T");
+        alias.AliasedType = new UnionType([t, builder]);
+        fragment.Built.Model.ConstructorConstraintClosures.RecordType(alias, [engine], HandBuiltModel.Node(37));
+
+        var diagnostic = Assert.Single(fragment.Run(new OwnedCompositeAnalyzer()));
+
+        Assert.Equal("MIST0532", diagnostic.Number.Value);
+        Assert.Equal(38, diagnostic.Position().Start.Column);
+    }
+
+    [Fact]
+    public void AnAliasWhoseOwnBodyIsRefusedIsNotReportedAgainAtItsClosings()
+    {
+        var alias = fragment.Alias("Pairing", builder);
+        var t = DeclarationFragments.Parameter(alias, alias.Scope, "T");
+        alias.AliasedType = new TupleType([engine, builder, t]);
+        fragment.Built.Model.ConstructorConstraintClosures.RecordType(alias, [engine], HandBuiltModel.Node(37));
+
+        Assert.Empty(fragment.Run(new OwnedCompositeAnalyzer()));
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public void ATupleLiteralIsJudgedUnlessAWrittenTargetGaveItsType(bool targetTyped, int expected)
+    {
+        var tuple = new TupleLiteralExpression(
+            HandBuiltModel.Node(37), [HandBuiltModel.Literal(engine), HandBuiltModel.Literal(builder)], [null, null], new TupleType([engine, builder]))
+        {
+            IsTargetTyped = targetTyped,
+        };
+        fragment.Root = tuple;
+
+        var diagnostics = fragment.Run(new OwnedCompositeAnalyzer());
+
+        Assert.Equal(expected, diagnostics.Count);
+        Assert.All(diagnostics, diagnostic => Assert.Equal("MIST0532", diagnostic.Number.Value));
+    }
+
+    [Fact]
+    public void AnOrdinaryCompositeIsAdmitted()
+    {
+        IMistType plain = fragment.Class("Plain");
+        fragment.Built.Model.CompositeApplications.Record(CompositeKind.Tuple, [plain, builder], HandBuiltModel.Node(37));
+
+        Assert.Empty(fragment.Run(new OwnedCompositeAnalyzer()));
+    }
+}

@@ -201,7 +201,7 @@ public sealed class OwnershipRefusalTests
     [Theory]
     [InlineData("access-while-borrowed", "MIST0229")]
     [InlineData("affine-declared-owned", "MIST0239")]
-    [InlineData("affine-field-in-relevant-container", "MIST0240")]
+    [InlineData("affine-field-in-relevant-container", "MIST0531")]
     [InlineData("affine-used-after-drop", "MIST0227")]
     [InlineData("borrow-while-frozen", "MIST0229")]
     [InlineData("borrower-mutation-while-frozen", "MIST0229")]
@@ -235,7 +235,7 @@ public sealed class OwnershipRefusalTests
     [InlineData("lambda-captures-ref-struct", "MIST0269")]
     [InlineData("linear-dropped-twice", "MIST0227")]
     [InlineData("linear-field-in-affine-container", "MIST0240")]
-    [InlineData("linear-field-in-unrestricted-container", "MIST0240")]
+    [InlineData("linear-field-in-unrestricted-container", "MIST0531")]
     [InlineData("linear-task-awaited-twice", "MIST0227")]
     [InlineData("linear-task-dropped-twice", "MIST0227")]
     [InlineData("linear-used-after-alias-move", "MIST0227")]
@@ -297,7 +297,11 @@ public sealed class OwnershipRefusalTests
     [InlineData("this-tier-mismatch-readonly-ref-parameter", "MIST0231")]
     [InlineData("this-tier-mismatch-through-explicit-this-call", "MIST0231")]
     [InlineData("this-tier-mismatch-unrestricted-parameter", "MIST0231")]
-    [InlineData("unconstrained-type-parameter-field-in-linear-container", "MIST0241")]
+    [InlineData("unconstrained-type-parameter-field-in-linear-container", "MIST0237")]
+    [InlineData("relevant-struct-field-in-linear-container", "MIST0240")]
+    [InlineData("relevant-class-field-in-linear-container", "MIST0237")]
+    [InlineData("relevant-auto-property-in-linear-container", "MIST0240")]
+    [InlineData("relevant-argument-closing-a-linear-container", "MIST0237")]
     [InlineData("linear-argument-closing-a-generic-alias", "MIST0240")]
     [InlineData("linear-argument-closing-an-unconstrained-field", "MIST0240")]
     [InlineData("linear-argument-reaching-an-unconstrained-field-through-a-wrapper", "MIST0240")]
@@ -414,6 +418,7 @@ public sealed class OwnershipRefusalTests
     [InlineData("shared-extract-cloned")]
     [InlineData("plain-argument-closing-an-unconstrained-field")]
     [InlineData("linear-argument-closing-an-affine-constrained-field")]
+    [InlineData("owned-constrained-type-parameter-field-in-linear-container")]
     public void AnOwnedFieldShapeTheContractAdmits_IsAdmitted(string caseName)
     {
         Assert.Empty(new OwnershipFragments().Analyze(caseName));

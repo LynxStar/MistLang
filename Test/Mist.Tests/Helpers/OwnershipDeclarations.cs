@@ -65,7 +65,9 @@ internal static class OwnershipDeclarations
 
                 break;
             default:
-                var discipline = name.StartsWith("affine-field", StringComparison.Ordinal) ? SubstructuralDiscipline.Affine : SubstructuralDiscipline.Linear;
+                var discipline = name.StartsWith("affine-field", StringComparison.Ordinal) ? SubstructuralDiscipline.Affine
+                    : name.StartsWith("relevant-", StringComparison.Ordinal) ? SubstructuralDiscipline.Relevant
+                    : SubstructuralDiscipline.Linear;
                 held.Modifiers = DeclarationFragments.Public with { Discipline = discipline };
                 container.Modifiers = DeclarationFragments.Public with
                 {
@@ -75,15 +77,43 @@ internal static class OwnershipDeclarations
                         : SubstructuralDiscipline.None,
                 };
                 IMistType fieldType = held;
-                if(name == "unconstrained-type-parameter-field-in-linear-container")
+                if(name is "unconstrained-type-parameter-field-in-linear-container" or "owned-constrained-type-parameter-field-in-linear-container")
                 {
-                    fieldType = DeclarationFragments.Parameter(container, container.Scope, "T");
+                    var t = DeclarationFragments.Parameter(container, container.Scope, "T");
+                    if(name.StartsWith("owned-", StringComparison.Ordinal))
+                    {
+                        t.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+                    }
+
+                    fieldType = t;
                 }
                 else if(name == "task-field-in-unrestricted-container")
                 {
                     var task = fragment.Built.Type("Task<>");
-                    task.Modifiers = DeclarationFragments.Public with { Discipline = SubstructuralDiscipline.Linear };
+                    task.Modifiers = DeclarationFragments.Public with { IsIntrinsic = true, Discipline = SubstructuralDiscipline.Relevant };
                     fieldType = fragment.Built.Interner.GetOrCreateConstructedType(task, [fragment.Built.Type("Int32")]);
+                }
+                else if(name == "relevant-struct-field-in-linear-container")
+                {
+                    fieldType = new StructType("Lease", "Refusal", new Scope(null), null, DeclarationFragments.At<Generated.BodyTypeTypeDeclarationNode>())
+                    {
+                        Modifiers = DeclarationFragments.Public with { Discipline = SubstructuralDiscipline.Relevant },
+                    };
+                }
+
+                if(name == "relevant-auto-property-in-linear-container")
+                {
+                    container.PropertiesList.Add(new Property("Value", new StructType("Lease", "Refusal", new Scope(null), null, DeclarationFragments.At<Generated.BodyTypeTypeDeclarationNode>())
+                    {
+                        Modifiers = DeclarationFragments.Public with { Discipline = SubstructuralDiscipline.Relevant },
+                    }, DeclarationFragments.Public)
+                    {
+                        Getter = new PropertyAccessor { IsAuto = true },
+                        Setter = new PropertyAccessor { IsAuto = true },
+                        DeclaringType = container,
+                        DeclarationNode = HandBuiltModel.Node(37),
+                    });
+                    break;
                 }
 
                 container.FieldsList.Add(new Field("Value", fieldType, default, default)
@@ -94,7 +124,9 @@ internal static class OwnershipDeclarations
                 break;
         }
 
-        return fragment.Run(name.StartsWith("ref-struct-", StringComparison.Ordinal) ? new RefStructPositionAnalyzer() : new DisciplineAnalyzer());
+        return name.StartsWith("ref-struct-", StringComparison.Ordinal)
+            ? fragment.Run(new RefStructPositionAnalyzer())
+            : [.. fragment.Run(new DisciplineAnalyzer()), .. fragment.Run(new OwnedFieldTypeAnalyzer())];
     }
 
     private static IReadOnlyList<Diagnostic> Closings(DeclarationFragments fragment, string name)
@@ -127,6 +159,13 @@ internal static class OwnershipDeclarations
                 registry.RecordType(box, [u], HandBuiltModel.Node());
                 registry.RecordType(wrapper, [resource], HandBuiltModel.Node(37));
                 break;
+            case "relevant-argument-closing-a-linear-container":
+                box.Modifiers = DeclarationFragments.Public with { Discipline = SubstructuralDiscipline.Linear };
+                var guard = fragment.Class("Guard");
+                guard.Modifiers = DeclarationFragments.Public with { Discipline = SubstructuralDiscipline.Relevant };
+                box.FieldsList[0] = new Field("Item", t, default, default) { DeclaringType = box, DeclarationNode = HandBuiltModel.Node(37) };
+                registry.RecordType(box, [guard], HandBuiltModel.Node(20));
+                return [.. fragment.Run(new DisciplineAnalyzer()), .. fragment.Run(new OwnedFieldTypeAnalyzer())];
             case "linear-argument-closing-a-generic-alias":
                 var alias = fragment.Alias("Wrap", box);
                 var aliased = DeclarationFragments.Parameter(alias, alias.Scope, "T");

@@ -105,8 +105,8 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic OwnedFieldType = new(
         DiagnosticNumber.Mint("MIST0237"),
         Title: "Owned type field not ownable",
-        Template: "{kind} '{member}' of owned type '{type}' has type '{memberType}', {reason}. Every field of an owned type must be an owned type, implement 'IClonable<T>' (declared or derived from fields that all do), or be an unchangeable value type, so that the owned type owns its whole graph.",
-        Description: "An owned type must own its whole graph, so every field must be an owned type, an unchangeable value type, or implement 'IClonable<T>', and this field's type is none of these. Change the field's type, or give that type an 'IClonable<T>' implementation.",
+        Template: "{kind} '{member}' of owned type '{type}' has type '{memberType}', {reason}. Every field of an owned type must be an owned type, an unchangeable type, or a type parameter constrained 'owned', 'linear' or 'affine', so that the owned type owns its whole graph.",
+        Description: "An owned type must own its whole graph, so every field must be an owned type, an unchangeable type, or a type parameter constrained 'owned', 'linear' or 'affine', judged from the standing the field type's own declaration settled. A linear or affine type follows the same rule. Declare the field's type 'owned', or give the field a type that cannot change.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -507,11 +507,31 @@ public static partial class ProgramAnalysisDiagnostics
 
     public static readonly MistDiagnostic StaticOwnedField = new(
         DiagnosticNumber.Mint("MIST0510"),
-        Title: "Static field marked owned",
-        Template: "Static field '{field}' of '{type}' cannot be marked 'owned': ownership semantics require an instance-level owner, and a static field belongs to no instance.",
-        Description: "An 'owned' field makes the instance that holds it its object's sole owner, and a static field is held by no instance, so there is no owner to give it. Remove 'owned', or make the field an instance field.",
+        Title: "Static field owned",
+        Template: "Static field '{field}' of '{type}' cannot be marked 'owned' or hold an owned value: a static field is reachable from everywhere, so its value would be shared.",
+        Description: "An owned value has exactly one owner, and a static field is reachable from every member of the program, so whatever it holds is shared. A static field can neither be marked 'owned' nor have a type whose values are owned. Make the field an instance field of an owned type, or give it a type that cannot change.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("field", SlotKind.Name), new Slot("type", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic OwnedValueInOrdinaryType = new(
+        DiagnosticNumber.Mint("MIST0531"),
+        Title: "Owned value in ordinary type",
+        Template: "Field '{field}' of '{type}' has owned value type '{fieldType}', but '{type}' is not an owned type, and an ordinary type holds no owned value. Declare '{type}' 'owned', or change the field's type.",
+        Description: "An owned field reached through a parent that is not itself owned can be aliased through that parent, so only an owned type may hold an owned value. Declare the holding type 'owned', 'linear' or 'affine', or give the field a type whose values are not owned.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("field", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("fieldType", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic OwnedCompositeMember = new(
+        DiagnosticNumber.Mint("MIST0532"),
+        Title: "Owned composite member not ownable",
+        Template: "This {kind} has owned value member '{owned}', so it is owned, and its member '{member}' {reason}. Every other member of an owned union or tuple must be an owned type, an unchangeable type, or a type parameter constrained 'owned', 'linear' or 'affine'.",
+        Description: "A union or tuple with an owned value among its members is owned, so it must own everything it holds, as an owned type's fields must. Give the other member a type that is owned or cannot change, or keep the owned value apart from it.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("kind", SlotKind.Enum), new Slot("owned", SlotKind.Type), new Slot("member", SlotKind.Type), new Slot("reason", SlotKind.Name)]);
 }

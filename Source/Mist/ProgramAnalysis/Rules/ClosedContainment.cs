@@ -10,7 +10,8 @@ namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
 /// Unconstrained fields need a containment check at closing; constrained fields rely on the declaration
-/// and <see cref="ConstraintAnalyzer"/>. Follow closed fields too, since the registry has no closing for
+/// and <see cref="ConstraintAnalyzer"/>, and an owned container's fields were all judged at its declaration by
+/// <see cref="OwnedFieldTypes"/>. Follow closed fields too, since the registry has no closing for
 /// those constructions. Report each closed field once because the fault belongs to the type, not its uses.
 /// Stop at <see cref="Depth"/> constructions: polymorphic recursion produces fresh identities indefinitely.
 /// </summary>
@@ -73,7 +74,7 @@ internal static class ClosedContainment
         AnalysisContext context, IMistType closed, TypeSubstitution closing, Storm.Runtime.SyntaxNode node, string route,
         HashSet<string> reported, HashSet<IMistType> visited, TypeInterner interner)
     {
-        if((closed as ConstructedType)?.Definition is not ConcreteType container)
+        if((closed as ConstructedType)?.Definition is not ConcreteType container || OwnedTypes.IsOwnedType(container, context.Model.Clones))
         {
             return;
         }

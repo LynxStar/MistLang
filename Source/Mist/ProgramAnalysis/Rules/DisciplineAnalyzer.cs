@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -11,13 +12,14 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// What a declaration alone decides about ownership and disciplines: `owned` on an abstract, on a static
-/// field (owned-fields Requirement 1.5) or beside a discipline that implies or excludes it, `ref` on a
-/// class, an owned binding of a value whose discipline already governs it, and the containment matrix -- a
-/// linear container holds anything, an affine one affine or unrestricted, a relevant one relevant or
-/// unrestricted, and every other container only unrestricted, a type parameter counting as what its
-/// constraint says and as nothing at all when it says nothing inside a disciplined container. An array is
-/// such an other container, judged where it is made.
+/// What a declaration alone decides about ownership and disciplines: `owned` on an abstract, a static field
+/// marked `owned` or holding an owned value (ownership-v3 Requirement 1.10), `owned` beside a discipline that
+/// implies or excludes it, `ref` on a class, an owned binding of a value whose discipline already governs it,
+/// and the containment matrix -- a linear container holds anything but a relevant value, an affine one affine
+/// or unrestricted, a relevant one relevant or unrestricted, and every other container only unrestricted, a type
+/// parameter counting as what its constraint says and as nothing at all when it says nothing inside a
+/// disciplined container. The matrix applies on top of <see cref="OwnedFieldTypes"/> (Requirement 4.3), so a slot
+/// that rule refuses is not judged again. An array is such an other container, judged where it is made.
 /// </summary>
 internal sealed class DisciplineAnalyzer : IProgramAnalyzer
 {
@@ -78,14 +80,14 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
             : null;
     }
 
-    internal static bool StaticOwned(Field field)
+    internal static bool StaticOwned(Field field, CloneDerivation clones)
     {
-        return field.Modifiers.IsStatic && (field.Ownership == OwnershipKind.Owned || field.Modifiers.IsOwned);
+        return field.Modifiers.IsStatic && (field.Ownership == OwnershipKind.Owned || field.Modifiers.IsOwned || OwnedTypes.IsOwnedValue(field.Type, clones));
     }
 
     private static void JudgeStaticOwned(AnalysisContext context, ConcreteType declaring)
     {
-        foreach(var field in declaring.FieldsList.Where(StaticOwned))
+        foreach(var field in declaring.FieldsList.Where(field => StaticOwned(field, context.Model.Clones)))
         {
             if((field.DeclarationNode ?? Declarations.NodeOf(declaring)) is { } at)
             {
@@ -112,32 +114,35 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
                 new NameValue(discipline == SubstructuralDiscipline.Relevant ? "a relevant value is aliasable" : $"'{Display(discipline)}' already implies 'owned'"));
         }
 
-        foreach(var field in container.FieldsList.Where(field => !field.Modifiers.IsStatic))
-        {
-            var at = field.DeclarationNode ?? node;
+        var clones = context.Model.Clones;
+        var owned = OwnedTypes.IsOwnedType(container, clones);
 
-            if(at is null)
+        foreach(var slot in InstanceStorage.Of(container))
+        {
+            var at = slot.DeclarationNode ?? node;
+
+            if(at is null || (owned ? OwnedFieldTypes.WhyRefused(slot.Type, clones) is not null : OwnedTypes.IsOwnedValue(slot.Type, clones)))
             {
                 continue;
             }
 
-            if(field.Type is TypeParameter parameter)
+            if(slot.Type is TypeParameter parameter)
             {
                 if(Constrained(parameter) is { } constrained)
                 {
-                    JudgeField(context, container, field, constrained, at);
+                    JudgeField(context, container, slot.Name, constrained, at);
                 }
                 else if(discipline != SubstructuralDiscipline.None)
                 {
                     context.Report(
                         ProgramAnalysisDiagnostics.FieldTypeParameterUnconstrained, at, [],
-                        new EnumValue(Capitalised(discipline)), DiagnosticSnapshot.Type(container, container.Name), new NameValue(field.Name), new NameValue(parameter.Name), new EnumValue(Display(discipline)));
+                        new EnumValue(Capitalised(discipline)), DiagnosticSnapshot.Type(container, container.Name), new NameValue(slot.Name), new NameValue(parameter.Name), new EnumValue(Display(discipline)));
                 }
 
                 continue;
             }
 
-            JudgeField(context, container, field, OwnershipAnalyzer.Substructural(field.Type), at);
+            JudgeField(context, container, slot.Name, OwnershipAnalyzer.Substructural(slot.Type), at);
         }
     }
 
@@ -146,6 +151,7 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
         return (container, held) switch
         {
             (_, SubstructuralDiscipline.None) => null,
+            (SubstructuralDiscipline.Linear, SubstructuralDiscipline.Relevant) => "a relevant value is aliasable, and a linear container holds only what has one holder",
             (SubstructuralDiscipline.Linear, _) => null,
             (SubstructuralDiscipline.Affine, SubstructuralDiscipline.Affine) => null,
             (SubstructuralDiscipline.Affine, _) => "the container may never be dropped, which the field's discipline does not allow",
@@ -155,18 +161,20 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
         };
     }
 
-    private static void JudgeField(AnalysisContext context, ConcreteType container, Field field, SubstructuralDiscipline held, Storm.Runtime.SyntaxNode at)
+    private static void JudgeField(AnalysisContext context, ConcreteType container, string field, SubstructuralDiscipline held, Storm.Runtime.SyntaxNode at)
     {
         if(Reason(container.Discipline, held) is { } reason)
         {
             context.Report(
                 ProgramAnalysisDiagnostics.FieldDisciplineContainment, at, [],
-                new EnumValue(Capitalised(container.Discipline)), DiagnosticSnapshot.Type(container, container.Name), new EnumValue(Display(held)), new NameValue(field.Name), new NameValue(reason));
+                new EnumValue(Capitalised(container.Discipline)), DiagnosticSnapshot.Type(container, container.Name), new EnumValue(Display(held)), new NameValue(field), new NameValue(reason));
         }
     }
 
     internal static SubstructuralDiscipline? Constrained(TypeParameter parameter)
     {
+        var owned = false;
+
         foreach(var constraint in parameter.ConstraintsList)
         {
             switch((constraint as KeywordConstraint)?.Kind)
@@ -177,10 +185,13 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
                     return SubstructuralDiscipline.Affine;
                 case TypeParameterConstraintKind.Relevant:
                     return SubstructuralDiscipline.Relevant;
+                case TypeParameterConstraintKind.Owned:
+                    owned = true;
+                    break;
             }
         }
 
-        return null;
+        return owned ? SubstructuralDiscipline.None : null;
     }
 
     internal static string Display(SubstructuralDiscipline discipline)

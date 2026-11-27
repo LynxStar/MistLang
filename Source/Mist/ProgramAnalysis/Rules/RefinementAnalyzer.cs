@@ -129,6 +129,14 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
                     break;
 
+                case { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }:
+                    foreach(var (target, value) in Exchanges.Stores(step.Node).Where(store => ExchangeDecision.NotAnOperand(store.Target) is null))
+                    {
+                        Need(state, value, target.Type, value, onConstraint: RefinementFindings.Display(target));
+                    }
+
+                    break;
+
                 case { Kind: FlowStepKind.Evaluate, Node: ReturnStatement { Value: { } value, TargetType: { } target } }:
                     Need(state, value, target, value);
                     break;

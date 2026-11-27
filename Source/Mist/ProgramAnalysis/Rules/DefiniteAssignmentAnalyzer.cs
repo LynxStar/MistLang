@@ -126,6 +126,8 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                     => state.Union(Written(assignment.Target)),
                 { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }
                     => state.Union(Written(compound.Target)),
+                { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }
+                    => state.Union(Exchanges.Written(step.Node).SelectMany(Written)),
                 { Kind: FlowStepKind.Evaluate, IsStorageReceiver: false, Node: Expression expression }
                     when LocalStoragePath.Of(expression) is { } read && slots.Tracks(read)
                     => state.Union(slots.Required(read)),

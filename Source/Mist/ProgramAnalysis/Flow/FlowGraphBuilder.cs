@@ -397,6 +397,12 @@ internal sealed class FlowGraphBuilder
                 current.Steps.Add(Evaluate(compound));
                 return current;
 
+            case ReplaceExpression replace:
+                current = Expression(replace.Value, TargetParts(replace.Slot, current));
+                current.Steps.Add(Evaluate(replace.Slot));
+                current.Steps.Add(Evaluate(replace));
+                return current;
+
             case CoalesceExpression coalesce:
                 {
                     current = Expression(coalesce.Left, current);

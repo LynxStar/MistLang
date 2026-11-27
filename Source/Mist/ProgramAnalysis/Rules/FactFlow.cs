@@ -78,6 +78,9 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
                 state = effects.MayWrite(assignment) ? InvalidateFields(state) : state;
                 return Deconstructions.Pairs(assignment).Aggregate(state, (ended, pair) => EndReached(EndPlaces(ended, pair.Target), pair.Target));
 
+            case { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }:
+                return Exchanged(state with { Results = state.Results.Remove((Expression)step.Node) }, step.Node);
+
             case { Kind: FlowStepKind.Evaluate, Node: MethodReferenceExpression or NamespaceReferenceExpression }:
                 return state;
 
@@ -372,6 +375,26 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
             }
 
             state = EndReached(state, arguments[i]);
+        }
+
+        return state;
+    }
+
+    private FactState Exchanged(FactState state, object exchange)
+    {
+        foreach(var written in Exchanges.Written(exchange))
+        {
+            if(reading.Holder(ref state, written) is { } holder)
+            {
+                var value = FactReading.Fresh(ref state, written.Type, RefinementFindings.Display(written), written.Node);
+                state = EndAliases(state with { Bindings = state.Bindings.Set(holder, value), StableHolders = state.StableHolders.Remove(holder) }, holder);
+            }
+            else
+            {
+                state = EndPlaces(state, written);
+            }
+
+            state = EndReached(state, written);
         }
 
         return state;

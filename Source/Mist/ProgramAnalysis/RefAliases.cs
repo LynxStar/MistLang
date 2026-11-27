@@ -97,7 +97,8 @@ internal static class RefAliases
 
         var nodes = BodyWalker.DescendantsAndSelf(body).ToList();
         return nodes.OfType<AssignmentExpression>().SelectMany(Deconstructions.Pairs).Any(pair => names(pair.Target))
-            || nodes.OfType<CompoundAssignmentExpression>().Any(compound => names(compound.Target));
+            || nodes.OfType<CompoundAssignmentExpression>().Any(compound => names(compound.Target))
+            || nodes.SelectMany(Exchanges.Written).Any(names);
     }
 
     private static Expression? Referent(LocalVariable local, object? root)

@@ -95,6 +95,14 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
                 break;
 
+            case SwapExpression or ReplaceExpression:
+                foreach(var (target, value) in Exchanges.Stores(node))
+                {
+                    JudgeAssignment(target, value, frame, context, inference);
+                }
+
+                break;
+
             case CompoundAssignmentExpression compound:
                 if(compound.Operator is { Modifiers.IsIntrinsic: false } compoundOperator && frame.IsReadonly && !inference.IsReadonly(compoundOperator))
                 {

@@ -115,6 +115,10 @@ internal sealed partial class OwnershipFlow
                 JudgeAssignment(state, assignment);
                 break;
 
+            case { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }:
+                JudgeExchange(state, step.Node);
+                break;
+
             // A coalescing assignment stores on its absent branch only, which is where the builder puts this step.
             // A local target moves nothing there, so only a store into other storage is judged: a field named
             // outright here, and one a ref local stands for in the case after.

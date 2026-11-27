@@ -68,21 +68,26 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
                         }
                     }
                 }
-                else if(step.Kind == FlowStepKind.Evaluate && step.Node switch
+                else if(step.Kind == FlowStepKind.Evaluate)
                 {
-                    AssignmentExpression { Target: not LocalReferenceExpression } assignment => assignment.Target,
-                    CompoundAssignmentExpression compound => compound.Target,
-                    _ => null,
-                } is { } target)
-                {
-                    var written = BodyWalker.DescendantsAndSelf(target).OfType<LocalReferenceExpression>().Select(reference => reference.Local).ToHashSet();
-                    foreach(var (local, active) in state)
+                    IReadOnlyList<Expression> targets = step.Node switch
                     {
-                        if((active & 1) != 0 && uses.sources[local].Overlaps(written))
+                        AssignmentExpression { Target: not LocalReferenceExpression } assignment => [assignment.Target],
+                        CompoundAssignmentExpression compound => [compound.Target],
+                        _ => [.. Exchanges.Written(step.Node).Where(written => written is not LocalReferenceExpression)],
+                    };
+
+                    foreach(var target in targets)
+                    {
+                        var written = BodyWalker.DescendantsAndSelf(target).OfType<LocalReferenceExpression>().Select(reference => reference.Local).ToHashSet();
+                        foreach(var (local, active) in state)
                         {
-                            _ = uses.Later.Add(local);
-                            _ = uses.Overlapping.Add(local);
-                            _ = uses.MutatingOverlap.Add(local);
+                            if((active & 1) != 0 && uses.sources[local].Overlaps(written))
+                            {
+                                _ = uses.Later.Add(local);
+                                _ = uses.Overlapping.Add(local);
+                                _ = uses.MutatingOverlap.Add(local);
+                            }
                         }
                     }
                 }
@@ -116,6 +121,8 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
                 => state.RemoveRange(state.Keys.Where(local => sources[local].Contains(reference.Local))),
             { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression { Target: LocalReferenceExpression incremented } }
                 => state.RemoveRange(state.Keys.Where(local => sources[local].Contains(incremented.Local))),
+            { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }
+                => state.RemoveRange(state.Keys.Where(local => Exchanges.Written(step.Node).OfType<LocalReferenceExpression>().Any(written => sources[local].Contains(written.Local)))),
             _ => state,
         };
     }

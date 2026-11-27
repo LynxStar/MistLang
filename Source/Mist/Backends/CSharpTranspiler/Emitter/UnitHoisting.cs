@@ -117,6 +117,8 @@ internal static class UnitHoisting
             CoalesceExpression coalesce => [new Operand(coalesce.Left), new Operand(coalesce.Right, Conditional: true)],
             AssignmentExpression assignment => [.. Target(assignment.Target), new Operand(assignment.Value, Conditional: assignment.IsCoalescing)],
             CompoundAssignmentExpression compound => [.. Target(compound.Target), new Operand(compound.Value)],
+            ReplaceExpression replace => [.. Target(replace.Slot), new Operand(replace.Value)],
+            SwapExpression swap => [.. Target(swap.Left), .. Target(swap.Right)],
             UnaryExpression unary => [new Operand(unary.Operand)],
             CastExpression cast => [new Operand(cast.Operand)],
             ImplicitConversionExpression conversion => [new Operand(conversion.Operand)],
@@ -289,7 +291,7 @@ internal static class UnitHoisting
                 return false;
             }
 
-            if(expression is InvocationExpression or AssignmentExpression or CompoundAssignmentExpression)
+            if(expression is InvocationExpression or AssignmentExpression or CompoundAssignmentExpression or ReplaceExpression or SwapExpression)
             {
                 foreach(var operand in operands.Where(operand => !operand.Conditional))
                 {

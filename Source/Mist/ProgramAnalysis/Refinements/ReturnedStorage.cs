@@ -196,6 +196,7 @@ internal static class ReturnedStorage
         var nodes = BodyWalker.DescendantsAndSelf(method.Body!).ToList();
         return !(nodes.OfType<AssignmentExpression>().SelectMany(Deconstructions.Pairs).Any(pair => names(pair.Target))
             || nodes.OfType<CompoundAssignmentExpression>().Any(compound => names(compound.Target))
+            || nodes.SelectMany(Exchanges.Written).Any(names)
             || nodes.OfType<Expression>().SelectMany(BodyHolders.Handed).Any(names)
             || nodes.OfType<LocalDeclarationStatement>().Any(declaration => declaration.Local.IsRef && names(declaration.Initializer)));
     }

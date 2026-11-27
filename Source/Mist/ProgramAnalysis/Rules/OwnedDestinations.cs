@@ -55,8 +55,8 @@ internal static class OwnedDestinations
                 Require(context, value, $"owned binding '{local.Name}'", method, origins, extracts: true);
                 break;
 
-            case AssignmentExpression assignment:
-                foreach(var (target, value) in Deconstructions.Pairs(assignment))
+            case AssignmentExpression or SwapExpression or ReplaceExpression:
+                foreach(var (target, value) in node is AssignmentExpression assignment ? Deconstructions.Pairs(assignment) : Exchanges.Stores(node))
                 {
                     if(target is LocalReferenceExpression { Local: { Ownership: OwnershipKind.Owned } local })
                     {

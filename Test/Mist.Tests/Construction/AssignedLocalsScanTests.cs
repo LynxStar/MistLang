@@ -23,6 +23,32 @@ public sealed class AssignedLocalsScanTests
         return expression;
     }
 
+    private static VoidCoalescingNode Operand(string name)
+    {
+        return ((AssignmentFormExpressionNode)Name(name)).Assignment.Target;
+    }
+
+    [Theory]
+    [InlineData(":=:")]
+    [InlineData(":=")]
+    public void BothOperandsOfASwapOrATakeAreWritten(string spelling)
+    {
+        var exchange = new ExchangeStatementNode { Left = Operand("a"), Operator = BindingFragments.Token(spelling), Right = Operand("b") };
+
+        var names = OperandFacts.AssignedNames(exchange);
+
+        Assert.Contains("a", names);
+        Assert.Contains("b", names);
+    }
+
+    [Fact]
+    public void ATakeDeclarationWritesItsSource()
+    {
+        var take = new InferredTakeDeclarationTakeDeclarationStatementNode { Name = BindingFragments.Token("top"), Source = Operand("head") };
+
+        Assert.Contains("head", OperandFacts.AssignedNames(take));
+    }
+
     [Fact]
     public void ReadsDoNotInvalidateProof()
     {

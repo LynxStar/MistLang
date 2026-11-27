@@ -40,6 +40,7 @@ internal static class FrameScopes
             SwitchExpression switched => Narrowest([.. switched.Arms.Select(arm => Value(arm.Result, locals))]),
             CoalesceExpression coalesce => Narrowest([Value(coalesce.Left, locals), Value(coalesce.Right, locals)]),
             AssignmentExpression { IsCoalescing: false } assignment => Value(assignment.Value, locals),
+            ReplaceExpression replace => Value(replace.Slot, locals),
             _ => null,
         };
     }

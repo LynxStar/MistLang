@@ -19,6 +19,7 @@ internal sealed partial class RefinementAnalyzer
                 LocalDeclarationStatement declaration => Refined(declaration.Local.Type),
                 AssignmentExpression assignment => Refined(assignment.Target.Type) || assignment.Target is IndexExpression,
                 CompoundAssignmentExpression compound => Refined(compound.Target.Type) || compound.Target is IndexExpression,
+                SwapExpression or ReplaceExpression => Exchanges.Written(step.Node).Any(written => Refined(written.Type)),
                 ReturnStatement returned => Refined(returned.TargetType),
                 IndexExpression => true,
                 InvocationExpression call => Targets(call.ParameterTypes),

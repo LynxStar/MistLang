@@ -46,6 +46,8 @@ internal static class StatementBinder
                 readonlyBlock.ReadonlyBlock.Body, ctx, context, isReadonly: true),
             LocalFunctionDeclarationStatementStatementNode localFunction => LocalFunctionBinder.BindBody(
                 localFunction.LocalFunction, ctx, context),
+            ExchangeStatementStatementNode exchange => ExchangeBinder.BindStatement(exchange.Exchange, ctx, context),
+            TakeDeclarationStatementStatementNode take => ExchangeBinder.BindDeclaration(take.TakeDeclaration, ctx, context),
             _ => new UnsupportedStatement(statement),
         };
     }

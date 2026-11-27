@@ -1,0 +1,151 @@
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.ProgramAnalysis;
+
+[Trait("Tier", "1")]
+public sealed class ExchangeDecisionTests
+{
+    private readonly HandBuiltRefinements h = new();
+    private readonly ClassType owner = HandBuiltModel.Class("Holder");
+
+    [Fact]
+    public void LocalsFieldPathsAndArrayElementsAreOperands()
+    {
+        var holder = HandBuiltRefinements.Local(owner, "holder");
+        var items = HandBuiltRefinements.Local(h.Sequence(), "items");
+
+        Assert.Null(ExchangeDecision.NotAnOperand(HandBuiltRefinements.Local(h.Int, "a")));
+        Assert.Null(ExchangeDecision.NotAnOperand(FieldOf(holder, Field("Plain"))));
+        Assert.Null(ExchangeDecision.NotAnOperand(FieldOf(new ThisExpression(HandBuiltModel.Node(), owner), Field("Plain"))));
+        Assert.Null(ExchangeDecision.NotAnOperand(new FieldReferenceExpression(HandBuiltModel.Node(), Field("Plain"))));
+        Assert.Null(ExchangeDecision.NotAnOperand(h.At(items, h.Literal(0L))));
+    }
+
+    [Fact]
+    public void ARefLocalIsAnOperand()
+    {
+        var alias = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("alias", h.Int) { IsRef = true });
+
+        Assert.Null(ExchangeDecision.NotAnOperand(alias));
+    }
+
+    [Fact]
+    public void APropertyIsRefusedEvenWhenItReturnsByReference()
+    {
+        var holder = HandBuiltRefinements.Local(owner, "holder");
+        var plain = new Property("Count", h.Int, new MemberModifiers()) { DeclaringType = owner };
+        var byRef = new Property("Slot", h.Int, new MemberModifiers { IsRef = true }) { DeclaringType = owner };
+
+        Assert.Equal("property 'Count'", ExchangeDecision.NotAnOperand(PropertyOf(holder, plain)));
+        Assert.Equal("property 'Slot'", ExchangeDecision.NotAnOperand(PropertyOf(holder, byRef)));
+    }
+
+    [Fact]
+    public void AnIndexerAndACallAreRefused()
+    {
+        var indexer = new Indexer(h.Int, [new Parameter("key", h.Int)], new MemberModifiers()) { DeclaringType = owner };
+        var indexed = new IndexExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(owner, "holder"), h.Literal(0L), h.Int) { Indexer = indexer };
+        var call = Call("Make", h.Int);
+
+        Assert.StartsWith("the indexer of", ExchangeDecision.NotAnOperand(indexed), StringComparison.Ordinal);
+        Assert.Equal("the result of 'Make'", ExchangeDecision.NotAnOperand(call));
+    }
+
+    [Fact]
+    public void AFieldOfACallResultIsNotNamedFromTheScope()
+    {
+        var through = FieldOf(Call("Make", owner), Field("Plain"));
+
+        Assert.Equal("storage reached through the result of 'Make'", ExchangeDecision.NotAnOperand(through));
+    }
+
+    [Fact]
+    public void ALiteralIsNoOperand()
+    {
+        Assert.Equal("a literal", ExchangeDecision.NotAnOperand(h.Literal(1L)));
+    }
+
+    [Fact]
+    public void TheSameLocalOrFieldPathIsTheSameLocation()
+    {
+        var a = new LocalVariable("a", h.Int);
+        var holder = new LocalVariable("holder", owner);
+        var plain = Field("Plain");
+        var self = new ThisExpression(HandBuiltModel.Node(), owner);
+
+        Assert.True(ExchangeDecision.SameLocation(HandBuiltRefinements.Read(a), HandBuiltRefinements.Read(a)));
+        Assert.True(ExchangeDecision.SameLocation(FieldOf(HandBuiltRefinements.Read(holder), plain), FieldOf(HandBuiltRefinements.Read(holder), plain)));
+        Assert.True(ExchangeDecision.SameLocation(new FieldReferenceExpression(HandBuiltModel.Node(), plain), FieldOf(self, plain)));
+    }
+
+    [Fact]
+    public void DifferentRootsOrFieldsAreDifferentLocations()
+    {
+        var plain = Field("Plain");
+
+        Assert.False(ExchangeDecision.SameLocation(HandBuiltRefinements.Local(h.Int, "a"), HandBuiltRefinements.Local(h.Int, "a")));
+        Assert.False(ExchangeDecision.SameLocation(FieldOf(HandBuiltRefinements.Local(owner, "x"), plain), FieldOf(HandBuiltRefinements.Local(owner, "y"), plain)));
+        Assert.False(ExchangeDecision.SameLocation(new FieldReferenceExpression(HandBuiltModel.Node(), plain), new FieldReferenceExpression(HandBuiltModel.Node(), Field("Other"))));
+    }
+
+    [Fact]
+    public void ElementsAreTheSameOnlyAtOneLiteralOrOneLocalIndex()
+    {
+        var items = new LocalVariable("items", h.Sequence());
+        var i = new LocalVariable("i", h.Int);
+        var j = new LocalVariable("j", h.Int);
+
+        Assert.True(ExchangeDecision.SameLocation(h.At(HandBuiltRefinements.Read(items), h.Literal(0L)), h.At(HandBuiltRefinements.Read(items), h.Literal(0L))));
+        Assert.True(ExchangeDecision.SameLocation(h.At(HandBuiltRefinements.Read(items), HandBuiltRefinements.Read(i)), h.At(HandBuiltRefinements.Read(items), HandBuiltRefinements.Read(i))));
+        Assert.False(ExchangeDecision.SameLocation(h.At(HandBuiltRefinements.Read(items), h.Literal(0L)), h.At(HandBuiltRefinements.Read(items), h.Literal(1L))));
+        Assert.False(ExchangeDecision.SameLocation(h.At(HandBuiltRefinements.Read(items), HandBuiltRefinements.Read(i)), h.At(HandBuiltRefinements.Read(items), HandBuiltRefinements.Read(j))));
+    }
+
+    [Fact]
+    public void ATakeFillUsesItsOwnRefusal()
+    {
+        Assert.Same(ProgramAnalysisDiagnostics.TakeSourceNotDefaultable, DefaultabilityAnalyzer.Refusal(fillsATake: true));
+        Assert.Same(ProgramAnalysisDiagnostics.NotDefaultable, DefaultabilityAnalyzer.Refusal(fillsATake: false));
+    }
+
+    [Fact]
+    public void SwappedTypesMustBeIdentical()
+    {
+        var wide = h.Built.Type("Int64");
+
+        Assert.True(Assignability.Identical(h.Int, h.Int));
+        Assert.False(Assignability.Identical(h.Int, wide));
+        Assert.False(Assignability.Identical(h.Int, h.Refine(h.Int, ComparisonKind.GreaterThan, 0L)));
+    }
+
+    private Field Field(string name)
+    {
+        return new Field(name, h.Int, OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = owner };
+    }
+
+    private MemberAccessExpression FieldOf(Expression receiver, Field field)
+    {
+        return new MemberAccessExpression(HandBuiltModel.Node(), receiver, field.Name, field.Type, member: new FieldResult(field, owner, []));
+    }
+
+    private MemberAccessExpression PropertyOf(Expression receiver, Property property)
+    {
+        return new MemberAccessExpression(HandBuiltModel.Node(), receiver, property.Name, property.Type, member: new PropertyResult(property, owner, []));
+    }
+
+    private static InvocationExpression Call(string name, IMistType type)
+    {
+        var method = new Method(name, type, [], new MemberModifiers());
+        return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method), [], type, method, []);
+    }
+}

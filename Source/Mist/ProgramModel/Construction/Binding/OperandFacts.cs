@@ -142,8 +142,21 @@ internal static class OperandFacts
             _ = names.Add(name);
         }
 
+        if(node is ExchangeStatementNode exchange)
+        {
+            foreach(var operand in new[] { exchange.Left, exchange.Right })
+            {
+                if(LeadingIdentifier(operand) is { } exchanged)
+                {
+                    _ = names.Add(exchanged);
+                }
+            }
+        }
+
         if(node switch
         {
+            TypedTakeDeclarationTakeDeclarationStatementNode typed => LeadingIdentifier(typed.Source),
+            InferredTakeDeclarationTakeDeclarationStatementNode inferred => LeadingIdentifier(inferred.Source),
             PrefixIncrementUnaryNode prefix => LeadingIdentifier(prefix.Operand),
             PostfixNode postfix when postfix.Suffix.Any(suffix => suffix is IncrementSuffixPostfixSuffixNode) => LeadingIdentifier(postfix.Target),
             _ => null,

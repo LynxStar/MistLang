@@ -102,6 +102,13 @@ internal sealed class LocalOwnership
                 case CompoundAssignmentExpression compound when ThisTiers.OwnedSlot(compound.Target) is not null:
                     demand(compound, ThisTier.Owned);
                     break;
+                case SwapExpression or ReplaceExpression:
+                    foreach(var (_, value) in Exchanges.Stores(node).Where(store => ThisTiers.OwnedSlot(store.Target) is not null))
+                    {
+                        demand(value, ThisTier.Owned);
+                    }
+
+                    break;
             }
         }
 
@@ -109,6 +116,7 @@ internal sealed class LocalOwnership
         var installed = nodes.OfType<WithBlockStatement>().ToList();
         var assigned = nodes.OfType<AssignmentExpression>().Select(assignment => (assignment.Target, assignment.Value))
             .Concat(nodes.OfType<CompoundAssignmentExpression>().Select(compound => (compound.Target, Value: (Expression)compound)))
+            .Concat(nodes.SelectMany(Exchanges.Stores))
             .Where(write => write.Target is LocalReferenceExpression)
             .GroupBy(write => ((LocalReferenceExpression)write.Target).Local)
             .ToDictionary(group => group.Key, group => group.Select(write => write.Value).ToList());

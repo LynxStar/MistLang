@@ -111,7 +111,7 @@ internal static class OwnedProvenance
     {
         return source switch
         {
-            NewExpression or CloneExpression or ArrayCreationExpression => true,
+            NewExpression or CloneExpression or ArrayCreationExpression or ReplaceExpression => true,
 
             // An EXPLICIT clone is owned provenance, so a written `x.Clone()` assigned to an owned
             // binding is not copied a second time.

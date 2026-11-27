@@ -37,6 +37,7 @@ internal static class ProgramAnalysisRunner
         new PatternAnalyzer(),
         new RegexAnalyzer(),
         new PositionAnalyzer(),
+        new ExchangeAnalyzer(),
         new AccessorAnalyzer(),
         new InitializerAnalyzer(),
         new DefiniteAssignmentAnalyzer(),
@@ -152,6 +153,11 @@ internal static class ProgramAnalysisRunner
                 else if(node is CompoundAssignmentExpression compound)
                 {
                     assignedBy[compound.Target] = compound;
+                }
+
+                foreach(var written in Exchanges.Written(node))
+                {
+                    assignedBy[written] = (Expression)node;
                 }
             }
         }

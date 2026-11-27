@@ -15,6 +15,11 @@ internal static class StorageDefaults
             || (Defaultability.HasDefault(Requirement.Unrefined(slot.Type)) && RefinedZero.IsAdmitted(slot.Type));
     }
 
+    public static bool Fills(RefinedType type)
+    {
+        return Defaultability.HasDefault(Requirement.Unrefined(type)) && RefinedZero.IsAdmitted(type);
+    }
+
     public static bool ZeroRefused(ConcreteType owner, InstanceStorage slot)
     {
         return Defaultability.StartsFromZero(owner, slot) && !RefinedZero.IsAdmitted(slot.Type);

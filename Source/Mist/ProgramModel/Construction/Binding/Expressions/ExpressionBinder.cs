@@ -31,6 +31,11 @@ internal static class ExpressionBinder
 
         if(assignment.Group0 is { } assignmentOp)
         {
+            if(assignmentOp.Operator.Lexeme == "=:")
+            {
+                return ExchangeBinder.BindReplace(expression, assignment.Target, assignmentOp.Value, ctx, context);
+            }
+
             var isCoalescing = assignmentOp.Operator.Lexeme == "??=";
 
             if(assignmentOp.Operator.Lexeme == "=" || isCoalescing)

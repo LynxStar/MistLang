@@ -124,6 +124,7 @@ internal sealed class CSharpEmitterV2
         ArrayEnumeration.Reset();
         TaskCombinators.Reset();
         InvariantCulture.Reset();
+        ExchangeLowering.Reset();
         BodyEmitter.ResetTemporaries();
         var closures = ConstraintClosureMap.Build((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var promotion = AsyncPromotion.Enter((ProgramModel.Model.ProgramModel)programModel);

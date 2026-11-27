@@ -123,6 +123,11 @@ internal static partial class PurityJudge
                 MarkWritten(compound.Target, alsoRead: true);
             }
 
+            foreach(var exchanged in nodes.SelectMany(Exchanges.Written))
+            {
+                MarkWritten(exchanged, alsoRead: true);
+            }
+
             foreach(var node in nodes)
             {
                 JudgeNode(node);
@@ -181,6 +186,14 @@ internal static partial class PurityJudge
                     {
                         JudgeFormat(compound.Target);
                         JudgeFormat(compound.Value);
+                    }
+
+                    break;
+
+                case SwapExpression or ReplaceExpression:
+                    foreach(var (target, value) in Exchanges.Stores(node))
+                    {
+                        JudgeAssignment(target, value);
                     }
 
                     break;

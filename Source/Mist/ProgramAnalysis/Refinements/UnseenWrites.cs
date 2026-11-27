@@ -77,6 +77,7 @@ internal static class UnseenWrites
     {
         var targets = inside.OfType<AssignmentExpression>().Select(assignment => assignment.Target)
             .Concat(inside.OfType<CompoundAssignmentExpression>().Select(compound => compound.Target))
+            .Concat(inside.SelectMany(Exchanges.Written))
             .Concat(inside.OfType<Expression>().SelectMany(ByRef))
             .Concat(inside.OfType<LocalDeclarationStatement>().Where(declaration => declaration.Local.IsRef).Select(declaration => declaration.Initializer).OfType<Expression>());
 

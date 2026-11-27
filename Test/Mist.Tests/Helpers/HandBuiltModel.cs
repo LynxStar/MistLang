@@ -108,6 +108,11 @@ internal sealed class HandBuiltModel
             {
                 assignments[compound.Target] = compound;
             }
+
+            foreach(var written in Exchanges.Written(node))
+            {
+                assignments[written] = (Expression)node;
+            }
         }
 
         return new AnalysisContext(Model, new AnalysisScope(types ?? [], bodies, extensions ?? [], []), nodes, roots, assignments,

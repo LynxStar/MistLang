@@ -211,6 +211,9 @@ internal sealed partial class OwnershipFlow(
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression { Target: LocalReferenceExpression target } compound }:
                 return Tracked(Place.Of(target.Local)) ? BindValue(state, target.Local, compound, compound, assignment: true) : state;
 
+            case { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }:
+                return Exchanged(state, step.Node);
+
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }:
                 if(LocalStoragePath.Of(compound.Target) is { Receiver: not null } written)
                 {

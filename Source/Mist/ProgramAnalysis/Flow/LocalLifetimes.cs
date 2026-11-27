@@ -302,6 +302,11 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
                 break;
 
+            case { Kind: FlowStepKind.Evaluate, Node: ReplaceExpression replace }
+                when Source(replace.Value, state) is { } replacing:
+                yield return (replacing, false, replace.Value);
+                break;
+
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }
                 when owners.TargetOf(compound.Target) is { } updated && state.ContainsKey(updated):
                 yield return (updated, true, compound);

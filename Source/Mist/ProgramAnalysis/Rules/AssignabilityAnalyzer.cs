@@ -25,8 +25,29 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
         {
             switch(node)
             {
+                case LocalDeclarationStatement { Initializer: ReplaceExpression { IsTake: true } take } local:
+                    if(ExchangeDecision.NotAnOperand(take.Slot) is null && !Assignability.Identical(take.Type, local.Local.Type))
+                    {
+                        context.Report(
+                            ProgramAnalysisDiagnostics.TakeDeclarationTypeDiffers, take.Slot.Node, [take],
+                            new NameValue(local.Local.Name), DiagnosticSnapshot.Type(local.Local.Type), DiagnosticSnapshot.Type(take.Type));
+                    }
+
+                    break;
+
                 case LocalDeclarationStatement { Initializer: { } initializer } local:
                     Check(context, initializer, local.Local.Type);
+                    break;
+
+                case SwapExpression swap when ExchangeDecision.NotAnOperand(swap.Left) is null && ExchangeDecision.NotAnOperand(swap.Right) is null
+                    && !Assignability.Identical(swap.Left.Type, swap.Right.Type):
+                    context.Report(
+                        ProgramAnalysisDiagnostics.SwapTypesDiffer, swap.Node, [swap.Left, swap.Right],
+                        DiagnosticSnapshot.Type(swap.Left.Type), DiagnosticSnapshot.Type(swap.Right.Type));
+                    break;
+
+                case ReplaceExpression { IsTake: false } replace when ExchangeDecision.NotAnOperand(replace.Slot) is null:
+                    Check(context, replace.Value, replace.Slot.Type, replace.Slot);
                     break;
 
                 case AssignmentExpression assignment when StorageLocations.NotAssignable(assignment.Target) is null:

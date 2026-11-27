@@ -123,6 +123,7 @@ internal sealed partial class Origins
             AsExpression converted => Narrows(converted.Operand.Type, converted.Type) ? Origin.External : Of(converted.Operand),
             SpreadExpression spread => Of(spread.Operand),
             AssignmentExpression assignment => Of(assignment.Value),
+            ReplaceExpression replace => Of(replace.Slot),
             CoalesceExpression coalesce => Worst(Of(coalesce.Left), Of(coalesce.Right)),
             SwitchExpression chosen => chosen.Arms.Select(arm => Of(arm.Result)).Aggregate(Origin.Own, Worst),
             LocalReferenceExpression local => OfLocal(local.Local),

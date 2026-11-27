@@ -91,12 +91,14 @@ internal static class BodyWalker
         add<ObjectInitializerAssignment>(a => [a.Value]);
         add<PropertyReferenceExpression>(_ => []);
         add<RangeExpression>(e => [e.Start, e.End]);
+        add<ReplaceExpression>(e => [e.Slot, e.Value]);
         add<RegexLiteralExpression>(_ => []);
         add<ResultIdentityExpression>(e => [e.Operand]);
         add<ResultConstructionExpression>(e => [e.Payload]);
         add<ResultPropagationExpression>(e => [e.Operand, e.FailureReturn]);
         add<SpreadExpression>(e => [e.Operand]);
         add<StackallocExpression>(e => [e.Size]);
+        add<SwapExpression>(e => [e.Left, e.Right]);
         add<SwitchExpression>(e => [e.Scrutinee, .. e.Arms]);
         add<SwitchArm>(a => [a.Pattern, a.Guard, a.Result]);
         add<ThisExpression>(_ => []);

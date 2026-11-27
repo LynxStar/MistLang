@@ -28,8 +28,8 @@ internal sealed partial class OwnershipFlow
 
         switch(step.Node)
         {
-            case AssignmentExpression assignment:
-                foreach(var (target, value) in Deconstructions.Pairs(assignment))
+            case AssignmentExpression or SwapExpression or ReplaceExpression:
+                foreach(var (target, value) in step.Node is AssignmentExpression assignment ? Deconstructions.Pairs(assignment) : Exchanges.Stores(step.Node))
                 {
                     if(StoredIn(target, Aliased) is { } destination)
                     {

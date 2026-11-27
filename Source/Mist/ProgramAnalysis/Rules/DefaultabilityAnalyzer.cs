@@ -39,13 +39,19 @@ internal sealed class DefaultabilityAnalyzer : IProgramAnalyzer
             }
         }
 
+        var fills = context.Nodes.OfType<ReplaceExpression>().Where(take => take.IsTake).Select(take => take.Value).ToHashSet(ReferenceEqualityComparer.Instance);
+
         foreach(var node in context.Nodes)
         {
             if(node is DefaultExpression { Type: ConcreteType { IsIntrinsic: false } or ConstructedType or TypeParameter } defaulted
                 && !Explained(Defaultability.DeclarationOf(defaulted.Type), judged)
                 && !Defaultability.HasDefault(defaulted.Type))
             {
-                context.Report(ProgramAnalysisDiagnostics.NotDefaultable, defaulted.Node, [defaulted], DiagnosticSnapshot.Type(defaulted.Type));
+                context.Report(Refusal(fills.Contains(defaulted)), defaulted.Node, [defaulted], DiagnosticSnapshot.Type(defaulted.Type));
+            }
+            else if(node is DefaultExpression { Type: RefinedType refined } fill && fills.Contains(fill) && !StorageDefaults.Fills(refined))
+            {
+                context.Report(ProgramAnalysisDiagnostics.TakeSourceNotDefaultable, fill.Node, [fill], DiagnosticSnapshot.Type(refined));
             }
             else if(node is NewExpression { Constructor: null, Type: ConstructedType constructed } allocation
                 && Defaultability.DeclarationOf(constructed) is { } declaration
@@ -56,6 +62,11 @@ internal sealed class DefaultabilityAnalyzer : IProgramAnalyzer
                 context.Report(ProgramAnalysisDiagnostics.NotDefaultable, allocation.Node, [allocation], DiagnosticSnapshot.Type(constructed));
             }
         }
+    }
+
+    public static MistDiagnostic Refusal(bool fillsATake)
+    {
+        return fillsATake ? ProgramAnalysisDiagnostics.TakeSourceNotDefaultable : ProgramAnalysisDiagnostics.NotDefaultable;
     }
 
     private static List<Failure> Failures(ConcreteType type)

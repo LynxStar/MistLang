@@ -78,6 +78,15 @@ internal sealed partial class ContextCalls
 
                     break;
 
+                case SwapExpression or ReplaceExpression:
+                    foreach(var exchanged in Exchanges.Written(node))
+                    {
+                        _ = written.Add(exchanged);
+                        _ = readBack.Add(exchanged);
+                    }
+
+                    break;
+
                 case CompoundAssignmentExpression compound:
                     _ = written.Add(compound.Target);
                     _ = readBack.Add(compound.Target);

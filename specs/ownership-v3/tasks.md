@@ -56,11 +56,16 @@ Requirement 18, consuming destructure, is not part of this plan until it is desi
 10. **The .NET boundary and async** (Requirements 11 and 12).
     - An argument is moved; a receiver and an owned result are refused, except intrinsic contracts.
     - Refuse async members with owned results, and extend leases to the task's await.
-11. **Specs, samples, book and baseline** (Requirements 16 and 17).
+11. **Union disciplines** (Requirement 19).
+    - Drop a union-typed local, parameter or field by the member it holds, wherever drop-semantics
+      drops that member; elide the drop on a move of the union or of its payload.
+    - Count a union-typed field as its strictest member in the field-discipline matrix.
+    - Move `samples/ResultFoundation` from `Result<Token, string>` onto unions.
+12. **Specs, samples, book and baseline** (Requirements 16 and 17).
     - Edit the amended specs to point here.
     - Rewrite or remove every refused use in the listed samples and the 36 snippets.
     - Change the baseline only by their lines, and bank the new demonstrations in `samples/Ownership`.
-12. **The gate** (Requirement 14). When generic disciplines has a Carbonek record, file Gaps G1 to G3
+13. **The gate** (Requirement 14). When generic disciplines has a Carbonek record, file Gaps G1 to G3
     as a task that work depends on, each with its probe.
 
 ## Tests

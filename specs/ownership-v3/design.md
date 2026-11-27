@@ -118,8 +118,26 @@ after it has ended, and so that `cur := cur.Next` reads `Next` before the old `c
 | `s =: v` | `n = v; o = s; s = n;`, yielding `o` |
 
 "Ends" means reaching the end of a scope under drop-semantics, so each discipline keeps its own rule.
-An affine value is dropped. A linear value that would end unconsumed is refused, as it would be at a
-scope's close.
+A linear or relevant value is dropped there. An affine value is dropped only at the end of a `with`
+block, and is otherwise forgotten.
+
+## Unions carry their members' disciplines
+
+`Node?`, `ValueTask<T>?` and `Token | string` are how this spec holds an owned value that may be
+absent or may be something else:
+
+- take needs a defaultable slot, and `T?` is one;
+- a task field that is awaited is optional (Requirement 9.5);
+- a fallible function returns a union until `Result` can carry an owned payload (Requirement 14.3).
+
+So a union has to be as safe as the value it holds. Drop-semantics says nothing about unions, so without
+a rule a union-typed local is never dropped. Requirement 19 makes the union stand for the member it
+holds: every drop the member would get, the union gets, decided at run time by which member is
+there. A move of the union, or of its payload through `is owned`, elides that drop as it does for a
+value held directly, so a linear payload is still dropped exactly once.
+
+Nothing here waits on `Result`. The chain runs the other way: this spec, then runtime dependent
+values, then generic disciplines, then a `Result` with an owned payload.
 
 ## Why a direct move out of a slot is refused
 
@@ -216,6 +234,7 @@ become a task it depends on.
 | 8 | Grammar (tokens and productions), ProgramModel, emitter | Lowered as the table above shows |
 | 10.3 | Grammar (an ownership specifier on `TypePattern`) | `is owned T x` |
 | 13 | Stage 5 local inference | Drop the shared step of the downgrade order |
+| 19 | Stage 5 lifetimes (`Flow/Lifetime*`, `DisciplineAnalyzer`), emitter drop insertion | A union-typed local, parameter or field is dropped by the member it holds; a move elides the drop |
 
 Diagnostic numbers are minted when each rule is implemented, from the next free number at that time.
 MIST0486 to MIST0504 belong to runtime-dependent-values.

@@ -49,6 +49,7 @@ object graph.
 - the slot borrow `borrowed ref`;
 - the exchange operators `:=:`, `:=` and `=:`;
 - ownership rules for inheritance, type patterns, async members and the .NET boundary;
+- unions and optionals that carry their members' disciplines (Requirement 19);
 - a record of the gaps this spec opens, which generic disciplines must close before they land
   (Requirement 14).
 
@@ -268,6 +269,8 @@ the owner.
    its other members SHALL satisfy criterion 1. Two consequences:
    - `Node?`, which is `Node | void`, is owned when `Node` is.
    - `(int, List<int>)` stays ordinary, because `int` is a Copyable_Value type.
+
+   A union carries its members' disciplines as well as their ownership (Requirement 19).
 5. An array is an Ordinary_Type. So an Owned_Type cannot hold an array field, and an array cannot
    hold Owned_Values. Both restrictions are Gap G3.
 
@@ -608,8 +611,9 @@ work that must restore it, so that the restoring work cannot land without it.
 2. THE spec that introduces generic disciplines SHALL include each probe in criterion 1 among its
    acceptance criteria, and SHALL NOT be delivered until each probe passes.
 3. Until G2 is restored, a fallible function that creates an Owned_Value SHALL return a union such as
-   `Token | string`. A union follows its members' ownership (Requirement 4.4). Exceptions Requirement
-   2.6 is unmet in that interval.
+   `Token | string`. A union follows its members' ownership (Requirement 4.4) and their disciplines
+   (Requirement 19), so a linear `Token` held in the union is still dropped exactly once. Exceptions
+   Requirement 2.6 is unmet in that interval.
 4. THE following SHALL be removed without a restoring work named. Each comes back only through a spec
    of its own:
    - a linear or affine type holding an ordinary changeable, `relevant` or `Task` field
@@ -737,6 +741,50 @@ can move all of its fields out at once without exchanging each one.
 2. Its design SHALL keep the three invariants of the introduction. The source SHALL be consumed as a
    whole, so no partially moved object remains. A type's own `Drop()` (Requirement 9.2) and tuple
    deconstruction (Requirement 10.5) already consume a value this way.
+
+### Requirement 19: Unions Carry Their Members' Disciplines
+
+**User Story:** As a Mist developer, I want an optional or a union that holds a linear, affine or
+relevant value to be treated as that value, so that `Token?` and `Token | string` never lose a
+resource.
+
+#### Acceptance Criteria
+
+1. A value of a union type, an optional included, SHALL be treated at every point as the member it
+   holds. Wherever drop-semantics calls `Drop()` on a value of a member's discipline, THE Compiler
+   SHALL call it on a union-typed value that holds that member, and SHALL do nothing when the value
+   holds a member with no `Drop()`, such as `void` or `string`. That covers:
+   - the end of a scope, for a linear or relevant member;
+   - the end of a `with` block, for any member with a `Drop()`;
+   - a value an assignment replaces, or an Exchange_Operator ends (Requirement 8.6).
+2. A linear member's `Drop()` SHALL still run exactly once. Moving the union, or moving its payload
+   out with `u is owned T x` (Requirement 10.3), SHALL elide the union's own drop on that path, as a
+   move elides it for a value held directly.
+3. A union with a linear or affine member SHALL have one holder, and THE Compiler SHALL track its
+   moves as it tracks the member's.
+4. A field of a union type SHALL be treated as a field of its members' disciplines:
+   - in its type's `Drop()`, declared or synthesized;
+   - in the substructural-field-discipline matrix, where the strictest member decides.
+5. The interim of Requirement 14.3 SHALL hold for a linear payload, as the example shows.
+
+#### Example
+
+```mist
+public static owned Token | string Open(int id)
+{
+    if (id < 0) { return "negative id"; }
+    return new Token(id);
+}
+
+public static void Use()
+{
+    owned var opened = Open(7);
+    if (opened is owned Token token)
+    {
+        Console.WriteLine(token.Id);
+    }                                 // token is dropped here, once
+}                                     // on the other path opened holds a string: nothing is dropped
+```
 
 ### Out of Scope
 

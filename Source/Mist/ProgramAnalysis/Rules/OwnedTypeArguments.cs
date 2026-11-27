@@ -26,7 +26,8 @@ internal sealed record TypeArgumentRefusal(MistDiagnostic Descriptor, SlotValue[
 /// fills is judged by <see cref="Expansion"/> at each use and admitted where the declaration writes it. An
 /// unconstrained parameter never stands for an owned value, so a closed argument is judged with each one read
 /// as holding nothing: the copyability of a type over a native struct is otherwise judged from type arguments
-/// its storage never holds.
+/// its storage never holds. A type parameter a .NET method declares is no ownership position: Requirement 11.1
+/// makes what is passed to it a move into .NET, and 11.3 judges what comes back.
 /// </summary>
 internal static class OwnedTypeArguments
 {
@@ -76,12 +77,7 @@ internal static class OwnedTypeArguments
 
     public static IEnumerable<TypeArgumentRefusal> Expansion(IHasTypeParameters definition, TypeArgumentClosing closing, CloneDerivation clones)
     {
-        var open = definition switch
-        {
-            TypeAlias alias => alias.AliasedType,
-            Newtype newtype => newtype.SourceType,
-            _ => null,
-        };
+        var open = OpenForm(definition);
 
         return open is null ? [] : Walk(open, closing.Closing, definition.TypeParametersList, closing, top: true, clones, depth: 0);
     }
@@ -144,8 +140,8 @@ internal static class OwnedTypeArguments
             FunctionType function => Parts(function).Any(part => Element(part.Type, part.Position, clones) is not null || RefusesWithin(part.Type, clones, depth + 1)),
             ConstructedType { Definition: var definition } array when IsArray(definition)
                 => Element(array.TypeArguments[0], ElementPosition.ArrayElement, clones) is not null || RefusesWithin(array.TypeArguments[0], clones, depth + 1),
-            ConstructedType { Definition: Newtype { SourceType: { } source } newtype } constructed
-                => RefusesWithin(TypeSubstitution.ForParameters(newtype.TypeParametersList, constructed.TypeArguments).Apply(source, interner: null), clones, depth + 1),
+            ConstructedType { Definition: IHasTypeParameters substituted } constructed when OpenForm(substituted) is { } source
+                => RefusesWithin(TypeSubstitution.ForParameters(substituted.TypeParametersList, constructed.TypeArguments).Apply(source, interner: null), clones, depth + 1),
             ConstructedType { Definition: IHasTypeParameters generic } constructed => generic.TypeParametersList
                 .Zip(constructed.TypeArguments)
                 .Any(pair => Elements(pair.First, pair.Second).Any(argument =>
@@ -159,7 +155,7 @@ internal static class OwnedTypeArguments
     {
         var parameter = closing.Parameter;
 
-        if(OwnedTypes.IsOwnedType(parameter, clones))
+        if(OwnedTypes.IsOwnedType(parameter, clones) || parameter.DeclaringMethod is { DeclaringType.Assembly.Kind: MistAssemblyKind.Ambient })
         {
             return Demand.None;
         }
@@ -235,8 +231,8 @@ internal static class OwnedTypeArguments
             FunctionType opened => Parts(opened).Select(part => (part.Type, (Func<IMistType, TypeArgumentRefusal?>)(static _ => null))),
             ConstructedType { Definition: var definition } array when IsArray(definition)
                 => [(array.TypeArguments[0], type => Element(type, ElementPosition.ArrayElement, clones))],
-            ConstructedType { Definition: Newtype { SourceType: { } source } newtype } constructed
-                => [(TypeSubstitution.ForParameters(newtype.TypeParametersList, constructed.TypeArguments).Apply(source, interner: null), static _ => null)],
+            ConstructedType { Definition: IHasTypeParameters substituted } constructed when OpenForm(substituted) is { } source
+                => [(TypeSubstitution.ForParameters(substituted.TypeParametersList, constructed.TypeArguments).Apply(source, interner: null), static _ => null)],
             ConstructedType { Definition: IHasTypeParameters generic } constructed => generic.TypeParametersList.Zip(constructed.TypeArguments)
                 .SelectMany(pair => Elements(pair.First, pair.Second).Select(argument => (argument, (Func<IMistType, TypeArgumentRefusal?>)(type =>
                     Slot(new TypeArgumentClosing(pair.First, type, at.Node, TypeSubstitution.Empty, at.BoundIn, top ? at.Site : ClosingSite.Written, top ? at.Subject : null), type, clones))))),
@@ -255,6 +251,17 @@ internal static class OwnedTypeArguments
                 yield return nested;
             }
         }
+    }
+
+    private static IMistType? OpenForm(IHasTypeParameters definition)
+    {
+        return definition switch
+        {
+            TypeAlias alias => alias.AliasedType,
+            Newtype newtype => newtype.SourceType,
+            ConcreteType { CloneSourceType: { } source } => source,
+            _ => null,
+        };
     }
 
     private static IMistType Settled(IMistType argument, CloneDerivation clones)

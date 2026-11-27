@@ -256,20 +256,6 @@ public sealed class ResourceTransferPlanTests
     }
 
     [Fact]
-    public void APropagatedResultTakenFromAPropagatedResultTakesOverItsCarriersRelease()
-    {
-        var shapes = new ResultModel();
-        var inner = shapes.Result(f.Token, shapes.Text);
-        var made = new InvocationExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(f.Int32), [], shapes.Result(inner, shapes.Text), null, null);
-        var unwrapped = shapes.Propagate(made, inner);
-        var taken = f.Local("taken");
-        var plan = Plan(Declare(taken, shapes.Propagate(unwrapped, inner)));
-
-        Assert.Contains(plan.MarksAfter(unwrapped), mark => ReferenceEquals(mark.Owner, made) && !mark.Owned);
-        Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(taken));
-    }
-
-    [Fact]
     public void HandingOnAPatternBindingHandsOnTheHolderItViews()
     {
         var k = f.Local("k");

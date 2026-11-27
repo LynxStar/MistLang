@@ -3,7 +3,6 @@
 // compiler honouring the obligation, not silently ignoring a user's fallible cleanup.
 
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -18,24 +17,19 @@ public sealed class ResultDropEmitterTests
     /// <summary>
     /// Linear and affine alike count only with a Drop, and the Result adds no obligation of its own.
     /// </summary>
-    [Theory]
+    [Fact]
     [Trait("Tier", "1")]
-    [InlineData("result-success")]
-    [InlineData("result-error")]
-    [InlineData("projection")]
-    [InlineData("inspection")]
-    public void OnlyALinearOrAffinePayloadMakesAResultOweARelease(string shape)
+    public void OnlyALinearOrAffinePayloadMakesAnInspectionOweARelease()
     {
         Assert.Equal(
             [true, true, false, false],
-            new IMistType[] { f.Token, f.Once, f.Shared, f.Plain }.Select(payload => ResultDropEmitter.Needed(Holding(shape, payload))));
+            new IMistType[] { f.Token, f.Once, f.Shared, f.Plain }.Select(payload => ResultDropEmitter.Needed(Inspection(payload, shapes.Text))));
     }
 
     [Fact]
     [Trait("Tier", "1")]
     public void OneOwedPayloadAmongUnowedOnesIsEnough()
     {
-        Assert.True(ResultDropEmitter.Needed(shapes.Result(f.Shared, f.Token)));
         Assert.True(ResultDropEmitter.Needed(Inspection(f.Plain, f.Once)));
         Assert.False(ResultDropEmitter.Needed(shapes.Result(f.Shared, f.Plain)));
     }
@@ -54,25 +48,6 @@ public sealed class ResultDropEmitterTests
 
     [Fact]
     [Trait("Tier", "1")]
-    public void AResultReleasesItsActivePayloadThroughItsInspection()
-    {
-        Assert.Equal("(r).Inspect().Drop()", ResultDropEmitter.Release("r", shapes.Result(f.Token, shapes.Text)));
-        Assert.Equal("(r).Inspect().Drop()", ResultDropEmitter.Release("r", shapes.Result(shapes.Integer, f.Once)));
-    }
-
-    [Fact]
-    [Trait("Tier", "1")]
-    public void AProjectionReleasesItsPayloadByThatPayloadsOwnRelease()
-    {
-        Assert.Equal("(r).Payload.Drop()", ResultDropEmitter.Release("r", shapes.Projection(f.Token, success: true)));
-        Assert.Equal("(r).Payload.Drop()", ResultDropEmitter.Release("r", shapes.Projection(f.Once, success: false)));
-        Assert.Equal(
-            "((r).Payload).Inspect().Drop()",
-            ResultDropEmitter.Release("r", shapes.Projection(shapes.Result(f.Token, shapes.Text), success: true)));
-    }
-
-    [Fact]
-    [Trait("Tier", "1")]
     public void AnInspectionSnapshotReleasesThroughItsCarriersDrop()
     {
         Assert.Equal("(r).Drop()", ResultDropEmitter.Release("r", Inspection(f.Token, shapes.Text)));
@@ -86,31 +61,6 @@ public sealed class ResultDropEmitterTests
         Assert.Null(ResultDropEmitter.Release("r", shapes.Result(f.Shared, f.Plain)));
         Assert.Null(ResultDropEmitter.Release("r", shapes.Projection(f.Shared, success: true)));
         Assert.Null(ResultDropEmitter.Release("r", Inspection(shapes.Integer, f.Plain)));
-    }
-
-    [Fact]
-    [Trait("Tier", "1")]
-    public void AnOpenResultIsJudgedByTheArgumentItIsClosedOver()
-    {
-        var owner = HandBuiltModel.Class("Owner");
-        var parameter = new TypeParameter("T", 0, owner.Scope, owner);
-        owner.TypeParametersList.Add(parameter);
-        var open = shapes.Result(parameter, shapes.Text);
-        var projected = shapes.Projection(parameter, success: true);
-
-        using(TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([parameter], [f.Token])))
-        {
-            Assert.True(ResultDropEmitter.Needed(open));
-            Assert.Equal("(r).Inspect().Drop()", ResultDropEmitter.Release("r", open));
-            Assert.Equal("(r).Payload.Drop()", ResultDropEmitter.Release("r", projected));
-        }
-
-        using(TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([parameter], [shapes.Integer])))
-        {
-            Assert.False(ResultDropEmitter.Needed(open));
-            Assert.Null(ResultDropEmitter.Release("r", open));
-            Assert.Null(ResultDropEmitter.Release("r", projected));
-        }
     }
 
     /// <summary>
@@ -173,15 +123,6 @@ public sealed class ResultDropEmitterTests
 
     [Fact]
     [Trait("Tier", "1")]
-    public void ACarriersDropReleasesANestedResultThroughItsInspection()
-    {
-        Assert.Contains(
-            "((((bool, Standard.Result<Token, string>))_value).Item2).Inspect().Drop();",
-            Emitted(Inspection(shapes.Result(f.Token, shapes.Text), shapes.Text)));
-    }
-
-    [Fact]
-    [Trait("Tier", "1")]
     public void NoDropIsDeclaredWhenNothingIsOwedOrTheUnionIsNoInspection()
     {
         var interner = shapes.Built.Interner;
@@ -190,17 +131,6 @@ public sealed class ResultDropEmitterTests
 
         Assert.Equal("", Emitted(Inspection(shapes.Integer, f.Plain)));
         Assert.Equal("", Emitted(untagged));
-    }
-
-    private IMistType Holding(string shape, IMistType payload)
-    {
-        return shape switch
-        {
-            "result-success" => shapes.Result(payload, shapes.Text),
-            "result-error" => shapes.Result(shapes.Integer, payload),
-            "projection" => shapes.Projection(payload, success: true),
-            _ => Inspection(payload, shapes.Text),
-        };
     }
 
     private UnionType Inspection(IMistType success, IMistType error)

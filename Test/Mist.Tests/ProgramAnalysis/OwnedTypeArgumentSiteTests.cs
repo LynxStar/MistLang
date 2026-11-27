@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -62,6 +63,53 @@ public sealed class OwnedTypeArgumentSiteTests
         Assert.Equal("MIST0536", Assert.Single(Run()).Number.Value);
     }
 
+    [Theory]
+    [InlineData(SubstructuralDiscipline.None, "MIST0536")]
+    [InlineData(SubstructuralDiscipline.Linear, "MIST0536")]
+    public void ACloneOfAGenericNewtypeIsJudgedByItsSourceAtEachUse(SubstructuralDiscipline discipline, string expected)
+    {
+        var bag = f.Class("Bag");
+        _ = DeclarationFragments.Parameter(bag, bag.Scope, "T");
+        var newtype = new Newtype("NBag", "Refusal", new Scope(null), null, DeclarationFragments.At<NewtypeDeclarationNode>());
+        var placeholder = new TypeParameter("T", 0, newtype.Scope, newtype);
+        newtype.TypeParametersList.Add(placeholder);
+        var clone = f.Class("NBag");
+        clone.TypeParametersList.Add(placeholder);
+        clone.CloneSource = bag;
+        clone.CloneSourceType = new ConstructedType(bag, [placeholder]);
+        var argument = engine;
+        if(discipline != SubstructuralDiscipline.None)
+        {
+            argument = f.Class("Token");
+            argument.Modifiers = DeclarationFragments.Public with { Discipline = discipline };
+        }
+
+        f.Built.Model.ConstructorConstraintClosures.RecordType(clone, [argument], HandBuiltModel.Node(37));
+
+        var finding = Assert.Single(Run());
+        Assert.Equal(expected, finding.Number.Value);
+        Assert.Equal(38, finding.Position().Start.Column);
+    }
+
+    [Theory]
+    [InlineData("literal")]
+    [InlineData("creation")]
+    [InlineData("stackalloc")]
+    public void AContainerAnExpressionBuildsOfAnOwnedValueIsRefusedAtTheExpression(string built)
+    {
+        var size = HandBuiltModel.Literal(f.Built.Type("Int32"), 2L);
+        f.Root = Statement(built switch
+        {
+            "literal" => new ArrayLiteralExpression(HandBuiltModel.Node(37), engine, [], engine),
+            "creation" => new ArrayCreationExpression(HandBuiltModel.Node(37), engine, size, engine),
+            _ => new StackallocExpression(HandBuiltModel.Node(37), engine, size, engine),
+        });
+
+        var finding = Assert.Single(Run());
+        Assert.Equal("MIST0538", finding.Number.Value);
+        Assert.Equal(38, finding.Position().Start.Column);
+    }
+
     [Fact]
     public void AWrittenArrayIsJudgedWhereWrittenAndALiteralItTargetsIsNotJudgedAgain()
     {
@@ -83,12 +131,27 @@ public sealed class OwnedTypeArgumentSiteTests
     }
 
     [Theory]
-    [InlineData("Task<>", "MIST0536")]
-    [InlineData("ValueTask<>", null)]
-    public void AnAsyncBlocksTaskIsAnInstantiationOfItsResult(string task, string? expected)
+    [InlineData("Task<>", false, "MIST0536")]
+    [InlineData("Task<>", true, null)]
+    [InlineData("ValueTask<>", false, null)]
+    public void AnAsyncBlocksTaskIsAnInstantiationOfItsResultUnlessAWrittenTargetGaveIt(string task, bool targeted, string? expected)
     {
-        var block = new AsyncBlockExpression(HandBuiltModel.Node(37), HandBuiltModel.Block(), Task(task, engine), isValueTask: task == "ValueTask<>");
+        var block = new AsyncBlockExpression(HandBuiltModel.Node(37), HandBuiltModel.Block(), Task(task, engine), isValueTask: task == "ValueTask<>")
+        {
+            IsTargetTyped = targeted,
+        };
         f.Root = Statement(block);
+
+        Assert.Equal(expected, Run().SingleOrDefault()?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(false, "MIST0536")]
+    [InlineData(true, null)]
+    public void TheAsyncFunctorsLiftIsAnInstantiationOfItsResultUnlessAWrittenTargetGaveIt(bool targeted, string? expected)
+    {
+        var operand = new LocalReferenceExpression(HandBuiltModel.Node(30), new LocalVariable("e", engine));
+        f.Root = Statement(new AsyncExpression(HandBuiltModel.Node(37), operand, Task("Task<>", engine), isLift: true) { IsTargetTyped = targeted });
 
         Assert.Equal(expected, Run().SingleOrDefault()?.Number.Value);
     }
@@ -107,7 +170,7 @@ public sealed class OwnedTypeArgumentSiteTests
         };
         f.Root = Statement(lambda);
 
-        Assert.Equal(refused, Run().Any(finding => finding.Number.Value == "MIST0536"));
+        AssertOnly(refused ? "MIST0536" : null);
     }
 
     [Theory]
@@ -118,7 +181,7 @@ public sealed class OwnedTypeArgumentSiteTests
         var lambda = new LambdaExpression(HandBuiltModel.Node(37), [], null, HandBuiltModel.Block(), isStatic: false, new FunctionType([], engine)) { IsTargetTyped = targeted };
         f.Root = Statement(lambda);
 
-        Assert.Equal(refused, Run().Any(finding => finding.Number.Value == "MIST0538"));
+        AssertOnly(refused ? "MIST0538" : null);
     }
 
     [Fact]
@@ -151,7 +214,7 @@ public sealed class OwnedTypeArgumentSiteTests
         output.Modifiers = DeclarationFragments.Public with { IsOwned = true };
         output.FieldsList.Add(new Field("N", f.Built.Type("Int32"), OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = output });
 
-        Assert.Equal(refused, Run().Any(finding => finding.Number.Value == "MIST0536"));
+        AssertOnly(refused ? "MIST0536" : null);
     }
 
     [Fact]
@@ -165,6 +228,11 @@ public sealed class OwnedTypeArgumentSiteTests
         f.Built.Model.ConstructorConstraintClosures.RecordType(box, [resource], HandBuiltModel.Node(37));
 
         Assert.Equal(["MIST0536"], f.Run(new DisciplineAnalyzer()).Concat(Run()).Select(finding => finding.Number.Value));
+    }
+
+    private void AssertOnly(string? expected)
+    {
+        Assert.Equal(expected is null ? [] : [expected], Run().Select(finding => finding.Number.Value));
     }
 
     private IReadOnlyList<Diagnostic> Run()

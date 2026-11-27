@@ -130,6 +130,28 @@ public sealed class BaseListClassificationTests
             diagnostic => AssertReported(diagnostic, "MIST0308", "'Kind' is not an abstract and cannot be used as a base type.", 60));
     }
 
+    [Fact]
+    public void AnEntryClosedWithATypeArgumentRecordsItsClosingAsTheOwnersImplementsList()
+    {
+        var f = new Fragments();
+        var generic = f.Declare("abstract", "Generic", 1);
+        var value = f.Declare("class", "Value");
+        var entry = Entry("Generic", 10, BindingFragments.TypeArguments("Value"));
+        var owner = f.Owner("class", entry);
+
+        f.Resolve(owner);
+
+        Assert.NotEmpty(f.Model.ConstructorConstraintClosures.Closings);
+        Assert.All(f.Model.ConstructorConstraintClosures.Closings, closing =>
+        {
+            Assert.Same(generic.TypeParametersList[0], closing.Parameter);
+            Assert.Same(value, closing.Argument);
+            Assert.Same(entry, closing.Node);
+            Assert.Equal(ClosingSite.ImplementsList, closing.Site);
+            Assert.Same(owner, closing.Subject);
+        });
+    }
+
     private static BaseTypeRefNode Entry(string name, int offset, TypeArgumentListNode? typeArgs = null)
     {
         var node = BindingFragments.At<BaseTypeRefNode>(offset);

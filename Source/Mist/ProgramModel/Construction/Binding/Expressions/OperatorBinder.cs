@@ -362,13 +362,16 @@ internal static class OperatorBinder
 
             case AsyncExpressionUnaryNode asyncExpression:
                 {
+                    var target = ctx.TargetType;
                     var operand = Suppressed(asyncExpression.Operand, ctx, context);
 
-                    return TaskResult.IsTask(operand.Type)
-                        ? new AsyncExpression(node, operand, operand.Type, isLift: false)
-                        : new AsyncExpression(
-                            node, operand, context.Resolver.ConstructTask(operand.Type), isLift: true)
-                        ;
+                    if(TaskResult.IsTask(operand.Type))
+                    {
+                        return new AsyncExpression(node, operand, operand.Type, isLift: false);
+                    }
+
+                    var lifted = context.Resolver.ConstructTask(operand.Type);
+                    return new AsyncExpression(node, operand, lifted, isLift: true) { IsTargetTyped = Gives(target, lifted) };
                 }
 
             case AwaitExpressionUnaryNode await:
@@ -471,6 +474,7 @@ internal static class OperatorBinder
         UnaryNode node, BlockNode bodyNode, bool isValueTask, BindingContext ctx, BuilderContext context)
     {
         var body = new Block(bodyNode);
+        var target = ctx.TargetType;
         var enclosingIsAsync = ctx.IsAsyncContext;
         var enclosingReturn = ctx.ReturnType;
         var enclosingExitCode = ctx.ExitCodeType;
@@ -494,8 +498,13 @@ internal static class OperatorBinder
 
         var kind = isValueTask ? WellKnownTypes.ValueTaskGeneric : WellKnownTypes.TaskGeneric;
 
-        return new AsyncBlockExpression(
-            node, body, context.Resolver.ConstructTask(kind, produced), isValueTask);
+        var task = context.Resolver.ConstructTask(kind, produced);
+        return new AsyncBlockExpression(node, body, task, isValueTask) { IsTargetTyped = Gives(target, task) };
+    }
+
+    private static bool Gives(IMistType? target, IMistType task)
+    {
+        return target is not null && (ReferenceEquals(target, task) || ConversionRelation.IsIdentity(target, task));
     }
 
     /// <summary>

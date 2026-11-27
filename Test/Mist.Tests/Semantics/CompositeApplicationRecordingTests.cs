@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -78,6 +79,22 @@ public sealed class CompositeApplicationRecordingTests
         _ = resolver.Resolve(new TypeReferenceNode { First = function }, scope);
 
         AssertRecorded(CompositeKind.Function, function, widget, gadget);
+    }
+
+    [Fact]
+    public void ANamedFuncIsRecordedAsTheFunctionTypeItIsWithItsResultLast()
+    {
+        var func = new ClassType("Func<,>", "Standard", new Scope(null), null, null);
+        func.TypeParametersList.Add(new TypeParameter("TArgs", 0, func.Scope, func) { PackKind = TypePackKind.Unbracketed });
+        func.TypeParametersList.Add(new TypeParameter("TResult", 1, func.Scope, func));
+        _ = programModel.RegisterType(func);
+        scope.DeclareImport("Standard");
+        var named = Named("Func");
+        named.TypeArgs = BindingFragments.TypeArguments("Widget", "Gadget");
+
+        _ = resolver.Resolve(new TypeReferenceNode { First = named }, scope);
+
+        AssertRecorded(CompositeKind.Function, named, widget, gadget);
     }
 
     [Fact]

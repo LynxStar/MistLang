@@ -26,6 +26,7 @@ public sealed class OwnershipDecisionTests : ProgramModelProbe
         "MIST0266", "MIST0267", "MIST0268", "MIST0245",
         "MIST0246", "MIST0247", "MIST0248",
         "MIST0249", "MIST0250",
+        "MIST0536", "MIST0537", "MIST0538",
     ];
 
     public OwnershipDecisionTests()

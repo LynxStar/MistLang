@@ -192,6 +192,40 @@ public sealed class OwnedTypeArgumentDecisionTests
     }
 
     [Theory]
+    [InlineData("list", "engine", "MIST0536")]
+    [InlineData("holder", "engine", "MIST0536")]
+    [InlineData("holder", "token", "MIST0536")]
+    [InlineData("holder", "int", null)]
+    [InlineData("shelf", "list", "MIST0537")]
+    [InlineData("shelf", "int", null)]
+    [InlineData("holder-of-array", "engine", "MIST0538")]
+    public void ANewtypeIsJudgedByWhatItsUseExpandsToWhetherItIsClonedOrNot(string newtype, string argument, string? expected)
+    {
+        var definition = s.Newtype(newtype);
+        var closing = Closing(definition, s.Of(argument));
+
+        Assert.Equal(expected, OwnedTypeArguments.Expansion(definition, closing, s.Clones).SingleOrDefault()?.Descriptor.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, "MIST0536")]
+    public void ATypeParameterANetMethodDeclaresTakesAnOwnedValueAsAMoveIntoNet(bool declaredByNet, string? expected)
+    {
+        var host = new ClassType("HashCode", "System", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public };
+        if(declaredByNet)
+        {
+            host.Assembly = MistAssembly.Ambient;
+        }
+
+        var method = DeclarationFragments.Method(host, "Combine", s.Int32);
+        var parameter = new TypeParameter("T1", 0, new Scope(null), host) { DeclaringMethod = method };
+        method.TypeParametersList.Add(parameter);
+
+        Assert.Equal(expected, Slot(parameter, s.Engine)?.Descriptor.Number.Value);
+    }
+
+    [Theory]
     [InlineData("ImplementsList", null)]
     [InlineData("Written", "MIST0536")]
     public void AnAliasNamedInAnImplementsListKeepsTheExemption(string written, string? expected)
@@ -236,9 +270,10 @@ public sealed class OwnedTypeArgumentDecisionTests
         return OwnedTypeArguments.Slot(new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty), argument, s.Clones);
     }
 
-    private static TypeArgumentClosing Closing(TypeAlias alias, IMistType argument)
+    private static TypeArgumentClosing Closing(IHasTypeParameters definition, IMistType argument)
     {
-        return new TypeArgumentClosing(alias.TypeParametersList[0], argument, HandBuiltModel.Node(), TypeSubstitution.ForParameters(alias.TypeParametersList, [argument]));
+        return new TypeArgumentClosing(
+            definition.TypeParametersList[0], argument, HandBuiltModel.Node(), TypeSubstitution.ForParameters(definition.TypeParametersList, [argument]));
     }
 }
 
@@ -464,6 +499,30 @@ internal sealed class OwnedTypeArgumentShapes
         };
 
         return alias;
+    }
+
+    public IHasTypeParameters Newtype(string shape)
+    {
+        var newtype = new Newtype(shape, "Probe", new Scope(null), null, DeclarationFragments.At<NewtypeDeclarationNode>()) { Modifiers = DeclarationFragments.Public };
+        var placeholder = Parameter(newtype, "T");
+        if(shape == "list")
+        {
+            newtype.SourceType = ListOf(placeholder);
+            return newtype;
+        }
+
+        var holder = (ClassType)BaseParameter.DeclaringType!;
+        var clone = Class(shape, DeclarationFragments.Public);
+        clone.TypeParametersList.Add(placeholder);
+        (clone.CloneSource, clone.CloneSourceType) = shape switch
+        {
+            "holder" => (holder, new ConstructedType(holder, [placeholder])),
+            "shelf" => (Shelf, new ConstructedType(Shelf, [placeholder])),
+            "holder-of-array" => (holder, (IMistType)new ConstructedType(holder, [ArrayOf(placeholder)])),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+
+        return clone;
     }
 
     private static Method GenericMethod()

@@ -27,6 +27,12 @@ internal sealed class OwnedTypeArgumentAnalyzer : IProgramAnalyzer
         var reported = new HashSet<(SyntaxNode, object, string)>();
         var expanded = new HashSet<(SyntaxNode, object)>();
         var closures = context.Model.ConstructorConstraintClosures;
+        var cloned = new Dictionary<TypeParameter, ConcreteType>();
+
+        foreach(var clone in context.Program.Types.OfType<ConcreteType>().Where(type => type.CloneSourceType is not null))
+        {
+            clone.TypeParametersList.ForEach(parameter => cloned.TryAdd(parameter, clone));
+        }
 
         foreach(var closing in closures.Closings.Concat(closures.OpenClosings).Concat(BlockClosings(context)).Concat(SlotFillings(context)))
         {
@@ -35,8 +41,10 @@ internal sealed class OwnedTypeArgumentAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            if(closing.Parameter is { DeclaringMethod: null, DeclaringType: TypeAlias or Newtype } && closing.Parameter.DeclaringType is IHasTypeParameters definition)
+            if(OwnedTypes.IsPlaceholder(closing.Parameter))
             {
+                var definition = cloned.TryGetValue(closing.Parameter, out var clone) ? clone : (IHasTypeParameters)closing.Parameter.DeclaringType!;
+
                 if(expanded.Add((closing.Node, definition)))
                 {
                     foreach(var refusal in OwnedTypeArguments.Expansion(definition, closing, clones))
@@ -106,11 +114,11 @@ internal sealed class OwnedTypeArgumentAnalyzer : IProgramAnalyzer
 
                 break;
 
-            case AsyncBlockExpression block:
+            case AsyncBlockExpression { IsTargetTyped: false } block:
                 TaskResult(context, reported, block, block.Type);
                 break;
 
-            case AsyncExpression { IsLift: true } lift:
+            case AsyncExpression { IsLift: true, IsTargetTyped: false } lift:
                 TaskResult(context, reported, lift, lift.Type);
                 break;
         }

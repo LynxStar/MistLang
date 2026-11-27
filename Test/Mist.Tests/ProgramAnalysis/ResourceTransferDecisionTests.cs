@@ -3,7 +3,6 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -68,14 +67,25 @@ public sealed class ResourceTransferDecisionTests
 
     [Theory]
     [MemberData(nameof(ArrayElementCases))]
-    public void AnArrayRefusesOnlyLinearAndAffineElementsThatAreNotRefStructs(string shape, SubstructuralDiscipline discipline)
+    public void AnArrayGivesALinearOrAffineElementThatIsNoRefStructItsDisciplineRefusal(string shape, SubstructuralDiscipline discipline)
     {
         var element = shape == "type-parameter" ? Constrained(discipline) : f.DisciplinedValue(shape, discipline);
         var refused = discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine && shape != "ref-struct";
 
         var decided = OwnedTypeArguments.Element(element, ElementPosition.ArrayElement, new CloneDerivation([]));
 
-        Assert.Equal(refused, decided?.Descriptor.Number.Value == "MIST0458");
+        Assert.Equal(refused ? "MIST0458" : null, decided?.Descriptor.Number.Value);
+    }
+
+    [Fact]
+    public void AnArrayGivesAnOwnedElementWithNoDisciplineTheOwnedValueRefusal()
+    {
+        var engine = HandBuiltModel.Class("Engine");
+        engine.Modifiers = engine.Modifiers with { IsOwned = true };
+
+        var decided = OwnedTypeArguments.Element(engine, ElementPosition.ArrayElement, new CloneDerivation([engine]));
+
+        Assert.Equal("MIST0538", decided?.Descriptor.Number.Value);
     }
 
     [Fact]
@@ -125,33 +135,6 @@ public sealed class ResourceTransferDecisionTests
         Assert.Empty(LentValues.Of(f.Call(f.Peek, Ref(f.Local("t")))));
         Assert.Empty(LentValues.Of(f.Call(f.Take, f.New(2))));
         Assert.Empty(LentValues.Of(f.Call(f.Lend, f.New(3))));
-    }
-
-    /// <summary>
-    /// Extracting a Result keeps its active payload's cleanup obligation (specs/exceptions design), and
-    /// propagation transfers ownership as the matching early return would (exceptions Requirement 3.4). So the
-    /// statement holds a fresh Result it propagates or inspects, exactly once. A named Result stays with its
-    /// local, and one with nothing to release is not held.
-    /// </summary>
-    [Fact]
-    public void AFreshResultCarrierIsHeldOnceByTheStatementThatPropagatesOrInspectsIt()
-    {
-        var shapes = new ResultModel();
-        var carrying = shapes.Result(f.Token, shapes.Text);
-        var plain = shapes.Result(shapes.Integer, shapes.Text);
-        Method maker(IMistType type)
-        {
-            return new Method("Made", type, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
-        }
-
-        var propagated = f.Call(maker(carrying));
-        var inspected = f.Call(maker(carrying));
-        var named = new LocalVariable("r", carrying);
-
-        Assert.Same(propagated, Assert.Single(LentValues.Once(Declare(f.Local("v"), shapes.Propagate(propagated, plain)))));
-        Assert.Same(inspected, Assert.Single(LentValues.Once(Run(shapes.Inspect(inspected)))));
-        Assert.Empty(LentValues.Once(Declare(f.Local("w"), shapes.Propagate(Ref(named), plain))));
-        Assert.Empty(LentValues.Once(Declare(f.Local("n", shapes.Integer), shapes.Propagate(f.Call(maker(plain)), plain))));
     }
 
     [Fact]

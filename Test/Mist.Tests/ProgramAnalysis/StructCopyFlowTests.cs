@@ -61,16 +61,15 @@ public sealed class StructCopyFlowTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public void ACopyIntoANonOwnedBindingLeavesTheOwnedSourceUsable(bool assignment, bool throughField)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFrozenLeaseOfAnOwnedStructLeavesTheOwnedSourceUsable(bool throughField)
     {
         var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
         var model = new HandBuiltModel();
         model.Model.Clones = clones;
         var holder = HandBuiltModel.Class("Holder");
+        holder.Modifiers = holder.Modifiers with { IsOwned = true };
         var field = new Field("Held", type, OwnershipKind.Unrestricted, default) { DeclaringType = holder };
         holder.FieldsList.Add(field);
         var source = new LocalVariable("m", throughField ? holder : type) { Ownership = OwnershipKind.Owned };
@@ -82,23 +81,10 @@ public sealed class StructCopyFlowTests
                 : local;
         }
 
-        var destination = new LocalVariable("q", type);
-        var value = read(0);
-        Statement copy = assignment
-            ? new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), destination), value, type))
-            : new LocalDeclarationStatement(destination, value);
-        var statements = new List<Statement>
-        {
+        var body = HandBuiltModel.Block(
             new LocalDeclarationStatement(source, new NewExpression(HandBuiltModel.Node(), source.Type, [], null, [], [])),
-        };
-        if(assignment)
-        {
-            statements.Add(new LocalDeclarationStatement(destination, new NewExpression(HandBuiltModel.Node(), type, [], null, [], [])));
-        }
-
-        statements.Add(copy);
-        statements.Add(new ExpressionStatement(Call(type, OwnershipKind.Unrestricted, read(40))));
-        var body = HandBuiltModel.Block([.. statements]);
+            new LocalDeclarationStatement(new LocalVariable("q", type) { Ownership = OwnershipKind.Frozen }, read(0)),
+            new ExpressionStatement(Call(type, OwnershipKind.Frozen, read(40))));
 
         Assert.Empty(model.Analyze(new OwnershipAnalyzer(), body));
     }

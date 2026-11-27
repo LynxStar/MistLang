@@ -30,7 +30,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
             var owning = OwningMethod(root, context.Model.Clones);
             var flow = new OwnershipFlow(context, tiers, DeclaringBlocks(root.Root), WithScopes.Of(root.Root), Parents(root.Root), owning, LocalOwnership.For(root.Root),
                 ownedReceiver: root.Member is Method { DeclaredThisTier: ThisTier.Owned });
-            flow.Judge(graph, OwnershipFlow.Nothing);
+            flow.Judge(graph, flow.Entry(root));
 
             if(TierAnalyzer.ChainedParameter(root) is { } chained && root.Member is Constructor { ChainedConstructor: { } target })
             {
@@ -82,7 +82,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
 
     internal static bool YieldsOwned(Expression value, Method? method, Origins origins)
     {
-        if(Origins.IsUnchangeable(value.Type))
+        if(Origins.IsUnchangeable(value.Type) && !OwnedSlots.IsOwnedValue(value.Type))
         {
             return true;
         }
@@ -95,18 +95,28 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
         return method?.DeclaredThisTier == ThisTier.Owned && Unwrapped(value) switch
         {
             ThisExpression => true,
-            FieldReferenceExpression field => ThisTiers.IsOwned(field.Field),
-            MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => ThisTiers.IsOwned(found.Field),
+            FieldReferenceExpression field => OwnedSlots.IsV2(field.Field),
+            MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => OwnedSlots.IsV2(found.Field),
             _ => false,
         };
     }
 
     internal static string? HeldByAnotherOwner(Expression value, Method? method)
     {
+        return HeldBy(value, method, (field, _) => OwnedSlots.IsV2(field));
+    }
+
+    internal static string? HeldInSlot(Expression value, Method? method)
+    {
+        return HeldBy(value, method, OwnedSlots.IsOwned);
+    }
+
+    private static string? HeldBy(Expression value, Method? method, Func<Field, IMistType?, bool> owned)
+    {
         var (field, receiver) = Unwrapped(value) switch
         {
-            FieldReferenceExpression reference when ThisTiers.IsOwned(reference.Field) => (reference.Field.Name, null),
-            MemberAccessExpression { Member: FieldResult found } access when ThisTiers.IsOwned(found.Field) => (found.Field.Name, access.Receiver),
+            FieldReferenceExpression reference when owned(reference.Field, reference.Field.DeclaringType) => (reference.Field.Name, null),
+            MemberAccessExpression { Member: FieldResult found } access when owned(found.Field, access.Receiver.Type) => (found.Field.Name, access.Receiver),
             MemberAccessExpression { Member: PropertyResult { Property: { Modifiers: { IsOwned: true, IsStatic: false } } property } } access => (property.Name, access.Receiver),
             _ => (null, null),
         };
@@ -200,8 +210,12 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
 
     internal static bool Tracked(LocalVariable local)
     {
-        return (local.Ownership == OwnershipKind.Owned && (!ThisTiers.IsValue(local.Type) || ResultTransfers.Payloads(local.Type).Count > 0 || OwnedStructCopies.HoldsOwnedObjects(local.Type)))
-            || Substructural(local.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine;
+        if(Substructural(local.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine)
+        {
+            return true;
+        }
+
+        return local.Ownership == OwnershipKind.Owned && (OwnedSlots.IsOwnedValue(local.Type) || !ThisTiers.IsValue(local.Type) || ResultTransfers.Payloads(local.Type).Count > 0);
     }
 
     internal static SubstructuralDiscipline Substructural(IMistType type)

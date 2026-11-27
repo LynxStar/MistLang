@@ -58,7 +58,6 @@ public sealed class BareRefRefusalTests
     [InlineData("owned binding lent borrowed")]
     [InlineData("plain field of an owned parent")]
     [InlineData("unrestricted local")]
-    [InlineData("inferred local")]
     [InlineData("owned binding by readonly ref")]
     public void WhatIsNeitherAnOwnedBindingNorAnOwnedFieldThatCanChangeIsStillPassed(string program)
     {
@@ -76,18 +75,6 @@ public sealed class BareRefRefusalTests
         var diagnostic = Assert.Single(f.Analyze(new TierAnalyzer(), body));
 
         Assert.Equal("MIST0233", diagnostic.Number.Value);
-    }
-
-    [Fact]
-    public void AnInferredLocalPassedByBareRefLendsNothingAfterwards()
-    {
-        var b = new LocalVariable("b", f.Box) { InfersOwnership = true };
-        var body = HandBuiltModel.Block(Declare(b, Fresh(f.Box)), Pass("Replace", "ref", Ref(b)), Pass("Set", "borrowed", Ref(b, 37)));
-
-        var diagnostic = Assert.Single(f.Analyze(new TierAnalyzer(), body));
-
-        Assert.Equal("MIST0230", diagnostic.Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
     }
 
     private (Block Body, MistType? Owner, object? Member) Program(string program)
@@ -131,9 +118,6 @@ public sealed class BareRefRefusalTests
             case "unrestricted local":
                 var u = new LocalVariable("u", f.Box);
                 return (HandBuiltModel.Block(Declare(u, Static(f.S)), Pass("Keep", "ref", Ref(u))), null, null);
-            case "inferred local":
-                var s = new LocalVariable("s", f.Box) { InfersOwnership = true };
-                return (HandBuiltModel.Block(Declare(s, Fresh(f.Box)), Pass("Keep", "ref", Ref(s))), null, null);
             default:
                 return (HandBuiltModel.Block([.. declareB, Pass("Peek", "readonly ref", Ref(b))]), null, null);
         }

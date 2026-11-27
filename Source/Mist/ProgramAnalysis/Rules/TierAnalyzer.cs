@@ -90,7 +90,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
     {
         var receiver = ThisTiers.ReceiverOf(invocation);
 
-        if(receiver is null || ThisTiers.IsValue(receiver.Type))
+        if(receiver is null || (ThisTiers.IsValue(receiver.Type) && !OwnedSlots.IsOwnedValue(receiver.Type)))
         {
             return;
         }
@@ -132,26 +132,29 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
     /// </summary>
     internal static (string Kind, string Name)? PassedByBareRef(Expression argument, ParameterModifier parameter, CloneDerivation clones, object? root)
     {
-        if(!BareRef(parameter) || clones.Judge(argument.Type).Kind == CloneKind.Unchangeable)
+        if(!BareRef(parameter) || (clones.Judge(argument.Type).Kind == CloneKind.Unchangeable && !OwnedTypes.IsOwnedValue(argument.Type, clones)))
         {
             return null;
         }
 
-        return RefAliases.Of(argument, root).Select(Owned).FirstOrDefault(found => found is not null);
+        return RefAliases.Of(argument, root).Select(place => Owned(place, clones)).FirstOrDefault(found => found is not null);
     }
 
-    private static (string Kind, string Name)? Owned(RefAliases.Aliased place)
+    private static (string Kind, string Name)? Owned(RefAliases.Aliased place, CloneDerivation clones)
     {
         if(!place.Path.IsEmpty)
         {
-            return ThisTiers.IsOwned(place.Path[^1]) ? ("owned field", place.Spelled()!) : null;
+            var holder = place.Path.Length > 1 ? place.Path[^2].Type : place.Root?.Type;
+            return OwnedSlots.IsOwned(place.Path[^1], holder, clones) ? ("owned field", place.Spelled()!) : null;
         }
 
         return place.Root switch
         {
             LocalReferenceExpression { Local: { IsRef: false, Ownership: OwnershipKind.Owned } local } => ("owned binding", local.Name),
-            FieldReferenceExpression { Field: var field } when ThisTiers.IsOwned(field) => ("owned field", field.Name),
-            MemberAccessExpression { Member: FieldResult { Field: var field } } access when ThisTiers.IsOwned(field) => ("owned field", OwnershipFlow.Spelled(access) ?? field.Name),
+            LocalReferenceExpression { Local: { IsRef: false, Ownership: OwnershipKind.Unrestricted } local } when OwnedTypes.IsOwnedValue(local.Type, clones) => ("owned value", local.Name),
+            FieldReferenceExpression { Field: var field } when OwnedSlots.IsOwned(field, field.DeclaringType, clones) => ("owned field", field.Name),
+            MemberAccessExpression { Member: FieldResult { Field: var field } } access when OwnedSlots.IsOwned(field, access.Receiver.Type, clones)
+                => ("owned field", OwnershipFlow.Spelled(access) ?? field.Name),
             _ => null,
         };
     }
@@ -163,7 +166,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
     private static void JudgeAccess(AnalysisContext context, ThisTiers tiers, Expression call, Expression argument, ThisTier required, string target)
     {
-        if(required == ThisTier.None || ThisTiers.IsValue(argument.Type) || OwnedProvenance.SharedExtraction(argument) is not null)
+        if(required == ThisTier.None || (ThisTiers.IsValue(argument.Type) && !OwnedSlots.IsOwnedValue(argument.Type)) || OwnedProvenance.SharedExtraction(argument) is not null)
         {
             return;
         }
@@ -209,7 +212,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
         var refused = byReference
             || destination is OwnershipKind.Owned or OwnershipKind.Frozen or OwnershipKind.Borrowed
-            || (!ThisTiers.IsValue(field.Type) && !Origins.IsUnchangeable(field.Type));
+            || (!ThisTiers.IsValue(field.Type) && !Origins.IsUnchangeable(field.Type)) || OwnedSlots.IsOwnedValue(field.Type);
 
         if(refused)
         {
@@ -235,7 +238,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
         return receiver switch
         {
             LocalReferenceExpression { Local: var local } => Given(local) < required,
-            FieldReferenceExpression { Field: var field } => !ThisTiers.IsOwned(field) && required > ThisTier.None,
+            FieldReferenceExpression { Field: var field } => !OwnedSlots.IsV2(field) && required > ThisTier.None,
             _ => false,
         };
     }

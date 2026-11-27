@@ -184,7 +184,7 @@ internal sealed partial class OwnershipFlow
                 {
                     JudgeArguments(state, CallScope(state), [entry.Value], add.ParametersList);
                 }
-                else if(OwnedProvenance.OwnershipOf(entry.Member) == OwnershipKind.Owned)
+                else if(OwnedProvenance.OwnershipOf(entry.Member, holder: null, OwnedSlots.Clones) == OwnershipKind.Owned)
                 {
                     foreach(var source in LocalOwnership.Sources(entry.Value).Where(Tracked))
                     {
@@ -201,7 +201,7 @@ internal sealed partial class OwnershipFlow
             case { Kind: FlowStepKind.Evaluate, Node: ArrayLiteralExpression literal }:
                 foreach(var element in literal.Elements)
                 {
-                    foreach(var source in LocalOwnership.Sources(element).Where(source => Tracked(source) && !CopiesStruct(source)))
+                    foreach(var source in LocalOwnership.Sources(element).Where(Tracked))
                     {
                         JudgeAction(state, source, element, Action.Move);
                     }
@@ -376,7 +376,7 @@ internal sealed partial class OwnershipFlow
     {
         foreach(var (field, use) in tiers.FieldUses(method))
         {
-            if(!Place.Holds(field))
+            if(!Place.Holds(field, held.Type))
             {
                 continue;
             }

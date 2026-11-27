@@ -299,7 +299,7 @@ public sealed class OwnershipDecisionTests : ProgramModelProbe
             public static void Take(Handle h) { Console.WriteLine(h.Get()); }
             public static void Read(Account a) { Console.WriteLine(a.Read()); }
             public static void Bump(Account a) { a.BumpPlain(); }
-            public static void Twice(Account a) { a.DepositTwice(); }
+            public static void Twice(borrowed Account a) { a.DepositTwice(); }
             public static Account Make() { return new Account(1); }
             public static Cursor Advance(Cursor c) { return new Cursor(c.Pos + 1); }
             public static int Sum(Span<int> s) { return s[0]; }

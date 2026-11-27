@@ -50,7 +50,7 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
             public Vault(owned Config c) { }
         }
 
-        public class Keeper
+        public owned class Keeper
         {
             public owned Config Held;
             public Config Plain;
@@ -60,6 +60,23 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
                 this.Held = new Config();
                 this.Plain = new Config();
             }
+        }
+
+        public owned class Engine
+        {
+            public int Rpm;
+        }
+
+        public owned struct Margin
+        {
+            public Engine Edge;
+        }
+
+        public class Shop
+        {
+            public static owned Margin Give(borrowed Margin m) { return m; }
+
+            public static Margin Lend(borrowed Margin m) { return m; }
         }
 
         public class Seeded
@@ -117,6 +134,8 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
     [Theory]
     [Trait("Tier", "3")]
     [InlineData("var k = new Keeper();\nk.Held = shared;")]
+    [InlineData("var k = new Keeper();\nk.Plain = shared;")]
+    [InlineData("var e = new Engine();\nowned var pair = (new Engine(), 1);\npair.Item1 = e;")]
     [InlineData("owned Config c = new Config();\nc = shared;")]
     public void ANonOwnedSourceIsClonedWhenAssignedToAnOwnedSlot(string statements)
     {
@@ -125,7 +144,6 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
 
     [Theory]
     [Trait("Tier", "3")]
-    [InlineData("var k = new Keeper();\nk.Plain = shared;")]
     [InlineData("var k = new Keeper();\nk.Held = shared.Clone();")]
     [InlineData("var k = new Keeper();\nk.Held = Sink.Produce();")]
     [InlineData("var k = new Keeper();\nk.Held = new Config();")]
@@ -160,6 +178,19 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
     public void AnOwnedFieldReadThroughAHolder_IsClonedOnlyWhereTheHolderIsShared(string statements, bool cloned)
     {
         Assert.Equal(cloned, InitializerOf(statements) is CloneExpression);
+    }
+
+    [Theory]
+    [Trait("Tier", "3")]
+    [InlineData("Give", true)]
+    [InlineData("Lend", false)]
+    public void AStructReturnedOwnedIsConstructedFromItsSource(string member, bool cloned)
+    {
+        var model = BuildModel("", extraTypes: "", extraPreamble: "", out _);
+        var shop = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Shop"]);
+        var returned = Assert.IsType<ReturnStatement>(Assert.Single(shop.MethodsList.Single(method => method.Name == member).Body!.Statements));
+
+        Assert.Equal(cloned, returned.Value is CloneExpression);
     }
 
     private AssignmentExpression LastAssignmentIn(string statements)

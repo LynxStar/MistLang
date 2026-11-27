@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Types;
@@ -436,7 +437,18 @@ internal static class StatementBinder
 
         value = ImplicitConversions.At(value, target, context.ProgramModel.TypeInterner);
 
+        if(!ctx.InLambda && ctx.ExitCodeType is null && returnStatement.RefKeyword is null && ctx.EnclosingMethod is { } member
+            && (member.Modifiers.IsOwned || member.ReturnOwnership == OwnershipKind.Owned) && IsStruct(value.Type))
+        {
+            value = OwnedProvenance.At(context.ProgramModel.Clones, OwnershipKind.Owned, value);
+        }
+
         return new ReturnStatement(value, target, returnStatement.RefKeyword is not null) { IsExitCode = ctx.ExitCodeType is not null };
+    }
+
+    private static bool IsStruct(IMistType type)
+    {
+        return OwnedTypes.Unwrapped(type) is StructType or ConstructedType { Definition: StructType };
     }
 
     private static IfStatement BindIf(IfStatementNode node, BindingContext ctx, BuilderContext context)

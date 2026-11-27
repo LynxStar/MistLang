@@ -75,7 +75,7 @@ internal static class ExpressionBinder
 
                 if(!isCoalescing)
                 {
-                    value = OwnedProvenance.At(context.ProgramModel.Clones, OwnedProvenance.OwnershipOf(target), value);
+                    value = OwnedProvenance.At(context.ProgramModel.Clones, OwnedProvenance.OwnershipOf(target, context.ProgramModel.Clones), value);
                 }
 
                 return new AssignmentExpression(expression, target, value, AssignmentResultType(target, value, isCoalescing), isCoalescing);

@@ -1,10 +1,11 @@
-using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis;
@@ -58,8 +59,10 @@ internal sealed class ThisTiers
                 AssignmentExpression assignment when Deconstructions.Pairs(assignment).Any(pair => WritesOwnedField(pair.Target)) => ThisTier.Borrowed,
                 CompoundAssignmentExpression compound when WritesOwnedField(compound.Target) => ThisTier.Borrowed,
                 SwapExpression or ReplaceExpression when Exchanges.Written(node).Any(WritesOwnedField) => ThisTier.Borrowed,
-                InvocationExpression { Receiver: MemberAccessExpression { Receiver: ThisExpression }, Method: { } callee } invocation
+                InvocationExpression { Method: { } callee } invocation when invocation.Receiver is MemberAccessExpression { Receiver: ThisExpression } || IsImplicit(invocation)
                     => Max(Required(callee), Lent(invocation.Arguments, invocation.Parameters)),
+                InvocationExpression { Method: { } callee } invocation when ReceiverOf(invocation) is { } path && IsOwnedPath(path) && OwnedSlots.IsOwnedValue(path.Type)
+                    => Max(FromPath(Consumes(callee) ? ThisTier.Owned : Required(callee)), Lent(invocation.Arguments, invocation.Parameters)),
                 InvocationExpression invocation => Lent(invocation.Arguments, invocation.Parameters),
                 NewExpression creation => Lent(creation.Arguments, creation.Constructor?.ParametersList),
                 _ => ThisTier.None,
@@ -141,9 +144,78 @@ internal sealed class ThisTiers
             }
         }
 
+        if(ReachesThisWhole(method))
+        {
+            foreach(var field in OwnedFieldsOf(method.DeclaringType))
+            {
+                Record(found, field, writes: true);
+            }
+        }
+
         _ = visitingUses.Remove(method);
         uses[method] = found;
         return found;
+    }
+
+    /// <summary>
+    /// A body that lends <c>this</c> at borrowed or more, binds it to a local, or calls a member of <c>this</c> that another type
+    /// declares can replace any owned field through a path this walk does not follow, so every owned field counts as written.
+    /// </summary>
+    private static bool ReachesThisWhole(Method method)
+    {
+        foreach(var node in BodyWalker.DescendantsAndSelf(method.Body!))
+        {
+            var reached = node switch
+            {
+                InvocationExpression invocation => LendsThis(invocation.Arguments, invocation.Parameters)
+                    || (invocation.Method is { Modifiers.IsStatic: false, DeclaringType: { } declaring } && ReceiverOf(invocation) is null or ThisExpression
+                        && !ReferenceEquals(declaring, method.DeclaringType)),
+                NewExpression creation => LendsThis(creation.Arguments, creation.Constructor?.ParametersList),
+                LocalDeclarationStatement { Initializer: { } value } => OwnershipAnalyzer.Selected(value).Any(leaf => leaf is ThisExpression),
+                AssignmentExpression assignment => Deconstructions.Pairs(assignment)
+                    .Any(pair => pair.Target is LocalReferenceExpression && OwnershipAnalyzer.Selected(pair.Value).Any(leaf => leaf is ThisExpression)),
+                _ => false,
+            };
+
+            if(reached)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool LendsThis(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters)
+    {
+        for(var i = 0; parameters is not null && i < arguments.Count && i < parameters.Count; i++)
+        {
+            if(OwnershipAnalyzer.Unwrapped(arguments[i]) is ThisExpression
+                && (parameters[i].Modifier.Ownership is OwnershipKind.Owned or OwnershipKind.Borrowed || parameters[i].Modifier is { IsRef: true, IsReadonly: false }))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static IEnumerable<Field> OwnedFieldsOf(MemberType? declaring)
+    {
+        var visited = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
+
+        for(var current = declaring as ConcreteType; current is not null && visited.Add(current); current = DefinitionOf(current.BaseType))
+        {
+            foreach(var field in current.FieldsList.Where(field => OwnedSlots.IsOwned(field, current)))
+            {
+                yield return field;
+            }
+        }
+    }
+
+    private static ConcreteType? DefinitionOf(IMistType? type)
+    {
+        return (type is ConstructedType constructed ? constructed.Definition : type) as ConcreteType;
     }
 
     private static void Record(Dictionary<Field, FieldUse> found, Field field, bool writes)
@@ -158,13 +230,43 @@ internal sealed class ThisTiers
 
         for(var i = 0; parameters is not null && i < arguments.Count && i < parameters.Count; i++)
         {
-            if(arguments[i] is ThisExpression self && !IsValue(self.Type))
+            if(arguments[i] is ThisExpression self && (!IsValue(self.Type) || OwnedSlots.IsOwnedValue(self.Type)))
             {
                 lent = Max(lent, LendTier(parameters[i]));
+            }
+            else if(OwnershipAnalyzer.Unwrapped(arguments[i]) is var path && IsOwnedPath(path) && OwnedSlots.IsOwnedValue(path.Type))
+            {
+                lent = Max(lent, FromPath(parameters[i].Modifier.Ownership == OwnershipKind.Owned ? ThisTier.Owned : LendTier(parameters[i])));
             }
         }
 
         return lent;
+    }
+
+    private static ThisTier FromPath(ThisTier demand)
+    {
+        return demand < ThisTier.Borrowed ? demand : ThisTier.Borrowed;
+    }
+
+    private static bool Consumes(Method callee)
+    {
+        return callee.DeclaredThisTier == ThisTier.Owned || callee is { Name: "Drop", ParametersList.Count: 0 };
+    }
+
+    private static bool IsImplicit(InvocationExpression invocation)
+    {
+        return invocation is { Receiver: MethodReferenceExpression, Method: { Modifiers.IsStatic: false, DeclaringType: not null } };
+    }
+
+    private static bool IsOwnedPath(Expression expression)
+    {
+        return expression switch
+        {
+            FieldReferenceExpression { Field: var field } => OwnedSlots.IsOwned(field, field.DeclaringType),
+            MemberAccessExpression { Receiver: var receiver, Member: FieldResult { Field: var field } }
+                => OwnedSlots.IsOwned(field, receiver.Type) && (receiver is ThisExpression || IsOwnedPath(receiver)),
+            _ => false,
+        };
     }
 
     public static ThisTier LendTier(Parameter parameter)
@@ -184,8 +286,7 @@ internal sealed class ThisTiers
 
     private static bool WritesOwnedField(Expression target)
     {
-        return (target is FieldReferenceExpression { Field: { } written } && IsOwned(written))
-            || (target is MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult { Field: { } through } } && IsOwned(through));
+        return IsOwnedPath(target);
     }
 
     public ThisTier Provided(Expression? receiver, object? enclosing)
@@ -195,7 +296,7 @@ internal sealed class ThisTiers
             null => ThisTier.Owned,
             ThisExpression => enclosing is Method { } method and not Constructor ? Required(method) : ThisTier.Owned,
             LocalReferenceExpression local => Declared(local.Local),
-            FieldReferenceExpression field => IsOwned(field.Field) ? ThisTier.Owned : ThisTier.None,
+            FieldReferenceExpression field => OwnedSlots.IsOwned(field.Field, field.Field.DeclaringType) ? ThisTier.Owned : ThisTier.None,
             _ => ThisTier.Owned,
         };
     }
@@ -213,17 +314,12 @@ internal sealed class ThisTiers
         };
     }
 
-    public static bool IsOwned(Field field)
-    {
-        return OwnedProvenance.IsOwned(field);
-    }
-
     public static string? OwnedSlot(Expression target)
     {
         return target switch
         {
-            FieldReferenceExpression { Field: var field } when IsOwned(field) => $"owned field '{field.Name}'",
-            MemberAccessExpression { Member: FieldResult { Field: var field } } when IsOwned(field) => $"owned field '{field.Name}'",
+            FieldReferenceExpression { Field: var field } when OwnedSlots.IsOwned(target) => $"owned field '{field.Name}'",
+            MemberAccessExpression { Member: FieldResult { Field: var field } } when OwnedSlots.IsOwned(target) => $"owned field '{field.Name}'",
             MemberAccessExpression { Member: PropertyResult { Property: { Modifiers: { IsOwned: true, IsStatic: false } } property } } => $"owned property '{property.Name}'",
             PropertyReferenceExpression { Property: { Modifiers: { IsOwned: true, IsStatic: false } } property } => $"owned property '{property.Name}'",
             _ => null,

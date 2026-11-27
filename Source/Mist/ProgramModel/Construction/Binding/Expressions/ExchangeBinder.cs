@@ -131,6 +131,6 @@ internal static class ExchangeBinder
     {
         var interner = context.ProgramModel.TypeInterner;
         var converted = ImplicitConversions.At(NewtypeLiterals.Admit(value, slot.Type, interner)!, slot.Type, interner);
-        return OwnedProvenance.At(context.ProgramModel.Clones, OwnedProvenance.OwnershipOf(slot), converted);
+        return OwnedProvenance.At(context.ProgramModel.Clones, OwnedProvenance.OwnershipOf(slot, context.ProgramModel.Clones), converted);
     }
 }

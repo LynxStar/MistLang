@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -143,7 +144,7 @@ internal sealed class LocalOwnership
                 {
                     if((required > ThisTier.None || !source.IsRoot) && demands.TryGetValue(source.Root, out var known))
                     {
-                        var needed = required == ThisTier.Owned ? ThisTier.Owned : ThisTier.Borrowed;
+                        var needed = required == ThisTier.Owned && !OnNewSlot(source) ? ThisTier.Owned : ThisTier.Borrowed;
                         if(known < needed)
                         {
                             demands[source.Root] = needed;
@@ -176,8 +177,9 @@ internal sealed class LocalOwnership
                 var pinned = places.Any(place => place.Root.IsContextBound) || installed.Any(scope => BodyWalker.DescendantsAndSelf(scope.Body).Contains(declaration)
                     && Sources(scope.Value).Any(place => places.Contains(place)));
                 var later = uses.Later.Contains(local) || pinned;
-                var inferredTier = places.Any(place => !place.IsRoot) ? source
-                    : Choose(source, required, places.Count != 0, later, uses.Overlapping.Contains(local), Exclusive(value), uses.MutatingOverlap.Contains(local));
+                var chosen = Choose(source, required, places.Count != 0, later, uses.Overlapping.Contains(local), Exclusive(value), uses.MutatingOverlap.Contains(local));
+                var inferredTier = places.Exists(OnNewSlot) ? (ThisTier)Math.Min((int)chosen, (int)ThisTier.Borrowed)
+                    : places.Exists(place => !place.IsRoot) ? source : chosen;
                 if(Shared(local))
                 {
                     inferredTier = ThisTier.None;
@@ -255,7 +257,7 @@ internal sealed class LocalOwnership
         return Least(expression, leaf => leaf switch
         {
             LocalReferenceExpression reference => Of(reference.Local),
-            FieldReferenceExpression field => ThisTiers.IsOwned(field.Field) ? ThisTier.Owned : ThisTier.None,
+            FieldReferenceExpression field => OwnedSlots.IsV2(field.Field) ? ThisTier.Owned : ThisTier.None,
             _ => ThisTier.Owned,
         });
     }
@@ -282,13 +284,14 @@ internal sealed class LocalOwnership
         {
             LocalReferenceExpression or FieldReferenceExpression => Provided(leaf),
             PropertyReferenceExpression { Property.Modifiers: { IsOwned: true, IsStatic: false } } => ThisTier.Owned,
-            MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } when ThisTiers.IsOwned(field) => Holder(receiver, lending),
+            MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } when OwnedSlots.IsV2(field) => Holder(receiver, lending),
+            MemberAccessExpression { Member: FieldResult } when !lending && Place.Of(leaf) is { } slot && OnNewSlot(slot) => Holder(((MemberAccessExpression)leaf).Receiver, lending),
             MemberAccessExpression { Member: PropertyResult { Property.Modifiers: { IsOwned: true, IsStatic: false } }, Receiver: var receiver } => Holder(receiver, lending),
-            MemberAccessExpression { Member: FieldResult } => lending && Origins.IsUnchangeable(leaf.Type) ? ThisTier.Owned : ThisTier.None,
+            MemberAccessExpression { Member: FieldResult } => lending && Unchangeable(leaf.Type) ? ThisTier.Owned : ThisTier.None,
             MemberAccessExpression { Member: PropertyResult } or PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression
-                => Origins.IsUnchangeable(leaf.Type) ? ThisTier.Owned : ThisTier.None,
+                => Unchangeable(leaf.Type) ? ThisTier.Owned : ThisTier.None,
             InvocationExpression call when call.Signature is not ({ Modifiers.IsOwned: true } or { ReturnOwnership: OwnershipKind.Owned })
-                && !Exclusive(call) && !CloneCalls.YieldsOwned(call) && !Origins.IsUnchangeable(call.Type) => ThisTier.None,
+                && !Exclusive(call) && !CloneCalls.YieldsOwned(call) && !Unchangeable(call.Type) => ThisTier.None,
             NewExpression creation when IsLeaky(creation) => ThisTier.None,
             _ => ThisTier.Owned,
         });
@@ -318,7 +321,7 @@ internal sealed class LocalOwnership
 
     private bool Shared(LocalVariable local)
     {
-        return ((captured.Contains(local) && !ThisTiers.IsValue(local.Type)) || passedByRef.Contains(local)) && !Origins.IsUnchangeable(local.Type)
+        return ((captured.Contains(local) && (!ThisTiers.IsValue(local.Type) || OwnedSlots.IsOwnedValue(local.Type))) || passedByRef.Contains(local)) && !Unchangeable(local.Type)
             && OwnershipAnalyzer.Substructural(local.Type) is not (SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine);
     }
 
@@ -339,8 +342,18 @@ internal sealed class LocalOwnership
     public static IEnumerable<Place> Sources(Expression expression)
     {
         return OwnershipAnalyzer.Selected(expression).Select(Place.Of).OfType<Place>()
-            .Where(place => place.IsRoot || !ThisTiers.IsValue(place.Type) || OwnershipAnalyzer.Substructural(place.Type) != SubstructuralDiscipline.None)
+            .Where(place => place.IsRoot || !ThisTiers.IsValue(place.Type) || OwnedSlots.IsOwnedValue(place.Type) || OwnershipAnalyzer.Substructural(place.Type) != SubstructuralDiscipline.None)
             .Distinct();
+    }
+
+    private static bool Unchangeable(IMistType type)
+    {
+        return Origins.IsUnchangeable(type) && !OwnedSlots.IsOwnedValue(type);
+    }
+
+    private static bool OnNewSlot(Place place)
+    {
+        return place.Path.Any(field => !OwnedSlots.IsV2(field));
     }
 
     private static bool Exclusive(Expression expression)

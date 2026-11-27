@@ -55,7 +55,7 @@ internal sealed partial class OwnershipFlow
                 HandOff(state, [entry.Value], add.ParametersList, $"'{add.Name}'");
                 break;
 
-            case ObjectInitializerAssignment { IsTargetFailed: false } entry when OwnedProvenance.OwnershipOf(entry.Member) != OwnershipKind.Owned:
+            case ObjectInitializerAssignment { IsTargetFailed: false } entry when OwnedProvenance.OwnershipOf(entry.Member, holder: null, OwnedSlots.Clones) != OwnershipKind.Owned:
                 Escape(state, entry.Value, "store", $"in '{entry.MemberName}'");
                 break;
 
@@ -185,7 +185,7 @@ internal sealed partial class OwnershipFlow
 
     private (LocalVariable Lent, string Tier, string Destination)? LentIn(State state, Expression leaf, Func<LocalVariable, string?> destination)
     {
-        if(ThisTiers.IsValue(leaf.Type) || Origins.IsUnchangeable(leaf.Type))
+        if((ThisTiers.IsValue(leaf.Type) || Origins.IsUnchangeable(leaf.Type)) && !OwnedSlots.IsOwnedValue(leaf.Type))
         {
             return null;
         }
@@ -203,7 +203,7 @@ internal sealed partial class OwnershipFlow
 
                 return null;
 
-            case MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } when Place.Holds(field):
+            case MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } when Place.Holds(field, receiver.Type):
                 return LentIn(state, receiver, destination);
 
             default:

@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
-using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -44,7 +43,7 @@ internal sealed class Place : IEquatable<Place>
             ResultIdentityExpression identity => Of(identity.Operand),
             LocalReferenceExpression { Local: var local } => Of(local),
             MemberAccessExpression { Receiver: var receiver, Member: FieldResult { Field: var field }, Type: var type }
-                when Holds(field) && Of(receiver) is { } holder && (Tracked(holder) || holder.Root.InfersOwnership) => holder.Child(field, type),
+                when Holds(field, receiver.Type) && Of(receiver) is { } holder && (Tracked(holder) || holder.Root.InfersOwnership) => holder.Child(field, type),
             _ => null,
         };
     }
@@ -59,10 +58,27 @@ internal sealed class Place : IEquatable<Place>
         return OwnershipAnalyzer.Tracked(place.Root);
     }
 
-    public static bool Holds(Field field)
+    public static bool Holds(Field field, IMistType? holder)
     {
-        return (ThisTiers.IsOwned(field) && !ThisTiers.IsValue(field.Type) && !Origins.IsUnchangeable(field.Type))
-            || OwnedStructCopies.HoldsOwnedObjects(field.Type);
+        return (OwnedSlots.IsV2(field) && !field.Modifiers.IsStatic && !ThisTiers.IsValue(field.Type) && !Origins.IsUnchangeable(field.Type))
+            || (OwnedSlots.IsOwned(field, holder) && OwnedSlots.IsOwnedValue(field.Type));
+    }
+
+    public static bool HoldsPath(IMistType? root, IEnumerable<Field> path)
+    {
+        var holder = root;
+
+        foreach(var field in path)
+        {
+            if(!Holds(field, holder))
+            {
+                return false;
+            }
+
+            holder = field.Type;
+        }
+
+        return true;
     }
 
     public Place Child(Field field)

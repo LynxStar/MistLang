@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -59,27 +60,32 @@ internal static class OwnedProvenance
         return adjusted;
     }
 
-    public static OwnershipKind OwnershipOf(Expression target)
+    public static OwnershipKind OwnershipOf(Expression target, CloneDerivation clones)
     {
         return target switch
         {
             LocalReferenceExpression { Local: { IsRef: false } local } => local.Ownership,
-            FieldReferenceExpression { Field: var field } => IsOwned(field) ? OwnershipKind.Owned : OwnershipKind.Unrestricted,
+            FieldReferenceExpression { Field: var field } => IsOwnedSlot(field, field.DeclaringType, clones) ? OwnershipKind.Owned : OwnershipKind.Unrestricted,
             BackingFieldReferenceExpression { Property: var backed } => IsOwned(backed) ? OwnershipKind.Owned : OwnershipKind.Unrestricted,
             PropertyReferenceExpression { Property: var property } => IsOwned(property) ? OwnershipKind.Owned : OwnershipKind.Unrestricted,
-            MemberAccessExpression { Member: var member } => OwnershipOf(member),
+            MemberAccessExpression { Member: var member, Receiver: var receiver } => OwnershipOf(member, receiver.Type, clones),
             _ => OwnershipKind.Unrestricted,
         };
     }
 
-    public static OwnershipKind OwnershipOf(LookupResult? member)
+    public static OwnershipKind OwnershipOf(LookupResult? member, IMistType? holder, CloneDerivation clones)
     {
         return member switch
         {
-            FieldResult { Field: var field } when IsOwned(field) => OwnershipKind.Owned,
+            FieldResult { Field: var field } when IsOwnedSlot(field, holder, clones) => OwnershipKind.Owned,
             PropertyResult { Property: var property } when IsOwned(property) => OwnershipKind.Owned,
             _ => OwnershipKind.Unrestricted,
         };
+    }
+
+    public static bool IsOwnedSlot(Field field, IMistType? holder, CloneDerivation clones)
+    {
+        return OwnedSlots.IsOwned(field, holder, clones);
     }
 
     public static bool IsOwned(Field field)

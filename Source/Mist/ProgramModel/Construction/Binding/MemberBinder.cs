@@ -99,7 +99,7 @@ internal static class MemberBinder
             foreach(var field in concreteType.FieldsList)
             {
                 field.Initializer = AtSlot(
-                    OwnedProvenance.IsOwned(field), BodyBinder.BindInitializer(field.Initializer, field.Type, memberType.Scope, context), context);
+                    OwnedProvenance.IsOwnedSlot(field, concreteType, context.ProgramModel.Clones), BodyBinder.BindInitializer(field.Initializer, field.Type, memberType.Scope, context), context);
                 context.StorageWrites.MarkComplete(field);
             }
 
@@ -158,7 +158,7 @@ internal static class MemberBinder
     {
         if(declaring.FieldsList.Find(f => f.Name == entry.FieldName) is { } field)
         {
-            entry.Value = AtSlot(OwnedProvenance.IsOwned(field), BodyBinder.BindInitializer(entry.Value, field.Type, enclosing.Scope, context), context)!;
+            entry.Value = AtSlot(OwnedProvenance.IsOwnedSlot(field, declaring, context.ProgramModel.Clones), BodyBinder.BindInitializer(entry.Value, field.Type, enclosing.Scope, context), context)!;
         }
     }
 

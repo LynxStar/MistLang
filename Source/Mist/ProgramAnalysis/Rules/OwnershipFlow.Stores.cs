@@ -33,7 +33,7 @@ internal sealed partial class OwnershipFlow
     {
         foreach(var selected in OwnershipAnalyzer.Selected(value))
         {
-            if(!holder && (ThisTiers.IsValue(selected.Type) || Origins.IsUnchangeable(selected.Type)))
+            if(!holder && (ThisTiers.IsValue(selected.Type) || Origins.IsUnchangeable(selected.Type)) && !OwnedSlots.IsOwnedValue(selected.Type))
             {
                 continue;
             }
@@ -94,7 +94,7 @@ internal sealed partial class OwnershipFlow
             return place.Root is { } root ? OwnedStoreSources(root, seen, holder) : [];
         }
 
-        if(!place.Path.All(Place.Holds))
+        if(!Place.HoldsPath(place.Root?.Type, place.Path))
         {
             return [];
         }
@@ -105,7 +105,7 @@ internal sealed partial class OwnershipFlow
 
     private Field? RefusedAliasStore(LocalReferenceExpression target, Expression value)
     {
-        return AliasedField(target.Local, []) is { } field && !ThisTiers.IsOwned(field) && OwnedStoreSources(value).Any() ? field : null;
+        return AliasedField(target.Local, []) is { } field && !OwnedSlots.IsV2(field) && OwnedStoreSources(value).Any() ? field : null;
     }
 
     private Field? AliasedField(LocalVariable alias, HashSet<LocalVariable> seen)
@@ -133,7 +133,7 @@ internal sealed partial class OwnershipFlow
     {
         return OwnershipAnalyzer.Unwrapped(expression) switch
         {
-            MemberAccessExpression { Receiver: var receiver, Member: FieldResult { Field: var field } } when Place.Holds(field) => (receiver, field.Name),
+            MemberAccessExpression { Receiver: var receiver, Member: FieldResult { Field: var field } } when Place.Holds(field, receiver.Type) => (receiver, field.Name),
             MemberAccessExpression { Receiver: var receiver, Member: PropertyResult { Property: var property } } when Holds(property) => (receiver, property.Name),
             _ => null,
         };
@@ -148,10 +148,10 @@ internal sealed partial class OwnershipFlow
     {
         return OwnershipAnalyzer.Unwrapped(expression) switch
         {
-            FieldReferenceExpression { Field: var field } when ThisTiers.IsOwned(field) => field.Name,
+            FieldReferenceExpression { Field: var field } when OwnedSlots.IsOwned(field, field.DeclaringType) => field.Name,
             PropertyReferenceExpression { Property: var property } when Holds(property) => property.Name,
             BackingFieldReferenceExpression { Property: var backed } when OwnedProvenance.IsOwned(backed) => backed.Name,
-            MemberAccessExpression { Receiver: var receiver, Member: FieldResult { Field: var field } } when ThisTiers.IsOwned(field) => PathUnderThis(receiver, field.Name),
+            MemberAccessExpression { Receiver: var receiver, Member: FieldResult { Field: var field } } when OwnedSlots.IsOwned(field, receiver.Type) => PathUnderThis(receiver, field.Name),
             MemberAccessExpression { Receiver: var receiver, Member: PropertyResult { Property: var property } } when Holds(property) => PathUnderThis(receiver, property.Name),
             _ => null,
         };

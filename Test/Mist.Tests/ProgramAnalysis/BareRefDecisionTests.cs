@@ -32,13 +32,12 @@ public sealed class BareRefDecisionTests
     [InlineData("owned local", "readonly ref", null, null)]
     [InlineData("owned local", "borrowed", null, null)]
     [InlineData("owned local", "owned", null, null)]
-    [InlineData("owned local", "", null, null)]
     [InlineData("owned local of a struct holding an int", "ref", null, null)]
     [InlineData("owned local of an int", "ref", null, null)]
     [InlineData("owned local of a string", "ref", null, null)]
     [InlineData("plain field of an owned local", "ref", null, null)]
     [InlineData("unrestricted local", "ref", null, null)]
-    [InlineData("inferred local", "ref", null, null)]
+    [InlineData("untiered local of an owned type", "ref", "owned value", "q")]
     [InlineData("borrowed parameter", "ref", null, null)]
     [InlineData("ref local", "ref", null, null)]
     [InlineData("static field", "ref", null, null)]
@@ -49,19 +48,16 @@ public sealed class BareRefDecisionTests
         Assert.Equal(kind is null ? null : (kind, name!), refused);
     }
 
-    [Theory]
-    [InlineData("ref", ThisTier.None)]
-    [InlineData("out", ThisTier.None)]
-    [InlineData("readonly ref", ThisTier.Owned)]
-    [InlineData("", ThisTier.Owned)]
-    public void AnInferredLocalPassedByBareRefHoldsNothingAsOwned(string parameter, ThisTier inferred)
+    [Fact]
+    public void AnInferredLocalOfAnOwnedTypeLentByReadonlyRefStaysOwned()
     {
-        var b = new LocalVariable("b", f.Box) { InfersOwnership = true };
-        var pass = new Method("Pass", f.Model.Type("Void"), [new Parameter("x", f.Box, Tier(parameter))], new MemberModifiers { IsStatic = true });
-        var set = new Method("Set", f.Model.Type("Void"), [new Parameter("x", f.Box, Tier("borrowed"))], new MemberModifiers { IsStatic = true });
-        var block = HandBuiltModel.Block(Declare(b, Fresh(f.Box)), Run(Call(pass, null, 0, Ref(b))), Run(Call(set, null, 0, Ref(b))));
+        var box = OwnedClass("Box");
+        var b = new LocalVariable("b", box) { InfersOwnership = true };
+        var pass = new Method("Pass", f.Model.Type("Void"), [new Parameter("x", box, Tier("readonly ref"))], new MemberModifiers { IsStatic = true });
+        var set = new Method("Set", f.Model.Type("Void"), [new Parameter("x", box, Tier("borrowed"))], new MemberModifiers { IsStatic = true });
+        var block = HandBuiltModel.Block(Declare(b, Fresh(box)), Run(Call(pass, null, 0, Ref(b))), Run(Call(set, null, 0, Ref(b))));
 
-        Assert.Equal(inferred, LocalOwnership.For(block).Of(b));
+        Assert.Equal(ThisTier.Owned, LocalOwnership.For(block).Of(b));
     }
 
     private Expression Argument(string argument)
@@ -82,17 +78,23 @@ public sealed class BareRefDecisionTests
             "owned local of a string" => Ref(new LocalVariable("s", f.Model.Type("String")) { Ownership = OwnershipKind.Owned }),
             "plain field of an owned local" => Access(Ref(owned), f.In),
             "unrestricted local" => Ref(new LocalVariable("b", f.Box)),
-            "inferred local" => Ref(new LocalVariable("b", f.Box) { InfersOwnership = true }),
+            "untiered local of an owned type" => Ref(new LocalVariable("q", OwnedClass("Q")) { InfersOwnership = true }),
             "borrowed parameter" => Ref(Parameter("b", f.Box, Tier("borrowed"))),
             "ref local" => Ref(new LocalVariable("r", f.Box) { IsRef = true, Ownership = OwnershipKind.Owned }),
             _ => Static(f.S),
         };
     }
 
+    private static ClassType OwnedClass(string name)
+    {
+        var type = HandBuiltModel.Class(name);
+        type.Modifiers = DeclarationFragments.Public with { IsOwned = true };
+        return type;
+    }
+
     private Expression OfOwnedType()
     {
-        var type = HandBuiltModel.Class("Q");
-        type.Modifiers = DeclarationFragments.Public with { IsOwned = true };
+        var type = OwnedClass("Q");
         return Access(Ref(new LocalVariable("q", type) { Ownership = OwnershipKind.Owned }), Member(type, "In", f.Box));
     }
 

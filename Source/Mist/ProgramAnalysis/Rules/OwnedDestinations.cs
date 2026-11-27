@@ -25,7 +25,7 @@ internal static class OwnedDestinations
 
         switch(root.Member)
         {
-            case Field field when ReferenceEquals(field.Initializer, root.Root) && ThisTiers.IsOwned(field):
+            case Field field when ReferenceEquals(field.Initializer, root.Root) && OwnedSlots.IsOwned(field, field.DeclaringType):
                 Require(context, field.Initializer, $"owned field '{field.Name}'", method, origins);
                 break;
 
@@ -78,7 +78,7 @@ internal static class OwnedDestinations
                 Require(context, compound, destination, method, origins);
                 break;
 
-            case ObjectInitializerAssignment { IsTargetFailed: false, Add: null } entry when !storesJudgedByPurity && Destination(entry.Member) is { } destination:
+            case ObjectInitializerAssignment { IsTargetFailed: false, Add: null } entry when !storesJudgedByPurity && Destination(entry.Member, holder: null) is { } destination:
                 Require(context, entry.Value, destination, method, origins);
                 break;
 
@@ -143,7 +143,7 @@ internal static class OwnedDestinations
 
             switch(entry)
             {
-                case DefaultValueEntry valued when field is not null && ThisTiers.IsOwned(field):
+                case DefaultValueEntry valued when field is not null && OwnedSlots.IsOwned(field, holder):
                     Require(context, valued.Value, $"owned field '{field.Name}'", null, new Origins(valued.Value, null, ScopeKind.Readonly));
                     break;
 
@@ -175,9 +175,9 @@ internal static class OwnedDestinations
     {
         return target switch
         {
-            FieldReferenceExpression { Field: var field } when ThisTiers.IsOwned(field) => $"owned field '{field.Name}'",
+            FieldReferenceExpression { Field: var field } when OwnedSlots.IsOwned(field, field.DeclaringType) => $"owned field '{field.Name}'",
             BackingFieldReferenceExpression { Property: { Modifiers: { IsOwned: true, IsStatic: false } } backed } => $"owned property '{backed.Name}'",
-            MemberAccessExpression { Member: var member } => Destination(member),
+            MemberAccessExpression { Member: var member, Receiver: var receiver } => Destination(member, receiver.Type),
             PropertyReferenceExpression { Property: { Modifiers: { IsOwned: true, IsStatic: false } } property } => $"owned property '{property.Name}'",
             LocalReferenceExpression { Local: { IsRef: true } local } when origins.ReferentOf(local) is { } referent && origins.IsOwnedSlot(referent) => $"the owned slot '{local.Name}' refers to",
             InvocationExpression { Signature: { Modifiers.IsRef: true } called } => $"the slot '{called.Name}' returns a reference to",
@@ -185,11 +185,11 @@ internal static class OwnedDestinations
         };
     }
 
-    private static string? Destination(LookupResult? member)
+    private static string? Destination(LookupResult? member, IMistType? holder)
     {
         return member switch
         {
-            FieldResult { Field: var field } when ThisTiers.IsOwned(field) => $"owned field '{field.Name}'",
+            FieldResult { Field: var field } when OwnedSlots.IsOwned(field, holder) => $"owned field '{field.Name}'",
             PropertyResult { Property: { Modifiers: { IsOwned: true, IsStatic: false } } property } => $"owned property '{property.Name}'",
             _ => null,
         };
@@ -199,25 +199,32 @@ internal static class OwnedDestinations
     {
         var locals = LocalOwnership.For(context.RootOf(value) ?? value);
         var localSource = Unwrapped(value) as LocalReferenceExpression;
-        if((localSource is { Local.InfersOwnership: true } inferred && locals.Of(inferred.Local) < ThisTier.Owned && !Origins.IsUnchangeable(value.Type) && !ThisTiers.IsValue(value.Type))
+        if((localSource is { Local.InfersOwnership: true } inferred && locals.Of(inferred.Local) < ThisTier.Owned && NeedsAnOwner(value.Type))
             || (!OwnershipAnalyzer.YieldsOwned(value, method, origins) && !(localSource is { Local.InfersOwnership: true } inferredOwner && locals.Of(inferredOwner.Local) == ThisTier.Owned)))
         {
             context.Report(
                 ProgramAnalysisDiagnostics.OwnedSourceNotOwned, value.Node, [value], new NameValue(destination),
                 new NameValue(OwnershipAnalyzer.Unowned(value) + WhyNotCloned(context, value.Type)));
         }
-        else if(!extracts && OwnershipAnalyzer.HeldByAnotherOwner(value, method) is { } field && Place.Of(Unwrapped(value)) is not { IsRoot: false })
+        else if(!extracts && !OwnedTypes.IsCopyable(value.Type, context.Model.Clones) && OwnershipAnalyzer.HeldInSlot(value, method) is { } field
+            && Place.Of(Unwrapped(value)) is not { IsRoot: false })
         {
             context.Report(
                 ProgramAnalysisDiagnostics.OwnedSourceNotOwned, value.Node, [value], new NameValue(destination),
                 new NameValue($"owned field '{field}' still holds it, and only an owned binding may take a value out of one"));
         }
-        else if(Unwrapped(value) is LocalReferenceExpression { Local: var local } && !OwnershipAnalyzer.Tracked(local) && !(local.InfersOwnership && locals.Of(local) == ThisTier.Owned) && !Origins.IsUnchangeable(local.Type))
+        else if(Unwrapped(value) is LocalReferenceExpression { Local: var local } && !OwnershipAnalyzer.Tracked(local) && !(local.InfersOwnership && locals.Of(local) == ThisTier.Owned)
+            && OwnershipFlow.Changeable(local.Type))
         {
             context.Report(
                 ProgramAnalysisDiagnostics.OwnedSourceNotOwned, value.Node, [value], new NameValue(destination),
                 new NameValue($"local '{local.Name}' is not an owned binding, so nothing stops it being used after the move"));
         }
+    }
+
+    private static bool NeedsAnOwner(IMistType type)
+    {
+        return (!Origins.IsUnchangeable(type) && !ThisTiers.IsValue(type)) || OwnedSlots.IsOwnedValue(type);
     }
 
     private static void RequireDerivable(AnalysisContext context, InvocationExpression invocation)

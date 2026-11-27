@@ -401,17 +401,17 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
     private static bool Keeps(Expression target)
     {
-        return ThisTiers.OwnedSlot(target) is not null || target switch
+        return target switch
         {
             FieldReferenceExpression { Field: var field } => Keeps(field),
             MemberAccessExpression { Member: FieldResult { Field: var field } } => Keeps(field),
-            _ => false,
+            _ => ThisTiers.OwnedSlot(target) is not null,
         };
     }
 
     private static bool Keeps(Field field)
     {
-        return !field.Modifiers.IsStatic && (ThisTiers.IsOwned(field) || IsTracked(field.Type));
+        return !field.Modifiers.IsStatic && (OwnedSlots.IsV2(field) || IsTracked(field.Type));
     }
 
     private IEnumerable<(object, bool, Expression)> Passed(

@@ -88,6 +88,29 @@ internal sealed partial class OwnershipFlow(
         ImmutableDictionary<Block, ImmutableHashSet<object>> Installed,
         ImmutableDictionary<Place, ImmutableHashSet<object>> Values);
 
+    public State Entry(SourceRoot root)
+    {
+        if(root.Member is not Constructor { ChainedConstructor: { } target, Body: { } body } constructor || !ReferenceEquals(body, root.Root))
+        {
+            return Nothing;
+        }
+
+        var state = Nothing;
+
+        for(var i = 0; i < constructor.ChainArgumentsList.Count && i < target.ParametersList.Count; i++)
+        {
+            var argument = constructor.ChainArgumentsList[i];
+
+            if(target.ParametersList[i].Modifier.Ownership == OwnershipKind.Owned)
+            {
+                state = LocalOwnership.Sources(argument).Where(Tracked)
+                    .Aggregate(state, (current, source) => current with { Moved = current.Moved.SetItem(source, new Moved(argument, Dropped: false)) });
+            }
+        }
+
+        return state;
+    }
+
     public State Join(State left, State right)
     {
         var moved = left.Moved;
@@ -247,7 +270,7 @@ internal sealed partial class OwnershipFlow(
                 return state;
 
             case { Kind: FlowStepKind.Evaluate, Node: ReturnStatement { Value: { } returned } }:
-                return LocalOwnership.Sources(returned).Where(source => owning is not null || !CopiesStruct(source)).Aggregate(state, (current, source) => Move(current, source, returned));
+                return LocalOwnership.Sources(returned).Aggregate(state, (current, source) => Move(current, source, returned));
 
             case { Kind: FlowStepKind.Evaluate, Node: TupleLiteralExpression tuple }:
                 return tuple.Elements.Aggregate(state, (kept, element) => Keep(kept, element, "a tuple"));
@@ -287,7 +310,7 @@ internal sealed partial class OwnershipFlow(
                     return MoveArguments(state, [entry.Value], add.ParametersList);
                 }
 
-                if(OwnedProvenance.OwnershipOf(entry.Member) == OwnershipKind.Owned)
+                if(OwnedProvenance.OwnershipOf(entry.Member, holder: null, OwnedSlots.Clones) == OwnershipKind.Owned)
                 {
                     return LocalOwnership.Sources(entry.Value).Aggregate(state, (current, source) => Move(current, source, entry.Value));
                 }
@@ -297,7 +320,7 @@ internal sealed partial class OwnershipFlow(
             case { Kind: FlowStepKind.Evaluate, Node: ArrayLiteralExpression literal }:
                 foreach(var element in literal.Elements)
                 {
-                    state = LocalOwnership.Sources(element).Where(source => !CopiesStruct(source)).Aggregate(state, (current, source) => Move(current, source, element));
+                    state = LocalOwnership.Sources(element).Aggregate(state, (current, source) => Move(current, source, element));
                 }
 
                 return state;
@@ -383,7 +406,7 @@ internal sealed partial class OwnershipFlow(
         foreach(var source in LocalOwnership.Sources(argument))
         {
             var values = ValuesOf(state.Values, source);
-            foreach(var holder in state.Values.Keys.Where(place => place.IsRoot && Tracked(place) && !Origins.IsUnchangeable(place.Root.Type)
+            foreach(var holder in state.Values.Keys.Where(place => place.IsRoot && Tracked(place) && Changeable(place.Root.Type)
                 && ValuesOf(state.Values, place).Overlaps(values)))
             {
                 state = Share(state, holder.Root, $"'{holder.Display}' was handed to {recipient} without a move, so another holder may still reach it", null);
@@ -408,9 +431,9 @@ internal sealed partial class OwnershipFlow(
         return OwnershipAnalyzer.Unwrapped(value) switch
         {
             LocalReferenceExpression { Local: { Ownership: OwnershipKind.Owned } local }
-                when Tracked(Place.Of(local)) && !Origins.IsUnchangeable(local.Type) => (local, null),
+                when Tracked(Place.Of(local)) && Changeable(local.Type) => (local, null),
             MemberAccessExpression { Receiver: LocalReferenceExpression { Local: { Ownership: OwnershipKind.Owned } holder }, Member: FieldResult { Field: var field } }
-                when Tracked(Place.Of(holder)) && ThisTiers.IsOwned(field) && !Origins.IsUnchangeable(field.Type) => (holder, field),
+                when Tracked(Place.Of(holder)) && OwnedSlots.IsOwned(field, holder.Type) && Changeable(field.Type) => (holder, field),
             _ => null,
         };
     }
@@ -458,7 +481,7 @@ internal sealed partial class OwnershipFlow(
 
     private State Settle(State state, Place held, Method method)
     {
-        var touched = tiers.FieldUses(method).Keys.Where(Place.Holds).Select(held.Child).ToList();
+        var touched = tiers.FieldUses(method).Keys.Where(field => Place.Holds(field, held.Type)).Select(held.Child).ToList();
 
         return state with { Moved = state.Moved.RemoveRange(state.Moved.Keys.Where(moved => touched.Exists(child => child.Equals(moved) || child.IsAncestorOf(moved)))) };
     }
@@ -511,25 +534,21 @@ internal sealed partial class OwnershipFlow(
         };
     }
 
-    private static bool CopiesStruct(Place source)
-    {
-        return ThisTiers.IsValue(source.Type) && OwnershipAnalyzer.Substructural(source.Type) == SubstructuralDiscipline.None;
-    }
-
     private bool MovesInto(LocalVariable recipient, Place source)
     {
-        if(CopiesStruct(source))
-        {
-            return recipient.Ownership == OwnershipKind.Owned;
-        }
-
         return Place.Tracked(source) || recipient.Ownership == OwnershipKind.Owned
             || (recipient.InfersOwnership && locals.Of(recipient) == ThisTier.Owned);
     }
 
     private bool Tracked(Place place)
     {
-        return Place.Tracked(place) || (place.Root.InfersOwnership && locals.Of(place.Root) == ThisTier.Owned && !ThisTiers.IsValue(place.Root.Type) && !Origins.IsUnchangeable(place.Root.Type));
+        return Place.Tracked(place) || (place.Root.InfersOwnership && locals.Of(place.Root) == ThisTier.Owned
+            && ((!ThisTiers.IsValue(place.Root.Type) && !Origins.IsUnchangeable(place.Root.Type)) || OwnedSlots.IsOwnedValue(place.Root.Type)));
+    }
+
+    internal static bool Changeable(IMistType type)
+    {
+        return !Origins.IsUnchangeable(type) || OwnedSlots.IsOwnedValue(type);
     }
 
     private static bool IsDrop(InvocationExpression invocation)

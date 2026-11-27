@@ -154,7 +154,7 @@ public sealed class OwnedProvenanceTests
     [InlineData("ref-local", OwnershipKind.Unrestricted)]
     public void AStoreIsReadAtTheTierItsSlotPromises(string slot, OwnershipKind expected)
     {
-        Assert.Equal(expected, OwnedProvenance.OwnershipOf(new Holders().Slot(slot)));
+        Assert.Equal(expected, OwnedProvenance.OwnershipOf(new Holders().Slot(slot), new CloneDerivation([])));
     }
 
     private sealed class Holders

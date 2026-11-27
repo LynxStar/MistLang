@@ -30,7 +30,7 @@ public sealed class RelevantWithCleanupTests
     }
 
     [Fact]
-    public void AnExplicitRelevantTaskDropAwaitsTheResultAndRetainsTheLexicalAwait()
+    public void AnExplicitRelevantTaskDropAwaitsTheResultAndIsTheTasksOnlyCompletion()
     {
         var task = new ClassType("Task<>", "Standard", new Scope(null), null, null)
         { Modifiers = new MemberModifiers { IsIntrinsic = true, Discipline = SubstructuralDiscipline.Relevant } };
@@ -45,8 +45,8 @@ public sealed class RelevantWithCleanupTests
         var emitted = EmittedMethod(f.Function("Run", body));
 
         Assert.Contains("int v = await task;", emitted, StringComparison.Ordinal);
-        Assert.Contains("finally", emitted, StringComparison.Ordinal);
-        Assert.EndsWith("await task;\n}", emitted, StringComparison.Ordinal);
+        _ = Assert.Single(emitted.Split("await ", StringSplitOptions.None).Skip(1));
+        Assert.DoesNotContain("finally", emitted, StringComparison.Ordinal);
         Assert.DoesNotContain("GetAwaiter", emitted, StringComparison.Ordinal);
     }
 

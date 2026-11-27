@@ -184,7 +184,7 @@ internal static class LifetimeLowering
     /// </summary>
     public static void ReleasedAtExit(LocalDeclarationStatement declaration, LifetimeRelease release)
     {
-        if(released is not null && release is LifetimeRelease.AtExit && !Active.Covers(declaration) && !DropInsertion.IsAwaitable(declaration.Local.Type))
+        if(released is not null && release is LifetimeRelease.AtExit && !Active.Covers(declaration))
         {
             _ = released.Add(declaration.Local);
         }
@@ -253,6 +253,14 @@ internal static class LifetimeLowering
         foreach(var (_, owned, receiver) in marks)
         {
             writer.Append(owned ? "MistOwnership.Taken(" : receiver is null ? "MistOwnership.Handed(" : $"MistOwnership.HandedTo({receiver}, ");
+        }
+    }
+
+    public static void Set(IReadOnlyList<(string Flag, bool Owned, string? Receiver)> marks, CSharpWriter writer)
+    {
+        foreach(var (flag, owned, _) in marks)
+        {
+            writer.Append($"; {flag} = {(owned ? "true" : "false")}");
         }
     }
 

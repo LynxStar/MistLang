@@ -50,6 +50,21 @@ internal static partial class BodyEmitter
         EmitBlock(block, [], writer, diagnostics);
     }
 
+    public static void EmitSynchronousBlock(Block block, IEnumerable<string> parameterNames, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var enclosing = blockingAwaits;
+        blockingAwaits = true;
+
+        try
+        {
+            EmitBlock(block, parameterNames, writer, diagnostics);
+        }
+        finally
+        {
+            blockingAwaits = enclosing;
+        }
+    }
+
     public static void EmitBlock(
         Block block, IEnumerable<string> parameterNames, CSharpWriter writer, DiagnosticBag diagnostics)
     {
@@ -83,7 +98,9 @@ internal static partial class BodyEmitter
         MemberType? owner = null, IEnumerable<string>? additionalParameterNames = null, bool capturesContext = false)
     {
         var previous = enclosingType;
+        var enclosingBlocking = blockingAwaits;
         enclosingType = owner ?? method.DeclaringType ?? previous;
+        blockingAwaits |= !method.Modifiers.IsAsync && !TaskReleases.CanAwait(method);
         try
         {
             using var keys = capturesContext ? null : ContextKeyWitnesses.Entering(method);
@@ -99,6 +116,7 @@ internal static partial class BodyEmitter
         finally
         {
             enclosingType = previous;
+            blockingAwaits = enclosingBlocking;
         }
     }
 
@@ -340,12 +358,12 @@ internal static partial class BodyEmitter
 
     private static string Released(string name, IMistType type, bool full = false)
     {
-        if(!DropInsertion.IsAwaitable(type))
+        if(!TaskResult.Awaits(type))
         {
             return full ? $"{DropInsertion.DropChain(name, type)};" : $"{DropInsertion.ScopeExitChain(name, type)};";
         }
 
-        return blockingAwaits ? $"{name}.GetAwaiter().GetResult();" : $"await {name};";
+        return TaskReleases.Completion(name, type, blockingAwaits);
     }
 
     private static IReadOnlyList<Statement> Remainder(IReadOnlyList<Statement> statements, int from)
@@ -1031,6 +1049,13 @@ internal static partial class BodyEmitter
     {
         if(LifetimeLowering.MarksAfter(expression) is { Count: > 0 } marks)
         {
+            if(expression is SwapExpression)
+            {
+                EmitUnmarked(expression, writer, diagnostics);
+                LifetimeLowering.Set(marks, writer);
+                return;
+            }
+
             LifetimeLowering.Open(marks, writer);
             EmitUnmarked(expression, writer, diagnostics);
             LifetimeLowering.Close(marks, writer);
@@ -1131,14 +1156,23 @@ internal static partial class BodyEmitter
             // other way to spell one. A value task is CONSTRUCTED FROM that task rather than run
             // separately: ValueTask has no Run of its own, and wrapping is what its constructor is for.
             case AsyncBlockExpression asyncBlock:
-                writer.Append(asyncBlock.IsValueTask
-                    ? $"new {TypeNameEmitter.Emit(asyncBlock.Type)}(System.Threading.Tasks.Task.Run(() =>"
-                    : "System.Threading.Tasks.Task.Run(() =>");
+                var awaits = AsyncLifts.NeedsAwait(asyncBlock.Body) || TaskReleases.OwesAwait(asyncBlock.Body);
+                var run = awaits ? "System.Threading.Tasks.Task.Run(async () =>" : "System.Threading.Tasks.Task.Run(() =>";
+                writer.Append(asyncBlock.IsValueTask ? $"new {TypeNameEmitter.Emit(asyncBlock.Type)}({run}" : run);
                 writer.AppendLine();
+                var blocking = blockingAwaits;
+                blockingAwaits = !awaits;
 
-                using(writer.Block())
+                try
                 {
-                    EmitReturningUnit(false, asyncBlock.Body, writer, diagnostics);
+                    using(writer.Block())
+                    {
+                        EmitReturningUnit(false, asyncBlock.Body, writer, diagnostics);
+                    }
+                }
+                finally
+                {
+                    blockingAwaits = blocking;
                 }
 
                 writer.Append(asyncBlock.IsValueTask ? "))" : ")");

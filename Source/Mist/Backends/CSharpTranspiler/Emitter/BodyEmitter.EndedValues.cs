@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 
@@ -87,6 +88,9 @@ internal static partial class BodyEmitter
         writer.Append(assignment.Target is LocalReferenceExpression { Local: var local } ? LocalNames.Of(local) : Render(assignment.Target, diagnostics));
         writer.Append(", ");
         EmitEntering(assignment.Value, assignment.Target.Type, writer, diagnostics);
-        writer.Append($", {owned}, static {old} => {DropInsertion.ScopeExitChain(old, assignment.Target.Type)})");
+        var ending = TaskResult.Awaits(assignment.Target.Type)
+            ? $"{{ {TaskReleases.Completion(old, assignment.Target.Type, blocking: true)} }}"
+            : DropInsertion.ScopeExitChain(old, assignment.Target.Type);
+        writer.Append($", {owned}, static {old} => {ending})");
     }
 }

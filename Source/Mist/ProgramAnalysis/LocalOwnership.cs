@@ -23,6 +23,7 @@ internal sealed class LocalOwnership
     private readonly HashSet<LocalVariable> refusedLambdaParameters = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> owners = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, (Expression Site, Expression? Initializer)> failures = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, Expression> unproven = new(ReferenceEqualityComparer.Instance);
     private readonly LocalDemands? demands;
     private readonly ThisTier self = ThisTier.Owned;
     private readonly LocalVariable? receiver;
@@ -110,6 +111,11 @@ internal sealed class LocalOwnership
             {
                 failures[local] = (site, null);
             }
+            else if(inferred[local] == ThisTier.None && Unowned(local) is var (value, leaf))
+            {
+                failures[local] = (value, null);
+                unproven[local] = leaf;
+            }
         }
 
         foreach(var local in failures.Keys)
@@ -119,6 +125,11 @@ internal sealed class LocalOwnership
     }
 
     public IEnumerable<(LocalVariable Local, Expression Site, Expression? Initializer)> Failures => failures.Select(pair => (pair.Key, pair.Value.Site, pair.Value.Initializer));
+
+    public Expression? Unproven(LocalVariable local)
+    {
+        return unproven.GetValueOrDefault(local);
+    }
 
     public static LocalOwnership For(object root)
     {
@@ -271,6 +282,7 @@ internal sealed class LocalOwnership
             MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } when lending && OwnedSlots.IsOwned(field, receiver.Type)
                 && OwnedSlots.IsOwnedValue(leaf.Type) => Held(receiver, lending),
             MemberAccessExpression { Member: FieldResult } => lending && Unchangeable(leaf.Type) ? ThisTier.Owned : ThisTier.None,
+            _ when TaskSources.Fresh(leaf) || TaskSources.Consumed(leaf) => ThisTier.Owned,
             MemberAccessExpression { Member: PropertyResult } or PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression
                 => Unchangeable(leaf.Type) ? ThisTier.Owned : ThisTier.None,
             InvocationExpression call when(call.Signature is not { } signature || !DeclarationTiers.GivesOwned(signature))
@@ -295,6 +307,7 @@ internal sealed class LocalOwnership
     {
         return leaf switch
         {
+            _ when TaskSources.Fresh(leaf) => true,
             NewExpression creation => !Retains(creation),
             CloneExpression clone => !clone.IsPending,
             DefaultExpression or ReplaceExpression or TupleLiteralExpression => true,
@@ -498,6 +511,44 @@ internal sealed class LocalOwnership
         }
 
         return leased && weak;
+    }
+
+    /// <summary>
+    /// A value with no provable owner is a shared reference, which ownership-v3 Requirement 13.1 never infers for an owned
+    /// value, so its local is refused unless the source is itself refused, which already says the one thing wrong.
+    /// </summary>
+    private (Expression Value, Expression Leaf)? Unowned(LocalVariable local)
+    {
+        foreach(var value in demands!.ValuesOf(local))
+        {
+            foreach(var leaf in Leaves(value, local))
+            {
+                if(SourceOf(leaf) == ThisTier.None && !RefusedAtSource(OwnershipAnalyzer.Unwrapped(leaf)))
+                {
+                    return (value, leaf);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static bool RefusedAtSource(Expression leaf)
+    {
+        return leaf switch
+        {
+            MemberAccessExpression { Member: PropertyResult } or PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression => true,
+            InvocationExpression { Method: null } or ErrorExpression or UnresolvedExpression => true,
+            LocalReferenceExpression { Local: var local } => DeclarationTiers.RefusesParameter(local, OwnedSlots.Clones),
+            FieldReferenceExpression { Field: var field } => Undeclarable(field),
+            MemberAccessExpression { Member: FieldResult { Field: var field } } => Undeclarable(field),
+            _ => false,
+        };
+    }
+
+    private static bool Undeclarable(Field field)
+    {
+        return field.Modifiers.IsStatic || field.DeclaringType is not { } declaring || !OwnedTypes.IsOwnedType(declaring, OwnedSlots.Clones);
     }
 
     private bool Ungranted(Expression leaf, HashSet<LocalVariable> visiting)

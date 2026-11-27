@@ -33,6 +33,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
     private readonly HashSet<object> callees;
     private readonly Dictionary<object, List<(Statement Scope, Block Body)>> enclosing = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> partials = new(ReferenceEqualityComparer.Instance);
+    private readonly ThisTiers tiers = new();
 
     private LocalLifetimes(LifetimeOwners owners, object root)
     {
@@ -66,6 +67,11 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         return PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Linear }
             && !TaskResult.IsTask(type)
             && PurityJudge.Drops(type, awaitable: false).Any();
+    }
+
+    public static bool IsHeld(IMistType type)
+    {
+        return IsTracked(type) || TaskResult.Awaits(type);
     }
 
     public static bool IsScoped(IMistType type)
@@ -324,31 +330,53 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { IsCoalescing: false } assignment }:
-                if(owners.TargetOf(assignment.Target) is { } target && state.ContainsKey(target))
+                foreach(var (written, value) in Deconstructions.Pairs(assignment))
                 {
-                    foreach(var (moved, at) in Moves(assignment.Value, state))
+                    if(owners.TargetOf(written) is { } target && state.ContainsKey(target))
                     {
-                        if(!ReferenceEquals(moved, target) || partials.Contains(at))
+                        foreach(var (moved, at) in Moves(value, state))
                         {
-                            yield return (moved, false, at);
+                            if(!ReferenceEquals(moved, target) || partials.Contains(at))
+                            {
+                                yield return (moved, false, at);
+                            }
                         }
-                    }
 
-                    yield return (target, true, assignment);
-                }
-                else if(Keeps(assignment.Target))
-                {
-                    foreach(var (stored, at) in Moves(assignment.Value, state))
+                        yield return (target, true, assignment);
+                    }
+                    else if(Keeps(written))
                     {
-                        yield return (stored, false, at);
+                        foreach(var (stored, at) in Moves(value, state))
+                        {
+                            yield return (stored, false, at);
+                        }
                     }
                 }
 
                 break;
 
-            case { Kind: FlowStepKind.Evaluate, Node: ReplaceExpression replace }
-                when Source(replace.Value, state) is { } replacing:
-                yield return (replacing, false, replace.Value);
+            case { Kind: FlowStepKind.Evaluate, Node: ReplaceExpression replace }:
+                if(Source(replace.Value, state) is { } replacing)
+                {
+                    yield return (replacing, false, replace.Value);
+                }
+
+                if(owners.TargetOf(replace.Slot) is { } slot && state.ContainsKey(slot))
+                {
+                    yield return (slot, !replace.IsTake, replace);
+                }
+
+                break;
+
+            case { Kind: FlowStepKind.Evaluate, Node: SwapExpression swap }:
+                foreach(var written in Exchanges.Written(swap))
+                {
+                    if(owners.TargetOf(written) is { } exchanged && state.ContainsKey(exchanged))
+                    {
+                        yield return (exchanged, true, swap);
+                    }
+                }
+
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }
@@ -370,8 +398,8 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                     yield return passed;
                 }
 
-                if(invocation is { Method.Name: "Drop", Receiver: MemberAccessExpression { Receiver: var receiver } }
-                    && Source(receiver, state) is { } dropped)
+                if(ThisTiers.ReceiverOf(invocation) is { } receiver && Source(receiver, state) is { } dropped
+                    && (invocation is { Method.Name: "Drop", Receiver: MemberAccessExpression } || ConsumesReceiver(invocation, tiers)))
                 {
                     yield return (dropped, false, receiver);
                 }
@@ -409,9 +437,14 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         };
     }
 
+    public static bool ConsumesReceiver(InvocationExpression invocation, ThisTiers? tiers = null)
+    {
+        return invocation.Method is { Modifiers.IsStatic: false } callee && !TaskResult.IsDrop(callee) && (tiers ?? new ThisTiers()).Required(callee) == ThisTier.Owned;
+    }
+
     private static bool Keeps(Field field)
     {
-        return !field.Modifiers.IsStatic && (OwnedSlots.IsV2(field) || IsTracked(field.Type));
+        return !field.Modifiers.IsStatic && (OwnedSlots.IsV2(field) || IsHeld(field.Type));
     }
 
     private IEnumerable<(object, bool, Expression)> Passed(

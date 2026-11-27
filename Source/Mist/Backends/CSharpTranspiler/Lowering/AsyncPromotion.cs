@@ -91,17 +91,15 @@ internal sealed class AsyncPromotion
     private static IReadOnlySet<Method> Compute(TaskDropRegistry drops, ProgramModelClass programModel)
     {
         var promoted = new HashSet<Method>(drops.Dropping.Select(Declaration)
-            .Where(method => !method.Modifiers.IsAsync && method.DeclaringType is not AbstractType));
+            .Where(method => !method.Modifiers.IsAsync && TaskReleases.CanAwait(method)));
 
         // RETROACTIVE, and the binder could not have known: a scope holding a task owes its completion,
         // and completing it is an await this pass inserts. So the obligation makes the method async
         // after the fact, exactly as a written await would have.
         foreach(var method in Methods(programModel))
         {
-            if(!method.Modifiers.IsAsync && method.DeclaringType is not AbstractType
-                && method.Body is { } body
-                && DropInsertion.ReleasedBindings(body).Any(
-                    declaration => DropInsertion.IsAwaitable(declaration.Local.Type)))
+            if(!method.Modifiers.IsAsync && TaskReleases.CanAwait(method)
+                && method.Body is { } body && TaskReleases.OwesAwait(body, method))
             {
                 _ = promoted.Add(method);
             }
@@ -116,7 +114,7 @@ internal sealed class AsyncPromotion
             foreach(var caller in drops.Callers)
             {
                 var declaration = Declaration(caller);
-                if(declaration.Modifiers.IsAsync || declaration.DeclaringType is AbstractType || promoted.Contains(declaration))
+                if(declaration.Modifiers.IsAsync || !TaskReleases.CanAwait(declaration) || promoted.Contains(declaration))
                 {
                     continue;
                 }

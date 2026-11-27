@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -26,6 +27,11 @@ internal sealed class TierInferenceAnalyzer : IProgramAnalyzer
 
     private static string Reason(LocalOwnership locals, LocalVariable local, Expression? initializer)
     {
+        if(locals.Unproven(local) is { } source)
+        {
+            return $"the compiler cannot prove who owns its value, {Described(source)}, so the local would be a shared reference, which an owned value never is. Give it an owned value, such as a construction, a clone or a call returning owned";
+        }
+
         if(initializer is not null)
         {
             var path = OwnershipFlow.Spelled(initializer) ?? "the field";
@@ -33,6 +39,24 @@ internal sealed class TierInferenceAnalyzer : IProgramAnalyzer
         }
 
         var needed = locals.Of(local);
+        return Needed(local, needed);
+    }
+
+    private static string Described(Expression source)
+    {
+        return OwnershipAnalyzer.Unwrapped(source) switch
+        {
+            NewExpression creation => $"a construction of '{creation.Type.Name}' whose constructor lets 'this' escape",
+            LocalReferenceExpression { Local: var bound } => $"'{bound.Name}', which holds it at no tier",
+            InvocationExpression { Method: { } callee } => $"the result of '{callee.Name}'",
+            FieldReferenceExpression { Field: var field } => $"the field '{field.Name}'",
+            MemberAccessExpression { Member: FieldResult { Field: var field } } => $"the field '{field.Name}'",
+            _ => "this value",
+        };
+    }
+
+    private static string Needed(LocalVariable local, ThisTier needed)
+    {
         return ThisTiers.IsValue(local.Type) && needed <= ThisTier.ReadonlyRef
             ? "its type is a struct, which is lent as a copy, and its lender changes here while it is still used"
             : $"this use needs {ThisTiers.Display(needed)} access, and no tier from owned to readonly ref that its value can grant gives it";

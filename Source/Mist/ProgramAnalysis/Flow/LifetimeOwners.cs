@@ -63,7 +63,7 @@ internal sealed class LifetimeOwners
 
             if(method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false } && holder is not null)
             {
-                foreach(var field in holder.FieldsList.Where(field => !field.Modifiers.IsStatic && LocalLifetimes.IsTracked(field.Type)))
+                foreach(var field in holder.FieldsList.Where(field => !field.Modifiers.IsStatic && LocalLifetimes.IsHeld(field.Type)))
                 {
                     owners.Enter(field, root);
                 }
@@ -196,7 +196,7 @@ internal sealed class LifetimeOwners
 
     public static bool Owns(IMistType type, bool isRef, OwnershipKind ownership)
     {
-        return (LocalLifetimes.IsTracked(type) || LocalLifetimes.IsScoped(type))
+        return (LocalLifetimes.IsHeld(type) || LocalLifetimes.IsScoped(type))
             && !isRef && ownership is not (OwnershipKind.Frozen or OwnershipKind.Borrowed);
     }
 
@@ -204,10 +204,10 @@ internal sealed class LifetimeOwners
     {
         return owner switch
         {
-            LocalVariable local => LocalLifetimes.IsTracked(local.Type),
-            Parameter parameter => LocalLifetimes.IsTracked(parameter.Type),
-            Field field => LocalLifetimes.IsTracked(field.Type),
-            Expression expression => LocalLifetimes.IsTracked(expression.Type),
+            LocalVariable local => LocalLifetimes.IsHeld(local.Type),
+            Parameter parameter => LocalLifetimes.IsHeld(parameter.Type),
+            Field field => LocalLifetimes.IsHeld(field.Type),
+            Expression expression => LocalLifetimes.IsHeld(expression.Type),
             _ => false,
         };
     }
@@ -284,7 +284,7 @@ internal sealed class LifetimeOwners
 
     private void Declare(LocalDeclarationStatement declaration, object home)
     {
-        if(!LocalLifetimes.IsTracked(declaration.Local.Type) && !LocalLifetimes.IsScoped(declaration.Local.Type) && !locals.IsLoan(declaration.Local))
+        if(!LocalLifetimes.IsHeld(declaration.Local.Type) && !LocalLifetimes.IsScoped(declaration.Local.Type) && !locals.IsLoan(declaration.Local))
         {
             return;
         }

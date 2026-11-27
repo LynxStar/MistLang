@@ -57,21 +57,39 @@ public sealed class AsyncSlotBridgeEmissionTests
     }
 
     [Fact]
-    public void AGenericMethodSlotPassesItsOwnTypeArgumentsAndRefParameters()
+    public void AGenericMethodSlotPassesItsOwnTypeArgumentsAndParameters()
+    {
+        var reader = GenericReader(new ParameterModifier(false, false, OwnershipKind.Unrestricted));
+
+        Assert.Equal("T Probe.IReader.Read<T>(T value) => this.Read<T>(value).GetAwaiter().GetResult();", EmitBridge(reader));
+    }
+
+    /// <summary>
+    /// C# refuses an async member a by-reference parameter (CS1988), so such a member completes what it drops in place
+    /// and is never promoted: its slot needs no bridge.
+    /// </summary>
+    [Fact]
+    public void AMethodWithARefParameterIsNeverPromotedSoItsSlotNeedsNoBridge()
+    {
+        var reader = GenericReader(new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref));
+
+        Assert.Equal("", EmitBridge(reader));
+    }
+
+    private ClassType GenericReader(ParameterModifier modifier)
     {
         var contract = Contract();
         var parameter = new TypeParameter("T", 0, new Scope(contract.Scope), declaringType: null);
         var slot = Member(contract, "Read", parameter);
         slot.TypeParametersList.Add(parameter);
-        slot.ParametersList.Add(new Parameter("value", parameter, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref)));
+        slot.ParametersList.Add(new Parameter("value", parameter, modifier));
         var reader = Reader(contract);
         var sourceParameter = new TypeParameter("U", 0, new Scope(reader.Scope), declaringType: null);
         var source = Member(reader, "Read", sourceParameter);
         source.TypeParametersList.Add(sourceParameter);
-        source.ParametersList.Add(new Parameter("value", sourceParameter, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref)));
+        source.ParametersList.Add(new Parameter("value", sourceParameter, modifier));
         built.Model.TaskDrops.RecordDrop(source);
-
-        Assert.Equal("T Probe.IReader.Read<T>(ref T value) => this.Read<T>(ref value).GetAwaiter().GetResult();", EmitBridge(reader));
+        return reader;
     }
 
     [Theory]

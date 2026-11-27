@@ -368,12 +368,13 @@ public sealed class LocalLifetimeEmissionTests
     }
 
     /// <summary>
-    /// A task keeps the obligation its promotion reads: a Task or ValueTask held to the end is awaited
-    /// unconditionally beside a guarded linear local, one awaited by its own Drop is not awaited again,
-    /// and every one owing something at its end is among the bindings a promotion reads.
+    /// A task is completed exactly once on every path: a Task or ValueTask held to the end is awaited
+    /// unconditionally beside a guarded linear local, one awaited by its own Drop is awaited again only
+    /// on a path that throws before that Drop, and every one owing something at its end is among the
+    /// bindings a promotion reads.
     /// </summary>
     [Fact]
-    public void TasksBesideAGuardedLinearLocalKeepTheirCompletion()
+    public void TasksBesideAGuardedLinearLocalCompleteExactlyOnce()
     {
         var task = Task("Task<>", SubstructuralDiscipline.Relevant);
         var valueTask = Task("ValueTask<>", SubstructuralDiscipline.Linear);
@@ -392,11 +393,11 @@ public sealed class LocalLifetimeEmissionTests
         var emitted = Emitted(body);
 
         Assert.Equal(
-            ["await awaited;", "if (__e1)", "t.Drop();", "await joined;", "await pending;"],
+            ["await MistOwnership.Handed(awaited, ref __e1);", "t.Drop();", "if (__e1)", "await awaited;", "await joined;", "await pending;"],
             emitted.Split('\n')
                 .Select(line => line.Trim())
                 .Where(line => line.StartsWith("await ", StringComparison.Ordinal) || line is "if (__e1)" or "t.Drop();"));
-        Assert.Equal(["pending", "joined", "t"], DropInsertion.ReleasedBindings(body).Select(declaration => declaration.Local.Name));
+        Assert.Equal(["pending", "joined", "awaited", "t"], DropInsertion.ReleasedBindings(body).Select(declaration => declaration.Local.Name));
     }
 
     private IMistType Task(string definition, SubstructuralDiscipline discipline)

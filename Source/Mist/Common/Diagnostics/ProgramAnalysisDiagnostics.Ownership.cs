@@ -496,7 +496,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0569"),
         Title: "No tier fits a local",
         Template: "No ownership tier fits local '{variable}': {reason}.",
-        Description: "A local of an owned value type declared with no tier takes the first of owned, borrowed, frozen and readonly ref that its value can grant and its uses allow, and is never a shared reference. When none fits, the first use that readonly ref cannot serve is refused. Declare the local with the tier it needs, give it a value that grants that tier, or use the place the value comes from directly.",
+        Description: "A local of an owned value type declared with no tier takes the first of owned, borrowed, frozen and readonly ref that its value can grant and its uses allow, and is never a shared reference. When none fits, the first use that readonly ref cannot serve is refused; when its value comes from a source that proves no owner, such as an untiered context binding or a construction whose constructor lets 'this' escape, the local is refused at its initializer. Declare the local with the tier it needs, give it a value that grants that tier, or use the place the value comes from directly.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

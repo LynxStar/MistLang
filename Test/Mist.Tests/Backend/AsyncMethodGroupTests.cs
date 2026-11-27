@@ -120,7 +120,7 @@ public sealed class AsyncMethodGroupTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ImplicitStructMethodGroup_CapturesThisBeforeEnteringItsLambda(bool generic)
+    public void ImplicitStructMethodGroup_StaysAPlainGroupBecauseAStructMemberIsNeverPromoted(bool generic)
     {
         var integer = model.Type("Int32");
         var owner = HandBuiltModel.Struct("Reader");
@@ -136,10 +136,8 @@ public sealed class AsyncMethodGroupTests
         using var promotion = AsyncPromotion.Enter(model.Model);
         var actual = Emit(reference);
 
-        Assert.Contains(generic ? "System.Func<Probe.Reader<T>, System.Func<int>>" : "System.Func<Reader, System.Func<int>>", actual, StringComparison.Ordinal);
-        Assert.EndsWith(")(this)", actual, StringComparison.Ordinal);
-        Assert.Contains("__receiver => () => __receiver.Read().GetAwaiter().GetResult()", actual, StringComparison.Ordinal);
-        Assert.DoesNotContain("=> this.", actual, StringComparison.Ordinal);
+        Assert.False(AsyncPromotion.IsPromoted(method));
+        Assert.Equal("Read", actual);
     }
 
     [Fact]

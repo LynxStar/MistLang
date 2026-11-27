@@ -15,10 +15,12 @@ internal static class UnionDropEmitter
 {
     public const string ScopeExit = "DropAtScopeExit";
 
+    public const string AwaitAtScopeExit = "AwaitAtScopeExit";
+
     public static UnionType? Carrier(IMistType type)
     {
         return UnionMembers.Union(TypeNameEmitter.Closed(type)) is { } union && !OptionalUnion.IsOptional(union)
-            && union.Constituents.Any(member => DropInsertion.ExitAction(member) is not null)
+            && union.Constituents.Any(member => DropInsertion.ExitAction(member) is not null || TaskResult.IsTask(member))
             ? union
             : null;
     }
@@ -41,27 +43,34 @@ internal static class UnionDropEmitter
         {
             EmitRelease(ScopeExit, union, DropInsertion.DropsAtScopeExit, writer);
         }
+
+        if(union.Constituents.Any(TaskResult.IsTask))
+        {
+            EmitRelease(AwaitAtScopeExit, union, DropInsertion.DropsAtScopeExit, writer, awaits: true);
+        }
     }
 
-    private static void EmitRelease(string name, UnionType union, Func<IMistType, bool> releases, CSharpWriter writer)
+    private static void EmitRelease(string name, UnionType union, Func<IMistType, bool> releases, CSharpWriter writer, bool awaits = false)
     {
         writer.WriteBlankLine();
-        writer.WriteLine($"public void {name}()");
+        writer.WriteLine(awaits ? $"public async System.Threading.Tasks.ValueTask {name}()" : $"public void {name}()");
 
         using(writer.Block())
         {
             for(var i = 0; i < union.Constituents.Count; i++)
             {
                 var member = union.Constituents[i];
-                if(DropInsertion.ExitAction(member) is null || !releases(member))
+                var task = TaskResult.IsTask(member);
+                if((DropInsertion.ExitAction(member) is null && !task) || !releases(member))
                 {
                     continue;
                 }
 
+                var value = $"(({TypeNameEmitter.Emit(member)})_value)";
                 writer.WriteLine($"if (_tag == {i + 1})");
                 using(writer.Block())
                 {
-                    writer.WriteLine($"{DropInsertion.DropChain($"(({TypeNameEmitter.Emit(member)})_value)", member)};");
+                    writer.WriteLine(task ? TaskReleases.Completion(value, member, blocking: !awaits) : $"{DropInsertion.DropChain(value, member)};");
                 }
             }
         }

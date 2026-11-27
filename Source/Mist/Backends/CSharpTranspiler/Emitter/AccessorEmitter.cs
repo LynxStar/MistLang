@@ -26,7 +26,7 @@ internal static class AccessorEmitter
             writer.WriteLine(header);
             using(writer.Block())
             {
-                BodyEmitter.EmitBlock(body, isSetter ? ["value"] : [], writer, diagnostics);
+                BodyEmitter.EmitSynchronousBlock(body, isSetter ? ["value"] : [], writer, diagnostics);
             }
 
             return;

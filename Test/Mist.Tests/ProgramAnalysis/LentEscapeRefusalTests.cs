@@ -87,7 +87,6 @@ public sealed class LentEscapeRefusalTests
     [InlineData("lambda capturing an unrelated local")]
     [InlineData("collection element lent on")]
     [InlineData("local declared in a block inside the lend's")]
-    [InlineData("inferred local of an unrestricted value")]
     [InlineData("bare ref parameter stored")]
     public void ALentValueStaysAdmittedWhereItIsOnlyLentOnOrRead(string program)
     {
@@ -264,12 +263,6 @@ public sealed class LentEscapeRefusalTests
                 return (HandBuiltModel.Block(
                     Declare(lending, Fresh(f.Box)), Declare(loan, Ref(lending)), Run(Store(hook, Ref(loan, 37))),
                     Run(Store(Access(Ref(lending), f.V), HandBuiltModel.Literal(f.Int32, 1L)))), null, null);
-            case "inferred local of an unrestricted value":
-                var shared = Parameter("u", f.Box, default);
-                var inferred = new LocalVariable("y", f.Box) { InfersOwnership = true };
-                extra.Add(shared);
-                keep = HandBuiltModel.Block(Declare(inferred, Ref(shared)), Run(Store(hook, Ref(inferred))));
-                break;
             case "bare ref parameter stored":
                 keep = HandBuiltModel.Block(Run(Store(hook, Ref(x))));
                 break;

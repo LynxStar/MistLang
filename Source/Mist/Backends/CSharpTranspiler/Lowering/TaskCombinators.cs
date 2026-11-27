@@ -29,6 +29,11 @@ internal static class TaskCombinators
         return used;
     }
 
+    public static void Completes()
+    {
+        used = true;
+    }
+
     public static bool Combines(Method callee)
     {
         return callee is { Name: "WhenAll" or "WhenAny", ParametersList.Count: 1 }
@@ -97,6 +102,13 @@ internal static class TaskCombinators
                 writer.WriteLine(
                     "return System.Threading.Tasks.TaskExtensions.Unwrap(System.Threading.Tasks.Task.WhenAny(tasks));");
             }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static void Complete(System.Threading.Tasks.Task task) => task.GetAwaiter().GetResult();");
+            writer.WriteBlankLine();
+            writer.WriteLine("public static void Complete(System.Threading.Tasks.ValueTask task) => task.AsTask().GetAwaiter().GetResult();");
+            writer.WriteBlankLine();
+            writer.WriteLine("public static void Complete<T>(System.Threading.Tasks.ValueTask<T> task) => task.AsTask().GetAwaiter().GetResult();");
         }
     }
 }

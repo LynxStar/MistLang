@@ -1,0 +1,181 @@
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.LifetimeFragments;
+
+namespace Mist.Tests.ProgramAnalysis;
+
+/// <summary>
+/// ownership-v3 Requirement 19.1 for tasks over hand-built bodies: every holder of a task, or of an optional or union
+/// with a task member, completes it exactly once on every path, as the lifetime plan decides it for a linear value.
+/// </summary>
+[Trait("Tier", "2")]
+public sealed class TaskReleaseLifetimeTests
+{
+    private readonly LifetimeFragments f = new();
+
+    [Fact]
+    public void ATaskHeldToTheEndIsCompletedAtScopeExit()
+    {
+        var t = f.Local("t", f.Task);
+        var body = HandBuiltModel.Block(Declare(t, f.Call(f.Producing(f.Task))));
+
+        Assert.Equal(LifetimeRelease.AtExit, Release(body, t));
+    }
+
+    [Fact]
+    public void AnAwaitOnOneBranchLeavesAGuardedCompletion()
+    {
+        var t = f.Local("t", f.Task);
+        var awaited = Drop(t);
+        var body = HandBuiltModel.Block(Declare(t, f.Call(f.Producing(f.Task))), f.If(HandBuiltModel.Block(Run(awaited))));
+        var plan = LocalLifetimes.Plan(body);
+
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(t));
+        Assert.Equal([new LifetimeMark(t, Owned: false)], plan.MarksAfter(((MemberAccessExpression)awaited.Receiver).Receiver));
+    }
+
+    [Fact]
+    public void AnAwaitOnEveryPathLeavesNothingToComplete()
+    {
+        var t = f.Local("t", f.ValueTask);
+        var body = HandBuiltModel.Block(Declare(t, f.Call(f.Producing(f.ValueTask))), Run(Drop(t)));
+
+        Assert.Equal(LifetimeRelease.None, Release(body, t));
+    }
+
+    [Fact]
+    public void AnOptionalTaskIsHeldAndCompleted()
+    {
+        var p = f.Local("p", f.Optional(f.ValueTask));
+        var body = HandBuiltModel.Block(Declare(p, f.Call(f.Producing(f.ValueTask))));
+
+        Assert.True(LocalLifetimes.IsHeld(p.Type));
+        Assert.Equal(LifetimeRelease.AtExit, Release(body, p));
+    }
+
+    [Fact]
+    public void AUnionWithATaskMemberIsHeldAndCompleted()
+    {
+        var u = f.Local("u", new ProgramModel.Model.Types.UnionType([f.Text, f.Task]));
+        var body = HandBuiltModel.Block(Declare(u, f.Call(f.Producing(f.Task))));
+
+        Assert.Equal(LifetimeRelease.AtExit, Release(body, u));
+    }
+
+    [Fact]
+    public void ATaskPassedOnIsCompletedByItsNewHolderNotHere()
+    {
+        var t = f.Local("t", f.Task);
+        var keep = f.Taking("Keep", f.Task);
+        var body = HandBuiltModel.Block(Declare(t, f.Call(f.Producing(f.Task))), Run(f.Call(keep, Ref(t))));
+
+        Assert.Equal(LifetimeRelease.None, Release(body, t));
+    }
+
+    [Fact]
+    public void AnOwnedTaskParameterIsCompletedByTheCallee()
+    {
+        var parameter = Owned("t", f.Task, OwnershipKind.Unrestricted);
+        var body = HandBuiltModel.Block();
+        var method = f.Function("Run", body, parameter);
+
+        Assert.Equal(LifetimeRelease.AtExit, LocalLifetimes.Plan(body, method).ReleaseOf(parameter));
+    }
+
+    [Fact]
+    public void AWriteOfAHeldTaskCompletesTheOldValue()
+    {
+        var t = f.Local("t", f.Task);
+        var write = Assign(t, f.Call(f.Producing(f.Task)));
+        var body = HandBuiltModel.Block(Declare(t, f.Call(f.Producing(f.Task))), Run(write));
+        var plan = LocalLifetimes.Plan(body);
+
+        Assert.Equal(t, plan.Replaced(write)?.Owner);
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(t));
+    }
+
+    [Fact]
+    public void ASwapOfTwoHeldTasksKeepsBothCompleted()
+    {
+        var a = f.Local("a", f.Task);
+        var b = f.Local("b", f.Task);
+        var swap = new SwapExpression(HandBuiltModel.Node(), Ref(a), Ref(b), f.Void);
+        var body = HandBuiltModel.Block(Declare(a, f.Call(f.Producing(f.Task))), Declare(b, f.Call(f.Producing(f.Task))), Run(swap));
+        var plan = LocalLifetimes.Plan(body);
+
+        Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(a));
+        Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(b));
+        Assert.Equal([new LifetimeMark(a, Owned: true), new LifetimeMark(b, Owned: true)], plan.MarksAfter(swap));
+    }
+
+    [Fact]
+    public void ATakeEmptiesItsSourceAndFillsItsReceiver()
+    {
+        var optional = f.Optional(f.ValueTask);
+        var source = f.Local("source", optional);
+        var receiver = f.Local("receiver", optional);
+        var take = new ReplaceExpression(HandBuiltModel.Node(), Ref(source), new DefaultExpression(HandBuiltModel.Node(), optional), optional, isTake: true);
+        var body = HandBuiltModel.Block(Declare(source, f.Call(f.Producing(f.ValueTask))), Declare(receiver, take));
+
+        Assert.Equal(LifetimeRelease.None, Release(body, source));
+        Assert.Equal(LifetimeRelease.AtExit, Release(body, receiver));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASplitTaskTargetIsHeldAndCompletedOnce(bool awaited)
+    {
+        var expected = awaited ? LifetimeRelease.None : LifetimeRelease.AtExit;
+        var t = f.Local("t", f.Task);
+        var n = f.Local("n", f.Int32);
+        var split = new TupleDeconstructionStatement([t, n], f.Tuple(f.Call(f.Producing(f.Task)), HandBuiltModel.Literal(f.Int32, 1)));
+        Statement[] after = awaited ? [Run(Drop(t))] : [];
+        var body = HandBuiltModel.Block([split, .. after]);
+        var plan = LocalLifetimes.Plan(body);
+
+        Assert.True(plan.Covers(t));
+        Assert.Equal(expected, plan.ReleaseOf(t));
+    }
+
+    [Fact]
+    public void ACallOfAnOwnedThisMemberEndsTheReceiversLifetime()
+    {
+        var t = f.Local("t");
+        var body = HandBuiltModel.Block(Declare(t, f.New(3)), Run(Invoke(t, f.Spending())));
+
+        Assert.Equal(LifetimeRelease.None, Release(body, t));
+    }
+
+    [Fact]
+    public void ACallOfAnOwnedThisMemberOnOneBranchGuardsTheReceiversDrop()
+    {
+        var t = f.Local("t");
+        var body = HandBuiltModel.Block(Declare(t, f.New(3)), f.If(HandBuiltModel.Block(Run(Invoke(t, f.Spending())))));
+
+        Assert.Equal(LifetimeRelease.Guarded, Release(body, t));
+    }
+
+    [Fact]
+    public void ACallOfABorrowingMemberKeepsTheReceiversDrop()
+    {
+        var t = f.Local("t");
+        var look = new Method("Look", f.Void, [], default) { DeclaringType = f.Token, DeclaredThisTier = ThisTier.Borrowed };
+        var body = HandBuiltModel.Block(Declare(t, f.New(3)), Run(Invoke(t, look)));
+
+        Assert.Equal(LifetimeRelease.AtExit, Release(body, t));
+    }
+
+    private static LifetimeRelease Release(Block body, LocalVariable local)
+    {
+        return LocalLifetimes.Plan(body).ReleaseOf(BodyWalker.DescendantsAndSelf(body)
+            .OfType<LocalDeclarationStatement>()
+            .Single(declaration => ReferenceEquals(declaration.Local, local)));
+    }
+}

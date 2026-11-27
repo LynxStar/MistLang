@@ -156,7 +156,7 @@ internal static class DropInsertion
     {
         return type.FieldsList
             .Where(field => !field.Modifiers.IsStatic
-                && (ExitAction(field.Type) is not null || IsDroppableParameter(field.Type)))
+                && (ExitAction(field.Type) is not null || IsDroppableParameter(field.Type) || TaskResult.Awaits(field.Type)))
             .ToList();
     }
 
@@ -178,8 +178,18 @@ internal static class DropInsertion
     /// </summary>
     public static string FieldDrop(Field field)
     {
+        var held = $"this.{IdentifierSpelling.Of(field.Name)}";
+
+        if(TaskResult.Awaits(field.Type) && UnionDropEmitter.Carrier(field.Type) is null)
+        {
+            var present = BodyEmitter.TemporaryName();
+            return TaskResult.IsTask(field.Type)
+                ? $"if ({held} is {{ }} {present}) {{ {TaskReleases.Complete(present)}; }}"
+                : TaskReleases.Completion(held, field.Type, blocking: true);
+        }
+
         // A held discipline-constrained value excludes absence without a corresponding C# generic constraint.
-        return !IsDroppableParameter(field.Type) ? $"{DropChain($"this.{IdentifierSpelling.Of(field.Name)}", field.Type)};"
+        return !IsDroppableParameter(field.Type) ? $"{DropChain(held, field.Type)};"
             : field.Type is TypeParameter ? $"((dynamic)this.{IdentifierSpelling.Of(field.Name)}!).Drop();"
             : $"((dynamic?)this.{IdentifierSpelling.Of(field.Name)})?.Drop();"
             ;
@@ -203,7 +213,7 @@ internal static class DropInsertion
 
         foreach(var field in DroppableFields(type))
         {
-            var release = LocalLifetimes.IsTracked(field.Type)
+            var release = LocalLifetimes.IsHeld(field.Type)
                 ? lifetimes.ReleaseOf(field)
                 : body.Statements.Any(statement => Moves(statement, Field(field))) ? LifetimeRelease.None : LifetimeRelease.AtExit;
 
@@ -264,7 +274,7 @@ internal static class DropInsertion
             return lifetimes.ReleaseOf(target);
         }
 
-        return Releases(target.Type) && !IsAwaitable(target.Type) && !remainder.Any(statement => Moves(statement, Same(target)))
+        return Releases(target.Type) && !remainder.Any(statement => Moves(statement, Same(target)))
             ? LifetimeRelease.AtExit
             : LifetimeRelease.None;
     }
@@ -277,7 +287,7 @@ internal static class DropInsertion
     /// </summary>
     public static bool Releases(IMistType type)
     {
-        return DropsAtScopeExit(type) && (IsAwaitable(type) || ExitAction(type) is not null);
+        return DropsAtScopeExit(type) && (TaskResult.Awaits(type) || ExitAction(type) is not null);
     }
 
     /// <summary>
@@ -288,30 +298,34 @@ internal static class DropInsertion
     public static bool IsDiscardedTask(Expression expression)
     {
         return expression is InvocationExpression or AsyncExpression or AsyncBlockExpression
-            && IsAwaitable(expression.Type)
+            && TaskResult.Awaits(expression.Type)
             ;
-    }
-
-    public static bool IsAwaitable(IMistType type)
-    {
-        return TaskResult.IsTask(type);
     }
 
     /// <summary>
     /// The bindings a body owes something to at its end. Read by the promotion pass as well as by
     /// emission, because an awaited one makes the enclosing method async and the binder never saw it.
     /// </summary>
-    public static List<LocalDeclarationStatement> ReleasedBindings(Block body)
+    public static List<LocalDeclarationStatement> ReleasedBindings(Block body, LifetimePlan? lifetimes = null)
     {
         var released = new List<LocalDeclarationStatement>();
 
-        Collect(body.Statements, LocalLifetimes.Plan(body), released);
+        Collect(body.Statements, lifetimes ?? LocalLifetimes.Plan(body), released, []);
 
         return released;
     }
 
+    public static List<LocalVariable> ReleasedTargets(Block body, LifetimePlan lifetimes)
+    {
+        var targets = new List<LocalVariable>();
+
+        Collect(body.Statements, lifetimes, [], targets);
+
+        return targets;
+    }
+
     private static void Collect(
-        IReadOnlyList<Statement> statements, LifetimePlan lifetimes, List<LocalDeclarationStatement> released)
+        IReadOnlyList<Statement> statements, LifetimePlan lifetimes, List<LocalDeclarationStatement> released, List<LocalVariable> targets)
     {
         for(var i = 0; i < statements.Count; i++)
         {
@@ -321,9 +335,14 @@ internal static class DropInsertion
                 released.Add(declaration);
             }
 
+            if(statements[i] is TupleDeconstructionStatement deconstruction)
+            {
+                targets.AddRange(deconstruction.Targets.Where(target => ReleaseOf(target, statements.Skip(i + 1).ToList(), lifetimes) != LifetimeRelease.None));
+            }
+
             foreach(var nested in Nested(statements[i]))
             {
-                Collect(nested.Statements, lifetimes, released);
+                Collect(nested.Statements, lifetimes, released, targets);
             }
         }
     }
@@ -372,7 +391,7 @@ internal static class DropInsertion
 
         foreach(var parameter in method.ParametersList)
         {
-            var release = LocalLifetimes.IsTracked(parameter.Type)
+            var release = LocalLifetimes.IsHeld(parameter.Type)
                 ? lifetimes.ReleaseOf(parameter)
                 : !parameter.Modifier.IsRef && DropsAtScopeExit(parameter.Type) && ExitAction(parameter.Type) is not null
                     && !body.Statements.Any(statement => Moves(statement, Passing(parameter)))
@@ -451,7 +470,8 @@ internal static class DropInsertion
             var moved = node switch
             {
                 ReturnStatement { Value: { } returned } => IsReference(returned, isTarget),
-                InvocationExpression invocation => MovesThroughArguments(invocation, isTarget) || IsExplicitDrop(invocation, isTarget),
+                InvocationExpression invocation => MovesThroughArguments(invocation, isTarget) || IsExplicitDrop(invocation, isTarget)
+                    || (ThisTiers.ReceiverOf(invocation) is { } receiver && IsReference(receiver, isTarget) && LocalLifetimes.ConsumesReceiver(invocation)),
                 NewExpression creation => creation.Arguments.Any(argument => IsReference(argument, isTarget)),
                 _ => false,
             };

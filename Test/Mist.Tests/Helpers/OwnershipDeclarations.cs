@@ -65,7 +65,7 @@ internal static class OwnershipDeclarations
 
                 break;
             default:
-                var discipline = name.StartsWith("affine-field", StringComparison.Ordinal) ? SubstructuralDiscipline.Affine
+                var discipline = name.StartsWith("affine-", StringComparison.Ordinal) ? SubstructuralDiscipline.Affine
                     : name.StartsWith("relevant-", StringComparison.Ordinal) ? SubstructuralDiscipline.Relevant
                     : SubstructuralDiscipline.Linear;
                 held.Modifiers = DeclarationFragments.Public with { Discipline = discipline };
@@ -77,7 +77,8 @@ internal static class OwnershipDeclarations
                         : SubstructuralDiscipline.None,
                 };
                 IMistType fieldType = held;
-                if(name is "unconstrained-type-parameter-field-in-linear-container" or "owned-constrained-type-parameter-field-in-linear-container")
+                if(name is "unconstrained-type-parameter-field-in-linear-container" or "unconstrained-type-parameter-field-in-relevant-container"
+                    or "owned-constrained-type-parameter-field-in-linear-container")
                 {
                     var t = DeclarationFragments.Parameter(container, container.Scope, "T");
                     if(name.StartsWith("owned-", StringComparison.Ordinal))
@@ -101,12 +102,15 @@ internal static class OwnershipDeclarations
                     };
                 }
 
-                if(name == "relevant-auto-property-in-linear-container")
+                if(name.Contains("-auto-property-", StringComparison.Ordinal))
                 {
-                    container.PropertiesList.Add(new Property("Value", new StructType("Lease", "Refusal", new Scope(null), null, DeclarationFragments.At<Generated.BodyTypeTypeDeclarationNode>())
-                    {
-                        Modifiers = DeclarationFragments.Public with { Discipline = SubstructuralDiscipline.Relevant },
-                    }, DeclarationFragments.Public)
+                    IMistType propertyType = name.StartsWith("relevant-", StringComparison.Ordinal)
+                        ? new StructType("Lease", "Refusal", new Scope(null), null, DeclarationFragments.At<Generated.BodyTypeTypeDeclarationNode>())
+                        {
+                            Modifiers = DeclarationFragments.Public with { Discipline = SubstructuralDiscipline.Relevant },
+                        }
+                        : held;
+                    container.PropertiesList.Add(new Property("Value", propertyType, DeclarationFragments.Public)
                     {
                         Getter = new PropertyAccessor { IsAuto = true },
                         Setter = new PropertyAccessor { IsAuto = true },

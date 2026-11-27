@@ -93,6 +93,7 @@ public sealed class OwnedFieldTypeDecisionTests
     [InlineData("struct")]
     [InlineData("relevant")]
     [InlineData("clonable")]
+    [InlineData("owned-class-bound")]
     public void ATypeParameterNotConstrainedOwnedLinearOrAffineIsRefused(string constraint)
     {
         var box = Declared("Box");
@@ -110,6 +111,9 @@ public sealed class OwnedFieldTypeDecisionTests
                 break;
             case "clonable":
                 t.ConstraintsList.Add(new TypeConstraint(model.Interner.GetOrCreateConstructedType(clonable, [t])));
+                break;
+            case "owned-class-bound":
+                t.ConstraintsList.Add(new TypeConstraint(Owned("Engine")));
                 break;
         }
 
@@ -215,13 +219,14 @@ public sealed class OwnedFieldTypeDecisionTests
 
     [Theory]
     [InlineData("linear")]
+    [InlineData("affine")]
     [InlineData("unmodified-subclass")]
-    public void ALinearTypeAndAnUnmodifiedSubclassOfAnOwnedTypeAreJudged(string shape)
+    public void ALinearOrAffineTypeAndAnUnmodifiedSubclassOfAnOwnedTypeAreJudged(string shape)
     {
         var holder = fragment.Class("Holder");
-        if(shape == "linear")
+        if(shape is "linear" or "affine")
         {
-            holder.Modifiers = DeclarationFragments.Public with { Discipline = SubstructuralDiscipline.Linear };
+            holder.Modifiers = DeclarationFragments.Public with { Discipline = shape == "linear" ? SubstructuralDiscipline.Linear : SubstructuralDiscipline.Affine };
         }
         else
         {

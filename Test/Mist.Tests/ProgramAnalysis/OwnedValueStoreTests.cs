@@ -58,6 +58,23 @@ public sealed class OwnedValueStoreTests
     [Theory]
     [InlineData("initializer")]
     [InlineData("member")]
+    [InlineData("direct")]
+    [InlineData("static")]
+    [InlineData("coalescing")]
+    public void AStoreIntoAFieldRefusedAtItsDeclarationIsNotReportedAgain(string store)
+    {
+        var engine = HandBuiltModel.Class("Engine");
+        engine.Modifiers = new MemberModifiers { IsOwned = true };
+        var f = new Stores(type: engine);
+        var local = new LocalVariable("value", engine) { Ownership = OwnershipKind.Owned };
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(local, Stores.Fresh(engine)), f.Store(store, new LocalReferenceExpression(HandBuiltModel.Node(37), local)));
+
+        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body));
+    }
+
+    [Theory]
+    [InlineData("initializer")]
+    [InlineData("member")]
     [InlineData("coalescing")]
     public void ARejectedStoreDoesNotMakeALaterOwnedMoveLookShared(string store)
     {

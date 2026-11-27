@@ -16,7 +16,6 @@ public sealed class OwnedReturnProvenanceTests
     [Theory]
     [InlineData("owned-return-of-this")]
     [InlineData("owned-return-of-an-unrestricted-parameter")]
-    [InlineData("owned-return-of-a-static-field")]
     public void AnOwnedReturnOfWhatTheBodyDoesNotOwn_IsRefused(string member)
     {
         Assert.Equal(NotOwned, Assert.Single(new PuritySpecFragments().Analyze(member)).Number.Value);

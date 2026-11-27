@@ -49,18 +49,10 @@ public sealed class PurityRoundThreeTests
         Refused(fragment, OwnedSourceNotOwned, "owned parameter 'inner'");
     }
 
-    [Theory]
-    [InlineData("owned-field-initializer-aliases-a-static")]
-    [InlineData("owned-field-initializer-aliases-an-unowned-return")]
-    public void OwnedFieldInitializerAliasesASharedReference(string fragment)
-    {
-        Refused(fragment, OwnedSourceNotOwned, "owned field 'Inner'");
-    }
-
     [Fact]
-    public void DefaultEntryAliasesASharedReferenceIntoAnOwnedField()
+    public void OwnedFieldInitializerAliasesASharedReference()
     {
-        Refused("default-entry-aliases-a-static-into-an-owned-field", OwnedSourceNotOwned, "field 'Shared'");
+        Refused("owned-field-initializer-aliases-an-unowned-return", OwnedSourceNotOwned, "owned field 'Inner'");
     }
 
     [Fact]

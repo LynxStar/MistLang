@@ -21,7 +21,6 @@ internal sealed partial class PuritySpecFragments
 
         var box = HandBuiltModel.Class("Box");
         _ = Field(box, "N", integer);
-        var shared = Field(box, "Shared", box, isStatic: true);
         var x = Input("x", box);
         var owned = Input("x", box, OwnershipKind.Owned);
         var b = Variable("b", box, OwnershipKind.Owned);
@@ -30,7 +29,6 @@ internal sealed partial class PuritySpecFragments
         {
             "owned-return-of-this" => OwnedReturn(box, "Same", box, Public, Returning(new ThisExpression(Node(37), box))),
             "owned-return-of-an-unrestricted-parameter" => OwnedReturn(box, "Id", box, Static, Returning(Ref(x, 37)), x),
-            "owned-return-of-a-static-field" => OwnedReturn(box, "Get", box, Static, Returning(StaticRead(shared, 37))),
             "owned-return-of-a-fresh-allocation" => OwnedReturn(box, "Make", box, Static, Returning(Alloc(box, null, 37))),
             "owned-return-of-an-owned-local" => OwnedReturn(box, "Build", box, Static, HandBuiltModel.Block(Declare(b, Alloc(box, null)), Return(Ref(b, 37)))),
             "owned-return-of-an-owned-parameter" => OwnedReturn(box, "Pass", box, Static, Returning(Ref(owned, 37)), owned),

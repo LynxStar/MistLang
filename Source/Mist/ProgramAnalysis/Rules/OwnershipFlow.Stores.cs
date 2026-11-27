@@ -13,6 +13,11 @@ internal sealed partial class OwnershipFlow
 {
     private void JudgeNonOwningFieldStore(Expression value, Field field)
     {
+        if(OwnedFieldTypes.RefusedAtDeclaration(field, context.Model.Clones))
+        {
+            return;
+        }
+
         foreach(var source in OwnedStoreSources(value).Distinct(StringComparer.Ordinal))
         {
             context.Report(ProgramAnalysisDiagnostics.OwnedValueInNonOwningField, value.Node, [value], new NameValue(source), new NameValue(field.Name));

@@ -106,7 +106,7 @@ internal sealed partial class LifetimeFragments
                 var consume = new Method("Consume", Void, [], default) { DeclaredThisTier = ThisTier.Owned };
                 return Run(new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), value, consume.Name, Void), [], Void, consume, []));
             case "owned-field":
-                return Run(Store(new Field("Kept", source.Type, OwnershipKind.Owned, default) { DeclaringType = Sink }, value));
+                return Run(Store(new Field("Kept", source.Type, OwnershipKind.Owned, default) { DeclaringType = Holder }, value));
             case "return":
                 return Return(value);
             case "drop":

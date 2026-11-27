@@ -25,14 +25,21 @@ public sealed class UnchangeableStorageTests
     [InlineData("reference", false)]
     [InlineData("primitive", true)]
     [InlineData("no-storage", true)]
+    [InlineData("handle", false)]
+    [InlineData("unprojected", true)]
     public void ADotNetStructIsUnchangeableOnlyWhenItsImportedStorageIs(string storage, bool unchangeable)
     {
         var token = Imported("CancellationToken", storage switch
         {
             "reference" => [new StorageField("_dummy", anything), new StorageField("_dummyPrimitive", int32)],
             "primitive" => [new StorageField("_dummyPrimitive", int32)],
+            "handle" => [new StorageField("_dummyPrimitive", int32), new StorageField("<handle>", ErrorType.Instance)],
             _ => [],
         });
+        if(storage == "unprojected")
+        {
+            token.ImportedStorage = null;
+        }
 
         Assert.Equal(unchangeable, Clones.Judge(token).Kind == CloneKind.Unchangeable);
     }
@@ -56,6 +63,7 @@ public sealed class UnchangeableStorageTests
         id.SourceType = t;
 
         Assert.Equal(CloneKind.Unchangeable, Clones.Judge(new ConstructedType(id, [int32])).Kind);
+        Assert.NotEqual(CloneKind.Unchangeable, Clones.Judge(new ConstructedType(id, [anything])).Kind);
     }
 
     private static StructType Imported(string name, IReadOnlyList<StorageField> fields)

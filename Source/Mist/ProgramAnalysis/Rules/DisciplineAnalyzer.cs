@@ -121,7 +121,7 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
         {
             var at = slot.DeclarationNode ?? node;
 
-            if(at is null || (owned ? OwnedFieldTypes.WhyRefused(slot.Type, clones) is not null : OwnedTypes.IsOwnedValue(slot.Type, clones)))
+            if(at is null || (owned ? OwnedFieldTypes.WhyRefused(slot.Type, clones) is not null : slot.Field is not null && OwnedTypes.IsOwnedValue(slot.Type, clones)))
             {
                 continue;
             }

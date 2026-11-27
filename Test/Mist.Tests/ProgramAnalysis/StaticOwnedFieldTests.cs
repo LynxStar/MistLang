@@ -68,8 +68,8 @@ public sealed class StaticOwnedFieldTests
         var shared = new MemberModifiers { IsStatic = true };
         (IMistType Type, OwnershipKind Ownership, MemberModifiers Modifiers) declared = shape switch
         {
-            "static owned field" => (fragment.Class("Box"), OwnershipKind.Owned, shared),
-            "static field with the owned modifier" => (fragment.Class("Box"), OwnershipKind.Unrestricted, shared with { IsOwned = true }),
+            "static owned field" => (Engine(fragment), OwnershipKind.Owned, shared),
+            "static field with the owned modifier" => (Engine(fragment), OwnershipKind.Unrestricted, shared with { IsOwned = true }),
             "static field of an owned value type" => (Engine(fragment), OwnershipKind.Unrestricted, shared),
             "static optional of an owned value type" => (new UnionType([Engine(fragment), Void()]), OwnershipKind.Unrestricted, shared),
             "static field of a linear unchangeable struct" => (Struct(fragment, new MemberModifiers { Discipline = SubstructuralDiscipline.Linear }), OwnershipKind.Unrestricted, shared),

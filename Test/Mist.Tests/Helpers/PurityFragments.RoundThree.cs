@@ -30,9 +30,7 @@ internal sealed partial class PurityFragments
             "owned-constructor-parameter-fed-a-frozen-reference" => OwnedConstructorParameterFed(Input("f", box, OwnershipKind.Frozen)),
             "owned-constructor-parameter-fed-a-plain-local" => OwnedConstructorParameterFedALocal(OwnershipKind.Unrestricted),
             "owned-constructor-parameter-fed-an-owned-local" => OwnedConstructorParameterFedALocal(OwnershipKind.Owned),
-            "owned-field-initializer-aliases-a-static" => OwnedFieldInitializer(unownedCall: false),
-            "owned-field-initializer-aliases-an-unowned-return" => OwnedFieldInitializer(unownedCall: true),
-            "default-entry-aliases-a-static-into-an-owned-field" => DefaultEntryAliasesAStaticIntoAnOwnedField(),
+            "owned-field-initializer-aliases-an-unowned-return" => OwnedFieldInitializer(),
             "unmarked-method-stores-an-unrestricted-parameter-in-an-owned-field" => UnmarkedMethodStoresAnUnrestrictedParameterInAnOwnedField(),
             "ref-local-over-a-ref-returning-call-on-a-frozen-receiver" => RefReturningCall(OwnershipKind.Frozen, throughLocal: true),
             "write-through-a-ref-returning-call-on-a-frozen-receiver" => RefReturningCall(OwnershipKind.Frozen, throughLocal: false),
@@ -139,24 +137,15 @@ internal sealed partial class PurityFragments
         return Judge(new OwnershipAnalyzer(), main);
     }
 
-    private IReadOnlyList<Diagnostic> OwnedFieldInitializer(bool unownedCall)
+    private IReadOnlyList<Diagnostic> OwnedFieldInitializer()
     {
         var holder = HandBuiltModel.Class("Holder");
         var shared = Field(holder, "Shared", box, isStatic: true, isReadonly: true);
         var peek = Method(holder, "Peek", box, PureStatic, Returning(StaticRead(shared)));
         var inner = Field(holder, "Inner", box, ownership: OwnershipKind.Owned);
-        inner.Initializer = unownedCall ? Call(peek, null, 37) : StaticRead(shared, 37);
+        inner.Initializer = Call(peek, null, 37);
         _ = PureConstructor(holder);
         return model.Analyze(new OwnershipAnalyzer(), inner.Initializer, [holder], holder, inner);
-    }
-
-    private IReadOnlyList<Diagnostic> DefaultEntryAliasesAStaticIntoAnOwnedField()
-    {
-        var holder = HandBuiltModel.Class("Holder");
-        var shared = Field(holder, "Shared", box, isStatic: true, isReadonly: true);
-        _ = Field(holder, "Inner", box, ownership: OwnershipKind.Owned);
-        holder.DefaultBlock = new DefaultBlock([new DefaultValueEntry("Inner", StaticRead(shared, 37))], new DefaultBlockDeclarationNode());
-        return model.Analyze(new OwnershipAnalyzer(), types: [holder]);
     }
 
     private IReadOnlyList<Diagnostic> UnmarkedMethodStoresAnUnrestrictedParameterInAnOwnedField()

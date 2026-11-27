@@ -49,12 +49,39 @@ public sealed class OrdinaryHoldsTests
     [InlineData("relevant-class")]
     [InlineData("ordinary-class-marked-owned")]
     [InlineData("static-owned-class")]
+    [InlineData("auto-property-of-owned-class")]
     public void AFieldThatHoldsNoOwnedValueOrIsAnotherRulesIsAdmitted(string shape)
     {
         var garage = Declared("Garage", default);
-        _ = Hold(garage, Type(shape), new MemberModifiers { IsOwned = shape == "ordinary-class-marked-owned", IsStatic = shape == "static-owned-class" });
+        if(shape == "auto-property-of-owned-class")
+        {
+            garage.PropertiesList.Add(new Property("Main", engine, default)
+            {
+                DeclaringType = garage,
+                Getter = new PropertyAccessor { IsAuto = true },
+                Setter = new PropertyAccessor { IsAuto = true },
+            });
+        }
+        else
+        {
+            _ = Hold(garage, Type(shape), new MemberModifiers { IsOwned = shape == "ordinary-class-marked-owned", IsStatic = shape == "static-owned-class" });
+        }
 
         Assert.Empty(OwnedFieldTypes.OrdinaryHolds(garage, new CloneDerivation([])));
+    }
+
+    [Theory]
+    [InlineData("instance-in-ordinary", true)]
+    [InlineData("static-in-ordinary", true)]
+    [InlineData("static-in-owned", true)]
+    [InlineData("instance-in-owned", false)]
+    [InlineData("instance-of-int-in-ordinary", false)]
+    public void AFieldIsRefusedAtItsDeclarationWhenAnOrdinaryTypeOrAStaticHoldsAnOwnedValue(string shape, bool refused)
+    {
+        var holder = Declared("Holder", new MemberModifiers { IsOwned = shape.EndsWith("in-owned", StringComparison.Ordinal) });
+        var field = Hold(holder, shape.Contains("of-int", StringComparison.Ordinal) ? int32 : engine, new MemberModifiers { IsStatic = shape.StartsWith("static", StringComparison.Ordinal) });
+
+        Assert.Equal(refused, OwnedFieldTypes.RefusedAtDeclaration(field, new CloneDerivation([])));
     }
 
     [Fact]

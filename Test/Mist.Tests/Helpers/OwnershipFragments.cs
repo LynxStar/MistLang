@@ -54,6 +54,8 @@ internal sealed class OwnershipFragments
             or "task-field-in-unrestricted-container" or "unconstrained-type-parameter-field-in-linear-container"
             or "owned-binding-of-linear-type" or "relevant-struct-field-in-linear-container" or "relevant-class-field-in-linear-container"
             or "relevant-auto-property-in-linear-container" or "owned-constrained-type-parameter-field-in-linear-container"
+            or "unconstrained-type-parameter-field-in-relevant-container" or "linear-auto-property-in-unrestricted-container"
+            or "affine-auto-property-in-unrestricted-container"
             || name.Contains("-argument-closing-", StringComparison.Ordinal) || name.Contains("-argument-reaching-", StringComparison.Ordinal))
         {
             return OwnershipDeclarations.Analyze(name);

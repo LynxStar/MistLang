@@ -57,6 +57,12 @@ internal static class OwnedFieldTypes
         return ordinary.FieldsList.Where(field => !field.Modifiers.IsStatic && OwnedTypes.IsOwnedValue(field.Type, clones));
     }
 
+    public static bool RefusedAtDeclaration(Field field, CloneDerivation clones)
+    {
+        return OwnedTypes.IsOwnedValue(field.Type, clones)
+            && (field.Modifiers.IsStatic || (field.DeclaringType is ConcreteType declaring && !OwnedTypes.IsOwnedType(declaring, clones)));
+    }
+
     public static CompositeMember? CompositeRefusal(CompositeKind kind, IReadOnlyList<IMistType> parts, CloneDerivation clones)
     {
         if(parts.FirstOrDefault(part => OwnedTypes.IsOwnedValue(part, clones)) is not { } owned)

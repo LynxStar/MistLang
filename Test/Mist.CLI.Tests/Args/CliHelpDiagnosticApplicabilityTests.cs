@@ -17,7 +17,7 @@ public sealed class CliHelpDiagnosticApplicabilityTests
     [Fact]
     public void ListsOnlyTheThreeDiagnosticControlsAcceptedInLexMode()
     {
-        var controls = ReadList(@"\blex\s+mode\s+accepts\s+(?:only\s+)?([^.;]+?)(?:\s+only)?[.;]");
+        var controls = ReadList(@"(?:^|[.;\n])\s*lex\s+mode\s+accepts\s+(?:only\s+)?([^.;]+?)(?:\s+only)?\s*[.;]");
 
         Assert.Equal(["file", "format", "minimum severity"], controls);
     }

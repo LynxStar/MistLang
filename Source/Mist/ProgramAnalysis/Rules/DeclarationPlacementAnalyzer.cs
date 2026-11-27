@@ -1,6 +1,8 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -41,6 +43,27 @@ internal sealed class DeclarationPlacementAnalyzer : IProgramAnalyzer
                 }
             }
         }
+
+        foreach(var parameter in DeclaredParameters(context).Where(WritesRefBorrowed))
+        {
+            Report(context, parameter.DeclarationNode, DeclarationModifierDiagnostics.SlotBorrowWrittenRefFirst, new NameValue(parameter.Name));
+        }
+    }
+
+    public static bool WritesRefBorrowed(Parameter parameter)
+    {
+        return parameter is { RefPrecedesOwnership: true, Modifier.Ownership: OwnershipKind.Borrowed };
+    }
+
+    public static IEnumerable<Parameter> DeclaredParameters(AnalysisContext context)
+    {
+        var members = context.Types.OfType<MemberType>().Where(type => type is not ConcreteType { CloneSource: not null });
+        var callables = members.SelectMany(type => type.EnumerateDelegates())
+            .Concat(context.Extensions.SelectMany(block => block.MethodsList))
+            .Concat(context.Nodes.OfType<LocalFunctionStatement>().Select(local => local.Function));
+
+        return callables.SelectMany(callable => callable.ParametersList)
+            .Concat(members.SelectMany(type => type.IndexersList).SelectMany(indexer => indexer.ParametersList));
     }
 
     public static IEnumerable<Parameter> RefParameters(Method callable)

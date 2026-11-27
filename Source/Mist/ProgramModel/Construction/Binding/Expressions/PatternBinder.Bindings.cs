@@ -3,6 +3,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
@@ -27,6 +28,25 @@ internal static partial class PatternBinder
             ? null
             : DeclareNamed(node, name.Lexeme, type, bindingsPermitted, ctx, context, scrutineeFailed, name.Span, narrowedPack)
             ;
+    }
+
+    private static Pattern BindMovingTypeTest(
+        PrimaryPatternNode node,
+        MovingTypePatternPrimaryPatternNode moving,
+        IMistType scrutineeType,
+        bool bindingsPermitted,
+        BindingContext ctx,
+        BuilderContext context, bool scrutineeFailed)
+    {
+        var receives = moving.Name is { } name && name.Kind != (int)TokenKind.DISCARD;
+
+        if(!receives)
+        {
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.MovingPatternWithoutVariable, node, null);
+        }
+
+        return BindNamedTypeTest(
+            node, moving.Type, moving.Name, movesScrutinee: true, scrutineeType, bindingsPermitted, ctx, context, scrutineeFailed || !receives);
     }
 
     private static LocalVariable? DeclareNamed(

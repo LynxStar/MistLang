@@ -87,4 +87,14 @@ public static class DeclarationModifierDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("kind", SlotKind.Enum), new Slot("member", SlotKind.Name), new Slot("type", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic SlotBorrowWrittenRefFirst = new(
+        DiagnosticNumber.Mint("MIST0511"),
+        Title: "Slot borrow written ref first",
+        Template: "Parameter '{parameter}' is written 'ref borrowed'; a slot borrow is written 'borrowed ref', in the order of 'readonly ref'. Write 'borrowed ref' for a callee that may leave a different value in the caller's location, or drop 'ref' to lend the object alone.",
+        Description: "A parameter writes 'ref' ahead of 'borrowed'. The slot borrow, which lends the caller's storage location so the callee may change the value in place or leave another one there, is spelled 'borrowed ref', in the same order as 'readonly ref'; the other order is refused so that one spelling names it. Write 'borrowed ref', or write 'borrowed' alone to lend the object without its location.",
+        Category: DiagnosticCategory.Dec,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("parameter", SlotKind.Name)]);
 }

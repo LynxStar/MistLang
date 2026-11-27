@@ -377,9 +377,15 @@ rule Parameter
     paramsModifier:PARAMS? 
     modifier:READONLY? 
     refModifier:REF? 
-    ownershipSpecifier:OwnershipSpecifier? 
+    ownershipSpecifier:ParameterOwnershipSpecifier? 
     type:TypeReference 
     name:(IDENTIFIER | DISCARD)
+    ;
+
+// A rule of the parameter's own, so that `borrowed ref` lends a slot only where a caller has one to lend.
+rule ParameterOwnershipSpecifier
+    = BORROWED REF                  as SlotBorrowSpecifier
+    | specifier:OwnershipSpecifier  as WrittenOwnershipSpecifier
     ;
 
 rule ArgumentList = Argument (COMMA Argument)*;
@@ -729,6 +735,7 @@ rule UnaryPattern
 
 rule PrimaryPattern
     = type:TypeReference name:(IDENTIFIER | DISCARD)                         as TypePattern
+    | OWNED type:TypeReference name:(IDENTIFIER | DISCARD)?                 as MovingTypePattern
     | LEFT_PARENTHESIS first:Pattern COMMA rest:Pattern (COMMA additional:Pattern)* RIGHT_PARENTHESIS  as TuplePositionalPattern
     | LEFT_PARENTHESIS inner:Pattern RIGHT_PARENTHESIS                      as ParenthesizedPattern
     | typeName:QualifiedIdentifier? LEFT_BRACE subpatterns:PropertySubpatternList? RIGHT_BRACE name:(IDENTIFIER | DISCARD)?  as PropertyPattern

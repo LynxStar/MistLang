@@ -902,7 +902,12 @@ public sealed class MistPrettyPrinter
             prefix += "ref ";
         }
 
-        prefix += EmitOwnershipSpecifier(param.OwnershipSpecifier);
+        prefix += param.OwnershipSpecifier switch
+        {
+            SlotBorrowSpecifierParameterOwnershipSpecifierNode => "borrowed ref ",
+            WrittenOwnershipSpecifierParameterOwnershipSpecifierNode written => EmitOwnershipSpecifier(written.Specifier),
+            _ => "",
+        };
         var type = EmitTypeReference(param.Type);
         var name = param.Name.Lexeme;
         return $"{prefix}{type} {name}";
@@ -1758,6 +1763,8 @@ public sealed class MistPrettyPrinter
                     var name = typePattern.Name.Lexeme;
                     return $"{type} {name}";
                 }
+            case MovingTypePatternPrimaryPatternNode movingPattern:
+                return $"owned {EmitTypeReference(movingPattern.Type)}{(movingPattern.Name is { } moved ? $" {moved.Lexeme}" : "")}";
             case BareTypePatternPrimaryPatternNode bareTypePattern:
                 {
                     var type = EmitTypeReference(bareTypePattern.Type);

@@ -1,8 +1,11 @@
 using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -158,6 +161,73 @@ public sealed class DeclarationPlacementTests
         Assert.Equal([31, 41, 61], diagnostics.Select(d => d.Position().Start.Column).Order());
         Assert.Contains(diagnostics, d => d.Message.Contains("parameter 'b' of operator '+'", StringComparison.Ordinal));
         Assert.Contains(diagnostics, d => d.Message.Contains("parameter 'a' of the explicit cast operator to 'int'", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(true, OwnershipKind.Borrowed, true)]
+    [InlineData(false, OwnershipKind.Borrowed, false)]
+    [InlineData(true, OwnershipKind.Frozen, false)]
+    [InlineData(true, OwnershipKind.Owned, false)]
+    public void OnlyRefWrittenAheadOfBorrowedIsRefused(bool refFirst, OwnershipKind ownership, bool refused)
+    {
+        var vec = HandBuiltModel.Struct("Vec");
+        var parameter = new Parameter("v", vec, new ParameterModifier(IsReadonly: false, IsRef: true, ownership, ByRefDirection.Ref))
+        {
+            RefPrecedesOwnership = refFirst,
+        };
+
+        Assert.Equal(refused, DeclarationPlacementAnalyzer.WritesRefBorrowed(parameter));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void RefBorrowedIsReportedOnceAtEachParameterListThatWritesIt()
+    {
+        var fragment = new DeclarationFragments();
+        var node = fragment.Class("Node");
+        var method = DeclarationFragments.Method(node, "Rotate", node);
+        method.ParametersList.Add(SlotBorrow("a", node, refFirst: true, offset: 30));
+        method.ParametersList.Add(SlotBorrow("b", node, refFirst: false, offset: 40));
+        node.IndexersList.Add(new Indexer(node, [SlotBorrow("c", node, refFirst: true, offset: 50)], DeclarationFragments.Public) { DeclaringType = node });
+        var extension = new ExtensionBlock("self", "Refusal", new Scope(null), null);
+        extension.MethodsList.Add(new Method("Swap", node, [SlotBorrow("d", node, refFirst: true, offset: 60)], DeclarationFragments.Public));
+        fragment.Extensions.Add(extension);
+        var local = new Method("Local", node, [SlotBorrow("e", node, refFirst: true, offset: 70)], DeclarationFragments.Public);
+        fragment.Root = HandBuiltModel.Block(new LocalFunctionStatement(local, []));
+        fragment.Owner = node;
+
+        var diagnostics = fragment.Run(new DeclarationPlacementAnalyzer());
+
+        Assert.All(diagnostics, d => Assert.Equal("MIST0511", d.Number.Value));
+        Assert.Equal([31, 51, 61, 71], diagnostics.Select(d => d.Position().Start.Column).Order());
+        Assert.Contains(diagnostics, d => d.Message.Contains("Parameter 'a' is written 'ref borrowed'", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ANewtypeCloneDoesNotRepeatItsSourcesRefusal()
+    {
+        var fragment = new DeclarationFragments();
+        var source = fragment.Class("Node");
+        var clone = fragment.Class("Handle");
+        clone.CloneSource = source;
+        var written = DeclarationFragments.At<ParameterNode>(30);
+        DeclarationFragments.Method(source, "Rotate", source).ParametersList.Add(SlotBorrow("a", source, refFirst: true, at: written));
+        DeclarationFragments.Method(clone, "Rotate", clone).ParametersList.Add(SlotBorrow("a", clone, refFirst: true, at: written));
+
+        var diagnostic = Assert.Single(fragment.Run(new DeclarationPlacementAnalyzer()));
+
+        Assert.Equal("MIST0511", diagnostic.Number.Value);
+    }
+
+    private static Parameter SlotBorrow(string name, IMistType type, bool refFirst, int offset = 20, ParameterNode? at = null)
+    {
+        return new Parameter(name, type, new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Borrowed, ByRefDirection.Ref))
+        {
+            RefPrecedesOwnership = refFirst,
+            DeclarationNode = at ?? DeclarationFragments.At<ParameterNode>(offset),
+        };
     }
 
     private static ParameterModifier ByRef => new(IsReadonly: false, IsRef: true, OwnershipKind.Unrestricted, ByRefDirection.Ref);

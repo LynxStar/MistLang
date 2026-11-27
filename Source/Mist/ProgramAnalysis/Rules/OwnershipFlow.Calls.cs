@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -106,7 +107,23 @@ internal sealed partial class OwnershipFlow
 
     private static bool Consumes(InvocationExpression invocation, ThisTiers tiers)
     {
-        return invocation.Method is { } method && (tiers.Required(method) == ThisTier.Owned || IsDrop(invocation));
+        return invocation.Method is { } method && (tiers.Required(method) == ThisTier.Owned || IsDrop(invocation) || HandsOnThis(method));
+    }
+
+    /// <summary>
+    /// A local function's this-tier is inferred like a member's, which does not count handing <c>this</c> to an owned
+    /// parameter, so a call of one whose body does so moves <c>this</c> by reading the body.
+    /// </summary>
+    private static bool HandsOnThis(Method method)
+    {
+        return method is { DeclaringType: null, DeclaringBlock: null, Body: { } body } && BodyWalker.DescendantsAndSelf(body)
+            .SelectMany(node => CallArguments.Of(node, OwnedSlots.Clones) ?? [])
+            .Any(pair => pair.Taken is { Ownership: OwnershipKind.Owned, IsRef: false } && OwnershipAnalyzer.Unwrapped(pair.Argument) switch
+            {
+                ThisExpression => true,
+                CloneExpression clone => LocalOwnership.IsElided(clone) && OwnershipAnalyzer.Unwrapped(clone.Source) is ThisExpression,
+                _ => false,
+            });
     }
 
     private bool Consumes(InvocationExpression invocation)

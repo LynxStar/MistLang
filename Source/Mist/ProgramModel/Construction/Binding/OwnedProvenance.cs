@@ -57,7 +57,14 @@ internal static class OwnedProvenance
             return new CloneExpression(clone.Node, clone.Source, clone.CopiesOwnedFields) { PendingInto = into, PendingFrom = from };
         }
 
-        return into is null ? clone : new CloneExpression(clone.Node, clone.Source, clone.CopiesOwnedFields) { PendingInto = into };
+        if(into is null)
+        {
+            return Unwrapped(clone.Source) is ThisExpression or LocalReferenceExpression { Local.IsReceiver: true }
+                ? new CloneExpression(clone.Node, clone.Source, clone.CopiesOwnedFields) { PendingSelf = true }
+                : clone;
+        }
+
+        return new CloneExpression(clone.Node, clone.Source, clone.CopiesOwnedFields) { PendingInto = into };
     }
 
     private static Expression Unwrapped(Expression expression)

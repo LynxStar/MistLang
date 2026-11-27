@@ -37,7 +37,7 @@ internal static class CallOperands
     public static bool OnThis(InvocationExpression invocation)
     {
         return invocation is { Receiver: MethodReferenceExpression, Method: { Modifiers.IsStatic: false } method }
-            && (method.DeclaringType is not null || (method is { DeclaringBlock: null, Body: { } body } && ThisReach.Reaches(body)));
+            && (method.DeclaringType is not null || method.DeclaringBlock is not null || (method is { Body: { } body } && ThisReach.Reaches(body)));
     }
 
     private static bool Copied(Expression argument, OwnershipFlow.Action action)

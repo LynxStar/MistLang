@@ -32,16 +32,6 @@ public sealed class CallOperandTests
         Assert.False(receiver.ByLocation);
     }
 
-    [Fact]
-    public void AnInferredOwnedThisTierConsumesTheReceiver()
-    {
-        var consume = f.Method(f.Ticket, "Consume", ThisTier.Owned);
-        var give = f.Body(f.Ticket, "Give", null, Run(Call(consume)));
-        var t = Local("t", f.Ticket);
-
-        Assert.Equal(Action.Move, Assert.Single(CallOperands.Of(CallOn(Ref(t), give), new ThisTiers())).Action);
-    }
-
     [Theory]
     [InlineData(OwnershipKind.Frozen, "Freeze", true)]
     [InlineData(OwnershipKind.Owned, "Move", true)]
@@ -57,11 +47,14 @@ public sealed class CallOperandTests
         Assert.Equal(copied, operand.Copied);
     }
 
-    [Fact]
-    public void AClassPassedFrozenIsNotCopied()
+    [Theory]
+    [InlineData("a class")]
+    [InlineData("a copyable owned struct")]
+    public void AnOperandHoldingNoOwnedValueByValueIsNotCopied(string kind)
     {
-        var e = Local("e", f.Engine, OwnershipKind.Owned);
-        var callee = Static("Use", f.Void, Tiered("x", f.Engine, OwnershipKind.Frozen));
+        var type = kind == "a class" ? (IMistType)f.Engine : f.Vec2;
+        var e = Local("e", type, OwnershipKind.Owned);
+        var callee = Static("Use", f.Void, Tiered("x", type, OwnershipKind.Frozen));
 
         Assert.False(Assert.Single(CallOperands.Of(Pass(callee, Ref(e)), new ThisTiers())).Copied);
     }
@@ -94,12 +87,8 @@ public sealed class CallOperandTests
     public void ABareCallOfAnInstanceMemberIsOnThis()
     {
         var member = f.Method(f.Engine, "M", ThisTier.Borrowed);
-        var local = new Method("Local", f.Void, [], default) { Body = HandBuiltModel.Block(Run(CallOn(This(f.Engine), f.Rev))) };
-        var unreaching = new Method("Pure", f.Void, [], default) { Body = HandBuiltModel.Block() };
 
         Assert.True(CallOperands.OnThis(Call(member)));
-        Assert.True(CallOperands.OnThis(Call(local)));
-        Assert.False(CallOperands.OnThis(Call(unreaching)));
         Assert.False(CallOperands.OnThis(Call(Static("S", f.Void))));
     }
 

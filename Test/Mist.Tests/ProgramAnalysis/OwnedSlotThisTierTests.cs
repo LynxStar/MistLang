@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -83,20 +84,46 @@ public sealed class OwnedSlotThisTierTests
     }
 
     [Theory]
-    [InlineData("binds this", null)]
-    [InlineData("calls a base member", null)]
-    [InlineData("binds this", ThisTier.Frozen)]
-    [InlineData("calls a base member", ThisTier.ReadonlyRef)]
-    public void ABodyBelowBorrowedWritesNoFieldThoughItReachesThisWhole(string shape, ThisTier? tier)
+    [InlineData(null)]
+    [InlineData(ThisTier.ReadonlyRef)]
+    public void ABodyBelowBorrowedThatCallsABaseMemberWritesNoField(ThisTier? tier)
     {
-        var me = Local("me", f.Rig, infers: true);
         var shed = f.Method(f.Animal, "Shed", null);
-        var reset = shape == "binds this" ? f.Body(f.Rig, "Reset", tier, Declare(me, This(f.Rig))) : f.Body(f.Dog, "Reset", tier, Run(Call(shed)));
 
-        var uses = new ThisTiers().FieldUses(reset);
+        var uses = new ThisTiers().FieldUses(f.Body(f.Dog, "Reset", tier, Run(Call(shed))));
 
         Assert.NotEmpty(uses);
         Assert.All(uses.Values, use => Assert.Equal(FieldUse.Reads, use));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(ThisTier.Frozen)]
+    public void ABodyBelowBorrowedThatBindsThisStillWritesEveryOwnedField(ThisTier? tier)
+    {
+        var me = Local("me", f.Rig, infers: true);
+
+        var uses = new ThisTiers().FieldUses(f.Body(f.Rig, "Reset", tier, Declare(me, This(f.Rig))));
+
+        Assert.All([f.First, f.Second], field => Assert.True(uses[field].HasFlag(FieldUse.Writes), field.Name));
+    }
+
+    [Theory]
+    [InlineData("this.First", ThisTier.Borrowed)]
+    [InlineData("a local bound to this", ThisTier.Borrowed)]
+    [InlineData("this.First, readonly", ThisTier.None)]
+    public void ARefLocalBoundToAnOwnedFieldOfThisDemandsBorrowed(string bound, ThisTier expected)
+    {
+        var t = Local("t", f.Rig, infers: true);
+        var e = new LocalVariable("e", f.Engine) { IsRef = true, IsReadonly = bound.EndsWith("readonly", StringComparison.Ordinal) };
+        var path = bound == "a local bound to this" ? Access(Ref(t), f.First) : Access(This(f.Rig), f.First);
+        var replace = bound == "a local bound to this"
+            ? f.Body(f.Rig, "Replace", null, Declare(t, This(f.Rig)), Declare(e, path), Run(Assign(Ref(e), New(f.Engine))))
+            : f.Body(f.Rig, "Replace", null, Declare(e, path), Run(Assign(Ref(e), New(f.Engine))));
+        var tiers = new ThisTiers();
+
+        Assert.Equal(expected, tiers.Inferred(replace));
+        Assert.Equal(expected == ThisTier.Borrowed, tiers.FieldUses(replace)[f.First].HasFlag(FieldUse.Writes));
     }
 
     [Fact]

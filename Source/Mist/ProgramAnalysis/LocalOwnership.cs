@@ -27,6 +27,7 @@ internal sealed class LocalOwnership
     private readonly ThisTier self = ThisTier.Owned;
     private readonly LocalVariable? receiver;
     private readonly bool ownDrop;
+    private readonly bool ownsSelf;
 
     private LocalOwnership()
     {
@@ -53,6 +54,7 @@ internal sealed class LocalOwnership
         self = ThisTiers.Source(member, root, tiers);
         receiver = tiers.Receiver(member, root);
         ownDrop = member is Method method && OwnershipAnalyzer.IsOwnDrop(method);
+        ownsSelf = member is Method { DeclaredThisTier: ThisTier.Owned };
         demands = LocalDemands.Of(root, tiers);
         var candidates = demands.Candidates.ToList();
         var homes = new Dictionary<LocalVariable, Statement>(ReferenceEqualityComparer.Instance);
@@ -187,7 +189,8 @@ internal sealed class LocalOwnership
 
     /// <summary>
     /// A pending clone is made only where the local it fills is owned and its source is a lease; otherwise it is its
-    /// bare source, so the value moves (ownership-v3 Requirements 6.5 and 13.1).
+    /// bare source, so the value moves (ownership-v3 Requirements 6.5 and 13.1). A clone of <c>this</c> or of the extension
+    /// receiver is left out only where the member is written <c>with owned</c>, the one tier a hand-off of <c>this</c> is judged at.
     /// </summary>
     public bool Applies(CloneExpression clone)
     {
@@ -197,7 +200,7 @@ internal sealed class LocalOwnership
         }
 
         return (clone.PendingInto is not { } into || Of(into) == ThisTier.Owned)
-            && (clone.PendingFrom is { } from ? Of(from) : SourceOf(clone.Source)) < ThisTier.Owned;
+            && (clone.PendingFrom is { } from ? Of(from) : clone.PendingSelf && !ownsSelf ? ThisTier.None : SourceOf(clone.Source)) < ThisTier.Owned;
     }
 
     /// <summary>

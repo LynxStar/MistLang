@@ -61,7 +61,7 @@ internal sealed class ExtensionBuilder
         // The receiver becomes nameable HERE, before members resolve, because a member signature may
         // already mention it. A local rather than a parameter: the emitted `this` parameter does not
         // exist until the carrier is written, and the scope chain answers locals.
-        extensionBlock.Receiver = new LocalVariable(receiverName, receiverType);
+        extensionBlock.Receiver = new LocalVariable(receiverName, receiverType) { IsReceiver = true };
 
         extensionBlock.CarrierName = CarrierNames.For(
             receiverType, pending.Unit?.SourcePath, pending.Unit?.Extensions.Count ?? 0);

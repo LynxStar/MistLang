@@ -186,7 +186,7 @@ internal static class ThisEscapes
 
         private bool Aliases(Expression leaf)
         {
-            return IsThisOrAlias(leaf) || (leaf is CloneExpression { IsPending: true } pending && IsThisOrAlias(OwnershipAnalyzer.Unwrapped(pending.Source)));
+            return IsThisOrAlias(leaf) || (leaf is CloneExpression { IsPending: true, PendingSelf: false } pending && IsThisOrAlias(OwnershipAnalyzer.Unwrapped(pending.Source)));
         }
 
         public bool Leaks(object node, object? parent)
@@ -254,7 +254,7 @@ internal static class ThisEscapes
                     _ = aliases.Add(written);
                     return OwnershipAnalyzer.Selected(value).Where(leaf => !Aliases(leaf)).Any(leaf => Leaks(leaf, node));
 
-                case CloneExpression { IsPending: false } copy when IsThisOrAlias(OwnershipAnalyzer.Unwrapped(copy.Source)):
+                case CloneExpression { PendingInto: null, PendingFrom: null } copy when IsThisOrAlias(OwnershipAnalyzer.Unwrapped(copy.Source)):
                     return false;
 
                 case IsPatternExpression { Scrutinee: var scrutinee } test when IsThisOrAlias(OwnershipAnalyzer.Unwrapped(scrutinee)):

@@ -123,6 +123,11 @@ internal sealed class LocalDemands
                 break;
             case LocalDeclarationStatement { Initializer: { } value } declaration:
                 Demand(value, Declared(declaration.Local), value);
+                if(declaration.Local is { IsRef: true, IsReadonly: false })
+                {
+                    Path(OwnershipAnalyzer.Unwrapped(value), ThisTier.Borrowed, value);
+                }
+
                 break;
             case TupleDeconstructionStatement { LeaseSplit: null } deconstruction when OwnershipAnalyzer.Unwrapped(deconstruction.Initializer) is not TupleLiteralExpression:
                 Demand(deconstruction.Initializer, ThisTier.Owned, deconstruction.Initializer);

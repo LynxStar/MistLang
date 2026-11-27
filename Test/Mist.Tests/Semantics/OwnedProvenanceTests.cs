@@ -113,6 +113,28 @@ public sealed class OwnedProvenanceTests
 
     [Theory]
     [Trait("Tier", "1")]
+    [InlineData("this", true)]
+    [InlineData("an extension receiver", true)]
+    [InlineData("an ordinary local", false)]
+    public void ACloneOfThisOrOfTheReceiverIsLeftForTheMembersTierToDecide(string source, bool pending)
+    {
+        var f = new OwnedSlotFragments();
+        f.Engine.MethodsList.Add(new Method("Clone", f.Engine, [], new MemberModifiers { IsOwned = true }) { DeclaringType = f.Engine });
+        Expression value = source switch
+        {
+            "this" => new ThisExpression(HandBuiltModel.Node(), f.Engine),
+            "an extension receiver" => new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("self", f.Engine) { IsReceiver = true }),
+            _ => new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("e", f.Engine)),
+        };
+
+        var clone = Assert.IsType<CloneExpression>(OwnedProvenance.At(f.Clones(), OwnershipKind.Owned, value));
+
+        Assert.Same(value, clone.Source);
+        Assert.Equal(pending, clone.PendingSelf);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
     [InlineData("a tuple literal", false)]
     [InlineData("a spread read of an owned local", false)]
     [InlineData("a spread read of a borrowed local", true)]

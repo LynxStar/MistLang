@@ -86,6 +86,48 @@ public sealed class ExtensionReceiverTierTests
     }
 
     [Fact]
+    public void AnOwnedMemberMovesAClonableReceiverInsteadOfCloningIt()
+    {
+        var block = Block(f.Engine);
+        var take = Static("Take", f.Void, new Parameter("t", f.Engine, new ParameterModifier(false, false, OwnershipKind.Owned)));
+        var twice = Member(block, "Twice", ThisTier.Owned, Run(Pass(take, Pending(Ref(block.Receiver!)))), Run(Pass(take, Pending(Ref(block.Receiver!, 37)))));
+        var lent = Member(block, "Lent", ThisTier.Borrowed, Run(Pass(take, Pending(Ref(block.Receiver!)))), Run(Pass(take, Pending(Ref(block.Receiver!)))));
+        using var entered = Entered(block);
+
+        var found = Assert.Single(Diagnose(twice.Body!, twice));
+        Assert.Equal("MIST0227", found.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(found.Location).Offset);
+        Assert.DoesNotContain(Diagnose(lent.Body!, lent), diagnostic => diagnostic.Number.Value == "MIST0227");
+    }
+
+    [Fact]
+    public void ABareCallOfAMemberOfTheSameBlockIsACallOnTheReceiver()
+    {
+        var block = Block(f.Ticket);
+        var take = Static("Take", f.Void, new Parameter("t", f.Ticket, new ParameterModifier(false, false, OwnershipKind.Owned)));
+        var once = Member(block, "Once", ThisTier.Owned, Run(Pass(take, Ref(block.Receiver!))));
+        var bare = new InvocationExpression(HandBuiltModel.Node(37), new MethodReferenceExpression(HandBuiltModel.Node(37), once), [], f.Void, once, []);
+        var twice = Member(block, "Twice", ThisTier.Owned, Run(Call(once)), Run(bare));
+        using var entered = Entered(block);
+
+        var found = Assert.Single(Diagnose(twice.Body!, twice));
+        Assert.Equal("MIST0227", found.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(found.Location).Offset);
+    }
+
+    [Theory]
+    [InlineData(ThisTier.Owned, "Owned")]
+    [InlineData(ThisTier.Frozen, "Frozen")]
+    public void TheReceiverIsARootAtTheMembersTier(ThisTier tier, string expected)
+    {
+        var block = Block(f.Engine);
+        var member = Member(block, "M", tier, Run(Pass(freeze, Ref(block.Receiver!))));
+        using var entered = Entered(block);
+
+        Assert.Equal(Enum.Parse<RootTier>(expected), RootTiers.Of(block.Receiver!, LocalOwnership.For(member.Body!), new ThisTiers()));
+    }
+
+    [Fact]
     public void ABorrowedMemberStillCannotHandItsReceiverOnAsAnOwnedValue()
     {
         var block = Block(f.Engine);
@@ -275,7 +317,7 @@ public sealed class ExtensionReceiverTierTests
 
     private static ExtensionBlock Block(IMistType receiver)
     {
-        return new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = receiver, Receiver = new LocalVariable("self", receiver) };
+        return new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = receiver, Receiver = new LocalVariable("self", receiver) { IsReceiver = true } };
     }
 
     private Method Member(ExtensionBlock block, string name, ThisTier? tier, params Statement[] statements)
@@ -300,6 +342,11 @@ public sealed class ExtensionReceiverTierTests
     private Parameter Tiered(string name, OwnershipKind ownership, bool isRef = false)
     {
         return new Parameter(name, f.Engine, new ParameterModifier(isRef, isRef, ownership)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(37) };
+    }
+
+    private static CloneExpression Pending(Expression source)
+    {
+        return new CloneExpression(source.Node, source) { PendingSelf = true };
     }
 
     private static InvocationExpression Pass(Method method, params Expression[] arguments)

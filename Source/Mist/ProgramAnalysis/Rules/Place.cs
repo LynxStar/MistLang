@@ -72,11 +72,6 @@ internal sealed class Place : IEquatable<Place>
         };
     }
 
-    public static Place? Nearest(Expression expression)
-    {
-        return Of(expression) ?? (expression is MemberAccessExpression access ? Nearest(access.Receiver) : null);
-    }
-
     public static Place? Nearest(Expression expression, LocalVariable? self)
     {
         return Of(expression, self) ?? (expression is MemberAccessExpression access ? Nearest(access.Receiver, self) : null);

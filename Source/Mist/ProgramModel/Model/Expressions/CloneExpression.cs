@@ -18,7 +18,9 @@ internal sealed class CloneExpression(SyntaxNode node, Expression source, bool c
 
     public LocalVariable? PendingFrom { get; init; }
 
-    public bool IsPending => PendingInto is not null || PendingFrom is not null;
+    public bool PendingSelf { get; init; }
+
+    public bool IsPending => PendingInto is not null || PendingFrom is not null || PendingSelf;
 
     public override IMistType Type { get; } = source.Type;
 }

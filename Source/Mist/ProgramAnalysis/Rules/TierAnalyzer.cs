@@ -125,28 +125,30 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
     /// <summary>
     /// A setter is a member of its receiver like a method is, at the tier a setter's body has (<see cref="ThisTiers.Source"/>),
-    /// so a write of a property is judged as a call of a borrowed member on the property's holder.
+    /// so a write through a property or an indexer is judged as a call of a borrowed member on its holder.
     /// </summary>
     private static void JudgeSetter(AnalysisContext context, ThisTiers tiers, Expression target)
     {
-        var (receiver, property) = target switch
+        var (receiver, member, name, declaring) = target switch
         {
-            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false } found }, Receiver: var holder } => (holder, found),
-            PropertyReferenceExpression { Property: { Modifiers.IsStatic: false } found } => (null, found),
-            _ => (null, null),
+            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false, Setter: not null } found }, Receiver: var holder }
+                => (holder, (object?)found, found.Name, found.DeclaringType),
+            PropertyReferenceExpression { Property: { Modifiers.IsStatic: false, Setter: not null } found } => (null, found, found.Name, found.DeclaringType),
+            IndexExpression { Indexer: { Setter: not null } indexer, Receiver: var holder } => (holder, indexer, "this[]", indexer.DeclaringType),
+            _ => (null, null, "", null),
         };
 
-        if(property is not { Setter: not null } || ForeignMembers.Is(property) || (receiver?.Type ?? property.DeclaringType) is not { } holderType)
+        if(member is null || ForeignMembers.Is(member) || (receiver?.Type ?? declaring) is not { } holderType)
         {
             return;
         }
 
-        JudgeReceiver(context, tiers, target, receiver, holderType, property.Name, ThisTier.Borrowed);
+        JudgeReceiver(context, tiers, target, receiver, holderType, name, ThisTier.Borrowed, "set");
     }
 
-    private static void JudgeReceiver(AnalysisContext context, ThisTiers tiers, Expression at, Expression? receiver, IMistType type, string member, ThisTier required)
+    private static void JudgeReceiver(AnalysisContext context, ThisTiers tiers, Expression at, Expression? receiver, IMistType type, string member, ThisTier required, string action = "call")
     {
-        if(!OwnedTypes.IsOwnedType(type, context.Model.Clones) || (ThisTiers.IsValue(type) && !OwnedSlots.IsOwnedValue(type)))
+        if(!OwnedTypes.IsOwnedType(type, context.Model.Clones) || (ThisTiers.IsValue(type) && !OwnedSlots.IsOwnedValue(type)) || ReportedAsThisTierInsufficient(context, tiers, at, receiver))
         {
             return;
         }
@@ -165,8 +167,14 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
         {
             context.Report(
                 ProgramAnalysisDiagnostics.ThisTierMismatch, at.Node, receiver is null ? [at] : [at, receiver],
-                new NameValue(member), new EnumValue(ThisTiers.Display(required)), new NameValue(receiver is null ? "this" : Display(receiver)), new EnumValue(ThisTiers.Display(provided)));
+                new EnumValue(action), new NameValue(member), new EnumValue(ThisTiers.Display(required)), new NameValue(receiver is null ? "this" : Display(receiver)), new EnumValue(ThisTiers.Display(provided)));
         }
+    }
+
+    private static bool ReportedAsThisTierInsufficient(AnalysisContext context, ThisTiers tiers, Expression at, Expression? receiver)
+    {
+        return (receiver is null || ThisTiers.IsSelf(receiver, ThisTiers.ExtensionReceiver(context.MemberOf(at))))
+            && context.MemberOf(at) is Method { DeclaredThisTier: { } declared } method && tiers.Inferred(method) > declared;
     }
 
     private static IMistType? OwningType(AnalysisContext context, InvocationExpression invocation)
@@ -174,6 +182,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
         return context.MemberOf(invocation) switch
         {
             Method { DeclaringType: { } type } => type,
+            Method { DeclaringBlock.ResolvedReceiverType: { } type } => type,
             Property { DeclaringType: { } type } => type,
             Indexer { DeclaringType: { } type } => type,
             _ => null,

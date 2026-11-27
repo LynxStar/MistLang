@@ -17,11 +17,6 @@ internal static class ThisPlaces
 
     private static readonly ConditionalWeakTable<LocalVariable, Origin> Origins = new();
 
-    public static LocalVariable? Root(object body)
-    {
-        return Root(FlowGraphs.Shared.MemberOf(body), body, new ThisTiers());
-    }
-
     public static LocalVariable? Root(object? member, object body, ThisTiers tiers)
     {
         if(tiers.Receiver(member, body) is { } receiver)

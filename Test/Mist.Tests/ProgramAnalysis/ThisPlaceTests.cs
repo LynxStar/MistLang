@@ -107,6 +107,5 @@ public sealed class ThisPlaceTests
         var self = new LocalVariable("this", f.Ticket);
 
         Assert.Equal(Place.Of(self), Place.Nearest(Access(This(f.Ticket), f.Id), self));
-        Assert.Null(Place.Nearest(Access(This(f.Ticket), f.Id)));
     }
 }

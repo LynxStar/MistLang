@@ -1,13 +1,13 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -96,48 +96,105 @@ public sealed class ThisRootFlowTests
         Assert.Empty(Tiers(owned.Body!, owned));
     }
 
-    [Theory]
-    [InlineData(OwnershipKind.Frozen, "MIST0231")]
-    [InlineData(OwnershipKind.Borrowed, null)]
-    public void ASetterIsAReceiverUseAtBorrowed(OwnershipKind lease, string? refused)
+    [Fact]
+    public void AMemberWrittenWithOwnedMovesAClonableThisInsteadOfCloningIt()
     {
-        var q = Settable(f.Engine);
-        var e = Bound(Parameter("e", f.Engine, lease));
-        var body = HandBuiltModel.Block(Run(Assign(SetAt(Ref(e), q), HandBuiltModel.Literal(f.Int32, 7L))));
+        f.Engine.MethodsList.Add(new Method("Clone", f.Engine, [], DeclarationFragments.Public with { IsOwned = true }) { DeclaringType = f.Engine });
+        var sink = Static("Sink", f.Void, Tiered("e", f.Engine, OwnershipKind.Owned));
+        var twice = f.Body(f.Engine, "Twice", ThisTier.Owned, Run(Pass(sink, Pending(This(f.Engine)))), Run(Pass(sink, Pending(ThisAt(f.Engine, 37)))));
+        var lent = f.Body(f.Engine, "Lent", ThisTier.Borrowed, Run(Pass(sink, Pending(This(f.Engine)))), Run(Pass(sink, Pending(This(f.Engine)))));
+        var inferred = f.Body(f.Engine, "Inferred", null, Run(Pass(sink, Pending(This(f.Engine)))), Run(Call(f.Method(f.Engine, "Burn", ThisTier.Owned))));
+        using var entered = Entered(f.Engine);
 
-        Assert.Equal(refused is null ? [] : [refused], Tiers(body, null).Select(diagnostic => diagnostic.Number.Value));
+        AssertMovedAt37(Diagnose(twice));
+        Assert.Empty(Diagnose(lent));
+        Assert.Equal(ThisTier.Owned, new ThisTiers().Required(inferred));
+        Assert.Empty(Diagnose(inferred));
     }
 
     [Fact]
-    public void AMemberThatSetsAPropertyOfThisNeedsBorrowed()
+    public void ACallOfALocalFunctionThatHandsThisOnMovesThis()
     {
-        var q = Settable(f.Engine);
-        var sets = f.Body(f.Engine, "SetQ", null, Run(Assign(SetAt(This(f.Engine), q), HandBuiltModel.Literal(f.Int32, 7L))));
-        var reads = f.Body(f.Engine, "ReadQ", null, Declare(Local("n", f.Int32), SetAt(This(f.Engine), q)));
+        Method go()
+        {
+            return new Method("Go", f.Void, [], default) { Body = HandBuiltModel.Block(Run(Pass(take, This(f.Ticket)))) };
+        }
 
-        Assert.Equal(ThisTier.Borrowed, new ThisTiers().Required(sets));
-        Assert.Equal(ThisTier.None, new ThisTiers().Required(reads));
+        var first = go();
+        var second = go();
+        var twice = f.Body(f.Ticket, "Twice", ThisTier.Owned, new LocalFunctionStatement(first, []), Run(Call(first)), Run(CallAt(first, 37)));
+        var once = f.Body(f.Ticket, "Once", ThisTier.Owned, new LocalFunctionStatement(second, []), Run(Call(second)));
+
+        AssertMovedAt37(Diagnose(twice));
+        Assert.Empty(Diagnose(once));
+    }
+
+    [Fact]
+    public void ABareCallOfALocalFunctionIsOnThisOnlyWhereItsBodyReachesThis()
+    {
+        var reaching = new Method("Local", f.Void, [], default) { Body = HandBuiltModel.Block(Run(CallOn(This(f.Engine), f.Rev))) };
+        var unreaching = new Method("Pure", f.Void, [], default) { Body = HandBuiltModel.Block() };
+
+        Assert.True(CallOperands.OnThis(Call(reaching)));
+        Assert.False(CallOperands.OnThis(Call(unreaching)));
     }
 
     [Theory]
-    [InlineData("an owned class", "MIST0210")]
-    [InlineData("an ordinary class", null)]
-    public void AnExtensionReceiverIsAssignedOnlyWhereThisWouldBe(string receiver, string? refused)
+    [InlineData("a bare field")]
+    [InlineData("a path through this")]
+    public void AConsumingCallOnAnOwnedFieldIsJudgedAgainstWhatThisProvides(string receiver)
     {
-        var type = receiver == "an owned class" ? (IMistType)f.Ticket : f.Counter;
-        var block = new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = type, Receiver = new LocalVariable("self", type) };
-        var member = new Method("Re", f.Void, [], DeclarationFragments.Public)
-        {
-            DeclaringBlock = block,
-            DeclaredThisTier = receiver == "an owned class" ? ThisTier.Owned : null,
-            Body = HandBuiltModel.Block(Run(Assign(Ref(block.Receiver!), New(type)))),
-            DeclarationNode = HandBuiltModel.Node(),
-        };
-        block.MethodsList.Add(member);
+        var burn = f.Method(f.Engine, "Burn", ThisTier.Owned);
+        Expression field = receiver == "a bare field" ? new FieldReferenceExpression(HandBuiltModel.Node(), f.First) : Access(This(f.Rig), f.First);
+        var consumes = f.Body(f.Rig, "M", null, Run(CallOn(field, burn, 37)));
+        var lends = f.Body(f.Rig, "N", null, Run(CallOn(new FieldReferenceExpression(HandBuiltModel.Node(), f.First), f.Rev)));
+        using var entered = Entered(f.Rig, f.Engine);
 
-        var found = f.Model.Analyze(new PositionAnalyzer(), member.Body, member: member).Select(diagnostic => diagnostic.Number.Value);
+        var refused = Assert.Single(Tiers(consumes.Body!, consumes));
+        Assert.Equal("MIST0231", refused.Number.Value);
+        Assert.Contains("provides borrowed access", refused.Message, StringComparison.Ordinal);
+        Assert.Empty(Tiers(lends.Body!, lends));
+    }
 
-        Assert.Equal(refused is null ? [] : [refused], found);
+    [Theory]
+    [InlineData(OwnershipKind.Frozen, "mutate")]
+    [InlineData(OwnershipKind.Borrowed, "access")]
+    public void ABareFieldIsAUseOfThisWhileThisIsLent(OwnershipKind lease, string verb)
+    {
+        var look = Static("Look", f.Void, Tiered("e", f.Engine, OwnershipKind.Frozen));
+        var me = Local("me", f.Engine, lease);
+        var rpm = new FieldReferenceExpression(HandBuiltModel.Node(37), f.Rpm);
+        Statement use = lease == OwnershipKind.Frozen ? Run(Assign(rpm, HandBuiltModel.Literal(f.Int32, 5L))) : Declare(Local("n", f.Int32), rpm);
+        Statement later = lease == OwnershipKind.Frozen ? Run(Pass(look, Ref(me))) : Run(CallOn(Ref(me), f.Rev));
+        var member = f.Body(f.Engine, "M", ThisTier.Borrowed, Declare(me, This(f.Engine)), use, later);
+
+        var refused = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), member.Body!, member: member));
+
+        Assert.Equal("MIST0229", refused.Number.Value);
+        Assert.Contains($"Cannot {verb} 'this'", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+    }
+
+    [Fact]
+    public void TheImplicitReceiverOfABareCallIsUsedAtTheCallSoAnArgumentThatMovesThisLeavesItMoved()
+    {
+        var bump = f.Method(f.Ticket, "Bump", ThisTier.Borrowed, Tiered("n", f.Int32, OwnershipKind.Unrestricted));
+        var takeCount = Static("TakeCount", f.Int32, Tiered("t", f.Ticket, OwnershipKind.Owned));
+        var call = new InvocationExpression(HandBuiltModel.Node(37), new MethodReferenceExpression(HandBuiltModel.Node(37), bump), [Pass(takeCount, This(f.Ticket))], f.Void, bump, [f.Int32]);
+        var member = f.Body(f.Ticket, "M", ThisTier.Owned, Run(call));
+
+        AssertMovedAt37(Diagnose(member));
+    }
+
+    [Fact]
+    public void ABorrowedLinearThisIsNotMovedSoHandingItOnTwiceIsRefusedAsAHandOutOnly()
+    {
+        var member = f.Body(f.Ticket, "M", ThisTier.Borrowed, Run(Pass(take, This(f.Ticket))), Run(Pass(take, This(f.Ticket))));
+
+        var found = Diagnose(member).Select(diagnostic => diagnostic.Number.Value).ToList();
+
+        Assert.Contains("MIST0264", found);
+        Assert.DoesNotContain("MIST0227", found);
     }
 
     [Fact]
@@ -241,21 +298,17 @@ public sealed class ThisRootFlowTests
         return f.Model.Analyze(new OwnershipAnalyzer(), body);
     }
 
-    private Property Settable(ConcreteType holder)
+    private IDisposable Entered(params DeclaredType[] types)
     {
-        var property = new Property("Q", f.Int32, DeclarationFragments.Public)
-        {
-            DeclaringType = holder,
-            Getter = new PropertyAccessor { Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(f.Int32, 1L), f.Int32)) },
-            Setter = new PropertyAccessor { Body = HandBuiltModel.Block() },
-        };
-        holder.PropertiesList.Add(property);
-        return property;
+        var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
+        unit.Types.AddRange(types);
+        f.Model.Model.AddSelfAssembly("Probe", isLibrary: true).CompilationUnits.Add(unit);
+        return FlowGraphs.Enter(f.Model.Model);
     }
 
-    private MemberAccessExpression SetAt(Expression receiver, Property property)
+    private static CloneExpression Pending(Expression source)
     {
-        return new MemberAccessExpression(HandBuiltModel.Node(37), receiver, property.Name, f.Int32, member: new PropertyResult(property, receiver.Type, []));
+        return new CloneExpression(source.Node, source) { PendingSelf = true };
     }
 
     private static ThisExpression ThisAt(IMistType type, int offset)

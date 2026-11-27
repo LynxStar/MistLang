@@ -108,6 +108,7 @@ internal sealed class ThisTiers
                 AssignmentExpression assignment when Deconstructions.Pairs(assignment).Any(pair => IsOwnedPath(pair.Target, receiver) || Sets(pair.Target, receiver)) => ThisTier.Borrowed,
                 CompoundAssignmentExpression compound when IsOwnedPath(compound.Target, receiver) || Sets(compound.Target, receiver) => ThisTier.Borrowed,
                 SwapExpression or ReplaceExpression when Exchanges.Written(node).Any(written => IsOwnedPath(written, receiver)) => ThisTier.Borrowed,
+                LocalDeclarationStatement declaration when RefBound(declaration) is { } bound && IsOwnedPath(bound, receiver) => ThisTier.Borrowed,
                 InvocationExpression { Method: { } callee } invocation when(invocation.Receiver is MemberAccessExpression { Receiver: var self } && IsSelf(self, receiver)) || IsImplicit(invocation)
                     => Max(Required(callee), Lent(invocation, receiver)),
                 InvocationExpression { Method: { } callee } invocation when ReceiverOf(invocation) is { } path && IsOwnedPath(path, receiver) && OwnedSlots.IsOwnedValue(path.Type)
@@ -139,6 +140,7 @@ internal sealed class ThisTiers
             MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false, Setter: not null } }, Receiver: var holder }
                 => IsSelf(holder, receiver) || (IsOwnedPath(holder, receiver) && OwnedSlots.IsOwnedValue(holder.Type)),
             PropertyReferenceExpression { Property: { Modifiers.IsStatic: false, Setter: not null } } => receiver is null,
+            IndexExpression { Indexer.Setter: not null, Receiver: var holder } => IsSelf(holder, receiver) || (IsOwnedPath(holder, receiver) && OwnedSlots.IsOwnedValue(holder.Type)),
             _ => false,
         };
     }
@@ -173,6 +175,7 @@ internal sealed class ThisTiers
         }
 
         written.UnionWith(BodyWalker.DescendantsAndSelf(method.Body).SelectMany(LentPaths).Select(RootOf));
+        written.UnionWith(BodyWalker.DescendantsAndSelf(method.Body).OfType<LocalDeclarationStatement>().Select(RefBound).OfType<Expression>().Where(path => IsOwnedPath(path)).Select(RootOf));
 
         var updated = BodyWalker.DescendantsAndSelf(method.Body).OfType<CompoundAssignmentExpression>().Select(compound => compound.Target)
             .Concat(BodyWalker.DescendantsAndSelf(method.Body).SelectMany(Exchanges.Written));
@@ -215,7 +218,8 @@ internal sealed class ThisTiers
             }
         }
 
-        if(ReachesThisWhole(method))
+        var binds = BindsThis(method);
+        if(binds || ReachesThisWhole(method))
         {
             foreach(var field in OwnedFieldsOf(method.DeclaringType))
             {
@@ -223,7 +227,7 @@ internal sealed class ThisTiers
             }
         }
 
-        if(method.DeclaringType is { } declaring && OwnedSlots.IsOwnedValue(declaring) && Required(method) < ThisTier.Borrowed)
+        if(!binds && method.DeclaringType is { } declaring && OwnedSlots.IsOwnedValue(declaring) && Required(method) < ThisTier.Borrowed)
         {
             foreach(var field in found.Keys.ToList())
             {
@@ -239,30 +243,35 @@ internal sealed class ThisTiers
     /// <summary>
     /// A body that lends <c>this</c> at borrowed or more, binds it to a local, or calls a member of <c>this</c> that another type
     /// declares can replace any owned field through a path this walk does not follow, so every owned field counts as written.
+    /// Only a body that binds <c>this</c> keeps that count below borrowed: its tier is inferred from the local's own demands,
+    /// which do not follow the local into a tuple, a second local or a <c>ref</c> alias of its fields.
     /// </summary>
     private static bool ReachesThisWhole(Method method)
     {
-        foreach(var node in BodyWalker.DescendantsAndSelf(method.Body!))
+        return BodyWalker.DescendantsAndSelf(method.Body!).Any(node => node switch
         {
-            var reached = node switch
-            {
-                InvocationExpression invocation => LendsThis(invocation)
-                    || (invocation.Method is { Modifiers.IsStatic: false, DeclaringType: { } declaring } && ReceiverOf(invocation) is null or ThisExpression
-                        && !ReferenceEquals(declaring, method.DeclaringType)),
-                NewExpression creation => LendsThis(creation),
-                LocalDeclarationStatement { Initializer: { } value } => LocalOwnership.SelectsThis(value),
-                AssignmentExpression assignment => Deconstructions.Pairs(assignment)
-                    .Any(pair => pair.Target is LocalReferenceExpression && LocalOwnership.SelectsThis(pair.Value)),
-                _ => false,
-            };
+            InvocationExpression invocation => LendsThis(invocation)
+                || (invocation.Method is { Modifiers.IsStatic: false, DeclaringType: { } declaring } && ReceiverOf(invocation) is null or ThisExpression
+                    && !ReferenceEquals(declaring, method.DeclaringType)),
+            NewExpression creation => LendsThis(creation),
+            _ => false,
+        });
+    }
 
-            if(reached)
-            {
-                return true;
-            }
-        }
+    private static bool BindsThis(Method method)
+    {
+        return BodyWalker.DescendantsAndSelf(method.Body!).Any(node => node switch
+        {
+            LocalDeclarationStatement { Initializer: { } value } => LocalOwnership.SelectsThis(value),
+            AssignmentExpression assignment => Deconstructions.Pairs(assignment)
+                .Any(pair => pair.Target is LocalReferenceExpression && LocalOwnership.SelectsThis(pair.Value)),
+            _ => false,
+        });
+    }
 
-        return false;
+    private static Expression? RefBound(LocalDeclarationStatement declaration)
+    {
+        return declaration is { Local: { IsRef: true, IsReadonly: false }, Initializer: { } value } ? OwnershipAnalyzer.Unwrapped(value) : null;
     }
 
     private IEnumerable<Expression> LentPaths(object node)
@@ -357,7 +366,7 @@ internal sealed class ThisTiers
 
     private static bool IsImplicit(InvocationExpression invocation)
     {
-        return invocation is { Receiver: MethodReferenceExpression, Method: { Modifiers.IsStatic: false, DeclaringType: not null } };
+        return invocation is { Receiver: MethodReferenceExpression, Method: { Modifiers.IsStatic: false } method } && (method.DeclaringType is not null || method.DeclaringBlock is not null);
     }
 
     private static bool IsOwnedPath(Expression expression, LocalVariable? self = null)
@@ -393,7 +402,9 @@ internal sealed class ThisTiers
             null => ThisTier.Owned,
             ThisExpression => Source(enclosing, root, this),
             LocalReferenceExpression local => Declared(local.Local),
-            FieldReferenceExpression field => OwnedSlots.IsOwned(field.Field, field.Field.DeclaringType) ? ThisTier.Owned : ThisTier.None,
+            FieldReferenceExpression field when !OwnedSlots.IsOwned(field.Field, field.Field.DeclaringType) => ThisTier.None,
+            FieldReferenceExpression field when OwnedSlots.IsOwnedValue(field.Type) && !(enclosing is Method method && OwnershipAnalyzer.IsOwnDrop(method)) => Source(enclosing, root, this),
+            FieldReferenceExpression => ThisTier.Owned,
             _ => ThisTier.Owned,
         };
     }

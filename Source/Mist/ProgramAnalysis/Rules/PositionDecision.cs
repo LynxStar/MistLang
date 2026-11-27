@@ -20,6 +20,21 @@ internal static class PositionDecision
         return ReadonlyKind(target) is null ? null : ProgramAnalysisDiagnostics.ReadonlyVariableReassigned;
     }
 
+    public static MistDiagnostic? Reassignment(LocalVariable target, object? member)
+    {
+        return ReadonlyKind(target, member) is null ? null : ProgramAnalysisDiagnostics.ReadonlyVariableReassigned;
+    }
+
+    /// <summary>
+    /// An extension block's receiver of an owned value stands where <c>this</c> stands in a member of the type
+    /// (<see cref="ThisTiers.Receiver"/>), so it is as readonly as a class's <c>this</c>: rebinding it, or lending its
+    /// location, would leave the caller's value behind with no owner and give the new one none either.
+    /// </summary>
+    public static string? ReadonlyKind(LocalVariable target, object? member)
+    {
+        return ReferenceEquals(target, ThisTiers.ExtensionReceiver(member)) ? "receiver" : ReadonlyKind(target);
+    }
+
     public static string? ReadonlyKind(LocalVariable target)
     {
         return target switch

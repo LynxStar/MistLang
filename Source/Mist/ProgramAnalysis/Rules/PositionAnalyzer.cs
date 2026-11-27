@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -27,7 +28,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         {
             switch(node)
             {
-                case AssignmentExpression assignment when StorageLocations.NotAssignable(assignment.Target, context.MemberOf(assignment)) is { } value:
+                case AssignmentExpression assignment when StorageLocations.NotAssignable(assignment.Target) is { } value:
                     context.Report(ProgramAnalysisDiagnostics.NotAssignable, assignment.Target.Node, [assignment.Target], new NameValue(value));
                     break;
 
@@ -36,7 +37,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     break;
 
                 case AssignmentExpression { Target: LocalReferenceExpression target } assignment
-                    when PositionDecision.Reassignment(target.Local) is { } reassigned:
+                    when PositionDecision.Reassignment(target.Local, context.MemberOf(assignment)) is { } reassigned:
                     ReportReadonly(context, reassigned, assignment.Node, target, "reassigned");
                     break;
 
@@ -45,12 +46,12 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, assignment.Node, [target], new NameValue(through), new EnumValue("assigned to"));
                     break;
 
-                case CompoundAssignmentExpression compound when StorageLocations.NotAssignable(compound.Target, context.MemberOf(compound)) is { } value:
+                case CompoundAssignmentExpression compound when StorageLocations.NotAssignable(compound.Target) is { } value:
                     context.Report(ProgramAnalysisDiagnostics.NotAssignable, compound.Target.Node, [compound.Target], new NameValue(value));
                     break;
 
                 case CompoundAssignmentExpression { Target: LocalReferenceExpression target } compound
-                    when PositionDecision.Reassignment(target.Local) is { } reassigned:
+                    when PositionDecision.Reassignment(target.Local, context.MemberOf(compound)) is { } reassigned:
                     ReportReadonly(context, reassigned, compound.Node, target, "reassigned");
                     break;
 
@@ -118,7 +119,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
         if(written is LocalReferenceExpression target)
         {
-            if(PositionDecision.Reassignment(target.Local) is { } reassigned)
+            if(PositionDecision.Reassignment(target.Local, context.MemberOf(exchange)) is { } reassigned)
             {
                 ReportReadonly(context, reassigned, written.Node, target, action);
             }
@@ -150,9 +151,13 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         {
             context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, source.Node, [source], new NameValue(through), new EnumValue(position));
         }
-        else if(writable && source is LocalReferenceExpression { Local.IsRef: false } bound && PositionDecision.Reassignment(bound.Local) is { } reassigned)
+        else if(writable && source is LocalReferenceExpression { Local.IsRef: false } bound && PositionDecision.Reassignment(bound.Local, context.MemberOf(source)) is { } reassigned)
         {
             ReportReadonly(context, reassigned, source.Node, bound, position);
+        }
+        else if(writable && source is ThisExpression self && !ThisTiers.IsValue(Requirement.Unrefined(self.Type)))
+        {
+            context.Report(ProgramAnalysisDiagnostics.ReadonlyVariableReassigned, source.Node, [source], new EnumValue("receiver"), new NameValue("this"), new EnumValue(position));
         }
     }
 
@@ -160,7 +165,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
     {
         context.Report(
             descriptor, at, [target],
-            new EnumValue(PositionDecision.ReadonlyKind(target.Local)!), new NameValue(target.Local.Name), new EnumValue(action));
+            new EnumValue(PositionDecision.ReadonlyKind(target.Local, context.MemberOf(target))!), new NameValue(target.Local.Name), new EnumValue(action));
     }
 
     private static void JudgeCaptures(

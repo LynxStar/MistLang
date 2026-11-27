@@ -45,12 +45,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic ThisTierMismatch = new(
         DiagnosticNumber.Mint("MIST0231"),
         Title: "Insufficient this access for call",
-        Template: "Cannot call '{member}', which requires {required} access to 'this': the receiver '{receiver}' provides {available} access.",
+        Template: "Cannot {action} '{member}', which requires {required} access to 'this': the receiver '{receiver}' provides {available} access.",
         Description: "The method requires a certain access tier to 'this', and the receiver binding offers a lower one. Call it through a receiver with sufficient access, or lower the method's declared tier if its body permits.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("member", SlotKind.Name), new Slot("required", SlotKind.Enum), new Slot("receiver", SlotKind.Name), new Slot("available", SlotKind.Enum)]);
+        Slots: [new Slot("action", SlotKind.Enum), new Slot("member", SlotKind.Name), new Slot("required", SlotKind.Enum), new Slot("receiver", SlotKind.Name), new Slot("available", SlotKind.Enum)]);
 
     public static readonly MistDiagnostic ThisTierInsufficient = new(
         DiagnosticNumber.Mint("MIST0232"),

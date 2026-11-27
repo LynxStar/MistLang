@@ -325,7 +325,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.LoopMove"] = "Owned variable 'arg0' is moved inside a loop. Re-assign it before the next iteration or remove the move.",
         ["ProgramAnalysisDiagnostics.LeaseViolation"] = "Cannot arg1 'arg0' while a arg2 lease of it is outstanding.",
         ["ProgramAnalysisDiagnostics.IncompatibleLend"] = "Cannot pass arg0 arg1 to arg2 parameter 'arg3': a arg2 parameter needs at least arg2 access.",
-        ["ProgramAnalysisDiagnostics.ThisTierMismatch"] = "Cannot call 'arg0', which requires arg1 access to 'this': the receiver 'arg2' provides arg3 access.",
+        ["ProgramAnalysisDiagnostics.ThisTierMismatch"] = "Cannot arg0 'arg1', which requires arg2 access to 'this': the receiver 'arg3' provides arg4 access.",
         ["ProgramAnalysisDiagnostics.ThisTierInsufficient"] = "Method 'arg0' declares 'with arg1' but its body requires at least arg2 access to 'arg3'.",
         ["ProgramAnalysisDiagnostics.SharedExtract"] = "Cannot extract owned field 'arg0' through unrestricted binding 'arg1': extracting from an owned field requires an owned binding to its holder.",
         ["ProgramAnalysisDiagnostics.CompositeState"] = "Cannot arg0 'arg1' as a whole while its owned field 'arg2' is arg3.",

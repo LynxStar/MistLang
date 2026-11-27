@@ -42,7 +42,7 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
 
     private static bool Judge(AnalysisContext context, Expression operand, string action, string symbol)
     {
-        if((ExchangeDecision.NotAnOperand(operand) ?? StorageLocations.NotAssignable(operand, context.MemberOf(operand))) is not { } what)
+        if(ExchangeDecision.NotAnOperand(operand) is not { } what)
         {
             return true;
         }

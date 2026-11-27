@@ -417,7 +417,7 @@ internal static class StatementBinder
                 : new TupleLiteralExpression(literal.Node, elements, literal.ElementNames, literal.Type) { IsTargetTyped = literal.IsTargetTyped };
         }
 
-        if(initializer is LocalReferenceExpression { Local: var lease } && (lease.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen ? !lease.IsRef : lease is { IsRef: true, IsReadonly: true })
+        if(initializer is LocalReferenceExpression { Local: var lease } && (lease.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen ? !lease.IsRef : lease is { IsRef: true, IsReadonly: true } || lease.Parameter?.Modifier is { IsRef: true, IsReadonly: true })
             && initializer.Type is ITupleType tuple && tuple.ElementTypes.Count == targets.Count && OwnedTypes.IsOwnedValue(tuple, clones))
         {
             var elements = tuple.ElementTypes.Select((type, i) => (Expression)new MemberAccessExpression(initializer.Node, initializer, $"Item{i + 1}", type)).ToList();

@@ -182,7 +182,7 @@ internal sealed partial class OwnershipFlow
 
         var remaining = state.Installed.Remove(body);
 
-        if(locals.IsView(scope.Value))
+        if(locals.IsView(scope.Value) || !WithScopes.Releases(scope.Binding?.Type ?? scope.Value.Type))
         {
             return state with { Installed = remaining };
         }

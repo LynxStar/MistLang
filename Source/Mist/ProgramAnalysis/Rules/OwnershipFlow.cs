@@ -540,7 +540,7 @@ internal sealed partial class OwnershipFlow(
 
     private bool Tracked(Place place)
     {
-        return Place.Tracked(place) || (LocalOwnership.IsCandidate(place.Root) && locals.Of(place.Root) == ThisTier.Owned && !locals.Failed(place.Root));
+        return !locals.Failed(place.Root) && (Place.Tracked(place) || (LocalOwnership.IsCandidate(place.Root) && locals.Of(place.Root) == ThisTier.Owned) || locals.OwnsBinding(place.Root));
     }
 
     internal static bool Changeable(IMistType type)

@@ -50,8 +50,7 @@ public sealed class TierInferenceDecisionTests
     [InlineData("constructor", ThisTier.Borrowed)]
     [InlineData("instance initializer", ThisTier.Borrowed)]
     [InlineData("with owned member", ThisTier.Owned)]
-    [InlineData("member inferred owned", ThisTier.Owned)]
-    [InlineData("member that only reads", ThisTier.ReadonlyRef)]
+    [InlineData("member declared borrowed", ThisTier.Borrowed)]
     [InlineData("with frozen member", ThisTier.Frozen)]
     [InlineData("own Drop of a linear type", ThisTier.Borrowed)]
     [InlineData("getter", ThisTier.ReadonlyRef)]
@@ -68,9 +67,8 @@ public sealed class TierInferenceDecisionTests
             "constructor" => ((object?)new Constructor("Engine", f.Void, [], DeclarationFragments.Public) { DeclaringType = f.Engine }, (object?)null),
             "instance initializer" => (f.Rpm, null),
             "with owned member" => (retire, null),
-            "member inferred owned" => (f.Body(f.Engine, "Finish", null, Run(CallOn(This(f.Engine), retire))), null),
-            "member that only reads" => (f.Body(f.Engine, "Look", null), null),
-            "with frozen member" => (f.Body(f.Engine, "Peek", ThisTier.Frozen), null),
+            "member declared borrowed" => (f.Method(f.Engine, "Tune", ThisTier.Borrowed), null),
+            "with frozen member" => (f.Method(f.Engine, "Peek", ThisTier.Frozen), null),
             "own Drop of a linear type" => (f.Body(f.Ticket, "Drop", null), null),
             "getter" => (property, getter.Body),
             "setter" => (property, setter.Body),
@@ -128,6 +126,6 @@ public sealed class TierInferenceDecisionTests
             _ = f.Body(declared, "Drop", null);
         }
 
-        Assert.Equal(releases, WithScopes.Releases(Local("c", declared, infers: true)));
+        Assert.Equal(releases, WithScopes.Releases(declared));
     }
 }

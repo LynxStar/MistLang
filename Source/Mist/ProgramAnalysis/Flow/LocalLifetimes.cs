@@ -90,7 +90,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
         if(owners.Count == 0 && owners.Declarations.Count == 0)
         {
-            return LifetimePlan.Empty;
+            return BodyWalker.DescendantsAndSelf(root).OfType<WithBlockStatement>().Any() ? new LifetimePlan(owners.Declarations) { Ownership = LocalOwnership.For(root) } : LifetimePlan.Empty;
         }
 
         var plan = new LifetimePlan(owners.Declarations) { Ownership = LocalOwnership.For(root), Bound = owners.Bound, Taken = owners.Taken };

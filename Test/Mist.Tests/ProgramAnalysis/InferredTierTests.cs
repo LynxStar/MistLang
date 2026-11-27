@@ -48,7 +48,55 @@ public sealed class InferredTierTests
 
         var locals = LocalOwnership.For(body);
         Assert.Equal(ThisTier.Borrowed, locals.Of(x));
+        Assert.True(locals.IsLoan(x));
         Assert.False(locals.Applies(clone));
+        Assert.Empty(Diagnose(body));
+    }
+
+    [Theory]
+    [InlineData(OwnershipKind.Borrowed)]
+    [InlineData(OwnershipKind.Owned)]
+    public void ALeaseCopyCutShortByALaterReadOfItsLenderIsRefusedOnceAndNotCloned(OwnershipKind lender)
+    {
+        var p = lender == OwnershipKind.Owned ? Local("p", f.Engine, OwnershipKind.Owned) : Lease("p", lender);
+        var x = Local("x", f.Engine, infers: true);
+        var clone = Into(x, Ref(p));
+        var look = Static("Look", f.Void, Declared("e", OwnershipKind.Frozen));
+        Statement[] opening = lender == OwnershipKind.Owned ? [Declare(p, New(f.Engine))] : [];
+        var body = HandBuiltModel.Block([.. opening, Declare(x, clone), Run(CallOn(Ref(x), f.Rev, 37)), Run(Pass(look, Ref(p)))]);
+
+        var found = Diagnose(body);
+        Assert.Equal("MIST0569", Assert.Single(found).Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(found[0].Location).Offset);
+        Assert.False(LocalOwnership.For(body).Applies(clone));
+    }
+
+    [Fact]
+    public void AConsumingUseOfALeaseCopyOfALinearValueIsReportedOnce()
+    {
+        var p = Bound(Declared("p", OwnershipKind.Borrowed, type: f.Ticket));
+        var u = Local("u", f.Ticket, infers: true);
+        var burn = Static("Burn", f.Void, Declared("t", OwnershipKind.Owned, type: f.Ticket));
+        var body = HandBuiltModel.Block(Declare(u, Ref(p)), Run(Pass(burn, Ref(u, 37))));
+
+        var found = Diagnose(body);
+        Assert.Equal("MIST0569", Assert.Single(found).Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(found[0].Location).Offset);
+    }
+
+    [Fact]
+    public void ALocalOfALocalFunctionIsInferredOverThatFunctionsOwnUses()
+    {
+        var e = Local("e", f.Engine, infers: true);
+        var x = Local("x", f.Engine, infers: true);
+        var look = Static("Look", f.Void, Declared("e", OwnershipKind.Frozen));
+        var inner = new Method("Two", f.Void, [], default)
+        {
+            Body = HandBuiltModel.Block(Declare(e, New(f.Engine)), Declare(x, Into(x, Ref(e), from: e)), Run(Pass(look, Ref(x))), Run(Pass(look, Ref(e)))),
+        };
+        var body = HandBuiltModel.Block(new LocalFunctionStatement(inner, []));
+
+        Assert.NotEqual(ThisTier.Owned, LocalOwnership.For(body).Of(x));
         Assert.Empty(Diagnose(body));
     }
 
@@ -180,6 +228,20 @@ public sealed class InferredTierTests
     }
 
     [Fact]
+    public void AReadOfANonCopyableOwnedStructWhoseLenderChangesUnderItFitsNoTier()
+    {
+        var widen = f.Method(f.Margin, "Widen", ThisTier.Borrowed);
+        var a = Local("a", f.Margin, OwnershipKind.Owned);
+        var view = Local("view", f.Margin, infers: true);
+        var peek = Static("Peek", f.Void, new Parameter("m", f.Margin, new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(37) });
+        var body = HandBuiltModel.Block(Declare(a, New(f.Margin)), Declare(view, Ref(a)), Run(CallOn(Ref(a), widen)), Run(Pass(peek, Ref(view))));
+
+        var refusal = Assert.Single(f.Model.Analyze(new TierInferenceAnalyzer(), body));
+        Assert.Equal("MIST0569", refusal.Number.Value);
+        Assert.Contains("struct", refusal.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ANonCopyableOwnedStructIsNeverAnInferredBorrow()
     {
         var a = Local("a", f.Margin, OwnershipKind.Owned);
@@ -190,32 +252,54 @@ public sealed class InferredTierTests
         Assert.Equal(ThisTier.Frozen, LocalOwnership.For(body).Of(view));
     }
 
-    [Fact]
-    public void AMemberThatLendsThisThroughALocalNeedsThatTier()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMemberThatLendsThisThroughALocalNeedsThatTier(bool pendingClone)
     {
         var me = Local("me", f.Engine, infers: true);
-        var tune = f.Body(f.Engine, "Tune", null, Declare(me, This(f.Engine)), Run(CallOn(Ref(me), f.Rev)));
+        var value = pendingClone ? Into(me, This(f.Engine)) : (Expression)This(f.Engine);
+        var tune = f.Body(f.Engine, "Tune", null, Declare(me, value), Run(CallOn(Ref(me), f.Rev)));
 
         Assert.Equal(ThisTier.Borrowed, new ThisTiers().Inferred(tune));
     }
 
     [Theory]
+    [InlineData("member inferred owned", ThisTier.Owned)]
+    [InlineData("member that only reads", ThisTier.ReadonlyRef)]
+    public void ThisProvidesWhatTheMemberBodyNeeds(string member, ThisTier provided)
+    {
+        var retire = f.Method(f.Engine, "Retire", ThisTier.Owned);
+        var method = member == "member inferred owned" ? f.Body(f.Engine, "Finish", null, Run(CallOn(This(f.Engine), retire))) : f.Body(f.Engine, "Look", null);
+
+        Assert.Equal(provided, ThisTiers.Source(method, null, new ThisTiers()));
+    }
+
+    [Theory]
     [InlineData("lends this to a borrowed parameter", false)]
     [InlineData("reads through an alias of this", false)]
+    [InlineData("changes this through an alias the binder may clone", false)]
+    [InlineData("hands a clone of this to an owned parameter", false)]
+    [InlineData("hands this to a parameter the hand-out rule refuses", false)]
     [InlineData("hands this to an owned parameter", true)]
     [InlineData("hands an alias of this to an owned parameter", true)]
     public void AConstructionRetainsThisOnlyWhereItsConstructorHandsItOut(string constructor, bool retains)
     {
         var engine = Class("Gauge", new MemberModifiers { IsOwned = true });
         var me = Local("me", engine, infers: true);
+        var bump = f.Body(engine, "Bump", ThisTier.Borrowed);
         var lend = Static("Inspect", f.Void, Declared("g", OwnershipKind.Borrowed, type: engine));
         var keep = Static("Hold", f.Void, Declared("g", OwnershipKind.Owned, type: engine));
+        var stash = Static("Stash", f.Void, Declared("g", OwnershipKind.Unrestricted, type: f.Counter));
         var statements = constructor switch
         {
             "lends this to a borrowed parameter" => new Statement[] { Run(Pass(lend, This(engine))) },
             "reads through an alias of this" => [Declare(me, This(engine)), Run(Pass(lend, Ref(me)))],
+            "changes this through an alias the binder may clone" => [Declare(me, Into(me, This(engine))), Run(CallOn(Ref(me), bump))],
+            "hands a clone of this to an owned parameter" => [Run(Pass(keep, new CloneExpression(HandBuiltModel.Node(), This(engine))))],
+            "hands this to a parameter the hand-out rule refuses" => [Run(Pass(stash, This(engine)))],
             "hands this to an owned parameter" => [Run(Pass(keep, This(engine)))],
-            _ => [Declare(me, This(engine)), Run(Pass(keep, Ref(me)))],
+            _ => [Declare(me, Into(me, This(engine))), Run(Pass(keep, new CloneExpression(HandBuiltModel.Node(), Ref(me)) { PendingFrom = me }))],
         };
         var make = new Constructor("Gauge", f.Void, [], DeclarationFragments.Public) { DeclaringType = engine, Body = HandBuiltModel.Block(statements) };
         engine.ConstructorsList.Add(make);

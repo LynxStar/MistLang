@@ -51,7 +51,8 @@ internal static class OwnedProvenance
 
     private static CloneExpression Pending(CloneExpression clone, LocalVariable? into, CloneDerivation clones)
     {
-        if(Unwrapped(clone.Source) is LocalReferenceExpression { Local: var from } && LocalOwnership.IsCandidate(from, clones))
+        if(Unwrapped(clone.Source) is LocalReferenceExpression { Local: var from } && (LocalOwnership.IsCandidate(from, clones)
+            || (from is { IsContextBound: true, IsRef: false, Ownership: OwnershipKind.Unrestricted } && OwnedTypes.IsOwnedValue(from.Type, clones))))
         {
             return new CloneExpression(clone.Node, clone.Source, clone.CopiesOwnedFields) { PendingInto = into, PendingFrom = from };
         }
@@ -65,6 +66,7 @@ internal static class OwnedProvenance
         {
             ImplicitConversionExpression { Operator: null } conversion => Unwrapped(conversion.Operand),
             CastExpression { Operator: null } cast => Unwrapped(cast.Operand),
+            AsExpression converted => Unwrapped(converted.Operand),
             _ => expression,
         };
     }

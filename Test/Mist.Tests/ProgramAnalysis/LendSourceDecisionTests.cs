@@ -22,6 +22,7 @@ public sealed class LendSourceDecisionTests
     [InlineData("fresh construction", ThisTier.Owned)]
     [InlineData("call returning owned", ThisTier.Owned)]
     [InlineData("static field of a type that cannot change", ThisTier.Owned)]
+    [InlineData("call of a .NET-declared member", ThisTier.None)]
     public void OnlyAnExclusiveHolderLendsBorrowedOrFrozenAccess(string source, ThisTier lends)
     {
         Assert.Equal(lends, LocalOwnership.Empty.Lends(Source(source)));
@@ -60,6 +61,7 @@ public sealed class LendSourceDecisionTests
             "owned field of this" => Access(new ThisExpression(HandBuiltModel.Node(), f.Holder), f.Kept),
             "fresh construction" => Fresh(f.Box),
             "call returning owned" => Call(new Method("Make", f.Box, [], new MemberModifiers { IsStatic = true }) { ReturnOwnership = OwnershipKind.Owned }),
+            "call of a .NET-declared member" => Call(new Method("Find", f.Box, [], new MemberModifiers { IsStatic = true, IsClrProjected = true })),
             _ => Static(f.Name),
         };
     }

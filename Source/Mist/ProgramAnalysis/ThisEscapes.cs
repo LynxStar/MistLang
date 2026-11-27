@@ -183,6 +183,11 @@ internal static class ThisEscapes
             return IsThis(expression, self) || (expression is LocalReferenceExpression { Local: var local } && aliases.Contains(local));
         }
 
+        private bool Aliases(Expression leaf)
+        {
+            return IsThisOrAlias(leaf) || (leaf is CloneExpression { IsPending: true } pending && IsThisOrAlias(OwnershipAnalyzer.Unwrapped(pending.Source)));
+        }
+
         public bool Leaks(object node, object? parent)
         {
             if(owned is not null && Retained(node, parent) is { } retained)
@@ -240,13 +245,16 @@ internal static class ThisEscapes
         {
             switch(node)
             {
-                case LocalDeclarationStatement { Initializer: { } value } declaration when OwnershipAnalyzer.Selected(value).Any(IsThisOrAlias):
+                case LocalDeclarationStatement { Initializer: { } value } declaration when OwnershipAnalyzer.Selected(value).Any(Aliases):
                     _ = aliases.Add(declaration.Local);
-                    return OwnershipAnalyzer.Selected(value).Where(leaf => !IsThisOrAlias(leaf)).Any(leaf => Leaks(leaf, declaration));
+                    return OwnershipAnalyzer.Selected(value).Where(leaf => !Aliases(leaf)).Any(leaf => Leaks(leaf, declaration));
 
-                case AssignmentExpression { Target: LocalReferenceExpression { Local: var written }, Value: var value } when OwnershipAnalyzer.Selected(value).Any(IsThisOrAlias):
+                case AssignmentExpression { Target: LocalReferenceExpression { Local: var written }, Value: var value } when OwnershipAnalyzer.Selected(value).Any(Aliases):
                     _ = aliases.Add(written);
-                    return OwnershipAnalyzer.Selected(value).Where(leaf => !IsThisOrAlias(leaf)).Any(leaf => Leaks(leaf, node));
+                    return OwnershipAnalyzer.Selected(value).Where(leaf => !Aliases(leaf)).Any(leaf => Leaks(leaf, node));
+
+                case CloneExpression { IsPending: false } copy when IsThisOrAlias(OwnershipAnalyzer.Unwrapped(copy.Source)):
+                    return false;
 
                 case IsPatternExpression { Scrutinee: var scrutinee } test when IsThisOrAlias(OwnershipAnalyzer.Unwrapped(scrutinee)):
                     aliases.UnionWith(BodyWalker.DescendantsAndSelf(test.Pattern).OfType<Pattern>().Select(pattern => pattern.Binding).OfType<LocalVariable>());
@@ -261,7 +269,7 @@ internal static class ThisEscapes
                 case LocalFunctionStatement:
                     return BodyWalker.ChildrenOf(node).Any(child => Leaks(child, node));
 
-                case Expression argument when IsThisOrAlias(OwnershipAnalyzer.Unwrapped(argument)) && Passed(parent, argument) is { } parameter:
+                case Expression argument when Aliases(OwnershipAnalyzer.Unwrapped(argument)) && Passed(parent, argument) is { } parameter:
                     return !(parameter.Modifier is { Ownership: OwnershipKind.Borrowed or OwnershipKind.Frozen } or { IsRef: true, IsReadonly: true }
                         || HandOuts.Refuses(owned!, parameter.Type, OwnedSlots.Clones, interner: null));
 

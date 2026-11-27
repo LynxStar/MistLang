@@ -20,7 +20,6 @@ internal sealed class LendFragments
         Name = Member(Hook, "Name", Model.Type("String"), isStatic: true);
         In = Member(Holder, "In", Box);
         Kept = Member(Holder, "Kept", Box, OwnershipKind.Owned);
-        Shared = Member(Hook, "Shared", Holder, isStatic: true);
         Add = new Method("Add", Model.Type("Void"), [new Parameter("item", Box)], default) { DeclaringType = Boxes };
     }
 
@@ -45,8 +44,6 @@ internal sealed class LendFragments
     public Field In { get; }
 
     public Field Kept { get; }
-
-    public Field Shared { get; }
 
     public Method Add { get; }
 
@@ -131,15 +128,6 @@ internal sealed class LendFragments
     public static NewExpression Fresh(ClassType type, Constructor? constructor = null, int offset = 0, params Expression[] arguments)
     {
         return new NewExpression(HandBuiltModel.Node(offset), type, arguments, constructor, [], [.. (constructor?.ParametersList ?? []).Select(parameter => parameter.Type)]);
-    }
-
-    public static NewExpression Leaky(int offset = 0)
-    {
-        var leaky = HandBuiltModel.Class("Leaky");
-        var last = Member(leaky, "Last", leaky, isStatic: true);
-        var keeps = new AssignmentExpression(HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), last), new ThisExpression(HandBuiltModel.Node(), leaky), leaky);
-        var constructor = new Constructor("Leaky", leaky, [], default) { Body = HandBuiltModel.Block(new ExpressionStatement(keeps)), DeclaringType = leaky };
-        return Fresh(leaky, constructor, offset);
     }
 
     public static LocalDeclarationStatement Declare(LocalVariable local, Expression value)

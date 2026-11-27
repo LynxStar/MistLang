@@ -351,7 +351,7 @@ internal static class OwnedDestinations
         }
 
         if((localSource is { Local: var inferred } && LocalOwnership.IsCandidate(inferred) && locals.Of(inferred) < ThisTier.Owned && NeedsAnOwner(value.Type))
-            || (!OwnershipAnalyzer.YieldsOwned(value, method, origins) && !(localSource is { Local: var inferredOwner } && LocalOwnership.IsCandidate(inferredOwner) && locals.Of(inferredOwner) == ThisTier.Owned)))
+            || (!OwnershipAnalyzer.YieldsOwned(value, method, origins) && !(localSource is { Local: var inferredOwner } && ((LocalOwnership.IsCandidate(inferredOwner) && locals.Of(inferredOwner) == ThisTier.Owned) || locals.OwnsBinding(inferredOwner)))))
         {
             context.Report(
                 ProgramAnalysisDiagnostics.OwnedSourceNotOwned, value.Node, [value], new NameValue(destination),
@@ -364,7 +364,7 @@ internal static class OwnedDestinations
                 ProgramAnalysisDiagnostics.OwnedSourceNotOwned, value.Node, [value], new NameValue(destination),
                 new NameValue($"owned field '{field}' still holds it, and only an owned binding may take a value out of one"));
         }
-        else if(Unwrapped(value) is LocalReferenceExpression { Local: var local } && !OwnershipAnalyzer.Tracked(local) && !(LocalOwnership.IsCandidate(local) && locals.Of(local) == ThisTier.Owned)
+        else if(Unwrapped(value) is LocalReferenceExpression { Local: var local } && !OwnershipAnalyzer.Tracked(local) && !(LocalOwnership.IsCandidate(local) && locals.Of(local) == ThisTier.Owned) && !locals.OwnsBinding(local)
             && OwnershipFlow.Changeable(local.Type))
         {
             context.Report(

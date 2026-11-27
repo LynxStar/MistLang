@@ -74,6 +74,13 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
             }
         }
 
+        uses.Walk(graph, mutating, rebound);
+        return uses;
+    }
+
+    private void Walk(FlowGraph graph, HashSet<Expression> mutating, HashSet<Expression> rebound)
+    {
+        var uses = this;
         FlowSolution<ImmutableDictionary<LocalVariable, int>>.Solve(graph, uses, ImmutableDictionary<LocalVariable, int>.Empty)
             .Replay((state, step) =>
             {
@@ -124,7 +131,11 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
                     }
                 }
             });
-        return uses;
+
+        foreach(var nested in graph.Nested.Values)
+        {
+            Walk(nested, mutating, rebound);
+        }
     }
 
     private IReadOnlyCollection<LocalVariable> SourcesOf(LocalVariable local)

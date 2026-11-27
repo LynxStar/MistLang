@@ -6,8 +6,7 @@ namespace Mist.ProgramModel.Model.Expressions;
 /// <summary>
 /// An inserted copy at an owned position: either a whole-type Clone or a struct construction that
 /// copies only its owned objects. The distinction is observable because plain fields may still share.
-/// A clone the binder could not decide is pending: Stage 5 applies it only where the local it fills
-/// is inferred owned and its source does not already own the value (ownership-v3 Requirement 6.5).
+/// A clone the binder could not decide is pending, and <see cref="ProgramAnalysis.LocalOwnership.Applies"/> decides it.
 /// </summary>
 internal sealed class CloneExpression(SyntaxNode node, Expression source, bool copiesOwnedFields = false) : Expression(node)
 {

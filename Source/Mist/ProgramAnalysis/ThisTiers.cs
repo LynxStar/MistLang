@@ -75,7 +75,7 @@ internal sealed class ThisTiers
         }
 
         var locals = LocalDemands.Of(method.Body, this);
-        foreach(var local in locals.Candidates.Where(local => locals.ValuesOf(local).Any(value => OwnershipAnalyzer.Selected(value).Any(leaf => leaf is ThisExpression))))
+        foreach(var local in locals.Candidates.Where(local => locals.ValuesOf(local).Any(LocalOwnership.SelectsThis)))
         {
             needed = Max(needed, FromPath(locals.Required(local)));
         }
@@ -179,9 +179,9 @@ internal sealed class ThisTiers
                     || (invocation.Method is { Modifiers.IsStatic: false, DeclaringType: { } declaring } && ReceiverOf(invocation) is null or ThisExpression
                         && !ReferenceEquals(declaring, method.DeclaringType)),
                 NewExpression creation => LendsThis(creation.Arguments, creation.Constructor?.ParametersList),
-                LocalDeclarationStatement { Initializer: { } value } => OwnershipAnalyzer.Selected(value).Any(leaf => leaf is ThisExpression),
+                LocalDeclarationStatement { Initializer: { } value } => LocalOwnership.SelectsThis(value),
                 AssignmentExpression assignment => Deconstructions.Pairs(assignment)
-                    .Any(pair => pair.Target is LocalReferenceExpression && OwnershipAnalyzer.Selected(pair.Value).Any(leaf => leaf is ThisExpression)),
+                    .Any(pair => pair.Target is LocalReferenceExpression && LocalOwnership.SelectsThis(pair.Value)),
                 _ => false,
             };
 

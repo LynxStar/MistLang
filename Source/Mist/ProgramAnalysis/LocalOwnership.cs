@@ -84,7 +84,7 @@ internal sealed class LocalOwnership
         {
             Settle(candidates, uses, installed, homes);
             settled = true;
-            foreach(var local in candidates.Where(local => !owners.Contains(local) && inferred[local] > ThisTier.None && inferred[local] < required[local] && ByClone(local)))
+            foreach(var local in candidates.Where(local => !owners.Contains(local) && inferred[local] > ThisTier.None && inferred[local] < required[local] && ByClone(local, required[local])))
             {
                 _ = owners.Add(local);
                 settled = false;
@@ -278,6 +278,11 @@ internal sealed class LocalOwnership
         };
     }
 
+    public static bool SelectsThis(Expression value)
+    {
+        return OwnershipAnalyzer.Selected(value).Any(leaf => OwnershipAnalyzer.Unwrapped(leaf is CloneExpression { IsPending: true } clone ? clone.Source : leaf) is ThisExpression);
+    }
+
     private static ThisTier Least(Expression expression, Func<Expression, ThisTier> tier)
     {
         var leaves = OwnershipAnalyzer.Selected(expression).ToList();
@@ -298,7 +303,34 @@ internal sealed class LocalOwnership
     {
         var leaves = Selected(expression).ToList();
         return leaves.Count != 0 && leaves.All(leaf => LifetimeOwners.IsView(leaf)
-            || (leaf is LocalReferenceExpression reference && IsLoan(reference.Local)));
+            || (leaf is LocalReferenceExpression reference && IsLoan(reference.Local)) || HeldElsewhere(leaf));
+    }
+
+    public bool OwnsBinding(LocalVariable local)
+    {
+        return bindings.ContainsKey(local) && Of(local) == ThisTier.Owned;
+    }
+
+    private bool HeldElsewhere(Expression leaf)
+    {
+        if(!OwnedSlots.IsOwnedValue(leaf.Type))
+        {
+            return false;
+        }
+
+        if(leaf is ThisExpression)
+        {
+            return self < ThisTier.Owned;
+        }
+
+        if(leaf is LocalReferenceExpression { Local: var local })
+        {
+            return local.IsContextBound || local.IsRef || local.Ownership is OwnershipKind.Frozen or OwnershipKind.Borrowed
+                || local.Parameter is { Modifier: { IsRef: true } or { Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed } };
+        }
+
+        return !ownDrop && leaf is FieldReferenceExpression or MemberAccessExpression { Member: FieldResult } && OwnedSlots.IsOwned(leaf)
+            && (Place.Of(leaf) is not { } place || !(Place.Tracked(place) || (IsCandidate(place.Root) && Of(place.Root) == ThisTier.Owned)));
     }
 
     public static IEnumerable<LocalVariable> Declared(Statement statement)
@@ -406,14 +438,17 @@ internal sealed class LocalOwnership
         return places.Exists(place => !place.IsRoot) && chosen > ThisTier.Borrowed ? ThisTier.Borrowed : chosen;
     }
 
-    private bool ByClone(LocalVariable local)
+    private bool ByClone(LocalVariable local, ThisTier required)
     {
         var leased = false;
+        var weak = required == ThisTier.Owned;
         foreach(var leaf in demands!.ValuesOf(local).SelectMany(OwnershipAnalyzer.Selected))
         {
             if(leaf is CloneExpression { PendingInto: var into } clone && ReferenceEquals(into, local))
             {
-                leased |= SourceOf(clone.Source) is > ThisTier.None and < ThisTier.Owned;
+                var source = SourceOf(clone.Source);
+                leased |= source is > ThisTier.None and < ThisTier.Owned;
+                weak |= source < required && !(OwnershipAnalyzer.Unwrapped(clone.Source) is LocalReferenceExpression { Local: var lender } && IsCandidate(lender));
             }
             else if(Held(leaf, lending: false) < ThisTier.Owned)
             {
@@ -421,7 +456,7 @@ internal sealed class LocalOwnership
             }
         }
 
-        return leased;
+        return leased && weak;
     }
 
     private bool Ungranted(Expression leaf, HashSet<LocalVariable> visiting)

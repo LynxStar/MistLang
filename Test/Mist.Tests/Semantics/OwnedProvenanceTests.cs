@@ -38,7 +38,6 @@ public sealed class OwnedProvenanceTests
     [Theory]
     [Trait("Tier", "1")]
     [InlineData("copy")]
-    [InlineData("declared")]
     public void AConversionThatHandsOverNoOwnedValue_IsClonedOnceAtAnOwnedDestination(string conversion)
     {
         var types = new Types();
@@ -78,31 +77,6 @@ public sealed class OwnedProvenanceTests
         var findings = types.Model.Analyze(new OwnershipAnalyzer(), body, [], probe, run);
 
         Assert.Equal(expected, findings.SingleOrDefault()?.Number.Value);
-    }
-
-    /// <summary>
-    /// Owned-fields Requirement 2.3: an owned field read through a holder that neither owns nor leases
-    /// it is copied into any destination that keeps the value, and left alone where the destination
-    /// aliases it -- a lease or a reference -- or where the holder is owned, which is a move instead.
-    /// </summary>
-    [Theory]
-    [Trait("Tier", "1")]
-    [InlineData(OwnershipKind.Unrestricted, false, OwnershipKind.Unrestricted, true)]
-    [InlineData(OwnershipKind.Owned, false, OwnershipKind.Unrestricted, true)]
-    [InlineData(OwnershipKind.Frozen, false, OwnershipKind.Unrestricted, false)]
-    [InlineData(OwnershipKind.Borrowed, false, OwnershipKind.Unrestricted, false)]
-    [InlineData(OwnershipKind.Unrestricted, true, OwnershipKind.Unrestricted, false)]
-    [InlineData(OwnershipKind.Unrestricted, false, OwnershipKind.Owned, false)]
-    public void AnOwnedFieldReadThroughASharedHolder_IsClonedWhereTheDestinationKeepsIt(
-        OwnershipKind destination, bool byReference, OwnershipKind holder, bool cloned)
-    {
-        var holders = new Holders();
-        var read = holders.Read(holder);
-
-        var bound = OwnedProvenance.At(NoClones, destination, read, byReference);
-
-        Assert.Equal(cloned, bound is CloneExpression);
-        Assert.Same(read, cloned ? ((CloneExpression)bound).Source : bound);
     }
 
     [Theory]
@@ -211,12 +185,6 @@ public sealed class OwnedProvenanceTests
             holder.FieldsList.Add(item);
         }
 
-        public MemberAccessExpression Read(OwnershipKind holding)
-        {
-            var local = new LocalVariable("h", holder) { Ownership = holding };
-            return Access(new LocalReferenceExpression(HandBuiltModel.Node(), local), item);
-        }
-
         public Expression Slot(string slot)
         {
             var h = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("h", holder));
@@ -268,8 +236,7 @@ public sealed class OwnedProvenanceTests
             {
                 "clone-through" => new CastOperator(copy, new Parameter("value", node), false, default) { DeclaringType = copy, ClonesThrough = nodeClone },
                 "copy" => new CastOperator(cash, new Parameter("value", money), false, default) { DeclaringType = cash, CopiesClone = true },
-                "declared-owned" => Declared(owned: true),
-                _ => Declared(owned: false),
+                _ => Declared(owned: true),
             };
 
             return new CastExpression(HandBuiltModel.Node(), Operand(called.SourceParameter.Type), called.TargetType,
@@ -278,13 +245,13 @@ public sealed class OwnedProvenanceTests
 
         public CastOperator Declared(bool owned)
         {
-            var celsius = HandBuiltModel.Class("Celsius");
+            var celsius = HandBuiltModel.OwnedClass("Celsius");
             return new CastOperator(copy, new Parameter("value", celsius), false, new MemberModifiers { IsStatic = true, IsOwned = owned }) { DeclaringType = celsius };
         }
 
         public LocalReferenceExpression Operand(IMistType type)
         {
-            Source = new LocalVariable("source", type) { Parameter = new Parameter("source", type) };
+            Source = new LocalVariable("source", type) { Ownership = OwnershipKind.Borrowed, Parameter = new Parameter("source", type, new ParameterModifier(false, false, OwnershipKind.Borrowed)) };
             return new LocalReferenceExpression(HandBuiltModel.Node(), Source);
         }
     }

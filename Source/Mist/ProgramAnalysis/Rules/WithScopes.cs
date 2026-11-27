@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -19,23 +20,23 @@ internal sealed class WithScopes
         foreach(var scope in BodyWalker.DescendantsAndSelf(root).OfType<WithBlockStatement>())
         {
             var leaves = OwnershipAnalyzer.Selected(scope.Value).ToList();
-            if(OwnershipAnalyzer.Resolved(scope.Value) is LocalReferenceExpression reference && Releases(reference.Local))
+            if(scope.Binding is { } named && Installs(named) && !locals.IsView(scope.Value))
+            {
+                scopes.enters[scope] = scope;
+                scopes.leaves[scope.Body] = scope;
+            }
+            else if(OwnershipAnalyzer.Resolved(scope.Value) is LocalReferenceExpression reference && OwnedSlots.IsOwnedValue(reference.Local.Type))
             {
                 scopes.enters[scope.Value] = scope;
                 scopes.leaves[scope.Body] = scope;
             }
-            else if(leaves.Any(leaf => Place.Of(leaf) is { } place && Releases(place.Root)))
+            else if(leaves.Any(leaf => Place.Of(leaf) is { } place && OwnedSlots.IsOwnedValue(place.Root.Type)))
             {
                 foreach(var leaf in leaves)
                 {
                     scopes.enters[leaf] = scope;
                 }
 
-                scopes.leaves[scope.Body] = scope;
-            }
-            else if(scope.Binding is { } binding && Installs(binding) && !locals.IsView(scope.Value))
-            {
-                scopes.enters[scope] = scope;
                 scopes.leaves[scope.Body] = scope;
             }
         }
@@ -55,7 +56,7 @@ internal sealed class WithScopes
 
     private static bool Installs(LocalVariable local)
     {
-        return Releases(local) && !local.IsRef && local.Ownership is not (OwnershipKind.Frozen or OwnershipKind.Borrowed)
+        return OwnedSlots.IsOwnedValue(local.Type) && !local.IsRef && local.Ownership is not (OwnershipKind.Frozen or OwnershipKind.Borrowed)
             && local.Parameter is not { Modifier: { IsRef: true } or { Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed } };
     }
 
@@ -63,8 +64,8 @@ internal sealed class WithScopes
     /// A with scope owns an owned value it installs that is not a lease, and releases it at its end when the type has a
     /// <c>Drop()</c>, which is what the emitter does (ownership-v3 Requirement 13.4).
     /// </summary>
-    public static bool Releases(LocalVariable local)
+    public static bool Releases(IMistType type)
     {
-        return OwnedSlots.IsOwnedValue(local.Type) && PurityJudge.Drops(local.Type, awaitable: false).Any();
+        return OwnedSlots.IsOwnedValue(type) && PurityJudge.Drops(type, awaitable: false).Any();
     }
 }

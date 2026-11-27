@@ -79,6 +79,8 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
             public static owned Margin Give(borrowed Margin m) { return m; }
 
             public static owned Margin Make() { return new Margin(); }
+
+            public static void Split(readonly ref (Config, int) p) { var (a, n) = p; }
         }
         """;
 
@@ -110,6 +112,67 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
 
         Assert.Null(clone.PendingInto);
         Assert.Equal("e", clone.PendingFrom?.Name);
+    }
+
+    [Theory]
+    [Trait("Tier", "3")]
+    [InlineData("Sink.TakesOwned(e);")]
+    [InlineData("Sink.TakesOwned(e as Config);")]
+    [InlineData("Sink.TakesOwned((Config)e);")]
+    public void AnUntieredLocalHandedToAnOwnerThroughAnyWrapperIsMarkedForItsTierToDecide(string statement)
+    {
+        var handed = Assert.IsType<CloneExpression>(Assert.Single(ArgumentsIn("var e = new Config();\n" + statement)));
+
+        Assert.Equal("e", handed.PendingFrom?.Name);
+    }
+
+    [Fact]
+    [Trait("Tier", "3")]
+    public void AWithBindingHandedToAnOwnerIsMarkedForItsTierToDecide()
+    {
+        var scope = Assert.IsType<WithBlockStatement>(BodyIn("with (var e = new Config()) { Sink.TakesOwned(e); }").Statements[^1]);
+        var call = Assert.IsType<InvocationExpression>(Assert.IsType<ExpressionStatement>(Assert.Single(scope.Body.Statements)).Expression);
+
+        Assert.Same(scope.Binding, Assert.IsType<CloneExpression>(Assert.Single(call.Arguments)).PendingFrom);
+    }
+
+    [Fact]
+    [Trait("Tier", "3")]
+    public void AnUntieredLocalInATupleLiteralIsMarkedForItsTierToDecide()
+    {
+        var literal = Assert.IsType<TupleLiteralExpression>(InitializerOf("var e = new Config();\nvar t = (e, 1);"));
+
+        Assert.Equal("e", Assert.IsType<CloneExpression>(literal.Elements[0]).PendingFrom?.Name);
+    }
+
+    [Theory]
+    [Trait("Tier", "3")]
+    [InlineData("Config b;")]
+    [InlineData("var (n, b) = (1, new Config());")]
+    public void AnUntieredLocalOfAnOwnedTypeInfersItsTier(string statement)
+    {
+        var body = BodyIn(statement);
+        var local = body.Statements[^1] switch
+        {
+            LocalDeclarationStatement declaration => declaration.Local,
+            TupleDeconstructionStatement deconstruction => deconstruction.Targets[1],
+            _ => null,
+        };
+
+        Assert.True(local?.InfersOwnership);
+    }
+
+    [Fact]
+    [Trait("Tier", "3")]
+    public void TakingApartAReadonlyRefLeaseOfAnOwnedTupleClonesItsOwnedElement()
+    {
+        var model = BuildModel("", extraTypes: "", extraPreamble: "", out _);
+        var sink = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Shop"]);
+        var split = Assert.IsType<TupleDeconstructionStatement>(Assert.Single(sink.MethodsList.Single(method => method.Name == "Split").Body!.Statements));
+        var literal = Assert.IsType<TupleLiteralExpression>(split.Initializer);
+
+        _ = Assert.IsType<CloneExpression>(literal.Elements[0]);
+        Assert.IsNotType<CloneExpression>(literal.Elements[1]);
     }
 
     [Theory]

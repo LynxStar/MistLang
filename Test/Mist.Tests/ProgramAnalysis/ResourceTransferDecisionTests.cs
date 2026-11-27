@@ -144,6 +144,7 @@ public sealed class ResourceTransferDecisionTests
         Assert.True(LifetimeOwners.IsView(Ref(f.First)));
         Assert.False(LifetimeOwners.IsView(Ref(f.Local("t"))));
         Assert.False(LifetimeOwners.IsView(f.New(1)));
+        Assert.False(LifetimeOwners.IsView(Ref(f.Local("w", HandBuiltModel.OwnedClass("Ware"), OwnershipKind.Frozen))));
     }
 
     [Fact]

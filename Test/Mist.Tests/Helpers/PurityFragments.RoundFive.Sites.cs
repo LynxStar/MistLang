@@ -205,7 +205,7 @@ internal sealed partial class PurityFragments
 
     private IReadOnlyList<Diagnostic> Deconstruction(DeconstructionSite site)
     {
-        var pair = model.Interner.GetOrCreateTupleType([box, integer]);
+        var pair = model.Interner.GetOrCreateTupleType([bag, integer]);
         var numbers = model.Interner.GetOrCreateTupleType([integer, integer]);
         var t = new LocalVariable("t", integer);
 
@@ -217,13 +217,13 @@ internal sealed partial class PurityFragments
         switch(site)
         {
             case DeconstructionSite.FreshLocal:
-                var b = Input("b", box);
-                var x = new LocalVariable("x", box);
+                var b = Input("b", bag);
+                var x = new LocalVariable("x", bag);
                 return Judge(new PurityAnalyzer(), Method(probe, "Poke", integer, PureStatic, HandBuiltModel.Block(
-                    new LocalDeclarationStatement(x, Fresh(box)),
+                    new LocalDeclarationStatement(x, Fresh(bag)),
                     new LocalDeclarationStatement(t, Literal(integer, 0L)),
                     new ExpressionStatement(Assign(tuple(pair, Ref(x), Ref(t)), tuple(pair, Ref(b), Literal(integer, 0L)))),
-                    new ExpressionStatement(Assign(Access(Ref(x), n, 37), Literal(integer, 1L))),
+                    new ExpressionStatement(Assign(Access(Ref(x), count, 37), Literal(integer, 1L))),
                     new ReturnStatement(Literal(integer, 0L), integer)), b));
 
             case DeconstructionSite.FrozenField:
@@ -235,10 +235,10 @@ internal sealed partial class PurityFragments
 
             case DeconstructionSite.ReadonlyField:
                 var counter = HandBuiltModel.Class("Counter");
-                var count = Field(counter, "X", integer);
+                var tallied = Field(counter, "X", integer);
                 return Judge(new ReadonlyAnalyzer(), Method(counter, "Bump", integer, Public with { IsReadonly = true }, HandBuiltModel.Block(
                     new LocalDeclarationStatement(t, Literal(integer, 0L)),
-                    new ExpressionStatement(Assign(tuple(numbers, new FieldReferenceExpression(Node(37), count), Ref(t)), tuple(numbers, Literal(integer, 1L), Literal(integer, 0L)))),
+                    new ExpressionStatement(Assign(tuple(numbers, new FieldReferenceExpression(Node(37), tallied), Ref(t)), tuple(numbers, Literal(integer, 1L), Literal(integer, 0L)))),
                     new ReturnStatement(Literal(integer, 0L), integer))));
 
             case DeconstructionSite.HeldLambda:

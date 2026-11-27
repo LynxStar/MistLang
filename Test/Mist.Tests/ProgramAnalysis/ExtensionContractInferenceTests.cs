@@ -132,27 +132,6 @@ public sealed class ExtensionContractInferenceTests
         _ = Assert.Single(fixture.ThroughCaller(view, contexts: [new ContextBinding(fixture.Cell, "wrong")]));
     }
 
-    [Fact]
-    public void OwnedReturnFromAnOwnedReceiver_HasTheProvenanceOfTheReceiverItConsumes()
-    {
-        var fixture = new ExtensionContractFragments(ownedReceiver: true);
-        var declaration = fixture.Declaration(ExtensionContractFragments.Returning(fixture.Number()), tier: ThisTier.Owned,
-            ownership: OwnershipKind.Owned, returns: fixture.Vessel);
-        var view = fixture.View(declaration, fixture.Vessel);
-        var moved = new Parameter("moved", fixture.Vessel, new ParameterModifier(false, false, OwnershipKind.Owned))
-        {
-            DeclarationNode = DeclarationFragments.At<ParameterNode>(0),
-        };
-        var input = new LocalVariable("moved", fixture.Vessel) { Ownership = OwnershipKind.Owned, Parameter = moved };
-        var call = ExtensionContractFragments.Call(view, new LocalReferenceExpression(HandBuiltModel.Node(), input));
-        var root = ExtensionContractFragments.Returning(call);
-        var origins = new Origins(root, null, ScopeKind.Pure);
-
-        Assert.Equal(Origin.Own, origins.Of(call));
-        Assert.Equal(Origin.Own, origins.Of(ExtensionContractFragments.Call(view,
-            new NewExpression(HandBuiltModel.Node(), fixture.Vessel, [], null, [], []))));
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

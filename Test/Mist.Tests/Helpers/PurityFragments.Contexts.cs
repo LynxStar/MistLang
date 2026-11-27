@@ -163,16 +163,16 @@ internal sealed partial class PurityFragments
     private IReadOnlyList<Diagnostic> ReadonlyMethodCallsAMutableConversionOperator()
     {
         var wrapped = HandBuiltModel.Class("Wrapped");
-        var conversion = new CastOperator(wrapped, new Parameter("b", box), false, Static)
+        var conversion = new CastOperator(wrapped, new Parameter("b", bag), false, Static)
         {
             DeclaringType = wrapped,
             Body = HandBuiltModel.Block(WriteStatic(ticks), new ReturnStatement(Literal(wrapped), wrapped)),
         };
         wrapped.CastOperatorsList.Add(conversion);
-        var b = Input("b", box);
+        var b = Input("b", bag);
         var m = Method(probe, "M", integer, ReadonlyStatic, HandBuiltModel.Block(
             new LocalDeclarationStatement(new LocalVariable("w", wrapped),
-                new CastExpression(Node(37), Ref(b), wrapped, [new ConversionFunction(conversion, box, wrapped)], wrapped)),
+                new CastExpression(Node(37), Ref(b), wrapped, [new ConversionFunction(conversion, bag, wrapped)], wrapped)),
             new ReturnStatement(Literal(integer, 1L), integer)), b);
         return Judge(new ReadonlyAnalyzer(), m);
     }

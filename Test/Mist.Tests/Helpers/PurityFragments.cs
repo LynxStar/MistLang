@@ -364,12 +364,12 @@ internal sealed partial class PurityFragments
 
     private IReadOnlyList<Diagnostic> PureMethodLaundersAWriteThroughNestedLambdas()
     {
-        var b = Input("b", box);
+        var b = Input("b", bag);
         var action = Function(pure: false, unit);
         var inner = new LocalVariable("inner", action);
         var outer = new LocalVariable("outer", action);
         var writing = new LambdaExpression(Node(), [], null,
-            HandBuiltModel.Block(new ExpressionStatement(Assign(Access(Ref(b), n), Literal(integer, 1L)))), false, action);
+            HandBuiltModel.Block(new ExpressionStatement(Assign(Access(Ref(b), count), Literal(integer, 1L)))), false, action);
         var forwarding = new LambdaExpression(Node(), [], null,
             HandBuiltModel.Block(new ExpressionStatement(new InvocationExpression(Node(), Ref(inner), [], unit, null, []))), false, action);
         var launder = Method(probe, "Launder", integer, PureStatic, HandBuiltModel.Block(

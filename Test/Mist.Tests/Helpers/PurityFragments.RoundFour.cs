@@ -25,6 +25,8 @@ internal sealed partial class PurityFragments
             "frozen-parameter-lent-an-owned-binding" => FrozenParameterLent(LentFrom.Owned),
             "with-frozen-receiver-through-a-plain-local" => WithFrozenReceiver(OwnershipKind.Unrestricted),
             "with-frozen-receiver-through-a-frozen-parameter" => WithFrozenReceiver(OwnershipKind.Frozen),
+            "frozen-copyable-parameter-erased-by-pure-function-type-conversion" => TieredParameterErasedByPureFunctionTypeConversion(OwnershipKind.Frozen),
+            "owned-copyable-parameter-erased-by-pure-function-type-conversion" => TieredParameterErasedByPureFunctionTypeConversion(OwnershipKind.Owned),
             "params-array-passed-directly-read-as-frozen-without-a-frozen-lend" => ParamsArrayPassed(expanded: false),
             "params-array-filled-from-expanded-arguments" => ParamsArrayPassed(expanded: true),
             "pattern-binding-reassigned-keeps-its-scrutinee-origin" => PatternBindingReassignedKeepsItsScrutineeOrigin(),
@@ -123,6 +125,19 @@ internal sealed partial class PurityFragments
         return Judge(new PurityAnalyzer(), read);
     }
 
+    private IReadOnlyList<Diagnostic> TieredParameterErasedByPureFunctionTypeConversion(OwnershipKind tier)
+    {
+        var meters = HandBuiltModel.OwnedStruct("Meters");
+        meters.Modifiers = meters.Modifiers with { IsReadonly = true };
+        var v = Field(meters, "V", integer, isReadonly: true);
+        var x = Input("x", meters, tier);
+        var size = Method(probe, "Size", integer, PureStatic, Returning(Access(Ref(x), v)), x);
+        var f = new LocalVariable("f", Function(pure: true, integer, meters));
+        var main = Method(probe, "Main", unit, Static, HandBuiltModel.Block(
+            new LocalDeclarationStatement(f, new FunctionReferenceExpression(Node(37), new TypeReferenceExpression(Node(), probe), size, f.Type))));
+        return Judge(new PurityAnalyzer(), main);
+    }
+
     private IReadOnlyList<Diagnostic> ParamsArrayPassed(bool expanded)
     {
         var xs = Input("xs", ArrayOf(integer));
@@ -136,14 +151,14 @@ internal sealed partial class PurityFragments
 
     private IReadOnlyList<Diagnostic> PatternBindingReassignedKeepsItsScrutineeOrigin()
     {
-        var ext = Input("ext", box);
-        var mine = new LocalVariable("mine", box);
-        var b = new LocalVariable("b", box);
+        var ext = Input("ext", bag);
+        var mine = new LocalVariable("mine", bag);
+        var b = new LocalVariable("b", bag);
         var poke = Method(probe, "Poke", integer, PureStatic, HandBuiltModel.Block(
-            new LocalDeclarationStatement(mine, Fresh(box)),
-            new ExpressionStatement(new IsPatternExpression(Node(), Ref(mine), new TypeTestPattern(Node(), box, b), boolean)),
+            new LocalDeclarationStatement(mine, Fresh(bag)),
+            new ExpressionStatement(new IsPatternExpression(Node(), Ref(mine), new TypeTestPattern(Node(), bag, b), boolean)),
             new ExpressionStatement(Assign(Ref(b), Ref(ext))),
-            new ExpressionStatement(Assign(Access(Ref(b), n, 37), Literal(integer, 1L))),
+            new ExpressionStatement(Assign(Access(Ref(b), count, 37), Literal(integer, 1L))),
             new ReturnStatement(Literal(integer, 0L), integer)), ext);
         return Judge(new PurityAnalyzer(), poke);
     }

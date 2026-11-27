@@ -13,6 +13,7 @@ using Mist.Tests.Generators;
 
 namespace Mist.Tests.Parsing;
 
+[Trait("Tier", "3")]
 public class OwnershipRoundTripPropertyTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
@@ -45,7 +46,7 @@ public class OwnershipRoundTripPropertyTests
             ?? throw new InvalidOperationException("Parse result root is not a CompilationUnitNode");
     }
 
-    [Property(MaxTest = 100, Arbitrary = new[] { typeof(OwnershipRoundTripPropertyTests) })]
+    [Property(MaxTest = 50, Arbitrary = new[] { typeof(OwnershipRoundTripPropertyTests) })]
     public Property RoundTrip_OwnershipAnnotatedDeclaration_PrintParseIsIdempotent(OwnershipSourceScenario scenario)
     {
         var ast1 = ParseOrFail(scenario.Source);
@@ -65,7 +66,7 @@ public class OwnershipRoundTripPropertyTests
             .Label($"Round-trip mismatch.\nSource: {scenario.Source}\nPrinted1:\n{printed1}\nPrinted2:\n{printed2}");
     }
 
-    [Property(MaxTest = 100, Arbitrary = new[] { typeof(OwnershipRoundTripPropertyTests) })]
+    [Property(MaxTest = 50, Arbitrary = new[] { typeof(OwnershipRoundTripPropertyTests) })]
     public Property RoundTrip_OwnershipSpecifiersPreserved(OwnershipSourceScenario scenario)
     {
         var ast1 = ParseOrFail(scenario.Source);

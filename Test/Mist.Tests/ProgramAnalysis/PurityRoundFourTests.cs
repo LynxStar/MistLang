@@ -10,6 +10,7 @@ public sealed class PurityRoundFourTests
     private const string ReadsMutable = "MIST0138";
     private const string CallsImpure = "MIST0139";
     private const string StoresUnowned = "MIST0141";
+    private const string PureFunctionRequired = "MIST0142";
     private const string ReadonlyContractNotMet = "MIST0187";
 
     [Fact]
@@ -44,6 +45,18 @@ public sealed class PurityRoundFourTests
     }
 
     [Fact]
+    public void FrozenParameterErasedByPureFunctionTypeConversion()
+    {
+        Refused("frozen-copyable-parameter-erased-by-pure-function-type-conversion", PureFunctionRequired, "lent frozen");
+    }
+
+    [Fact]
+    public void OwnedParameterErasedByPureFunctionTypeConversion()
+    {
+        Refused("owned-copyable-parameter-erased-by-pure-function-type-conversion", PureFunctionRequired, "moved in");
+    }
+
+    [Fact]
     public void ParamsArrayPassedDirectlyReadAsFrozenWithoutAFrozenLend()
     {
         Refused("params-array-passed-directly-read-as-frozen-without-a-frozen-lend", ReadsMutable, "lent to 'Sum'");
@@ -58,7 +71,7 @@ public sealed class PurityRoundFourTests
     [Fact]
     public void PatternBindingReassignedKeepsItsScrutineeOrigin()
     {
-        Refused("pattern-binding-reassigned-keeps-its-scrutinee-origin", Writes, "field 'N'");
+        Refused("pattern-binding-reassigned-keeps-its-scrutinee-origin", Writes, "field 'Count'");
     }
 
     [Fact]

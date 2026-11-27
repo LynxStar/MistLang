@@ -253,7 +253,7 @@ public sealed class PurityRoundFiveTests
     [Fact]
     public void DeconstructionIntoAFreshLocalAliasesAnExternalArgument()
     {
-        Refused("deconstruction-into-a-fresh-local-from-an-input", Writes, "field 'N'");
+        Refused("deconstruction-into-a-fresh-local-from-an-input", Writes, "field 'Count'");
     }
 
     [Fact]

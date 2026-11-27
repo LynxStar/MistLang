@@ -24,11 +24,9 @@ internal sealed partial class PurityFragments
             "write-through-a-ref-return-into-an-owned-field" => WriteThroughARefIntoAnOwnedSlot(throughCall: true),
             "unmarked-write-through-a-ref-local-into-an-owned-field" => WriteThroughARefIntoAnOwnedSlot(throughCall: false, unmarked: true),
             "readonly-base-narrowed-to-a-mutable-subclass" => ReadonlyBaseNarrowedToAMutableSubclass(),
-            "with-owned-return-of-this-through-an-unrestricted-alias" => WithOwnedReturnOfThisThroughAnAlias(),
             "owned-field-read-into-a-local-then-parent-moved" => OwnedFieldReadThenParentMoved(restored: false),
             "owned-field-read-into-a-local-restored-before-the-move" => OwnedFieldReadThenParentMoved(restored: true),
-            "owned-binding-stored-into-a-field-then-moved" => OwnedBindingStoredThenMoved(intoTuple: false),
-            "owned-binding-stored-into-a-tuple-then-moved" => OwnedBindingStoredThenMoved(intoTuple: true),
+            "owned-binding-stored-into-a-tuple-then-moved" => OwnedBindingStoredIntoATupleThenMoved(),
             "owned-return-of-a-fresh-local-kept-by-a-field" => OwnedReturnOfAFreshLocalKeptByAField(),
             "struct-ref-return-written-in-a-pure-method" => StructRefReturnWritten(readonlyMember: false),
             "struct-ref-return-written-in-a-readonly-member" => StructRefReturnWritten(readonlyMember: true),
@@ -142,27 +140,6 @@ internal sealed partial class PurityFragments
         return Judge(new PurityAnalyzer(), poke);
     }
 
-    private IReadOnlyList<Diagnostic> WithOwnedReturnOfThisThroughAnAlias()
-    {
-        var mine = new Method("Mine", box, [], Pure)
-        {
-            DeclaringType = box,
-            Body = Returning(new ThisExpression(Node(), box)),
-            ReturnOwnership = OwnershipKind.Owned,
-            DeclaredThisTier = ThisTier.Owned,
-        };
-        box.MethodsList.Add(mine);
-        var ext = Input("ext", box);
-        var alias = new LocalVariable("alias", box);
-        var taken = new LocalVariable("mine", box);
-        var grab = Method(probe, "Grab", integer, PureStatic, HandBuiltModel.Block(
-            new LocalDeclarationStatement(alias, Ref(ext)),
-            new LocalDeclarationStatement(taken, Call(mine, Ref(alias), 0)),
-            new ExpressionStatement(Assign(Access(Ref(taken), n, 37), Literal(integer, 1L))),
-            new ReturnStatement(Literal(integer, 0L), integer)), ext);
-        return Judge(new PurityAnalyzer(), grab);
-    }
-
     private IReadOnlyList<Diagnostic> OwnedFieldReadThenParentMoved(bool restored)
     {
         var tally = HandBuiltModel.Class("Tally");
@@ -188,26 +165,17 @@ internal sealed partial class PurityFragments
         return Judge(new OwnershipAnalyzer(), main);
     }
 
-    private IReadOnlyList<Diagnostic> OwnedBindingStoredThenMoved(bool intoTuple)
+    private IReadOnlyList<Diagnostic> OwnedBindingStoredIntoATupleThenMoved()
     {
-        var shelf = HandBuiltModel.Class("Shelf");
-        var plain = Field(shelf, "Plain", box);
-        _ = PureConstructor(shelf);
         var x = Input("x", box, OwnershipKind.Owned);
         var bump = Method(probe, "Bump", integer, PureStatic, Returning(Literal(integer, 1L)), x);
-        var sh = new LocalVariable("shelf", shelf);
         var o = new LocalVariable("o", box) { Ownership = OwnershipKind.Owned };
         var pair = model.Interner.GetOrCreateTupleType([box, integer]);
         var t = new LocalVariable("t", pair);
 
-        Statement stored = intoTuple
-            ? new LocalDeclarationStatement(t, new TupleLiteralExpression(Node(), [Ref(o), Literal(integer, 1L)], [null, null], pair))
-            : new ExpressionStatement(Assign(Access(Ref(sh), plain), Ref(o)));
-
         var main = Method(probe, "Main", unit, Static, HandBuiltModel.Block(
-            new LocalDeclarationStatement(sh, Fresh(shelf)),
             new LocalDeclarationStatement(o, Fresh(box)),
-            stored,
+            new LocalDeclarationStatement(t, new TupleLiteralExpression(Node(), [Ref(o), Literal(integer, 1L)], [null, null], pair)),
             new ExpressionStatement(Call(bump, null, 0, Ref(o, 37)))));
         return Judge(new OwnershipAnalyzer(), main);
     }

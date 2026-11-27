@@ -30,6 +30,12 @@ internal static class TaskResult
         return IsTask(type) || (UnionMembers.Of(type) is { } members && members.Any(Awaits));
     }
 
+    public static bool IsValueTask(IMistType type)
+    {
+        return type is ConstructedType { TypeArguments.Count: 1 } constructed
+            && string.Equals(constructed.Definition.FullyQualifiedName, WellKnownTypes.ValueTaskGeneric.FullyQualifiedName, StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// The <c>Drop()</c> Standard declares on Task and ValueTask, which <c>await</c> is sugar for
     /// (drop-semantics Req 7.5): the binder binds an await to it, and a backend spells a call to it

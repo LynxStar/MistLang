@@ -50,21 +50,6 @@ internal static partial class BodyEmitter
         EmitBlock(block, [], writer, diagnostics);
     }
 
-    public static void EmitSynchronousBlock(Block block, IEnumerable<string> parameterNames, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        var enclosing = blockingAwaits;
-        blockingAwaits = true;
-
-        try
-        {
-            EmitBlock(block, parameterNames, writer, diagnostics);
-        }
-        finally
-        {
-            blockingAwaits = enclosing;
-        }
-    }
-
     public static void EmitBlock(
         Block block, IEnumerable<string> parameterNames, CSharpWriter writer, DiagnosticBag diagnostics)
     {
@@ -191,6 +176,11 @@ internal static partial class BodyEmitter
         {
             var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.Flag(parameter, owned: true, writer) : null;
             held.Add((flag, Released(spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name), parameter.Type)));
+        }
+
+        if(DropInsertion.ReleasedThis(method, body, LifetimeLowering.Active) is not LifetimeRelease.None and var spent)
+        {
+            held.Insert(0, (spent is LifetimeRelease.Guarded ? LifetimeLowering.Flag(method, owned: true, writer) : null, Released("this", method.DeclaringType!)));
         }
 
         if(owner is not null)
@@ -354,16 +344,6 @@ internal static partial class BodyEmitter
     private static void EmitRelease(string name, IMistType type, CSharpWriter writer, bool full = false)
     {
         writer.WriteLine(Released(name, type, full));
-    }
-
-    private static string Released(string name, IMistType type, bool full = false)
-    {
-        if(!TaskResult.Awaits(type))
-        {
-            return full ? $"{DropInsertion.DropChain(name, type)};" : $"{DropInsertion.ScopeExitChain(name, type)};";
-        }
-
-        return TaskReleases.Completion(name, type, blockingAwaits);
     }
 
     private static IReadOnlyList<Statement> Remainder(IReadOnlyList<Statement> statements, int from)
@@ -1148,34 +1128,8 @@ internal static partial class BodyEmitter
                 writer.Append(")");
                 break;
 
-            // A SYNC LAMBDA CANNOT BE AWAITED IN, and cannot be promoted either: its delegate type is
-            // fixed by the position it fills, so making it async would change that type. The wait
-            // therefore blocks. It is the one place this backend cannot honour a sync context with an
-            // await, and it is safe here only because nothing installs a synchronization context.
-            // The block becomes a lambda C# can run, since it is a body wanted as a value and C# has no
-            // other way to spell one. A value task is CONSTRUCTED FROM that task rather than run
-            // separately: ValueTask has no Run of its own, and wrapping is what its constructor is for.
             case AsyncBlockExpression asyncBlock:
-                var awaits = AsyncLifts.NeedsAwait(asyncBlock.Body) || TaskReleases.OwesAwait(asyncBlock.Body);
-                var run = awaits ? "System.Threading.Tasks.Task.Run(async () =>" : "System.Threading.Tasks.Task.Run(() =>";
-                writer.Append(asyncBlock.IsValueTask ? $"new {TypeNameEmitter.Emit(asyncBlock.Type)}({run}" : run);
-                writer.AppendLine();
-                var blocking = blockingAwaits;
-                blockingAwaits = !awaits;
-
-                try
-                {
-                    using(writer.Block())
-                    {
-                        EmitReturningUnit(false, asyncBlock.Body, writer, diagnostics);
-                    }
-                }
-                finally
-                {
-                    blockingAwaits = blocking;
-                }
-
-                writer.Append(asyncBlock.IsValueTask ? "))" : ")");
+                EmitAsyncBlock(asyncBlock, writer, diagnostics);
                 break;
 
             case CloneExpression pending when LocalOwnership.IsElided(pending):

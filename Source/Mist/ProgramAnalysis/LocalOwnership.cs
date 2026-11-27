@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
@@ -24,6 +25,8 @@ internal sealed class LocalOwnership
     private readonly HashSet<LocalVariable> owners = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, (Expression Site, Expression? Initializer)> failures = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> unproven = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<LocalVariable> quiet = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, Expression> narrowed = new(ReferenceEqualityComparer.Instance);
     private readonly LocalDemands? demands;
     private readonly ThisTier self = ThisTier.Owned;
     private readonly LocalVariable? receiver;
@@ -48,6 +51,14 @@ internal sealed class LocalOwnership
         foreach(var scope in nodes.OfType<WithBlockStatement>().Where(scope => scope.Binding is not null))
         {
             bindings[scope.Binding!] = scope.Value;
+        }
+
+        foreach(var (scrutinee, pattern) in nodes.SelectMany(Tests))
+        {
+            foreach(var binding in TopBindings(pattern))
+            {
+                narrowed[binding] = scrutinee;
+            }
         }
 
         var tiers = new ThisTiers();
@@ -116,9 +127,13 @@ internal sealed class LocalOwnership
                 failures[local] = (value, null);
                 unproven[local] = leaf;
             }
+            else if(inferred[local] == ThisTier.None)
+            {
+                _ = quiet.Add(local);
+            }
         }
 
-        foreach(var local in failures.Keys)
+        foreach(var local in failures.Keys.Concat(quiet))
         {
             inferred[local] = required[local] > ThisTier.ReadonlyRef ? required[local] : ThisTier.ReadonlyRef;
         }
@@ -160,7 +175,7 @@ internal sealed class LocalOwnership
 
     public bool Failed(LocalVariable local)
     {
-        return failures.ContainsKey(local);
+        return failures.ContainsKey(local) || quiet.Contains(local);
     }
 
     public ThisTier Of(LocalVariable local)
@@ -307,7 +322,7 @@ internal sealed class LocalOwnership
     {
         return leaf switch
         {
-            _ when TaskSources.Fresh(leaf) => true,
+            _ when TaskSources.Fresh(leaf) || TaskSources.Consumed(leaf) => true,
             NewExpression creation => !Retains(creation),
             CloneExpression clone => !clone.IsPending,
             DefaultExpression or ReplaceExpression or TupleLiteralExpression => true,
@@ -523,7 +538,7 @@ internal sealed class LocalOwnership
         {
             foreach(var leaf in Leaves(value, local))
             {
-                if(SourceOf(leaf) == ThisTier.None && !RefusedAtSource(OwnershipAnalyzer.Unwrapped(leaf)))
+                if(SourceOf(leaf) == ThisTier.None && !RefusedAtSource(leaf))
                 {
                     return (value, leaf);
                 }
@@ -533,16 +548,44 @@ internal sealed class LocalOwnership
         return null;
     }
 
-    private static bool RefusedAtSource(Expression leaf)
+    private bool RefusedAtSource(Expression leaf)
     {
         return leaf switch
         {
+            _ when !OwnedTypes.IsOwnedType(leaf.Type, OwnedSlots.Clones) => true,
+            LocalReferenceExpression { Local: var bound } when narrowed.TryGetValue(bound, out var scrutinee)
+                => HandOuts.Unproven(scrutinee.Type, bound.Type, OwnedSlots.Clones, interner: null),
             MemberAccessExpression { Member: PropertyResult } or PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression => true,
             InvocationExpression { Method: null } or ErrorExpression or UnresolvedExpression => true,
             LocalReferenceExpression { Local: var local } => DeclarationTiers.RefusesParameter(local, OwnedSlots.Clones),
             FieldReferenceExpression { Field: var field } => Undeclarable(field),
             MemberAccessExpression { Member: FieldResult { Field: var field } } => Undeclarable(field),
             _ => false,
+        };
+    }
+
+    public bool IsPatternVariable(LocalVariable local)
+    {
+        return narrowed.ContainsKey(local);
+    }
+
+    private static IEnumerable<(Expression Scrutinee, Pattern Pattern)> Tests(object node)
+    {
+        return node switch
+        {
+            IsPatternExpression test => [(test.Scrutinee, test.Pattern)],
+            SwitchExpression choice => choice.Arms.Select(arm => (choice.Scrutinee, arm.Pattern)),
+            _ => [],
+        };
+    }
+
+    private static IEnumerable<LocalVariable> TopBindings(Pattern pattern)
+    {
+        return pattern switch
+        {
+            TypeTestPattern { Binding: { } binding } => [binding],
+            ConjunctionPattern conjunction => conjunction.Operands.SelectMany(TopBindings),
+            _ => [],
         };
     }
 

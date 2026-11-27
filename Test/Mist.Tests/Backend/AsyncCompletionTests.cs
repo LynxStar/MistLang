@@ -2,6 +2,7 @@
 // of it is observable in output -- every helper these samples call completes synchronously, so an
 // omitted scope-exit await reads exactly like a present one.
 
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
@@ -100,7 +101,7 @@ public sealed class AsyncCompletionTests
 
     /// <summary>
     /// An assignment hands the task to a field, which takes the obligation with it. Reading it as a
-    /// discard awaits a value the type is still holding.
+    /// discard awaits a value the type is still holding; what the write owes is the value it replaces.
     /// </summary>
     [Fact]
     public void AnAssignmentIsNotADiscard()
@@ -110,7 +111,9 @@ public sealed class AsyncCompletionTests
             isAsync: true,
             extra: "public class Holder { public Task<int> Pending; }");
 
-        Assert.DoesNotContain("await __", emitted, StringComparison.Ordinal);
+        var replaced = Regex.Match(emitted, @"var (?<old>__e\d+) = h\.Pending;\n.*\nh\.Pending = (?<made>__e\d+);\nif \(\k<old> is \{ \} (?<present>__e\d+)\) \{ await \k<present>; \}");
+        Assert.True(replaced.Success, emitted);
+        _ = Assert.Single(Regex.Matches(emitted, "await "));
     }
 
     /// <summary>

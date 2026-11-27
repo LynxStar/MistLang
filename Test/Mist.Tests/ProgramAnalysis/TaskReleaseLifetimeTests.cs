@@ -79,7 +79,7 @@ public sealed class TaskReleaseLifetimeTests
     }
 
     [Fact]
-    public void AnOwnedTaskParameterIsCompletedByTheCallee()
+    public void ATaskParameterIsCompletedByTheCallee()
     {
         var parameter = Owned("t", f.Task, OwnershipKind.Unrestricted);
         var body = HandBuiltModel.Block();
@@ -170,6 +170,70 @@ public sealed class TaskReleaseLifetimeTests
         var body = HandBuiltModel.Block(Declare(t, f.New(3)), Run(Invoke(t, look)));
 
         Assert.Equal(LifetimeRelease.AtExit, Release(body, t));
+    }
+
+    [Fact]
+    public void AMovingPatternTakesAnOptionalTasksPayloadSoTheOptionalIsNotCompletedThere()
+    {
+        var p = f.Local("p", f.Optional(f.ValueTask));
+        var v = f.Local("v", f.ValueTask);
+        var body = HandBuiltModel.Block(Declare(p, f.Call(f.Producing(f.ValueTask))), When(f.Moving(Ref(p), v), HandBuiltModel.Block()));
+        var plan = LocalLifetimes.Plan(body);
+
+        Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(v));
+        Assert.Same(p, plan.Taken[v].Holder);
+        Assert.Equal(LifetimeRelease.Guarded, Release(body, p));
+    }
+
+    [Theory]
+    [InlineData(false, "AtExit")]
+    [InlineData(true, "None")]
+    public void ARelevantTaskPassedThroughADelegateStaysCompletedHereAndALinearOneMoves(bool linear, string expected)
+    {
+        var task = linear ? f.ValueTask : f.Task;
+        var t = f.Local("t", task);
+        var invoke = new Method("Invoke", f.Int32, [new Parameter("x", task)], default);
+        var call = new InvocationExpression(HandBuiltModel.Node(), Ref(f.Local("fn", f.Int32)), [Ref(t)], f.Int32, method: null, [task]) { InvokeMethod = invoke };
+        var body = HandBuiltModel.Block(Declare(t, f.Call(f.Producing(task))), Run(call));
+
+        Assert.Equal(Enum.Parse<LifetimeRelease>(expected), Release(body, t));
+    }
+
+    [Theory]
+    [InlineData(false, "AtExit")]
+    [InlineData(true, "None")]
+    public void ALinearParameterPassedToTheChainedConstructorIsNotReleasedByTheDerivedOne(bool chained, string expected)
+    {
+        var a = Tiered("a", f.Token);
+        var inherited = new Constructor("Token", f.Token, [Tiered("t", f.Token)], default) { DeclaringType = f.Token };
+        var body = HandBuiltModel.Block();
+        var constructor = new Constructor("Token", f.Token, [a], default)
+        {
+            DeclaringType = f.Token,
+            Body = body,
+            ChainKind = chained ? ConstructorChainKind.Base : ConstructorChainKind.None,
+            ChainedConstructor = chained ? inherited : null,
+        };
+        if(chained)
+        {
+            constructor.ChainArgumentsList.Add(Ref(a));
+        }
+
+        Assert.Equal(Enum.Parse<LifetimeRelease>(expected), LocalLifetimes.Plan(body, constructor).ReleaseOf(a));
+    }
+
+    [Fact]
+    public void ADeconstructingWriteOfTwoHeldTasksLeavesBothHeld()
+    {
+        var a = f.Local("a", f.Task);
+        var b = f.Local("b", f.Task);
+        var write = new AssignmentExpression(HandBuiltModel.Node(), f.Tuple(Ref(a), Ref(b)), f.Tuple(f.Call(f.Producing(f.Task)), f.Call(f.Producing(f.Task))), f.Void);
+        var body = HandBuiltModel.Block(Declare(a, null), Declare(b, null), Run(write));
+        var plan = LocalLifetimes.Plan(body);
+
+        Assert.Equal([new LifetimeMark(a, Owned: true), new LifetimeMark(b, Owned: true)], plan.MarksAfter(write));
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(a));
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(b));
     }
 
     private static LifetimeRelease Release(Block body, LocalVariable local)

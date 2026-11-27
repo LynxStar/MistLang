@@ -65,8 +65,7 @@ public sealed class AsyncSlotBridgeEmissionTests
     }
 
     /// <summary>
-    /// C# refuses an async member a by-reference parameter (CS1988), so such a member completes what it drops in place
-    /// and is never promoted: its slot needs no bridge.
+    /// A member <see cref="TaskReleases.CanAwait"/> refuses is never promoted, so its slot needs no bridge.
     /// </summary>
     [Fact]
     public void AMethodWithARefParameterIsNeverPromotedSoItsSlotNeedsNoBridge()

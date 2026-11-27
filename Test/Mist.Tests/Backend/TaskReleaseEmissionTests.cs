@@ -1,9 +1,11 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -12,8 +14,7 @@ using static Mist.Tests.Helpers.LifetimeFragments;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// How a holder completes its task (ownership-v3 Requirement 19.1): an await where the C# body may be async, and a
-/// blocking completion where C# forbids an await, which a member that cannot await never promotes away.
+/// How a holder completes its task (ownership-v3 Requirement 19.1), as <see cref="TaskReleases"/> spells it.
 /// </summary>
 public sealed class TaskReleaseEmissionTests
 {
@@ -26,6 +27,8 @@ public sealed class TaskReleaseEmissionTests
     [InlineData("drop", false)]
     [InlineData("ref parameter", false)]
     [InlineData("struct instance member", false)]
+    [InlineData("conversion", false)]
+    [InlineData("default body", false)]
     [InlineData("struct static member", true)]
     [InlineData("class instance member", true)]
     public void OnlyAMemberCSharpLetsBeAsyncCanAwait(string kind, bool expected)
@@ -39,6 +42,8 @@ public sealed class TaskReleaseEmissionTests
             "ref parameter" => new Method("Bump", f.Void, [new Parameter("n", f.Int32, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref))], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Box },
             "struct instance member" => new Method("Tick", f.Void, [], default) { DeclaringType = holder },
             "struct static member" => new Method("Make", f.Void, [], new MemberModifiers { IsStatic = true }) { DeclaringType = holder },
+            "conversion" => new CastOperator(f.Int32, new Parameter("b", f.Box), isImplicit: false, new MemberModifiers { IsStatic = true }) { DeclaringType = f.Box },
+            "default body" => new Method("Run", f.Void, [], default) { DeclaringType = Abstract("Runner"), Body = HandBuiltModel.Block() },
             _ => new Method("Run", f.Void, [], default) { DeclaringType = f.Box },
         };
 
@@ -144,5 +149,84 @@ public sealed class TaskReleaseEmissionTests
 
         Assert.Equal(holdsATask, emitted.Contains("Task.Run(async () =>", StringComparison.Ordinal));
         Assert.Equal(holdsATask, emitted.Contains("await t;", StringComparison.Ordinal));
+    }
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AUnionCarrierSpellsTheAbsenceOfAValueTaskMemberAsANullableValue()
+    {
+        var union = new UnionType([f.Text, f.ValueTask]);
+        var writer = new CSharpWriter();
+
+        using(TypeNameEmitter.Oblivious())
+        {
+            UnionCarrierEmitter.Emit("Carrier", union, new Dictionary<string, UnionType>(), writer);
+        }
+
+        Assert.Contains($"public System.Threading.Tasks.ValueTask<int>? {UnionCarrierNames.NarrowingAccessor(f.ValueTask, union)} =>", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, "await __e3;")]
+    [InlineData(true, "MistTasks.Complete(__e3);")]
+    public void AWriteOfATaskFieldStoresThenCompletesTheValueItReplaces(bool constructor, string completion)
+    {
+        var keeper = HandBuiltModel.Class("Keeper");
+        keeper.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        var job = new Field("Job", f.Task, OwnershipKind.Unrestricted, default) { DeclaringType = keeper };
+        keeper.FieldsList.Add(job);
+        var body = HandBuiltModel.Block(Run(Store(job, f.Call(f.Producing(f.Task)))));
+        var writer = constructor
+            ? new Constructor("Keeper", keeper, [], default) { DeclaringType = keeper, Body = body, DeclarationNode = HandBuiltModel.Node() }
+            : new Method("Put", f.Void, [], default) { DeclaringType = keeper, Body = body, DeclarationNode = HandBuiltModel.Node() };
+
+        var emitted = EmittedMethod(writer, keeper);
+
+        Assert.Matches(@"var __e1 = (this\.)?Job;\n.*\n(this\.)?Job = __e2;\nif \(__e1 is \{ \} __e3\) \{ " + Regex.Escape(completion) + " }", emitted);
+        Assert.True(TaskReleases.OwesAwait(body, writer));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AWriteOfAHeldTaskLocalStoresThenCompletesTheOldValue()
+    {
+        var t = f.Local("t", f.Task);
+        var body = HandBuiltModel.Block(Declare(t, f.Call(f.Producing(f.Task))), Run(Assign(t, f.Call(f.Producing(f.Task)))));
+
+        var emitted = Emitted(body);
+
+        Assert.Matches(@"var __e2 = t;\s+System\.Threading\.Tasks\.Task<int> __e3 = Sink\.Produce\(\);\s+var __e4 = __e1;\s+t = __e3;\s+__e1 = true;\s+if \(__e4\)\s+\{\s+await __e2;", emitted);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AWriteOfAHeldTaskInsideAnExpressionCompletesTheOldValueInPlace()
+    {
+        var t = f.Local("t", f.Task);
+        var use = f.Taking("Use", f.Task);
+        var body = HandBuiltModel.Block(Declare(t, f.Call(f.Producing(f.Task))), Run(f.Call(use, Assign(t, f.Call(f.Producing(f.Task))))));
+
+        var emitted = Emitted(body);
+
+        Assert.Matches(@"MistOwnership\.Replaced\(ref t, Sink\.Produce\(\), __e\d+, static (?<old>__e\d+) => \{ MistTasks\.Complete\(\k<old>\); \}\)", emitted);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ASwapOfTwoHeldTasksSetsBothFlagsAfterTheExchange()
+    {
+        var a = f.Local("a", f.Task);
+        var b = f.Local("b", f.Task);
+        var swap = new SwapExpression(HandBuiltModel.Node(), Ref(a), Ref(b), f.Void);
+        var body = HandBuiltModel.Block(Declare(a, f.Call(f.Producing(f.Task))), Declare(b, f.Call(f.Producing(f.Task))), f.If(HandBuiltModel.Block(Run(Drop(a)))), Run(swap));
+
+        var emitted = Emitted(body);
+
+        Assert.Contains("MistExchange.Swap(ref a, ref b); __e1 = true; __e2 = true;", emitted, StringComparison.Ordinal);
+    }
+
+    private static AbstractType Abstract(string name)
+    {
+        return new AbstractType(name, "Probe", new Scope(null), null, null);
     }
 }

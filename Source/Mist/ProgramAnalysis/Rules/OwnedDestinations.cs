@@ -339,7 +339,7 @@ internal static class OwnedDestinations
         var locals = LocalOwnership.For(context.RootOf(value) ?? value);
         value = locals.Effective(value);
         var localSource = Unwrapped(value) as LocalReferenceExpression;
-        if(localSource is { Local: var failed } && locals.Failed(failed))
+        if(localSource is { Local: var failed } && (locals.Failed(failed) || DeclarationTiers.RefusesParameter(failed, context.Model.Clones)))
         {
             return;
         }

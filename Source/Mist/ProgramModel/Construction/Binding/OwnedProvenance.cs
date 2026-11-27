@@ -171,6 +171,7 @@ internal static class OwnedProvenance
             // modifier and lands on IsOwned; ReturnOwnership is where it arrives when it is not.
             InvocationExpression { Method.Modifiers.IsOwned: true } => true,
             InvocationExpression { Method.ReturnOwnership: OwnershipKind.Owned } => true,
+            InvocationExpression when TaskSources.Consumed(source) => true,
             CastExpression { Operator: { } called } => Yields(called),
             ImplicitConversionExpression { Operator: { } called } => Yields(called),
             LocalReferenceExpression { Local.Ownership: OwnershipKind.Owned } => true,

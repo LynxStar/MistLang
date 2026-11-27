@@ -108,7 +108,7 @@ internal sealed partial class PurityFragments
         var held = Field(holder, "Held", box, ownership: OwnershipKind.Owned);
         _ = PureConstructor(holder);
         var heldRef = Method(holder, "HeldRef", box, Local with { IsRef = true }, Returning(new FieldReferenceExpression(Node(), held)));
-        var ext = Input("ext", box, unmarked ? OwnershipKind.Unrestricted : OwnershipKind.Borrowed);
+        var ext = unmarked ? new LocalVariable("ext", box) { IsContextBound = true } : Input("ext", box, OwnershipKind.Borrowed);
         var h = new LocalVariable("h", holder);
         var r = new LocalVariable("r", box) { IsRef = true };
 
@@ -119,7 +119,7 @@ internal sealed partial class PurityFragments
         var hijack = Method(probe, "Hijack", integer, unmarked ? Static : PureStatic, HandBuiltModel.Block([
             new LocalDeclarationStatement(h, Fresh(holder)),
             .. write,
-            new ReturnStatement(Literal(integer, 0L), integer)]), ext);
+            new ReturnStatement(Literal(integer, 0L), integer)]), unmarked ? [] : [ext]);
         return unmarked ? Judge(new OwnershipAnalyzer(), hijack) : Judge(new PurityAnalyzer(), hijack);
     }
 

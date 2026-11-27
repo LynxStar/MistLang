@@ -48,6 +48,7 @@ internal static partial class BodyEmitter
 
         var (owner, release) = LifetimeLowering.Active.Replaced(assignment) is var (planned, owed) ? (planned, owed)
             : assignment.Target is LocalReferenceExpression { Local: var kept } && LifetimeLowering.IsReleasedAtExit(kept) ? (null, LifetimeRelease.AtExit)
+            : TaskReleases.HeldField(assignment.Target) is { } field && !LifetimeLowering.Active.Covers(field) ? (null, LifetimeRelease.AtExit)
             : ((object?)null, LifetimeRelease.None);
 
         if(release is LifetimeRelease.None)
@@ -75,7 +76,7 @@ internal static partial class BodyEmitter
             writer.WriteLine($"{flag} = true;");
         }
 
-        EmitGuarded(held, Released(old, assignment.Target.Type), writer);
+        EmitGuarded(held, owner is null && TaskReleases.HeldField(assignment.Target) is not null ? ReleasedField(old, assignment.Target.Type) : Released(old, assignment.Target.Type), writer);
         return true;
     }
 

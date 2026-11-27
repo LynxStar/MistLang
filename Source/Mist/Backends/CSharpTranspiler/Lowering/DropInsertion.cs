@@ -395,6 +395,7 @@ internal static class DropInsertion
                 ? lifetimes.ReleaseOf(parameter)
                 : !parameter.Modifier.IsRef && DropsAtScopeExit(parameter.Type) && ExitAction(parameter.Type) is not null
                     && !body.Statements.Any(statement => Moves(statement, Passing(parameter)))
+                    && !(method is Constructor chain && chain.ChainArgumentsList.Exists(argument => Passing(parameter)(argument)))
                     ? LifetimeRelease.AtExit
                     : LifetimeRelease.None;
 
@@ -405,6 +406,18 @@ internal static class DropInsertion
         }
 
         return released;
+    }
+
+    public static LifetimeRelease ReleasedThis(Method method, Block body, LifetimePlan lifetimes)
+    {
+        if(!LifetimeOwners.SpendsThis(method) || method.DeclaringType is not { } type || !DropsAtScopeExit(type) || ExitAction(type) is null)
+        {
+            return LifetimeRelease.None;
+        }
+
+        return LocalLifetimes.IsHeld(type) ? lifetimes.ReleaseOf(method)
+            : body.Statements.Any(statement => Moves(statement, candidate => candidate is ThisExpression)) ? LifetimeRelease.None
+            : LifetimeRelease.AtExit;
     }
 
     private static Func<Expression, bool> Same(LocalVariable local)

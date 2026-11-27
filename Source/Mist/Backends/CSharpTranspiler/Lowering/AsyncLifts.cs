@@ -19,6 +19,12 @@ internal static class AsyncLifts
         return Own(root).Any(node => node is ExpressionStatement statement && DropInsertion.IsDiscardedTask(statement.Expression));
     }
 
+    public static bool ReplacesHeldField(object root)
+    {
+        return Own(root).Any(node => node is ExpressionStatement { Expression: AssignmentExpression { IsCoalescing: false } assignment }
+            && TaskReleases.HeldField(assignment.Target) is not null);
+    }
+
     private static IEnumerable<object> Own(object root)
     {
         var pending = new Stack<object>();

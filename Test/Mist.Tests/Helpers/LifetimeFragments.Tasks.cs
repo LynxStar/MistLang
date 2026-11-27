@@ -3,6 +3,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Tests.Helpers;
 
@@ -27,7 +28,12 @@ internal sealed partial class LifetimeFragments
 
     public Method Producing(IMistType task)
     {
-        return new Method("Produce", task, [], new MemberModifiers { IsStatic = true }) { DeclaringType = Sink };
+        var linear = task is ConstructedType { Definition: MemberType { Modifiers.Discipline: SubstructuralDiscipline.Linear } };
+        return new Method("Produce", task, [], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = Sink,
+            ReturnOwnership = linear ? OwnershipKind.Owned : OwnershipKind.Unrestricted,
+        };
     }
 
     public Method Spending()

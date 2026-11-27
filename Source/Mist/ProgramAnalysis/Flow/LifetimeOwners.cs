@@ -31,6 +31,8 @@ internal sealed class LifetimeOwners
 
     private readonly LocalOwnership locals;
 
+    private object? self;
+
     private LifetimeOwners(object root)
     {
         locals = LocalOwnership.For(root);
@@ -59,6 +61,12 @@ internal sealed class LifetimeOwners
             foreach(var parameter in method.ParametersList.Where(parameter => Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership)))
             {
                 owners.Enter(parameter, root);
+            }
+
+            if(SpendsThis(method) && LocalLifetimes.IsHeld(method.DeclaringType!))
+            {
+                owners.self = method;
+                owners.Enter(method, root);
             }
 
             if(method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false } && holder is not null)
@@ -164,6 +172,7 @@ internal sealed class LifetimeOwners
         expression = OwnershipAnalyzer.Resolved(expression);
         return expression switch
         {
+            ThisExpression when self is not null => self,
             LocalReferenceExpression { Local: var local } when homes.ContainsKey(local) => local,
             LocalReferenceExpression { Local: var local } when aliases.TryGetValue(local, out var viewed) => viewed,
             LocalReferenceExpression { Local.Parameter: { } parameter } when homes.ContainsKey(parameter) => parameter,
@@ -208,8 +217,20 @@ internal sealed class LifetimeOwners
             Parameter parameter => LocalLifetimes.IsHeld(parameter.Type),
             Field field => LocalLifetimes.IsHeld(field.Type),
             Expression expression => LocalLifetimes.IsHeld(expression.Type),
+            Method { DeclaringType: { } declaring } => LocalLifetimes.IsHeld(declaring),
             _ => false,
         };
+    }
+
+    /// <summary>
+    /// A member that takes <c>this</c> owned is its holder from entry, as an owned parameter is, so <c>this</c> ends in
+    /// it on every path that does not move it on; the method stands for <c>this</c> as the plan's key.
+    /// </summary>
+    public static bool SpendsThis(Method method)
+    {
+        return method is { Modifiers.IsStatic: false, DeclaringType: not null, Body: not null } and not Constructor
+            && method is not { Name: "Drop", ParametersList.Count: 0 }
+            && new ThisTiers().Required(method) == ThisTier.Owned;
     }
 
     public static bool IsView(Expression expression)
@@ -347,7 +368,7 @@ internal sealed class LifetimeOwners
     private void Consume(IfStatement branch)
     {
         if(Conjuncts(branch.Condition).LastOrDefault() is IsPatternExpression { Pattern: TypeTestPattern { MovesScrutinee: true, Binding: { } binding } } test
-            && LocalLifetimes.IsTracked(binding.Type) && OwnerOf(test.Scrutinee) is (LocalVariable or Parameter) and var owner)
+            && LocalLifetimes.IsHeld(binding.Type) && OwnerOf(test.Scrutinee) is (LocalVariable or Parameter) and var owner)
         {
             homes[binding] = branch.ThenBranch;
             bound[branch.ThenBranch] = binding;
@@ -364,7 +385,7 @@ internal sealed class LifetimeOwners
 
     private void Alias(Pattern pattern, object owner)
     {
-        if(pattern.Binding is { } binding && LocalLifetimes.IsTracked(binding.Type))
+        if(pattern.Binding is { } binding && LocalLifetimes.IsHeld(binding.Type))
         {
             aliases[binding] = owner;
         }

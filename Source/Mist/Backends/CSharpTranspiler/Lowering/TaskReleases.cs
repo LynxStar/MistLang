@@ -2,7 +2,9 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -29,10 +31,22 @@ internal static class TaskReleases
     public static bool OwesAwait(Block body, Method? method = null)
     {
         var plan = LocalLifetimes.Plan(body, method);
-        return AsyncLifts.DiscardsTask(body) || DropInsertion.ReleasedBindings(body, plan).Exists(declaration => TaskResult.Awaits(declaration.Local.Type))
+        return AsyncLifts.DiscardsTask(body) || AsyncLifts.ReplacesHeldField(body) || DropInsertion.ReleasedBindings(body, plan).Exists(declaration => TaskResult.Awaits(declaration.Local.Type))
             || plan.Replacements.Any(replacement => TaskResult.Awaits(replacement.Assignment.Target.Type))
             || DropInsertion.ReleasedTargets(body, plan).Exists(target => TaskResult.Awaits(target.Type))
             || (method is not null && DropInsertion.ReleasedParameters(method, body, plan).Exists(released => TaskResult.Awaits(released.Parameter.Type)));
+    }
+
+    public static Field? HeldField(Expression target)
+    {
+        var field = target switch
+        {
+            FieldReferenceExpression reference => reference.Field,
+            MemberAccessExpression { Receiver: ThisExpression or LocalReferenceExpression, Member: FieldResult found } => found.Field,
+            _ => null,
+        };
+
+        return field is { Modifiers.IsStatic: false } && TaskResult.Awaits(field.Type) ? field : null;
     }
 
     public static string Completion(string name, IMistType type, bool blocking)

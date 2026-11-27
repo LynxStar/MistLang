@@ -105,6 +105,12 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         {
             var lifetimes = new LocalLifetimes(owners, root);
             var entry = owners.Entered.Aggregate(Nothing, (state, owner) => state.SetItem(owner, Holding.Owned));
+            if(method is Constructor { ChainedConstructor: var chained } constructor)
+            {
+                entry = lifetimes.Passed(constructor.ChainArgumentsList, chained?.ParametersList, chained, entry)
+                    .Aggregate(entry, (state, passed) => state.SetItem(passed.Item1, Holding.Unowned));
+            }
+
             lifetimes.Solve(graph ?? FlowGraphs.Shared.GraphOf(root), plan, entry);
             plan.Settle();
         }
@@ -454,7 +460,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         {
             var taken = parameters is not null && i < parameters.Count ? ForeignMembers.Taken(parameters[i], callee, arguments[i], OwnedSlots.Clones) : (ParameterModifier?)null;
 
-            if(Lends(taken) || (IsScoped(arguments[i].Type) && taken?.Ownership != OwnershipKind.Owned))
+            if(Lends(taken) || (IsScoped(arguments[i].Type) && taken?.Ownership != OwnershipKind.Owned) || (callee is null && Shares(arguments[i].Type)))
             {
                 continue;
             }
@@ -464,6 +470,15 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                 yield return (source, false, partials.Contains(at) ? at : Settled(arguments, i, parameters));
             }
         }
+    }
+
+    /// <summary>
+    /// A delegate's parameter has no holder to complete what it is given, so a relevant task passed through one stays the
+    /// caller's to complete (drop-semantics Requirement 7.6); a linear one still moves, as it must have one holder.
+    /// </summary>
+    private static bool Shares(IMistType type)
+    {
+        return TaskResult.Awaits(type) && !IsTracked(type) && OwnedTypes.DisciplineOf(type) == SubstructuralDiscipline.Relevant;
     }
 
     private static Expression Settled(IReadOnlyList<Expression> arguments, int handed, IReadOnlyList<Parameter>? parameters)

@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -29,7 +30,7 @@ internal sealed class TierInferenceAnalyzer : IProgramAnalyzer
     {
         if(locals.Unproven(local) is { } source)
         {
-            return $"the compiler cannot prove who owns its value, {Described(source)}, so the local would be a shared reference, which an owned value never is. Give it an owned value, such as a construction, a clone or a call returning owned";
+            return $"the compiler cannot prove who owns its value, {Described(locals, source)}, so the local would be a shared reference, which an owned value never is. Give it an owned value, such as a construction, a clone or a call returning owned";
         }
 
         if(initializer is not null)
@@ -42,12 +43,14 @@ internal sealed class TierInferenceAnalyzer : IProgramAnalyzer
         return Needed(local, needed);
     }
 
-    private static string Described(Expression source)
+    private static string Described(LocalOwnership locals, Expression source)
     {
         return OwnershipAnalyzer.Unwrapped(source) switch
         {
             NewExpression creation => $"a construction of '{creation.Type.Name}' whose constructor lets 'this' escape",
+            LocalReferenceExpression { Local: var bound } when locals.IsPatternVariable(bound) => $"the pattern variable '{bound.Name}'",
             LocalReferenceExpression { Local: var bound } => $"'{bound.Name}', which holds it at no tier",
+            InvocationExpression { Method: { } callee } when TaskResult.IsDrop(callee) => "the result of awaiting a task, which another holder may await again",
             InvocationExpression { Method: { } callee } => $"the result of '{callee.Name}'",
             FieldReferenceExpression { Field: var field } => $"the field '{field.Name}'",
             MemberAccessExpression { Member: FieldResult { Field: var field } } => $"the field '{field.Name}'",

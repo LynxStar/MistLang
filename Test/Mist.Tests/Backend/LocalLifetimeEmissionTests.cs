@@ -376,8 +376,8 @@ public sealed class LocalLifetimeEmissionTests
     [Fact]
     public void TasksBesideAGuardedLinearLocalCompleteExactlyOnce()
     {
-        var task = Task("Task<>", SubstructuralDiscipline.Relevant);
-        var valueTask = Task("ValueTask<>", SubstructuralDiscipline.Linear);
+        var task = f.Task;
+        var valueTask = f.ValueTask;
         var pending = f.Local("pending", task);
         var joined = f.Local("joined", valueTask);
         var awaited = f.Local("awaited", valueTask);
@@ -398,19 +398,6 @@ public sealed class LocalLifetimeEmissionTests
                 .Select(line => line.Trim())
                 .Where(line => line.StartsWith("await ", StringComparison.Ordinal) || line is "if (__e1)" or "t.Drop();"));
         Assert.Equal(["pending", "joined", "awaited", "t"], DropInsertion.ReleasedBindings(body).Select(declaration => declaration.Local.Name));
-    }
-
-    private IMistType Task(string definition, SubstructuralDiscipline discipline)
-    {
-        var type = f.Model.Type(definition);
-        type.Modifiers = new() { Discipline = discipline, IsIntrinsic = true };
-
-        if(!type.MethodsList.Exists(method => method.Name == "Drop"))
-        {
-            type.MethodsList.Add(new Method("Drop", f.Int32, [], new MemberModifiers { IsIntrinsic = true }) { DeclaringType = type });
-        }
-
-        return f.Model.Interner.GetOrCreateConstructedType(type, [f.Int32]);
     }
 
     private Method Producer(IMistType returns, OwnershipKind result = OwnershipKind.Unrestricted)

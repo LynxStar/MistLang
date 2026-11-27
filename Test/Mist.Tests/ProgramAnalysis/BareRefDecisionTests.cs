@@ -73,14 +73,14 @@ public sealed class BareRefDecisionTests
             "field of an owned type" => OfOwnedType(),
             "owned field of this" => new FieldReferenceExpression(HandBuiltModel.Node(), f.Kept),
             "owned local of a struct holding an object" => Ref(new LocalVariable("s", Struct("Held", f.Box)) { Ownership = OwnershipKind.Owned }),
-            "owned local of a struct holding an int" => Ref(new LocalVariable("s", Struct("Count", Int32)) { Ownership = OwnershipKind.Owned }),
+            "owned local of a struct holding an int" => Ref(new LocalVariable("s", Struct("Count", Int32, owned: true)) { Ownership = OwnershipKind.Owned }),
             "owned local of an int" => Ref(new LocalVariable("n", Int32) { Ownership = OwnershipKind.Owned }),
             "owned local of a string" => Ref(new LocalVariable("s", f.Model.Type("String")) { Ownership = OwnershipKind.Owned }),
             "unrestricted local" => Ref(new LocalVariable("b", f.Hook)),
             "untiered local of an owned type" => Ref(new LocalVariable("q", OwnedClass("Q")) { InfersOwnership = true }),
             "borrowed parameter" => Ref(Parameter("b", f.Box, Tier("borrowed"))),
             "ref local" => Ref(new LocalVariable("r", f.Box) { IsRef = true, Ownership = OwnershipKind.Owned }),
-            _ => Static(f.S),
+            _ => Static(Member(f.Hook, "Peer", f.Hook, isStatic: true)),
         };
     }
 
@@ -97,11 +97,17 @@ public sealed class BareRefDecisionTests
         return Access(Ref(new LocalVariable("q", type) { Ownership = OwnershipKind.Owned }), Member(type, "In", f.Box));
     }
 
-    private static StructType Int32 { get; } = new("Int32", "Standard", new Scope(null), null, null);
-
-    private static StructType Struct(string name, IMistType held)
+    private static StructType Int32 { get; } = new("Int32", "Standard", new Scope(null), null, null)
     {
-        var structure = new StructType(name, "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
+        Modifiers = new MemberModifiers { IsIntrinsic = true, IsOwned = true, IsReadonly = true },
+    };
+
+    private static StructType Struct(string name, IMistType held, bool owned = false)
+    {
+        var structure = new StructType(name, "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
+        {
+            Modifiers = new MemberModifiers { IsOwned = owned },
+        };
         structure.FieldsList.Add(new Field("B", held, default, DeclarationFragments.Public) { DeclaringType = structure });
         return structure;
     }

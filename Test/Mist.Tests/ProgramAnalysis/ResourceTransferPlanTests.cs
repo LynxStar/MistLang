@@ -52,11 +52,11 @@ public sealed class ResourceTransferPlanTests
     }
 
     [Fact]
-    public void APlainParameterIsReleasedExactlyWhereItIsStillHeld()
+    public void AnOwnedParameterIsReleasedExactlyWhereItIsStillHeld()
     {
-        var kept = new Parameter("t", f.Token);
-        var returned = new Parameter("t", f.Token);
-        var passed = new Parameter("t", f.Token);
+        var kept = Tiered("t", f.Token);
+        var returned = Tiered("t", f.Token);
+        var passed = Tiered("t", f.Token);
 
         Assert.Equal(LifetimeRelease.AtExit, Release(kept, HandBuiltModel.Block(Run(f.Call(f.Risky)))));
         Assert.Equal(LifetimeRelease.Guarded, Release(returned, HandBuiltModel.Block(f.If(HandBuiltModel.Block(Return(Ref(returned)))), Return(f.New(2)))));

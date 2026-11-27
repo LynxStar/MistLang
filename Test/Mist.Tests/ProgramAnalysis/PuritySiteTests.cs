@@ -10,7 +10,7 @@ public sealed class PuritySiteTests
     [Theory]
     [InlineData("pure-method-writes-a-static")]
     [InlineData("pure-method-calls-an-unmarked-method")]
-    [InlineData("pure-method-stores-a-frozen-reference")]
+    [InlineData("pure-method-stores-a-shared-reference")]
     [InlineData("pure-lambda-writes-a-captured-local")]
     [InlineData("frozen-method-group-to-pure-func")]
     [InlineData("pure-method-holds-a-linear-with-an-impure-drop")]

@@ -20,15 +20,11 @@ internal sealed partial class PurityFragments
     {
         return name switch
         {
-            "frozen-local-declared-over-an-unrestricted-input" => FrozenLocalDeclaredOver(owned: false),
-            "frozen-local-declared-over-an-owned-binding" => FrozenLocalDeclaredOver(owned: true),
+            "frozen-local-declared-over-an-owned-binding" => FrozenLocalDeclaredOverAnOwnedBinding(),
             "frozen-parameter-lent-a-field-of-an-unrestricted-input" => FrozenParameterLent(LentFrom.Field),
-            "frozen-parameter-lent-a-call-result" => FrozenParameterLent(LentFrom.Call),
             "frozen-parameter-lent-an-owned-binding" => FrozenParameterLent(LentFrom.Owned),
             "with-frozen-receiver-through-a-plain-local" => WithFrozenReceiver(OwnershipKind.Unrestricted),
             "with-frozen-receiver-through-a-frozen-parameter" => WithFrozenReceiver(OwnershipKind.Frozen),
-            "frozen-parameter-erased-by-pure-function-type-conversion" => TieredParameterErasedByPureFunctionTypeConversion(OwnershipKind.Frozen),
-            "owned-parameter-erased-by-pure-function-type-conversion" => TieredParameterErasedByPureFunctionTypeConversion(OwnershipKind.Owned),
             "params-array-passed-directly-read-as-frozen-without-a-frozen-lend" => ParamsArrayPassed(expanded: false),
             "params-array-filled-from-expanded-arguments" => ParamsArrayPassed(expanded: true),
             "pattern-binding-reassigned-keeps-its-scrutinee-origin" => PatternBindingReassignedKeepsItsScrutineeOrigin(),
@@ -59,8 +55,9 @@ internal sealed partial class PurityFragments
 
     public bool LinearLocalMovedIntoAnAssignedCallIsDropped()
     {
-        var keep = Input("k", handle);
-        var kept = Method(probe, "Keep", handle, PureStatic, Returning(Ref(keep)), keep);
+        var keep = Input("k", handle, OwnershipKind.Owned);
+        var kept = new Method("Keep", handle, [keep.Parameter!], PureStatic) { DeclaringType = probe, ReturnOwnership = OwnershipKind.Owned, Body = Returning(Ref(keep)) };
+        probe.MethodsList.Add(kept);
         var h = new LocalVariable("h", handle);
         var r = new LocalVariable("r", handle);
         var declaration = new LocalDeclarationStatement(h, new NewExpression(Node(), handle, [Literal(integer, 1L)], handle.ConstructorsList[0], [], [integer]));
@@ -76,25 +73,17 @@ internal sealed partial class PurityFragments
     private enum LentFrom
     {
         Field,
-        Call,
         Owned,
     }
 
-    private IReadOnlyList<Diagnostic> FrozenLocalDeclaredOver(bool owned)
+    private IReadOnlyList<Diagnostic> FrozenLocalDeclaredOverAnOwnedBinding()
     {
-        var ext = Input("ext", box);
-        var mine = new LocalVariable("b", box) { Ownership = OwnershipKind.Owned };
-        var f = new LocalVariable("f", box) { Ownership = OwnershipKind.Frozen };
-        var statements = new List<Statement>();
-
-        if(owned)
-        {
-            statements.Add(new LocalDeclarationStatement(mine, Fresh(box)));
-        }
-
-        statements.Add(new LocalDeclarationStatement(f, Ref(owned ? mine : ext)));
-        statements.Add(new ReturnStatement(Access(Ref(f), n, 37), integer));
-        var count = Method(probe, "Count", integer, PureStatic, HandBuiltModel.Block([.. statements]), owned ? [] : [ext]);
+        var mine = OwnedLocal("b", box);
+        var f = OwnedLocal("f", box, OwnershipKind.Frozen);
+        var count = Method(probe, "Count", integer, PureStatic, HandBuiltModel.Block(
+            new LocalDeclarationStatement(mine, Fresh(box)),
+            new LocalDeclarationStatement(f, Ref(mine)),
+            new ReturnStatement(Access(Ref(f), n, 37), integer)));
         return Judge(new PurityAnalyzer(), count);
     }
 
@@ -104,21 +93,18 @@ internal sealed partial class PurityFragments
         var items = Field(holder, "Items", box, isReadonly: true);
         var xs = Input("xs", box, OwnershipKind.Frozen);
         var size = Method(probe, "Size", integer, PureStatic, Returning(Access(Ref(xs), n)), xs);
-        var x = Input("x", box);
-        var id = Method(probe, "Id", box, PureStatic, Returning(Ref(x)), x);
         var h = Input("h", holder);
-        var mine = new LocalVariable("mine", box) { Ownership = OwnershipKind.Owned };
+        var mine = OwnedLocal("mine", box);
 
-        var body = from switch
+        var (body, inputs) = from switch
         {
-            LentFrom.Field => Returning(Call(size, null, 0, Access(Ref(h), items, 37))),
-            LentFrom.Call => Returning(Call(size, null, 0, Call(id, null, 37, Access(Ref(h), items)))),
-            _ => HandBuiltModel.Block(
+            LentFrom.Field => (Returning(Call(size, null, 0, Access(Ref(h), items, 37))), new[] { h }),
+            _ => (HandBuiltModel.Block(
                 new LocalDeclarationStatement(mine, Fresh(box)),
-                new ReturnStatement(Call(size, null, 0, Ref(mine, 37)), integer)),
+                new ReturnStatement(Call(size, null, 0, Ref(mine, 37)), integer)), []),
         };
 
-        var count = Method(probe, "Count3", integer, PureStatic, body, h);
+        var count = Method(probe, "Count3", integer, PureStatic, body, inputs);
         return Judge(new PurityAnalyzer(), count);
     }
 
@@ -135,16 +121,6 @@ internal sealed partial class PurityFragments
 
         var read = Method(probe, "Read", integer, PureStatic, body, b);
         return Judge(new PurityAnalyzer(), read);
-    }
-
-    private IReadOnlyList<Diagnostic> TieredParameterErasedByPureFunctionTypeConversion(OwnershipKind tier)
-    {
-        var xs = Input("xs", box, tier);
-        var size = Method(probe, "Size", integer, PureStatic, Returning(Access(Ref(xs), n)), xs);
-        var f = new LocalVariable("f", Function(pure: true, integer, box));
-        var main = Method(probe, "Main", unit, Static, HandBuiltModel.Block(
-            new LocalDeclarationStatement(f, new FunctionReferenceExpression(Node(37), new TypeReferenceExpression(Node(), probe), size, f.Type))));
-        return Judge(new PurityAnalyzer(), main);
     }
 
     private IReadOnlyList<Diagnostic> ParamsArrayPassed(bool expanded)

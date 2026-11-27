@@ -72,7 +72,7 @@ public sealed class RefAliasDecisionTests
             case "ref local of a ref return of an owned field":
                 return (Ref(r), HandBuiltModel.Block(declareP, Declare(r, Call(get, Ref(p)))));
             case "static ref return of a parameter's owned field":
-                var q = Parameter("q", f.Holder, default);
+                var q = Parameter("q", f.Holder, Tier("borrowed"));
                 return (Call(Returning("Of", Access(Ref(q), f.Kept), isStatic: true, parameters: [q]), null, 0, Ref(p)), HandBuiltModel.Block(declareP));
             case "ref return of an owned field of this":
                 return (Call(get), HandBuiltModel.Block());
@@ -90,7 +90,7 @@ public sealed class RefAliasDecisionTests
                 var bodiless = new Method("Get", f.Box, [], new MemberModifiers { IsRef = true }) { DeclaringType = f.Holder };
                 return (Call(bodiless, Ref(p)), HandBuiltModel.Block(declareP));
             case "ref return of a parameter the callee reassigns":
-                var reassigned = Parameter("q", f.Holder, default);
+                var reassigned = Parameter("q", f.Holder, Tier("owned"));
                 var of = Returning("Of", Access(Ref(reassigned), f.Kept), isStatic: true, parameters: [reassigned], Run(Store(Ref(reassigned), Fresh(f.Holder))));
                 return (Call(of, null, 0, Ref(p)), HandBuiltModel.Block(declareP));
             default:
@@ -114,5 +114,8 @@ public sealed class RefAliasDecisionTests
         return new ThisExpression(HandBuiltModel.Node(), f.Holder);
     }
 
-    private static StructType Int32 { get; } = new("Int32", "Standard", new Scope(null), null, null);
+    private static StructType Int32 { get; } = new("Int32", "Standard", new Scope(null), null, null)
+    {
+        Modifiers = new MemberModifiers { IsIntrinsic = true, IsOwned = true, IsReadonly = true },
+    };
 }

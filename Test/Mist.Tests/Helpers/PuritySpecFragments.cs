@@ -138,13 +138,13 @@ internal sealed partial class PuritySpecFragments
         return new LocalVariable(name, type)
         {
             Ownership = ownership,
-            Parameter = new Parameter(name, type, new ParameterModifier(false, false, ownership)),
+            Parameter = new Parameter(name, type, new ParameterModifier(false, false, ownership)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) },
         };
     }
 
     private static LocalVariable Variable(string name, IMistType type, OwnershipKind ownership = OwnershipKind.Unrestricted, bool isReadonly = false)
     {
-        return new LocalVariable(name, type) { Ownership = ownership, IsReadonly = isReadonly };
+        return new LocalVariable(name, type) { Ownership = ownership, WrittenOwnership = ownership, IsReadonly = isReadonly };
     }
 
     private static SyntaxNode Node(int offset = 0)

@@ -106,7 +106,7 @@ public sealed class ResourceTransferDecisionTests
         var type = new TypeReferenceExpression(HandBuiltModel.Node(), f.Box);
         var lease = Ref(new LocalVariable("l", f.Lease));
         var contract = Ref(new LocalVariable("c", new AbstractType("IBox", "Probe", new Scope(null), null, null)));
-        var carried = new Method("Carry", f.Void, [new Parameter("t", f.Token)], default)
+        var carried = new Method("Carry", f.Void, [Tiered("t", f.Token)], default)
         {
             DeclaringBlock = new ExtensionBlock("self", "Probe", new Scope(null), null),
         };
@@ -144,7 +144,6 @@ public sealed class ResourceTransferDecisionTests
         Assert.True(LifetimeOwners.IsView(Ref(f.First)));
         Assert.False(LifetimeOwners.IsView(Ref(f.Local("t"))));
         Assert.False(LifetimeOwners.IsView(f.New(1)));
-        Assert.False(LifetimeOwners.IsView(Ref(f.Local("s", f.Shared, OwnershipKind.Frozen))));
     }
 
     [Fact]

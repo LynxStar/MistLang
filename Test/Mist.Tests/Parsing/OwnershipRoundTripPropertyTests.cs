@@ -17,6 +17,7 @@ public class OwnershipRoundTripPropertyTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
     private static readonly IParser Parser = new Mist.Parsing.MistParser();
+    private static readonly string[] Specifiers = ["owned ", "borrowed ", "readonly ref ", "frozen "];
 
     public static Arbitrary<OwnershipSourceScenario> ArbitraryOwnershipSourceScenario()
     {
@@ -76,12 +77,14 @@ public class OwnershipRoundTripPropertyTests
             return false.ToProperty().Label("printed1 was empty");
         }
 
-        var containsOwnership = printed1.Contains("owned ") ||
-                                printed1.Contains("borrowed ") ||
-                                printed1.Contains("readonly ref ") ||
-                                printed1.Contains("frozen ");
+        var preserved = Specifiers.All(specifier => Count(printed1, specifier) == Count(scenario.Source, specifier));
 
-        return containsOwnership.ToProperty()
-            .Label($"No ownership specifier found in output.\nSource: {scenario.Source}\nPrinted:\n{printed1}");
+        return preserved.ToProperty()
+            .Label($"An ownership specifier was lost or added in output.\nSource: {scenario.Source}\nPrinted:\n{printed1}");
+    }
+
+    private static int Count(string text, string specifier)
+    {
+        return text.Split(specifier).Length - 1;
     }
 }

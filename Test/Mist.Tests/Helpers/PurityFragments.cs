@@ -112,10 +112,10 @@ internal sealed partial class PurityFragments
             "pure-method-reads-an-impure-indexer" => PureMethodReadsAnImpureIndexer(),
             "pure-method-reads-the-count-of-an-unrestricted-list" => PureMethodReadsTheCountOfAnUnrestrictedList(),
             "pure-method-runs-an-async-block" => PureMethodRunsAnAsyncBlock(),
-            "pure-method-stores-a-frozen-reference" => PureMethodStoresAFrozenReference(),
+            "pure-method-stores-a-shared-reference" => PureMethodStoresASharedReference(),
             "pure-method-writes-a-span-parameter" => PureMethodWritesASpanParameter(),
             "pure-method-writes-a-static" => PureMethodWritesAStatic(),
-            "pure-method-writes-an-element-of-a-frozen-list" => PureMethodWritesAnElementOfAFrozenList(),
+            "pure-method-writes-an-element-of-a-shared-list" => PureMethodWritesAnElementOfASharedList(),
             "pure-type-member-writes" => PureTypeMemberWrites(),
             "readonly-field-passed-by-ref" => ReadonlyFieldPassedByRef(),
             "readonly-method-calls-a-mutable-conversion-operator" => ReadonlyMethodCallsAMutableConversionOperator(),
@@ -165,7 +165,7 @@ internal sealed partial class PurityFragments
         var held = Field(cold, "Count", integer);
         var peek = Method(cold, "Peek", integer, Pure, Returning(new FieldReferenceExpression(Node(), held)));
         peek.DeclaredThisTier = ThisTier.Frozen;
-        var c = new LocalVariable("c", cold) { Ownership = OwnershipKind.Owned };
+        var c = OwnedLocal("c", cold);
         var f = new LocalVariable("f", Function(pure: true, integer));
         var main = Method(probe, "Main", unit, Static, HandBuiltModel.Block(
             new LocalDeclarationStatement(c, new NewExpression(Node(), cold, [], PureConstructor(cold), [], [])),
@@ -178,10 +178,11 @@ internal sealed partial class PurityFragments
         box.MethodsList.Add(new Method("Clone", box, [], Public)
         {
             DeclaringType = box,
+            ReturnOwnership = OwnershipKind.Owned,
             Body = HandBuiltModel.Block(WriteStatic(ticks), new ReturnStatement(Literal(box), box)),
         });
         var b = Input("b", box, OwnershipKind.Frozen);
-        var c = new LocalVariable("c", box) { Ownership = OwnershipKind.Owned };
+        var c = OwnedLocal("c", box);
         var take = Method(probe, "Take", integer, PureStatic, HandBuiltModel.Block(
             new LocalDeclarationStatement(c, new CloneExpression(Node(37), Ref(b))),
             new ExpressionStatement(Assign(Access(Ref(c), n), Literal(integer, 5L))),
@@ -432,11 +433,11 @@ internal sealed partial class PurityFragments
         return Judge(new PurityAnalyzer(), run);
     }
 
-    private IReadOnlyList<Diagnostic> PureMethodStoresAFrozenReference()
+    private IReadOnlyList<Diagnostic> PureMethodStoresASharedReference()
     {
         var holder = HandBuiltModel.Class("Holder");
         var item = Field(holder, "Item", bag);
-        var b = Input("b", bag, OwnershipKind.Frozen);
+        var b = Input("b", bag);
         var h = new LocalVariable("h", holder);
         var keep = Method(probe, "Keep", integer, PureStatic, HandBuiltModel.Block(
             new LocalDeclarationStatement(h, new NewExpression(Node(), holder, [], PureConstructor(holder), [], [])),
@@ -462,7 +463,7 @@ internal sealed partial class PurityFragments
         return Judge(new PurityAnalyzer(), bump);
     }
 
-    private IReadOnlyList<Diagnostic> PureMethodWritesAnElementOfAFrozenList()
+    private IReadOnlyList<Diagnostic> PureMethodWritesAnElementOfASharedList()
     {
         var (list, listOfInt) = IntrinsicList();
         var indexer = new Indexer(integer, [new Parameter("index", integer)], Public with { IsIntrinsic = true })
@@ -472,7 +473,7 @@ internal sealed partial class PurityFragments
             Setter = new PropertyAccessor { OwnModifiers = Local },
         };
         list.IndexersList.Add(indexer);
-        var xs = Input("xs", listOfInt, OwnershipKind.Frozen);
+        var xs = Input("xs", listOfInt);
         var poke = Method(probe, "Poke", integer, PureStatic, HandBuiltModel.Block(
             new ExpressionStatement(Assign(new IndexExpression(Node(37), Ref(xs), Literal(integer, 0L), integer) { Indexer = indexer }, Literal(integer, 1L))),
             new ReturnStatement(Literal(integer, 0L), integer)), xs);
@@ -615,8 +616,13 @@ internal sealed partial class PurityFragments
         {
             Ownership = ownership,
             IsRef = isRef,
-            Parameter = new Parameter(name, type, new ParameterModifier(false, isRef, ownership)),
+            Parameter = new Parameter(name, type, new ParameterModifier(false, isRef, ownership)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) },
         };
+    }
+
+    private static LocalVariable OwnedLocal(string name, IMistType type, OwnershipKind tier = OwnershipKind.Owned)
+    {
+        return new LocalVariable(name, type) { Ownership = tier, WrittenOwnership = tier };
     }
 
     private static SyntaxNode Node(int offset = 0)

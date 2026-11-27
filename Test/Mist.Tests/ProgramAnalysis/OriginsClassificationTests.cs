@@ -28,7 +28,7 @@ public sealed class OriginsClassificationTests
     private readonly ClassType item = HandBuiltModel.Class("Item");
     private readonly ClassType box = HandBuiltModel.OwnedClass("Box");
     private readonly StructType pair = HandBuiltModel.Struct("Pair");
-    private readonly ClassType widget = HandBuiltModel.Class("Widget");
+    private readonly ClassType widget = HandBuiltModel.OwnedClass("Widget");
     private readonly ClassType action = HandBuiltModel.Class("Action");
     private readonly Field level;
 

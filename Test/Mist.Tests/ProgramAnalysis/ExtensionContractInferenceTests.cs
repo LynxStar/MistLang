@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -73,8 +74,8 @@ public sealed class ExtensionContractInferenceTests
     public void ReceiverAndParameterIdentities_StayOnTheDeclarationDuringInference()
     {
         var fixture = new ExtensionContractFragments();
-        var parameter = new Parameter("value", fixture.T, new ParameterModifier(false, false, OwnershipKind.Frozen));
-        var local = new LocalVariable("value", fixture.T) { Parameter = parameter, Ownership = OwnershipKind.Frozen };
+        var parameter = new Parameter("value", fixture.T) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) };
+        var local = new LocalVariable("value", fixture.T) { Parameter = parameter };
         var body = ExtensionContractFragments.Returning(new LocalReferenceExpression(HandBuiltModel.Node(), local));
         var declaration = fixture.Declaration(body, parameters: [parameter]);
         var own = new TypeParameter("U", 0, new Scope(null), null);
@@ -101,16 +102,17 @@ public sealed class ExtensionContractInferenceTests
         var receiverRead = new FieldReferenceExpression(HandBuiltModel.Node(), field);
         var read = fixture.Declaration(ExtensionContractFragments.Returning(receiverRead));
         var write = fixture.Declaration(fixture.Writing(receiverRead));
-        var frozen = fixture.Declaration(ExtensionContractFragments.Returning(receiverRead), tier: ThisTier.Frozen);
+        var owning = new ExtensionContractFragments(ownedReceiver: true);
+        var frozen = owning.Declaration(ExtensionContractFragments.Returning(receiverRead), tier: ThisTier.Frozen);
         var inference = fixture.Inference();
 
         Assert.Equal(new Promise(true, true, false), inference.Of(fixture.View(read)));
         Assert.Equal(new Promise(false, true, false), inference.Of(fixture.View(write)));
-        Assert.True(inference.Of(fixture.View(frozen)).Pure);
+        Assert.True(owning.Inference().Of(owning.View(frozen, owning.Vessel)).Pure);
         Assert.Equal(inference.Of(read), inference.Of(fixture.View(read, fixture.Cell)));
         Assert.Equal(inference.Of(write), inference.Of(fixture.View(write, fixture.Cell)));
-        Assert.Empty(fixture.ThroughCaller(fixture.View(read), new MemberModifiers { IsLocal = true, IsReadonly = true }, OwnershipKind.Owned));
-        Assert.Empty(fixture.ThroughCaller(fixture.View(write), new MemberModifiers { IsLocal = true }, OwnershipKind.Owned));
+        Assert.Empty(fixture.ThroughCaller(fixture.View(read), new MemberModifiers { IsLocal = true, IsReadonly = true }, createdReceiver: true));
+        Assert.Empty(fixture.ThroughCaller(fixture.View(write), new MemberModifiers { IsLocal = true }, createdReceiver: true));
     }
 
     [Fact]
@@ -131,20 +133,24 @@ public sealed class ExtensionContractInferenceTests
     }
 
     [Fact]
-    public void OwnedReturnFromAnOwnedReceiver_CannotManufactureFreshProvenance()
+    public void OwnedReturnFromAnOwnedReceiver_HasTheProvenanceOfTheReceiverItConsumes()
     {
-        var fixture = new ExtensionContractFragments();
+        var fixture = new ExtensionContractFragments(ownedReceiver: true);
         var declaration = fixture.Declaration(ExtensionContractFragments.Returning(fixture.Number()), tier: ThisTier.Owned,
-            ownership: OwnershipKind.Owned, returns: fixture.Cell);
-        var view = fixture.View(declaration);
-        var input = new LocalVariable("external", fixture.Cell) { Parameter = new Parameter("external", fixture.Cell) };
+            ownership: OwnershipKind.Owned, returns: fixture.Vessel);
+        var view = fixture.View(declaration, fixture.Vessel);
+        var moved = new Parameter("moved", fixture.Vessel, new ParameterModifier(false, false, OwnershipKind.Owned))
+        {
+            DeclarationNode = DeclarationFragments.At<ParameterNode>(0),
+        };
+        var input = new LocalVariable("moved", fixture.Vessel) { Ownership = OwnershipKind.Owned, Parameter = moved };
         var call = ExtensionContractFragments.Call(view, new LocalReferenceExpression(HandBuiltModel.Node(), input));
         var root = ExtensionContractFragments.Returning(call);
         var origins = new Origins(root, null, ScopeKind.Pure);
 
-        Assert.Equal(Origin.External, origins.Of(call));
+        Assert.Equal(Origin.Own, origins.Of(call));
         Assert.Equal(Origin.Own, origins.Of(ExtensionContractFragments.Call(view,
-            new NewExpression(HandBuiltModel.Node(), fixture.Cell, [], null, [], []))));
+            new NewExpression(HandBuiltModel.Node(), fixture.Vessel, [], null, [], []))));
     }
 
     [Theory]

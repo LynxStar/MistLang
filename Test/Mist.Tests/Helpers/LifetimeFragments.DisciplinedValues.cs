@@ -101,7 +101,7 @@ internal sealed partial class LifetimeFragments
             case "assign":
                 return Run(Assign(destination, value));
             case "owned-argument":
-                return Run(Call(new Method("Take", Void, [Owned("value", source.Type)], new MemberModifiers { IsStatic = true }) { DeclaringType = Sink }, value));
+                return Run(Call(new Method("Take", Void, [Tiered("value", source.Type)], new MemberModifiers { IsStatic = true }) { DeclaringType = Sink }, value));
             case "owned-receiver":
                 var consume = new Method("Consume", Void, [], default) { DeclaredThisTier = ThisTier.Owned };
                 return Run(new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), value, consume.Name, Void), [], Void, consume, []));

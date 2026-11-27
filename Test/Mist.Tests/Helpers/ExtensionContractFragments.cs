@@ -17,16 +17,22 @@ internal sealed class ExtensionContractFragments
     public HandBuiltModel Model { get; } = new();
     public ClassType Integer { get; }
     public ClassType Cell { get; } = HandBuiltModel.Class("Cell");
+    public ClassType Vessel { get; } = HandBuiltModel.OwnedClass("Vessel");
     public ExtensionBlock Block { get; } = new("self", "Probe", new Scope(null), null);
     public TypeParameter T { get; }
     public Field Counter { get; }
 
-    public ExtensionContractFragments()
+    public ExtensionContractFragments(bool ownedReceiver = false)
     {
         Integer = Model.Type("Int32");
         Integer.Modifiers = new MemberModifiers { IsIntrinsic = true, IsReadonly = true };
         T = new TypeParameter("T", 0, Block.Scope, null);
         Block.TypeParametersList.Add(T);
+        if(ownedReceiver)
+        {
+            T.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+        }
+
         Block.ResolvedReceiverType = T;
         Block.Receiver = new LocalVariable("self", T);
         Counter = new Field("Counter", Integer, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true });
@@ -75,12 +81,15 @@ internal sealed class ExtensionContractFragments
     }
 
     public IReadOnlyList<Diagnostic> ThroughCaller(Method view, MemberModifiers? promise = null,
-        OwnershipKind receiverOwnership = OwnershipKind.Unrestricted, params ContextBinding[] contexts)
+        bool createdReceiver = false, params ContextBinding[] contexts)
     {
-        var receiver = new LocalVariable("receiver", Cell) { Ownership = receiverOwnership, Parameter = new Parameter("receiver", Cell) };
-        var caller = new Method("Caller", view.ReturnType, [receiver.Parameter], promise ?? new MemberModifiers { IsPure = true, IsStatic = true })
+        var receiver = createdReceiver ? new LocalVariable("receiver", Cell) : new LocalVariable("receiver", Cell) { Parameter = new Parameter("receiver", Cell) };
+        var call = new ReturnStatement(Call(view, new LocalReferenceExpression(HandBuiltModel.Node(), receiver), 37), view.ReturnType);
+        var caller = new Method("Caller", view.ReturnType, createdReceiver ? [] : [receiver.Parameter!], promise ?? new MemberModifiers { IsPure = true, IsStatic = true })
         {
-            Body = Returning(Call(view, new LocalReferenceExpression(HandBuiltModel.Node(), receiver), 37)),
+            Body = createdReceiver
+                ? HandBuiltModel.Block(new LocalDeclarationStatement(receiver, new NewExpression(HandBuiltModel.Node(), Cell, [], null, [], [])), call)
+                : HandBuiltModel.Block(call),
         };
         caller.ContextBindingsList.AddRange(contexts);
         return Analyze(caller);

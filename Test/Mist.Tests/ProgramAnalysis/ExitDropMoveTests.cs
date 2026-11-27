@@ -30,7 +30,7 @@ public sealed class ExitDropMoveTests
         valueTask.TypeParametersList.Add(result);
         valueTask.MethodsList.Add(new Method("Drop", result, [], new MemberModifiers { IsIntrinsic = true }) { DeclaringType = valueTask });
         pending = new ConstructedType(valueTask, [f.Int32]);
-        produce = new Method("Produce", pending, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        produce = new Method("Produce", pending, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink, ReturnOwnership = OwnershipKind.Owned };
     }
 
     [Fact]

@@ -134,7 +134,7 @@ public sealed class DropInsertionTests
     public void AParameterIsReleasedAsItsPlanSaysOrElseAsItsBodyReads()
     {
         var keep = new Method("Keep", f.Void, [new Parameter("s", f.Shared)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
-        var linear = new Parameter("t", f.Token);
+        var linear = Tiered("t", f.Token);
         var kept = new Parameter("s", f.Shared);
         var passed = new Parameter("p", f.Shared);
         var namesake = f.Local("s", f.Shared);
@@ -195,6 +195,7 @@ public sealed class DropInsertionTests
         box.MethodsList.Add(new Method("Drop", f.Token, [], default)
         {
             DeclaringType = box,
+            ReturnOwnership = OwnershipKind.Owned,
             Body = HandBuiltModel.Block(Return(new FieldReferenceExpression(HandBuiltModel.Node(), inner))),
         });
 

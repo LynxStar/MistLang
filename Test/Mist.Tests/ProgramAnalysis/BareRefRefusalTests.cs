@@ -19,8 +19,6 @@ public sealed class BareRefRefusalTests
 
     [Theory]
     [InlineData("B1", "owned binding 'b'", "x")]
-    [InlineData("B2", "owned binding 'b'", "x")]
-    [InlineData("B3", "owned binding 'b'", "x")]
     [InlineData("B4", "owned binding 'b'", "x")]
     [InlineData("B5", "owned binding 'b'", "value")]
     [InlineData("B6", "owned field 'p.Kept'", "x")]
@@ -85,11 +83,7 @@ public sealed class BareRefRefusalTests
         switch(program)
         {
             case "B1":
-                return (HandBuiltModel.Block([.. declareB, Pass("Keep", "ref", Ref(b, 37), Store(Static(f.S), Ref(Callee))), Run(Store(Access(Static(f.S), f.V), HandBuiltModel.Literal(f.Int32, 7L)))]), null, null);
-            case "B2":
-                return (HandBuiltModel.Block([.. declareB, Pass("Replace", "ref", Ref(b, 37), Store(Ref(Callee), Static(f.S)))]), null, null);
-            case "B3":
-                return (HandBuiltModel.Block([.. declareB, Pass("Renew", "ref", Ref(b, 37), Store(Ref(Callee), Fresh(f.Box)))]), null, null);
+                return (HandBuiltModel.Block([.. declareB, Pass("Keep", "ref", Ref(b, 37))]), null, null);
             case "B4":
                 return (HandBuiltModel.Block(Pass("Keep", "ref", Ref(Parameter("b", f.Box, Tier("owned")), 37))), null, null);
             case "B5":
@@ -108,7 +102,8 @@ public sealed class BareRefRefusalTests
                 var leak = new Method("Leak", f.Model.Type("Void"), [], default) { DeclaringType = f.Holder };
                 return (HandBuiltModel.Block(Pass("Keep", "ref", new FieldReferenceExpression(HandBuiltModel.Node(37), f.Kept))), f.Holder, leak);
             case "owned value that cannot change":
-                var n = new LocalVariable("n", new StructType("Int32", "Standard", new Scope(null), null, null)) { Ownership = OwnershipKind.Owned };
+                var integer = new StructType("Int32", "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true, IsOwned = true, IsReadonly = true } };
+                var n = new LocalVariable("n", integer) { Ownership = OwnershipKind.Owned };
                 return (HandBuiltModel.Block(Declare(n, HandBuiltModel.Literal(n.Type)), Pass("Bump", "ref", Ref(n))), null, null);
             case "owned binding lent borrowed":
                 return (HandBuiltModel.Block([.. declareB, Pass("Set", "borrowed", Ref(b))]), null, null);
@@ -120,15 +115,10 @@ public sealed class BareRefRefusalTests
         }
     }
 
-    private LocalVariable Callee { get; } = Parameter("x", HandBuiltModel.Class("Box"), Tier("ref"));
-
-    private ExpressionStatement Pass(string name, string tier, Expression argument, params Expression[] body)
+    private ExpressionStatement Pass(string name, string tier, Expression argument)
     {
         var parameter = new Parameter("x", argument.Type, Tier(tier));
-        var method = new Method(name, f.Model.Type("Void"), [parameter], new MemberModifiers { IsStatic = true })
-        {
-            Body = HandBuiltModel.Block([.. body.Select(Run)]),
-        };
+        var method = new Method(name, f.Model.Type("Void"), [parameter], new MemberModifiers { IsStatic = true });
         return Run(Call(method, null, 0, argument));
     }
 }

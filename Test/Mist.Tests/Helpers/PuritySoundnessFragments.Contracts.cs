@@ -66,7 +66,7 @@ internal sealed partial class PuritySoundnessFragments
             Getter = new PropertyAccessor { Body = Returning(Lit(1)) },
             Setter = new PropertyAccessor { Body = HandBuiltModel.Block(Set(StaticRead(ticks), Lit(1))) },
         });
-        var s = new LocalVariable("s", shape) { Ownership = OwnershipKind.Owned };
+        var s = new LocalVariable("s", shape);
         var fill = Method(probe, "Fill", integer, PureStatic, HandBuiltModel.Block(
             Declare(s, New(square, made)),
             Set(AccessProperty(Ref(s), area), Lit(5)),
@@ -117,11 +117,11 @@ internal sealed partial class PuritySoundnessFragments
     {
         var (contract, slot, maker) = OwnedMaker();
         var m = Input("m", contract);
-        var b = new LocalVariable("b", box);
+        var b = new LocalVariable("b", crate);
         var poke = Method(probe, "Poke", integer, PureStatic, HandBuiltModel.Block(
             Declare(b, Call(slot, Ref(m))),
-            Set(Access(Ref(b), n), Sum(Access(Ref(b), n), Lit(1))),
-            Return(Access(Ref(b), n))), m);
+            Set(Access(Ref(b), crated), Sum(Access(Ref(b), crated), Lit(1))),
+            Return(Access(Ref(b), crated))), m);
         return Judge(new PurityAnalyzer(), poke, contract, maker);
     }
 
@@ -153,7 +153,7 @@ internal sealed partial class PuritySoundnessFragments
 
     private IReadOnlyList<Diagnostic> ReadonlyTypePropertyRead(PropertyAccessor setter, OwnershipKind ownership)
     {
-        var (frozenType, stored) = ReadonlyType(new PropertyAccessor { IsAuto = true }, setter);
+        var (frozenType, stored) = ReadonlyType(new PropertyAccessor { IsAuto = true }, setter, owned: ownership != OwnershipKind.Unrestricted);
         var r = Input("r", frozenType, ownership);
         var peek = Method(probe, "Peek", integer, PureStatic, Returning(AccessProperty(Ref(r), stored)), r);
         return Judge(new PurityAnalyzer(), peek, frozenType);
@@ -220,22 +220,22 @@ internal sealed partial class PuritySoundnessFragments
     private (AbstractType Contract, Method Slot, ClassType Maker) OwnedMaker()
     {
         var contract = Contract("IMaker");
-        var slot = new Method("Make", box, [], Pure) { DeclaringType = contract, ReturnOwnership = OwnershipKind.Owned };
+        var slot = new Method("Make", crate, [], Pure) { DeclaringType = contract, ReturnOwnership = OwnershipKind.Owned };
         contract.MethodsList.Add(slot);
         var maker = Implementer("Maker", contract, declared: true);
-        maker.MethodsList.Add(new Method("Make", box, [], Pure)
+        maker.MethodsList.Add(new Method("Make", crate, [], Pure)
         {
             DeclaringType = maker,
             ReturnOwnership = OwnershipKind.Owned,
-            Body = Returning(New(box, boxConstructor)),
+            Body = Returning(New(crate, crateConstructor)),
         });
         return (contract, slot, maker);
     }
 
-    private (ClassType Type, Property X) ReadonlyType(PropertyAccessor getter, PropertyAccessor? setter)
+    private (ClassType Type, Property X) ReadonlyType(PropertyAccessor getter, PropertyAccessor? setter, bool owned = false)
     {
         var frozenType = HandBuiltModel.Class("R");
-        frozenType.Modifiers = Public with { IsReadonly = true };
+        frozenType.Modifiers = Public with { IsReadonly = true, IsOwned = owned };
         var stored = new Property("X", integer, Public with { IsReadonly = true }) { DeclaringType = frozenType, Getter = getter, Setter = setter };
         frozenType.PropertiesList.Add(stored);
         return (frozenType, stored);

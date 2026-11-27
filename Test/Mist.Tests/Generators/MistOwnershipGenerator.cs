@@ -27,10 +27,13 @@ public sealed class OwnershipSourceScenario
 public static class MistOwnershipGenerator
 {
     private static readonly string[] TypeNames =
-        ["Foo", "Bar", "Baz", "Widget", "Node", "Item"];
+        ["Baz", "Item", "Shelf", "Crate"];
 
     private static readonly string[] VarNames =
         ["x", "y", "z", "item", "node", "value"];
+
+    private const string OwnedTypes =
+        "owned class Foo {\n}\nowned class Bar {\n}\nowned class Widget {\n}\nowned class Node {\n}\n";
 
     private static readonly string[] FieldNames =
         ["data", "child", "next", "content", "payload"];
@@ -62,7 +65,7 @@ public static class MistOwnershipGenerator
         return from specifier in GenOwnershipSpecifier()
                from typeName in Gen.Elements(ReferenceTypes)
                from varName in Gen.Elements(VarNames)
-               let source = WrapInClassMethod($"{specifier}{typeName} {varName} = new {typeName}();")
+               let source = WrapInClassMethod(typeName, $"{specifier}{typeName} {varName} = {Initializer(specifier, typeName)};")
                select new OwnershipSourceScenario(source, $"var-decl: {specifier}{typeName} {varName}");
     }
 
@@ -71,7 +74,7 @@ public static class MistOwnershipGenerator
         return from specifier in GenOwnershipSpecifier()
                from typeName in Gen.Elements(ReferenceTypes)
                from varName in Gen.Elements(VarNames)
-               let source = WrapInClassMethod($"{specifier}var {varName} = new {typeName}();")
+               let source = WrapInClassMethod(typeName, $"{specifier}var {varName} = {Initializer(specifier, typeName)};")
                select new OwnershipSourceScenario(source, $"var-inferred-decl: {specifier}var {varName}");
     }
 
@@ -106,12 +109,11 @@ public static class MistOwnershipGenerator
 
     public static Gen<OwnershipSourceScenario> GenOwnershipAnnotatedFieldDeclaration()
     {
-        return from specifier in GenOwnershipSpecifier()
-               from typeName in Gen.Elements(ReferenceTypes)
+        return from typeName in Gen.Elements(ReferenceTypes)
                from fieldName in Gen.Elements(FieldNames)
                from modifier in Gen.Elements(Modifiers)
-               let source = WrapInClass($"{modifier}{specifier}{typeName} {fieldName};")
-               select new OwnershipSourceScenario(source, $"field: {modifier}{specifier}{typeName} {fieldName}");
+               let source = $"{OwnedTypes}owned class TestHolder {{\n    {modifier}owned {typeName} {fieldName};\n}}"
+               select new OwnershipSourceScenario(source, $"field: {modifier}owned {typeName} {fieldName}");
     }
 
     public static Gen<OwnershipSourceScenario> GenOwnedClassDeclaration()
@@ -120,7 +122,7 @@ public static class MistOwnershipGenerator
                from className in Gen.Elements(TypeNames)
                from fieldType in Gen.Elements(ReferenceTypes)
                from fieldName in Gen.Elements(FieldNames)
-               let source = $"{modifier}owned class {className} {{\n    owned {fieldType} {fieldName};\n}}"
+               let source = $"{OwnedTypes}{modifier}owned class {className} {{\n    owned {fieldType} {fieldName};\n}}"
                select new OwnershipSourceScenario(source, $"owned-class: {modifier}owned class {className}");
     }
 
@@ -130,7 +132,7 @@ public static class MistOwnershipGenerator
                from structName in Gen.Elements(TypeNames)
                from fieldType in Gen.Elements(ReferenceTypes)
                from fieldName in Gen.Elements(FieldNames)
-               let source = $"{modifier}owned struct {structName} {{\n    owned {fieldType} {fieldName};\n}}"
+               let source = $"{OwnedTypes}{modifier}owned struct {structName} {{\n    owned {fieldType} {fieldName};\n}}"
                select new OwnershipSourceScenario(source, $"owned-struct: {modifier}owned struct {structName}");
     }
 
@@ -152,13 +154,18 @@ public static class MistOwnershipGenerator
         return GenOwnershipSource().ToArbitrary();
     }
 
-    private static string WrapInClassMethod(string statement)
+    private static string Initializer(string specifier, string typeName)
     {
-        return $"class TestClass {{\n    void Run() {{\n        {statement}\n    }}\n}}";
+        return specifier == "owned " ? $"new {typeName}()" : "source";
+    }
+
+    private static string WrapInClassMethod(string typeName, string statement)
+    {
+        return $"{OwnedTypes}class TestClass {{\n    void Run() {{\n        owned {typeName} source = new {typeName}();\n        {statement}\n    }}\n}}";
     }
 
     private static string WrapInClass(string member)
     {
-        return $"class TestClass {{\n    {member}\n}}";
+        return $"{OwnedTypes}class TestClass {{\n    {member}\n}}";
     }
 }

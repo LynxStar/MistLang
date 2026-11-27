@@ -115,7 +115,7 @@ internal sealed partial class PuritySpecFragments
 
     private IReadOnlyList<Diagnostic> ThroughAnAutoGetter(bool settable, OwnershipKind receiver)
     {
-        var cell = HandBuiltModel.Class("Cell");
+        var cell = receiver == OwnershipKind.Unrestricted ? HandBuiltModel.Class("Cell") : HandBuiltModel.OwnedClass("Cell");
         var property = AutoProperty(cell, settable ? "Level" : "Fixed", integer, settable);
         var c = Input("c", cell, receiver);
         return ThroughCaller(Returning(Read(Ref(c), property, 37)), [cell], c);
@@ -123,7 +123,7 @@ internal sealed partial class PuritySpecFragments
 
     private IReadOnlyList<Diagnostic> ThroughAnAutoGetterOfALocal(bool owned)
     {
-        var cell = HandBuiltModel.Class("Cell");
+        var cell = owned ? HandBuiltModel.OwnedClass("Cell") : HandBuiltModel.Class("Cell");
         var level = AutoProperty(cell, "Level", integer, settable: true);
         var c = Variable("c", cell, owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted);
         var statements = new List<Statement> { Declare(c, Alloc(cell, null)) };

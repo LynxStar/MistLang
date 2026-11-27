@@ -11,7 +11,7 @@ public sealed class UninitializedGenericLocalParseTests
     [InlineData("List<int> s;", "s")]
     [InlineData("Span<int> s;", "s")]
     [InlineData("Dictionary<string, int> d;", "d")]
-    [InlineData("owned List<int> s;", "s")]
+    [InlineData("owned Box<int> s;", "s")]
     [InlineData("List<List<int>> nested;", "nested")]
     public void AGenericLocalWithoutAnInitializerIsADeclaration(string statement, string name)
     {
@@ -25,7 +25,7 @@ public sealed class UninitializedGenericLocalParseTests
     [Fact]
     public void TheOwnershipSpecifierStaysOnTheGenericDeclaration()
     {
-        var declaration = Assert.IsType<UninitializedVariableStatementStatementNode>(ParseStatement("owned List<int> s;"));
+        var declaration = Assert.IsType<UninitializedVariableStatementStatementNode>(ParseStatement("owned Box<int> s;"));
 
         _ = Assert.IsType<OwnedSpecifierOwnershipSpecifierNode>(declaration.UninitializedVariable.OwnershipSpecifier);
     }

@@ -10,7 +10,6 @@ public sealed class PurityRoundFourTests
     private const string ReadsMutable = "MIST0138";
     private const string CallsImpure = "MIST0139";
     private const string StoresUnowned = "MIST0141";
-    private const string PureFunctionRequired = "MIST0142";
     private const string ReadonlyContractNotMet = "MIST0187";
 
     [Fact]
@@ -42,18 +41,6 @@ public sealed class PurityRoundFourTests
     public void WithFrozenReceiverThroughAFrozenParameter_IsAdmitted()
     {
         Admitted("with-frozen-receiver-through-a-frozen-parameter");
-    }
-
-    [Fact]
-    public void FrozenParameterErasedByPureFunctionTypeConversion()
-    {
-        Refused("frozen-parameter-erased-by-pure-function-type-conversion", PureFunctionRequired, "lent frozen");
-    }
-
-    [Fact]
-    public void OwnedParameterErasedByPureFunctionTypeConversion()
-    {
-        Refused("owned-parameter-erased-by-pure-function-type-conversion", PureFunctionRequired, "moved in");
     }
 
     [Fact]

@@ -383,8 +383,8 @@ public sealed class LocalLifetimeEmissionTests
         var t = f.Local("t");
         var body = HandBuiltModel.Block(
             Declare(pending, f.Call(Producer(task))),
-            Declare(joined, f.Call(Producer(valueTask))),
-            Declare(awaited, f.Call(Producer(valueTask))),
+            Declare(joined, f.Call(Producer(valueTask, OwnershipKind.Owned))),
+            Declare(awaited, f.Call(Producer(valueTask, OwnershipKind.Owned))),
             Declare(t, f.New(1)),
             Run(Drop(awaited)),
             f.If(HandBuiltModel.Block(Run(Drop(t)))));
@@ -412,9 +412,9 @@ public sealed class LocalLifetimeEmissionTests
         return f.Model.Interner.GetOrCreateConstructedType(type, [f.Int32]);
     }
 
-    private Method Producer(IMistType returns)
+    private Method Producer(IMistType returns, OwnershipKind result = OwnershipKind.Unrestricted)
     {
-        var method = new Method("Produce", returns, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var method = new Method("Produce", returns, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink, ReturnOwnership = result };
         return method;
     }
 }

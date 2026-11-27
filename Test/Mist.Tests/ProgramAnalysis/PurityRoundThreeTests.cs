@@ -34,9 +34,9 @@ public sealed class PurityRoundThreeTests
     }
 
     [Fact]
-    public void OwnedMethodParameterFedAnUnrestrictedReference()
+    public void OwnedMethodParameterFedABorrowedReference()
     {
-        Refused("owned-method-parameter-fed-an-unrestricted-reference", OwnedSourceNotOwned, "owned parameter 'b'");
+        Refused("owned-method-parameter-fed-a-borrowed-reference", OwnedSourceNotOwned, "owned parameter 'b'");
     }
 
     [Theory]

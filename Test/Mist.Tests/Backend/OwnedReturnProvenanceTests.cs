@@ -1,6 +1,6 @@
 // Tier 2 (Functional): an `owned` return type is a promise of provenance -- the caller receives the only
 // reference -- so a body may return only what it owns: a fresh allocation, an owned parameter or binding,
-// or a value that cannot change. Returning this, an unrestricted parameter or a static would hand out an
+// or a value that cannot change. Returning this or a borrowed parameter would hand out an
 // alias of something another holder still reaches, and is refused by the ownership rule over a
 // hand-built body.
 
@@ -15,7 +15,7 @@ public sealed class OwnedReturnProvenanceTests
 
     [Theory]
     [InlineData("owned-return-of-this")]
-    [InlineData("owned-return-of-an-unrestricted-parameter")]
+    [InlineData("owned-return-of-a-borrowed-parameter")]
     public void AnOwnedReturnOfWhatTheBodyDoesNotOwn_IsRefused(string member)
     {
         Assert.Equal(NotOwned, Assert.Single(new PuritySpecFragments().Analyze(member)).Number.Value);

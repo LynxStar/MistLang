@@ -184,7 +184,7 @@ public sealed class MemberBodyConstructionTests
         declaration.WithClauses = [clause];
         declaration.Body = new CallableBlockBodyCallableBodyNode { Block = new BlockNode() };
 
-        var host = Class(intrinsic: false);
+        var host = Class(intrinsic: false, owned: true);
         var resolver = f.Builder.Resolver;
         var parameters = new ParameterBuilder(resolver, f.Builder.Attributes, f.Diagnostics);
         var constraints = new ConstraintResolver(f.Builder, resolver);
@@ -192,11 +192,11 @@ public sealed class MemberBodyConstructionTests
         return Assert.Single(host.ConstructorsList);
     }
 
-    private ClassType Class(bool intrinsic)
+    private ClassType Class(bool intrinsic, bool owned = false)
     {
         return new ClassType("Holder", "Probe", f.Types, null, null)
         {
-            Modifiers = new MemberModifiers { IsIntrinsic = intrinsic },
+            Modifiers = new MemberModifiers { IsIntrinsic = intrinsic, IsOwned = owned },
         };
     }
 

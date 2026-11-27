@@ -28,15 +28,15 @@ internal sealed partial class LifetimeFragments
         Once = Disciplined("Once", SubstructuralDiscipline.Affine);
         Plain = Disciplined("Plain", SubstructuralDiscipline.None);
         Sink = HandBuiltModel.Class("Sink");
-        Take = Declared("Take", Void, returnsOwned: false, Owned("t", Token));
-        Lend = Static("Lend", Void, new Parameter("t", Token, new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted)));
-        Pair = Declared("Pair", Void, returnsOwned: false, Owned("t", Token), new Parameter("n", Int32));
+        Take = Declared("Take", Void, returnsOwned: false, Tiered("t", Token));
+        Lend = Static("Lend", Void, new Parameter("t", Token, new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) });
+        Pair = Declared("Pair", Void, returnsOwned: false, Tiered("t", Token), new Parameter("n", Int32));
         Risky = Static("Risky", Int32);
         Make = Declared("Make", Token, returnsOwned: true);
-        Peek = Static("Peek", Void, new Parameter("t", Token, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Frozen)));
+        Peek = Static("Peek", Void, Tiered("t", Token, OwnershipKind.Frozen));
         Flag = new LocalVariable("flag", Boolean);
         Box = HandBuiltModel.Class("Box");
-        Use = new Method("Use", Void, [Owned("t", Token)], default) { DeclaringType = Box, DeclarationNode = HandBuiltModel.Node() };
+        Use = new Method("Use", Void, [Tiered("t", Token)], default) { DeclaringType = Box, DeclarationNode = HandBuiltModel.Node() };
         Box.MethodsList.Add(Use);
         Holder = Disciplined("Holder", SubstructuralDiscipline.Linear, withDrop: false);
         First = new Field("First", Token, OwnershipKind.Unrestricted, default) { DeclaringType = Holder };
@@ -93,7 +93,7 @@ internal sealed partial class LifetimeFragments
 
     public LocalVariable Local(string name, IMistType? type = null, OwnershipKind ownership = OwnershipKind.Unrestricted)
     {
-        return new LocalVariable(name, type ?? Token) { Ownership = ownership };
+        return new LocalVariable(name, type ?? Token) { Ownership = ownership, WrittenOwnership = ownership };
     }
 
     public static LocalDeclarationStatement Declare(LocalVariable local, Expression? initializer)
@@ -258,9 +258,9 @@ internal sealed partial class LifetimeFragments
         return type;
     }
 
-    private static Parameter Owned(string name, IMistType type)
+    public static Parameter Tiered(string name, IMistType type, OwnershipKind ownership = OwnershipKind.Owned)
     {
-        return new Parameter(name, type, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Owned)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) };
+        return new Parameter(name, type, new ParameterModifier(IsReadonly: false, IsRef: false, ownership)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) };
     }
 
     private Method Declared(string name, IMistType returns, bool returnsOwned, params Parameter[] parameters)

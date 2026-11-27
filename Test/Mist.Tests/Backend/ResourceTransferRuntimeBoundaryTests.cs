@@ -61,8 +61,8 @@ public sealed class ResourceTransferRuntimeBoundaryTests
         var lease = f.Local("l", f.Lease);
         f.Lease.ConstructorsList.Add(new Constructor("Lease", f.Lease, [new Parameter("id", f.Int32)], default) { DeclaringType = f.Lease });
         var newLease = new NewExpression(HandBuiltModel.Node(), f.Lease, [HandBuiltModel.Literal(f.Int32, 8)], f.Lease.ConstructorsList[0], [], [f.Int32]);
-        var pair = Static("Pair", new Parameter("t", f.Token), new Parameter("xs", f.Int32));
-        var thrown = Static("TakeThenThrow", new Parameter("t", f.Token));
+        var pair = Static("Pair", Tiered("t", f.Token), new Parameter("xs", f.Int32));
+        var thrown = Static("TakeThenThrow", Tiered("t", f.Token));
         var always = HandBuiltModel.Literal(f.Boolean, true);
 
         var trailing = Body(Declare(Local("t"), f.New(1)),

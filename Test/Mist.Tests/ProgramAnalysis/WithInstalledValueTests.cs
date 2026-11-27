@@ -80,6 +80,7 @@ public sealed class WithInstalledValueTests
         var take = new Method("Take", f.Token, [], new MemberModifiers { IsStatic = true })
         {
             DeclaringType = f.Sink,
+            ReturnOwnership = OwnershipKind.Owned,
             Body = HandBuiltModel.Block(Declare(r, f.New(1)), With(Ref(r), HandBuiltModel.Block(Return(Ref(r))))),
             DeclarationNode = HandBuiltModel.Node(),
         };

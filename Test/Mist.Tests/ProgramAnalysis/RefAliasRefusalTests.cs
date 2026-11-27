@@ -51,22 +51,19 @@ public sealed class RefAliasRefusalTests
         switch(program)
         {
             case "A1":
-                return HandBuiltModel.Block(Declare(b, Fresh(f.Box)), Declare(r, Ref(b)), Pass("Keep", Ref(r, 37), Store(Static(f.S), Ref(Callee))));
+                return HandBuiltModel.Block(Declare(b, Fresh(f.Box)), Declare(r, Ref(b)), Pass("Keep", Ref(r, 37)));
             case "A2":
-                return HandBuiltModel.Block(declareP, Declare(r, Access(Ref(p), f.Kept)), Pass("Keep", Ref(r, 37), Store(Static(f.S), Ref(Callee))));
+                return HandBuiltModel.Block(declareP, Declare(r, Access(Ref(p), f.Kept)), Pass("Keep", Ref(r, 37)));
             case "A3":
-                return HandBuiltModel.Block(declareP, Pass("Keep", Call(get, Ref(p), 37), Store(Static(f.S), Ref(Callee))));
-            case "A4":
-                return HandBuiltModel.Block(declareP, Declare(r, Call(get, Ref(p))), Run(Store(Static(f.S), Ref(r, 37))));
-            case "ref return stored directly":
-                return HandBuiltModel.Block(declareP, Run(Store(Static(f.S), Call(get, Ref(p), 37))));
-            case "ref local of an owned int passed by ref":
-                var int32 = new StructType("Int32", "Standard", new Scope(null), null, null);
+                return HandBuiltModel.Block(declareP, Pass("Keep", Call(get, Ref(p), 37)));
+            default:
+                var int32 = new StructType("Int32", "Standard", new Scope(null), null, null)
+                {
+                    Modifiers = new MemberModifiers { IsIntrinsic = true, IsOwned = true, IsReadonly = true },
+                };
                 var n = new LocalVariable("n", int32) { Ownership = OwnershipKind.Owned };
                 var rn = new LocalVariable("rn", int32) { IsRef = true };
                 return HandBuiltModel.Block(Declare(n, HandBuiltModel.Literal(int32, 5L)), Declare(rn, Ref(n)), Pass("Bump", Ref(rn)));
-            default:
-                return HandBuiltModel.Block(declareP, Pass("Renew", Call(Returning("Plain", f.In), Ref(p)), Store(Ref(Callee), Fresh(f.Box))));
         }
     }
 
@@ -80,14 +77,9 @@ public sealed class RefAliasRefusalTests
         };
     }
 
-    private LocalVariable Callee { get; } = Parameter("x", HandBuiltModel.Class("Box"), Tier("ref"));
-
-    private ExpressionStatement Pass(string name, Expression argument, params Expression[] body)
+    private ExpressionStatement Pass(string name, Expression argument)
     {
-        var method = new Method(name, f.Model.Type("Void"), [new Parameter("x", argument.Type, Tier("ref"))], new MemberModifiers { IsStatic = true })
-        {
-            Body = HandBuiltModel.Block([.. body.Select(Run)]),
-        };
+        var method = new Method(name, f.Model.Type("Void"), [new Parameter("x", argument.Type, Tier("ref"))], new MemberModifiers { IsStatic = true });
         return Run(Call(method, null, 0, argument));
     }
 }

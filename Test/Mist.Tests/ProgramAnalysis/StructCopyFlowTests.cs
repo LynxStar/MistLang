@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -23,7 +24,7 @@ public sealed class StructCopyFlowTests
         var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
         var model = new HandBuiltModel();
         model.Model.Clones = clones;
-        var source = new LocalVariable("m", type) { Ownership = OwnershipKind.Owned };
+        var source = new LocalVariable("m", type) { Ownership = OwnershipKind.Owned, WrittenOwnership = OwnershipKind.Owned };
         var value = new LocalReferenceExpression(HandBuiltModel.Node(20), source);
         Statement move = destination switch
         {
@@ -34,7 +35,7 @@ public sealed class StructCopyFlowTests
         };
         var body = HandBuiltModel.Block(
             new LocalDeclarationStatement(source, new NewExpression(HandBuiltModel.Node(), type, [], null, [], [])), move,
-            new ExpressionStatement(Call(type, OwnershipKind.Unrestricted, new LocalReferenceExpression(HandBuiltModel.Node(40), source))));
+            new ExpressionStatement(Call(type, OwnershipKind.Frozen, new LocalReferenceExpression(HandBuiltModel.Node(40), source))));
 
         var diagnostic = Assert.Single(model.Analyze(new OwnershipAnalyzer(), body));
 
@@ -145,7 +146,7 @@ public sealed class StructCopyFlowTests
     private static InvocationExpression Call(IMistType type, OwnershipKind ownership, Expression value)
     {
         var method = new Method("Take", new StructType("Void", "Standard", new Scope(null), null, null),
-            [new Parameter("value", type, new ParameterModifier(false, false, ownership))], new MemberModifiers { IsStatic = true });
+            [new Parameter("value", type, new ParameterModifier(false, false, ownership)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) }], new MemberModifiers { IsStatic = true });
         return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method), [value], method.ReturnType, method, [type]);
     }
 }

@@ -146,7 +146,7 @@ public sealed class LocalLifetimeTests
         var passed = Ref(t);
         var first = f.Call(f.Risky);
         var last = f.Call(f.Risky);
-        var triple = new Method("Triple", f.Void, [new Parameter("t", f.Token), new Parameter("m", f.Int32), new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var triple = new Method("Triple", f.Void, [Tiered("t", f.Token), new Parameter("m", f.Int32), new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
         var plan = Plan(Declare(t, f.New(1)), Run(f.Call(triple, passed, first, last)));
 
         Assert.Empty(plan.MarksAfter(passed));
@@ -288,18 +288,20 @@ public sealed class LocalLifetimeTests
     }
 
     /// <summary>
-    /// A lambda's body runs when it is called, if ever, so it neither hands on the enclosing local nor
-    /// shares its plan -- its own locals are planned on its own graph.
+    /// A lambda's body runs when it is called, if ever, so it does not share the enclosing plan -- its own
+    /// locals are planned on its own graph.
     /// </summary>
     [Fact]
-    public void ALambdaPlansItsOwnLocalsAndHandsOnNoneOfTheEnclosingOnes()
+    public void ALambdaPlansItsOwnLocalsApartFromTheEnclosingOnes()
     {
         var t = f.Local("t");
+        var v = f.Local("v");
         var u = f.Local("u");
-        var captured = f.Lambda(HandBuiltModel.Block(Run(f.Call(f.Take, Ref(t))), Declare(u, f.New(2)), f.If(HandBuiltModel.Block(Run(Drop(u))))));
-        var plan = Plan(Declare(t, f.New(1)), Run(captured));
+        var lambda = f.Lambda(HandBuiltModel.Block(Declare(v, f.New(3)), Run(f.Call(f.Take, Ref(v))), Declare(u, f.New(2)), f.If(HandBuiltModel.Block(Run(Drop(u))))));
+        var plan = Plan(Declare(t, f.New(1)), Run(lambda));
 
         Assert.Equal(LifetimeRelease.AtExit, plan.Release(t));
+        Assert.Equal(LifetimeRelease.None, plan.Release(v));
         Assert.Equal(LifetimeRelease.Guarded, plan.Release(u));
     }
 

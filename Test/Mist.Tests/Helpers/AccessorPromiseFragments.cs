@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -28,36 +29,57 @@ internal sealed class AccessorPromiseFragments
     private readonly ClassType host = HandBuiltModel.Class("Host");
     private readonly ClassType bag = HandBuiltModel.Class("Bag");
     private readonly Indexer bagIndexer;
-    private readonly ClassType plain = HandBuiltModel.Class("Plain");
-    private readonly Indexer plainIndexer;
+    private readonly ClassType hoard = HandBuiltModel.OwnedClass("Hoard");
+    private readonly Indexer hoardIndexer;
+    private readonly ClassType tally = HandBuiltModel.OwnedClass("Tally");
+    private readonly Indexer tallyIndexer;
     private readonly ClassType jar = HandBuiltModel.Class("Jar");
     private readonly Property level;
+    private readonly ClassType crock = HandBuiltModel.OwnedClass("Crock");
+    private readonly Property crockLevel;
 
     public AccessorPromiseFragments()
     {
         integer = model.Type("Int32");
         integer.Modifiers = new MemberModifiers { IsReadonly = true, IsIntrinsic = true };
         counter = Field(globals, "Counter", isStatic: true);
-        var bagCell = Field(bag, "cell");
-        bagIndexer = Indexer(bag, Local,
-            new PropertyAccessor { OwnModifiers = LocalReadonly, Body = Returning(Read(bagCell)) },
-            new PropertyAccessor { Body = Writing(bagCell, Value()) });
-        var plainCell = Field(plain, "cell");
-        plainIndexer = Indexer(plain, Local,
+        bagIndexer = ReadonlyIndexer(bag);
+        hoardIndexer = ReadonlyIndexer(hoard);
+        tallyIndexer = WritingIndexer(tally);
+        level = Level(jar);
+        crockLevel = Level(crock);
+    }
+
+    private Indexer ReadonlyIndexer(ClassType owner)
+    {
+        var cell = Field(owner, "cell");
+        PureConstructor(owner);
+        return Indexer(owner, Local,
+            new PropertyAccessor { OwnModifiers = LocalReadonly, Body = Returning(Read(cell)) },
+            new PropertyAccessor { Body = Writing(cell, Value()) });
+    }
+
+    private Indexer WritingIndexer(ClassType owner)
+    {
+        var cell = Field(owner, "cell");
+        PureConstructor(owner);
+        return Indexer(owner, Local,
             new PropertyAccessor
             {
                 Body = HandBuiltModel.Block(
-                    new ExpressionStatement(Assign(Read(plainCell), new BinaryExpression(Node(), Read(plainCell), BinaryOperatorKind.Add, Literal(1L), integer))),
-                    new ReturnStatement(Read(plainCell), integer)),
+                    new ExpressionStatement(Assign(Read(cell), new BinaryExpression(Node(), Read(cell), BinaryOperatorKind.Add, Literal(1L), integer))),
+                    new ReturnStatement(Read(cell), integer)),
             },
-            new PropertyAccessor { Body = Writing(plainCell, Value()) });
-        var n = Field(jar, "n");
-        level = Property(jar, "Level", Public,
+            new PropertyAccessor { Body = Writing(cell, Value()) });
+    }
+
+    private Property Level(ClassType owner)
+    {
+        var n = Field(owner, "n");
+        PureConstructor(owner);
+        return Property(owner, "Level", Public,
             new PropertyAccessor { OwnModifiers = LocalReadonly, Body = Returning(Read(n)) },
             new PropertyAccessor { OwnModifiers = Local, Body = Writing(n, Value()) });
-        PureConstructor(bag);
-        PureConstructor(plain);
-        PureConstructor(jar);
     }
 
     public IReadOnlyList<Diagnostic> Analyze(string name)
@@ -93,25 +115,25 @@ internal sealed class AccessorPromiseFragments
 
     private IReadOnlyList<Diagnostic> PureMethodReadsALocalReadonlyIndexerOfAFrozenInput()
     {
-        var b = Input("b", bag, OwnershipKind.Frozen);
-        return Judge(Caller(PureStatic, Returning(Index(Ref(b), bagIndexer)), b));
+        var b = Input("b", hoard, OwnershipKind.Frozen);
+        return Judge(Caller(PureStatic, Returning(Index(Ref(b), hoardIndexer)), b));
     }
 
     private IReadOnlyList<Diagnostic> PureMethodSetsALocalIndexerOfAFrozenInput()
     {
-        var b = Input("b", bag, OwnershipKind.Frozen);
+        var b = Input("b", hoard, OwnershipKind.Frozen);
         return Judge(Caller(PureStatic, HandBuiltModel.Block(
-            new ExpressionStatement(Assign(Index(Ref(b), bagIndexer), Literal(1L))),
+            new ExpressionStatement(Assign(Index(Ref(b), hoardIndexer), Literal(1L))),
             new ReturnStatement(Literal(0L), integer)), b));
     }
 
     private IReadOnlyList<Diagnostic> PureMethodSetsAndReadsALocalIndexerItOwns()
     {
-        var b = new LocalVariable("b", bag) { Ownership = OwnershipKind.Owned };
+        var b = new LocalVariable("b", hoard) { Ownership = OwnershipKind.Owned, WrittenOwnership = OwnershipKind.Owned };
         return Judge(Caller(PureStatic, HandBuiltModel.Block(
-            new LocalDeclarationStatement(b, New(bag)),
-            new ExpressionStatement(Assign(Index(Ref(b), bagIndexer), Literal(1L))),
-            new ReturnStatement(Index(Ref(b), bagIndexer), integer))));
+            new LocalDeclarationStatement(b, New(hoard)),
+            new ExpressionStatement(Assign(Index(Ref(b), hoardIndexer), Literal(1L))),
+            new ReturnStatement(Index(Ref(b), hoardIndexer), integer))));
     }
 
     private IReadOnlyList<Diagnostic> PureMethodReadsALocalReadonlyIndexerThroughAnUnrestrictedInput()
@@ -122,21 +144,21 @@ internal sealed class AccessorPromiseFragments
 
     private IReadOnlyList<Diagnostic> PureMethodReadsAWritingGetterOfAFrozenInput()
     {
-        var p = Input("p", plain, OwnershipKind.Frozen);
-        return Judge(Caller(PureStatic, Returning(Index(Ref(p), plainIndexer)), p));
+        var p = Input("p", tally, OwnershipKind.Frozen);
+        return Judge(Caller(PureStatic, Returning(Index(Ref(p), tallyIndexer)), p));
     }
 
     private IReadOnlyList<Diagnostic> PureMethodReadsAWritingGetterItOwns()
     {
-        var p = new LocalVariable("p", plain) { Ownership = OwnershipKind.Owned };
+        var p = new LocalVariable("p", tally) { Ownership = OwnershipKind.Owned, WrittenOwnership = OwnershipKind.Owned };
         return Judge(Caller(PureStatic, HandBuiltModel.Block(
-            new LocalDeclarationStatement(p, New(plain)),
-            new ReturnStatement(Index(Ref(p), plainIndexer), integer))));
+            new LocalDeclarationStatement(p, New(tally)),
+            new ReturnStatement(Index(Ref(p), tallyIndexer), integer))));
     }
 
     private IReadOnlyList<Diagnostic> PureMethodReadsALocalReadonlyGetterOfAFrozenInput()
     {
-        var j = Input("j", jar, OwnershipKind.Frozen);
+        var j = Input("j", crock, OwnershipKind.Frozen);
         return Judge(Caller(PureStatic, Returning(Level(Ref(j))), j));
     }
 
@@ -154,7 +176,7 @@ internal sealed class AccessorPromiseFragments
 
     private IReadOnlyList<Diagnostic> PureMethodSetsALocalSetterOfAFrozenInput()
     {
-        var j = Input("j", jar, OwnershipKind.Frozen);
+        var j = Input("j", crock, OwnershipKind.Frozen);
         return Judge(Caller(PureStatic, SettingThrough(j), j));
     }
 
@@ -300,7 +322,7 @@ internal sealed class AccessorPromiseFragments
 
     private IReadOnlyList<Diagnostic> Judge(MistType? declared, IReadOnlyList<Root> roots)
     {
-        var types = new List<MistType> { globals, bag, plain, jar, host };
+        var types = new List<MistType> { globals, bag, hoard, tally, jar, crock, host };
 
         if(declared is not null)
         {
@@ -371,7 +393,8 @@ internal sealed class AccessorPromiseFragments
 
     private MemberAccessExpression Level(Expression receiver)
     {
-        return new MemberAccessExpression(Node(37), receiver, "Level", integer, member: new PropertyResult(level, jar, []));
+        var (property, owner) = receiver.Type == crock ? (crockLevel, crock) : (level, jar);
+        return new MemberAccessExpression(Node(37), receiver, "Level", integer, member: new PropertyResult(property, owner, []));
     }
 
     private static FieldReferenceExpression Read(Field field, int offset = 0)
@@ -427,7 +450,7 @@ internal sealed class AccessorPromiseFragments
         return new LocalVariable(name, type)
         {
             Ownership = ownership,
-            Parameter = new Parameter(name, type, new ParameterModifier(false, false, ownership)),
+            Parameter = new Parameter(name, type, new ParameterModifier(false, false, ownership)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) },
         };
     }
 

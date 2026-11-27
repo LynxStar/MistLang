@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -48,6 +49,7 @@ public sealed class ThisTierInferenceTests
     [InlineData(ThisTier.Owned)]
     public void CallingAMethodOnThis_NeedsTheCalleesDeclaredTier(ThisTier declared)
     {
+        cell.Modifiers = cell.Modifiers with { IsOwned = true };
         var callee = new Method("Close", Void, [], default) { DeclaringType = cell, DeclaredThisTier = declared };
 
         Assert.Equal(declared, new ThisTiers().Inferred(Body("Finish", CallOn(This(), callee))));
@@ -56,6 +58,7 @@ public sealed class ThisTierInferenceTests
     [Fact]
     public void CallingAMethodOnAnotherReceiver_NeedsNothingOfThis()
     {
+        cell.Modifiers = cell.Modifiers with { IsOwned = true };
         var callee = new Method("Close", Void, [], default) { DeclaringType = cell, DeclaredThisTier = ThisTier.Owned };
 
         Assert.Equal(ThisTier.None, new ThisTiers().Inferred(Body("Finish", CallOn(Local("other"), callee))));
@@ -64,7 +67,8 @@ public sealed class ThisTierInferenceTests
     [Fact]
     public void ACallOnThisThatAlsoLendsThis_NeedsTheGreaterOfTheTwo()
     {
-        var parameter = new Parameter("x", cell, new ParameterModifier(false, false, OwnershipKind.Borrowed));
+        cell.Modifiers = cell.Modifiers with { IsOwned = true };
+        var parameter = new Parameter("x", cell, new ParameterModifier(false, false, OwnershipKind.Borrowed)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) };
         var callee = new Method("Merge", Void, [parameter], default) { DeclaringType = cell, DeclaredThisTier = ThisTier.ReadonlyRef };
 
         Assert.Equal(ThisTier.Borrowed, new ThisTiers().Inferred(Body("Fold", CallOn(This(), callee, This()))));

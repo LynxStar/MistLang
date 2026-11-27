@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
@@ -38,7 +39,9 @@ internal sealed partial class PuritySoundnessFragments
     private readonly Constructor bagConstructor;
     private readonly ClassType box = HandBuiltModel.Class("Box");
     private readonly Field n;
-    private readonly Constructor boxConstructor;
+    private readonly ClassType crate = HandBuiltModel.OwnedClass("Crate");
+    private readonly Field crated;
+    private readonly Constructor crateConstructor;
     private readonly StructType pt = HandBuiltModel.Struct("Pt");
     private readonly Field x;
     private readonly Constructor ptConstructor;
@@ -58,7 +61,9 @@ internal sealed partial class PuritySoundnessFragments
         count = Field(bag, "Count", integer, Public);
         bagConstructor = Constructor(bag, Pure);
         n = Field(box, "N", integer, Public);
-        boxConstructor = Constructor(box, Pure);
+        _ = Constructor(box, Pure);
+        crated = Field(crate, "N", integer, Public);
+        crateConstructor = Constructor(crate, Pure);
         x = Field(pt, "X", integer, Public);
         var start = Input("x", integer);
         ptConstructor = Constructor(pt, Public, HandBuiltModel.Block(Set(Bare(x), Ref(start))), start);
@@ -418,7 +423,11 @@ internal sealed partial class PuritySoundnessFragments
 
     private static LocalVariable Input(string name, IMistType type, OwnershipKind ownership = OwnershipKind.Unrestricted)
     {
-        return new LocalVariable(name, type) { Ownership = ownership, Parameter = new Parameter(name, type, new ParameterModifier(false, false, ownership)) };
+        return new LocalVariable(name, type)
+        {
+            Ownership = ownership,
+            Parameter = new Parameter(name, type, new ParameterModifier(false, false, ownership)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) },
+        };
     }
 
     private static SyntaxNode Node()

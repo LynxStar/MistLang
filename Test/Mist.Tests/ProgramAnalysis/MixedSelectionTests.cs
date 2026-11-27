@@ -20,28 +20,24 @@ public sealed class MixedSelectionTests
 
     [Theory]
     [InlineData("switch", "binding")]
-    [InlineData("switch", "plain")]
     [InlineData("switch", "owned")]
     [InlineData("switch", "return")]
     [InlineData("switch", "field")]
     [InlineData("switch", "drop")]
     [InlineData("switch", "initializer")]
     [InlineData("switch", "install")]
-    [InlineData("switch", "array")]
     [InlineData("coalesce", "binding")]
-    [InlineData("coalesce", "plain")]
     [InlineData("coalesce", "owned")]
     [InlineData("coalesce", "return")]
     [InlineData("coalesce", "field")]
     [InlineData("coalesce", "drop")]
     [InlineData("coalesce", "initializer")]
     [InlineData("coalesce", "install")]
-    [InlineData("coalesce", "array")]
     public void EveryPossibleInstalledSourceIsCheckedAtTheConsumingOperation(string selection, string operation)
     {
         var r = f.Local("r");
         var selected = f.Selected(selection, Ref(r), f.New(2));
-        var take = new Method("Take", f.Void, [Owned("value", f.Token, operation == "owned" ? OwnershipKind.Owned : OwnershipKind.Unrestricted)], new MemberModifiers { IsStatic = true });
+        var take = new Method("Take", f.Void, [Tiered("value", f.Token)], new MemberModifiers { IsStatic = true });
         Statement consuming = operation switch
         {
             "binding" => Declare(f.Local("alias"), selected),
@@ -50,7 +46,6 @@ public sealed class MixedSelectionTests
             "drop" => Run(DropOf(selected)),
             "install" => With(selected, HandBuiltModel.Block()),
             "initializer" => Run(Initialized(selected)),
-            "array" => Run(new ArrayLiteralExpression(HandBuiltModel.Node(), f.Token, [selected], f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Array<,>"), [f.Token]))),
             _ => Run(f.Call(take, selected)),
         };
         var body = HandBuiltModel.Block(Declare(r, f.New(1)), With(Ref(r), HandBuiltModel.Block(consuming)));

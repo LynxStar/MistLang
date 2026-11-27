@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -38,6 +39,10 @@ internal sealed class ReadonlyContextFragments
     private readonly Method add;
     private readonly Method size;
     private readonly Method poke;
+    private readonly ClassType hoard = HandBuiltModel.OwnedClass("Hoard");
+    private readonly Field hoarded;
+    private readonly Constructor hoardConstructor;
+    private readonly Method hoardAdd;
     private readonly ClassType cell = HandBuiltModel.Class("Cell");
     private readonly Property level;
 
@@ -62,6 +67,10 @@ internal sealed class ReadonlyContextFragments
         size = Method(bag, "Size", integer, LocalReadonly, Returning(Bare(count)));
         _ = Method(bag, "Peek", integer, Readonly, Returning(Sum(Bare(count), StaticRead(counter))));
         poke = Method(bag, "Poke", unit, Public, HandBuiltModel.Block(Set(Bare(count), Lit(0)), Set(StaticRead(counter), Lit(1))));
+        hoarded = Field(hoard, "Count", integer, Public);
+        hoardConstructor = Constructor(hoard, Pure);
+        var more = Input("x", integer);
+        hoardAdd = Method(hoard, "Add", unit, Local, HandBuiltModel.Block(Set(Bare(hoarded), Sum(Bare(hoarded), Lit(1)))), more);
         level = new Property("Level", integer, Public) { DeclaringType = cell, Getter = new PropertyAccessor { IsAuto = true }, Setter = new PropertyAccessor { IsAuto = true } };
         cell.PropertiesList.Add(level);
     }
@@ -87,12 +96,12 @@ internal sealed class ReadonlyContextFragments
             "readonly-method-sets-a-property-whose-setter-writes-a-static-on-what-it-owns" => ReadonlyMethodSetsAPropertyWhoseSetterWritesAStaticOnWhatItOwns(),
             "readonly-method-sets-an-indexer-whose-setter-writes-a-static-on-what-it-owns" => ReadonlyMethodSetsAnIndexerOnWhatItOwns(loud: true),
             "readonly-method-sets-a-local-indexer-on-a-fresh-local" => ReadonlyMethodSetsAnIndexerOnWhatItOwns(loud: false),
-            "readonly-method-writes-and-locally-calls-an-owned-local" => ReadonlyMethodWritesAndLocallyCallsAFreshLocal(owned: true),
-            "readonly-method-writes-and-locally-calls-a-fresh-local" => ReadonlyMethodWritesAndLocallyCallsAFreshLocal(owned: false),
+            "readonly-method-writes-and-locally-calls-an-owned-local" => ReadonlyMethodWritesAndLocallyCallsAnOwnedLocal(),
+            "readonly-method-writes-and-locally-calls-a-fresh-local" => ReadonlyMethodWritesAndLocallyCallsAFreshLocal(),
             "readonly-method-calls-a-local-readonly-member-on-a-fresh-local" => ReadonlyMethodCallsALocalReadonlyMemberOnAFreshLocal(),
             "readonly-method-writes-and-locally-calls-an-owned-parameter" => ReadonlyMethodWritesAndLocallyCallsAnOwnedParameter(),
-            "readonly-method-writes-a-field-of-an-unrestricted-parameter" => ReadonlyMethodWritesAFieldOfAParameter(OwnershipKind.Unrestricted),
-            "readonly-method-writes-a-field-of-a-frozen-parameter" => ReadonlyMethodWritesAFieldOfAParameter(OwnershipKind.Frozen),
+            "readonly-method-writes-a-field-of-an-unrestricted-parameter" => ReadonlyMethodWritesAFieldOfAnUnrestrictedParameter(),
+            "readonly-method-writes-a-field-of-a-frozen-parameter" => ReadonlyMethodWritesAFieldOfAFrozenParameter(),
             "readonly-method-calls-an-unmarked-member-on-a-fresh-local" => ReadonlyMethodCallsAnUnmarkedMemberOnAFreshLocal(),
             "readonly-method-calls-a-local-member-on-an-unrestricted-parameter" => ReadonlyMethodCallsOnAnUnrestrictedParameter(add, Lit(1)),
             "readonly-method-calls-an-unmarked-member-on-an-unrestricted-parameter" => ReadonlyMethodCallsOnAnUnrestrictedParameter(poke),
@@ -276,9 +285,20 @@ internal sealed class ReadonlyContextFragments
         return Judge(build);
     }
 
-    private IReadOnlyList<Diagnostic> ReadonlyMethodWritesAndLocallyCallsAFreshLocal(bool owned)
+    private IReadOnlyList<Diagnostic> ReadonlyMethodWritesAndLocallyCallsAnOwnedLocal()
     {
-        var b = new LocalVariable("b", bag) { Ownership = owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted };
+        var b = new LocalVariable("b", hoard) { Ownership = OwnershipKind.Owned, WrittenOwnership = OwnershipKind.Owned };
+        var build = Method(host, "Build", integer, Readonly, HandBuiltModel.Block(
+            Declare(b, New(hoard, hoardConstructor)),
+            Statement(Call(hoardAdd, Ref(b), Lit(1))),
+            Set(Access(Ref(b), hoarded), Lit(5)),
+            Return(Access(Ref(b), hoarded))));
+        return Judge(build);
+    }
+
+    private IReadOnlyList<Diagnostic> ReadonlyMethodWritesAndLocallyCallsAFreshLocal()
+    {
+        var b = new LocalVariable("b", bag);
         var build = Method(host, "Build", integer, Readonly, HandBuiltModel.Block(
             FreshBag(b),
             Statement(Call(add, Ref(b), Lit(1))),
@@ -296,18 +316,25 @@ internal sealed class ReadonlyContextFragments
 
     private IReadOnlyList<Diagnostic> ReadonlyMethodWritesAndLocallyCallsAnOwnedParameter()
     {
-        var b = Input("b", bag, OwnershipKind.Owned);
+        var b = Input("b", hoard, OwnershipKind.Owned);
         var build = Method(host, "Build", integer, Readonly, HandBuiltModel.Block(
-            Statement(Call(add, Ref(b), Lit(1))),
-            Set(Access(Ref(b), count), Lit(5)),
-            Return(Access(Ref(b), count))), b);
+            Statement(Call(hoardAdd, Ref(b), Lit(1))),
+            Set(Access(Ref(b), hoarded), Lit(5)),
+            Return(Access(Ref(b), hoarded))), b);
         return Judge(build);
     }
 
-    private IReadOnlyList<Diagnostic> ReadonlyMethodWritesAFieldOfAParameter(OwnershipKind ownership)
+    private IReadOnlyList<Diagnostic> ReadonlyMethodWritesAFieldOfAnUnrestrictedParameter()
     {
-        var x = Input("x", bag, ownership);
+        var x = Input("x", bag);
         var poking = Method(host, "Poke", integer, Readonly, HandBuiltModel.Block(Set(Access(Ref(x), count), Lit(1)), Return(Lit(1))), x);
+        return Judge(poking);
+    }
+
+    private IReadOnlyList<Diagnostic> ReadonlyMethodWritesAFieldOfAFrozenParameter()
+    {
+        var x = Input("x", hoard, OwnershipKind.Frozen);
+        var poking = Method(host, "Poke", integer, Readonly, HandBuiltModel.Block(Set(Access(Ref(x), hoarded), Lit(1)), Return(Lit(1))), x);
         return Judge(poking);
     }
 
@@ -364,7 +391,11 @@ internal sealed class ReadonlyContextFragments
 
     private static LocalVariable Input(string name, IMistType type, OwnershipKind ownership = OwnershipKind.Unrestricted)
     {
-        return new LocalVariable(name, type) { Ownership = ownership, Parameter = new Parameter(name, type, new ParameterModifier(false, false, ownership)) };
+        return new LocalVariable(name, type)
+        {
+            Ownership = ownership,
+            Parameter = new Parameter(name, type, new ParameterModifier(false, false, ownership)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) },
+        };
     }
 
     private static SyntaxNode Node()

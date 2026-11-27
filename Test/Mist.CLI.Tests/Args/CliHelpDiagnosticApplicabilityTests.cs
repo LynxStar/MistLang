@@ -25,7 +25,7 @@ public sealed class CliHelpDiagnosticApplicabilityTests
     [Fact]
     public void IdentifiesSteeringAndVersionAsAcceptingNoDiagnosticControls()
     {
-        var commands = ReadList(@"(?:^|[.;\n])\s*([^.;]+?)\s+accept\s+none\s*[.;]");
+        var commands = ReadList(@"(?:^|[.;\n])\s*lex\s+mode\s+accepts\s+[^.;]+[.;]\s*([^.;]+?)\s+accept\s+none\s*[.;]");
 
         Assert.Equal(["steering", "version"], commands);
     }

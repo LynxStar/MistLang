@@ -157,6 +157,28 @@ public sealed class OwnedProvenanceTests
         Assert.Equal(expected, OwnedProvenance.OwnershipOf(new Holders().Slot(slot), new CloneDerivation([])));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("linear")]
+    [InlineData("affine")]
+    [InlineData("unmarked subclass")]
+    [InlineData("owned tuple element")]
+    public void AStoreIntoAFieldOfANewlyOwnedTypeIsReadAsOwned(string slot)
+    {
+        var f = new OwnedSlotFragments();
+        var pair = OwnedSlotFragments.Tuple(f.Engine, f.Int32);
+        var (holder, field) = slot switch
+        {
+            "linear" => (f.Rig, f.First),
+            "affine" => (f.Pass, f.Held),
+            "unmarked subclass" => (f.Dog, f.Collar),
+            _ => ((IMistType)pair, pair.PositionalFields[0]),
+        };
+        var target = OwnedSlotFragments.Access(OwnedSlotFragments.Ref(new LocalVariable("h", holder)), field);
+
+        Assert.Equal(OwnershipKind.Owned, OwnedProvenance.OwnershipOf(target, f.Clones()));
+    }
+
     private sealed class Holders
     {
         private readonly ClassType thing = HandBuiltModel.Class("Thing");

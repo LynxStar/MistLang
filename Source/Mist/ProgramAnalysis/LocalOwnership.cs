@@ -282,10 +282,14 @@ internal sealed class LocalOwnership
     {
         return Least(expression, leaf => leaf switch
         {
+            FieldReferenceExpression { Field: var field } when lending && OwnedSlots.IsOwned(field, field.DeclaringType)
+                && (OwnedSlots.IsOwnedValue(leaf.Type) || Origins.IsUnchangeable(leaf.Type)) => ThisTier.Owned,
             LocalReferenceExpression or FieldReferenceExpression => Provided(leaf),
             PropertyReferenceExpression { Property.Modifiers: { IsOwned: true, IsStatic: false } } => ThisTier.Owned,
             MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } when OwnedSlots.IsV2(field) => Holder(receiver, lending),
             MemberAccessExpression { Member: FieldResult } when !lending && Place.Of(leaf) is { } slot && OnNewSlot(slot) => Holder(((MemberAccessExpression)leaf).Receiver, lending),
+            MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } when lending && OwnedSlots.IsOwned(field, receiver.Type)
+                && OwnedSlots.IsOwnedValue(leaf.Type) => Held(receiver, lending),
             MemberAccessExpression { Member: PropertyResult { Property.Modifiers: { IsOwned: true, IsStatic: false } }, Receiver: var receiver } => Holder(receiver, lending),
             MemberAccessExpression { Member: FieldResult } => lending && Unchangeable(leaf.Type) ? ThisTier.Owned : ThisTier.None,
             MemberAccessExpression { Member: PropertyResult } or PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression

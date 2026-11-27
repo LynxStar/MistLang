@@ -179,9 +179,20 @@ internal static class OwnedDestinations
             BackingFieldReferenceExpression { Property: { Modifiers: { IsOwned: true, IsStatic: false } } backed } => $"owned property '{backed.Name}'",
             MemberAccessExpression { Member: var member, Receiver: var receiver } => Destination(member, receiver.Type),
             PropertyReferenceExpression { Property: { Modifiers: { IsOwned: true, IsStatic: false } } property } => $"owned property '{property.Name}'",
-            LocalReferenceExpression { Local: { IsRef: true } local } when origins.ReferentOf(local) is { } referent && origins.IsOwnedSlot(referent) => $"the owned slot '{local.Name}' refers to",
+            LocalReferenceExpression { Local: { IsRef: true } local } when origins.ReferentOf(local) is { } referent && IsOwningSlot(referent, origins) => $"the owned slot '{local.Name}' refers to",
             InvocationExpression { Signature: { Modifiers.IsRef: true } called } => $"the slot '{called.Name}' returns a reference to",
             _ => null,
+        };
+    }
+
+    private static bool IsOwningSlot(Expression referent, Origins origins)
+    {
+        return Unwrapped(referent) switch
+        {
+            FieldReferenceExpression { Field: var field } => OwnedSlots.IsOwned(field, field.DeclaringType),
+            MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } => OwnedSlots.IsOwned(field, receiver.Type),
+            LocalReferenceExpression { Local: { IsRef: true } local } => origins.ReferentOf(local) is { } inner && IsOwningSlot(inner, origins),
+            _ => origins.IsOwnedSlot(referent),
         };
     }
 

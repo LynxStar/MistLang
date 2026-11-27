@@ -1,7 +1,9 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
@@ -38,29 +40,153 @@ public sealed class OwnedSlotFlowTests
         var p = Local("p", f.Rig, infers: true);
         var first = Local("first", f.Engine, infers: true);
         var finish = Static("Finish", f.Void, Parameter("p", f.Rig, OwnershipKind.Owned));
+        var look = Static("Look", f.Void, Parameter("e", f.Engine, OwnershipKind.Frozen));
         var body = HandBuiltModel.Block(
             Declare(p, New(f.Rig)),
             Declare(first, Access(Ref(p), f.First)),
-            Run(CallOn(Ref(first), f.Rev, 0, HandBuiltModel.Literal(f.Int32, 1L))),
+            Run(Call(look, Ref(first))),
             Run(Call(finish, Ref(p, 37))));
 
-        Assert.True(LocalOwnership.For(body).Of(first) <= ThisTier.Borrowed);
-        Assert.Contains(Analyze(new OwnershipAnalyzer(), body), diagnostic => diagnostic.Number.Value == "MIST0234");
+        Assert.Equal(ThisTier.Frozen, LocalOwnership.For(body).Of(first));
+        Assert.Equal("MIST0234", Assert.Single(AnalyzeTiersAndOwnership(body)).Number.Value);
     }
 
     [Fact]
-    public void ALocalValuedAtAFieldOfALinearValueIsNeverItsOwner()
+    public void ALeaseOfAFieldOfALinearValueIsBorrowedWhileItsHolderIsUnused()
+    {
+        var p = Local("p", f.Rig, infers: true);
+        var first = Local("first", f.Engine, infers: true);
+        var finish = Static("Finish", f.Void, Parameter("p", f.Rig, OwnershipKind.Owned));
+        var body = HandBuiltModel.Block(
+            Declare(p, New(f.Rig)),
+            HandBuiltModel.Block(Declare(first, Access(Ref(p), f.First)), Run(CallOn(Ref(first), f.Rev, 0, HandBuiltModel.Literal(f.Int32, 1L)))),
+            Run(Call(finish, Ref(p, 37))));
+
+        Assert.Equal(ThisTier.Borrowed, LocalOwnership.For(body).Of(first));
+        Assert.Empty(AnalyzeTiersAndOwnership(body));
+    }
+
+    [Fact]
+    public void ALocalValuedAtAFieldOfALinearValueAndClonedIntoAnOwnerIsNeverItsOwner()
     {
         var p = Local("p", f.Rig, infers: true);
         var first = Local("first", f.Engine, infers: true);
         var keep = Static("Keep", f.Void, Parameter("e", f.Engine, OwnershipKind.Owned));
+        f.Engine.MethodsList.Add(new Method("Clone", f.Engine, [], new MemberModifiers { IsOwned = true, Accessibility = Accessibility.Public }) { DeclaringType = f.Engine });
+        var lent = Ref(first, 37);
         var body = HandBuiltModel.Block(
             Declare(p, New(f.Rig)),
             Declare(first, Access(Ref(p), f.First)),
-            Run(Call(keep, Ref(first, 37))));
+            Run(Call(keep, new CloneExpression(lent.Node, lent))));
 
-        Assert.Equal(ThisTier.Borrowed, LocalOwnership.For(body).Of(first));
-        Assert.Contains(Analyze(new OwnershipAnalyzer(), body), diagnostic => diagnostic.Number.Value == "MIST0264");
+        Assert.Equal(ThisTier.None, LocalOwnership.For(body).Of(first));
+        Assert.Empty(AnalyzeTiersAndOwnership(body));
+    }
+
+    [Theory]
+    [InlineData("linear", "owned local", OwnershipKind.Frozen)]
+    [InlineData("linear", "owned local", OwnershipKind.Borrowed)]
+    [InlineData("linear", "borrowed parameter", OwnershipKind.Frozen)]
+    [InlineData("linear", "borrowed parameter", OwnershipKind.Borrowed)]
+    [InlineData("affine", "owned local", OwnershipKind.Frozen)]
+    [InlineData("affine", "owned local", OwnershipKind.Borrowed)]
+    [InlineData("affine", "borrowed parameter", OwnershipKind.Frozen)]
+    [InlineData("affine", "borrowed parameter", OwnershipKind.Borrowed)]
+    [InlineData("unmarked subclass", "owned local", OwnershipKind.Frozen)]
+    [InlineData("unmarked subclass", "owned local", OwnershipKind.Borrowed)]
+    [InlineData("unmarked subclass", "borrowed parameter", OwnershipKind.Frozen)]
+    [InlineData("unmarked subclass", "borrowed parameter", OwnershipKind.Borrowed)]
+    public void AFieldOfANewlyOwnedTypeIsLentForACallAtItsHoldersTier(string shape, string holding, OwnershipKind tier)
+    {
+        var (holder, field) = NewSlot(shape);
+        var lend = Static("Lend", f.Void, Parameter("e", f.Engine, tier));
+        var h = holding == "owned local" ? Local("h", holder, OwnershipKind.Owned) : Bound(Parameter("h", holder, OwnershipKind.Borrowed));
+        var body = holding == "owned local"
+            ? HandBuiltModel.Block(Declare(h, New(holder)), Run(Call(lend, Access(Ref(h), field))))
+            : HandBuiltModel.Block(Run(Call(lend, Access(Ref(h), field))));
+
+        Assert.Empty(Analyze(new TierAnalyzer(), body));
+    }
+
+    [Fact]
+    public void AFieldOfANewlyOwnedTypeReachedThroughAFrozenHolderIsNotLentBorrowed()
+    {
+        var tune = Static("Tune", f.Void, Parameter("e", f.Engine, OwnershipKind.Borrowed));
+        var h = Bound(Parameter("h", f.Rig, OwnershipKind.Frozen));
+        var body = HandBuiltModel.Block(Run(Call(tune, Access(Ref(h), f.First, 37))));
+
+        Assert.Equal("MIST0230", Assert.Single(Analyze(new TierAnalyzer(), body)).Number.Value);
+    }
+
+    [Theory]
+    [InlineData("linear")]
+    [InlineData("unmarked subclass")]
+    public void ABareFieldOfANewlyOwnedTypeIsAReceiverAtTheTierOfThis(string shape)
+    {
+        var (holder, field) = NewSlot(shape);
+        var twice = f.Body(holder, "Twice", null, Run(CallOn(Read(field), f.Rev)));
+
+        Assert.Empty(Analyze(new TierAnalyzer(), twice.Body!, holder, twice));
+        Assert.Equal(ThisTier.Borrowed, new ThisTiers().Inferred(twice));
+    }
+
+    [Fact]
+    public void AnOwnedValueStoredThroughARefLocalIntoANewOwningSlotMovesIntoIt()
+    {
+        var n = Bound(Parameter("n", f.Engine, OwnershipKind.Owned));
+        var r = new LocalVariable("r", f.Engine) { IsRef = true };
+        var swap = new Method("Swap", f.Void, [n.Parameter!], DeclarationFragments.Public)
+        {
+            DeclaringType = f.Rig,
+            Body = HandBuiltModel.Block(Declare(r, Access(This(f.Rig), f.First)), Run(Assign(Ref(r), Ref(n)))),
+        };
+        f.Rig.MethodsList.Add(swap);
+
+        Assert.Empty(Analyze(new OwnershipAnalyzer(), swap.Body!, f.Rig, swap));
+    }
+
+    [Theory]
+    [InlineData("unmarked subclass")]
+    [InlineData("tuple")]
+    public void ALeaseStoredThroughARefLocalIntoANewOwningSlotIsRefusedAsAnUnownedSource(string shape)
+    {
+        var x = Bound(Parameter("x", f.Engine, OwnershipKind.Borrowed));
+        var r = new LocalVariable("r", f.Engine) { IsRef = true };
+        var pairType = Tuple(f.Engine, f.Int32);
+        var t = Local("t", pairType, OwnershipKind.Owned);
+        var d = Bound(Parameter("d", f.Dog, OwnershipKind.Borrowed));
+        var body = shape == "tuple"
+            ? HandBuiltModel.Block(
+                Declare(t, Literal(pairType, New(f.Engine), HandBuiltModel.Literal(f.Int32, 1L))),
+                Declare(r, Access(Ref(t), pairType.PositionalFields[0])),
+                Run(Assign(Ref(r), Ref(x, 37))))
+            : HandBuiltModel.Block(Declare(r, Access(Ref(d), f.Collar)), Run(Assign(Ref(r), Ref(x, 37))));
+
+        Assert.Equal(["MIST0508", "MIST0264"], Analyze(new OwnershipAnalyzer(), body).Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Theory]
+    [InlineData("through a member")]
+    [InlineData("through a helper")]
+    public void ACallThatLendsAnOwnedFieldOfThisBorrowedCannotReplaceAFieldBeneathAFrozenLease(string route)
+    {
+        var part = Class("Part", new MemberModifiers { IsOwned = true });
+        var gear = Hold(part, "G", f.Engine);
+        var reset = f.Method(part, "Reset", ThisTier.Borrowed);
+        var car = Class("Car", new MemberModifiers { IsOwned = true });
+        var held = Hold(car, "P", part);
+        var resetPart = Static("ResetPart", f.Void, Parameter("p", part, OwnershipKind.Borrowed));
+        var nested = f.Body(car, "Nested", null, Run(route == "through a member" ? CallOn(Access(This(car), held), reset) : Call(resetPart, Access(This(car), held))));
+        var look = Static("Look", f.Void, Parameter("e", f.Engine, OwnershipKind.Frozen));
+        var c = Local("c", car, OwnershipKind.Owned);
+        var g = Local("g", f.Engine, OwnershipKind.Frozen);
+        var body = HandBuiltModel.Block(
+            Declare(c, New(car)),
+            Declare(g, Access(Access(Ref(c), held), gear)),
+            Run(CallOn(Ref(c), nested, 37)),
+            Run(Call(look, Ref(g))));
+
+        Assert.Equal("MIST0235", Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body, [.. f.Types, part, car])).Number.Value);
     }
 
     [Fact]
@@ -131,6 +257,19 @@ public sealed class OwnedSlotFlowTests
     }
 
     [Fact]
+    public void AChainArgumentFillingABorrowedParameterLeavesItsSourceLive()
+    {
+        var target = new Constructor("Hull", f.Engine, [Parameter("e", f.Engine, OwnershipKind.Borrowed)], DeclarationFragments.Public) { DeclaringType = f.Engine };
+        var e = Bound(Parameter("e", f.Engine, OwnershipKind.Owned));
+        var body = HandBuiltModel.Block(Run(CallOn(Ref(e, 37), f.Rev, 37, HandBuiltModel.Literal(f.Int32, 1L))));
+        var constructor = new Constructor("Hull", f.Engine, [e.Parameter!], DeclarationFragments.Public) { DeclaringType = f.Engine, Body = body };
+        constructor.ChainArgumentsList.Add(Ref(e));
+        constructor.ChainedConstructor = target;
+
+        Assert.Empty(Analyze(new OwnershipAnalyzer(), body, f.Engine, constructor));
+    }
+
+    [Fact]
     public void AnOwnedStructCopiedIntoAPlainLocalMoves()
     {
         var m = Local("m", f.Margin, OwnershipKind.Owned);
@@ -194,6 +333,21 @@ public sealed class OwnedSlotFlowTests
             Declare(next, Literal(pairType, New(f.Engine), HandBuiltModel.Literal(f.Int32, 5L))),
             Run(Assign(Access(Ref(pair), pairType.PositionalFields[1]), Access(Ref(next), pairType.PositionalFields[1]))));
         return (body, null, null);
+    }
+
+    private (ClassType Holder, Field Field) NewSlot(string shape)
+    {
+        return shape switch
+        {
+            "linear" => (f.Rig, f.First),
+            "affine" => (f.Pass, f.Held),
+            _ => (f.Dog, f.Collar),
+        };
+    }
+
+    private IReadOnlyList<Diagnostic> AnalyzeTiersAndOwnership(Block body)
+    {
+        return [.. Analyze(new OwnershipAnalyzer(), body), .. Analyze(new TierAnalyzer(), body)];
     }
 
     private IReadOnlyList<Diagnostic> Analyze(IProgramAnalyzer analyzer, Block body, MistType? owner = null, object? member = null)

@@ -32,13 +32,6 @@ internal static class OwnedStructCopies
         return Read(type, clones, owned: false, []);
     }
 
-    public static bool HoldsOwnedObjects(IMistType type)
-    {
-        type = Unwrapped(type);
-        return type is StructType or ITupleType or UnionType or ConstructedType { Definition: StructType }
-            && Of(type, new CloneDerivation([])).Required;
-    }
-
     private static OwnedCopy Read(IMistType type, CloneDerivation clones, bool owned, HashSet<string> visiting)
     {
         type = Unwrapped(type);

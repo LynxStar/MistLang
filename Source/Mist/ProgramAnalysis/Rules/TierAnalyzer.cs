@@ -96,7 +96,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
         }
 
         var required = tiers.Required(method);
-        var provided = receiver is ThisExpression ? tiers.Provided(receiver, context.MemberOf(invocation))
+        var provided = receiver is ThisExpression or FieldReferenceExpression ? tiers.Provided(receiver, context.MemberOf(invocation))
             : LocalOwnership.For(context.RootOf(invocation) ?? invocation).Provided(receiver);
 
         if(required > provided)

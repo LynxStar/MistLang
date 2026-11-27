@@ -536,6 +536,11 @@ internal sealed partial class OwnershipFlow(
 
     private bool MovesInto(LocalVariable recipient, Place source)
     {
+        if(LeaseOf(recipient) is not null && ThisTiers.IsValue(source.Type) && OwnershipAnalyzer.Substructural(source.Type) == SubstructuralDiscipline.None)
+        {
+            return false;
+        }
+
         return Place.Tracked(source) || recipient.Ownership == OwnershipKind.Owned
             || (recipient.InfersOwnership && locals.Of(recipient) == ThisTier.Owned);
     }

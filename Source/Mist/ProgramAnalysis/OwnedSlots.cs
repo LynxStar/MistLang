@@ -36,16 +36,6 @@ internal static class OwnedSlots
         return OwnedProvenance.IsOwned(field);
     }
 
-    public static IMistType? HolderOf(Expression target)
-    {
-        return target switch
-        {
-            FieldReferenceExpression { Field: var field } => field.DeclaringType,
-            MemberAccessExpression { Receiver: var receiver } => receiver.Type,
-            _ => null,
-        };
-    }
-
     public static bool IsOwned(Expression target)
     {
         return target switch
@@ -54,11 +44,6 @@ internal static class OwnedSlots
             MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } => IsOwned(field, receiver.Type),
             _ => false,
         };
-    }
-
-    public static bool IsCopyable(IMistType type)
-    {
-        return OwnedTypes.IsCopyable(type, Clones);
     }
 
     public static bool IsOwnedValue(IMistType type)

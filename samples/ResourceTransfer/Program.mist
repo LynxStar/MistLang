@@ -61,7 +61,7 @@ public linear class Pair
 
 public linear class Keeper
 {
-    Token Kept;
+    owned Token Kept;
 
     public Keeper(owned Token kept)
     {

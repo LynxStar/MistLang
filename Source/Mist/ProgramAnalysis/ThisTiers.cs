@@ -103,6 +103,8 @@ internal sealed class ThisTiers
             }
         }
 
+        written.UnionWith(BodyWalker.DescendantsAndSelf(method.Body).SelectMany(LentPaths).Select(RootOf));
+
         var updated = BodyWalker.DescendantsAndSelf(method.Body).OfType<CompoundAssignmentExpression>().Select(compound => compound.Target)
             .Concat(BodyWalker.DescendantsAndSelf(method.Body).SelectMany(Exchanges.Written));
 
@@ -184,6 +186,35 @@ internal sealed class ThisTiers
         }
 
         return false;
+    }
+
+    private IEnumerable<Expression> LentPaths(object node)
+    {
+        var (receiver, callee, arguments, parameters) = node switch
+        {
+            InvocationExpression invocation => (ReceiverOf(invocation), invocation.Method, invocation.Arguments, invocation.Parameters),
+            NewExpression creation => (null, null, creation.Arguments, creation.Constructor?.ParametersList),
+            _ => (null, null, [], null),
+        };
+
+        if(receiver is not null && callee is not null && IsOwnedPath(receiver) && (Consumes(callee) || Required(callee) >= ThisTier.Borrowed))
+        {
+            yield return receiver;
+        }
+
+        for(var i = 0; parameters is not null && i < arguments.Count && i < parameters.Count; i++)
+        {
+            if(OwnershipAnalyzer.Unwrapped(arguments[i]) is var path && IsOwnedPath(path)
+                && (parameters[i].Modifier.Ownership is OwnershipKind.Owned or OwnershipKind.Borrowed || parameters[i].Modifier is { IsRef: true, IsReadonly: false }))
+            {
+                yield return path;
+            }
+        }
+    }
+
+    private static Expression RootOf(Expression path)
+    {
+        return path is MemberAccessExpression { Receiver: var receiver } && receiver is not ThisExpression ? RootOf(receiver) : path;
     }
 
     private static bool LendsThis(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters)

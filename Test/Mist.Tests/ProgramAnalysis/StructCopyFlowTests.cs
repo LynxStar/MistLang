@@ -61,9 +61,11 @@ public sealed class StructCopyFlowTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AFrozenLeaseOfAnOwnedStructLeavesTheOwnedSourceUsable(bool throughField)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void AFrozenLeaseOfAnOwnedStructLeavesTheOwnedSourceUsable(bool assignment, bool throughField)
     {
         var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
         var model = new HandBuiltModel();
@@ -81,10 +83,21 @@ public sealed class StructCopyFlowTests
                 : local;
         }
 
+        var destination = new LocalVariable("q", type) { Ownership = OwnershipKind.Frozen };
+        var value = read(0);
+        Statement[] copy = assignment
+            ?
+            [
+                new LocalDeclarationStatement(destination, new NewExpression(HandBuiltModel.Node(), type, [], null, [], [])),
+                new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), destination), value, type)),
+            ]
+            : [new LocalDeclarationStatement(destination, value)];
         var body = HandBuiltModel.Block(
-            new LocalDeclarationStatement(source, new NewExpression(HandBuiltModel.Node(), source.Type, [], null, [], [])),
-            new LocalDeclarationStatement(new LocalVariable("q", type) { Ownership = OwnershipKind.Frozen }, read(0)),
-            new ExpressionStatement(Call(type, OwnershipKind.Frozen, read(40))));
+            [
+                new LocalDeclarationStatement(source, new NewExpression(HandBuiltModel.Node(), source.Type, [], null, [], [])),
+                .. copy,
+                new ExpressionStatement(Call(type, OwnershipKind.Frozen, read(40))),
+            ]);
 
         Assert.Empty(model.Analyze(new OwnershipAnalyzer(), body));
     }

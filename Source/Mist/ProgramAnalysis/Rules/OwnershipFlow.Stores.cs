@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -105,15 +106,15 @@ internal sealed partial class OwnershipFlow
 
     private Field? RefusedAliasStore(LocalReferenceExpression target, Expression value)
     {
-        return AliasedField(target.Local, []) is { } field && !OwnedSlots.IsV2(field) && OwnedStoreSources(value).Any() ? field : null;
+        return AliasedField(target.Local, []) is var (field, holder) && !OwnedSlots.IsOwned(field, holder) && OwnedStoreSources(value).Any() ? field : null;
     }
 
-    private Field? AliasedField(LocalVariable alias, HashSet<LocalVariable> seen)
+    private (Field Field, IMistType? Holder)? AliasedField(LocalVariable alias, HashSet<LocalVariable> seen)
     {
         return !seen.Add(alias) ? null : Aliased(alias) switch
         {
-            FieldReferenceExpression reference => reference.Field,
-            MemberAccessExpression { Member: FieldResult found } => found.Field,
+            FieldReferenceExpression reference => (reference.Field, reference.Field.DeclaringType),
+            MemberAccessExpression { Member: FieldResult found, Receiver: var receiver } => (found.Field, receiver.Type),
             LocalReferenceExpression { Local: var through } => AliasedField(through, seen),
             _ => null,
         };

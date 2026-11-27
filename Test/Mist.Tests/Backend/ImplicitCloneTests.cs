@@ -43,6 +43,8 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
             public static void TakesPlain(Config c) { }
 
             public static owned Config Produce() { return new Config(); }
+
+            public static owned Gear Make() { return new Gear(); }
         }
 
         public class Vault
@@ -50,15 +52,22 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
             public Vault(owned Config c) { }
         }
 
+        public owned class Gear : IClonable<Gear>
+        {
+            public int Teeth;
+
+            public owned Gear Clone() { return new Gear(); }
+        }
+
         public owned class Keeper
         {
-            public owned Config Held;
-            public Config Plain;
+            public owned Gear Held;
+            public Gear Plain;
 
             public Keeper()
             {
-                this.Held = new Config();
-                this.Plain = new Config();
+                this.Held = new Gear();
+                this.Plain = new Gear();
             }
         }
 
@@ -76,7 +85,7 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
         {
             public static owned Margin Give(borrowed Margin m) { return m; }
 
-            public static Margin Lend(borrowed Margin m) { return m; }
+            public static owned Margin Make() { return new Margin(); }
         }
 
         public class Seeded
@@ -133,8 +142,8 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
 
     [Theory]
     [Trait("Tier", "3")]
-    [InlineData("var k = new Keeper();\nk.Held = shared;")]
-    [InlineData("var k = new Keeper();\nk.Plain = shared;")]
+    [InlineData("owned var origin = new Gear();\nborrowed Gear lent = origin;\nvar k = new Keeper();\nk.Held = lent;")]
+    [InlineData("owned var origin = new Gear();\nborrowed Gear lent = origin;\nvar k = new Keeper();\nk.Plain = lent;")]
     [InlineData("var e = new Engine();\nowned var pair = (new Engine(), 1);\npair.Item1 = e;")]
     [InlineData("owned Config c = new Config();\nc = shared;")]
     public void ANonOwnedSourceIsClonedWhenAssignedToAnOwnedSlot(string statements)
@@ -144,9 +153,9 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
 
     [Theory]
     [Trait("Tier", "3")]
-    [InlineData("var k = new Keeper();\nk.Held = shared.Clone();")]
-    [InlineData("var k = new Keeper();\nk.Held = Sink.Produce();")]
-    [InlineData("var k = new Keeper();\nk.Held = new Config();")]
+    [InlineData("owned var origin = new Gear();\nvar k = new Keeper();\nk.Held = origin.Clone();")]
+    [InlineData("var k = new Keeper();\nk.Held = Sink.Make();")]
+    [InlineData("var k = new Keeper();\nk.Held = new Gear();")]
     public void AnAssignmentNeedingNoCloneIsLeftAlone(string statements)
     {
         Assert.IsNotType<CloneExpression>(LastAssignmentIn(statements).Value);
@@ -156,7 +165,7 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
     [Trait("Tier", "3")]
     public void AnOwnedInitializerEntryClonesItsValue()
     {
-        var creation = Assert.IsType<NewExpression>(InitializerOf("var k = new Keeper { Held = shared };"));
+        var creation = Assert.IsType<NewExpression>(InitializerOf("owned var origin = new Gear();\nborrowed Gear lent = origin;\nvar k = new Keeper { Held = lent };"));
 
         _ = Assert.IsType<CloneExpression>(Assert.Single(creation.Initializer).Value);
     }
@@ -173,8 +182,8 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
 
     [Theory]
     [Trait("Tier", "3")]
-    [InlineData("var k = new Keeper();\nConfig read = k.Held;", true)]
-    [InlineData("owned var k = new Keeper();\nConfig read = k.Held;", false)]
+    [InlineData("var k = new Keeper();\nGear read = k.Held;", true)]
+    [InlineData("owned var k = new Keeper();\nGear read = k.Held;", false)]
     public void AnOwnedFieldReadThroughAHolder_IsClonedOnlyWhereTheHolderIsShared(string statements, bool cloned)
     {
         Assert.Equal(cloned, InitializerOf(statements) is CloneExpression);
@@ -183,7 +192,7 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
     [Theory]
     [Trait("Tier", "3")]
     [InlineData("Give", true)]
-    [InlineData("Lend", false)]
+    [InlineData("Make", false)]
     public void AStructReturnedOwnedIsConstructedFromItsSource(string member, bool cloned)
     {
         var model = BuildModel("", extraTypes: "", extraPreamble: "", out _);

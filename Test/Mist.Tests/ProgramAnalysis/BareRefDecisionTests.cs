@@ -14,12 +14,12 @@ using static Mist.Tests.Helpers.LendFragments;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-[Trait("Tier", "1")]
 public sealed class BareRefDecisionTests
 {
     private readonly LendFragments f = new();
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData("owned local", "ref", "owned binding", "b")]
     [InlineData("owned local", "out", "owned binding", "b")]
     [InlineData("owned parameter", "ref", "owned binding", "b")]
@@ -49,6 +49,7 @@ public sealed class BareRefDecisionTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void AnInferredLocalOfAnOwnedTypeLentByReadonlyRefStaysOwned()
     {
         var box = OwnedClass("Box");

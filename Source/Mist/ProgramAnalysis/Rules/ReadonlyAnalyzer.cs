@@ -77,7 +77,6 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
     private static void Judge(object node, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises)
     {
         promises.Observe(node);
-        JudgeReadonlyFieldEscapes(node, frame, context);
         JudgeCounted(node, frame, context, inference);
 
         if(frame.IsReadonly)
@@ -347,42 +346,6 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         }
 
         return PurityJudge.ImplicitConstructorOf(allocation) is not { } type || inference.Of(type).Readonly;
-    }
-
-    private static void JudgeReadonlyFieldEscapes(object node, Frame frame, AnalysisContext context)
-    {
-        var (arguments, parameters) = node switch
-        {
-            InvocationExpression invocation => (invocation.Arguments, invocation.Parameters),
-            NewExpression allocation => (allocation.Arguments, allocation.Constructor?.ParametersList),
-            _ => (null, null),
-        };
-
-        if(arguments is not null && parameters is not null)
-        {
-            for(var i = 0; i < arguments.Count && i < parameters.Count; i++)
-            {
-                if(parameters[i].Modifier is { IsRef: true, IsReadonly: false })
-                {
-                    JudgeReadonlyFieldEscape(arguments[i], frame, context);
-                }
-            }
-        }
-
-        if(node is LocalDeclarationStatement { Local: { IsRef: true, IsReadonly: false }, Initializer: { } referent })
-        {
-            JudgeReadonlyFieldEscape(referent, frame, context);
-        }
-    }
-
-    private static void JudgeReadonlyFieldEscape(Expression target, Frame frame, AnalysisContext context)
-    {
-        if(Written(target) is { Modifiers.IsReadonly: true } field && !frame.Constructs(field, target))
-        {
-            context.Report(
-                ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, target.Node, [target],
-                new NameValue(field.Name), field.DeclaringType is { } declaring ? DiagnosticSnapshot.Type(declaring, declaring.Name) : new TypeValue("unavailable", "?"));
-        }
     }
 
     private static void JudgeEntry(ObjectInitializerAssignment entry, Frame frame, AnalysisContext context, PurityInference inference)

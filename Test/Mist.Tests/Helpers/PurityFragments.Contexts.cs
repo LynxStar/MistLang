@@ -157,7 +157,7 @@ internal sealed partial class PurityFragments
         var set = Method(locked, "Set", unit, Static, HandBuiltModel.Block(), slot);
         var twist = Method(locked, "Twist", unit, Public,
             HandBuiltModel.Block(new ExpressionStatement(Call(set, null, 0, new FieldReferenceExpression(Node(37), k)))));
-        return Judge(new ReadonlyAnalyzer(), twist);
+        return Judge(new PositionAnalyzer(), twist);
     }
 
     private IReadOnlyList<Diagnostic> ReadonlyMethodCallsAMutableConversionOperator()

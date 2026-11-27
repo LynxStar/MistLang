@@ -29,6 +29,7 @@ internal sealed partial class OwnershipFlow
             Action.Freeze => Lease.Frozen,
             Action.View => Lease.ReadonlyRef,
             Action.Write => Lease.Ref,
+            Action.SlotBorrow => Lease.Slot,
             _ => null,
         };
 
@@ -77,6 +78,7 @@ internal sealed partial class OwnershipFlow
         {
             { Direction: ByRefDirection.Out } => null,
             { IsRef: true, IsReadonly: true } => Action.View,
+            { IsRef: true, Ownership: OwnershipKind.Borrowed } when OwnedSlots.IsOwnedValue(argument.Type) => Action.SlotBorrow,
             { IsRef: true } => Action.Write,
             { Ownership: OwnershipKind.Borrowed } => Action.Borrow,
             { Ownership: OwnershipKind.Frozen } => Action.Freeze,

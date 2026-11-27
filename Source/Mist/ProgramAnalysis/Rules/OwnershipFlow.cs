@@ -59,6 +59,7 @@ internal sealed partial class OwnershipFlow(
         Frozen,
         Borrowed,
         Copied,
+        Slot,
     }
 
     internal enum Held
@@ -79,6 +80,7 @@ internal sealed partial class OwnershipFlow(
         Freeze,
         Borrow,
         Move,
+        SlotBorrow,
     }
 
     internal sealed record Moved(object Node, bool Dropped);
@@ -250,7 +252,7 @@ internal sealed partial class OwnershipFlow(
                 return Built(state, tuple);
 
             case { Kind: FlowStepKind.Evaluate, Node: InvocationExpression invocation }:
-                state = MoveArguments(state, invocation);
+                state = Refreshed(MoveArguments(state, invocation), invocation);
 
                 if(ReceiverPlaces(invocation) is { Count: > 0 } receivers)
                 {
@@ -270,7 +272,7 @@ internal sealed partial class OwnershipFlow(
                 return state;
 
             case { Kind: FlowStepKind.Evaluate, Node: NewExpression creation }:
-                return MoveArguments(state, creation);
+                return Refreshed(MoveArguments(state, creation), creation);
 
             case { Kind: FlowStepKind.Evaluate, Node: ObjectInitializerAssignment { IsTargetFailed: false } entry }:
                 if(entry.Add is not null)
@@ -429,7 +431,8 @@ internal sealed partial class OwnershipFlow(
     {
         return RootTiers.Of(recipient, locals, tiers) switch
         {
-            RootTier.Borrowed or RootTier.SlotLease => Lease.Borrowed,
+            RootTier.Borrowed => Lease.Borrowed,
+            RootTier.SlotLease => Lease.Slot,
             RootTier.Frozen => Lease.Frozen,
             RootTier.Copied => Lease.Copied,
             RootTier.ReadonlyRef => Lease.ReadonlyRef,

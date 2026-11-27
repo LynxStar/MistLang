@@ -16,6 +16,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
     public void Analyze(AnalysisContext context)
     {
         var interner = context.Model.TypeInterner;
+        var lent = SlotBorrowArguments.All(context).Select(site => site.Argument).ToHashSet(ReferenceEqualityComparer.Instance);
 
         foreach(var node in context.Nodes)
         {
@@ -49,7 +50,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
                     break;
             }
 
-            foreach(var target in ValueTargets.Of(node, interner))
+            foreach(var target in ValueTargets.Of(node, interner).Where(target => target.Value is null || !lent.Contains(target.Value)))
             {
                 Check(context, target);
             }
@@ -57,7 +58,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
 
         foreach(var type in context.Types)
         {
-            foreach(var target in ValueTargets.Declared(type, interner))
+            foreach(var target in ValueTargets.Declared(type, interner).Where(target => target.Value is null || !lent.Contains(target.Value)))
             {
                 Check(context, target);
             }

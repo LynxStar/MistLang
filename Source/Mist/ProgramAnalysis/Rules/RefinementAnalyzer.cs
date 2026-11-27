@@ -194,6 +194,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                 var parameter = parameters is not null && slot < parameters.Count ? parameters[slot] : null;
 
                 if(parameter is { Modifier.Direction: ByRefDirection.Out }
+                    || (parameter is not null && SlotBorrowArguments.IsSlotBorrow(parameter, callee))
                     || targets[i] is not { } target
                     || (flattened && arguments[i] is SpreadExpression))
                 {

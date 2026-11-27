@@ -158,6 +158,11 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                 return;
             }
 
+            if(constructor is not null && step.Node is InvocationExpression or NewExpression)
+            {
+                JudgeLentFields(state, (Expression)step.Node);
+            }
+
             var judged = step.Node is CompoundAssignmentExpression compound ? compound.Target : step.Node;
 
             switch(judged)
@@ -196,6 +201,45 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
                     break;
             }
+        }
+
+        /// <summary>
+        /// A slot borrow hands the callee the field's current value to read (ownership-v3 Requirement 7.3), so a bare field
+        /// lent that way is read-checked as <c>this.f</c> is, and a local function's lends are judged at each call of it.
+        /// </summary>
+        private void JudgeLentFields(ImmutableHashSet<object> state, Expression call)
+        {
+            foreach(var site in SlotBorrowArguments.Of(call, context.Model.Clones))
+            {
+                if(SlotBorrowArguments.Location(site.Argument) is FieldReferenceExpression { Field: var field } lent && storage.Contains(field) && !state.Contains(field))
+                {
+                    context.Report(ProgramAnalysisDiagnostics.FieldReadBeforeAssignment, lent.Node, [lent], new NameValue(field.Name), new NameValue(constructor!.Name));
+                }
+            }
+
+            if(LocalFunctionReads.Entered(call) is not { Body: { } body } function)
+            {
+                return;
+            }
+
+            var lends = BodyWalker.DescendantsAndSelf(body).SelectMany(node => SlotBorrowArguments.Of(node, context.Model.Clones))
+                .Select(site => Storage(SlotBorrowArguments.Location(site.Argument))).OfType<Field>().Distinct();
+
+            foreach(var field in lends.Where(field => storage.Contains(field) && !state.Contains(field)))
+            {
+                context.Report(ProgramAnalysisDiagnostics.LocalFunctionReadsUnassigned, call.Node, [call], new NameValue(function.Name), new NameValue(field.Name));
+                return;
+            }
+        }
+
+        private static Field? Storage(Expression location)
+        {
+            return location switch
+            {
+                FieldReferenceExpression { Field: var field } => field,
+                MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult { Field: var field } } => field,
+                _ => null,
+            };
         }
 
         private IEnumerable<object> Written(Expression target)

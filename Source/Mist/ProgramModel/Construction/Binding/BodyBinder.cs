@@ -107,6 +107,7 @@ internal static class BodyBinder
 
         constructor.ChainedConstructor = choice.Selected;
         constructor.ChainParameterTypes = parameterTypes;
+        constructor.ChainWrittenRef = ArgumentBinder.RefFlags(argumentList);
     }
 
     /// <summary>
@@ -319,6 +320,7 @@ internal static class BodyBinder
             }
 
             statements.Add(StatementBinder.BindStatement(nodes[i], bindingCtx, context));
+            (bindingCtx.Scope as BodyScope)?.Settle();
         }
 
         return statements;

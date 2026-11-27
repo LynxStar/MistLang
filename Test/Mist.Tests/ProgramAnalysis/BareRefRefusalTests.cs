@@ -34,7 +34,7 @@ public sealed class BareRefRefusalTests
         Assert.Equal("MIST0509", diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
         Assert.Contains($"Cannot pass {passed} to bare ref parameter '{parameter}': a bare 'ref' carries no ownership", diagnostic.Message, StringComparison.Ordinal);
-        Assert.Contains("Lend it as 'borrowed' to change it in place, or pass it to an 'owned' parameter and take the replacement from an 'owned' return", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Contains("Lend it as 'borrowed' to change it in place or as 'borrowed ref' to let the callee replace it, or pass it to an 'owned' parameter", diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Fact]

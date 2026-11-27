@@ -125,7 +125,7 @@ internal sealed class LocalDemands
                 Demand(value, Declared(declaration.Local), value);
                 if(declaration.Local is { IsRef: true, IsReadonly: false })
                 {
-                    Path(OwnershipAnalyzer.Unwrapped(value), ThisTier.Borrowed, value);
+                    Path(OwnershipAnalyzer.Unwrapped(value), ThisTier.Borrowed, value, writes: true);
                 }
 
                 break;
@@ -183,7 +183,7 @@ internal sealed class LocalDemands
         if(ThisTiers.OwnedSlot(target) is not null)
         {
             Demand(value, ThisTier.Owned, value);
-            Path(target, ThisTier.Borrowed, target);
+            Path(target, ThisTier.Borrowed, target, writes: true);
         }
     }
 
@@ -201,6 +201,11 @@ internal sealed class LocalDemands
                 _ => ThisTier.None,
             };
             Demand(value, required, value);
+
+            if(taken is { IsRef: true, IsReadonly: false })
+            {
+                Path(OwnershipAnalyzer.Unwrapped(value), ThisTier.Borrowed, value, writes: true);
+            }
         }
     }
 
@@ -224,10 +229,14 @@ internal sealed class LocalDemands
         }
     }
 
-    private void Path(Expression leaf, ThisTier required, Expression site)
+    /// <summary>
+    /// A field path asks its root for borrowed at most (ownership-v3 Requirement 7.5). Reading a copyable field asks nothing,
+    /// but writing one, by a store, a writable <c>ref</c> or a slot borrow, changes its holder all the same.
+    /// </summary>
+    private void Path(Expression leaf, ThisTier required, Expression site, bool writes = false)
     {
         if(leaf is MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } && OwnedSlots.IsOwned(field, receiver.Type)
-            && OwnedSlots.IsOwnedValue(leaf.Type))
+            && (writes || OwnedSlots.IsOwnedValue(leaf.Type)))
         {
             var reached = required < ThisTier.Borrowed ? required : ThisTier.Borrowed;
             if(OwnershipAnalyzer.Unwrapped(receiver) is LocalReferenceExpression { Local: var root } && uses.TryGetValue(root, out var known))
@@ -236,7 +245,7 @@ internal sealed class LocalDemands
             }
             else
             {
-                Path(receiver, reached, site);
+                Path(receiver, reached, site, writes);
             }
         }
     }

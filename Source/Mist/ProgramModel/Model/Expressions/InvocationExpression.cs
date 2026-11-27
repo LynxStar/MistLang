@@ -58,5 +58,12 @@ internal sealed class InvocationExpression(
     /// </summary>
     public bool IsImplicit { get; init; }
 
+    /// <summary>
+    /// Which arguments were written <c>ref</c>, positionally, as <see cref="Construction.Binding.Expressions.ArgumentBinder.RefFlags"/>
+    /// read them for overload selection: emission reads the keyword off the parameter, so only a rule that judges what the
+    /// author wrote, such as a slot borrow needing its <c>ref</c>, reads this.
+    /// </summary>
+    public IReadOnlyList<bool> WrittenRef { get; init; } = [];
+
     public override IMistType Type { get; } = type;
 }

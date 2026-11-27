@@ -50,6 +50,7 @@ internal static class ProgramAnalysisRunner
         new TupleDisciplineAnalyzer(),
         new CloneFreshnessAnalyzer(),
         new TierAnalyzer(),
+        new SlotBorrowAnalyzer(),
         new DisciplineAnalyzer(),
         new OwnedFieldTypeAnalyzer(),
         new DeclarationTierAnalyzer(),

@@ -34,4 +34,6 @@ internal sealed class Constructor(
     public Constructor? ChainedConstructor { get; internal set; }
 
     public IReadOnlyList<IMistType>? ChainParameterTypes { get; internal set; }
+
+    public IReadOnlyList<bool> ChainWrittenRef { get; internal set; } = [];
 }

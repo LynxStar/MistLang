@@ -20,6 +20,11 @@ internal static class StatementBinder
 {
     public static Statement BindStatement(StatementNode statement, BindingContext ctx, BuilderContext context)
     {
+        if(statement is WhileStatementStatementNode or ForStatementStatementNode or ForeachStatementStatementNode)
+        {
+            BodyScope.Forget(ctx.Scope, OperandFacts.RefArgumentNames(statement));
+        }
+
         return statement switch
         {
             VariableDeclarationStatementStatementNode declaration => BindVariableDeclaration(declaration, ctx, context),

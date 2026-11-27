@@ -616,7 +616,7 @@ internal sealed partial class PurityFragments
         {
             Ownership = ownership,
             IsRef = isRef,
-            Parameter = new Parameter(name, type, new ParameterModifier(false, isRef, ownership)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) },
+            Parameter = new Parameter(name, type, new ParameterModifier(false, isRef, ownership, isRef ? ByRefDirection.Ref : ByRefDirection.None)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) },
         };
     }
 

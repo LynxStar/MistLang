@@ -387,6 +387,7 @@ internal static class ExpressionBinder
             parameterTypes)
         {
             ContextTypes = ContextBinding.TypesOf(choice.Selected, contextType => choice.Substitution.Apply(contextType, interner)),
+            WrittenRef = ArgumentBinder.RefFlags(argumentList),
         };
 
         return choice.FailureExpression is { } failure

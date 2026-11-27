@@ -118,6 +118,8 @@ internal sealed class ThisTiers
                 _ => ThisTier.None,
             };
 
+            demand = Max(demand, LendsLocation(node, receiver));
+
             if(demand > needed)
             {
                 needed = demand;
@@ -125,12 +127,46 @@ internal sealed class ThisTiers
         }
 
         var locals = LocalDemands.Of(body, this);
-        foreach(var local in locals.Candidates.Where(local => locals.ValuesOf(local).Any(value => LocalOwnership.SelectsThis(value, receiver))))
+        foreach(var local in ReachingThis(locals, receiver))
         {
             needed = Max(needed, FromPath(locals.Required(local)));
         }
 
         return needed;
+    }
+
+    /// <summary>
+    /// The candidates whose value is <c>this</c>, directly or through another such candidate, a tuple element of one
+    /// included: each stands for the receiver, so a <c>ref</c> local bound to a field of any of them is that field of
+    /// <c>this</c>, and what each is asked for is asked of the member.
+    /// </summary>
+    private static HashSet<LocalVariable> ReachingThis(LocalDemands locals, LocalVariable? receiver)
+    {
+        var reached = new HashSet<LocalVariable>(
+            locals.Candidates.Where(local => locals.ValuesOf(local).Any(value => LocalOwnership.SelectsThis(value, receiver))), ReferenceEqualityComparer.Instance);
+
+        for(var grew = true; grew;)
+        {
+            grew = false;
+
+            foreach(var local in locals.Candidates.Where(local => !reached.Contains(local)).ToList())
+            {
+                if(locals.ValuesOf(local).SelectMany(OwnershipAnalyzer.Selected).Any(leaf => leaf is LocalReferenceExpression { Local: var source } && reached.Contains(source)))
+                {
+                    grew |= reached.Add(local);
+                }
+            }
+        }
+
+        return reached;
+    }
+
+    private static ThisTier LendsLocation(object node, LocalVariable? receiver)
+    {
+        return node is InvocationExpression or NewExpression && (CallArguments.Of(node, OwnedSlots.Clones) ?? [])
+            .Any(pair => pair.Taken is { IsRef: true, IsReadonly: false } && IsOwnedPath(OwnershipAnalyzer.Unwrapped(SlotBorrowArguments.Location(pair.Argument)), receiver))
+            ? ThisTier.Borrowed
+            : ThisTier.None;
     }
 
     private static bool Sets(Expression target, LocalVariable? receiver)

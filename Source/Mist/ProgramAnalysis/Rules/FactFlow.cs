@@ -366,8 +366,8 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
 
             if(reading.Holder(ref state, arguments[i]) is { } holder)
             {
-                var value = FactReading.Fresh(ref state, arguments[i].Type, RefinementFindings.Display(arguments[i]), arguments[i].Node);
-                state = EndAliases(state with { Bindings = state.Bindings.Set(holder, value) }, holder);
+                var value = FactReading.Fresh(ref state, HolderType(holder) ?? arguments[i].Type, RefinementFindings.Display(arguments[i]), arguments[i].Node);
+                state = EndAliases(state with { Bindings = state.Bindings.Set(holder, value), StableHolders = state.StableHolders.Remove(holder) }, holder);
             }
             else
             {

@@ -246,7 +246,17 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
     private static void JudgeLend(AnalysisContext context, ThisTiers tiers, Expression call, Expression argument, Parameter parameter)
     {
+        if(SlotBorrowArguments.IsSlotBorrow(parameter, CallArguments.Callee(call) ?? ChainOwner(context, argument)))
+        {
+            return;
+        }
+
         JudgeAccess(context, tiers, call, argument, ThisTiers.LendTier(parameter), parameter.Name);
+    }
+
+    private static Method? ChainOwner(AnalysisContext context, Expression argument)
+    {
+        return context.MemberOf(argument) is Constructor { ChainedConstructor: { } chained } ? chained : null;
     }
 
     private static void JudgeAccess(AnalysisContext context, ThisTiers tiers, Expression call, Expression argument, ThisTier required, string target)

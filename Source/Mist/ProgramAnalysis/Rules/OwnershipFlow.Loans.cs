@@ -25,6 +25,11 @@ internal sealed partial class OwnershipFlow
             return locals.Of(local) switch { ThisTier.Borrowed => "borrowed", ThisTier.Frozen => "frozen", _ => "readonly ref" };
         }
 
+        if(local.Parameter is { Modifier: { IsRef: true, IsReadonly: false, Ownership: OwnershipKind.Borrowed } })
+        {
+            return Display(Lease.Slot);
+        }
+
         if(local.IsRef || local.Parameter is { Modifier.IsRef: true })
         {
             return local.IsReadonly || local.Parameter is { Modifier.IsReadonly: true } ? "readonly ref" : "ref";

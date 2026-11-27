@@ -104,7 +104,7 @@ internal sealed partial class OwnershipFlow
 
     internal static bool Changes(Pin pin, Place place, Action action, bool byLocation)
     {
-        var ending = action is Action.Move or Action.Write;
+        var ending = action is Action.Move or Action.Write or Action.SlotBorrow;
 
         if(ending && (place.Equals(pin.Place) || place.IsAncestorOf(pin.Place)))
         {

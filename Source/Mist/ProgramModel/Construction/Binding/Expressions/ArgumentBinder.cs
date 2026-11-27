@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
@@ -20,9 +21,9 @@ internal static class ArgumentBinder
     /// <summary>
     /// Which arguments were WRITTEN <c>ref</c>, positionally. Kept apart from the bound expressions
     /// because it is not a property of an expression -- the same expression is a different argument
-    /// depending on the keyword in front of it -- and because only overload SELECTION needs it.
-    /// Emission reads the keyword back off the parameter that was chosen, so nothing downstream of
-    /// the choice has to carry this.
+    /// depending on the keyword in front of it. Overload selection reads it, and the call records it
+    /// for the rules that judge what was written; emission reads the keyword back off the parameter
+    /// that was chosen.
     /// </summary>
     internal static IReadOnlyList<bool> RefFlags(ArgumentListNode? argumentList)
     {
@@ -75,6 +76,7 @@ internal static class ArgumentBinder
         }
 
         var expressions = argumentList.GetAllExpressions();
+        var written = RefFlags(argumentList);
         var bound = new List<Expression>(expressions.Length);
 
         for(var i = 0; i < expressions.Length; i++)
@@ -98,13 +100,29 @@ internal static class ArgumentBinder
             using(ctx.PushTargetType(target, targetFailures is not null && i < targetFailures.Count && targetFailures[i]))
             using(ctx.PushMethodGroupSettlement(settlesMethodGroups ? ValueOf(expressions[i]) : null))
             {
+                var argument = ExpressionBinder.BindExpression(expressions[i], ctx, context);
                 Add(
-                    ExpressionBinder.BindExpression(expressions[i], ctx, context), target,
+                    written[i] ? Lent(argument, ctx) : argument, target,
                     absorbing is { } slot && slot.Index == i ? slot : null, bound, context);
             }
         }
 
         return bound;
+    }
+
+    /// <summary>
+    /// A local passed by <c>ref</c> is lent as the slot it was declared as, whatever a <c>??=</c> narrowed its reads to, and
+    /// the callee may leave any value of that type in it (ownership-v3 Requirement 7.3), so the narrowing ends here.
+    /// </summary>
+    private static Expression Lent(Expression argument, BindingContext ctx)
+    {
+        if(argument is not LocalReferenceExpression { Local: var local } reference)
+        {
+            return argument;
+        }
+
+        BodyScope.Forget(ctx.Scope, local);
+        return reference.IsNarrowed ? new LocalReferenceExpression(reference.Node, local) : argument;
     }
 
     /// <summary>

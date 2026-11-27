@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -77,11 +76,11 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     break;
 
                 case InvocationExpression { Parameters: { } parameters } call:
-                    JudgeArguments(context, call.Arguments, parameters);
+                    JudgeArguments(context, call.Arguments, parameters, call.Signature);
                     break;
 
                 case NewExpression { Constructor: { } constructor } creation:
-                    JudgeArguments(context, creation.Arguments, constructor.ParametersList);
+                    JudgeArguments(context, creation.Arguments, constructor.ParametersList, constructor);
                     break;
 
                 case LambdaExpression { IsStatic: true } lambda:
@@ -130,34 +129,28 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void JudgeArguments(AnalysisContext context, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters)
+    private static void JudgeArguments(AnalysisContext context, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, Method? callee)
     {
         for(var i = 0; i < arguments.Count && i < parameters.Count; i++)
         {
             if(PositionDecision.ByReferenceArgument(parameters[i].Modifier) is { } position)
             {
-                JudgeReference(context, arguments[i], position, writable: PositionDecision.WritableArgument(parameters[i].Modifier) is not null);
+                JudgeReference(
+                    context, arguments[i], position, writable: PositionDecision.WritableArgument(parameters[i].Modifier) is not null,
+                    leaseRoots: SlotBorrowArguments.IsSlotBorrow(parameters[i], callee));
             }
         }
     }
 
-    private static void JudgeReference(AnalysisContext context, Expression source, string position, bool writable)
+    private static void JudgeReference(AnalysisContext context, Expression source, string position, bool writable, bool leaseRoots = false)
     {
         if(StorageLocations.NotALocation(source) is { } what)
         {
             context.Report(ProgramAnalysisDiagnostics.ReferenceToNonLocation, source.Node, [source], new NameValue(what), new EnumValue(position));
         }
-        else if(writable && PositionDecision.ReadonlyReference(source) is { } through)
+        else if(writable && ReadonlyStorage.Of(source, context.MemberOf(source), leaseRoots) is { } hit)
         {
-            context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, source.Node, [source], new NameValue(through), new EnumValue(position));
-        }
-        else if(writable && source is LocalReferenceExpression { Local.IsRef: false } bound && PositionDecision.Reassignment(bound.Local, context.MemberOf(source)) is { } reassigned)
-        {
-            ReportReadonly(context, reassigned, source.Node, bound, position);
-        }
-        else if(writable && source is ThisExpression self && !ThisTiers.IsValue(Requirement.Unrefined(self.Type)))
-        {
-            context.Report(ProgramAnalysisDiagnostics.ReadonlyVariableReassigned, source.Node, [source], new EnumValue("receiver"), new NameValue("this"), new EnumValue(position));
+            hit.Report(context, position);
         }
     }
 

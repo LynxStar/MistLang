@@ -313,7 +313,19 @@ internal sealed partial class OwnershipFlow
         foreach(var (argument, _, modifier) in pairs)
         {
             var taken = CallAction(argument, modifier);
+
+            if(taken is { } lending && RequiresLive(lending))
+            {
+                call = JudgeSlotBorrow(state, call, argument);
+                continue;
+            }
+
             var places = MovedSources(argument).Where(Stateful).ToList();
+
+            if(taken == Action.Write && places.Count == 0)
+            {
+                JudgeHolderWrite(state, call, argument);
+            }
 
             foreach(var place in places)
             {
@@ -448,11 +460,15 @@ internal sealed partial class OwnershipFlow
 
     private Place? InstalledHit(State state, Place place)
     {
-        return place.AncestorsAndSelf().FirstOrDefault(candidate =>
-            ValuesOf(state.Values, candidate).Any(value =>
-                (value is LocalVariable { IsContextBound: true } contextLocal
-                    && OwnershipAnalyzer.Substructural(contextLocal.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine)
-                || state.Installed.Values.Any(installed => installed.Contains(value))));
+        return place.AncestorsAndSelf().FirstOrDefault(candidate => Installed(state, candidate));
+    }
+
+    private bool Installed(State state, Place candidate)
+    {
+        return ValuesOf(state.Values, candidate).Any(value =>
+            (value is LocalVariable { IsContextBound: true } contextLocal
+                && OwnershipAnalyzer.Substructural(contextLocal.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine)
+            || state.Installed.Values.Any(installed => installed.Contains(value)));
     }
 
     private void JudgeComposite(State state, Place place, Expression at, Action action)
@@ -483,6 +499,9 @@ internal sealed partial class OwnershipFlow
     {
         return kind switch
         {
+            Lease.Slot => action != Action.Read,
+            Lease.Ref when action == Action.SlotBorrow => false,
+            _ when action == Action.SlotBorrow => true,
             Lease.Frozen => action is Action.Write or Action.Borrow or Action.Move,
             Lease.ReadonlyRef or Lease.Ref => action is Action.Borrow or Action.Move,
             Lease.Copied => action is Action.Borrow or Action.Move || (self && action == Action.Write),
@@ -526,6 +545,7 @@ internal sealed partial class OwnershipFlow
     {
         return held switch
         {
+            _ when action == Action.SlotBorrow => held != Held.Live,
             Held.Moved => action != Action.Write,
             Held.Borrowed => true,
             Held.Frozen or Held.Copied => action is Action.Write or Action.Borrow or Action.Move,
@@ -538,7 +558,7 @@ internal sealed partial class OwnershipFlow
     {
         return kind switch
         {
-            Lease.Borrowed => Held.Borrowed,
+            Lease.Borrowed or Lease.Slot => Held.Borrowed,
             Lease.Frozen => Held.Frozen,
             Lease.Copied => Held.Copied,
             _ => Held.ReadonlyRef,
@@ -617,6 +637,7 @@ internal sealed partial class OwnershipFlow
             Action.View => "view",
             Action.Freeze => "freeze",
             Action.Borrow => "borrow",
+            Action.SlotBorrow => "lend the slot of",
             _ => "move",
         };
     }
@@ -628,6 +649,7 @@ internal sealed partial class OwnershipFlow
             Lease.Frozen => "frozen",
             Lease.ReadonlyRef or Lease.Copied => "readonly ref",
             Lease.Ref => "ref",
+            Lease.Slot => "borrowed ref",
             _ => "borrowed",
         };
     }

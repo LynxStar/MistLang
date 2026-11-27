@@ -1,0 +1,746 @@
+# Requirements Document
+
+## Introduction
+
+This document specifies **Ownership v3**: only an owned type can be owned. It revises
+[ownership-v2](../ownership-v2/requirements.md), [owned-fields](../owned-fields/requirements.md),
+[deep-ownership-types](../deep-ownership-types/requirements.md) and
+[ownership-system](../ownership-system/requirements.md) wherever they disagree with it, and amends
+the other specs Requirement 16 lists. Where an earlier spec and this one conflict, this one holds.
+
+Ownership-v2 made ownership a property of a binding: any type could be held `owned`, and an ordinary
+type could carry `owned` fields. That left two holes:
+- a copy of a struct could duplicate an owned field;
+- an owned value could be handed out as a shared reference while it was still counted as owned.
+
+Both come from the same root. An owned field reached through a parent that is not itself owned
+cannot be trusted. So an owned field is worth something only when its parent is always owned, and a
+type whose instances must always be owned is an owned type.
+
+So ownership becomes a property of the type again:
+
+- An owned type is owned from the moment it is created, and every field it holds is owned or cannot
+  change.
+- An ordinary type is never owned, carries no ownership tier and holds no owned value.
+- A changeable owned value is never a shared reference, whether from a variable, a field or `this`.
+
+The design rests on three invariants, and every rule below enforces one of them:
+
+1. An owned object has exactly one owner, held in exactly one place.
+2. An owned place accepts only an object proven to be owned.
+3. No ownership level (owned, borrowed, frozen, readonly ref) is granted unless the source's state
+   proves it.
+
+The keywords make each proof local. A caller proves it may grant the level it passes; the callee
+trusts the keyword and does only what that level allows. No rule here walks a call graph or an
+object graph.
+
+**What this spec removes:**
+- ownership of ordinary types at the binding level (ownership-v2 Requirements 1 and 2,
+  deep-ownership-types Requirements 7 and 8);
+- owned values in fields of ordinary types (owned-fields Requirements 1 and 2, deep-ownership-types
+  Requirements 9.2 and 10);
+- partial moves out of fields (owned-fields Requirement 16);
+- every ownership tier on ordinary types, including purity's `frozen` inputs and `owned` returns of
+  ordinary types;
+- the any-type-with-a-Clone route into an owned type's fields (owned-fields Requirement 4.2).
+
+**What it adds:**
+- the slot borrow `borrowed ref`;
+- the exchange operators `:=:`, `:=` and `=:`;
+- ownership rules for inheritance, type patterns, async members and the .NET boundary;
+- a record of the gaps this spec opens, which generic disciplines must close before they land
+  (Requirement 14).
+
+**What stays:**
+- owned types, their moves and their lending tiers (`owned`, `borrowed`, `frozen`, `readonly ref`);
+- the ownership state truth table;
+- copying a struct into an owned place is a construction (ownership-v2 Requirement 6.11);
+- auto-clone (ownership-v2 Requirements 8.6 to 8.13);
+- the refusal of a bare `ref` for a changeable owned value (ownership-v2 Requirement 9.9);
+- this-tier inference (owned-fields Requirement 17);
+- zero runtime cost.
+
+## Glossary
+
+- **Owned_Type**: A type that is any of:
+  - a class or struct declared `owned`, `linear` or `affine` (linear and affine imply owned,
+    [drop-semantics](../drop-semantics/requirements.md) Requirement 1);
+  - a subclass of an Owned_Type;
+  - a union or tuple with an Owned_Value member (Requirement 4.4);
+  - a newtype, alias or refinement of an Owned_Type.
+- **Ordinary_Type**: Any type that is not an Owned_Type. Interfaces and other abstract types, `Func`
+  types, arrays, and every type parameter not constrained `owned`, `linear` or `affine` are ordinary.
+- **Unchangeable**: As ownership-v2 defines it. `int` and the other primitives are Owned_Types
+  (`readonly owned struct`) that are also Unchangeable.
+- **Copyable_Value**: A value of an Unchangeable type that is not `linear` or `affine` and has no
+  declared or synthesized `Drop()`. Any copy of it is a unique value.
+- **Owned_Value**: A value of an Owned_Type that is not a Copyable_Value. The restrictions of this spec
+  bind Owned_Values.
+- **Shared_Reference**: A reference with no ownership keyword. The compiler cannot know how many
+  holders it has, so it assumes the worst case.
+- **Tier**: One of `owned`, `borrowed`, `borrowed ref`, `frozen` or `readonly ref`.
+- **Lease**: A `borrowed`, `borrowed ref`, `frozen` or `readonly ref` binding or parameter. It refers
+  to an Owned_Value without owning it.
+- **Storage_Location**: As [ref-parameters](../ref-parameters/requirements.md) defines it: a local, a
+  parameter, a field or an array element. A property or an indexer is not a Storage_Location.
+- **Owning_Slot**: A Storage_Location that owns its contents:
+  - an owned local or an owned parameter;
+  - a `borrowed ref` parameter;
+  - a field of an Owned_Type reached through `this` in a member whose `this` tier is `owned` or
+    `borrowed`;
+  - a field of an Owned_Type reached through an owned, `borrowed` or `borrowed ref` binding.
+- **Object_Borrow**: `borrowed T`. It lends the object and returns the same instance to the lender.
+- **Slot_Borrow**: `borrowed ref T`. It lends the Storage_Location, so the callee may leave a different
+  value in it.
+- **Exchange_Operator**: `:=:` (swap), `:=` (take) or `=:` (replace).
+- **Fresh**: Said of a value an expression creates. That is:
+  - a construction;
+  - `default`;
+  - an array or collection literal;
+  - the result of a `Clone()` that Requirement 6.2 has verified;
+  - the result of a call to a member whose every return is Fresh.
+- **Gap**: A capability this spec removes that later work is required to restore.
+
+## Requirements
+
+### Requirement 1: Only Owned Types Are Owned
+
+**User Story:** As a Mist developer, I want ownership to be a property of the type, so that an owned
+value's whole graph is uniquely held and I can trust it without inspecting how it was built.
+
+#### Acceptance Criteria
+
+1. THE Compiler SHALL treat a type as owned if and only if it is an Owned_Type.
+2. Ownership SHALL be inherited:
+   - a subclass of an Owned_Type is an Owned_Type, with or without the `owned` modifier;
+   - IF an Owned_Type names an ordinary base class, THEN THE Compiler SHALL report a compile error.
+     Inside the base's members `this` would be a Shared_Reference.
+3. THE Compiler SHALL treat every value of an Owned_Type as owned from its creation. That covers:
+   - a construction;
+   - `default`;
+   - a Fresh `Clone()` result (Requirement 6);
+   - an `owned` return;
+   - a value an Exchange_Operator yields.
+4. IF the `owned` specifier is applied to a local, parameter, return or field whose type is an
+   Ordinary_Type, THEN THE Compiler SHALL report a compile error stating that only an owned type can
+   be owned.
+5. THE Compiler SHALL keep owned-fields Requirement 3: every field of an Owned_Type is owned without
+   the keyword.
+6. IF an instance field of an Ordinary_Type has an Owned_Value type, THEN THE Compiler SHALL report a
+   compile error. This is the removal of owned fields on ordinary types.
+7. IF a parameter of an Owned_Value type has no Tier, THEN THE Compiler SHALL report a compile error
+   naming the valid Tiers.
+8. A return of an Owned_Value type SHALL be `owned`, and THE Compiler SHALL report a compile error for
+   any other Tier or for no Tier. ownership-system Requirement 11.5 already forbids `readonly ref` and
+   `frozen` returns. Requirement 9.4 covers `ref` returns.
+9. WHEN a local of an Owned_Value type is declared without a Tier, whether written with `var` or with
+   an explicit type, THE Compiler SHALL infer its Tier as Requirement 13 states.
+10. IF a static field has an Owned_Value type, THEN THE Compiler SHALL report a compile error: a static
+    field is reachable from everywhere, so its value would be shared. This extends the existing
+    refusal of a static field marked `owned`.
+11. IF a member gives a parameter or a result no position for a Tier, THEN that member SHALL NOT take
+    or give an Owned_Value, and THE Compiler SHALL report a compile error. This covers:
+    - a local function's result;
+    - a lambda's parameter;
+    - a property;
+    - an indexer;
+    - an operator or cast parameter where the grammar takes no ownership specifier.
+12. THE Compiler SHALL apply none of Requirements 2, 5.2, 7.1, 9, 10, 11 and 12 to a Copyable_Value,
+    and SHALL NOT require a Tier on one.
+
+#### Example
+
+```mist
+public owned class Engine
+{
+    int Rpm;
+    public Engine(int rpm) { this.Rpm = rpm; }
+}
+
+public class Counter { int Count; }
+public class Garage { Engine Main; }                 // refused: an owned value in an ordinary type
+public owned class Turbo : Counter { }               // refused: an owned type with an ordinary base
+
+owned var e = new Engine(3000);                      // fine: owned from creation
+owned var c = new Counter();                         // refused: Counter is an ordinary type
+void Inspect(Engine e) { }                           // refused: an Engine parameter needs a tier
+int Read(readonly ref Engine e) { return 0; }        // fine
+```
+
+### Requirement 2: A Changeable Owned Value Is Never a Shared Reference
+
+**User Story:** As a Mist developer, I want every hand-out of an owned value as a shared reference
+refused, so that "owned" always means exactly one holder.
+
+#### Acceptance Criteria
+
+1. IF an Owned_Value would be bound, assigned, passed, returned, stored or captured where a
+   Shared_Reference is expected, THEN THE Compiler SHALL report a compile error. This applies whether
+   the value comes from a variable, a field or `this`.
+2. THE Compiler SHALL apply criterion 1 to every Ordinary_Type destination, including:
+   - a local, parameter or field typed as an interface or another abstract type;
+   - a `Func` type;
+   - a type parameter not constrained `owned`, `linear` or `affine`.
+
+   There is no dynamic dispatch over Owned_Values. Generic code constrained `owned` serves instead
+   (Requirement 5).
+3. IF a default implementation of an abstract type is called on an Owned_Value receiver, THEN THE
+   Compiler SHALL report a compile error. Inside it `this` is the abstract type, which is a
+   Shared_Reference. Implementing an abstract type stays permitted (Requirement 5.3).
+4. THE refusal in criterion 1 SHALL NOT end the source's ownership or change its state. This replaces
+   ownership-v2 Requirement 6.2, under which assigning an owned binding to an unrestricted binding was
+   a move.
+5. THE Compiler SHALL keep refusing a capture of an owned binding or a Lease, as
+   [first-class-functions](../first-class-functions/requirements.md) and
+   [local-functions](../local-functions/requirements.md) already require.
+6. Requirement 11.1 SHALL take precedence over criteria 1 and 2 for a parameter a .NET member
+   declares.
+
+### Requirement 3: No Ownership Tier on an Ordinary Type
+
+**User Story:** As a Mist developer, I want ownership keywords to apply only where ownership exists,
+so that a keyword never promises something the compiler cannot prove.
+
+#### Acceptance Criteria
+
+1. IF `owned`, `borrowed`, `borrowed ref` or `frozen` is applied to a local, parameter, return, field
+   or `Func`-typed variable whose type is an Ordinary_Type, THEN THE Compiler SHALL report a compile
+   error. A `frozen` loan needs an owner that can prove nothing else changes the object, and an
+   Ordinary_Type has no owner.
+2. ON an Ordinary_Type, `readonly ref` SHALL remain a readonly alias of a Storage_Location, with the
+   meaning ref-parameters and [clr-ref-interop](../clr-ref-interop/requirements.md) give it. It grants
+   no ownership Tier.
+3. A bare `ref` SHALL keep its ref-parameters meaning on every type. Ownership-v2 Requirement 9.9
+   continues to refuse it for an Owned_Value.
+4. THE Compiler SHALL remove ownership-v2 Requirements 2, 9.5 and 9.6 (method call and lending rules
+   for ordinary types on owned or unrestricted bindings), since no such binding exists any more.
+5. In [purity](../purity/requirements.md), a scope SHALL still own what it creates (the glossary entry
+   "Owned (by a scope)").
+   - A `frozen` input, an `owned` parameter and an `owned` return of an Ordinary_Type no longer exist.
+   - So a pure scope cannot hand a changeable ordinary object to a pure helper that reads it.
+   - It also cannot own an ordinary object a factory returns, except a Fresh `Clone()` result.
+   - These are Gap G1.
+
+   An author who needs a factory's result owned declares the type `owned`.
+
+#### Example
+
+```mist
+public static pure int Seeded()
+{
+    var l = new List<int>();   // the scope's own: it created l
+    l.Add(1);                  // a local member on its own instance
+    return l.Count;            // reading its own list
+}
+
+public static pure int Size(frozen List<int> xs) { return xs.Count; }   // refused: G1
+```
+
+### Requirement 4: Fields of an Owned Type
+
+**User Story:** As a type author, I want each field judged from its declared type's settled standing,
+so that an owned type's guarantee is decided at its declaration and never by walking the graph from
+the owner.
+
+#### Acceptance Criteria
+
+1. THE Compiler SHALL accept a field of an Owned_Type only when the field's declared type is one of:
+   - an Owned_Type;
+   - an Unchangeable type;
+   - a type parameter constrained `owned`, `linear` or `affine`.
+
+   Otherwise THE Compiler SHALL report a compile error at the field. The judgment SHALL read the
+   standing settled at the field type's own declaration, and SHALL NOT be recomputed from the owner.
+2. THE Compiler SHALL drop two earlier rules:
+   - the route owned-fields Requirement 4.2 allowed, a field of any type with a `Clone()`;
+   - ownership-v2 Requirement 5.5, which put no restriction on field types.
+3. A `linear` or `affine` type SHALL satisfy criterion 1 like every Owned_Type. The
+   [substructural-field-discipline](../substructural-field-discipline/requirements.md) matrix SHALL
+   apply on top. This narrows that spec's Requirements 1 and 9.2 and drop-semantics Requirement 11.3.
+   A linear or affine type can no longer hold:
+   - an ordinary changeable class;
+   - a `relevant` type;
+   - a `Task<T>`.
+
+   A `Task` is held by a `relevant` type instead.
+4. A union or tuple type that has an Owned_Value type among its members SHALL be owned, and each of
+   its other members SHALL satisfy criterion 1. Two consequences:
+   - `Node?`, which is `Node | void`, is owned when `Node` is.
+   - `(int, List<int>)` stays ordinary, because `int` is a Copyable_Value type.
+5. An array is an Ordinary_Type. So an Owned_Type cannot hold an array field, and an array cannot
+   hold Owned_Values. Both restrictions are Gap G3.
+
+#### Example
+
+```mist
+public owned class Node
+{
+    int Value;          // fine: Unchangeable
+    string Label;       // fine: Unchangeable
+    Node? Next;         // fine: a union of an owned type and void
+}
+
+public owned class Packet { byte[] Bytes; }                      // refused: an array is ordinary (G3)
+public linear class LinearTaskHolder<T> { Task<T> Pending; }     // refused: Task<T> is relevant
+public relevant class RelevantTaskHolder<T> { Task<T> Pending; } // fine: a relevant type is ordinary
+```
+
+### Requirement 5: Generic Code Over Owned Types
+
+**User Story:** As a Mist developer, I want to write generic code for owned types, so that helpers do
+not have to be repeated for each owned type.
+
+#### Acceptance Criteria
+
+1. A type parameter constrained `owned` (the existing constraint) SHALL accept an Owned_Type argument
+   that is neither `linear` nor `affine`. A linear or affine argument SHALL need the parameter
+   constrained `linear` or `affine`, so that generic code cannot forget a substructural obligation.
+   Inside the generic declaration, values of a parameter with any of the three constraints SHALL
+   follow every rule of this spec.
+2. IF an Owned_Value type is supplied for a type parameter with none of those constraints, THEN THE
+   Compiler SHALL report a compile error at the instantiation, except as criteria 3 and 4 state.
+   Examples are `List<Engine>`, `Result<Token, string>`, `Task<Engine>` and `Func<Engine, int>`.
+   These are Gaps G2 and G3.
+3. An Owned_Type MAY name an abstract type instantiated with an Owned_Value type in the list of
+   abstract types it implements, as in `public owned class Engine : IClonable<Engine>`. An Owned_Value
+   never reaches code typed against that abstract type (Requirement 2.2), so the instantiation only
+   checks the implementation.
+4. The intrinsic `ValueTask<TResult>` SHALL accept an Owned_Value type as `TResult`, because its
+   result is reachable only by consuming the linear task. Any other `TResult` SHALL satisfy
+   Requirement 4.1. So `ValueTask<Engine>`, `ValueTask<int>` and `ValueTask<void>` are accepted, and
+   `ValueTask<List<int>>` is refused (Gap G3).
+5. A generic Owned_Type's other type arguments SHALL satisfy Requirement 4.1.
+6. A type parameter whose discipline varies by instantiation, owned in one and ordinary in another, is
+   a generic discipline. Generic disciplines are out of scope.
+
+#### Example
+
+```mist
+public static owned T Fresh<T>(readonly ref T source) where T : owned, IClonable<T>
+{
+    return source.Clone();   // owned: a Fresh value of an owned type is owned
+}
+```
+
+### Requirement 6: Clone
+
+**User Story:** As a Mist developer, I want `Clone()` to give an exclusive, fully unique object for an
+owned type and a fresh object for an ordinary type, so that a clone is always safe to own or change.
+
+#### Acceptance Criteria
+
+1. An Owned_Type's `Clone()` SHALL return `owned T`, a fully unique copy. THE Compiler SHALL accept
+   it as implementing `IClonable<T>`, whose `Clone()` returns `T`. This revises ownership-v2
+   Requirement 8.1 and the exact-match rule of ownership-system Requirement 9.1 for this one case.
+2. An Ordinary_Type's `Clone()` SHALL return a Fresh `T`. THE Compiler SHALL verify that every return
+   in its body is Fresh, and SHALL report a compile error at any return that is not. For example,
+   `public Cache Clone() { return Shared; }` is refused.
+3. Every call to an Owned_Type's `Clone()` names the concrete type or a type parameter constrained
+   `owned`, `linear` or `affine`, and yields `owned T`. An Owned_Value never reaches code typed
+   against `IClonable<T>` (Requirement 2.2).
+4. THE purity analysis SHALL count a verified Fresh `Clone()` result as created by the scope, as it
+   counts `new`.
+5. Auto-clone (ownership-v2 Requirements 6.9, 8.2 to 8.4 and 8.6 to 8.13) SHALL apply when the source
+   of a move into an owned destination is a Lease of an Owned_Value. A clone is not a move, so
+   Requirement 9 does not refuse it. No shared source of an Owned_Type exists.
+6. THE Compiler SHALL keep ownership-v2 Requirement 6.11 for owned structs: copying one into an owned
+   place is a construction.
+7. Expressing criteria 1 and 2 in a single generic signature for `IClonable<T>` needs generic
+   disciplines. Until then the rule is stated per kind of type.
+
+### Requirement 7: Object Borrow and Slot Borrow
+
+**User Story:** As a Mist developer, I want `borrowed` to lend the object and `borrowed ref` to lend
+the slot, so that I can tell from the signature whether I get the same object back.
+
+#### Acceptance Criteria
+
+1. An Object_Borrow `borrowed T` SHALL lend the object, depending on the kind of type:
+   - **a class:** it lends the reference. The lender gets the same instance back; the instance may
+     have changed, and its owned fields may now hold new instances.
+   - **a struct:** it passes a copy, which is a clone.
+   - **a `linear` or `affine` struct:** it is lent as its Storage_Location and is never copied,
+     because a copy would duplicate a single-holder value (drop-semantics Requirement 1.8).
+2. In a member of an owned struct, `this` SHALL denote the receiver's Storage_Location. A member
+   whose `this` tier is `borrowed` changes the receiver, not a copy.
+3. A Slot_Borrow `borrowed ref T` SHALL lend the Storage_Location. The callee MAY change the value in
+   place, or leave a different value of the location's declared type in it. Afterwards the caller
+   SHALL keep only what that declared type guarantees. It forgets every other fact it held about the
+   location, including a narrowed type and the values of `init` members, as it would after `=`.
+4. THE Compiler SHALL accept only an Owning_Slot in the Live state as a Slot_Borrow argument. IF the
+   argument is the Storage_Location of a `borrowed`, `frozen` or `readonly ref` binding, THEN THE
+   Compiler SHALL report a compile error: that location holds a Lease, not ownership.
+5. A `borrowed ref` parameter MAY be passed on as `borrowed ref`, `borrowed`, `frozen` or
+   `readonly ref`. A `borrowed` parameter SHALL NOT be passed on as `borrowed ref`.
+6. The call site SHALL write `ref` before a Slot_Borrow argument, as in `Rotate(ref this.current)`.
+7. A Slot_Borrow SHALL apply only to Owned_Types (Requirement 3). On an Ordinary_Type a bare `ref`
+   serves.
+8. The specifier SHALL be written `borrowed ref`, in the order of `readonly ref`. A parameter written
+   `ref borrowed`, the order the parameter grammar accepts today, SHALL be reported as a compile
+   error naming `borrowed ref`. This revises ref-parameters Requirements 1.4 and 14.6, which warn that
+   `ref` with `borrowed` is redundant because "ref already implies a borrow". That text predates
+   ownership-v2 Requirement 9.9. `ref` with `frozen` keeps its warning.
+
+#### Example
+
+```mist
+public owned class Session
+{
+    int Id;
+    Session? Next;
+    public Session(int id) { this.Id = id; this.Next = void; }
+}
+
+void Rotate(borrowed ref Session s)
+{
+    owned Session old = s =: new Session(2);   // the caller's location now holds Session 2
+}
+
+void Steal(borrowed Session s)
+{
+    owned Session mine = s =: new Session(2);  // refused: s's own location holds a lease
+    owned Session? next := s.Next;             // fine: s's fields are owning slots
+}
+```
+
+### Requirement 8: The Exchange Operators
+
+**User Story:** As a Mist developer, I want to take a value out of a slot only by putting another in,
+so that no owned slot is ever empty and no intrinsic is needed.
+
+#### Acceptance Criteria
+
+1. THE grammar SHALL add the tokens `:=:`, `:=` and `=:`. None of them appears in a valid program
+   today.
+2. Each operand that an operator reads or writes SHALL be a Storage_Location named from the current
+   scope: a local, a parameter, a field path or an array element. A property or an indexer is not an
+   operand. A Storage_Location outside the current scope SHALL be reached only through a `borrowed ref`
+   parameter.
+3. **Swap.** `a :=: b;` SHALL be a statement that exchanges the contents of two writable
+   Storage_Locations of the same type. For an Owned_Value type they SHALL be two distinct Owning_Slots.
+4. **Take.** `a := b;` SHALL be a statement:
+   - it SHALL read `b`'s value, store `b`'s default in `b`, end the old value of `a` (criterion 6),
+     and then store the value read into `a`;
+   - `b`'s type SHALL be defaultable, and `T?` always is, since it fills with `void`;
+   - `a` and `b` SHALL be distinct;
+   - `a` MAY be a new local. Its declared type SHALL be `b`'s type (`owned Node? top := this.head;`),
+     or it is inferred from `b` (`owned var top := this.head;`).
+5. **Replace.** `slot =: value` SHALL be an expression:
+   - it SHALL evaluate `value`, then read the slot's old value, then store `value` in the slot, and
+     yield the old value;
+   - it SHALL have the precedence of `=` and associate to the right, so `old = s =: v` is
+     `old = (s =: v)`;
+   - a result that is not used SHALL end at the end of its statement (criterion 6).
+
+   A replace with a default value is a take written as an expression:
+   `new Node(value, this.head =: void)`.
+6. A value an operator ends, whether the old value of a take's receiver or an unused replace result,
+   SHALL be handled as a value reaching the end of its scope at that point, under drop-semantics'
+   scope-exit rules for its discipline. Where those rules would refuse a value's scope ending
+   unconsumed, the operator SHALL be refused.
+7. FOR an Owned_Value type, an Exchange_Operator is both a write and a move of each location it takes
+   from, so:
+   - each such location SHALL be an Owning_Slot in the Live state of the ownership truth table;
+   - each SHALL be writable, so not a `readonly` field and not an `init` member outside construction;
+   - the value put in SHALL be proven owned;
+   - the value the operator yields, or hands to the receiving location, SHALL be owned.
+8. FOR an Ordinary_Type, THE Compiler SHALL apply no ownership rule. Each location SHALL still be
+   writable, and take SHALL still need a defaultable type. `a[i] :=: a[j]` on an `int[]` is accepted.
+9. AFTER an Exchange_Operator writes a location, THE Compiler SHALL forget the facts it held about
+   that location, as it does after `=`.
+10. THE operators SHALL be lowered by the emitter. Standard SHALL NOT need an intrinsic or a library
+    function for swap, take or replace.
+
+#### Example
+
+```mist
+public owned class Stack
+{
+    Node? head;
+
+    public void Push(int value)
+    {
+        owned Node? rest := this.head;
+        this.head = new Node(value, rest);
+    }
+
+    public int? Pop()
+    {
+        owned Node? top := this.head;
+        if (top is Node node)
+        {
+            this.head :=: node.Next;
+            return node.Value;
+        }
+
+        return void;
+    }
+}
+
+public owned class Logger
+{
+    Page current;
+    public owned Page Rotate() { return this.current =: new Page(); }
+}
+```
+
+### Requirement 9: No Move Out of an Owning Slot Except by Exchange
+
+**User Story:** As a Mist developer, I want a field or a lent slot never left empty, so that an owned
+object is always complete.
+
+#### Acceptance Criteria
+
+1. IF code moves an Owned_Value out of a field or a `borrowed ref` parameter other than through an
+   Exchange_Operator, THEN THE Compiler SHALL report a compile error that names `:=` and `=:`. For
+   example, `owned var x = this.Field;` is refused. This removes partial moves and the composite Moved
+   state (owned-fields Requirement 16, criteria 2 to 8, 11 and 16).
+2. Criterion 1 SHALL NOT apply inside a type's own `Drop()`. That `Drop()` consumes the whole object,
+   and drop-semantics Requirements 10.7 and 12.2 let it consume the object's fields.
+3. Moving out of an owned local or an owned parameter SHALL keep the rules of ownership-v2
+   Requirement 6.
+4. A `ref` local, or a `ref`-returning call, that aliases a Storage_Location SHALL be judged as that
+   location, as main does since MIST-1717. A move through it is a move out of that location.
+   - IF a `ref` or `readonly ref` return would alias a location holding an Owned_Value, THEN THE
+     Compiler SHALL report a compile error. This extends ownership-v2 Requirement 9.9 to returns.
+5. Awaiting a task held in a field is a move out of that field, so criterion 1 applies to it. A field
+   that is awaited is declared optional and taken first:
+   `owned ValueTask<T>? pending := this.Pending;`.
+6. Taking an Owned_Type apart by consuming it is the pending design of Requirement 18. Until then the
+   Exchange_Operators and `Drop()` are the only ways a field's Owned_Value leaves its object.
+
+### Requirement 10: Type Patterns on Owned Values
+
+**User Story:** As a Mist developer, I want a type test to leave my value usable unless I ask to move
+it, so that testing never consumes by accident.
+
+#### Acceptance Criteria
+
+1. WHEN a type pattern `x is T name` matches an Owned_Value, THE Compiler SHALL bind `name` as a Lease
+   of `x` for the pattern's scope.
+   - **Tier:** the Lease's Tier is the Tier through which `x` is reached, capped at `borrowed`. For a
+     local or a parameter that is its own Tier. For a field it is the Tier of the binding, or of
+     `this`, through which the field is reached.
+   - **Grant:** the ownership truth table SHALL grant the Lease from `x`'s state, as it grants a
+     borrow, and `x` keeps ownership.
+2. WHEN the scrutinee is a temporary owned value, such as a call result, the pattern variable SHALL be
+   its owner, since nothing else holds it.
+3. WHEN the pattern is written `x is owned T name`, THE Compiler SHALL move `x` into `name` on a match.
+   `x` is consumed in the matching branch, and `name` is owned. `x` SHALL be an owned local, an owned
+   parameter or a temporary. A field is refused under Requirement 9.1.
+4. IF a property, positional or `var` subpattern binds an Owned_Value member, THEN THE Compiler SHALL
+   report a compile error. An example is `x is Node { Next: var rest }`. Lending a member apart from
+   its parent is out of scope.
+5. A tuple deconstruction declaration such as `var (a, b) = pair;` consumes the whole tuple and SHALL
+   remain permitted.
+6. `switch` statement and `switch` expression patterns SHALL follow criteria 1 to 4.
+
+### Requirement 11: The .NET Boundary
+
+**User Story:** As a Mist developer, I want owned values to cross into .NET only as unique copies or
+moves, so that .NET code can never alias an object Mist still counts as owned.
+
+#### Acceptance Criteria
+
+1. WHEN an Owned_Value is passed to a parameter a .NET member declares, of any type, THE Compiler SHALL
+   treat it as a move into an `owned` parameter: the argument is consumed. This covers `object`, an
+   interface, and a generic parameter. To keep the original, the caller passes a `Clone()`.
+2. IF a .NET-declared member is called on an Owned_Value receiver, THEN THE Compiler SHALL report a
+   compile error. Examples are `engine.ToString()` and the `ToString` call that `$"{engine}"` makes.
+   A Mist member serves instead.
+3. IF a .NET-declared member returns a value of an Owned_Value type, THEN THE Compiler SHALL report a
+   compile error, because nothing proves the value unique. The exception is an intrinsic type whose
+   contract the emitter supplies, such as `ValueTask<TResult>`, which .NET returns fresh for each call.
+4. A .NET `ref` parameter SHALL stay refused for an Owned_Value, under ownership-v2 Requirement 9.9.
+
+### Requirement 12: Async Members
+
+**User Story:** As a Mist developer, I want owned values and leases to stay sound across tasks, so that
+concurrency never duplicates an owner.
+
+#### Acceptance Criteria
+
+1. IF an async member's result is an Owned_Value type, THEN THE Compiler SHALL report a compile error.
+   Its task is a `Task<T>`, which may be awaited more than once
+   ([structured-concurrency](../structured-concurrency/requirements.md)), so the result would be handed
+   out more than once. This is part of Gap G3.
+2. A Lease passed to an async member SHALL last until the task that call produces is awaited, and the
+   lender SHALL stay in the corresponding lent state until then. In a sync context the call is awaited
+   at once, so the Lease ends with the call.
+3. An async block, or an expression under the `async` functor, SHALL NOT use an owned local or a
+   Lease of the enclosing scope except as an argument under criterion 2. Requirement 2.5 already
+   refuses a capture.
+
+### Requirement 13: Ownership Inference on Locals and Context Bindings
+
+**User Story:** As a Mist developer, I want `var` to infer the tier an owned local needs, never a
+shared reference.
+
+#### Acceptance Criteria
+
+1. THE Compiler SHALL keep owned-fields Requirement 18 for locals of an Owned_Value type, changing
+   criteria 2 and 4: the downgrade order is `owned`, `borrowed`, `frozen`, `readonly ref`, and stops
+   there. A Shared_Reference is never inferred.
+2. IF no Tier in that order fits a local's uses, THEN THE Compiler SHALL report a compile error at the
+   first use that is invalid under `readonly ref`.
+3. A local of an Ordinary_Type SHALL be a Shared_Reference, and no Tier SHALL be inferred for it. This
+   removes owned-fields Requirement 18.6, 18.7 and 18.10 for Ordinary_Types.
+4. A `with` binding of an Owned_Value SHALL be an owned local of its context, under
+   [structured-context](../structured-context/requirements.md)'s rules for installed values.
+
+### Requirement 14: Gaps This Spec Opens, and the Gate
+
+**User Story:** As the language owner, I want every capability this spec takes away recorded with the
+work that must restore it, so that the restoring work cannot land without it.
+
+#### Acceptance Criteria
+
+1. THE following SHALL be recorded as Gaps. Generic disciplines, which make a type parameter's
+   discipline follow its argument, are the work that restores each one.
+
+   | Gap | Lost | Probe that shows it is restored |
+   |---|---|---|
+   | G1 | A pure helper reading a changeable ordinary input, and a pure caller owning a generic container a factory returns | `pure int Size(frozen List<int> xs)` compiles and a pure scope calls it with a list it owns; a pure scope owns the `List<int>` an `owned List<int> Make()` returns |
+   | G2 | A `Result` carrying an owned payload ([exceptions](../exceptions/requirements.md) Requirement 2.6) | `Result<Token, string> Make(int id)` compiles where `Token` is linear, and inspecting it moves the payload once |
+   | G3 | Generic and array containers of owned values; owned containers of changeable ordinary payloads; functions and async results over owned values | `List<Engine>`, `Engine[]`, `Func<Engine, int>`, `ValueTask<List<int>>` and an async member returning `owned Engine` compile, and an owned type holds a `byte[]` field |
+
+2. THE spec that introduces generic disciplines SHALL include each probe in criterion 1 among its
+   acceptance criteria, and SHALL NOT be delivered until each probe passes.
+3. Until G2 is restored, a fallible function that creates an Owned_Value SHALL return a union such as
+   `Token | string`. A union follows its members' ownership (Requirement 4.4). Exceptions Requirement
+   2.6 is unmet in that interval.
+4. THE following SHALL be removed without a restoring work named. Each comes back only through a spec
+   of its own:
+   - a linear or affine type holding an ordinary changeable, `relevant` or `Task` field
+     (Requirement 4.3);
+   - dynamic dispatch over Owned_Values through an abstract type, including default implementations
+     (Requirements 2.2 and 2.3);
+   - an Owned_Type with an ordinary base class (Requirement 1.2);
+   - a static field of an Owned_Value type (Requirement 1.10);
+   - properties, indexers, local-function results and lambda parameters of an Owned_Value type
+     (Requirement 1.11);
+   - calling a .NET member on an Owned_Value, including `ToString` and interpolation
+     (Requirement 11.2).
+
+### Requirement 15: What Is Removed, and the Record for Owned Fields
+
+**User Story:** As a future designer, I want to know why owned fields on ordinary types were removed
+and what would justify bringing them back.
+
+#### Acceptance Criteria
+
+1. THE Compiler SHALL remove:
+   - owned values in fields of Ordinary_Types (owned-fields Requirements 1 and 2,
+     deep-ownership-types Requirements 9.2 and 10);
+   - partial moves (owned-fields Requirement 16);
+   - the binding-level ownership of ordinary types (ownership-v2 Requirements 1 and 2);
+   - shared bindings of owned types (deep-ownership-types Requirements 7 and 8).
+2. An owned field on an Ordinary_Type SHALL return only once a real case is stated: a type used both
+   ways, where only its owned instances need the field. A reintroduction SHALL meet all three of these
+   conditions:
+   - It SHALL NOT bring back the problem this spec solves: an owned field reached through a shared
+     parent cannot be trusted.
+   - It SHALL NOT make the owned field worthless, for example by making it unusable whenever its
+     parent is shared.
+   - It SHALL NOT avoid the problem while keeping the field valuable by a requirement identical to
+     owned types, such as forcing the parent always to be owned.
+
+### Requirement 16: Amendments to Other Specs
+
+**User Story:** As a reader of the specs, I want each earlier spec's conflicting text identified, so
+that I know which statement holds.
+
+#### Acceptance Criteria
+
+1. THE following passages SHALL be read as revised by this spec:
+
+   | Spec | Passages | Revised by |
+   |---|---|---|
+   | ownership-system | 3.5 to 3.8 and 4 to 7 (tiers on any type), 9.1 (exact specifier match), 14 (value types) | Requirements 3, 6.1 and 7.1 |
+   | deep-ownership-types | 7, 8, 9.2, 9.3 and 10 | Requirements 1, 2 and 15 |
+   | ownership-v2 | 1, 2, 4 (provenance on bindings of ordinary types), 5.5, 6.2, 8.1 to 8.4, 8.10, 8.11, 9.5, 9.6 and 12 | Requirements 1 to 6 |
+   | owned-fields | 1, 2, 4.2, 16, and 18.2, 18.4, 18.6, 18.7 and 18.10 | Requirements 4, 9, 13 and 15 |
+   | purity | `frozen` inputs, `owned` parameters and `owned` returns of ordinary types; Requirement 6.3 and 6.4 and the input table | Requirement 3.5; Gap G1 |
+   | substructural-field-discipline | 1 (a linear container holds any discipline) and 9.2 (`Task<T>` in a linear container) | Requirement 4.3 |
+   | drop-semantics | 11.3 (any type may contain relevant fields) | Requirement 4.3 |
+   | first-class-functions | 17 (any ownership specifier on a `Func` variable) | Requirement 3.1 |
+   | ref-parameters | 1.4 and 14.6 (`ref` with `borrowed` is redundant) | Requirement 7.8 |
+   | exceptions | 2.6 (an owned payload) | Unmet until Gap G2 is restored |
+
+2. Each spec in criterion 1 SHALL be edited to point to this spec at every passage it lists. Any
+   passage in those specs that grants ownership to an Ordinary_Type, puts a Tier or an owned value on
+   one, or permits a partial move SHALL be revised the same way, whether listed or not.
+
+### Requirement 17: Samples, Book and Baseline
+
+**User Story:** As a maintainer, I want every sample and book snippet that uses a removed feature
+rewritten or removed, so that `AllFeaturesV2` and the book state only what the language allows.
+
+#### Acceptance Criteria
+
+1. Every sample and book snippet that uses the ownership keywords SHALL be checked against this spec.
+   That is these samples:
+   - `AutomaticClone`
+   - `DropSemantics`
+   - `FullAccessibilityModel`
+   - `NewtypeClones`
+   - `OpenUnions`
+   - `Ownership` (including `StructCopyDemo.mist`)
+   - `Purity`
+   - `ReadonlyLocals`
+   - `ResourceTransfer`
+   - `ResultFoundation`
+   - `SubstructuralFieldDiscipline`
+
+   It is also the 36 book snippets under:
+   - `advanced/ownership`
+   - `advanced/purity`
+   - `advanced/drop-semantics`
+   - `advanced/nested-scoping`
+   - `advanced/readonly-contexts`
+   - `advanced/ref-parameters`
+   - `type-system/newtypes`
+
+   Each use this spec refuses SHALL be rewritten, or its demonstration removed.
+2. The changes already known are these:
+
+   | Where | What changes |
+   |---|---|
+   | `samples/Ownership/Program.mist` | Owned fields on ordinary types; the partial move at line 638; binding-level ownership of ordinary types |
+   | `samples/Ownership/StructCopyDemo.mist` | An owned field in an ordinary struct |
+   | `samples/AutomaticClone` | Owned fields on ordinary types |
+   | `samples/Purity/Program.mist` | `owned var` of `List`, `Counter` and `Dial`, and the `frozen List<int>` input (lines 47, 54, 61, 70 and 197) |
+   | `samples/NewtypeClones` and `samples/OpenUnions` | `owned T Clone()` on ordinary classes, which becomes a Fresh `T Clone()` |
+   | `samples/DropSemantics` and `samples/ResourceTransfer` | Linear parameters and returns with no Tier (Requirements 1.7 and 1.8) |
+   | `samples/SubstructuralFieldDiscipline` | `LinearHoldsPlain`, `AffineHoldsPlain`, `LinearHoldsRelevant`, `LinearTaskHolder<T>`, and `LinearValueTaskHolder<T>`'s awaited field (Requirement 9.5) |
+   | `samples/ResultFoundation/Resources.mist` | `Result<Token, string>` and `owned Result<int, Token>`, which become unions (Requirement 14.3) |
+
+3. THE baseline `samples/__baselines__/AllFeaturesV2.out` SHALL change only by the lines of the
+   demonstrations criterion 1 rewrites or removes. Each changed line SHALL be listed in the delivery's
+   evidence.
+4. `samples/Ownership` SHALL gain demonstrations once they are implemented, banked under
+   `samples/AGENTS.md`, of:
+   - the Slot_Borrow;
+   - the three Exchange_Operators;
+   - both pattern forms.
+
+### Requirement 18: Pending Design: Consuming Destructure
+
+**User Story:** As a Mist developer, I want to take an owned value apart by consuming it, so that I
+can move all of its fields out at once without exchanging each one.
+
+#### Acceptance Criteria
+
+1. Consuming destructure SHALL be designed after every other requirement of this spec is settled. It
+   is the spec's stretch goal.
+2. Its design SHALL keep the three invariants of the introduction. The source SHALL be consumed as a
+   whole, so no partially moved object remains. A type's own `Drop()` (Requirement 9.2) and tuple
+   deconstruction (Requirement 10.5) already consume a value this way.
+
+### Out of Scope
+
+- Generic disciplines: a type parameter whose discipline varies by instantiation (Requirement 5.6).
+- Named leases of an owned type's fields held apart from their parent. A field is still lent for the
+  length of a call made on it or with it.
+- Per-method `this` tiers beyond owned-fields Requirement 17 as it stands.

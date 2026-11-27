@@ -63,21 +63,40 @@ public sealed class ExtensionReceiverTierTests
         Assert.Contains("access to 'self'", refusal.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void AnOwnedMemberCannotHandItsReceiverOnAsAnOwnedValue()
+    [Theory]
+    [InlineData(SubstructuralDiscipline.Linear)]
+    [InlineData(SubstructuralDiscipline.None)]
+    public void AnOwnedMemberMovesItsReceiverOnceAsAMemberOfTheTypeMovesThis(SubstructuralDiscipline discipline)
     {
-        var block = Block(f.Ticket);
-        var take = Static("Take", f.Void, new Parameter("t", f.Ticket, new ParameterModifier(false, false, OwnershipKind.Owned))
+        var type = discipline == SubstructuralDiscipline.Linear ? f.Ticket : f.Engine;
+        var block = Block(type);
+        var take = Static("Take", f.Void, new Parameter("t", type, new ParameterModifier(false, false, OwnershipKind.Owned))
         {
             DeclarationNode = DeclarationFragments.At<ParameterNode>(37),
         });
-        var member = Member(block, "M", ThisTier.Owned, Run(Pass(take, Ref(block.Receiver!))), Run(Pass(take, Ref(block.Receiver!, 37))));
+        var twice = Member(block, "Twice", ThisTier.Owned, Run(Pass(take, Ref(block.Receiver!))), Run(Pass(take, Ref(block.Receiver!, 37))));
+        var once = Member(block, "Once", ThisTier.Owned, Run(Pass(take, Ref(block.Receiver!))));
         using var entered = Entered(block);
 
-        var found = Diagnose(member.Body!, member);
+        var found = Assert.Single(Diagnose(twice.Body!, twice));
 
-        Assert.Contains(found, diagnostic => diagnostic.Number.Value == "MIST0227" && diagnostic.Location is SourceRange { Offset: 37 });
-        Assert.Equal(2, found.Count(diagnostic => diagnostic.Number.Value == "MIST0264" && diagnostic.Message.Contains("'self' is the receiver", StringComparison.Ordinal)));
+        Assert.Equal("MIST0227", found.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(found.Location).Offset);
+        Assert.Empty(Diagnose(once.Body!, once));
+    }
+
+    [Fact]
+    public void ABorrowedMemberStillCannotHandItsReceiverOnAsAnOwnedValue()
+    {
+        var block = Block(f.Engine);
+        var take = Static("Take", f.Void, new Parameter("t", f.Engine, new ParameterModifier(false, false, OwnershipKind.Owned))
+        {
+            DeclarationNode = DeclarationFragments.At<ParameterNode>(37),
+        });
+        var member = Member(block, "M", ThisTier.Borrowed, Run(Pass(take, Ref(block.Receiver!))));
+        using var entered = Entered(block);
+
+        Assert.Contains(Diagnose(member.Body!, member), diagnostic => diagnostic.Number.Value == "MIST0264" && diagnostic.Message.Contains("'self' is the receiver", StringComparison.Ordinal));
     }
 
     [Fact]

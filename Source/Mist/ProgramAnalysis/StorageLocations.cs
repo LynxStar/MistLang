@@ -73,6 +73,17 @@ internal static class StorageLocations
         };
     }
 
+    /// <summary>
+    /// An extension block's receiver of an owned class stands where <c>this</c> stands in a member of the class
+    /// (<see cref="ThisTiers.Receiver"/>), so it is no more assignable than <c>this</c> is: rebinding it would leave the
+    /// caller's object behind with no owner and give the new one none either.
+    /// </summary>
+    public static string? NotAssignable(Expression target, object? member)
+    {
+        return NotAssignable(target) ?? (target is LocalReferenceExpression { Local: var local } && ReferenceEquals(local, ThisTiers.ExtensionReceiver(member))
+            && !ThisTiers.IsValue(Requirement.Unrefined(local.Type)) ? $"'{local.Name}'" : null);
+    }
+
     private static bool IsText(IMistType receiver)
     {
         return Requirement.Unrefined(receiver).FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName;

@@ -373,7 +373,17 @@ internal sealed class LocalOwnership
 
     public static IEnumerable<Place> Sources(Expression expression)
     {
-        return OwnershipAnalyzer.Selected(expression).Select(Place.Of).OfType<Place>()
+        return Holding(OwnershipAnalyzer.Selected(expression).Select(Place.Of));
+    }
+
+    public static IEnumerable<Place> Sources(Expression expression, LocalVariable? self, Func<LocalVariable, Expression?>? referent = null)
+    {
+        return Holding(OwnershipAnalyzer.Selected(expression).Select(leaf => Place.Of(leaf, self, referent)));
+    }
+
+    private static IEnumerable<Place> Holding(IEnumerable<Place?> places)
+    {
+        return places.OfType<Place>()
             .Where(place => place.IsRoot || !ThisTiers.IsValue(place.Type) || OwnedSlots.IsOwnedValue(place.Type) || OwnershipAnalyzer.Substructural(place.Type) != SubstructuralDiscipline.None)
             .Distinct();
     }

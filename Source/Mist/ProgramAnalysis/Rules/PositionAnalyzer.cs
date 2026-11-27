@@ -27,7 +27,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         {
             switch(node)
             {
-                case AssignmentExpression assignment when StorageLocations.NotAssignable(assignment.Target) is { } value:
+                case AssignmentExpression assignment when StorageLocations.NotAssignable(assignment.Target, context.MemberOf(assignment)) is { } value:
                     context.Report(ProgramAnalysisDiagnostics.NotAssignable, assignment.Target.Node, [assignment.Target], new NameValue(value));
                     break;
 
@@ -45,7 +45,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, assignment.Node, [target], new NameValue(through), new EnumValue("assigned to"));
                     break;
 
-                case CompoundAssignmentExpression compound when StorageLocations.NotAssignable(compound.Target) is { } value:
+                case CompoundAssignmentExpression compound when StorageLocations.NotAssignable(compound.Target, context.MemberOf(compound)) is { } value:
                     context.Report(ProgramAnalysisDiagnostics.NotAssignable, compound.Target.Node, [compound.Target], new NameValue(value));
                     break;
 

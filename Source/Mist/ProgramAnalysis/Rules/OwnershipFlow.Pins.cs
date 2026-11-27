@@ -1,0 +1,241 @@
+using System.Collections.Immutable;
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
+
+namespace Mist.ProgramAnalysis.Rules;
+
+/// <summary>
+/// Enforces <see cref="ProgramAnalysisDiagnostics.OperandChangedInCall"/> (ownership-v3 Requirement 7): a call's operand is
+/// pinned from the step that evaluates it to the call's own step, so what is evaluated in between, a nested call or an
+/// assignment among the later operands, cannot end or replace it. The operands of one call judged against each other at its
+/// step belong to <see cref="RefusedInCall"/>, so a pin covers only the steps between.
+/// </summary>
+internal sealed partial class OwnershipFlow
+{
+    internal sealed record Pin(Place Place, Action Action, bool Copied, bool ByLocation, object Call);
+
+    private Dictionary<Expression, (object Call, CallOperand Operand)>? pinSites;
+
+    private readonly HashSet<Expression> refusedInCall = new(ReferenceEqualityComparer.Instance);
+
+    private static State Unpinned(State state, FlowStep step)
+    {
+        return step.Kind == FlowStepKind.Evaluate && state.Pinned.ContainsKey(step.Node) ? state with { Pinned = state.Pinned.Remove(step.Node) } : state;
+    }
+
+    private State Pinning(State state, FlowStep step)
+    {
+        if(step is not { Kind: FlowStepKind.Evaluate, Node: Expression operand } || !PinSites().TryGetValue(operand, out var site))
+        {
+            return state;
+        }
+
+        var pins = PinnedPlaces(operand).Where(Stateful)
+            .Select(place => new Pin(place, site.Operand.Action, site.Operand.Copied, site.Operand.ByLocation, site.Call)).ToImmutableHashSet();
+
+        return pins.IsEmpty ? state : state with
+        {
+            Pinned = state.Pinned.SetItem(site.Call, state.Pinned.TryGetValue(site.Call, out var prior) ? prior.Union(pins) : pins),
+        };
+    }
+
+    private IEnumerable<Place> PinnedPlaces(Expression operand)
+    {
+        return locals.Selected(operand).Where(leaf => !refused.Contains(leaf)).SelectMany(leaf => LocalOwnership.Sources(leaf, self, Aliased)).Distinct();
+    }
+
+    private Dictionary<Expression, (object Call, CallOperand Operand)> PinSites()
+    {
+        if(pinSites is { } known)
+        {
+            return known;
+        }
+
+        var sites = new Dictionary<Expression, (object, CallOperand)>(ReferenceEqualityComparer.Instance);
+
+        foreach(var call in parents.Values.Distinct(ReferenceEqualityComparer.Instance).Where(IsCall))
+        {
+            foreach(var operand in CallOperands.Of(call, tiers))
+            {
+                _ = sites.TryAdd(operand.Operand, (call, operand));
+            }
+        }
+
+        return pinSites = sites;
+    }
+
+    private static bool IsCall(object node)
+    {
+        return node is InvocationExpression or NewExpression or ObjectInitializerAssignment { Add: not null } || CallArguments.IsOperatorCall(node);
+    }
+
+    private void JudgePins(State state, FlowStep step)
+    {
+        if(step.Kind != FlowStepKind.Evaluate || state.Pinned.IsEmpty)
+        {
+            return;
+        }
+
+        var pins = state.Pinned.Where(pair => !ReferenceEquals(pair.Key, step.Node)).SelectMany(pair => pair.Value).ToList();
+
+        if(pins.Count == 0)
+        {
+            return;
+        }
+
+        foreach(var (place, action, at, byLocation) in Acts(step.Node))
+        {
+            if(refusedInCall.Contains(at))
+            {
+                continue;
+            }
+
+            if(pins.FirstOrDefault(pin => Changes(pin, place, action, byLocation)) is { } pinned)
+            {
+                context.Report(
+                    ProgramAnalysisDiagnostics.OperandChangedInCall, at.Node, [at],
+                    new EnumValue(Verb(action)), new NameValue(place.Display), new NameValue(CallArguments.Callee(pinned.Call)?.Name ?? "the call"), new NameValue(pinned.Place.Display));
+                return;
+            }
+        }
+    }
+
+    internal static bool Changes(Pin pin, Place place, Action action, bool byLocation)
+    {
+        var ending = action is Action.Move or Action.Write;
+
+        if(ending && (place.Equals(pin.Place) || place.IsAncestorOf(pin.Place)))
+        {
+            return true;
+        }
+
+        if(action == Action.Borrow && place.IsAncestorOf(pin.Place))
+        {
+            return true;
+        }
+
+        if(!pin.Copied)
+        {
+            return false;
+        }
+
+        return (ending && pin.Place.IsAncestorOf(place))
+            || (action == Action.Borrow && byLocation && (place.Equals(pin.Place) || (pin.Place.IsAncestorOf(place) && ThroughValues(pin.Place, place))));
+    }
+
+    private static bool ThroughValues(Place ancestor, Place place)
+    {
+        return place.Path.Skip(ancestor.Path.Length).SkipLast(1).All(field => ThisTiers.IsValue(field.Type)) && ThisTiers.IsValue(ancestor.Type);
+    }
+
+    private IEnumerable<(Place Place, Action Action, Expression At, bool ByLocation)> Acts(object node)
+    {
+        switch(node)
+        {
+            case InvocationExpression invocation:
+                var receiver = ThisTiers.ReceiverOf(invocation) ?? invocation;
+                var acting = ReceiverAction(invocation, tiers);
+
+                foreach(var held in ReceiverPlaces(invocation).Where(Stateful))
+                {
+                    yield return (held, acting, receiver, ThisTiers.IsValue(held.Type));
+
+                    if(acting == Action.Borrow && invocation.Method is { } method)
+                    {
+                        foreach(var (field, use) in tiers.FieldUses(method))
+                        {
+                            if(use.HasFlag(FieldUse.Writes) && Place.Holds(field, held.Type))
+                            {
+                                yield return (held.Child(field), Action.Write, receiver, false);
+                            }
+                        }
+                    }
+                }
+
+                break;
+
+            case AssignmentExpression assignment:
+                foreach(var (target, value) in Deconstructions.Pairs(assignment))
+                {
+                    foreach(var act in Stores(target, value))
+                    {
+                        yield return act;
+                    }
+                }
+
+                break;
+
+            case CompoundAssignmentExpression compound:
+                foreach(var act in Stores(compound.Target, null))
+                {
+                    yield return act;
+                }
+
+                break;
+
+            case SwapExpression or ReplaceExpression:
+                foreach(var (target, value) in Exchanges.Stores(node))
+                {
+                    foreach(var act in Stores(target, value))
+                    {
+                        yield return act;
+                    }
+                }
+
+                break;
+        }
+
+        if(IsCall(node))
+        {
+            foreach(var (argument, _, taken) in CallArguments.Of(node, OwnedSlots.Clones) ?? [])
+            {
+                if(CallAction(argument, taken) is { } action and not Action.Read)
+                {
+                    foreach(var place in PinnedPlaces(argument).Where(Stateful))
+                    {
+                        yield return (place, action, argument, false);
+                    }
+                }
+            }
+        }
+    }
+
+    private IEnumerable<(Place Place, Action Action, Expression At, bool ByLocation)> Stores(Expression target, Expression? value)
+    {
+        if(Place.Of(target, self, Aliased) is { } slot)
+        {
+            yield return (slot, Action.Write, target, false);
+        }
+        else if(target is MemberAccessExpression { Member: PropertyResult, Receiver: var receiver } && Place.Nearest(receiver, self) is { } holder)
+        {
+            yield return (holder, Action.Borrow, target, ThisTiers.IsValue(holder.Type));
+        }
+
+        if(value is not null)
+        {
+            foreach(var moved in MovedSources(value).Where(source => Tracked(source)
+                && (TakesStore(target) || (target is LocalReferenceExpression { Local: var local } && MovesInto(local, source)))))
+            {
+                yield return (moved, Action.Move, value, false);
+            }
+        }
+    }
+
+    private static ImmutableDictionary<object, ImmutableHashSet<Pin>> JoinPins(
+        ImmutableDictionary<object, ImmutableHashSet<Pin>> left, ImmutableDictionary<object, ImmutableHashSet<Pin>> right)
+    {
+        foreach(var (call, pins) in right)
+        {
+            left = left.SetItem(call, left.TryGetValue(call, out var prior) ? prior.Union(pins) : pins);
+        }
+
+        return left;
+    }
+
+    private static bool SamePins(ImmutableDictionary<object, ImmutableHashSet<Pin>> left, ImmutableDictionary<object, ImmutableHashSet<Pin>> right)
+    {
+        return left.Count == right.Count && left.All(pair => right.TryGetValue(pair.Key, out var found) && pair.Value.SetEquals(found));
+    }
+}

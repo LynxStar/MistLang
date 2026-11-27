@@ -34,7 +34,7 @@ internal sealed partial class OwnershipFlow(
     IReadOnlyDictionary<object, object> parents,
     Method? owning,
     LocalOwnership? inferred = null,
-    bool ownedReceiver = false,
+    LocalVariable? self = null,
     IReadOnlySet<LocalVariable>? own = null,
     IReadOnlySet<Expression>? handOuts = null) : IFlowLattice<OwnershipFlow.State>
 {
@@ -42,12 +42,15 @@ internal sealed partial class OwnershipFlow(
 
     private readonly IReadOnlySet<Expression> refused = handOuts ?? new HashSet<Expression>();
 
+    private readonly RootTier? selfTier = self is null ? null : RootTiers.Of(self, inferred ?? LocalOwnership.Empty, tiers);
+
     public static readonly State Nothing = new(
         ImmutableDictionary<Place, Moved>.Empty,
         ImmutableDictionary.Create<LocalVariable, ImmutableHashSet<Loan>>(ReferenceEqualityComparer.Instance),
         ImmutableHashSet<Place>.Empty,
         ImmutableDictionary<Block, ImmutableHashSet<object>>.Empty,
-        ImmutableDictionary<Place, ImmutableHashSet<object>>.Empty);
+        ImmutableDictionary<Place, ImmutableHashSet<object>>.Empty,
+        ImmutableDictionary.Create<object, ImmutableHashSet<Pin>>(ReferenceEqualityComparer.Instance));
 
     internal enum Lease
     {
@@ -87,7 +90,8 @@ internal sealed partial class OwnershipFlow(
         ImmutableDictionary<LocalVariable, ImmutableHashSet<Loan>> Leases,
         ImmutableHashSet<Place> Complained,
         ImmutableDictionary<Block, ImmutableHashSet<object>> Installed,
-        ImmutableDictionary<Place, ImmutableHashSet<object>> Values);
+        ImmutableDictionary<Place, ImmutableHashSet<object>> Values,
+        ImmutableDictionary<object, ImmutableHashSet<Pin>> Pinned);
 
     public State Entry(SourceRoot root)
     {
@@ -105,7 +109,7 @@ internal sealed partial class OwnershipFlow(
             if(ForeignMembers.Taken(target.ParametersList[i], target, argument, OwnedSlots.Clones).Ownership == OwnershipKind.Owned
                 && !DeclarationTiers.Refuses(target.ParametersList[i], target, OwnedSlots.Clones))
             {
-                state = MovedSources(argument, HandOuts.For(argument, context), locals).Where(Tracked)
+                state = MovedSources(argument, HandOuts.For(argument, context), locals, self).Where(Tracked)
                     .Aggregate(state, (current, source) => current with { Moved = current.Moved.SetItem(source, new Moved(argument, Dropped: false)) });
             }
         }
@@ -132,7 +136,8 @@ internal sealed partial class OwnershipFlow(
             leases = leases.SetItem(recipient, leases.TryGetValue(recipient, out var prior) ? prior.Union(lease) : lease);
         }
 
-        return new State(moved, leases, left.Complained.Union(right.Complained), MergeValues(left.Installed, right.Installed), JoinValues(left.Values, right.Values));
+        return new State(moved, leases, left.Complained.Union(right.Complained), MergeValues(left.Installed, right.Installed), JoinValues(left.Values, right.Values),
+            JoinPins(left.Pinned, right.Pinned));
     }
 
     public bool Same(State left, State right)
@@ -143,10 +148,23 @@ internal sealed partial class OwnershipFlow(
             && left.Leases.All(pair => right.Leases.TryGetValue(pair.Key, out var loans) && pair.Value.SetEquals(loans))
             && left.Complained.SetEquals(right.Complained)
             && SameValues(left.Installed, right.Installed)
-            && SameValues(left.Values, right.Values);
+            && SameValues(left.Values, right.Values)
+            && SamePins(left.Pinned, right.Pinned);
     }
 
     public State Transfer(State state, FlowStep step)
+    {
+        state = Unpinned(state, step);
+
+        if(ImplicitSelf(step) is { } implicitSelf)
+        {
+            state = Settled(state, implicitSelf);
+        }
+
+        return Pinning(Transferred(state, step), step);
+    }
+
+    private State Transferred(State state, FlowStep step)
     {
         if(SnapshotAt(step) is { } snapshot)
         {
@@ -183,17 +201,8 @@ internal sealed partial class OwnershipFlow(
 
                 return declaration.Local.IsRef ? state : sources.Where(source => MovesInto(declaration.Local, source)).Aggregate(state, (current, source) => Move(current, source, initializer));
 
-            case { Kind: FlowStepKind.Evaluate, Node: Expression read } when Place.Of(read) is { } place:
-                if(state.Moved.ContainsKey(place))
-                {
-                    state = state with { Moved = state.Moved.Remove(place) };
-                }
-                else if(Has(state, place, Lease.Borrowed))
-                {
-                    state = state with { Complained = state.Complained.Add(place) };
-                }
-
-                return Install(state, read);
+            case { Kind: FlowStepKind.Evaluate, Node: Expression read } when PlaceOf(read) is { } place:
+                return Install(Settled(state, place), read);
 
             case { Kind: FlowStepKind.Bind, Variable: { } bound }:
                 state = BindValue(state, bound, PatternSource(step.Node), step.Node);
@@ -243,11 +252,11 @@ internal sealed partial class OwnershipFlow(
             case { Kind: FlowStepKind.Evaluate, Node: InvocationExpression invocation }:
                 state = MoveArguments(state, invocation);
 
-                if(ThisTiers.ReceiverOf(invocation) is { } receiver)
+                if(ReceiverPlaces(invocation) is { Count: > 0 } receivers)
                 {
-                    foreach(var held in MovedSources(receiver).Where(Tracked))
+                    foreach(var held in receivers.Where(Tracked))
                     {
-                        if(invocation.Method?.DeclaredThisTier == ThisTier.Owned || IsDrop(invocation))
+                        if(Consumes(invocation))
                         {
                             state = state with { Moved = Without(state.Moved, held).SetItem(held, new Moved(invocation.Node, IsDrop(invocation))) };
                         }
@@ -283,7 +292,7 @@ internal sealed partial class OwnershipFlow(
             return state;
         }
 
-        if(Place.Of(target) is { } slot)
+        if(PlaceOf(target) is { } slot)
         {
             state = state with { Moved = Without(state.Moved, slot).Remove(slot) };
         }
@@ -349,12 +358,32 @@ internal sealed partial class OwnershipFlow(
 
     private IEnumerable<Place> MovedSources(Expression value)
     {
-        return MovedSources(value, refused, locals);
+        return MovedSources(value, refused, locals, self);
     }
 
-    internal static IEnumerable<Place> MovedSources(Expression value, IReadOnlySet<Expression> refused, LocalOwnership? locals = null)
+    internal static IEnumerable<Place> MovedSources(Expression value, IReadOnlySet<Expression> refused, LocalOwnership? locals = null, LocalVariable? self = null)
     {
-        return (locals ?? LocalOwnership.Empty).Selected(value).Where(leaf => !refused.Contains(leaf)).SelectMany(LocalOwnership.Sources).Distinct();
+        return (locals ?? LocalOwnership.Empty).Selected(value).Where(leaf => !refused.Contains(leaf)).SelectMany(leaf => LocalOwnership.Sources(leaf, self)).Distinct();
+    }
+
+    private Place? PlaceOf(Expression expression)
+    {
+        return Place.Of(expression, self);
+    }
+
+    private bool IsSelf(LocalVariable local)
+    {
+        return self is not null && ReferenceEquals(local, self);
+    }
+
+    private State Settled(State state, Place place)
+    {
+        if(state.Moved.ContainsKey(place))
+        {
+            return state with { Moved = state.Moved.Remove(place) };
+        }
+
+        return Has(state, place, Lease.Borrowed) ? state with { Complained = state.Complained.Add(place) } : state;
     }
 
     private State Move(State state, Place place, Expression at)
@@ -398,27 +427,14 @@ internal sealed partial class OwnershipFlow(
 
     private Lease? LeaseOf(LocalVariable recipient)
     {
-        if(locals.Failed(recipient))
+        return RootTiers.Of(recipient, locals, tiers) switch
         {
-            return null;
-        }
-
-        if(locals.IsLoan(recipient))
-        {
-            return locals.Of(recipient) switch
-            {
-                ThisTier.Borrowed => Lease.Borrowed,
-                ThisTier.Frozen => Lease.Frozen,
-                _ when OwnedSlots.IsOwnedValue(recipient.Type) => Lease.Copied,
-                _ => Lease.ReadonlyRef,
-            };
-        }
-
-        return DeclarationTiers.Honoured(recipient, OwnedSlots.Clones) switch
-        {
-            OwnershipKind.Frozen => Lease.Frozen,
-            OwnershipKind.Borrowed => Lease.Borrowed,
-            _ => RefLease(recipient),
+            RootTier.Borrowed or RootTier.SlotLease => Lease.Borrowed,
+            RootTier.Frozen => Lease.Frozen,
+            RootTier.Copied => Lease.Copied,
+            RootTier.ReadonlyRef => Lease.ReadonlyRef,
+            RootTier.Owned when !recipient.IsRef => null,
+            _ => locals.Failed(recipient) ? null : RefLease(recipient),
         };
     }
 
@@ -441,7 +457,7 @@ internal sealed partial class OwnershipFlow(
 
         if(LocalOwnership.IsCandidate(recipient))
         {
-            return locals.Of(recipient) == ThisTier.Owned && locals.Of(source.Root) == ThisTier.Owned;
+            return locals.Of(recipient) == ThisTier.Owned && (IsSelf(source.Root) ? Tracked(source) : locals.Of(source.Root) == ThisTier.Owned);
         }
 
         return Place.Tracked(source) || DeclarationTiers.Honoured(recipient, OwnedSlots.Clones) == OwnershipKind.Owned;
@@ -454,7 +470,17 @@ internal sealed partial class OwnershipFlow(
 
     private bool Tracked(Place place)
     {
+        if(IsSelf(place.Root))
+        {
+            return selfTier == RootTier.Owned;
+        }
+
         return !locals.Failed(place.Root) && (Place.Tracked(place) || (LocalOwnership.IsCandidate(place.Root) && locals.Of(place.Root) == ThisTier.Owned) || locals.OwnsBinding(place.Root));
+    }
+
+    private bool Stateful(Place place)
+    {
+        return Tracked(place) || (IsSelf(place.Root) ? selfTier is not null : RootTiers.Of(place.Root, locals, tiers) is not null);
     }
 
     internal static bool Changeable(IMistType type)

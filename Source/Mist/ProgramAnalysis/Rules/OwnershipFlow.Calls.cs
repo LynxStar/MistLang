@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -69,7 +70,7 @@ internal sealed partial class OwnershipFlow
         return false;
     }
 
-    private static Action? CallAction(Expression argument, ParameterModifier taken)
+    internal static Action? CallAction(Expression argument, ParameterModifier taken)
     {
         return taken switch
         {
@@ -83,14 +84,14 @@ internal sealed partial class OwnershipFlow
         };
     }
 
-    private Action ReceiverAction(InvocationExpression invocation)
+    internal static Action ReceiverAction(InvocationExpression invocation, ThisTiers tiers)
     {
         if(invocation.Method is not { } method)
         {
             return Action.Read;
         }
 
-        if(method.DeclaredThisTier == ThisTier.Owned || IsDrop(invocation))
+        if(Consumes(invocation, tiers))
         {
             return Action.Move;
         }
@@ -101,5 +102,36 @@ internal sealed partial class OwnershipFlow
             ThisTier.Frozen => Action.Freeze,
             _ => Action.View,
         };
+    }
+
+    private static bool Consumes(InvocationExpression invocation, ThisTiers tiers)
+    {
+        return invocation.Method is { } method && (tiers.Required(method) == ThisTier.Owned || IsDrop(invocation));
+    }
+
+    private bool Consumes(InvocationExpression invocation)
+    {
+        return Consumes(invocation, tiers);
+    }
+
+    private IReadOnlyList<Place> ReceiverPlaces(InvocationExpression invocation)
+    {
+        if(ThisTiers.ReceiverOf(invocation) is { } receiver)
+        {
+            return [.. MovedSources(receiver)];
+        }
+
+        return self is not null && CallOperands.OnThis(invocation) ? [Place.Of(self)] : [];
+    }
+
+    private Place? ImplicitSelf(FlowStep step)
+    {
+        return self is not null && step is { Kind: FlowStepKind.Evaluate, Node: var node } && node switch
+        {
+            FieldReferenceExpression { Field.Modifiers.IsStatic: false } => true,
+            PropertyReferenceExpression { Property.Modifiers.IsStatic: false } => true,
+            InvocationExpression invocation => CallOperands.OnThis(invocation),
+            _ => false,
+        } ? Place.Of(self) : null;
     }
 }

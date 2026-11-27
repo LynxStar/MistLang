@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -36,6 +37,16 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
                     JudgeArguments(context, tiers, (Expression?)(node as NewExpression) ?? ((ObjectInitializerAssignment)node).Value, node);
                     break;
 
+                case CompoundAssignmentExpression compound:
+                    JudgeSetter(context, tiers, compound.Target);
+
+                    if(CallArguments.IsOperatorCall(compound))
+                    {
+                        JudgeArguments(context, tiers, compound);
+                    }
+
+                    break;
+
                 case Expression operation when CallArguments.IsOperatorCall(operation):
                     JudgeArguments(context, tiers, operation);
                     break;
@@ -52,9 +63,15 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
                     JudgeAccess(context, tiers, initializer, initializer, required, declaration.Local.Name);
                     break;
 
+                case AssignmentExpression { IsCoalescing: true } coalescing:
+                    JudgeSetter(context, tiers, coalescing.Target);
+                    break;
+
                 case AssignmentExpression { IsCoalescing: false } assignment:
                     foreach(var (target, value) in Deconstructions.Pairs(assignment))
                     {
+                        JudgeSetter(context, tiers, target);
+
                         if(target is LocalReferenceExpression { Local: var written })
                         {
                             _ = JudgeExtraction(context, value, written.IsRef ? OwnershipKind.Unrestricted : DeclarationTiers.Honoured(written, context.Model.Clones), byReference: false);
@@ -96,18 +113,49 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
     private static void JudgeReceiver(AnalysisContext context, ThisTiers tiers, InvocationExpression invocation, Method method)
     {
-        var receiver = ThisTiers.ReceiverOf(invocation);
+        if(ThisTiers.ReceiverOf(invocation) is { } receiver)
+        {
+            JudgeReceiver(context, tiers, invocation, receiver, receiver.Type, method.Name, tiers.Required(method));
+        }
+        else if(CallOperands.OnThis(invocation) && (method.DeclaringType ?? OwningType(context, invocation)) is { } declaring)
+        {
+            JudgeReceiver(context, tiers, invocation, null, declaring, method.Name, tiers.Required(method));
+        }
+    }
 
-        if(receiver is null || !OwnedTypes.IsOwnedType(receiver.Type, context.Model.Clones) || (ThisTiers.IsValue(receiver.Type) && !OwnedSlots.IsOwnedValue(receiver.Type)))
+    /// <summary>
+    /// A setter is a member of its receiver like a method is, at the tier a setter's body has (<see cref="ThisTiers.Source"/>),
+    /// so a write of a property is judged as a call of a borrowed member on the property's holder.
+    /// </summary>
+    private static void JudgeSetter(AnalysisContext context, ThisTiers tiers, Expression target)
+    {
+        var (receiver, property) = target switch
+        {
+            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false } found }, Receiver: var holder } => (holder, found),
+            PropertyReferenceExpression { Property: { Modifiers.IsStatic: false } found } => (null, found),
+            _ => (null, null),
+        };
+
+        if(property is not { Setter: not null } || ForeignMembers.Is(property) || (receiver?.Type ?? property.DeclaringType) is not { } holderType)
         {
             return;
         }
 
-        var required = tiers.Required(method);
-        var locals = LocalOwnership.For(context.RootOf(invocation) ?? invocation);
+        JudgeReceiver(context, tiers, target, receiver, holderType, property.Name, ThisTier.Borrowed);
+    }
+
+    private static void JudgeReceiver(AnalysisContext context, ThisTiers tiers, Expression at, Expression? receiver, IMistType type, string member, ThisTier required)
+    {
+        if(!OwnedTypes.IsOwnedType(type, context.Model.Clones) || (ThisTiers.IsValue(type) && !OwnedSlots.IsOwnedValue(type)))
+        {
+            return;
+        }
+
+        var locals = LocalOwnership.For(context.RootOf(at) ?? at);
         var provided = receiver switch
         {
-            ThisExpression or FieldReferenceExpression => tiers.Provided(receiver, context.MemberOf(invocation), context.RootOf(invocation)),
+            null => ThisTiers.Source(context.MemberOf(at), context.RootOf(at), tiers),
+            ThisExpression or FieldReferenceExpression => tiers.Provided(receiver, context.MemberOf(at), context.RootOf(at)),
             MemberAccessExpression { Member: FieldResult { Field: var field } } access when OwnedSlots.IsV2(field) || OwnedSlots.IsOwned(field, access.Receiver.Type)
                 => locals.Lends(receiver),
             _ => locals.Provided(receiver),
@@ -116,9 +164,20 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
         if(required > provided)
         {
             context.Report(
-                ProgramAnalysisDiagnostics.ThisTierMismatch, invocation.Node, [invocation, receiver],
-                new NameValue(method.Name), new EnumValue(ThisTiers.Display(required)), new NameValue(Display(receiver)), new EnumValue(ThisTiers.Display(provided)));
+                ProgramAnalysisDiagnostics.ThisTierMismatch, at.Node, receiver is null ? [at] : [at, receiver],
+                new NameValue(member), new EnumValue(ThisTiers.Display(required)), new NameValue(receiver is null ? "this" : Display(receiver)), new EnumValue(ThisTiers.Display(provided)));
         }
+    }
+
+    private static IMistType? OwningType(AnalysisContext context, InvocationExpression invocation)
+    {
+        return context.MemberOf(invocation) switch
+        {
+            Method { DeclaringType: { } type } => type,
+            Property { DeclaringType: { } type } => type,
+            Indexer { DeclaringType: { } type } => type,
+            _ => null,
+        };
     }
 
     private static void JudgeArguments(AnalysisContext context, ThisTiers tiers, Expression call, object? node = null)

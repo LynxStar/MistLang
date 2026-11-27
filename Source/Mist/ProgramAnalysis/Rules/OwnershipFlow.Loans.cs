@@ -9,6 +9,17 @@ internal sealed partial class OwnershipFlow
 {
     private string? NonOwningKind(LocalVariable local)
     {
+        if(IsSelf(local))
+        {
+            return selfTier switch
+            {
+                RootTier.Borrowed => "borrowed",
+                RootTier.Frozen => "frozen",
+                RootTier.ReadonlyRef => "readonly ref",
+                _ => null,
+            };
+        }
+
         if(locals.IsLoan(local))
         {
             return locals.Of(local) switch { ThisTier.Borrowed => "borrowed", ThisTier.Frozen => "frozen", _ => "readonly ref" };

@@ -73,13 +73,30 @@ public sealed class OwnedSlotThisTierTests
         var (reset, fields) = shape switch
         {
             "lends this" => (f.Body(f.Rig, "Reset", null, Run(Call(touch, This(f.Rig)))), new[] { f.First, f.Second }),
-            "binds this" => (f.Body(f.Rig, "Reset", null, Declare(me, This(f.Rig))), [f.First, f.Second]),
-            _ => (f.Body(f.Dog, "Reset", null, Run(Call(shed))), [f.Age, f.Legs]),
+            "binds this" => (f.Body(f.Rig, "Reset", ThisTier.Borrowed, Declare(me, This(f.Rig))), [f.First, f.Second]),
+            _ => (f.Body(f.Dog, "Reset", ThisTier.Borrowed, Run(Call(shed))), [f.Age, f.Legs]),
         };
 
         var uses = new ThisTiers().FieldUses(reset);
 
         Assert.All(fields, field => Assert.True(uses[field].HasFlag(FieldUse.Writes), field.Name));
+    }
+
+    [Theory]
+    [InlineData("binds this", null)]
+    [InlineData("calls a base member", null)]
+    [InlineData("binds this", ThisTier.Frozen)]
+    [InlineData("calls a base member", ThisTier.ReadonlyRef)]
+    public void ABodyBelowBorrowedWritesNoFieldThoughItReachesThisWhole(string shape, ThisTier? tier)
+    {
+        var me = Local("me", f.Rig, infers: true);
+        var shed = f.Method(f.Animal, "Shed", null);
+        var reset = shape == "binds this" ? f.Body(f.Rig, "Reset", tier, Declare(me, This(f.Rig))) : f.Body(f.Dog, "Reset", tier, Run(Call(shed)));
+
+        var uses = new ThisTiers().FieldUses(reset);
+
+        Assert.NotEmpty(uses);
+        Assert.All(uses.Values, use => Assert.Equal(FieldUse.Reads, use));
     }
 
     [Fact]

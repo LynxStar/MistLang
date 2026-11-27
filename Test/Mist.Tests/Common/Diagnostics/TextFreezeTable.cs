@@ -213,6 +213,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.PurityContractNotMet"] = "Member 'arg0' in type 'arg1' must be arg2 to satisfy the arg2 contract on 'arg3' of abstract 'arg4': it is arg5.",
         ["ProgramAnalysisDiagnostics.PureFunctionTypeUntestable"] = "'arg0' cannot be tested for or cast to 'arg1': a pure function type is a promise the runtime cannot see, so only a value whose static type already states it can be read as one.",
         ["ProgramAnalysisDiagnostics.PureFunctionTypeUntestableClosing"] = "Cannot close 'arg0' of 'arg1' with 'arg2': 'arg3' tests a value of type 'arg4' against 'arg5', and 'arg6' is a promise the runtime cannot see, so the test could read a plain function value as one.",
+        ["ProgramAnalysisDiagnostics.OperandChangedInCall"] = "Cannot arg0 'arg1' while the arguments of 'arg2' are evaluated: 'arg3' is already passed to it and could be ended or replaced. Compute it before the call.",
         ["ProgramAnalysisDiagnostics.StructBaseConstructorRequired"] = "Struct 'arg0' requires constructor arguments. Add ': base(...)' to the constructor of 'arg1'.",
         ["ProgramAnalysisDiagnostics.SwitchNotExhaustive"] = "Switch expression is not exhaustive. Missing cases: arg0",
         ["ProgramAnalysisDiagnostics.CastHasNoConversion"] = "No conversion is defined from 'arg0' to 'arg1'. A cast reaches only a type the value already is, or one a declared cast operator reaches; to narrow a value, test it with an 'is' pattern instead.",

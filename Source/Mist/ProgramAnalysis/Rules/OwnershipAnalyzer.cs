@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -29,7 +30,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
             var graph = context.GraphOf(root);
             var owning = OwningMethod(root, context.Model.Clones);
             var flow = new OwnershipFlow(context, tiers, DeclaringBlocks(root.Root), WithScopes.Of(root.Root), Parents(root.Root), owning, LocalOwnership.For(root.Root),
-                ownedReceiver: root.Member is Method { DeclaredThisTier: ThisTier.Owned }, handOuts: HandOuts.For(root.Root, context));
+                self: ThisPlaces.Root(root.Member, root.Root, tiers), handOuts: HandOuts.For(root.Root, context));
             flow.Judge(graph, flow.Entry(root));
 
             if(owning is { Body: { } body })
@@ -97,6 +98,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
         return Unwrapped(value) switch
         {
             ThisExpression => method?.DeclaredThisTier == ThisTier.Owned,
+            LocalReferenceExpression { Local: var receiver } when ReferenceEquals(receiver, ThisTiers.ExtensionReceiver(method)) => method?.DeclaredThisTier == ThisTier.Owned,
             FieldReferenceExpression field => OwnedSlots.IsV2(field.Field) || IsOwnDrop(method),
             MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => OwnedSlots.IsV2(found.Field) || IsOwnDrop(method),
             _ => false,

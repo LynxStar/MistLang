@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -48,9 +49,44 @@ internal sealed class Place : IEquatable<Place>
         };
     }
 
+    /// <summary>
+    /// The place an expression names in a body whose <c>this</c>, or extension receiver, is <paramref name="self"/>
+    /// (<see cref="Flow.ThisPlaces"/>): <c>this</c>, a bare field and <c>this.f</c> are rooted at it, a field is a child of
+    /// any root that holds state (a lease's included, by declared shape, since this overload cannot read inference), and a
+    /// non-parameter <c>ref</c> local is the place its <paramref name="referent"/> names. The self-less overload stays the
+    /// narrower reading that <see cref="LocalOwnership"/> anchors its inference on.
+    /// </summary>
+    public static Place? Of(Expression expression, LocalVariable? self, Func<LocalVariable, Expression?>? referent = null)
+    {
+        return OwnershipAnalyzer.Resolved(expression) switch
+        {
+            ResultIdentityExpression identity => Of(identity.Operand, self, referent),
+            ThisExpression when self is not null => Of(self),
+            LocalReferenceExpression { Local: { IsRef: true, Parameter: null } alias } when referent?.Invoke(alias) is { } aliased => Of(aliased, self, referent),
+            LocalReferenceExpression { Local: var local } => Of(local),
+            FieldReferenceExpression { Field: { Modifiers.IsStatic: false } field, Type: var type } when self is not null && Holds(field, field.DeclaringType)
+                => Of(self).Child(field, type),
+            MemberAccessExpression { Receiver: var receiver, Member: FieldResult { Field: var field }, Type: var type }
+                when Holds(field, receiver.Type) && Of(receiver, self, referent) is { } holder && Rooted(holder.Root, self) => holder.Child(field, type),
+            _ => null,
+        };
+    }
+
     public static Place? Nearest(Expression expression)
     {
         return Of(expression) ?? (expression is MemberAccessExpression access ? Nearest(access.Receiver) : null);
+    }
+
+    public static Place? Nearest(Expression expression, LocalVariable? self)
+    {
+        return Of(expression, self) ?? (expression is MemberAccessExpression access ? Nearest(access.Receiver, self) : null);
+    }
+
+    private static bool Rooted(LocalVariable root, LocalVariable? self)
+    {
+        return ReferenceEquals(root, self) || OwnershipAnalyzer.Tracked(root) || LocalOwnership.IsCandidate(root)
+            || DeclarationTiers.Honoured(root, OwnedSlots.Clones) is OwnershipKind.Borrowed or OwnershipKind.Frozen
+            || root.IsRef || root.Parameter is { Modifier.IsRef: true };
     }
 
     public static bool Tracked(Place place)

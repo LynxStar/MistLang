@@ -105,8 +105,8 @@ internal sealed class ThisTiers
         {
             var demand = node switch
             {
-                AssignmentExpression assignment when Deconstructions.Pairs(assignment).Any(pair => IsOwnedPath(pair.Target, receiver)) => ThisTier.Borrowed,
-                CompoundAssignmentExpression compound when IsOwnedPath(compound.Target, receiver) => ThisTier.Borrowed,
+                AssignmentExpression assignment when Deconstructions.Pairs(assignment).Any(pair => IsOwnedPath(pair.Target, receiver) || Sets(pair.Target, receiver)) => ThisTier.Borrowed,
+                CompoundAssignmentExpression compound when IsOwnedPath(compound.Target, receiver) || Sets(compound.Target, receiver) => ThisTier.Borrowed,
                 SwapExpression or ReplaceExpression when Exchanges.Written(node).Any(written => IsOwnedPath(written, receiver)) => ThisTier.Borrowed,
                 InvocationExpression { Method: { } callee } invocation when(invocation.Receiver is MemberAccessExpression { Receiver: var self } && IsSelf(self, receiver)) || IsImplicit(invocation)
                     => Max(Required(callee), Lent(invocation, receiver)),
@@ -130,6 +130,17 @@ internal sealed class ThisTiers
         }
 
         return needed;
+    }
+
+    private static bool Sets(Expression target, LocalVariable? receiver)
+    {
+        return target switch
+        {
+            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false, Setter: not null } }, Receiver: var holder }
+                => IsSelf(holder, receiver) || (IsOwnedPath(holder, receiver) && OwnedSlots.IsOwnedValue(holder.Type)),
+            PropertyReferenceExpression { Property: { Modifiers.IsStatic: false, Setter: not null } } => receiver is null,
+            _ => false,
+        };
     }
 
     public static bool IsSelf(Expression expression, LocalVariable? receiver)
@@ -209,6 +220,14 @@ internal sealed class ThisTiers
             foreach(var field in OwnedFieldsOf(method.DeclaringType))
             {
                 Record(found, field, writes: true);
+            }
+        }
+
+        if(method.DeclaringType is { } declaring && OwnedSlots.IsOwnedValue(declaring) && Required(method) < ThisTier.Borrowed)
+        {
+            foreach(var field in found.Keys.ToList())
+            {
+                found[field] = FieldUse.Reads;
             }
         }
 

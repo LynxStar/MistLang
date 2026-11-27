@@ -4,6 +4,8 @@
 
 This design introduces a compile-time ownership and reference system to the Mist language. The system adds five tiers of reference access — unrestricted (default), `readonly ref`, `frozen ref`, `ref`, and `owned` — that govern how variables interact with heap-allocated objects. All enforcement is purely compile-time; the emitted C# is identical whether annotations exist or not.
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.** The tiers apply only to owned types. An ordinary type carries no tier, and its references are shared references.
+
 The implementation spans the full compiler pipeline:
 
 1. **Lexer** — Three new keyword tokens: `owned`, `frozen`, `ref`

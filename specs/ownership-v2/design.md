@@ -4,6 +4,8 @@
 
 Ownership v2 is a redesign of the Mist ownership system (v1: `deep-ownership-types`). The defining shift is that **ownership is a property of a binding, not of a type**. Any class or struct can be held in an `owned var` binding and gain unique-ownership tracking. The `owned` modifier on a type declaration survives, but its meaning changes from a *structural field restriction* ("every field must itself be an owned type") to a *behavioral cooperation contract* ("the type author guarantees that every field assignment inside this type's methods and constructors comes from an owned source").
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.1 and 15.1.** Ownership is a property of the type again. Only an owned type can be owned, and binding-level ownership of ordinary types is removed.
+
 This redesign collapses what v1 implemented as several scattered, independently-enforced rules into a **single move-boundary enforcement point**. In v1, "this value must be owned" was checked separately at owned-binding initialization, at owned-field assignment, and at owned-parameter passing — each with its own provenance logic. In v2, every site where a value must move into an owned destination routes through **one resolver** that asks a single question: *is the source already owned? If not, can it be cloned via `IClonable<T>`? If neither, error.* (Requirement 6 AC 9.)
 
 The system remains entirely compile-time. All ownership annotations are erased in emitted C#; the only runtime artifact v2 introduces is the occasional `.Clone()` call inserted at a move boundary (Requirement 14, Requirement 8 AC 8).

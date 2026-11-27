@@ -2,6 +2,8 @@
 
 ## Introduction
 
+[Ownership-v3](../ownership-v3/requirements.md) revises this spec: only an owned type can be owned. Where the two conflict, ownership-v3 holds. Each revised passage carries a note saying what holds now.
+
 This document specifies the requirements for adding drop semantics to the Mist programming language. The feature introduces substructural type modifiers (`affine`, `linear`, `relevant`) as first-class concepts, a unified `Drop()` method for deterministic cleanup, and compile-time enforcement of drop discipline.
 
 The design unifies cleanup into a single mechanism: the `Drop()` method. The type's substructural discipline determines when and how many times `Drop()` fires. There is no IDisposable vs IDroppable split — one method, different guarantees based on the type modifier.
@@ -192,7 +194,9 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 1. IF a non-owned type declares a field of an affine or linear type, THEN THE Compiler SHALL report a compile-time error: "Non-owned type '{TypeName}' cannot contain {affine|linear} field '{FieldName}'. Aliasing the container would violate the single-holder invariant of the field."
 2. THE Compiler SHALL permit owned types (including affine and linear types) to contain affine or linear fields.
 3. THE Compiler SHALL permit any type to contain relevant fields (relevant types are aliasable and idempotent — no invariant violation).
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 4.3.** An owned type, a linear or affine type included, cannot hold a relevant field. An ordinary type, a `relevant` type included, still may.
 4. THE Compiler SHALL permit any type to contain unrestricted fields.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 4.1.** An owned type holds an unrestricted field only when the field's type is Unchangeable. An ordinary type still may hold any unrestricted field.
 
 ### Requirement 12: Fields Can Only Be Dropped Inside Container's Drop
 

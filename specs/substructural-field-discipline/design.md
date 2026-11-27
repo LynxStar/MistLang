@@ -256,6 +256,8 @@ After removal, `Task<T>` (relevant discipline) and `ValueTask<T>` (linear discip
 - ValueTask in linear container → ✓ (linear holds anything)
 - ValueTask in affine/relevant/unrestricted → ✗
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 4.3.** A linear container does not hold every discipline: it cannot hold a `Task<T>`, a `relevant` type or an ordinary changeable class.
+
 ## Data Models
 
 ### TypeParameterConstraints (extended)

@@ -2,9 +2,13 @@
 
 ## Introduction
 
+[Ownership-v3](../ownership-v3/requirements.md) revises this spec: only an owned type can be owned. Where the two conflict, ownership-v3 holds. Each revised passage carries a note saying what holds now.
+
 This document specifies the requirements for **Ownership v2** — a second-generation ownership system for the Mist programming language. This is a redesign of the existing deep ownership system (spec: `deep-ownership-types`) based on fundamental design insights discovered during implementation.
 
 **Core semantic shift:** Ownership moves from a type-level property to an instance/binding-level property. Any type can be owned at the binding level via `owned var`. The `owned` keyword on types survives with a new meaning: a cooperation contract where the type author guarantees that all mutations maintain ownership invariants internally.
+
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.1 and 15.1.** Ownership is a property of the type again. Only an owned type can be owned, and `owned` on a binding of an ordinary type is a compile error.
 
 **What this redesign changes:**
 - Removes the v1 owned-type field restriction (all fields must be owned types)
@@ -29,11 +33,16 @@ This document specifies the requirements for **Ownership v2** — a second-gener
 ## Glossary
 
 - **Owned_Binding**: A variable declaration using `owned var x = ...` or `owned T x = ...`. The binding guarantees the variable is the unique owner of the value and its entire object graph. Valid for any type (owned or non-owned).
+  > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 1.4.** An owned binding is valid only for an owned type.
 - **Owned_Type**: A class or struct declared with the `owned` modifier. The type author guarantees cooperation with ownership semantics — all field assignments inside the type come from move operations or fresh allocations. This is a contract, not a field restriction.
+  > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1 and 4.1.** An owned type is owned from its creation, and each of its fields has an owned type, an Unchangeable type or a type parameter constrained `owned`, `linear` or `affine`.
 - **Non_Owned_Type**: A type without the `owned` modifier. When held in an owned binding, non-owned types appear readonly — only direct field assignment (with provenance proof) and readonly methods are available.
+  > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.1.** An ordinary type is never held in an owned binding and carries no tier.
 - **Cooperation_Contract**: The guarantee an owned type author makes: the compiler verifies that all field assignments inside the type's methods come from owned sources (parameters declared `owned`, constructor calls, or owned-returning functions). No external aliases leak into the object graph through mutations.
 - **Field_Assignment_Provenance**: The rule that when assigning to a field of an owned-bound instance, the source must be owned (move from an owned binding, constructor call, or owned-returning function). If the source is not owned but implements `IClonable<T>`, the compiler implicitly calls `.Clone()` to produce an owned value.
+  > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 4.1 and 6.5.** Provenance binds only the fields of an owned type. Implicit cloning applies only when the source is a lease of an owned value; no shared source of an owned type exists.
 - **IClonable**: An interface `IClonable<T>` that bridges from shared to owned. When assigning to an owned destination from a non-owned source, if the type implements `IClonable<T>`, `.Clone()` produces a fresh owned value.
+  > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 6.** No shared source of an owned type exists, so `Clone()` does not bridge a shared value into ownership. An owned type's `Clone()` returns `owned T`; an ordinary type's returns a Fresh `T`.
 - **Unchangeable**: Said of a type whose values cannot change once constructed: a value type none of whose fields holds a Changeable_Object, `string`, an enum, `void`, or a `readonly` type that holds nothing changeable.
 - **Changeable_Object**: An object whose type is not Unchangeable.
 - **Readonly_Method**: A method that does not mutate any field of `this`. Determined by readonly inference or explicit annotation.
@@ -48,6 +57,8 @@ This document specifies the requirements for **Ownership v2** — a second-gener
 
 ### Requirement 1: Owned Binding — Non-Substructural Types Can Be Owned
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.4 and 15.1.** Only an owned type can be held in an owned binding. `owned` on a binding of an ordinary type is a compile error, so binding-level ownership of ordinary types is removed.
+
 **User Story:** As a Mist developer, I want to declare any non-substructural type as owned at the binding level, so that I can get unique ownership guarantees regardless of whether the type is declared `owned`.
 
 #### Acceptance Criteria
@@ -55,11 +66,15 @@ This document specifies the requirements for **Ownership v2** — a second-gener
 1. WHEN a variable is declared with the `owned` specifier (e.g., `owned var x = new Foo()`), THE Parser SHALL attach an owned ownership specifier to the variable declaration node.
 2. WHEN a variable is declared with the `owned` specifier and an explicit type (e.g., `owned Foo x = new Foo()`), THE Parser SHALL attach an owned ownership specifier to the variable declaration node.
 3. WHEN an owned binding is declared with an initializer whose type is a non-substructural type (an unrestricted type or a type declared `owned`), THE Type_Checker SHALL accept the declaration — the type does not need to be declared `owned`.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 1.4.** The type must be an owned type. An ordinary type is refused.
 4. IF an owned binding is declared with an initializer whose type is a substructural type (`linear`, `affine`, or `relevant`), THEN THE Type_Checker SHALL report a compile error indicating that the `owned` binding specifier cannot be applied to substructural types — those types already carry their own usage discipline through drop semantics, and layering ownership tracking on top is neither necessary nor sound.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1 and 3.1.** A `linear` or `affine` type is an owned type, so `owned` applies to it. A `relevant` type is an ordinary type, so `owned` on it stays a compile error.
 5. WHEN an owned binding is declared, THE Type_Checker SHALL verify that the initializer is a value-producing expression that yields unique ownership: a constructor call (`new`), a call to a function returning an owned value, or a move from another owned binding (see Requirement 6 for move rules including implicit cloning).
 6. IF an owned binding is declared with an initializer that does not yield unique ownership AND cannot be resolved via move semantics (Requirement 6), THEN THE Type_Checker SHALL report a compile error indicating that an owned binding requires a uniquely-owned value.
 
 ### Requirement 2: Method Call Rules — Non-Owned Types on Owned Bindings
+
+> **Removed by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.4.** No owned binding of an ordinary type exists, so these method call rules have nothing to apply to.
 
 **User Story:** As a Mist developer, I want the compiler to restrict what methods I can call on an owned binding of a non-owned type, so that mutable operations that could break ownership invariants are prevented without requiring the type to opt in.
 
@@ -82,13 +97,17 @@ This document specifies the requirements for **Ownership v2** — a second-gener
 
 ### Requirement 4: Field Assignment Provenance
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.4 and 4.1.** Provenance binds only the fields of an owned value, which accept only a value proven owned. An ordinary type is never owned, so its field assignments carry no provenance rule.
+
 **User Story:** As a Mist developer, I want the compiler to enforce that when I assign to a field of an owned-bound instance, the source value is also owned, so that non-owned aliases cannot leak into the owned graph.
 
 #### Acceptance Criteria
 
 1. WHEN assigning to a field of an instance held in an owned binding, THE Type_Checker SHALL require that the source expression yields an owned value: a move from an owned binding, a constructor call (`new`), or a call to a function returning `owned T`. Move semantics (Requirement 6) apply — including implicit cloning for non-owned sources that implement `IClonable<T>`.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 6.5.** Implicit cloning applies only when the source is a lease of an owned value.
 2. IF the source expression for a field assignment on an owned-bound instance is a reference type that is not owned and cannot be resolved via move semantics (Requirement 6), THEN THE Type_Checker SHALL report a compile error indicating that field assignment on an owned binding requires an owned source.
 3. WHEN the source expression is a value type (struct), THE Type_Checker SHALL judge it by Requirement 6 AC 11: a copy of a struct is a construction from its fields, which needs no provenance of its own beyond what its `owned` fields hold. Linear and affine structs instead obey the single-holder moves in [drop-semantics Requirement 1.8](../drop-semantics/requirements.md#requirement-1-substructural-type-modifiers).
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 6.6.** This holds for owned structs. An ordinary struct is never owned and holds no owned field.
 4. WHEN the source expression is a primitive type, THE Type_Checker SHALL permit the assignment without provenance restriction.
 
 ### Requirement 5: Owned Type Declaration — Cooperation Contract
@@ -100,8 +119,10 @@ This document specifies the requirements for **Ownership v2** — a second-gener
 1. WHEN a class is declared with the `owned` modifier (e.g., `owned class Foo`), THE Parser SHALL attach an owned type modifier to the type declaration node.
 2. WHEN a struct is declared with the `owned` modifier (e.g., `owned struct Bar`), THE Parser SHALL attach an owned type modifier to the type declaration node.
 3. WHEN a type is declared `owned`, THE Type_Checker SHALL verify the cooperation contract: all field assignments inside the type's methods and constructors must have sources that are owned. Move semantics (Requirement 6) apply — including implicit cloning for non-owned sources that implement `IClonable<T>`.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 6.5.** Implicit cloning applies only when the source is a lease of an owned value.
 4. IF a method body or constructor in an owned type assigns to a field from a non-owned source that cannot be resolved via move semantics (Requirement 6), THEN THE Type_Checker SHALL report a compile error identifying the assignment, the non-owned source, and explaining that owned types must maintain ownership invariants in all mutations.
 5. THE Type_Checker SHALL NOT restrict what field types an owned type can have — any type is permitted as a field in an owned type.
+   > **Removed by [ownership-v3](../ownership-v3/requirements.md) Requirements 4.1 and 4.2.** A field of an owned type has an owned type, an Unchangeable type or a type parameter constrained `owned`, `linear` or `affine`. Any other field type is a compile error.
 6. IF the `owned` modifier is applied to an interface or trait declaration, THEN THE Type_Checker SHALL report a compile error stating that the `owned` modifier cannot be applied to interfaces or traits.
 
 ### Requirement 6: Owned Binding — Move Semantics
@@ -112,6 +133,7 @@ This document specifies the requirements for **Ownership v2** — a second-gener
 
 1. WHEN an owned binding is assigned to another owned binding (e.g., `owned var y = x`), THE Type_Checker SHALL treat this as a move — the source binding becomes dead and inaccessible.
 2. WHEN an owned binding is assigned to an unrestricted binding (e.g., `var y = x`), THE Type_Checker SHALL treat this as a move — the source binding becomes dead, and the destination holds the value without ownership tracking.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 2.1 and 2.4.** Assigning an owned value to a shared reference is a compile error. Nothing moves: the source keeps its ownership and its state. A local declared with `var` infers a tier instead (ownership-v3 Requirement 13).
 3. WHEN an owned binding is passed to a parameter marked `owned`, THE Type_Checker SHALL move ownership to the callee and mark the caller's binding as dead.
 4. IF code reads, writes, passes as an argument, or takes a reference to an owned binding after it has been moved, THEN THE Type_Checker SHALL report a use-after-move error identifying the binding name, the move location, and the invalid access location.
 5. WHEN an owned binding is moved in one branch of a conditional but not another, THE Type_Checker SHALL treat the binding as moved at the join point after the conditional.
@@ -119,8 +141,10 @@ This document specifies the requirements for **Ownership v2** — a second-gener
 7. WHEN a method returns an `owned` value, THE Type_Checker SHALL transfer ownership to the receiving binding at the call site.
 8. A move SHALL only be permitted when the variable is in the **Live** state. IF the variable is in LentReadonly, LentFrozen, LentRef, or Moved state, THE Type_Checker SHALL reject the move.
 9. WHENEVER a move into an owned destination is required and the source is not already owned, THE Compiler SHALL check if the source type implements `IClonable<T>`. IF it does, THE Compiler SHALL automatically insert a `.Clone()` call to produce a fresh owned value. IF it does not, THE Type_Checker SHALL report a compile error. This is the single mechanism by which non-owned values become owned — it applies uniformly to all owned binding initializations, field assignments on owned instances, and owned parameter passing.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 6.5.** Implicit cloning applies only when the source is a lease of an owned value. No shared source of an owned type exists.
 10. THE Type_Checker SHALL treat a `default(T)` expression, and a bare `default` literal where the target type is known (e.g., `owned T x = default`), as a value that yields unique ownership — `default` produces a freshly-allocated, fully-independent value graph (recursive `__CreateDefault()` with only literal leaf values), so it is a valid owned source equivalent to a constructor call.
 11. WHEN the source of a move into an owned destination is a value type (struct), THE Type_Checker SHALL judge the copy as a construction from the source's fields, so the copy is a fresh value. A field that is not `owned` is copied as a constructor argument is, and may share its object as such a field may in any construction. An `owned` field that holds a Changeable_Object, in the struct or in a struct or tuple it holds, SHALL be read as [owned-fields Requirement 2](../owned-fields/requirements.md#requirement-2-owned-field-access-through-shared-vs-owned-parent) reads an owned field: when the source is owned the copy moves it (6.1 to 6.3), and otherwise it is cloned. IF such a field must be cloned and its type does not implement `IClonable<T>`, THEN THE Type_Checker SHALL report a compile error naming the field and its type. An Unchangeable struct therefore needs nothing, its copy already being its clone (Requirement 8 AC 8). Linear and affine structs instead obey the single-holder moves in [drop-semantics Requirement 1.8](../drop-semantics/requirements.md#requirement-1-substructural-type-modifiers).
+    > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.6 and 6.6.** This holds for owned structs. An ordinary struct cannot hold an owned value, so it has no `owned` field to move or clone.
 
 ### Requirement 7: Ownership State Transition Rules
 
@@ -161,21 +185,29 @@ The following truth table defines the permitted actions for each variable owners
 #### Acceptance Criteria
 
 1. THE standard library SHALL define an `IClonable<T>` interface with a single method: `public owned T Clone()`.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 6.1 and 6.2.** An owned type's `Clone()` returns `owned T` and implements `IClonable<T>`, whose `Clone()` returns `T`. An ordinary type's `Clone()` returns a Fresh `T`, and every return in its body must be Fresh.
 2. WHEN assigning to an owned destination (owned binding or field of an owned-bound instance) from a non-owned source, THE Type_Checker SHALL check if the source type implements `IClonable<T>`.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 6.5.** The non-owned source is a lease of an owned value: a `borrowed`, `frozen` or `readonly ref` binding. No other non-owned source of an owned type exists.
 3. IF the source type implements `IClonable<T>`, THE Type_Checker SHALL accept the assignment — `.Clone()` is invoked (implicitly or explicitly) to produce a fresh owned value.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 6.5.** This applies when the source is a lease of an owned value.
 4. IF the source type does not implement `IClonable<T>` and the source is not already owned, THEN THE Type_Checker SHALL report a compile error indicating that the value cannot be proven unique and suggesting implementation of `IClonable<T>`.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 6.5.** This error stays for a lease whose type cannot be cloned. A shared reference of an ordinary type never moves into an owned destination.
 5. WHEN the source of a move into an owned destination is a value held in a lent tier (`borrowed`, `frozen`, or `readonly ref`) whose type implements `IClonable<T>`, THE Compiler SHALL implicitly insert a `.Clone()` call to produce a fresh owned value. Cloning from a lent reference SHALL NOT consume or move the underlying value — the lender retains its value after the lend returns.
 6. THE Compiler SHALL auto-derive `IClonable<T>`, providing its `Clone()`, for a class or struct declared in Mist source that declares no `Clone()` of its own, WHEN every instance field of the type and of each of its base classes is one of:
    - a field whose type is Unchangeable;
    - an `owned` field ([owned-fields Requirements 1](../owned-fields/requirements.md#requirement-1-owned-field-declaration--syntax-and-parsing) and [3](../owned-fields/requirements.md#requirement-3-owned-type-implies-all-fields-are-owned), so every field of an Owned_Type), whose type implements `IClonable<T>` by declaration, by conformance or by auto-derivation;
+     > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 1.6.** An ordinary type holds no owned field, so this case covers only the fields of an owned type.
    - a field whose type is a struct or a tuple each of whose fields meets this criterion.
 
    A union or optional field is judged constituent by constituent, `void` always meeting the criterion. The bootstrap value types (`Int32`, `Boolean`, `Float64`, etc.) and `String` SHALL implement `IClonable<T>` as base cases. A constructed generic type is judged with its type arguments substituted, so `Box<int>` can derive where `Box<Style>` does not; a type parameter that stands unsubstituted meets the criterion only where its constraints make every argument meet it.
 7. WHEN an instance field of a type, or of one of its base classes, does not meet 8.6, THE Compiler SHALL NOT auto-derive `IClonable<T>` for that type. In particular a field that is not `owned` and holds a Changeable_Object prevents it: another field may hold the same object, or the field may lead back to the object being cloned, and whether a copy shares or duplicates that object is the developer's decision. The developer makes the field `owned` or implements `Clone()`, or the type is not clonable.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.6 and 4.1.** An `owned` field on an ordinary type is a compile error, so its author implements `Clone()` or the type is not clonable.
 8. THE CSharp_Emitter SHALL emit `.Clone()` calls where implicit cloning occurs, except for a value type that holds no Changeable_Object, whose copy already is the clone.
 9. THE auto-derived `Clone()` SHALL return a fully unique copy: no Changeable_Object reachable from the copy is reachable from the original. An object whose `Clone()` is declared rather than derived, one reached through an abstract type included, is copied by calling that `Clone()`. How the copy is made is left to the emitter.
 10. WHEN a class that has subclasses auto-derives, its `Clone()` SHALL copy the value's actual class: a `Dog` held as an `Animal` is copied as a `Dog`, every field of `Dog` included, and the result is typed `owned Animal`. The class SHALL auto-derive only when it and every subclass, direct or indirect, meet 8.6; a subclass that does not SHALL prevent the derivation for each of its base classes. A subclass that derives has its own `Clone()`, returning its own type; a call binds by the receiver's declared type, as for any member, and either copies the actual class.
+    > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 6.1 and 6.2.** An owned class's `Clone()` returns `owned T`. An ordinary class's `Clone()` returns a Fresh `T`, so a `Dog` held as an `Animal` is still copied as a `Dog`, and the result is a Fresh `Animal`, not an `owned Animal`.
 11. WHEN a type declares a parameterless `Clone()`, THE Compiler SHALL call it wherever the type is cloned and SHALL NOT auto-derive one. What it copies is the developer's to decide; its `owned` return is held to the rule for every owned-returning member, so the value it returns must be one nothing else holds. A class whose base class declares `Clone()` SHALL NOT auto-derive one either, since its own would redeclare an inherited member.
+    > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 6.1 and 6.2.** On an owned type the declared `Clone()` returns `owned T`. On an ordinary type it returns `T`, and THE Compiler verifies that every return in its body is Fresh.
 12. A `Drop()` method, or a `linear`, `affine` or `relevant` modifier, SHALL neither cause nor prevent auto-derivation.
 13. An auto-derived `Clone()` SHALL be callable as a declared one is, SHALL satisfy `IClonable<T>` wherever a conformance is required, a constraint included, and SHALL be the type's `Clone` for [newtypes Requirement 10](../newtypes/requirements.md#requirement-10-conversions-of-a-mutable-class-source).
 
@@ -190,12 +222,16 @@ The following truth table defines the permitted actions for each variable owners
 3. WHEN an owned binding is lent as `readonly ref`, THE Type_Checker SHALL transition the owner to the LentReadonly state.
 4. WHEN an owned binding is passed to an `owned` parameter, THE Type_Checker SHALL mark the source binding as moved.
 5. WHEN an unrestricted binding is passed to a `readonly ref` parameter, THE Type_Checker SHALL permit the call.
+   > **Removed by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.4.** No shared reference to an owned value exists. On an ordinary type, `readonly ref` is a readonly alias of a storage location and grants no tier (ownership-v3 Requirement 3.2).
 6. WHEN an unrestricted binding is passed to a `borrowed` or `frozen` parameter, THE Type_Checker SHALL report an error indicating that an unrestricted binding cannot guarantee exclusive access.
+   > **Removed by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.4.** `borrowed` and `frozen` apply only to an owned type. On an ordinary type they are compile errors at the declaration.
 7. IF an owned binding already has an outstanding `borrowed` loan and code attempts a second lend of any tier, THEN THE Type_Checker SHALL report an error.
 8. WHILE an owned binding has one or more outstanding `frozen` loans, THE Type_Checker SHALL permit additional `frozen` or `readonly ref` loans but SHALL reject a `borrowed` loan or a move. (Note: the restriction on borrowed loans and moves applies only while frozen loans are actually outstanding — once all frozen loans expire, the binding returns to Live state and all actions are permitted.)
 9. WHEN an owned binding, or an `owned` field ([owned-fields Requirements 1](../owned-fields/requirements.md#requirement-1-owned-field-declaration--syntax-and-parsing) and [3](../owned-fields/requirements.md#requirement-3-owned-type-implies-all-fields-are-owned)), whose type is not Unchangeable is passed to a bare `ref` parameter, including a CLR by-ref parameter projected as `ref` ([clr-ref-interop Requirement 2](../clr-ref-interop/requirements.md#requirement-2-project-clr-ref-parameters-as-mist-ref-parameters)), THE Type_Checker SHALL report an error. A bare `ref` carries no ownership semantics, so the callee could keep the object or store a shared one back into the binding or field, and it would no longer be the object's sole owner. To change the value in place the developer lends it as `borrowed`; to replace it, the developer passes it to an `owned` parameter and receives the new value from an `owned` return. An owned binding or owned field whose type is Unchangeable MAY be passed to a bare `ref` parameter, since nothing changeable can be shared through it.
 
 ### Requirement 10: Removal of v1 Owned-Type Field Restriction
+
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 4.** An owned type has a field restriction again: each field has an owned type, an Unchangeable type or a type parameter constrained `owned`, `linear` or `affine`.
 
 **User Story:** As a Mist type author, I want owned types to be free to declare any field type, so that the cooperation contract focuses on behavioral safety rather than structural restriction.
 
@@ -218,6 +254,8 @@ The following truth table defines the permitted actions for each variable owners
 
 ### Requirement 12: Removal of Struct Ownership Inference
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.1 and 3.1.** No struct is inferred owned, as criterion 1 states. A struct is held `owned` only when it is an owned type; `owned` on an ordinary struct is a compile error, so criteria 2 and 4 are removed.
+
 **User Story:** As a Mist developer, I want struct ownership inference removed because any type can now be owned at the binding level, making inference unnecessary.
 
 #### Acceptance Criteria
@@ -234,13 +272,17 @@ The following truth table defines the permitted actions for each variable owners
 #### Acceptance Criteria
 
 1. WHEN a mutable method is called on a non-owned type held in an owned binding, THE Type_Checker SHALL report an error identifying the method name, the type name, and explaining that non-owned types appear readonly in owned bindings.
+   > **Removed by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.4.** Requirement 2 is removed, so this diagnostic has nothing to report.
 2. WHEN a field assignment on an owned-bound instance uses a non-owned source, THE Type_Checker SHALL report an error identifying the field, the source expression, and explaining the provenance requirement.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 4.1.** This applies only to a field of an owned value.
 3. WHEN a use-after-move occurs, THE Type_Checker SHALL report an error identifying the binding name, the move location, and the invalid access location.
 4. WHEN an owned type's method body assigns to a field from a non-owned source, THE Type_Checker SHALL report an error identifying the method, the field, and the non-owned source.
 5. WHEN an owned type's constructor assigns to a field from a non-owned source, THE Type_Checker SHALL report the same error as method bodies (cooperation contract violation).
 6. WHEN the `owned` field modifier is encountered, THE Type_Checker SHALL report a hard compile error stating that the modifier is no longer supported (not a warning — see Requirement 11).
 7. WHEN an IClonable clone is needed but the type does not implement IClonable, THE Type_Checker SHALL report an error naming the first field or subclass that prevents auto-derivation (Requirements 8.6, 8.7 and 8.10) and why, and suggesting that the field be made `owned` or that the type implement `Clone()`.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 1.6.** On an ordinary type the suggestion is to implement `Clone()`. An `owned` field on an ordinary type is a compile error.
 8. WHEN the `owned` binding specifier is applied to a substructural type (`linear`, `affine`, or `relevant`), THE Type_Checker SHALL report an error identifying the binding and the substructural type, explaining that substructural types manage their own usage discipline and cannot be combined with `owned` binding tracking.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1 and 3.1.** This holds for `relevant` types, which are ordinary. A `linear` or `affine` type is an owned type, and `owned` applies to it.
 
 ### Requirement 14: C# Emission Strategy
 
@@ -277,6 +319,7 @@ The following truth table defines the permitted actions for each variable owners
 1. THE old ownership samples `samples/DeepOwnershipTypes/` and `samples/OwnershipSystem/` SHALL both be deleted entirely. Their `RunDemo()` calls SHALL be removed from `samples/AllFeatures/Program.mist` and their `[[references]]` entries removed from `samples/AllFeatures/mist.toml`.
 2. A sample project SHALL exist at `samples/Ownership/Program.mist` with a corresponding `mist.toml` where `name = "Ownership"`. It is the single ownership sample — not labeled as a version.
 3. The sample SHALL demonstrate each of the following patterns: owned binding of a non-owned type (restricted access), owned binding of an owned type (full access), field assignment provenance enforcement, IClonable bridging from shared to owned (explicit and implicit, including from lent tiers), move semantics, lending tiers from owned bindings (borrowed, frozen, readonly ref), mutable method access on owned types in owned bindings, the cooperation contract in action, `default` as an owned source (both explicit `default(T)` and bare `default` with an explicitly-typed owned LHS), unrestricted aliasing (the baseline owned bindings prevent), value types satisfying all four lending tiers, a borrowed recipient reading/writing/re-lending, and truth-table state demonstrations (Live, LentReadonly, LentFrozen).
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 17.** The patterns that put a tier on an ordinary type are refused: an owned binding of a non-owned type, IClonable bridging from a shared source, a shared reference to an owned value, and value types under every tier. Ownership-v3 Requirement 17 governs the sample.
 4. Each demonstrated pattern SHALL print a unique labeled prefix to stdout so that correctness of each pattern is independently observable.
 5. The sample SHALL expose a `public static void RunDemo()` method in `Ownership.Program` that executes all demonstrations.
 6. `samples/AllFeatures/Program.mist` SHALL call `Ownership.Program.RunDemo()` to include the feature in the full-suite sample run, and `samples/AllFeatures/mist.toml` SHALL include a `[[references]]` entry with `path = "../Ownership"`.
@@ -1078,6 +1121,7 @@ public class Program
 
 1. THE book SHALL document the ownership system in `advanced/ownership.md`, covering the cooperation contract, method call rules for owned vs non-owned types, field assignment provenance, and IClonable. The chapter SHALL be written as the single authoritative description of ownership — no references to prior versions or migration.
 2. THE book chapter SHALL document: ownership as a binding-level property, the owned type cooperation contract, method visibility rules for non-owned types in owned bindings, field assignment provenance, move semantics, and IClonable bridging (including implicit cloning).
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 1.1.** The book documents ownership as a property of the type.
 3. All code examples SHALL be compiled snippets following the Book Snippet Policy.
 4. THE book's SUMMARY.md SHALL reference the `advanced/ownership.md` chapter.
 

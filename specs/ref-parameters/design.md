@@ -332,6 +332,8 @@ If a parameter has both `ref` and `borrowed` or `frozen` (a redundant but valid 
 
 This ensures downstream phases see a consistent model even for erroneous or redundant source.
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 7.8.** `ref borrowed` is a compile error that names `borrowed ref`; only `ref` with `frozen` stays a redundancy warning.
+
 ## Testing Strategy
 
 ### Unit Tests (Example-Based)

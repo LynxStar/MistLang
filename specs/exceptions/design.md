@@ -152,6 +152,8 @@ Inspect is a snapshot of one evaluated result and obeys ordinary move/borrow
 rules, without duplicating an owned active payload. It is an inspection step,
 not an automatic discharge of a plainly unresolved local error outcome.
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 14.** Until Gap G2 is restored, a `Result` carries no owned payload, so this case does not arise.
+
 A Match method accepting success and error callbacks could be ordinary library
 convenience over the same cases. It is not required for this feature.
 There is no unconditional Value/Error accessor and no unsafe unwrap.

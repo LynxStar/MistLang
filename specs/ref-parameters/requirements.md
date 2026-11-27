@@ -2,6 +2,8 @@
 
 ## Introduction
 
+[Ownership-v3](../ownership-v3/requirements.md) revises this spec: only an owned type can be owned. Where the two conflict, ownership-v3 holds. Each revised passage carries a note saying what holds now.
+
 This document specifies the requirements for adding C#-style `ref` semantics to the Mist programming language. This feature introduces pass-by-reference parameters, ref returns, and ref locals — allowing functions to operate directly on the caller's storage location rather than on a copy of the value.
 
 C#-style `ref` is distinct from Mist's existing ownership system. The ownership system (`owned`, `borrowed`, `frozen`, `readonly ref`) governs object-level access rights and lifetime. C#-style `ref` governs *variable-level indirection* — it creates an alias to a storage location (a variable, field, or array element) so that assignments through the ref modify the original location. This is particularly useful for value types (structs) where pass-by-value creates copies, and for scenarios where a function needs to return a reference into a data structure.
@@ -42,6 +44,7 @@ After the ownership keyword revision (which freed `ref` from its previous role a
 > **Decided (2026-10-22, operator decision):** an operator or cast-operator parameter is not a `readonly ref` position either: an operator takes its operands by value. THE Compiler SHALL refuse each `readonly ref` operator or cast-operator parameter at the parameter with `MIST0042` (criterion 14.13), before any C# is emitted, rather than lowering it to C# `in`. A `readonly ref` method, constructor, indexer or local-function parameter is unchanged.
 3. IF a parameter has both a ref modifier and the `owned` ownership specifier, THEN THE Parser SHALL report a diagnostic error indicating that `ref` and `owned` are mutually exclusive on the same parameter, and SHALL not produce a valid parameter node for that declaration.
 4. IF a parameter has both a ref modifier and a `borrowed` or `frozen` ownership specifier, THEN THE Parser SHALL report a diagnostic warning indicating that the ownership specifier is redundant because `ref` already implies a borrow, but SHALL still produce a valid parameter node (treating the parameter as `ref` with the ownership specifier ignored).
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 7.8.** A parameter written `ref borrowed` is a compile error that names `borrowed ref`, the slot borrow of an owned type. `ref` with `frozen` keeps its warning.
 4. THE Parser SHALL distinguish between `ref` as a ref-parameter modifier and `ref` as part of the `readonly ref` ownership specifier by context: when `readonly` immediately precedes `ref` in a parameter position, the compound token sequence is parsed as the `ReadonlyRefSpecifier` ownership specifier; a bare `ref` not preceded by `readonly` in a parameter position is parsed as the ref-parameter modifier.
 5. IF a parameter has the `ref` modifier applied more than once, THEN THE Parser SHALL report a diagnostic error indicating a duplicate ref modifier.
 
@@ -150,11 +153,13 @@ After the ownership keyword revision (which freed `ref` from its previous role a
 #### Acceptance Criteria
 
 1. THE Type_Checker SHALL prohibit combining the ref parameter modifier with the `owned` ownership specifier on the same parameter (error). THE Type_Checker SHALL warn (but permit) combining `ref` with `borrowed` or `frozen` ownership specifiers, treating the ownership specifier as redundant.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 7.8.** A parameter written `ref borrowed` is a compile error that names `borrowed ref`, the slot borrow of an owned type. `ref` with `frozen` keeps its warning.
 2. WHEN a `ref` parameter references an `owned` variable, THE Type_Checker SHALL treat the ref as a temporary borrow — the owner retains ownership but cannot move the variable while the ref is outstanding.
 
    > **Revised (2026-11-24, operator decision):** [ownership-v2 Requirement 9.9](../ownership-v2/requirements.md#requirement-9-interaction-with-existing-lending-tiers) supersedes this criterion. An owned binding or `owned` field whose type is not Unchangeable SHALL NOT be passed to a bare `ref` parameter, since a bare `ref` carries no ownership and the callee could keep the object or store a shared one back. This criterion still applies to an owned binding or field whose type is Unchangeable.
 
 3. WHEN a `ref` parameter references a `borrowed` variable, THE Type_Checker SHALL permit the ref (the borrower can grant sub-borrows).
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 3.1 and 3.3.** A `borrowed` binding exists only for an owned type, and a bare `ref` stays refused for an owned value (ownership-v2 Requirement 9.9).
 4. THE Type_Checker SHALL NOT permit passing a `readonly ref` (ownership tier) variable as a `ref` argument (cannot grant write access to a readonly view).
 5. THE Type_Checker SHALL NOT permit passing a `frozen` (ownership tier) variable as a `ref` argument (cannot grant write access to a frozen view).
 6. WHEN a `ref` parameter references an unrestricted variable (a variable with no ownership specifier), THE Type_Checker SHALL permit the call without ownership restrictions.
@@ -220,6 +225,7 @@ After the ownership keyword revision (which freed `ref` from its previous role a
 4. WHEN code assigns to a `ref readonly` local, THE Type_Checker SHALL report an error diagnostic explaining that the reference is readonly.
 5. WHEN a ref return attempts to return a local variable or a non-ref parameter, THE Type_Checker SHALL report an error diagnostic explaining that the storage location's lifetime is too short for a ref return.
 6. WHEN `ref` and `owned` are combined on the same parameter, THE Type_Checker SHALL report an error diagnostic explaining mutual exclusivity. WHEN `ref` and `borrowed` or `frozen` are combined, THE Type_Checker SHALL report a warning diagnostic explaining that the ownership specifier is redundant.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 7.8.** A parameter written `ref borrowed` is a compile error that names `borrowed ref`, the slot borrow of an owned type. `ref` with `frozen` keeps its warning.
 7. WHEN a `ref` argument type does not match the parameter type exactly, THE Type_Checker SHALL report a type mismatch error diagnostic (no implicit conversions allowed for ref arguments).
 8. WHEN a ref is assigned to a field, THE Type_Checker SHALL report an error diagnostic explaining that refs cannot be stored in fields.
 9. WHEN code assigns through a `ref readonly` return value, THE Type_Checker SHALL report an error diagnostic explaining that the returned reference is readonly and cannot be used as an assignment target.

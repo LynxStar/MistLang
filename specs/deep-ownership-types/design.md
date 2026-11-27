@@ -10,6 +10,8 @@ This design implements deep ownership guarantees for the Mist programming langua
 
 The key semantic shift: `owned` on a type no longer means "instances MUST be held as owned." It now means "instances CAN be safely owned because the type guarantees graph self-containment." Instances of owned types may be held in unrestricted bindings (no ownership tracking) or owned bindings (full deep ownership).
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.3 and 2.1.** Instances of an owned type are always owned and are never held as a shared reference.
+
 This is a compile-time-only system. All ownership annotations are erased during C# emission — zero runtime cost.
 
 ### Design Rationale

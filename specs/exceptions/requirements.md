@@ -2,6 +2,8 @@
 
 ## Status and scope
 
+[Ownership-v3](../ownership-v3/requirements.md) revises this spec: only an owned type can be owned. Where the two conflict, ownership-v3 holds. Each revised passage carries a note saying what holds now.
+
 Specification for the owner decision MIST-1048. The owner decisions establish
 the requirements below; the policy decisions for this feature are settled.
 Selected APIs and implementation considerations are in [design.md](design.md).
@@ -98,6 +100,7 @@ and panic freedom are separate properties.
    correlation under the existing ownership and mutation rules. Inspection
    SHALL NOT duplicate an owned payload or by itself resolve an otherwise
    obviously unhandled local error path.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 14.** This criterion is unmet until Gap G2 is restored: a `Result` cannot carry an owned payload (ownership-v3 Requirement 5.2). A fallible function that creates an owned value returns a union such as `Token | string` instead.
 
 ## Requirement 3 Explicit propagation
 

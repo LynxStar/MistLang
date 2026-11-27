@@ -2,6 +2,8 @@
 
 ## Introduction
 
+[Ownership-v3](../ownership-v3/requirements.md) revises this spec: only an owned type can be owned. Where the two conflict, ownership-v3 holds. Each revised passage carries a note saying what holds now.
+
 This feature adds first-class functions and lambda expressions to the Mist programming language. Since `void` is a real unit type in Mist, the language unifies all callable types under a single `Func<TParams..., TResult>` generic type family. A function that returns nothing is simply `Func<T, void>`. The `Action<TParams...>` type alias is provided as sugar for the void-return case, matching C# developer expectations. The lowercase keyword `func` serves as a reserved alias for `Standard.Func`, following the same pattern as `int` → `Int32` and `string` → `String`.
 
 The feature encompasses: the `Func` type family (arity 0–16), the `func` keyword alias, the `Action` type alias, lambda expressions (both expression-bodied and block-bodied), type inference for lambda parameters and return types, static lambdas that prohibit variable capture, async lambdas, and well-defined capture semantics that interact correctly with Mist's ownership system and ref struct restrictions.
@@ -263,9 +265,12 @@ The `delegate` keyword is deliberately omitted. Since Mist has type aliases and 
 
 1. THE Type_Checker SHALL treat Func-typed values as reference types for ownership purposes (closures are heap-allocated objects).
 2. THE Type_Checker SHALL permit Func-typed variables to have any ownership specifier that is valid for reference types: unrestricted (default), `owned`, `readonly ref`, `frozen ref`, `ref`.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.1.** A `Func` type is an ordinary type, so `owned`, `borrowed` and `frozen` on a `Func`-typed variable are compile errors. `readonly ref` remains a readonly alias of a storage location (ownership-v3 Requirement 3.2), and a bare `ref` keeps its ref-parameters meaning (ownership-v3 Requirement 3.3).
 3. WHEN a Func-typed variable has a `readonly ref` specifier, THE Type_Checker SHALL permit invoking the function (invocation is a read operation) but SHALL NOT permit reassigning the variable.
 4. WHEN a Func-typed variable has a `frozen ref` specifier, THE Type_Checker SHALL permit invoking the function but SHALL NOT permit reassigning the variable.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.1.** A `frozen` `Func`-typed variable is a compile error.
 5. WHEN a Func-typed variable has a `ref` specifier, THE Type_Checker SHALL permit both invocation and reassignment.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.3.** Here `ref` is the old name of the borrow tier, and `borrowed` on a `Func`-typed variable is a compile error. A bare `ref` aliases a storage location, as ref-parameters defines it.
 6. Static lambdas (which have no closure) SHALL still be treated as reference types for type system uniformity — the optimization is a backend concern.
 
 ### Requirement 18: TextMate Grammar Update

@@ -2,25 +2,33 @@
 
 ## Introduction
 
+[Ownership-v3](../ownership-v3/requirements.md) revises this spec: only an owned type can be owned. Where the two conflict, ownership-v3 holds. Each revised passage carries a note saying what holds now.
+
 This document specifies the requirements for redesigning the `owned` keyword in the Mist programming language to provide **deep ownership guarantees**. The redesign introduces two orthogonal concepts:
 
 1. **Owned Type** (type-level guarantee): Adding `owned` to a type declaration means the type guarantees its entire object graph is self-contained — nothing inside the type can ever have more than one reference pointing to it. This is enforced by requiring all fields of an owned type to themselves be owned types, recursively bootstrapped from primitives in the standard library which are intrinsically owned.
 
 2. **Owned Binding** (instance-level guarantee): `owned var x = new OwnedType()` means x is the unique owner of this value and its entire graph. Only the owner can mutate the graph. Moving to an unrestricted binding (`var y = x`) means x is dead (moved), and y holds the value but without ownership tracking.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.3 and 13.** Every value of an owned type is owned from its creation. A local of an owned type declared without a tier, as in `var y = x`, infers a tier, never a shared reference.
 
 This is a semantic shift from the current implementation where `owned` on a type means "instances MUST be owned." The redesign shifts this to: "instances CAN be safely owned because the type guarantees its entire object graph is owned." The restriction is on the type's fields, not on how instances are used.
+
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.3 and 2.1.** Instances of an owned type are always owned. An owned value is never held as a shared reference, in a variable, a field or a collection.
 
 This spec is a prerequisite for runtime dependent types, where a dependent type argument will require an `owned` binding being moved in — proving that at the moment of the move, exactly one reference to the root exists.
 
 ## Glossary
 
 - **Owned_Type**: A class or struct declared with the `owned` modifier. The type guarantees its entire object graph is self-contained by requiring all fields to themselves be owned types. Instances of an owned type CAN be held in owned bindings (deep ownership) or unrestricted bindings (no ownership tracking).
+  > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.3 and 2.1.** An instance of an owned type is always owned. It is never held as a shared reference.
 - **Owned_Binding**: A variable declaration using `owned var x = ...` or `owned TypeName x = ...`. The binding guarantees the variable is the unique owner of the value and its entire object graph. Only valid when the type of the value is an owned type.
 - **Unrestricted_Binding**: A variable declaration without ownership annotation (`var x = ...`). The variable holds a reference to the value but without ownership tracking. No deep ownership guarantees apply.
+  > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 2.1 and 13.3.** A binding with no ownership keyword is a shared reference, and it exists only for an ordinary type.
 - **Deep_Ownership**: The property that owning the root of an object graph implies owning the entire graph, because the type system guarantees the graph is self-contained (no shared references within).
 - **Object_Graph**: The transitive closure of all fields reachable from a root object. For an owned type, the entire object graph is guaranteed to be self-contained.
 - **Move_Semantics**: The act of transferring a value from one binding to another. After a move, the source binding is dead and inaccessible.
 - **Ownership_Inference**: The compiler's ability to determine that a struct consisting only of owned types is itself an owned type, without requiring an explicit `owned` annotation.
+  > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 1.1.** A struct is an owned type only when it is declared `owned`, `linear` or `affine`. No struct is inferred owned from its fields.
 - **Intrinsically_Owned**: A type that is owned by definition, without needing to prove its fields are owned. All primitive types in the standard library (Int32, Boolean, Char, etc.) are intrinsically owned.
 - **Compiler**: The Mist compiler pipeline including lexer, parser, semantic model, and type checker.
 - **Type_Checker**: The analysis phase that enforces ownership rules at compile time.
@@ -38,8 +46,11 @@ This spec is a prerequisite for runtime dependent types, where a dependent type 
 1. WHEN a class is declared with the `owned` modifier (e.g., `owned class Foo`), THE Parser SHALL attach an owned type modifier to the type declaration node.
 2. WHEN a struct is declared with the `owned` modifier (e.g., `owned struct Bar`), THE Parser SHALL attach an owned type modifier to the type declaration node.
 3. WHEN an owned type contains a reference-type field, THE Type_Checker SHALL permit the field if the field's declared type is itself an owned type OR the field is declared with the `owned` ownership specifier.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.4 and 4.1.** A field of an owned type is permitted only when its type is an owned type, an Unchangeable type or a type parameter constrained `owned`, `linear` or `affine`. The `owned` specifier does not admit any other field type.
 4. IF an owned type contains a reference-type field whose declared type is not an owned type AND the field does not have the `owned` ownership specifier, THEN THE Type_Checker SHALL report a compile error that identifies the field name, the enclosing owned type name, and states that all reference-type fields of an owned type must be declared as `owned` or be of an owned type.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 4.1.** The `owned` specifier on the field does not excuse it.
 5. WHEN an owned type contains a value-type field (a primitive type or a struct that itself satisfies ownership rules), THE Type_Checker SHALL permit the field without restriction.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 4.1.** A value-type field is permitted only when its type is an owned type or Unchangeable.
 6. WHEN an owned type contains a field whose type is another owned type, THE Type_Checker SHALL permit the field (recursive ownership is valid because each owned type proves the next tier).
 7. THE Type_Checker SHALL only check immediate fields of an owned type — transitive correctness is guaranteed by each owned type independently proving its own fields.
 8. IF the `owned` modifier is applied to an interface or trait declaration, THEN THE Type_Checker SHALL report a compile error stating that the `owned` modifier cannot be applied to interfaces or traits.
@@ -56,6 +67,8 @@ This spec is a prerequisite for runtime dependent types, where a dependent type 
 4. WHEN a user-defined type contains only primitive-type fields, THE Type_Checker SHALL accept the type as satisfying owned-type field requirements because each primitive field's type is an owned type (declared in stdlib).
 
 ### Requirement 3: Ownership Inference for Structs
+
+> **Removed by [ownership-v3](../ownership-v3/requirements.md) Requirement 1.1.** A struct is an owned type only when it is declared `owned`, `linear` or `affine`. No struct is inferred owned from its fields.
 
 **User Story:** As a Mist developer, I want the compiler to infer that a struct is an owned type when all its fields are owned types, so that I don't need to annotate every simple data struct.
 
@@ -90,6 +103,7 @@ This spec is a prerequisite for runtime dependent types, where a dependent type 
 
 1. WHEN an owned binding is assigned to another owned binding (e.g., `owned var y = x`), THE Type_Checker SHALL treat this as a move — the source binding becomes dead and inaccessible.
 2. WHEN an owned binding is assigned to an unrestricted binding (e.g., `var y = x`), THE Type_Checker SHALL treat this as a move — the source binding becomes dead, and the destination holds the value without ownership tracking.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 2 and 13.** An owned value is never assigned to a shared reference. A local declared with `var` infers a tier from its uses (`owned`, `borrowed`, `frozen` or `readonly ref`), never a shared reference.
 3. WHEN an owned binding is passed to a parameter marked `owned`, THE Type_Checker SHALL move ownership to the callee and mark the caller's binding as dead.
 4. IF code reads, writes, passes as an argument, or takes a reference to an owned binding after it has been moved, THEN THE Type_Checker SHALL report a use-after-move error identifying the binding name, the move location, and the invalid access location.
 5. WHEN an owned binding is moved in one branch of a conditional but not another, THE Type_Checker SHALL treat the binding as moved at the join point after the conditional, and SHALL report a use-after-move error if the binding is accessed after the conditional or within a branch where it was moved.
@@ -109,6 +123,8 @@ This spec is a prerequisite for runtime dependent types, where a dependent type 
 
 ### Requirement 7: Unrestricted Binding to an Owned Type
 
+> **Removed by [ownership-v3](../ownership-v3/requirements.md) Requirements 2 and 15.1.** An instance of an owned type is never held as a shared reference, so none of these rules apply.
+
 **User Story:** As a Mist developer, I want to hold an owned type in an unrestricted binding so that I can use owned types in contexts that don't need ownership tracking, with appropriate access restrictions.
 
 #### Acceptance Criteria
@@ -120,6 +136,8 @@ This spec is a prerequisite for runtime dependent types, where a dependent type 
 5. WHEN an owned type instance is held in an unrestricted binding, THE Type_Checker SHALL NOT permit the binding to be used as a dependent type argument (only owned bindings qualify).
 
 ### Requirement 8: Semantic Shift — Owned Type Instances Are Not Restricted to Owned Bindings
+
+> **Removed by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.3, 2.1 and 15.1.** An instance of an owned type is always owned. An untiered local of an owned type infers a tier (ownership-v3 Requirement 13). Storing an owned value in a shared reference, a field of an ordinary type or a collection is a compile error, and so is passing it to a parameter with no tier (ownership-v3 Requirement 1.7).
 
 **User Story:** As a Mist developer, I want owned types to be usable in unrestricted bindings so that the `owned` modifier on a type describes what the type guarantees (self-contained graph) rather than how instances must be held.
 
@@ -138,9 +156,13 @@ This spec is a prerequisite for runtime dependent types, where a dependent type 
 
 1. WHEN an owned type is used as a field type in another owned type, THE Type_Checker SHALL permit the field (owned types satisfy the owned-field requirement).
 2. WHEN an owned type is used as a field type in a non-owned type, THE Type_Checker SHALL permit the field — the containing type simply holds a reference to the owned-type instance without ownership guarantees.
+   > **Removed by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.6 and 15.1.** An instance field of an ordinary type cannot have an owned type that is not a Copyable_Value; it is a compile error.
 3. WHEN a non-owned type contains a field of an owned type, THE Type_Checker SHALL NOT require the containing type to be an owned type.
+   > **Removed by [ownership-v3](../ownership-v3/requirements.md) Requirement 1.6.** A type that holds an owned value in an instance field must itself be an owned type.
 
 ### Requirement 10: Owned Field Modifier on Non-Owned Types
+
+> **Removed by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.4, 1.6, 9.1 and 15.1.** A field of an ordinary type cannot be `owned` or hold an owned value. No field gives up its value except through an exchange operator.
 
 **User Story:** As a Mist developer, I want to mark individual fields as `owned` in a non-owned type, so that the containing instance exclusively owns the field's value and its graph — even when multiple references to the containing instance exist.
 
@@ -209,8 +231,10 @@ The following truth table defines the permitted actions for each variable owners
 
 1. WHEN an owned type has a reference-type field whose type is not itself an owned type, THE Type_Checker SHALL report an error identifying the field name, the field's declared type, and explain that all reference-type fields of an owned type must be owned types.
 2. WHEN an owned binding is declared with a type that is not an owned type and is not a value type, THE Type_Checker SHALL report an error identifying the binding name, the declared type, and explain that owned bindings require a type declared with the `owned` modifier.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 1.4.** `owned` on a binding of any ordinary type is a compile error, a value type included.
 3. WHEN a use-after-move occurs on an owned binding, THE Type_Checker SHALL report an error identifying the binding name, the source location where the move occurred, and the source location of the invalid access.
 4. WHEN an unrestricted binding of an owned type attempts to take a `borrowed` or `frozen` reference to one of the object's fields, THE Type_Checker SHALL report an error identifying the binding name and explain that only owned bindings can borrow into the owned object's fields.
+   > **Removed by [ownership-v3](../ownership-v3/requirements.md) Requirement 2.1.** No shared reference to an owned value exists.
 5. WHEN a struct that contains at least one reference-type field whose type is not an owned type is used where an owned type is required, THE Type_Checker SHALL report an error identifying the struct name and the specific field that prevents the struct from satisfying the owned type requirement.
 6. WHEN an owned type declares a field of type `readonly ref`, `frozen`, or `borrowed`, THE Type_Checker SHALL report an error identifying the field name and explain that non-storable reference tiers cannot appear as fields in an owned type.
 

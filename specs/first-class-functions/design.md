@@ -591,6 +591,8 @@ Helper method: `IsFuncType(IType type)` → bool
 
 `Func`-typed values are reference types (closures are heap-allocated). They support all ownership specifiers valid for reference types. Invocation is a read operation (permitted on `readonly ref` and `frozen ref`).
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.1.** A `Func` type is an ordinary type: `owned`, `borrowed` and `frozen` on it are compile errors, and `readonly ref` is a readonly alias.
+
 ### Structured Concurrency
 
 Async lambdas interact with the existing structured concurrency system:

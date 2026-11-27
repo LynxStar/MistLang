@@ -2,6 +2,8 @@
 
 ## Introduction
 
+[Ownership-v3](../ownership-v3/requirements.md) revises this spec: only an owned type can be owned. Where the two conflict, ownership-v3 holds. Each revised passage carries a note saying what holds now.
+
 This document specifies what a member may do beyond its own scope, stated by three composable modifiers -- `readonly`, `local` and `pure` -- so that a caller can know what a call can touch without reading the member's body. `readonly` exists (`readonly-contexts` spec); this document adds `local` and `pure`, and amends `readonly` so the three agree.
 
 The language already needs this in several places without having had a name for it: a default must start in the same state every time it is taken, a refinement predicate may only read what cannot change under it, and a pure scope that builds a collection must be able to call `Add` on it.
@@ -41,6 +43,8 @@ A scope may do anything with what it **owns** -- what it created, what was moved
 | `local readonly` | only its own instance | nothing |
 | `pure` | only what cannot change, and inputs it holds frozen | nothing |
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.5.** A `frozen` input exists only for an owned type. A pure scope cannot hold a changeable ordinary input frozen; this is Gap G1.
+
 For a local function or lambda, "its own instance" is what it captured from the scope around it.
 
 Every `pure` member is `readonly`. Every `local readonly` member is both `local` and `readonly`. A member with none of these may do anything, and is assumed to.
@@ -60,6 +64,8 @@ Purity is judged against the reference a scope holds, not the object behind it. 
 | class, `frozen` | external, but fixed for its lifetime | yes | no |
 | class, `owned` | moved in, so the scope's own | yes | yes |
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.5.** The `frozen` and `owned` rows hold only for a class that is an owned type. An ordinary class has no `frozen` or `owned` input. A pure scope owns an ordinary object only when it created it, a Fresh `Clone()` result included. This is Gap G1.
+
 ### What a pure scope may call
 
 | Calling... | Allowed on... | Because |
@@ -69,6 +75,8 @@ Purity is judged against the reference a scope holds, not the object behind it. 
 | a `local` member | an instance the scope owns | it may change that instance, and only the scope can observe it |
 | a `readonly` member | nothing | it may read outside state that can change between calls |
 | an unmarked member | nothing | it may do anything |
+
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.5.** A `frozen` input in the second row is one of an owned type. A changeable ordinary input cannot be held frozen; this is Gap G1.
 
 ### Example
 
@@ -100,10 +108,13 @@ int Count(List<int> xs)
 
 `Seeded` is proven pure from declarations alone. The owned binding proves `Seeded` owns `l`, and `Add` promises to touch nothing but `l`, so everything `Add` touches is inside `Seeded`.
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.5.** `owned` on `List<int>` is a compile error, since `List<int>` is an ordinary type. `Seeded` still owns `l` because it created it, so `var l = new List<int>();` is pure. `Size` is refused: a `frozen` input of an ordinary type is Gap G1.
+
 ## Glossary
 
 - **Scope**: The body of a member, local function or lambda, during one evaluation of it.
 - **Owned (by a scope)**: What a scope created during its evaluation, what was moved into it through an `owned` parameter or binding, a struct it holds by value (but not what that struct's reference-typed fields point at), and, for a local function or lambda, what it captured that its enclosing scope owns.
+  > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.5.** A scope still owns what it creates, a verified Fresh `Clone()` result included (ownership-v3 Requirement 6.4). Only a value of an owned type is moved in through an `owned` parameter or binding; an ordinary type has no `owned` parameter or return.
 - **External**: Everything a scope does not own: its reference-typed and by-reference inputs, statics, and the world outside the program.
 - **Stable_Field**: A field that cannot change once its object is constructed: a `readonly` field, the backing field of a property with no setter or an `init`-only one, or a field of a readonly type. The storage of a readonly type's property that declares a setter is not stable, since a readonly setter may write it (`readonly-contexts` base rule 12). A static field is stable when it is `readonly`.
 - **Own_Instance**: For an instance member, the instance it was called on and what that instance owns. For a local function or lambda, what it captured. Static members and constructors have none.
@@ -172,14 +183,18 @@ int Count(List<int> xs)
 1. A pure scope SHALL write only what it owns. A pure constructor MAY assign the fields of the instance under construction, which the constructing expression owns.
 2. A pure scope SHALL perform no input or output, directly or through anything it calls.
 3. A pure scope SHALL call only what the "What a pure scope may call" table admits: a Pure_Member on anything, a Local_Readonly_Member on an instance it owns or a `frozen` input, and a Local_Member on an instance it owns.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.5.** A `frozen` input is a lease of an owned value. A changeable ordinary input cannot be frozen, so a pure scope calls a Local_Readonly_Member on one only when it owns it. This is Gap G1.
 4. WHEN a pure scope passes an argument to a Local_Member that may store it in an instance the scope owns, the argument SHALL be owned by the scope or unable to change. A `frozen` reference SHALL NOT be stored, since the owned instance may outlive the loan.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.5.** An ordinary argument is owned by the scope only when the scope created it. No `owned` parameter of an ordinary type exists to move one in.
 
 ### Requirement 7: Deterministic
 
 #### Acceptance Criteria
 
 1. A pure scope MAY read literals, `void`, enum variants, what it owns, the state of a `frozen` input, and any Stable_Field of any object it can reach, including a `readonly` static.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.5.** A `frozen` input is one of an owned type. This is Gap G1.
 2. A pure scope SHALL NOT read a field that is not a Stable_Field of an External object that is not a `frozen` input: reading the current contents of a reference it does not hold frozen is not pure, because the same reference can show different contents at different times.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.5.** An External object of an ordinary type cannot be a `frozen` input, so a pure scope reads only its Stable_Fields. This is Gap G1.
 3. A pure scope SHALL NOT read any state outside the program -- the clock, randomness, the environment, the current culture, files.
 4. A pure scope MAY create a lambda. The lambda's body is judged when it is called, or where it converts to a Pure_Function_Type (Requirement 16), not when it is created.
 5. Deterministic means within one run of the program. What the process fixes when it starts -- the runtime and its version, its globalization mode and ICU, the operating system and machine -- is the program's setting, not an input, so a pure member MAY depend on it. What can change while the program runs -- the current culture, the clock, randomness, environment variables, files, statics that are not Stable_Fields -- is outside state, which criteria 2 and 3 forbid a pure scope to read.
@@ -207,6 +222,7 @@ int Count(List<int> xs)
 
 1. WHEN a declared promise is broken, THE Compiler SHALL report an error at the offending operation naming it, the promise, and the rule: the field written, the static read, the member called and the promise it lacks.
 2. WHEN a readonly, local or pure scope makes a call the tables do not admit, THE Compiler SHALL report an error naming the member, the promise it keeps, and what the call would need -- an owned receiver, a `frozen` input, or a stronger promise.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.5.** A `frozen` input is available only for an owned type.
 
 ### Requirement 11: Amendment to Readonly Contexts
 
@@ -285,6 +301,7 @@ Twice(n => { Console.WriteLine(n); return n; }, 3);   // error: the lambda write
 
 1. A sample project SHALL exist at `samples/Purity/Program.mist` with a `mist.toml` where `name = "Purity"`.
 2. The sample SHALL exercise: a pure scope owning a list it builds and adds to; a pure scope reading a `frozen` input lent from an owned binding; a Local_Type driven by a pure scope through an owned binding; a pure higher-order member given a lambda, a `pure` lambda and a method group; a Pure_Function_Type named through an alias, converted to the plain function type and to a CLR delegate; a pure lambda capturing a `readonly` local; a constructorless type whose field initializer calls a pure constructor, defaulted twice and shown independent, and one holding a `List<T>`, taken by `default` and by `new` (Requirement 12.1); a Pure_Type called on a receiver the scope neither owns nor holds frozen; accessors stating their own promises; a `local readonly` local function; a pure member calling a member whose promise is inferred (Requirement 8.2); a readonly member changing what it created (Requirement 11); and case mapping and number formatting in a pure scope (Requirement 13.2).
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.5.** The demonstrations that hold a `List<T>` or another ordinary type in an owned binding, or lend one as a `frozen` input, are refused (Gap G1). Ownership-v3 Requirement 17 governs the sample.
 3. Each demonstration SHALL print a labelled line, so a wrong value is visible.
 4. The sample SHALL expose `public static void RunDemo()` in `Purity.Program`. It SHALL be referenced from `samples/AllFeaturesV2` alone: classic's Standard declares no `List<T>`, and classic binds no local function.
 5. The sample SHALL compile and run with no diagnostic of any severity.

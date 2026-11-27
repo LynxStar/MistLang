@@ -110,6 +110,8 @@ A scope owns:
 
 A value is frozen when it is a `frozen` parameter or local, or `this` in a method declared `with frozen`.
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.5.** A local or parameter declared `owned` or `frozen`, and an `owned` return, exist only for an owned type. A verified Fresh `Clone()` result counts as created by the scope (ownership-v3 Requirement 6.4).
+
 Everything else is external: `this` in a pure scope, an unrestricted or `readonly ref` parameter, a static, a `ref` struct (a span is a view over memory the scope does not own, unless it came from `stackalloc`), and any reference-typed field reached from anything -- an owned root included -- unless that field is itself owned (`ThisTiers.IsOwned`) and the holder is an owning reference: through a by-value struct, `this` of a struct's own member included, an owned reference field is shared with every other copy and so external. A field hop through an unowned reference field is external because the object behind it may be shared, whatever holds the reference.
 
 `Origins.Survey` reads the body once, before any question: every local's assignments, which decide whether it is fresh at every assignment, and each `frozen` local's lender.

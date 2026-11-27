@@ -2,6 +2,8 @@
 
 ## Introduction
 
+[Ownership-v3](../ownership-v3/requirements.md) revises this spec: only an owned type can be owned. Where the two conflict, ownership-v3 holds. Each revised passage carries a note saying what holds now.
+
 This document specifies the requirements for adding an ownership and reference system to the Mist programming language. The system introduces five tiers of reference access — unrestricted, `readonly ref`, `frozen ref`, `ref`, and `owned` — that govern how variables interact with heap-allocated objects: who can read, who can mutate, who can store, and how many simultaneous references are permitted.
 
 The system is inspired by Rust's borrow checker but makes different tradeoffs. Notably, it allows live readonly views (`readonly ref`) that can coexist with owner mutation, introduces `frozen ref` for when true immutability is needed, and retains an unrestricted tier for code that doesn't need ownership guarantees. All enforcement is compile-time with zero runtime cost — the emitted C# is identical whether annotations exist or not.
@@ -9,11 +11,14 @@ The system is inspired by Rust's borrow checker but makes different tradeoffs. N
 ## Glossary
 
 - **Unrestricted**: The default tier for reference types. No ownership constraints. Multiple variables can read, mutate, and store references freely. Equivalent to standard C# reference behavior.
+  > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 2.1 and 3.1.** A reference with no ownership keyword is a shared reference. It exists only for an ordinary type; a value of an owned type is never held as a shared reference.
 - **Readonly Ref**: A non-storable, readonly, live view of an object. The holder can only call readonly members. The owner may still mutate the object — the holder accepts that the view may change underneath. Cannot be assigned to fields or collections.
 - **Frozen Ref**: A non-storable, readonly view that additionally blocks owner mutation while any frozen ref is outstanding. Guarantees the holder sees a stable, immutable snapshot for the duration of the hold. Cannot be assigned to fields or collections.
 - **Ref (Borrowed)**: A non-storable, mutable reference. The holder has temporary exclusive mutation access. Only one `ref` can be outstanding from an owner at a time. The borrower can lend out `readonly ref`, `frozen ref`, or re-lend the `ref` itself (one at a time). Cannot be assigned to fields or collections.
 - **Owned**: Sole ownership of an object. The owner has full read/write access, can lend out any ref tier, and can transfer (move) ownership to another variable or field. After a move, the source variable is inaccessible. If the type is not an owned type, moving to a field makes that field an unrestricted reference (ownership is relinquished). If the type IS an owned type, the destination field must be marked `owned` or belong to an owned type.
+  > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.4 and 2.1.** Only a value of an owned type can be owned, and every such value is owned from its creation. It moves only into an owned place, such as a field of an owned type. Handing it out as a shared reference is a compile error.
 - **Owned Type**: A class/struct/interface/trait declared with `owned`. Instances must always be held as owned. All fields within an owned type must themselves be owned (or value types). An unrestricted reference cannot be stored inside an owned type.
+  > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1 and 4.1.** An owned type is a class or struct declared `owned`, `linear` or `affine`, or derived from one; an interface is an ordinary type. Each field of an owned type has an owned type, an Unchangeable type or a type parameter constrained `owned`, `linear` or `affine`.
 - **Non-Storable**: A reference that cannot be assigned to any field, collection element, or any location that would allow it to escape its declaring scope.
 - **Move**: The act of transferring ownership from one variable to another. The source becomes inaccessible after the move.
 - **Lend**: Temporarily providing a ref/readonly ref/frozen ref to another scope. The lender's access is restricted until the loan is returned.
@@ -60,11 +65,17 @@ The system is inspired by Rust's borrow checker but makes different tradeoffs. N
 3. THE compiler SHALL permit mutation through unrestricted references.
 4. THE compiler SHALL permit storing unrestricted references in fields and collections.
 5. WHEN an unrestricted variable is passed to a parameter marked `readonly ref`, THE compiler SHALL permit the call (unrestricted can be viewed as readonly).
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.2.** On an ordinary type, `readonly ref` is a readonly alias of a storage location and grants no tier. Passing a shared reference to it stays permitted.
 6. WHEN an unrestricted variable is passed to a parameter marked `ref`, THE compiler SHALL report an error (cannot guarantee exclusive mutation access for an unrestricted object).
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.1.** This spec's `ref` tier is the tier now spelled `borrowed`. A `borrowed` parameter of an ordinary type is a compile error at the declaration, so no shared reference reaches one.
 7. WHEN an unrestricted variable is passed to a parameter marked `frozen ref`, THE compiler SHALL report an error (cannot guarantee no other mutations for an unrestricted object).
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.1.** A `frozen` parameter of an ordinary type is a compile error at the declaration, so no shared reference reaches one.
 8. WHEN an unrestricted variable is passed to a parameter marked `owned`, THE compiler SHALL report an error (cannot prove sole ownership of an unrestricted object).
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 1.4.** An `owned` parameter of an ordinary type is a compile error at the declaration, so no shared reference reaches one.
 
 ### Requirement 4: Readonly Ref Tier Semantics
+
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 3.1 and 3.2.** The `readonly ref` tier exists only for an owned type. On an ordinary type, `readonly ref` is a readonly alias of a storage location, with no tier and no lease.
 
 **User Story:** As a Mist developer, I want `readonly ref` to provide a live readonly view that cannot be stored, so that I can pass objects for observation without granting mutation or capture rights.
 
@@ -81,6 +92,8 @@ The system is inspired by Rust's borrow checker but makes different tradeoffs. N
 
 ### Requirement 5: Frozen Ref Tier Semantics
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.1.** `frozen` applies only to an owned type. On an ordinary type it is a compile error.
+
 **User Story:** As a Mist developer, I want `frozen ref` to guarantee immutability for the duration I hold it, so that I can safely read an object knowing nothing will change it.
 
 #### Acceptance Criteria
@@ -95,6 +108,8 @@ The system is inspired by Rust's borrow checker but makes different tradeoffs. N
 8. A `frozen ref` variable's lifetime SHALL NOT exceed the scope in which it was declared.
 
 ### Requirement 6: Ref (Borrowed) Tier Semantics
+
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 3.1 and 7.** This tier is now spelled `borrowed` and applies only to an owned type; on an ordinary type it is a compile error. A bare `ref` keeps its ref-parameters meaning on every type.
 
 **User Story:** As a Mist developer, I want `ref` to provide temporary exclusive mutable access to an object, so that a function can mutate an object without taking ownership.
 
@@ -113,6 +128,8 @@ The system is inspired by Rust's borrow checker but makes different tradeoffs. N
 
 ### Requirement 7: Owned Tier Semantics
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.4 and 2.** `owned` applies only to an owned type; on an ordinary type it is a compile error. An owned value is never handed out as a shared reference.
+
 **User Story:** As a Mist developer, I want `owned` to guarantee sole ownership of an object, so that I have full control and can reason about exclusive access.
 
 #### Acceptance Criteria
@@ -120,6 +137,7 @@ The system is inspired by Rust's borrow checker but makes different tradeoffs. N
 1. WHEN a variable is declared as `owned`, THE compiler SHALL enforce that it is the sole reference to the object.
 2. THE compiler SHALL permit full mutation through an owned reference.
 3. THE compiler SHALL permit moving an owned reference into a field. If the type is not an owned type, the field becomes unrestricted (ownership is relinquished). If the type IS an owned type, the field must be marked `owned` or the containing type must be an owned type.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.6 and 2.1.** An owned value moves only into a field of an owned type. A field of an ordinary type cannot hold an owned value, so no move makes a field a shared reference.
 4. WHEN an owned variable is assigned to another `owned` variable, THE compiler SHALL treat this as a move — the source becomes inaccessible.
 5. WHEN an owned variable is passed to a parameter marked `owned`, THE compiler SHALL move ownership to the callee and mark the caller's variable as inaccessible.
 6. WHEN an owned variable is passed to a parameter marked `ref`, THE compiler SHALL lend a mutable borrow — the owner cannot access the object until the call returns.
@@ -130,7 +148,9 @@ The system is inspired by Rust's borrow checker but makes different tradeoffs. N
 11. THE compiler SHALL permit an owner to lend out multiple `frozen ref` simultaneously (owner cannot mutate while any are outstanding).
 12. THE compiler SHALL permit an owner to lend out exactly one `ref` at a time (owner loses all access until returned).
 13. WHEN an owned variable of a non-owned type is moved to an unrestricted destination (variable or field), THE compiler SHALL permit the move and the destination becomes unrestricted.
+    > **Removed by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.4 and 2.1.** No owned variable of an ordinary type exists. Moving an owned value to a shared-reference destination is a compile error.
 14. WHEN an owned variable of an owned type is moved to a field, THE compiler SHALL require the field to be marked `owned` or the containing type to be an owned type.
+    > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.6 and 4.1.** The field must belong to an owned type. An `owned` field on an ordinary type is a compile error.
 
 ### Requirement 8: Owned Type Declarations
 
@@ -141,11 +161,14 @@ The system is inspired by Rust's borrow checker but makes different tradeoffs. N
 1. WHEN a class is declared with the `owned` keyword (e.g., `owned class Foo`), THE Parser SHALL attach an owned type modifier to the type declaration.
 2. WHEN a struct is declared with the `owned` keyword, THE Parser SHALL attach an owned type modifier to the type declaration.
 3. ALL reference-type fields within an owned type SHALL themselves be declared as `owned` or be of an owned type. THE compiler SHALL report an error if an unrestricted reference-type field exists in an owned type.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 4.1.** Every field of an owned type is owned without the keyword. Its declared type is an owned type, an Unchangeable type or a type parameter constrained `owned`, `linear` or `affine`.
 4. Value-type fields within an owned type SHALL be permitted without restriction (value types are always pass-by-value).
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 4.1.** A value-type field of an owned type is permitted only when its type is an owned type or Unchangeable.
 5. WHEN code attempts to store an instance of an owned type in an unrestricted variable, THE compiler SHALL report an error.
 6. WHEN code attempts to declare a variable of an owned type without the `owned` specifier, THE compiler SHALL report an error (instances must always be held as owned).
 7. WHEN an owned type is used as a field type in another type, THE containing type SHALL also be an owned type. THE compiler SHALL report an error otherwise.
 8. AN owned type SHALL NOT implement any interfaces or satisfy any traits. THE compiler SHALL report an error if an owned type declares interface implementations or trait conformance.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 5.3.** An owned type MAY implement an abstract type, including one instantiated with an owned type, as in `IClonable<Engine>`. An owned value never reaches code typed against that abstract type.
 9. THE compiler SHALL NOT permit `owned` as a modifier on interface or trait declarations (reserved for a future spec).
 
 ### Requirement 9: Ownership in Method Signatures (Interface/Trait Matching)
@@ -155,6 +178,7 @@ The system is inspired by Rust's borrow checker but makes different tradeoffs. N
 #### Acceptance Criteria
 
 1. WHEN checking if a method satisfies an interface method, THE compiler SHALL require that ownership specifiers on all parameters match exactly between the interface declaration and the implementing method.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 6.1.** One exception holds: an owned type's `Clone()` returns `owned T` and still implements `IClonable<T>`, whose `Clone()` returns `T`.
 2. WHEN checking if a method satisfies an interface method, THE compiler SHALL require that the return type ownership specifier matches exactly.
 3. WHEN checking structural trait matching, THE compiler SHALL require that ownership specifiers on parameters and return types match between the trait method and the candidate method.
 4. IF a method implementation has different ownership specifiers than the interface/trait declaration, THEN THE compiler SHALL report an error identifying the mismatched parameter or return type.
@@ -171,6 +195,7 @@ The system is inspired by Rust's borrow checker but makes different tradeoffs. N
 4. WHEN an owned variable is moved in one branch of a conditional but not another, THE compiler SHALL track state per branch and report an error if the variable is accessed in a branch where it was moved.
 5. WHEN an owned variable is moved inside a loop body, THE compiler SHALL report an error unless the variable is re-assigned within the same iteration after the move.
 6. WHEN an owned variable is moved to an unrestricted destination, THE compiler SHALL permit the move only if the variable's type is not an owned type.
+   > **Removed by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.4 and 2.1.** An owned variable always has an owned type, and moving it to a shared-reference destination is a compile error.
 7. WHEN a method returns an `owned` value, THE compiler SHALL transfer ownership to the receiving variable at the call site.
 
 ### Requirement 11: Lifetime and Scope Rules
@@ -217,6 +242,8 @@ The system is inspired by Rust's borrow checker but makes different tradeoffs. N
 
 ### Requirement 14: Value Type Behavior
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.12 and 3.** A struct is owned only when it is an owned type. An ordinary struct carries no tier: `owned`, `borrowed` and `frozen` on it are compile errors, and `readonly ref` on it is a readonly alias. A Copyable_Value, such as an `int`, needs no tier.
+
 **User Story:** As a Mist developer, I want value types to always satisfy ownership requirements implicitly, so that structs work naturally with the ownership system.
 
 #### Acceptance Criteria
@@ -224,9 +251,12 @@ The system is inspired by Rust's borrow checker but makes different tradeoffs. N
 1. THE compiler SHALL treat pure value types (structs without reference-type fields) as always satisfying any ownership tier requirement.
 2. WHEN a struct is passed to a parameter with any ownership specifier, THE compiler SHALL permit the call (pass-by-value produces a fresh copy).
 3. Structs SHALL default to owned without requiring an explicit annotation.
+   > **Removed by [ownership-v3](../ownership-v3/requirements.md) Requirement 1.1.** A struct is owned only when it is an owned type.
 4. WHEN a struct contains reference-type fields, THE compiler SHALL apply reference-type ownership rules to the struct (hybrid type).
 
 ### Requirement 15: Tier Transitions
+
+> **Removed by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.4 and 2.4.** No owned value of an ordinary type exists to downgrade. Handing an owned value out as a shared reference is a compile error, and the source keeps its ownership.
 
 **User Story:** As a Mist developer, I want to be able to transition between ownership tiers when it's safe, so that I can move objects between ownership-managed and unmanaged code.
 

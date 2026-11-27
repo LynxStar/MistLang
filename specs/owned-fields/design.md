@@ -4,6 +4,8 @@
 
 Owned Fields is a **delta on top of ownership-v2** (spec: `ownership-v2`). It reintroduces the `owned` modifier on individual fields with new semantics: an `owned` field enforces provenance on writes and restricts extraction (move, borrow, freeze, readonly ref) to callers holding an owned parent binding. The feature enables "jagged ownership" — parts of an object graph opt into ownership while parts don't — without requiring the entire type to be declared `owned`.
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.6 and 15.1.** Owned fields on ordinary types are removed. Only an owned type holds owned fields, and a field of an owned value gives up its value only through an exchange operator.
+
 This document references requirements from `requirements.md` by number throughout (e.g., "Req 4 AC 2"). It also cross-references the ownership-v2 design where components are being extended.
 
 ### What changes from ownership-v2
@@ -334,6 +336,8 @@ END
 - Reports violations independently of behavioral contract violations (Req 5 AC 3–4)
 
 ### Component 4: `PerFieldStateTracker` (extension of `MethodFlowState`)
+
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 9.1.** Partial moves and the composite Moved state are removed, so no field is ever tracked as Moved.
 
 **Purpose**: Extends the flow-sensitive analysis to track each owned field's state independently within `MethodFlowState`. Computes composite state for parent-binding restrictions (Req 16).
 

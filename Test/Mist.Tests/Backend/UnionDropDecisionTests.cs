@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -73,6 +74,34 @@ public sealed class UnionDropDecisionTests
         Assert.Equal([slot], DropInsertion.DroppableFields(holder));
         Assert.True(DropInsertion.SynthesizesDrop(holder));
         Assert.Equal("this.Slot?.Drop();", DropInsertion.FieldDrop(slot));
+    }
+
+    [Fact]
+    public void ADeclaredDropStillOwesItsUnionField()
+    {
+        var holder = HandBuiltModel.Class("Sack");
+        holder.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        var slot = new Field("Slot", new UnionType([f.Token, Text]), OwnershipKind.Owned, default) { DeclaringType = holder };
+        var drop = new Method("Drop", f.Void, [], default) { DeclaringType = holder, Body = HandBuiltModel.Block() };
+        holder.FieldsList.Add(slot);
+        holder.MethodsList.Add(drop);
+
+        Assert.Equal([slot], DropInsertion.FieldsOwedBy(drop, holder));
+        Assert.Equal("this.Slot.Drop();", DropInsertion.FieldDrop(slot));
+    }
+
+    [Fact]
+    public void AnOptionalFieldOfADisciplinedTypeParameterIsDroppedWhenPresent()
+    {
+        var box = HandBuiltModel.Class("LBox");
+        box.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        var parameter = new TypeParameter("T", 0, box.Scope, box);
+        parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
+        var item = new Field("Item", new UnionType([parameter, f.Void]), OwnershipKind.Unrestricted, default) { DeclaringType = box };
+        box.FieldsList.Add(item);
+
+        Assert.Equal([item], DropInsertion.DroppableFields(box));
+        Assert.Equal("((dynamic?)this.Item)?.Drop();", DropInsertion.FieldDrop(item));
     }
 
     [Fact]

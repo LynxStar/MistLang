@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -31,6 +32,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
     private readonly LifetimeOwners owners;
     private readonly HashSet<object> callees;
     private readonly Dictionary<object, List<(Statement Scope, Block Body)>> enclosing = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Expression> partials = new(ReferenceEqualityComparer.Instance);
 
     private LocalLifetimes(LifetimeOwners owners, object root)
     {
@@ -56,7 +58,9 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
         if(UnionMembers.Of(type) is { } members)
         {
-            return members.Any(IsTracked);
+            return members.Any(IsTracked) || UnionMembers.Strictest(members
+                .Where(member => !TaskResult.IsTask(member) && PurityJudge.Drops(member, awaitable: false).Any())
+                .Select(ResultTransfers.Discipline)) is SubstructuralDiscipline.Linear;
         }
 
         return PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Linear }
@@ -73,7 +77,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
         if(UnionMembers.Of(type) is { } members)
         {
-            return !members.Any(IsTracked) && members.Any(IsScoped);
+            return !IsTracked(type) && members.Any(IsScoped);
         }
 
         return PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Affine }
@@ -89,7 +93,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             return LifetimePlan.Empty;
         }
 
-        var plan = new LifetimePlan(owners.Declarations) { Ownership = LocalOwnership.For(root), Scrutinees = owners.Scrutinees, Bound = owners.Bound };
+        var plan = new LifetimePlan(owners.Declarations) { Ownership = LocalOwnership.For(root), Bound = owners.Bound, Taken = owners.Taken };
 
         if(owners.Count > 0)
         {
@@ -122,9 +126,11 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
     public Holdings Transfer(Holdings state, FlowStep step)
     {
-        foreach(var (owner, owned, _) in Changes(state, step))
+        foreach(var (owner, owned, at) in Changes(state, step))
         {
-            state = state.SetItem(owner, owned ? Holding.Owned : Holding.Unowned);
+            state = state.SetItem(owner, owned ? Holding.Owned
+                : partials.Contains(at) && state.TryGetValue(owner, out var held) ? held | Holding.Unowned
+                : Holding.Unowned);
         }
 
         if(step is { Kind: FlowStepKind.Evaluate, Node: Expression expression } && owners.Owns(expression))
@@ -183,7 +189,8 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         if(step is { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment } && owners.Replaced(assignment) is { } replaced
             && state.TryGetValue(replaced, out var before) && before.HasFlag(Holding.Owned))
         {
-            plan.Replace(assignment, replaced, before);
+            var kept = Moves(assignment.Value, state).Any(moved => ReferenceEquals(moved.Owner, replaced));
+            plan.Replace(assignment, replaced, kept ? before | Holding.Unowned : before);
         }
 
         var call = CallOf(step);
@@ -191,6 +198,12 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
         foreach(var (owner, owned, at) in Changes(state, step))
         {
+            if(step.Kind == FlowStepKind.Bind)
+            {
+                plan.Take(owner);
+                continue;
+            }
+
             var passed = !owned && entry is not CallEntry.Certain && !(call?.Receiver is MemberAccessExpression { Receiver: var receiver } && ReferenceEquals(receiver, at));
             plan.Mark(at, owner, owned, passed && entry is CallEntry.Absentable ? call : null);
 
@@ -292,8 +305,12 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                 break;
 
             case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Initializer: { } initializer } declaration }
-                when owners.Owns(declaration.Local) && Source(initializer, state) is { } source:
-                yield return (source, false, initializer);
+                when owners.Owns(declaration.Local):
+                foreach(var (source, at) in Moves(initializer, state))
+                {
+                    yield return (source, false, at);
+                }
+
                 break;
 
             case { Kind: FlowStepKind.Introduce, Variable: { } introduced }
@@ -301,19 +318,30 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                 yield return (source, false, element);
                 break;
 
+            case { Kind: FlowStepKind.Bind, Node: TypeTestPattern, Variable: { } binding }
+                when owners.Taken.TryGetValue(binding, out var taken) && state.ContainsKey(taken.Holder):
+                yield return (taken.Holder, false, taken.Scrutinee);
+                break;
+
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { IsCoalescing: false } assignment }:
                 if(owners.TargetOf(assignment.Target) is { } target && state.ContainsKey(target))
                 {
-                    if(Source(assignment.Value, state) is { } moved && !ReferenceEquals(moved, target))
+                    foreach(var (moved, at) in Moves(assignment.Value, state))
                     {
-                        yield return (moved, false, assignment.Value);
+                        if(!ReferenceEquals(moved, target) || partials.Contains(at))
+                        {
+                            yield return (moved, false, at);
+                        }
                     }
 
                     yield return (target, true, assignment);
                 }
-                else if(Keeps(assignment.Target) && Source(assignment.Value, state) is { } stored)
+                else if(Keeps(assignment.Target))
                 {
-                    yield return (stored, false, assignment.Value);
+                    foreach(var (stored, at) in Moves(assignment.Value, state))
+                    {
+                        yield return (stored, false, at);
+                    }
                 }
 
                 break;
@@ -328,8 +356,12 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                 yield return (updated, true, compound);
                 break;
 
-            case { Kind: FlowStepKind.Evaluate, Node: ReturnStatement { Value: { } returned } } when Source(returned, state) is { } source:
-                yield return (source, false, returned);
+            case { Kind: FlowStepKind.Evaluate, Node: ReturnStatement { Value: { } returned } }:
+                foreach(var (source, at) in Moves(returned, state))
+                {
+                    yield return (source, false, at);
+                }
+
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: InvocationExpression invocation }:
@@ -354,9 +386,12 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
                 foreach(var entry in creation.Initializer)
                 {
-                    if(entry.Member is FieldResult { Field: var field } && Keeps(field) && Source(entry.Value, state) is { } stored)
+                    if(entry.Member is FieldResult { Field: var field } && Keeps(field))
                     {
-                        yield return (stored, false, entry.Value);
+                        foreach(var (stored, at) in Moves(entry.Value, state))
+                        {
+                            yield return (stored, false, at);
+                        }
                     }
                 }
 
@@ -384,11 +419,15 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
     {
         for(var i = 0; i < arguments.Count; i++)
         {
-            if(Source(arguments[i], state) is { } source && !Lends(parameters, i)
-                && (!IsScoped(arguments[i].Type)
-                    || (parameters is not null && i < parameters.Count && parameters[i].Modifier.Ownership == OwnershipKind.Owned)))
+            if(Lends(parameters, i)
+                || (IsScoped(arguments[i].Type) && !(parameters is not null && i < parameters.Count && parameters[i].Modifier.Ownership == OwnershipKind.Owned)))
             {
-                yield return (source, false, Settled(arguments, i, parameters));
+                continue;
+            }
+
+            foreach(var (source, at) in Moves(arguments[i], state))
+            {
+                yield return (source, false, partials.Contains(at) ? at : Settled(arguments, i, parameters));
             }
         }
     }
@@ -415,6 +454,33 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
     {
         return ByReference(parameters, index)
             || (parameters is not null && index < parameters.Count && parameters[index].Modifier.Ownership is OwnershipKind.Frozen or OwnershipKind.Borrowed);
+    }
+
+    /// <summary>
+    /// A value that selects among holders moves only the one its taken arm reads, so each such holder may
+    /// still own its value afterwards, and its flag is cleared where that arm is evaluated.
+    /// </summary>
+    private IEnumerable<(object Owner, Expression At)> Moves(Expression value, Holdings state)
+    {
+        if(Source(value, state) is { } whole)
+        {
+            yield return (whole, value);
+            yield break;
+        }
+
+        if(Rules.OwnershipAnalyzer.Unwrapped(value) is not (SwitchExpression or CoalesceExpression))
+        {
+            yield break;
+        }
+
+        foreach(var leaf in Rules.OwnershipAnalyzer.Selected(value))
+        {
+            if(Source(leaf, state) is { } owner)
+            {
+                _ = partials.Add(leaf);
+                yield return (owner, leaf);
+            }
+        }
     }
 
     private object? Source(Expression expression, Holdings state)

@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -37,7 +38,7 @@ public sealed class UnionLifetimeEmissionTests
     }
 
     [Fact]
-    public void AMovingPatternsBranchReleasesThePayloadThroughTheUnionAndClearsItsFlag()
+    public void AMovingPatternsBranchClearsTheHoldersFlagAndReleasesItsVariable()
     {
         var u = f.Local("u", f.TokenOrText);
         var t = f.Local("t");
@@ -50,16 +51,13 @@ public sealed class UnionLifetimeEmissionTests
             {
                 if (u.AsTokenOrNull is Token t)
                 {
+                    __e1 = false;
                     try
                     {
                     }
                     finally
                     {
-                        if (__e1)
-                        {
-                            __e1 = false;
-                            u.Drop();
-                        }
+                        t.Drop();
                     }
                 }
             }
@@ -75,31 +73,170 @@ public sealed class UnionLifetimeEmissionTests
     }
 
     [Fact]
-    public void ATemporaryScrutineesPatternVariableReleasesItAtTheBranchEnd()
+    public void ATemporaryScrutineeIsHeldUntilItsStatementEnds()
     {
         var t = f.Local("t");
         var make = f.Making("Open", f.TokenOrText);
 
         Assert.Equal(
             """
-            if (Sink.Open().AsTokenOrNull is Token t)
+            Union_String_Token __e1 = default!;
+            var __e2 = false;
+            try
             {
-                try
+                if (MistOwnership.Taken(__e1 = Sink.Open(), ref __e2).AsTokenOrNull is Token t)
                 {
                 }
-                finally
+            }
+            finally
+            {
+                if (__e2)
                 {
-                    t.Drop();
+                    __e1.Drop();
                 }
             }
             """.ReplaceLineEndings("\n"),
             Emitted(HandBuiltModel.Block(When(f.Moving(f.Call(make), t), HandBuiltModel.Block()))));
     }
 
-    /// <summary>
-    /// The old value is read before the new one is made, but released only once it is stored, so a
-    /// release that throws leaves the holder owning the new value alone.
-    /// </summary>
+    [Fact]
+    public void AWithReleasesEveryMemberThatHasADrop()
+    {
+        var a = f.Local("a", new UnionType([f.Text, f.Once]));
+
+        Assert.Equal(
+            """
+            {
+                var a = Sink.OpenOnce();
+                var __e1 = true;
+                MistContext.Push<Union_Once_String>(a);
+                try
+                {
+                }
+                finally
+                {
+                    MistContext.Pop<Union_Once_String>();
+                    if (__e1)
+                    {
+                        __e1 = false;
+                        a.Drop();
+                    }
+                }
+            }
+            """.ReplaceLineEndings("\n"),
+            Emitted(HandBuiltModel.Block(With(f.Call(f.Making("OpenOnce", a.Type)), HandBuiltModel.Block(), a))));
+    }
+
+    [Fact]
+    public void ASelectionClearsTheFlagOfTheHolderItsTakenArmReads()
+    {
+        var a = f.Local("a");
+        var b = f.Local("b");
+        var x = f.Local("x");
+
+        Assert.Equal(
+            """
+            Token a = new Token(1);
+            var __e1 = true;
+            try
+            {
+                Token b = new Token(2);
+                var __e2 = true;
+                try
+                {
+                    Token x = flag switch { var _ when flag => MistOwnership.Handed(a, ref __e1), var _ => MistOwnership.Handed(b, ref __e2) };
+                    try
+                    {
+                    }
+                    finally
+                    {
+                        x.Drop();
+                    }
+                }
+                finally
+                {
+                    if (__e2)
+                    {
+                        b.Drop();
+                    }
+                }
+            }
+            finally
+            {
+                if (__e1)
+                {
+                    a.Drop();
+                }
+            }
+            """.ReplaceLineEndings("\n"),
+            Emitted(HandBuiltModel.Block(Declare(a, f.New(1)), Declare(b, f.New(2)), Declare(x, f.Selected("switch", Ref(a), Ref(b))))));
+    }
+
+    [Fact]
+    public void AnAssignmentInsideAnExpressionEndsTheOldValueOnceTheNewOneIsStored()
+    {
+        var t = f.Local("t");
+
+        Assert.Equal(
+            """
+            Token t = new Token(1);
+            var __e1 = true;
+            try
+            {
+                Sink.Peek(MistOwnership.Taken(MistOwnership.Replaced(ref t, new Token(2), __e1, static __e2 => __e2.Drop()), ref __e1));
+            }
+            finally
+            {
+                if (__e1)
+                {
+                    t.Drop();
+                }
+            }
+            """.ReplaceLineEndings("\n"),
+            Emitted(HandBuiltModel.Block(Declare(t, f.New(1)), Run(f.Call(f.Peek, Assign(t, f.New(2)))))));
+    }
+
+    [Fact]
+    public void AnAssignmentEndsTheValueOfARelevantUnionItReplaces()
+    {
+        var r = f.Local("r", new UnionType([f.Text, f.Shared]));
+
+        Assert.Equal(
+            """
+            Union_Shared_String r = new Shared(1);
+            try
+            {
+                var __e1 = r;
+                Union_Shared_String __e2 = new Shared(2);
+                r = __e2;
+                __e1.Drop();
+            }
+            finally
+            {
+                r.Drop();
+            }
+            """.ReplaceLineEndings("\n"),
+            Emitted(HandBuiltModel.Block(Declare(r, f.New(1, f.Shared)), Run(Assign(r, f.New(2, f.Shared))))));
+    }
+
+    [Fact]
+    public void AnOwnedUnionParameterIsReleasedThroughItsCarrier()
+    {
+        var u = Owned("u", f.TokenOrText);
+
+        Assert.Equal(
+            """
+            try
+            {
+            }
+            finally
+            {
+                u.Drop();
+            }
+            """.ReplaceLineEndings("\n"),
+            EmittedMethod(f.Function("Keep", HandBuiltModel.Block(), u)));
+    }
+
     [Fact]
     public void AnAssignmentEndsTheOldValueAfterStoringTheNewOne()
     {

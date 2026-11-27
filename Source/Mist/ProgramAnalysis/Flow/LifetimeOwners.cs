@@ -25,9 +25,8 @@ internal sealed class LifetimeOwners
     private readonly Dictionary<LocalVariable, Expression> references = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> elements = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, (Statement Scope, Block Body, object Owner)> scopes = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<Block, Expression> scrutinees = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Block, LocalVariable> bound = new(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<AssignmentExpression> stated = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, (object Holder, Expression Scrutinee)> taken = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, object> installs = new(ReferenceEqualityComparer.Instance);
 
     private readonly LocalOwnership locals;
@@ -47,9 +46,9 @@ internal sealed class LifetimeOwners
 
     public IEnumerable<(Statement Scope, Block Body, object Owner)> Scopes => scopes.Values;
 
-    public IReadOnlyDictionary<Block, Expression> Scrutinees => scrutinees;
-
     public IReadOnlyDictionary<Block, LocalVariable> Bound => bound;
+
+    public IReadOnlyDictionary<LocalVariable, (object Holder, Expression Scrutinee)> Taken => taken;
 
     public static LifetimeOwners Of(object root, Method? method, ConcreteType? holder)
     {
@@ -73,7 +72,7 @@ internal sealed class LifetimeOwners
 
         foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {
-            if(LentValues.ResultCarrierOf(node) is { } carrier)
+            if((LentValues.ResultCarrierOf(node) ?? LentValues.TestedTemporary(node)) is { } carrier)
             {
                 owners.homes[carrier] = root;
             }
@@ -89,10 +88,6 @@ internal sealed class LifetimeOwners
 
                 case IfStatement branch:
                     owners.Consume(branch);
-                    break;
-
-                case ExpressionStatement { Expression: AssignmentExpression { IsCoalescing: false } assignment }:
-                    _ = owners.stated.Add(assignment);
                     break;
 
                 case IsPatternExpression test when owners.OwnerOf(test.Scrutinee) is { } tested:
@@ -178,10 +173,7 @@ internal sealed class LifetimeOwners
 
     public object? Replaced(AssignmentExpression assignment)
     {
-        return stated.Contains(assignment) && TargetOf(assignment.Target) is { } target && AutomaticallyDrops(target)
-            && !OwnershipAnalyzer.Selected(assignment.Value).Any(leaf => ReferenceEquals(OwnerOf(leaf), target))
-            ? target
-            : null;
+        return !assignment.IsCoalescing && TargetOf(assignment.Target) is { } target && AutomaticallyDrops(target) ? target : null;
     }
 
     public object? Introduced(LocalVariable variable)
@@ -347,34 +339,19 @@ internal sealed class LifetimeOwners
     }
 
     /// <summary>
-    /// A moving pattern on the condition's true path makes its variable the payload's owner for the
-    /// branch it guards, and the variable's scope ends with that branch. The variable names the value its
-    /// scrutinee's holder held, so the branch's end releases it through that holder, as a <c>with</c> does.
-    /// A temporary scrutinee has no holder, so its variable owns it outright, whichever pattern binds it.
+    /// A moving pattern that is the last test of an if's condition matches exactly when the branch is
+    /// entered, so its variable takes the payload from the scrutinee's holder there and owns it until the
+    /// branch ends. Anywhere else a match need not enter a branch the variable's scope ends with, so the
+    /// variable stays a view of the holder, which releases the payload once on every path.
     /// </summary>
     private void Consume(IfStatement branch)
     {
-        foreach(var link in Conjuncts(branch.Condition))
+        if(Conjuncts(branch.Condition).LastOrDefault() is IsPatternExpression { Pattern: TypeTestPattern { MovesScrutinee: true, Binding: { } binding } } test
+            && LocalLifetimes.IsTracked(binding.Type) && OwnerOf(test.Scrutinee) is (LocalVariable or Parameter) and var owner)
         {
-            if(link is not IsPatternExpression { Pattern: TypeTestPattern { Binding: { } binding } moving } test
-                || !LocalLifetimes.IsTracked(binding.Type))
-            {
-                continue;
-            }
-
-            if(moving.MovesScrutinee && OwnerOf(test.Scrutinee) is (LocalVariable or Parameter) and var owner)
-            {
-                scopes[branch.ThenBranch] = (branch.ThenBranch, branch.ThenBranch, owner);
-                scrutinees[branch.ThenBranch] = test.Scrutinee;
-                return;
-            }
-
-            if(OwnershipAnalyzer.Unwrapped(test.Scrutinee) is InvocationExpression or NewExpression && OwnerOf(test.Scrutinee) is null)
-            {
-                homes[binding] = branch.ThenBranch;
-                bound[branch.ThenBranch] = binding;
-                return;
-            }
+            homes[binding] = branch.ThenBranch;
+            bound[branch.ThenBranch] = binding;
+            taken[binding] = (owner, test.Scrutinee);
         }
     }
 

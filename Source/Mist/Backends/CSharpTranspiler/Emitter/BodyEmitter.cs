@@ -259,6 +259,7 @@ internal static partial class BodyEmitter
             if(statements[i] is LocalDeclarationStatement declaration
                 && LifetimeLowering.ReleaseOf(declaration, Remainder(statements, i + 1)) is not LifetimeRelease.None and var release)
             {
+                LifetimeLowering.ReleasedAtExit(declaration, release);
                 var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics);
                 EmitWrapped([(guard, Released(LocalNames.Of(declaration.Local), declaration.Local.Type))], 0, () => EmitStatements(statements, i + 1, writer, diagnostics), writer);
                 return;
@@ -331,16 +332,16 @@ internal static partial class BodyEmitter
     /// what dropping a task means -- and the wait blocks in a sync lambda for the same reason any other
     /// does there.
     /// </summary>
-    private static void EmitRelease(string name, IMistType type, CSharpWriter writer)
+    private static void EmitRelease(string name, IMistType type, CSharpWriter writer, bool full = false)
     {
-        writer.WriteLine(Released(name, type));
+        writer.WriteLine(Released(name, type, full));
     }
 
-    private static string Released(string name, IMistType type)
+    private static string Released(string name, IMistType type, bool full = false)
     {
         if(!DropInsertion.IsAwaitable(type))
         {
-            return $"{DropInsertion.ScopeExitChain(name, type)};";
+            return full ? $"{DropInsertion.DropChain(name, type)};" : $"{DropInsertion.ScopeExitChain(name, type)};";
         }
 
         return blockingAwaits ? $"{name}.GetAwaiter().GetResult();" : $"await {name};";
@@ -724,7 +725,7 @@ internal static partial class BodyEmitter
 
             if(plan.ReleaseAt(withBlock) is var (held, release))
             {
-                EmitScopeRelease(held, release, withBlock.Value, writer);
+                EmitScopeRelease(held, release, withBlock.Value, writer, full: true);
             }
             else if(owning is not null)
             {
@@ -745,7 +746,7 @@ internal static partial class BodyEmitter
     /// holder still owns when the scope ends, under its flag where it has one, which the release clears
     /// so the holder's own scope does not release it again.
     /// </summary>
-    private static void EmitScopeRelease(object held, LifetimeRelease release, Expression value, CSharpWriter writer)
+    private static void EmitScopeRelease(object held, LifetimeRelease release, Expression value, CSharpWriter writer, bool full = false)
     {
         var (name, type) = held switch
         {
@@ -764,12 +765,12 @@ internal static partial class BodyEmitter
             using(writer.Block())
             {
                 writer.WriteLine($"{flag} = false;");
-                EmitRelease(name, type, writer);
+                EmitRelease(name, type, writer, full);
             }
         }
         else if(release is not LifetimeRelease.None)
         {
-            EmitRelease(name, type, writer);
+            EmitRelease(name, type, writer, full);
         }
     }
 
@@ -1382,6 +1383,10 @@ internal static partial class BodyEmitter
 
             case ReplaceExpression replace:
                 EmitReplace(replace, writer, diagnostics);
+                break;
+
+            case AssignmentExpression replacing when LifetimeLowering.Active.Replaced(replacing) is var (owner, release):
+                EmitReplacingExpression(replacing, owner, release, writer, diagnostics);
                 break;
 
             case AssignmentExpression assignment:

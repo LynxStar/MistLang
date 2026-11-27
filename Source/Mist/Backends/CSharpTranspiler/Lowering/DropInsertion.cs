@@ -162,7 +162,7 @@ internal static class DropInsertion
 
     public static bool IsDroppableParameter(IMistType type)
     {
-        return type is TypeParameter parameter
+        return (type as TypeParameter ?? Optional(type) as TypeParameter) is { } parameter
             && parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint
             {
                 Kind: TypeParameterConstraintKind.Linear
@@ -179,9 +179,9 @@ internal static class DropInsertion
     public static string FieldDrop(Field field)
     {
         // A held discipline-constrained value excludes absence without a corresponding C# generic constraint.
-        return IsDroppableParameter(field.Type)
-            ? $"((dynamic)this.{IdentifierSpelling.Of(field.Name)}!).Drop();"
-            : $"{DropChain($"this.{IdentifierSpelling.Of(field.Name)}", field.Type)};"
+        return !IsDroppableParameter(field.Type) ? $"{DropChain($"this.{IdentifierSpelling.Of(field.Name)}", field.Type)};"
+            : field.Type is TypeParameter ? $"((dynamic)this.{IdentifierSpelling.Of(field.Name)}!).Drop();"
+            : $"((dynamic?)this.{IdentifierSpelling.Of(field.Name)})?.Drop();"
             ;
     }
 

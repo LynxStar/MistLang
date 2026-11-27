@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -35,6 +36,9 @@ internal static class LifetimeLowering
     [ThreadStatic]
     private static Dictionary<Block, List<(string Temp, string Flag, IMistType Type)>>? renewed;
 
+    [ThreadStatic]
+    private static HashSet<LocalVariable>? released;
+
     public static LifetimePlan Active => active ?? LifetimePlan.Empty;
 
     public static void Reset()
@@ -60,6 +64,7 @@ internal static class LifetimeLowering
         lending = new HashSet<Statement>(ReferenceEqualityComparer.Instance);
         renewed = new Dictionary<Block, List<(string, string, IMistType)>>(ReferenceEqualityComparer.Instance);
         receivers = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
+        released = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
         return new Body();
     }
 
@@ -158,6 +163,30 @@ internal static class LifetimeLowering
     public static string? FlagOf(object owner)
     {
         return flags?.GetValueOrDefault(owner);
+    }
+
+    /// <summary>
+    /// A droppable local the plan does not track is released at its scope's end unless it is moved
+    /// anywhere in that scope, so every value it holds is its own to end, and an assignment ends the one
+    /// it replaces.
+    /// </summary>
+    public static void ReleasedAtExit(LocalDeclarationStatement declaration, LifetimeRelease release)
+    {
+        if(released is not null && release is LifetimeRelease.AtExit && !Active.Covers(declaration) && !DropInsertion.IsAwaitable(declaration.Local.Type))
+        {
+            _ = released.Add(declaration.Local);
+        }
+    }
+
+    public static bool IsReleasedAtExit(LocalVariable local)
+    {
+        return released?.Contains(local) == true;
+    }
+
+    public static string? Replacing(object owner)
+    {
+        used = true;
+        return FlagOf(owner);
     }
 
     public static IDisposable? EnterScope(WithBlockStatement scope, CSharpWriter writer)
@@ -259,6 +288,21 @@ internal static class LifetimeLowering
             }
 
             writer.WriteBlankLine();
+            writer.WriteLine("public static T Replaced<T>(ref T slot, T value, bool owned, System.Action<T> release)");
+            using(writer.Block())
+            {
+                writer.WriteLine("var old = slot;");
+                writer.WriteLine("slot = value;");
+                writer.WriteLine("if (owned)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("release(old);");
+                }
+
+                writer.WriteLine("return value;");
+            }
+
+            writer.WriteBlankLine();
             writer.WriteLine("public static T Present<T>(T value, out T present)");
             using(writer.Block())
             {
@@ -278,6 +322,7 @@ internal static class LifetimeLowering
             lending = null;
             renewed = null;
             receivers = null;
+            released = null;
         }
     }
 

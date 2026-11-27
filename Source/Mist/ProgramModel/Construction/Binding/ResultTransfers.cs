@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -51,12 +52,23 @@ internal static class ResultTransfers
 
         if(UnionMembers.Of(type) is { } members)
         {
-            return UnionMembers.Strictest(members.Select(Discipline));
+            return UnionMembers.Strictest(members.Select(member => member is TypeParameter parameter ? Constrained(parameter) : Discipline(member)));
         }
 
         return (type is ConstructedType constructed ? constructed.Definition : type) is ConcreteType concrete
             ? concrete.Discipline
             : SubstructuralDiscipline.None;
+    }
+
+    private static SubstructuralDiscipline Constrained(TypeParameter parameter)
+    {
+        return parameter.ConstraintsList.OfType<KeywordConstraint>().Select(constraint => constraint.Kind switch
+        {
+            TypeParameterConstraintKind.Linear => SubstructuralDiscipline.Linear,
+            TypeParameterConstraintKind.Affine => SubstructuralDiscipline.Affine,
+            TypeParameterConstraintKind.Relevant => SubstructuralDiscipline.Relevant,
+            _ => SubstructuralDiscipline.None,
+        }).FirstOrDefault(discipline => discipline != SubstructuralDiscipline.None);
     }
 
     public static bool IsOwned(Expression expression)

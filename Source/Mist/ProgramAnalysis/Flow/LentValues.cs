@@ -7,8 +7,8 @@ using Mist.ProgramModel.Model.Statements;
 namespace Mist.ProgramAnalysis.Flow;
 
 /// <summary>
-/// The caller holds a fresh linear value lent to a frozen or borrowed parameter until the statement
-/// ends, or the declaration's scope ends. Loop conditions and steps lend afresh each run and release
+/// The caller holds a fresh linear value lent to a frozen or borrowed parameter, or tested by a pattern,
+/// until the statement ends, or the declaration's scope ends. Loop conditions and steps lend afresh each run and release
 /// the last loan as the body begins.
 /// </summary>
 internal static class LentValues
@@ -101,6 +101,20 @@ internal static class LentValues
                 ? carrier : null;
     }
 
+    public static Expression? TestedTemporary(object node)
+    {
+        var scrutinee = node switch
+        {
+            IsPatternExpression test => test.Scrutinee,
+            SwitchExpression choice => choice.Scrutinee,
+            _ => null,
+        };
+
+        return scrutinee is not null && Rules.OwnershipAnalyzer.Unwrapped(scrutinee) is InvocationExpression or NewExpression or CloneExpression
+            && ResultTypes.Of(scrutinee.Type) is null && ResultTransfers.Inspection(scrutinee.Type) is null && LocalLifetimes.IsTracked(scrutinee.Type)
+                ? scrutinee : null;
+    }
+
     private static List<Expression> In(IReadOnlyList<Expression> roots)
     {
         var lent = new List<Expression>();
@@ -121,7 +135,7 @@ internal static class LentValues
             }
 
             lent.AddRange(Of(node).Select(found => found.Value));
-            if(ResultCarrierOf(node) is { } carrier && !lent.Contains(carrier))
+            if((ResultCarrierOf(node) ?? TestedTemporary(node)) is { } carrier && !lent.Contains(carrier))
             {
                 lent.Add(carrier);
             }

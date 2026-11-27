@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
@@ -177,7 +178,10 @@ internal sealed partial class OwnershipFlow(
                 return Install(state, read);
 
             case { Kind: FlowStepKind.Bind, Variable: { } bound }:
-                return BindValue(state, bound, PatternSource(step.Node), step.Node);
+                state = BindValue(state, bound, PatternSource(step.Node), step.Node);
+                return step.Node is TypeTestPattern { MovesScrutinee: true } && PatternSource(step.Node) is { } scrutinee && Place.Of(scrutinee) is { } taken
+                    ? Move(state, taken, scrutinee)
+                    : state;
 
             case { Kind: FlowStepKind.Introduce, Node: WithBlockStatement introduced, Variable: { } binding }:
                 return Install(BindValue(state, binding, introduced.Value, introduced), introduced);

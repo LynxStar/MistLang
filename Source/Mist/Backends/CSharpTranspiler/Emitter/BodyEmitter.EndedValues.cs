@@ -12,33 +12,25 @@ internal static partial class BodyEmitter
     {
         var plan = LifetimeLowering.Active;
 
-        if(plan.Bound.TryGetValue(block, out var binding) && plan.ReleaseOf(binding) is not LifetimeRelease.None and var owed)
-        {
-            var flag = owed is LifetimeRelease.Guarded ? LifetimeLowering.Flag(binding, owned: true, writer) : null;
-            EmitWrapped([(flag, Released(LocalNames.Of(binding), binding.Type))], 0, () => EmitStatements(block.Statements, 0, writer, diagnostics), writer);
-            return;
-        }
-
-        if(plan.ReleaseAt(block) is not var (held, release) || !plan.Scrutinees.TryGetValue(block, out var scrutinee)
-            || (release is LifetimeRelease.None && LifetimeLowering.FlagOf(held) is null))
+        if(!plan.Bound.TryGetValue(block, out var binding))
         {
             EmitStatements(block.Statements, 0, writer, diagnostics);
             return;
         }
 
-        writer.WriteLine("try");
+        if(plan.Taken.TryGetValue(binding, out var taken) && LifetimeLowering.FlagOf(taken.Holder) is { } handed)
+        {
+            writer.WriteLine($"{handed} = false;");
+        }
 
-        using(writer.Block())
+        if(plan.ReleaseOf(binding) is LifetimeRelease.None)
         {
             EmitStatements(block.Statements, 0, writer, diagnostics);
+            return;
         }
 
-        writer.WriteLine("finally");
-
-        using(writer.Block())
-        {
-            EmitScopeRelease(held, release, scrutinee, writer);
-        }
+        var flag = plan.ReleaseOf(binding) is LifetimeRelease.Guarded ? LifetimeLowering.Flag(binding, owned: true, writer) : null;
+        EmitWrapped([(flag, Released(LocalNames.Of(binding), binding.Type))], 0, () => EmitStatements(block.Statements, 0, writer, diagnostics), writer);
     }
 
     /// <summary>
@@ -48,8 +40,16 @@ internal static partial class BodyEmitter
     /// </summary>
     private static bool EmitReplacing(Statement statement, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(statement is not ExpressionStatement { Expression: AssignmentExpression assignment }
-            || LifetimeLowering.Active.Replaced(assignment) is not var (owner, release))
+        if(statement is not ExpressionStatement { Expression: AssignmentExpression { IsCoalescing: false } assignment })
+        {
+            return false;
+        }
+
+        var (owner, release) = LifetimeLowering.Active.Replaced(assignment) is var (planned, owed) ? (planned, owed)
+            : assignment.Target is LocalReferenceExpression { Local: var kept } && LifetimeLowering.IsReleasedAtExit(kept) ? (null, LifetimeRelease.AtExit)
+            : ((object?)null, LifetimeRelease.None);
+
+        if(release is LifetimeRelease.None)
         {
             return false;
         }
@@ -57,7 +57,7 @@ internal static partial class BodyEmitter
         var target = assignment.Target is LocalReferenceExpression { Local: var local } ? LocalNames.Of(local) : Render(assignment.Target, diagnostics);
         var old = TemporaryName();
         var made = TemporaryName();
-        var flag = LifetimeLowering.FlagOf(owner);
+        var flag = owner is null ? null : LifetimeLowering.FlagOf(owner);
 
         writer.WriteLine($"var {old} = {target};");
         EmitSequenced(assignment.Value, $"{TypeNameEmitter.Emit(assignment.Target.Type)} {made} = ", writer, diagnostics, slot: assignment.Target.Type);
@@ -76,5 +76,17 @@ internal static partial class BodyEmitter
 
         EmitGuarded(held, Released(old, assignment.Target.Type), writer);
         return true;
+    }
+
+    private static void EmitReplacingExpression(AssignmentExpression assignment, object owner, LifetimeRelease release, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var old = TemporaryName();
+        var owned = LifetimeLowering.Replacing(owner) ?? (release is LifetimeRelease.Guarded ? "false" : "true");
+
+        writer.Append("MistOwnership.Replaced(ref ");
+        writer.Append(assignment.Target is LocalReferenceExpression { Local: var local } ? LocalNames.Of(local) : Render(assignment.Target, diagnostics));
+        writer.Append(", ");
+        EmitEntering(assignment.Value, assignment.Target.Type, writer, diagnostics);
+        writer.Append($", {owned}, static {old} => {DropInsertion.ScopeExitChain(old, assignment.Target.Type)})");
     }
 }

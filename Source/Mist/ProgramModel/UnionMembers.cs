@@ -26,9 +26,11 @@ internal static class UnionMembers
     public static SubstructuralDiscipline Strictest(IEnumerable<SubstructuralDiscipline> disciplines)
     {
         var all = disciplines.ToList();
-        return all.Contains(SubstructuralDiscipline.Linear) ? SubstructuralDiscipline.Linear
-            : all.Contains(SubstructuralDiscipline.Affine) ? SubstructuralDiscipline.Affine
-            : all.Contains(SubstructuralDiscipline.Relevant) ? SubstructuralDiscipline.Relevant
+        var affine = all.Contains(SubstructuralDiscipline.Affine);
+        var relevant = all.Contains(SubstructuralDiscipline.Relevant);
+        return all.Contains(SubstructuralDiscipline.Linear) || (affine && relevant) ? SubstructuralDiscipline.Linear
+            : affine ? SubstructuralDiscipline.Affine
+            : relevant ? SubstructuralDiscipline.Relevant
             : SubstructuralDiscipline.None;
     }
 

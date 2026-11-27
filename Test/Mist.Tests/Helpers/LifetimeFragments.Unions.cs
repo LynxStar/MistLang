@@ -10,7 +10,9 @@ namespace Mist.Tests.Helpers;
 
 internal sealed partial class LifetimeFragments
 {
-    public UnionType TokenOrText => new([Model.Type("String"), Token]);
+    public ClassType Text => Model.Type("String");
+
+    public UnionType TokenOrText => new([Text, Token]);
 
     public UnionType Optional(IMistType member)
     {

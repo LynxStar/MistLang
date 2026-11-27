@@ -33,9 +33,9 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
 
     public LocalOwnership? Ownership { get; init; }
 
-    public IReadOnlyDictionary<Block, Expression> Scrutinees { get; init; } = new Dictionary<Block, Expression>();
-
     public IReadOnlyDictionary<Block, LocalVariable> Bound { get; init; } = new Dictionary<Block, LocalVariable>();
+
+    public IReadOnlyDictionary<LocalVariable, (object Holder, Expression Scrutinee)> Taken { get; init; } = new Dictionary<LocalVariable, (object, Expression)>();
 
     public bool Covers(LocalDeclarationStatement declaration)
     {
@@ -90,8 +90,8 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
 
     /// <summary>
     /// The old value an assignment ends: released unguarded where the holder certainly still owns it, and
-    /// under the holder's flag, read once the stored value is made, where it may not. A value that may be
-    /// the holder's own, through a selection, ends nothing: releasing it would end what the holder keeps.
+    /// under the holder's flag, read once the stored value is made, where it may not, as when a selection
+    /// may store the holder's own value back.
     /// </summary>
     public (object Owner, LifetimeRelease Release)? Replaced(AssignmentExpression assignment)
     {
@@ -130,6 +130,11 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
     internal void Owe(object owner)
     {
         _ = owed.Add(owner);
+    }
+
+    internal void Take(object owner)
+    {
+        _ = changing.Add(owner);
     }
 
     internal void Mark(Expression at, object owner, bool owned, InvocationExpression? gate = null)

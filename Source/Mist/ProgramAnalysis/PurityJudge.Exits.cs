@@ -101,6 +101,15 @@ internal static partial class PurityJudge
                 {
                     yield return new ExitDrop(local.Name, drop, initializer.Node, isAwait, declaration);
                 }
+
+                foreach(var replaced in nodes.OfType<ExpressionStatement>().Select(statement => statement.Expression).OfType<AssignmentExpression>()
+                    .Where(assignment => !assignment.IsCoalescing && assignment.Target is LocalReferenceExpression target && ReferenceEquals(target.Local, local)))
+                {
+                    foreach(var (drop, isAwait) in Drops(local.Type, awaitable: false, []))
+                    {
+                        yield return new ExitDrop(local.Name, drop, replaced.Node, isAwait);
+                    }
+                }
             }
         }
 
@@ -110,7 +119,7 @@ internal static partial class PurityJudge
             {
                 foreach(var (drop, isAwait) in Drops(assignment.Target.Type, awaitable: false, []))
                 {
-                    yield return new ExitDrop("replaced value", drop, assignment.Node, isAwait);
+                    yield return new ExitDrop(Named(assignment.Target), drop, assignment.Node, isAwait);
                 }
             }
 
@@ -125,6 +134,14 @@ internal static partial class PurityJudge
 
         foreach(var node in nodes)
         {
+            if(LentValues.TestedTemporary(node) is { } tested)
+            {
+                foreach(var (drop, isAwait) in Drops(tested.Type, awaitable: false, []))
+                {
+                    yield return new ExitDrop("tested value", drop, tested.Node, isAwait);
+                }
+            }
+
             foreach(var (value, parameter) in LentValues.Of(node))
             {
                 foreach(var (drop, isAwait) in Drops(value.Type, awaitable: false, []))
@@ -253,6 +270,17 @@ internal static partial class PurityJudge
             && DefinitionOf(receiver.Type) is not ConcreteType { Discipline: SubstructuralDiscipline.Relevant };
     }
 
+    private static string Named(Expression target)
+    {
+        return target switch
+        {
+            LocalReferenceExpression { Local: var local } => local.Name,
+            FieldReferenceExpression { Field: var field } => field.Name,
+            MemberAccessExpression { Member: FieldResult { Field: var field } } => field.Name,
+            _ => "replaced value",
+        };
+    }
+
     private static bool EndsHeldValue(object node)
     {
         return node switch
@@ -342,9 +370,10 @@ internal static partial class PurityJudge
 
     private static IEnumerable<(Method Drop, bool IsAwait)> FieldDrops(Field field, ConcreteType holder, ConstructedType? closing, HashSet<ConcreteType> visited)
     {
-        var held = field.Type is TypeParameter parameter && IsDroppable(parameter) ? Closed(parameter, holder, closing) : field.Type;
+        var declaredType = field.Type is not TypeParameter && UnionMembers.Union(field.Type) is { } union && OptionalUnion.InnerType(union) is TypeParameter inner ? inner : field.Type;
+        var held = declaredType is TypeParameter parameter && IsDroppable(parameter) ? Closed(parameter, holder, closing) : field.Type;
 
-        if(held is TypeParameter && field.Type is TypeParameter declared && IsDroppable(declared))
+        if(held is TypeParameter && declaredType is TypeParameter declared && IsDroppable(declared))
         {
             yield return (UnknownDrop, false);
             yield break;

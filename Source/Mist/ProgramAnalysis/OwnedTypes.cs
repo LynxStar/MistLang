@@ -124,27 +124,35 @@ internal static class OwnedTypes
         };
     }
 
-    public static bool Holdable(IMistType type, CloneDerivation clones)
-    {
-        return Holdable(type, clones, static _ => false);
-    }
-
     /// <summary>
-    /// Requirement 4.1's field judgment, with <paramref name="assumed"/> naming the type parameters a caller
-    /// knows are only ever closed by holdable arguments. A placeholder of an alias or a newtype is judged again
-    /// wherever the declaration is used, so it holds here. An owned union or tuple holds as the Owned_Type it is;
-    /// its other members are Requirement 4.4's, judged where it is written.
+    /// The lifetimes drop a union by the member it holds (Requirement 19) but have no member-wise drop for a tuple,
+    /// so a tuple whose members carry a discipline would lose that discipline's drop wherever it is held.
     /// </summary>
-    internal static bool Holdable(IMistType type, CloneDerivation clones, Func<TypeParameter, bool> assumed)
+    public static bool UndroppedTuple(IMistType type)
     {
         return Unwrapped(type) switch
         {
-            ErrorType or NotProjectedType or UnknownType or UnknownValueType => true,
-            SpreadType spread => Holdable(spread.Operand, clones, assumed),
-            TypeParameter parameter => ConstrainedOwned(parameter) || IsPlaceholder(parameter) || assumed(parameter),
+            UnionType union when ResultTransfers.Inspection(union) is null => union.Constituents.Any(UndroppedTuple),
+            ITupleType tuple => DisciplineOf(tuple) != SubstructuralDiscipline.None,
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Requirement 4.1's field judgment. A placeholder of an alias or a newtype is judged again wherever the
+    /// declaration is used, so it holds here. An owned union or tuple holds as the Owned_Type it is; its other
+    /// members are Requirement 4.4's, judged where it is written.
+    /// </summary>
+    public static bool Holdable(IMistType type, CloneDerivation clones)
+    {
+        return Unwrapped(type) switch
+        {
+            ErrorType or NotProjectedType or UnknownValueType => true,
+            SpreadType spread => Holdable(spread.Operand, clones),
+            TypeParameter parameter => ConstrainedOwned(parameter) || IsPlaceholder(parameter),
             var unwrapped when IsOwnedType(unwrapped, clones) || clones.Judge(unwrapped).Kind == CloneKind.Unchangeable => true,
-            UnionType union => union.Constituents.All(constituent => Holdable(constituent, clones, assumed)),
-            ITupleType tuple => tuple.ElementTypes.All(element => Holdable(element, clones, assumed)),
+            UnionType union => union.Constituents.All(constituent => Holdable(constituent, clones)),
+            ITupleType tuple => tuple.ElementTypes.All(element => Holdable(element, clones)),
             _ => false,
         };
     }

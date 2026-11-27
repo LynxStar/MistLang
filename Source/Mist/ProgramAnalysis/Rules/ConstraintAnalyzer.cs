@@ -250,10 +250,10 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
                 : Stampability.IsStampable(argument),
             TypeParameterConstraintKind.Readonly => definition is not MemberType || Declarations.IsReadonly(definition),
             TypeParameterConstraintKind.Mutable => !Declarations.IsReadonly(definition),
-            TypeParameterConstraintKind.Owned => Owned(argument, clones) && OwnedTypes.DisciplineOf(argument) is not (SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine),
-            TypeParameterConstraintKind.Linear => Owned(argument, clones) && OwnedTypes.DisciplineOf(argument) == SubstructuralDiscipline.Linear,
-            TypeParameterConstraintKind.Affine => Owned(argument, clones) && OwnedTypes.DisciplineOf(argument) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine,
-            TypeParameterConstraintKind.Relevant => Discipline(definition, SubstructuralDiscipline.Relevant),
+            TypeParameterConstraintKind.Owned => Owned(argument, clones) && OwnedTypes.DisciplineOf(argument) == SubstructuralDiscipline.None,
+            TypeParameterConstraintKind.Linear => Owned(argument, clones) && !OwnedTypes.UndroppedTuple(argument) && OwnedTypes.DisciplineOf(argument) == SubstructuralDiscipline.Linear,
+            TypeParameterConstraintKind.Affine => Owned(argument, clones) && !OwnedTypes.UndroppedTuple(argument) && OwnedTypes.DisciplineOf(argument) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine,
+            TypeParameterConstraintKind.Relevant => !OwnedTypes.UndroppedTuple(argument) && Discipline(definition, SubstructuralDiscipline.Relevant),
             TypeParameterConstraintKind.Default => Defaultability.HasDefault(argument),
             _ => true,
         };
@@ -265,8 +265,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
     /// </summary>
     private static bool Owned(IMistType argument, CloneDerivation clones)
     {
-        return OwnedTypes.IsOwnedType(argument, clones)
-            && OwnedTypes.Holdable(argument, clones, parameter => OwnedTypeArguments.HoldsOnlyHoldable(parameter, clones));
+        return OwnedTypes.IsOwnedType(argument, clones) && OwnedTypes.Holdable(argument, clones);
     }
 
     private static bool Discipline(IMistType definition, SubstructuralDiscipline required)

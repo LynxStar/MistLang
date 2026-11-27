@@ -34,6 +34,7 @@ public sealed class OwnedJudgmentAgreementTests
     [InlineData("owned-parameter", true)]
     [InlineData("linear-parameter", true)]
     [InlineData("alias-placeholder", true)]
+    [InlineData("newtype-placeholder", true)]
     [InlineData("error", true)]
     [InlineData("spread-of-engine", true)]
     [InlineData("list", false)]
@@ -46,6 +47,8 @@ public sealed class OwnedJudgmentAgreementTests
     [InlineData("spread-of-list", false)]
     [InlineData("unconstrained-parameter", false)]
     [InlineData("relevant-parameter", false)]
+    [InlineData("shelf-parameter", false)]
+    [InlineData("unknown", false)]
     public void HoldableAndTheFieldRuleAreOneJudgment(string shape, bool holdable)
     {
         var type = s.Of(shape);
@@ -101,6 +104,21 @@ public sealed class OwnedJudgmentAgreementTests
 
         Assert.Equal(expected, OwnedTypes.DisciplineOf(union));
         Assert.Equal(expected, ResultTransfers.Discipline(union));
+    }
+
+    [Theory]
+    [InlineData("int-and-token", SubstructuralDiscipline.Linear, true)]
+    [InlineData("int-and-relevant", SubstructuralDiscipline.Relevant, true)]
+    [InlineData("optional-int-and-token", SubstructuralDiscipline.Linear, true)]
+    [InlineData("engine-tuple", SubstructuralDiscipline.None, false)]
+    [InlineData("optional-token", SubstructuralDiscipline.Linear, false)]
+    public void WhereTheLifetimesReadATupleAsNoDisciplineTheTupleIsRefusedWhereverItIsHeld(string shape, SubstructuralDiscipline declared, bool undropped)
+    {
+        var type = s.Of(shape);
+
+        Assert.Equal(declared, OwnedTypes.DisciplineOf(type));
+        Assert.Equal(undropped, OwnedTypes.UndroppedTuple(type));
+        Assert.Equal(undropped, ResultTransfers.Discipline(type) != declared);
     }
 
     private static void Hold(ConcreteType holder, string name, IMistType type)

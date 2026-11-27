@@ -111,7 +111,7 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
             {
                 if(Constrained(parameter) is { } constrained)
                 {
-                    JudgeField(context, container, slot.Name, constrained, at);
+                    JudgeField(context, container, slot.Name, constrained, at, undroppedTuple: false);
                 }
                 else if(discipline != SubstructuralDiscipline.None)
                 {
@@ -123,7 +123,7 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            JudgeField(context, container, slot.Name, OwnedTypes.DisciplineOf(slot.Type), at);
+            JudgeField(context, container, slot.Name, OwnedTypes.DisciplineOf(slot.Type), at, OwnedTypes.UndroppedTuple(slot.Type));
         }
     }
 
@@ -142,9 +142,9 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
         };
     }
 
-    private static void JudgeField(AnalysisContext context, ConcreteType container, string field, SubstructuralDiscipline held, Storm.Runtime.SyntaxNode at)
+    private static void JudgeField(AnalysisContext context, ConcreteType container, string field, SubstructuralDiscipline held, Storm.Runtime.SyntaxNode at, bool undroppedTuple)
     {
-        if(Reason(container.Discipline, held) is { } reason)
+        if((Reason(container.Discipline, held) ?? (undroppedTuple ? $"nothing drops a tuple by its members, so its {Display(held)} member would never be dropped" : null)) is { } reason)
         {
             context.Report(
                 ProgramAnalysisDiagnostics.FieldDisciplineContainment, at, [],

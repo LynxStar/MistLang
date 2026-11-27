@@ -117,7 +117,7 @@ public sealed class OwnedTypeArgumentDecisionTests
     [Theory]
     [InlineData("string", null)]
     [InlineData("int", null)]
-    [InlineData("shelf-parameter", null)]
+    [InlineData("shelf-parameter", "MIST0537")]
     [InlineData("list", "MIST0537")]
     [InlineData("unconstrained-parameter", "MIST0537")]
     [InlineData("engine", "MIST0536")]
@@ -128,9 +128,17 @@ public sealed class OwnedTypeArgumentDecisionTests
     }
 
     [Fact]
-    public void AnUnconstrainedParameterOfAGenericOwnedTypeIsHoldableInsideItsValueTask()
+    public void AnUnconstrainedParameterOfAGenericOwnedTypeIsNotHoldableInsideItsValueTask()
     {
-        Assert.Null(Slot(s.ValueTaskParameter, new UnionType([s.ShelfParameter, s.Void])));
+        Assert.Equal("MIST0537", Slot(s.ValueTaskParameter, new UnionType([s.ShelfParameter, s.Void]))?.Descriptor.Number.Value);
+    }
+
+    [Theory]
+    [InlineData("box-parameter")]
+    [InlineData("desk-parameter")]
+    public void AConstrainedParameterOfAGenericOwnedTypeIsAnOwnedValueInItsOwnBody(string offered)
+    {
+        Assert.Equal("MIST0536", Slot(s.ListParameter, s.Of(offered))?.Descriptor.Number.Value);
     }
 
     [Fact]
@@ -300,6 +308,9 @@ public sealed class OwnedConstraintDecisionTests
     [InlineData("ordinary-class")]
     [InlineData("optional-int")]
     [InlineData("function")]
+    [InlineData("engine-or-relevant")]
+    [InlineData("engine-or-optional-relevant")]
+    [InlineData("engine-and-relevant")]
     public void TheOwnedConstraintRefusesAnOrdinaryOrSubstructuralArgument(string argument)
     {
         Assert.Equal("MIST0178", Decide(TypeParameterConstraintKind.Owned, s.Of(argument))?.Number.Value);
@@ -326,6 +337,16 @@ public sealed class OwnedConstraintDecisionTests
     public void ALinearOrAffineConstraintNeedsAnOwnedHoldableArgumentOfThatDiscipline(TypeParameterConstraintKind kind, string argument, bool satisfied)
     {
         Assert.Equal(satisfied, Decide(kind, s.Of(argument)) is null);
+    }
+
+    [Theory]
+    [InlineData(TypeParameterConstraintKind.Linear, "int-and-token")]
+    [InlineData(TypeParameterConstraintKind.Affine, "int-and-token")]
+    [InlineData(TypeParameterConstraintKind.Linear, "optional-int-and-token")]
+    [InlineData(TypeParameterConstraintKind.Relevant, "int-and-relevant")]
+    public void ASubstructuralConstraintRefusesATupleWhoseMembersCarryADiscipline(TypeParameterConstraintKind kind, string argument)
+    {
+        Assert.Equal("MIST0178", Decide(kind, s.Of(argument))?.Number.Value);
     }
 
     private MistDiagnostic? Decide(TypeParameterConstraintKind kind, IMistType argument)
@@ -374,6 +395,7 @@ internal sealed class OwnedTypeArgumentShapes
         Hold(Counter, "Count", Int32);
         var box = Class("Box<>", new MemberModifiers { IsOwned = true });
         BoxParameter = Parameter(box, "T", TypeParameterConstraintKind.Owned);
+        DeskParameter = Parameter(Class("Desk<>", new MemberModifiers { Discipline = SubstructuralDiscipline.Linear }), "T", TypeParameterConstraintKind.Linear);
         Shelf = Class("Shelf<>", new MemberModifiers { IsOwned = true });
         ShelfParameter = Parameter(Shelf, "T");
         var holder = Class("Holder<>", new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant });
@@ -414,6 +436,8 @@ internal sealed class OwnedTypeArgumentShapes
     public TypeParameter BoxParameter { get; }
 
     public TypeParameter ShelfParameter { get; }
+
+    public TypeParameter DeskParameter { get; }
 
     public TypeParameter RelevantParameter { get; }
 
@@ -466,6 +490,16 @@ internal sealed class OwnedTypeArgumentShapes
             "linear-parameter" => Parameter(GenericMethod(), "U", TypeParameterConstraintKind.Linear),
             "relevant-parameter" => Parameter(GenericMethod(), "U", TypeParameterConstraintKind.Relevant),
             "shelf-parameter" => ShelfParameter,
+            "box-parameter" => BoxParameter,
+            "desk-parameter" => DeskParameter,
+            "newtype-placeholder" => Newtype("list").TypeParametersList[0],
+            "unknown" => UnknownType.Instance,
+            "engine-or-relevant" => new UnionType([Engine, Of("relevant-class")]),
+            "engine-or-optional-relevant" => new UnionType([Engine, Of("relevant-class"), Void]),
+            "engine-and-relevant" => new TupleType([Engine, Of("relevant-class")]),
+            "int-and-token" => new TupleType([Int32, Token]),
+            "int-and-relevant" => new TupleType([Int32, Of("relevant-class")]),
+            "optional-int-and-token" => new UnionType([new TupleType([Int32, Token]), Void]),
             "alias-placeholder" => Alias("bag").TypeParametersList[0],
             "error" => ErrorType.Instance,
             "array" => ArrayOf(Int32),

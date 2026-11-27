@@ -1,6 +1,7 @@
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -12,7 +13,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// A field type is judged by the standing its own declaration settled (ownership-v3 Requirement 4.1), so nothing
 /// here walks the owner's graph. An owned union or tuple passes at the field and its other members are judged where
 /// it is written; an owned base judges its own storage, so the inherited-slot walk stops there. A type inside which
-/// <see cref="OwnedTypeArguments"/> refuses an instantiation is reported there, as that instantiation, and not again.
+/// <see cref="OwnedTypeArguments"/> refuses an instantiation, or that holds <c>unknown</c>, is reported by that rule, and not again.
 /// </summary>
 internal static class OwnedFieldTypes
 {
@@ -27,7 +28,7 @@ internal static class OwnedFieldTypes
             {
                 var type = substitution.Apply(slot.Type, interner: null);
 
-                if(WhyRefused(type, clones) is { } reason && !OwnedTypeArguments.RefusesWithin(type, clones))
+                if(WhyRefused(type, clones) is { } reason && !OwnedTypeArguments.RefusesWithin(type, clones) && !StorageTypeValidation.ContainsUnknown(type))
                 {
                     yield return new Violation(slot, ReferenceEquals(declaring, owned) ? null : declaring, type, reason);
                 }

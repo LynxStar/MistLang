@@ -182,14 +182,14 @@ internal static class OwnedTypeArguments
             return OwnedValue(parameter, argument);
         }
 
-        return demand != Demand.Shared && !OwnedTypes.Holdable(argument, clones, nested => HoldsOnlyHoldable(nested, clones))
+        return demand != Demand.Shared && !OwnedTypes.Holdable(argument, clones)
             ? NotHoldable(parameter, argument)
             : null;
     }
 
     private static TypeArgumentRefusal? Open(TypeParameter parameter, TypeParameter offered, Demand demand, CloneDerivation clones)
     {
-        if(OwnedTypes.IsPlaceholder(offered) || HoldsOnlyHoldable(offered, clones))
+        if(OwnedTypes.IsPlaceholder(offered))
         {
             return null;
         }

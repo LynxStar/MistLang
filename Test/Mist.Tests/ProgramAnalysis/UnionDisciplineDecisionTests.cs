@@ -84,12 +84,12 @@ public sealed class UnionDisciplineDecisionTests
     [Fact]
     public void TheFieldMatrixJudgesAUnionFieldByItsStrictestMember()
     {
-        Assert.Null(DisciplineAnalyzer.Reason(SubstructuralDiscipline.Linear, OwnershipAnalyzer.Substructural(Optional(f.Token))));
-        Assert.Null(DisciplineAnalyzer.Reason(SubstructuralDiscipline.Affine, OwnershipAnalyzer.Substructural(Optional(f.Once))));
-        Assert.NotNull(DisciplineAnalyzer.Reason(SubstructuralDiscipline.None, OwnershipAnalyzer.Substructural(Optional(f.Token))));
-        Assert.NotNull(DisciplineAnalyzer.Reason(SubstructuralDiscipline.Relevant, OwnershipAnalyzer.Substructural(new UnionType([f.Token, Text]))));
-        Assert.NotNull(DisciplineAnalyzer.Reason(SubstructuralDiscipline.Affine, OwnershipAnalyzer.Substructural(new UnionType([f.Once, f.Token]))));
-        Assert.NotNull(DisciplineAnalyzer.Reason(SubstructuralDiscipline.Affine, OwnershipAnalyzer.Substructural(new UnionType([f.Once, f.Shared]))));
+        Assert.Null(DisciplineAnalyzer.Reason(SubstructuralDiscipline.Linear, OwnedTypes.DisciplineOf(Optional(f.Token))));
+        Assert.Null(DisciplineAnalyzer.Reason(SubstructuralDiscipline.Affine, OwnedTypes.DisciplineOf(Optional(f.Once))));
+        Assert.NotNull(DisciplineAnalyzer.Reason(SubstructuralDiscipline.None, OwnedTypes.DisciplineOf(Optional(f.Token))));
+        Assert.NotNull(DisciplineAnalyzer.Reason(SubstructuralDiscipline.Relevant, OwnedTypes.DisciplineOf(new UnionType([f.Token, Text]))));
+        Assert.NotNull(DisciplineAnalyzer.Reason(SubstructuralDiscipline.Affine, OwnedTypes.DisciplineOf(new UnionType([f.Once, f.Token]))));
+        Assert.NotNull(DisciplineAnalyzer.Reason(SubstructuralDiscipline.Affine, OwnedTypes.DisciplineOf(new UnionType([f.Once, f.Shared]))));
     }
 
     [Fact]
@@ -100,9 +100,9 @@ public sealed class UnionDisciplineDecisionTests
         linear.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
         var open = new TypeParameter("U", 1, box.Scope, box);
 
-        Assert.Equal(SubstructuralDiscipline.Linear, OwnershipAnalyzer.Substructural(Optional(linear)));
-        Assert.NotNull(DisciplineAnalyzer.Reason(SubstructuralDiscipline.Affine, OwnershipAnalyzer.Substructural(Optional(linear))));
-        Assert.Equal(SubstructuralDiscipline.None, OwnershipAnalyzer.Substructural(Optional(open)));
+        Assert.Equal(SubstructuralDiscipline.Linear, OwnedTypes.DisciplineOf(Optional(linear)));
+        Assert.NotNull(DisciplineAnalyzer.Reason(SubstructuralDiscipline.Affine, OwnedTypes.DisciplineOf(Optional(linear))));
+        Assert.Equal(SubstructuralDiscipline.None, OwnedTypes.DisciplineOf(Optional(open)));
     }
 
     [Fact]

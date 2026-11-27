@@ -46,18 +46,16 @@ public sealed class StructCopyFlowTests
     [Theory]
     [InlineData("mixed")]
     [InlineData("nested")]
-    [InlineData("plain")]
-    public void ASharedStructCopyLeavesTheSourceUsable(string shape)
+    public void ACopyOfALeaseIntoAnOwnedPlaceLeavesTheLeaseUsable(string shape)
     {
         var (type, clones) = StructCopyDecisionTests.Mixed(shape);
         var model = new HandBuiltModel();
         model.Model.Clones = clones;
-        var local = new LocalVariable("m", type);
-        var source = new LocalReferenceExpression(HandBuiltModel.Node(20), local);
+        var lease = new LocalVariable("m", type) { Ownership = OwnershipKind.Frozen };
+        var source = new LocalReferenceExpression(HandBuiltModel.Node(20), lease);
         var body = HandBuiltModel.Block(
-            new LocalDeclarationStatement(local, new NewExpression(HandBuiltModel.Node(), type, [], null, [], [])),
-            new LocalDeclarationStatement(new LocalVariable("q", type) { Ownership = OwnershipKind.Owned }, shape == "plain" ? source : new CloneExpression(source.Node, source, copiesOwnedFields: true)),
-            new ExpressionStatement(Call(type, OwnershipKind.Unrestricted, new LocalReferenceExpression(HandBuiltModel.Node(40), local))));
+            new LocalDeclarationStatement(new LocalVariable("q", type) { Ownership = OwnershipKind.Owned }, new CloneExpression(source.Node, source, copiesOwnedFields: true)),
+            new ExpressionStatement(Call(type, OwnershipKind.Frozen, new LocalReferenceExpression(HandBuiltModel.Node(40), lease))));
 
         Assert.Empty(model.Analyze(new OwnershipAnalyzer(), body));
     }
@@ -106,24 +104,43 @@ public sealed class StructCopyFlowTests
     }
 
     [Fact]
-    public void AStructFieldCopyDoesNotLendItsClassHolder()
+    public void AnOwnedCopyOfAStructFieldDoesNotLendItsHolder()
     {
         var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
         var model = new HandBuiltModel();
         model.Model.Clones = clones;
         var holder = HandBuiltModel.Class("Holder");
-        var field = new Field("Held", type, OwnershipKind.Unrestricted, default) { DeclaringType = holder };
+        holder.Modifiers = holder.Modifiers with { IsOwned = true };
+        var field = new Field("Held", type, OwnershipKind.Owned, default) { DeclaringType = holder };
         holder.FieldsList.Add(field);
         var source = new LocalVariable("h", holder) { Ownership = OwnershipKind.Owned };
-        var copy = new LocalVariable("copy", type) { InfersOwnership = true };
-        var value = new MemberAccessExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), source), field.Name, type,
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), source), field.Name, type,
             member: new FieldResult(field, holder, []));
         var body = HandBuiltModel.Block(
             new LocalDeclarationStatement(source, new NewExpression(HandBuiltModel.Node(), holder, [], null, [], [])),
-            new LocalDeclarationStatement(copy, value),
+            new LocalDeclarationStatement(new LocalVariable("copy", type) { Ownership = OwnershipKind.Owned }, new CloneExpression(read.Node, read, copiesOwnedFields: true)),
             new LocalDeclarationStatement(new LocalVariable("other", holder) { Ownership = OwnershipKind.Owned }, new LocalReferenceExpression(HandBuiltModel.Node(40), source)));
 
         Assert.Empty(model.Analyze(new OwnershipAnalyzer(), body));
+    }
+
+    [Fact]
+    public void ACopyIntoAnOwnedPlaceThatCannotCloneASlotNamesTheSlotsTypeAndRemedy()
+    {
+        var (type, clones) = StructCopyDecisionTests.Unclonable();
+        var model = new HandBuiltModel();
+        model.Model.Clones = clones;
+        var source = new LocalReferenceExpression(HandBuiltModel.Node(40), new LocalVariable("m", type) { Ownership = OwnershipKind.Frozen });
+        var copy = new CloneExpression(source.Node, source, copiesOwnedFields: true);
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("q", type) { Ownership = OwnershipKind.Owned }, copy));
+
+        var diagnostic = Assert.Single(model.Analyze(new OwnershipAnalyzer(), body));
+
+        Assert.Equal("MIST0506", diagnostic.Number.Value);
+        Assert.Equal(41, diagnostic.Position().Start.Column);
+        Assert.Equal(
+            "Cannot clone this 'Slot<T>': 'Slot<T>' cannot be cloned: field 'V' of 'Slot' is owned but holds 'T', which cannot be cloned (type parameter 'T' is not constrained to 'IClonable<T>'); give that field's type a 'Clone()' of its own or move from an owned source.",
+            diagnostic.Message);
     }
 
     private static InvocationExpression Call(IMistType type, OwnershipKind ownership, Expression value)

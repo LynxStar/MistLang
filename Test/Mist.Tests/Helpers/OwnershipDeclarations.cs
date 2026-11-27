@@ -94,9 +94,9 @@ internal static class OwnershipDeclarations
                     task.Modifiers = DeclarationFragments.Public with { IsIntrinsic = true, Discipline = SubstructuralDiscipline.Relevant };
                     fieldType = fragment.Built.Interner.GetOrCreateConstructedType(task, [fragment.Built.Type("Int32")]);
                 }
-                else if(name == "linear-tuple-field-in-owned-container")
+                else if(name.Contains("-tuple-field-in-", StringComparison.Ordinal))
                 {
-                    container.Modifiers = container.Modifiers with { IsOwned = true };
+                    container.Modifiers = container.Modifiers with { IsOwned = name.EndsWith("-owned-container", StringComparison.Ordinal) };
                     fieldType = new TupleType([fragment.Built.Type("Int32"), held]);
                 }
                 else if(name == "relevant-struct-field-in-linear-container")
@@ -155,6 +155,9 @@ internal static class OwnershipDeclarations
         {
             case "relevant-argument-closing-an-unconstrained-field":
                 registry.RecordType(box, [resource], HandBuiltModel.Node(37));
+                break;
+            case "relevant-tuple-argument-closing-an-unconstrained-field":
+                registry.RecordType(box, [new TupleType([fragment.Built.Type("Int32"), resource])], HandBuiltModel.Node(37));
                 break;
             case "plain-argument-closing-an-unconstrained-field":
                 registry.RecordType(box, [fragment.Class("Plain")], HandBuiltModel.Node(37));

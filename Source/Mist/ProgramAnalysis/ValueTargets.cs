@@ -211,23 +211,24 @@ internal static class ValueTargets
                 break;
 
             case IsPatternExpression test:
-                foreach(var pattern in Bindings(test.Pattern))
+                foreach(var target in Patterned(test.Scrutinee, test.Pattern, test))
                 {
-                    yield return Narrowing(test.Scrutinee, pattern.NarrowedType, test) with { At = pattern.Node };
+                    yield return target;
                 }
 
                 break;
 
             case SwitchExpression choice:
-                foreach(var pattern in choice.Arms.SelectMany(arm => Bindings(arm.Pattern)))
+                foreach(var target in choice.Arms.SelectMany(arm => Patterned(choice.Scrutinee, arm.Pattern, choice)))
                 {
-                    yield return Narrowing(choice.Scrutinee, pattern.NarrowedType, choice) with { At = pattern.Node };
+                    yield return target;
                 }
 
                 break;
 
             case ResultConstructionExpression construction:
-                yield return ValueTarget.Of(construction.Payload, construction.Payload.Type);
+                var result = ResultTypes.Of(construction.Type);
+                yield return ValueTarget.Of(construction.Payload, result is null ? construction.Payload.Type : construction.Case == ResultCase.Success ? result.Success : result.Error);
                 break;
 
             case CoalesceExpression coalesce:
@@ -241,14 +242,30 @@ internal static class ValueTargets
         return new ValueTarget(operand, operand.Type, target, operand.Node, [operand, about]) { Narrows = true };
     }
 
-    private static IEnumerable<TypeTestPattern> Bindings(Pattern pattern)
+    private static IEnumerable<ValueTarget> Patterned(Expression scrutinee, Pattern pattern, Expression about)
     {
-        return pattern switch
+        return Bindings(pattern, scrutinee.Type, nested: false).Select(found => found.Subject is { } subject
+            ? new ValueTarget(null, subject, found.Binding.NarrowedType, found.Binding.Node, [about]) { Narrows = true }
+            : Narrowing(scrutinee, found.Binding.NarrowedType, about) with { At = found.Binding.Node });
+    }
+
+    private static IEnumerable<(Pattern Binding, IMistType? Subject)> Bindings(Pattern pattern, IMistType subject, bool nested)
+    {
+        IEnumerable<(Pattern, IMistType?)> own = pattern is TypeTestPattern or PropertyPattern or TuplePattern && pattern.Binding is not null
+            ? [(pattern, nested ? subject : null)]
+            : [];
+
+        return own.Concat(pattern switch
         {
-            TypeTestPattern { Binding: not null } test => [test],
-            ConjunctionPattern conjunction => conjunction.Operands.SelectMany(Bindings),
+            ConjunctionPattern conjunction => conjunction.Operands.SelectMany(operand => Bindings(operand, subject, nested)),
+            TypeTestPattern { Refinement: { } refinement } test => Bindings(refinement, test.NarrowedType, nested: true),
+            PropertyPattern property => property.Subpatterns.SelectMany(member => Bindings(member.Pattern, member.MemberType, nested: true)),
+            TuplePattern tuple when(Elements(subject) ?? Elements(tuple.NarrowedType)) is { } elements && elements.Count == tuple.Elements.Count
+                => tuple.Elements.SelectMany((element, i) => Bindings(element, elements[i], nested: true)),
+            ListPattern list => list.Elements.Where(element => element is { Subpattern: not null, ScrutineeType: not null })
+                .SelectMany(element => Bindings(element.Subpattern!, element.ScrutineeType!, nested: true)),
             _ => [],
-        };
+        });
     }
 
     private static IEnumerable<ValueTarget> Arguments(
@@ -327,7 +344,8 @@ internal static class ValueTargets
         {
             if(deconstruction.ElementConversions[i] is null)
             {
-                yield return new ValueTarget(null, elements[i], deconstruction.Targets[i].Type, deconstruction.Initializer.Node, [deconstruction.Initializer])
+                var at = deconstruction.Targets[i].DeclarationNode ?? deconstruction.Initializer.Node;
+                yield return new ValueTarget(null, elements[i], deconstruction.Targets[i].Type, at, [deconstruction.Initializer])
                 {
                     Destination = deconstruction.Targets[i],
                 };

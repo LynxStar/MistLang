@@ -9,7 +9,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
@@ -68,7 +67,7 @@ internal static class HandOuts
             && ConversionClassifier.Classify(operand, result, interner) is not (ConversionKind.Identity or ConversionKind.Implicit);
     }
 
-    public static IMistType? ReceiverRefusal(Method callee, IMistType receiver, CloneDerivation clones)
+    public static IMistType? ReceiverRefusal(Method callee, IMistType receiver, CloneDerivation clones, TypeInterner? interner)
     {
         if(!OwnedTypes.IsOwnedValue(receiver, clones) || callee.Modifiers.IsStatic)
         {
@@ -81,7 +80,7 @@ internal static class HandOuts
         }
 
         return callee.DeclaringBlock?.ResolvedReceiverType is { } extended && OwnedTypes.Unwrapped(extended) is not (TypeParameter or ErrorType)
-            && !OwnedTypes.IsOwnedType(extended, clones) ? extended : null;
+            && !OwnedTypes.IsOwnedType(extended, clones) ? callee.BlockClosing.Apply(extended, interner) : null;
     }
 
     public static bool Foreign(Method? callee, object? destination)
@@ -89,11 +88,17 @@ internal static class HandOuts
         return (callee is not null && (Foreign(callee.Modifiers) || (callee.DeclaringType is { Modifiers: var declaring } && Foreign(declaring))))
             || destination switch
             {
-                Parameter parameter => callee is not null && parameter.DeclarationNode is null,
+                Parameter parameter => callee is not null && Declared(callee, parameter).DeclarationNode is null,
                 Property property => Foreign(property.Modifiers) || (property.DeclaringType is { Modifiers: var owner } && Foreign(owner)),
                 Indexer indexer => Foreign(indexer.Modifiers) || (indexer.DeclaringType is { Modifiers: var holder } && Foreign(holder)),
                 _ => false,
             };
+    }
+
+    public static Parameter Declared(Method? callee, Parameter parameter)
+    {
+        return parameter.DeclarationNode is null && callee?.SourceDeclaration is { } source && callee.ParametersList.IndexOf(parameter) is var index and >= 0
+            && index < source.ParametersList.Count ? source.ParametersList[index] : parameter;
     }
 
     public static IReadOnlySet<Expression> For(object root, AnalysisContext context)
@@ -119,6 +124,7 @@ internal static class HandOuts
         var list = nodes.ToList();
         var invoked = new HashSet<Expression>(list.OfType<InvocationExpression>().Select(call => call.Receiver), ReferenceEqualityComparer.Instance);
         var judged = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        var reported = new HashSet<(SyntaxNode, IMistType, IMistType)>();
         var captured = Captured(list, context);
         var interner = context.Model.TypeInterner;
 
@@ -126,7 +132,7 @@ internal static class HandOuts
         {
             foreach(var target in ValueTargets.Of(node, interner).Concat(ValueTargets.Conversions(node)).Concat(Operands(node)))
             {
-                if(Judge(target, context, captured) is { } found && (found.Value is null || judged.Add(found.Value)))
+                if(Judge(target, context, captured) is { } found && (found.Value is null ? reported.Add((found.At, found.From, found.To)) : judged.Add(found.Value)))
                 {
                     yield return found;
                 }
@@ -183,7 +189,7 @@ internal static class HandOuts
     {
         return target.Destination switch
         {
-            Parameter parameter => DeclarationTiers.Refuses(parameter, target.Callee, clones),
+            Parameter parameter => DeclarationTiers.Refuses(Declared(target.Callee, parameter), target.Callee?.SourceDeclaration ?? target.Callee, clones),
             LocalVariable local => local.WrittenOwnership != OwnershipKind.Unrestricted && !OwnedTypes.IsOwnedType(local.Type, clones),
             Field field => OwnedFieldTypes.RefusedAtDeclaration(field, clones),
             _ => false,
@@ -196,12 +202,12 @@ internal static class HandOuts
 
         foreach(var node in nodes)
         {
-            if(Closure(node) is not var (own, inside))
+            if(Closure(node) is not var (own, inside, every))
             {
                 continue;
             }
 
-            captured.UnionWith(inside.OfType<LocalReferenceExpression>().Where(reference => !own.Contains(reference.Local) && EscapeAnalyzer.Why(reference.Local).Kind is not null));
+            captured.UnionWith(inside.OfType<LocalReferenceExpression>().Where(reference => !own.Contains(reference.Local) && EscapeAnalyzer.Refused(reference.Local, every)));
 
             if(node is not LocalFunctionStatement && context.OwnerOf(node) is { } owner && OwnedTypes.IsOwnedValue(owner, context.Model.Clones))
             {
@@ -213,15 +219,15 @@ internal static class HandOuts
         return captured;
     }
 
-    private static (HashSet<LocalVariable> Own, IReadOnlyList<object> Inside)? Closure(object node)
+    private static (HashSet<LocalVariable> Own, IReadOnlyList<object> Inside, bool Every)? Closure(object node)
     {
         if(node is AsyncExpression lifted)
         {
             var inside = BodyWalker.DescendantsAndSelf(lifted.Operand).ToList();
-            return (Captures.OwnNames([], inside), inside);
+            return (Captures.OwnNames([], inside), inside, false);
         }
 
-        return Captures.Of(node);
+        return Captures.Of(node) is var (own, body) ? (own, body, node is not AsyncBlockExpression) : null;
     }
 
     private static IEnumerable<ValueTarget> Operands(object node)
@@ -263,7 +269,8 @@ internal static class HandOuts
 
                 break;
 
-            case InvocationExpression { Method: { } callee } call when Receiver(call, context) is var (receiver, type) && ReceiverRefusal(callee, type, clones) is { } shared:
+            case InvocationExpression { Method: { } callee } call when Receiver(call, context) is var (receiver, type)
+                && ReceiverRefusal(callee, type, clones, context.Model.TypeInterner) is { } shared:
                 yield return new HandOut(ProgramAnalysisDiagnostics.OwnedValueShared, receiver, type, shared, receiver?.Node ?? call.Node, [receiver ?? call]) { OfThis = receiver is null };
                 break;
 
@@ -271,11 +278,6 @@ internal static class HandOuts
                 when OwnedTypes.IsOwnedValue(Source(access.Receiver).Type, clones) && OwnedTypes.Unwrapped(extended) is not (TypeParameter or ErrorType)
                     && !OwnedTypes.IsOwnedType(extended, clones):
                 yield return new HandOut(ProgramAnalysisDiagnostics.OwnedValueShared, access.Receiver, Source(access.Receiver).Type, extended, access.Receiver.Node, [access.Receiver]);
-                break;
-
-            case MemberAccessExpression { Member: PropertyResult { Property: { DeclaringType: AbstractType abstraction } property } } access
-                when !property.Modifiers.IsStatic && OwnedTypes.IsOwnedValue(Source(access.Receiver).Type, clones) && Defaulted(property):
-                yield return new HandOut(ProgramAnalysisDiagnostics.OwnedValueShared, access.Receiver, Source(access.Receiver).Type, abstraction, access.Receiver.Node, [access.Receiver]);
                 break;
 
             case FunctionReferenceExpression { Method.Modifiers.IsStatic: false } reference when !invoked.Contains(reference) && Bound(reference, context) is var (receiver, type)
@@ -302,12 +304,7 @@ internal static class HandOuts
             return receiver is TypeReferenceExpression ? null : (receiver, Source(receiver).Type);
         }
 
-        return reference.Method.DeclaringType is not null && context.OwnerOf(reference) is { } owner ? (null, owner) : null;
-    }
-
-    private static bool Defaulted(Property property)
-    {
-        return property.Getter is { Body: not null } or { ExpressionBody: not null } || property.Setter is { Body: not null } or { ExpressionBody: not null };
+        return (reference.Method.DeclaringType is not null || ThisReach.Reaches(reference)) && context.OwnerOf(reference) is { } owner ? (null, owner) : null;
     }
 
     private static bool Converts(IMistType from, IMistType to, TypeInterner? interner)

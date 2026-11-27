@@ -55,7 +55,7 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
         {
             var (discipline, reason) = Why(reference.Local);
 
-            if(discipline is not null && (every || (discipline != "readonly ref" && discipline != "ref struct")))
+            if(discipline is not null && Refused(reference.Local, every))
             {
                 context.Report(ProgramAnalysisDiagnostics.CapturedBinding, reference.Node, [reference], new EnumValue(discipline), new NameValue(reference.Local.Name), new EnumValue(kind), new NameValue(reason));
             }
@@ -79,6 +79,17 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
     }
 
     private const string OwnedValue = "an owned value has exactly one holder, and the closure would be another";
+
+    internal static bool Refused(LocalVariable local, bool every)
+    {
+        return Why(local).Kind switch
+        {
+            null => false,
+            "ref struct" => every,
+            "readonly ref" => every || OwnedSlots.IsOwnedValue(local.Type),
+            _ => true,
+        };
+    }
 
     internal static (string? Kind, string Reason) Why(LocalVariable local)
     {

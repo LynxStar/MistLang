@@ -1,6 +1,7 @@
 using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -112,9 +113,26 @@ public sealed class HandOutDecisionTests
             _ => Constrained(TypeParameterConstraintKind.Owned),
         };
 
-        var refusal = HandOuts.ReceiverRefusal(Callee(callee), receiverType, clones);
+        var refusal = HandOuts.ReceiverRefusal(Callee(callee), receiverType, clones, model.Interner);
 
         Assert.Equal(refusedAs, refusal is null ? null : refusal is UnknownType ? "unknown" : ((MistType)refusal).Name);
+    }
+
+    [Fact]
+    public void AReceiverRefusedByAGenericExtensionNamesTheClosedReceiverType()
+    {
+        var store = new AbstractType("IStore<>", "Probe", new Scope(null), null, null);
+        var item = DeclarationFragments.Parameter(store, store.Scope, "T");
+        var closed = new Method("Peek", model.Type("Int32"), [], DeclarationFragments.Public)
+        {
+            DeclaringBlock = new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = model.Interner.GetOrCreateConstructedType(store, [item]) },
+            BlockClosing = TypeSubstitution.ForParameters([item], [model.Type("Int32")]),
+            Body = HandBuiltModel.Block(),
+        };
+
+        var refusal = Assert.IsType<ConstructedType>(HandOuts.ReceiverRefusal(closed, engine, clones, model.Interner));
+
+        Assert.Same(model.Type("Int32"), Assert.Single(refusal.TypeArguments));
     }
 
     [Theory]
@@ -123,6 +141,7 @@ public sealed class HandOutDecisionTests
     [InlineData("a callee of an intrinsic type", true)]
     [InlineData("a parameter with no Mist declaration", true)]
     [InlineData("a Mist parameter", false)]
+    [InlineData("a parameter of a specialized extension member", false)]
     [InlineData("a function value", false)]
     [InlineData("a .NET-projected property", true)]
     [InlineData("a Mist property", false)]
@@ -132,11 +151,12 @@ public sealed class HandOutDecisionTests
         var host = HandBuiltModel.Class("Host");
         var (callee, target) = destination switch
         {
-            "a .NET-projected callee" => (Method(new MemberModifiers { IsClrProjected = true }, host, parameter), (object)parameter),
+            "a .NET-projected callee" => (Method(new MemberModifiers { IsClrProjected = true }, host, parameter), parameter),
             "an intrinsic callee" => (Method(new MemberModifiers { IsIntrinsic = true }, host, parameter), parameter),
             "a callee of an intrinsic type" => (Method(default, model.Type("String"), parameter), parameter),
             "a parameter with no Mist declaration" => (Method(default, host, new Parameter("s", shape)), new Parameter("s", shape)),
             "a Mist parameter" => (Method(default, host, parameter), parameter),
+            "a parameter of a specialized extension member" => Specialized(parameter),
             "a function value" => (null, null),
             "a .NET-projected property" => (null, new Property("P", shape, new MemberModifiers { IsClrProjected = true })),
             _ => (null, new Property("P", shape, default) { DeclaringType = host }),
@@ -200,6 +220,13 @@ public sealed class HandOutDecisionTests
             DeclaringBlock = new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = extended },
             Body = HandBuiltModel.Block(),
         };
+    }
+
+    private static (Method, object) Specialized(Parameter declared)
+    {
+        var closedParameter = new Parameter(declared.Name, declared.Type);
+        var closed = new Method("Take", declared.Type, [closedParameter], default) { SourceDeclaration = new Method("Take", declared.Type, [declared], default) };
+        return (closed, closedParameter);
     }
 
     private static Method Method(MemberModifiers modifiers, MemberType owner, Parameter parameter)

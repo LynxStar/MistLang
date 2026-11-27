@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -54,6 +55,12 @@ public sealed class HandOutRefusalTests
     [InlineData("extension of unknown")]
     [InlineData("tuple")]
     [InlineData("operator operand")]
+    [InlineData("result payload")]
+    [InlineData("property pattern")]
+    [InlineData("coalescing left side")]
+    [InlineData("user conversion operand")]
+    [InlineData("extension property of an abstract type")]
+    [InlineData("argument of a specialized extension member")]
     public void AnOwnedValueHandedOutAsASharedReferenceIsOneReportAndStaysLive(string site)
     {
         var e = Written("e", f.Engine, OwnershipKind.Owned);
@@ -105,22 +112,41 @@ public sealed class HandOutRefusalTests
     [InlineData("this passed")]
     [InlineData("implicit default")]
     [InlineData("method group of this")]
+    [InlineData("local function reading this, as a function value")]
+    [InlineData("local function reading this, returned")]
     public void ThisOfAnOwnedValueIsNeverASharedReference(string site)
     {
         var self = This(f.Engine);
+        var function = f.Model.Interner.GetOrCreateFunctionType([], f.Int32);
+        var look = LocalFunction(Access(This(f.Engine), f.Rpm));
         Statement statement = site switch
         {
             "this passed" => Run(Pass(stash, Conversion(self, shape))),
             "implicit default" => Run(new InvocationExpression(
                 HandBuiltModel.Node(37), new MethodReferenceExpression(HandBuiltModel.Node(), describe), [], f.Int32, describe, [])),
-            _ => Run(new FunctionReferenceExpression(HandBuiltModel.Node(37), null, area, f.Model.Interner.GetOrCreateFunctionType([], f.Int32))),
+            "method group of this" => Run(new FunctionReferenceExpression(HandBuiltModel.Node(37), null, area, function)),
+            "local function reading this, as a function value" => Declare(new LocalVariable("g", function), new FunctionReferenceExpression(HandBuiltModel.Node(37), null, look.Function, function)),
+            _ => new ReturnStatement(new FunctionReferenceExpression(HandBuiltModel.Node(37), null, look.Function, function), function),
         };
-        var member = f.Body(f.Engine, "Use", ThisTier.Borrowed, statement);
+        var member = f.Body(f.Engine, "Use", ThisTier.Borrowed, look, statement);
 
         var diagnostic = Assert.Single(f.Model.Analyze(new HandOutAnalyzer(), member.Body, owner: f.Engine, member: member));
 
         Assert.Equal("MIST0486", diagnostic.Number.Value);
         Assert.Contains("'this'", diagnostic.Message);
+    }
+
+    [Theory]
+    [InlineData("a static method")]
+    [InlineData("a local function that never reaches this")]
+    public void AFunctionValueThatBindsNoThisHandsNothingOut(string target)
+    {
+        var function = f.Model.Interner.GetOrCreateFunctionType([], f.Int32);
+        var plain = LocalFunction(new LiteralExpression(HandBuiltModel.Node(), 1, f.Int32));
+        var method = target == "a static method" ? Static("Make", f.Int32) : plain.Function;
+        var member = f.Body(f.Engine, "Use", ThisTier.Borrowed, plain, Declare(new LocalVariable("g", function), new FunctionReferenceExpression(HandBuiltModel.Node(37), null, method, function)));
+
+        Assert.Empty(f.Model.Analyze(new HandOutAnalyzer(), member.Body, owner: f.Engine, member: member));
     }
 
     [Theory]
@@ -166,6 +192,7 @@ public sealed class HandOutRefusalTests
     [InlineData("a linear local")]
     [InlineData("an optional of a linear value")]
     [InlineData("a lease alias")]
+    [InlineData("a lease alias in a local function")]
     public void AClosureNeverCapturesAnOwnedValueAndReportsEachLocalOnce(string captured)
     {
         var x = Bound(Declared("x", f.Engine, OwnershipKind.Borrowed));
@@ -178,7 +205,8 @@ public sealed class HandOutRefusalTests
             _ => (Local("e", f.Engine, infers: true), Ref(x)),
         };
         var twice = new BinaryExpression(HandBuiltModel.Node(), Ref(local, 37), BinaryOperatorKind.Equal, Ref(local, 41), f.Int32);
-        var body = HandBuiltModel.Block(Declare(local, initializer), Run(Closure(twice)));
+        Statement closure = captured == "a lease alias in a local function" ? LocalFunction(twice) : Run(Closure(twice));
+        var body = HandBuiltModel.Block(Declare(local, initializer), closure);
 
         var diagnostic = Assert.Single(AllOwnershipRules(body));
 
@@ -186,15 +214,27 @@ public sealed class HandOutRefusalTests
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
     }
 
-    [Fact]
-    public void ATaskBodyNeverUsesAnOwnedValueOfItsEnclosingScope()
+    [Theory]
+    [InlineData("an owned local in a lift")]
+    [InlineData("an owned local in an async block")]
+    [InlineData("a readonly ref of an owned value in an async block")]
+    public void ATaskBodyNeverUsesAnOwnedValueOfItsEnclosingScope(string captured)
     {
-        var e = Written("e", f.Engine, OwnershipKind.Owned);
         var measure = Static("Measure", f.Int32, Declared("e", f.Engine, OwnershipKind.Borrowed));
-        var lifted = new AsyncExpression(HandBuiltModel.Node(), Pass(measure, Ref(e, 37)), f.Int32, isLift: true);
-        var body = HandBuiltModel.Block(Declare(e, New(f.Engine)), Run(lifted));
+        var owned = Written("e", f.Engine, OwnershipKind.Owned);
+        var lent = new LocalVariable("e", f.Engine) { IsRef = true, IsReadonly = true, Parameter = Declared("e", f.Engine, OwnershipKind.Unrestricted, isRef: true) };
+        Statement task = captured switch
+        {
+            "an owned local in a lift" => Run(new AsyncExpression(HandBuiltModel.Node(), Pass(measure, Ref(owned, 37)), f.Int32, isLift: true)),
+            "an owned local in an async block" => Run(new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(Run(Pass(measure, Ref(owned, 37)))), f.Int32, false)),
+            _ => Run(new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(Run(Pass(stash, Conversion(Ref(lent, 37), shape)))), f.Int32, false)),
+        };
+        var body = captured.StartsWith("an owned", StringComparison.Ordinal) ? HandBuiltModel.Block(Declare(owned, New(f.Engine)), task) : HandBuiltModel.Block(task);
 
-        Assert.Equal("MIST0269", Assert.Single(f.Model.Analyze(new EscapeAnalyzer(), body)).Number.Value);
+        var diagnostic = Assert.Single(AllOwnershipRules(body));
+
+        Assert.Equal("MIST0269", diagnostic.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
     }
 
     [Theory]
@@ -217,6 +257,11 @@ public sealed class HandOutRefusalTests
         var found = f.Model.Analyze(new EscapeAnalyzer(), member.Body, owner: f.Engine, member: member);
 
         Assert.Equal(refused ? ["MIST0269"] : [], found.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    private LocalFunctionStatement LocalFunction(Expression result)
+    {
+        return new LocalFunctionStatement(new Method("Look", f.Int32, [], DeclarationFragments.Public) { Body = HandBuiltModel.Block(new ReturnStatement(result, f.Int32)) }, []);
     }
 
     private LambdaExpression Closure(Expression result)
@@ -246,8 +291,38 @@ public sealed class HandOutRefusalTests
                 Body = HandBuiltModel.Block(),
             })),
             "tuple" => Declare(new LocalVariable("t", Tuple(shape, f.Int32)), Literal(Tuple(f.Engine, f.Int32), e, new LiteralExpression(HandBuiltModel.Node(), 1, f.Int32))),
+            "result payload" => Payload(e),
+            "property pattern" => Run(new IsPatternExpression(HandBuiltModel.Node(), e, new PropertyPattern(HandBuiltModel.Node(), shape, [], s), f.Int32)),
+            "coalescing left side" => Declare(s, new CoalesceExpression(HandBuiltModel.Node(), e, Ref(Bound(Declared("other", shape, OwnershipKind.Unrestricted))), shape)),
+            "user conversion operand" => Declare(new LocalVariable("n", f.Int32), Converted(e)),
+            "extension property of an abstract type" => Run(new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), e, new Property("Size", f.Int32, DeclarationFragments.Public), "ShapeExtensions", f.Int32)
+            {
+                Block = new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = shape },
+            }),
+            "argument of a specialized extension member" => Run(Pass(Specialized(), Conversion(e, shape))),
             _ => Run(Operand(e)),
         };
+    }
+
+    private LocalDeclarationStatement Payload(Expression e)
+    {
+        var result = f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Result<,>"), [shape, f.Int32]);
+
+        return Declare(new LocalVariable("r", result), new ResultConstructionExpression(HandBuiltModel.Node(), e, result, ResultCase.Success));
+    }
+
+    private ImplicitConversionExpression Converted(Expression e)
+    {
+        var measure = new CastOperator(f.Int32, Declared("value", shape, OwnershipKind.Unrestricted), true, DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = f.Counter };
+
+        return new ImplicitConversionExpression(HandBuiltModel.Node(), e, f.Int32, [new ConversionFunction(measure, shape, f.Int32)]);
+    }
+
+    private Method Specialized()
+    {
+        var declared = new Method("Put", f.Int32, [Declared("s", shape, OwnershipKind.Unrestricted)], DeclarationFragments.Public with { IsStatic = true }) { Body = HandBuiltModel.Block() };
+
+        return new Method("Put", f.Int32, [new Parameter("s", shape)], DeclarationFragments.Public with { IsStatic = true }) { SourceDeclaration = declared };
     }
 
     private static InvocationExpression Pass(Method method, params Expression[] arguments)
@@ -280,9 +355,9 @@ public sealed class HandOutRefusalTests
         return new ImplicitConversionExpression(value.Node, value, to, []);
     }
 
-    private static Parameter Declared(string name, IMistType type, OwnershipKind ownership)
+    private static Parameter Declared(string name, IMistType type, OwnershipKind ownership, bool isRef = false)
     {
-        return new Parameter(name, type, new ParameterModifier(false, false, ownership)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(37) };
+        return new Parameter(name, type, new ParameterModifier(isRef, isRef, ownership)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(37) };
     }
 
     private static LocalVariable Written(string name, IMistType type, OwnershipKind ownership)

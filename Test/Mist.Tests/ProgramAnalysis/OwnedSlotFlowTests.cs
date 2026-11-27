@@ -135,6 +135,28 @@ public sealed class OwnedSlotFlowTests
     }
 
     [Theory]
+    [InlineData("owned", false)]
+    [InlineData("borrowed", false)]
+    [InlineData("frozen", true)]
+    [InlineData("readonly ref", true)]
+    public void AFieldOfADeclaredOwnedTypeIsAReceiverAtItsHoldersOwnTier(string holding, bool refused)
+    {
+        var car = Class("Car", new MemberModifiers { IsOwned = true });
+        var main = Hold(car, "Main", f.Engine);
+        var c = holding switch
+        {
+            "owned" => Local("c", car, OwnershipKind.Owned),
+            "borrowed" => Bound(Parameter("c", car, OwnershipKind.Borrowed)),
+            "frozen" => Bound(Parameter("c", car, OwnershipKind.Frozen)),
+            _ => new LocalVariable("c", car) { IsRef = true, IsReadonly = true, Parameter = new Parameter("c", car, new ParameterModifier(true, true, OwnershipKind.Unrestricted)) },
+        };
+        var call = Run(CallOn(Access(Ref(c), main), f.Rev, 37));
+        var body = holding == "owned" ? HandBuiltModel.Block(Declare(c, New(car)), call) : HandBuiltModel.Block(call);
+
+        Assert.Equal(refused ? ["MIST0231"] : [], Analyze(new TierAnalyzer(), body).Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Theory]
     [InlineData("linear")]
     [InlineData("unmarked subclass")]
     public void ABareFieldOfANewlyOwnedTypeIsAReceiverAtTheTierOfThis(string shape)

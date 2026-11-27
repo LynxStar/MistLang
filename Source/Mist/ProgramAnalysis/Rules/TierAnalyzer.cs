@@ -103,8 +103,14 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
         }
 
         var required = tiers.Required(method);
-        var provided = receiver is ThisExpression or FieldReferenceExpression ? tiers.Provided(receiver, context.MemberOf(invocation))
-            : LocalOwnership.For(context.RootOf(invocation) ?? invocation).Provided(receiver);
+        var locals = LocalOwnership.For(context.RootOf(invocation) ?? invocation);
+        var provided = receiver switch
+        {
+            ThisExpression or FieldReferenceExpression => tiers.Provided(receiver, context.MemberOf(invocation)),
+            MemberAccessExpression { Member: FieldResult { Field: var field } } access when OwnedSlots.IsV2(field) || OwnedSlots.IsOwned(field, access.Receiver.Type)
+                => locals.Lends(receiver),
+            _ => locals.Provided(receiver),
+        };
 
         if(required > provided)
         {
@@ -293,7 +299,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
             LocalReferenceExpression local => local.Local.Name,
             FieldReferenceExpression field => field.Field.Name,
             ThisExpression => "this",
-            _ => receiver.GetType().Name,
+            _ => OwnershipFlow.Spelled(receiver) ?? receiver.GetType().Name,
         };
     }
 }

@@ -23,7 +23,6 @@ public sealed class LentEscapeRefusalTests
     [InlineData("S2", "store frozen 'x' in 'Hook.S'")]
     [InlineData("S3", "store readonly ref 'x' in 'Hook.S'")]
     [InlineData("S4", "store borrowed 'x' in 'Hook.S'")]
-    [InlineData("S5", "pass borrowed 'x' to unrestricted parameter 'p' of 'Store'")]
     [InlineData("S6", "return borrowed 'x' from 'Leak'")]
     [InlineData("S7", "pass borrowed 'x' to unrestricted parameter 'item' of 'Add'")]
     [InlineData("S8", "store borrowed 'x' in an element of 'a'")]
@@ -100,6 +99,13 @@ public sealed class LentEscapeRefusalTests
         Assert.Equal("MIST0264", diagnostic.Number.Value);
     }
 
+    private static MemberModifiers Native => new() { IsClrProjected = true };
+
+    private Method NativeAdd()
+    {
+        return new Method("Add", f.Model.Type("Void"), [new Parameter("item", f.Box)], Native) { DeclaringType = f.Boxes };
+    }
+
     private (object Root, MistType? Owner, object? Member) Program(string program)
     {
         var tier = program switch { "S2" or "frozen chain argument" => "frozen", "S3" => "readonly ref", "bare ref parameter stored" => "ref", _ => "borrowed" };
@@ -117,19 +123,13 @@ public sealed class LentEscapeRefusalTests
                 var y = new LocalVariable("y", f.Box) { InfersOwnership = true };
                 keep = HandBuiltModel.Block(Declare(y, Ref(x)), Run(Store(hook, Ref(y, 37))));
                 break;
-            case "S5":
-                var p = Parameter("p", f.Box, default);
-                var store = Local("Store", f.Model.Type("Void"), HandBuiltModel.Block(Run(Store(Static(f.S), Ref(p)))), p);
-                functions.Add(store);
-                keep = HandBuiltModel.Block(Run(Call(store.Function, null, 0, Ref(x, 37))));
-                break;
             case "S6":
                 var leak = Local("Leak", f.Box, HandBuiltModel.Block(new ReturnStatement(Ref(x, 37), f.Box)), x);
                 var b6 = new LocalVariable("b", f.Box) { Ownership = OwnershipKind.Owned };
                 return (HandBuiltModel.Block(leak, Declare(b6, Fresh(f.Box)), Run(Store(hook, Call(leak.Function, null, 0, Ref(b6))))), null, null);
             case "S7":
                 var list = Member(f.Hook, "L", f.Boxes, isStatic: true);
-                keep = HandBuiltModel.Block(Run(Call(f.Add, Static(list), 0, Ref(x, 37))));
+                keep = HandBuiltModel.Block(Run(Call(NativeAdd(), Static(list), 0, Ref(x, 37))));
                 break;
             case "S8":
                 var a = Parameter("a", f.BoxArray, default);
@@ -204,13 +204,13 @@ public sealed class LentEscapeRefusalTests
                 break;
             case "constructor argument":
                 var made = HandBuiltModel.Class("W");
-                var constructor = new Constructor("W", made, [new Parameter("p", f.Box)], default) { DeclaringType = made };
+                var constructor = new Constructor("W", made, [new Parameter("p", f.Box)], Native) { DeclaringType = made };
                 keep = HandBuiltModel.Block(Run(Fresh(made, constructor, 0, Ref(x, 37))));
                 break;
             case "chain argument" or "frozen chain argument" or "chain argument lent on":
                 var based = HandBuiltModel.Class("W");
                 var lentOn = program == "chain argument lent on";
-                var chainTarget = new Constructor("W", based, [new Parameter("p", f.Box, lentOn ? Tier("borrowed") : default)], default) { DeclaringType = based };
+                var chainTarget = new Constructor("W", based, [new Parameter("p", f.Box, lentOn ? Tier("borrowed") : default)], lentOn ? default : Native) { DeclaringType = based };
                 var chainArgument = Ref(x, 37);
                 return (chainArgument, based, Chained(HandBuiltModel.Class("W2"), chainTarget, [x], chainArgument));
             case "captured outer local" or "captured outer local through an alias" or "local declared inside the closure":
@@ -243,13 +243,13 @@ public sealed class LentEscapeRefusalTests
                 keep = HandBuiltModel.Block(Declare(viewer, Fresh(f.Box)), Run(f.Lambda(Access(Ref(viewer, 37), f.V))));
                 break;
             case "collection element" or "collection element lent on":
-                var adds = program == "collection element" ? f.Add
+                var adds = program == "collection element" ? NativeAdd()
                     : new Method("Add", f.Model.Type("Void"), [new Parameter("item", f.Box, Tier("borrowed"))], default) { DeclaringType = f.Boxes };
                 var element = new ObjectInitializerAssignment(HandBuiltModel.Node(), null, Ref(x, 37), f.Box, add: adds);
                 keep = HandBuiltModel.Block(Run(new NewExpression(HandBuiltModel.Node(), f.Boxes, [], null, [element], [])));
                 break;
             case "params argument":
-                var log = new Method("Log", f.Model.Type("Void"), [new Parameter("first", f.Box), new Parameter("rest", f.BoxArray) { IsFlattened = true }], new MemberModifiers { IsStatic = true });
+                var log = new Method("Log", f.Model.Type("Void"), [new Parameter("first", f.Box), new Parameter("rest", f.BoxArray) { IsFlattened = true }], new MemberModifiers { IsStatic = true, IsClrProjected = true });
                 keep = HandBuiltModel.Block(Run(Call(log, null, 0, Fresh(f.Box), Fresh(f.Box), Ref(x, 37))));
                 break;
             case "local outliving the lend's enclosing block" or "ref local naming a local outliving the lend's block" or "local declared in a block inside the lend's":

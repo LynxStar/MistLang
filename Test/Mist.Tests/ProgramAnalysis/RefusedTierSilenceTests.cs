@@ -6,7 +6,9 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.OwnedSlotFragments;
 
@@ -175,6 +177,25 @@ public sealed class RefusedTierSilenceTests
         Assert.Empty(AllOwnershipRules(body));
     }
 
+    [Theory]
+    [InlineData("a borrowed parameter of an abstract type")]
+    [InlineData("a frozen local of an abstract type")]
+    public void AnOwnedValueHandedToADestinationWhoseTierIsRefusedIsReportedOnlyAtTheTier(string destination)
+    {
+        var shape = new AbstractType("IShape", "Probe", new Scope(null), null, null);
+        f.Engine.BaseAbstractTypes.Add(shape);
+        var e = Written("e", f.Engine, OwnershipKind.Owned);
+        var view = new ImplicitConversionExpression(HandBuiltModel.Node(), Ref(e), shape, []);
+        var look = new Method("Look", f.Void, [Declared("s", shape, OwnershipKind.Borrowed)], DeclarationFragments.Public) { Body = HandBuiltModel.Block() };
+        var body = destination == "a borrowed parameter of an abstract type"
+            ? HandBuiltModel.Block(new LocalFunctionStatement(look, []), Declare(e, New(f.Engine)), Run(new InvocationExpression(HandBuiltModel.Node(), new FunctionReferenceExpression(HandBuiltModel.Node(), null, look, f.Void), [view], f.Void, look, [shape])))
+            : HandBuiltModel.Block(Declare(e, New(f.Engine)), Declare(Written("s", shape, OwnershipKind.Frozen), view));
+
+        var diagnostic = Assert.Single([.. f.Model.Analyze(new DeclarationTierAnalyzer(), body), .. AllOwnershipRules(body)]);
+
+        Assert.Equal("MIST0554", diagnostic.Number.Value);
+    }
+
     [Fact]
     public void AnOwnedValuePassedByBareRefToADotNetParameterIsStillRefused()
     {
@@ -187,7 +208,11 @@ public sealed class RefusedTierSilenceTests
 
     private IReadOnlyList<Diagnostic> AllOwnershipRules(Block body)
     {
-        return [.. f.Model.Analyze(new OwnershipAnalyzer(), body), .. f.Model.Analyze(new TierAnalyzer(), body), .. f.Model.Analyze(new EscapeAnalyzer(), body)];
+        return
+        [
+            .. f.Model.Analyze(new OwnershipAnalyzer(), body), .. f.Model.Analyze(new TierAnalyzer(), body), .. f.Model.Analyze(new EscapeAnalyzer(), body),
+            .. f.Model.Analyze(new HandOutAnalyzer(), body),
+        ];
     }
 
     private static Parameter Declared(string name, IMistType type, OwnershipKind ownership, bool isRef = false, bool refFirst = false)

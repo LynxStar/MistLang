@@ -456,7 +456,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0486"),
         Title: "Owned value handed out shared",
         Template: "Cannot hand {value}, an owned value of type '{type}', to '{destination}': there it would be a shared reference, and an owned value has exactly one holder.",
-        Description: "A value of an owned type that is not a copyable value has one holder at a time, so it cannot be bound, stored, passed, returned or captured where a reference with no ownership tier is expected: an interface or other abstract type, 'unknown', a function type, an unconstrained type parameter, an anonymous object, or 'this' inside a default implementation or an extension of such a type. Use the owned type itself with a tier, generic code constrained 'owned', or a member the owned type declares; or pass a 'Clone()'. The refused hand-out leaves the value where it was.",
+        Description: "A value of an owned type that is not a copyable value has one holder at a time, so it cannot be bound, stored, passed, returned or captured where a reference with no ownership tier is expected: an interface or other abstract type, 'unknown', a function type, an unconstrained type parameter, an anonymous object, or 'this' inside a default implementation or an extension of such a type. Use the owned type itself with a tier, generic code constrained 'owned', or a member the owned type declares. A 'Clone()' is an owned value too, so it is refused at the same place. The refused hand-out leaves the value where it was.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

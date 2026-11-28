@@ -97,7 +97,7 @@ internal sealed class ConstructorStores : IFlowLattice<(ImmutableHashSet<object>
 
     private static bool IsWhole(AssignmentExpression store)
     {
-        return Rules.OwnershipAnalyzer.Unwrapped(store.Target) is ThisExpression;
+        return OwnershipAnalyzer.Unwrapped(store.Target) is ThisExpression;
     }
 
     private IEnumerable<object> Stored(object node)

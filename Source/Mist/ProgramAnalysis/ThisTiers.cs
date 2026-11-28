@@ -130,6 +130,7 @@ internal sealed partial class ThisTiers
                 CompoundAssignmentExpression compound when IsOwnedPath(compound.Target, receiver) || Sets(compound.Target, receiver) => ThisTier.Borrowed,
                 SwapExpression or ReplaceExpression when Exchanges.Written(node).Any(written => IsOwnedPath(written, receiver)) => ThisTier.Borrowed,
                 LocalDeclarationStatement declaration when RefBound(declaration) is { } bound && IsOwnedPath(bound, receiver) => ThisTier.Borrowed,
+                LocalDeclarationStatement declaration when method.DeclaredThisTier is null && DeclaredLease(declaration, receiver) is { } leased => leased,
                 InvocationExpression { Method: { } callee } invocation when(invocation.Receiver is MemberAccessExpression { Receiver: var self } && IsSelf(self, receiver)) || IsImplicit(invocation)
                     => Max(DropsReceiver(callee) ? ThisTier.Owned : Required(callee), Lent(invocation, receiver)),
                 InvocationExpression { Method: { } callee } invocation when ReceiverOf(invocation) is { } path && IsOwnedPath(path, receiver)
@@ -142,6 +143,10 @@ internal sealed partial class ThisTiers
             };
 
             demand = Max(demand, Max(LendsLocation(node, body, receiver), ThroughView(node, views, method, receiver)));
+            if(method.DeclaredThisTier is null && HandsOff(node, receiver))
+            {
+                demand = ThisTier.Owned;
+            }
 
             if(demand > needed)
             {
@@ -152,10 +157,28 @@ internal sealed partial class ThisTiers
         var locals = LocalDemands.Of(body, this);
         foreach(var local in locals.Candidates.Where(local => locals.ValuesOf(local).Any(value => LocalOwnership.SelectsThis(value, receiver))))
         {
-            needed = Max(needed, FromPath(locals.Reached(local)));
+            var reached = locals.Reached(local);
+            needed = Max(needed, reached == ThisTier.Owned && !IsOwnClone(method) && locals.ValuesOf(local).All(value => Cloned(value, local))
+                ? Max(ThisTier.ReadonlyRef, PurityJudge.CloneOf(local.Type) is { } copied ? Required(copied) : ThisTier.None)
+                : FromPath(reached));
         }
 
         return method.DeclaredThisTier is null ? Max(needed, LeaseDemand(locals, body, receiver, OwnershipAnalyzer.IsOwnDrop(method))) : needed;
+    }
+
+    private static ThisTier? DeclaredLease(LocalDeclarationStatement declaration, LocalVariable? receiver)
+    {
+        return declaration is { Local: { IsRef: false, Ownership: OwnershipKind.Borrowed or OwnershipKind.Frozen } local, Initializer: { } value }
+            && OwnershipAnalyzer.Selected(value).Select(OwnershipAnalyzer.Unwrapped).Any(leaf => IsOwnedPath(leaf, receiver) && OwnedSlots.IsOwnedValue(leaf.Type))
+                ? local.Ownership == OwnershipKind.Borrowed ? ThisTier.Borrowed : ThisTier.Frozen
+                : null;
+    }
+
+    private static bool HandsOff(object node, LocalVariable? receiver)
+    {
+        return node is InvocationExpression { Method: { } callee } && !ForeignMembers.Is(callee) && (CallArguments.Of(node, OwnedSlots.Clones) ?? []).Any(pair
+            => pair.Taken is { Ownership: OwnershipKind.Owned, IsRef: false } && IsSelf(OwnershipAnalyzer.Unwrapped(pair.Argument), receiver)
+                && OwnershipAnalyzer.Substructural(pair.Argument.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine);
     }
 
     private ThisTier PathDemand(Method callee)
@@ -193,6 +216,15 @@ internal sealed partial class ThisTiers
     private static bool SetsPath(Expression holder, LocalVariable? receiver)
     {
         return IsOwnedPath(holder, receiver) && (OwnedSlots.IsOwnedValue(holder.Type) || IsValue(Requirement.Unrefined(holder.Type)));
+    }
+
+    /// <summary>
+    /// Whether the member is a type's own <c>Clone()</c>, where an automatic clone of <c>this</c> would call the member itself
+    /// without end, so none is made there (ownership-v3 Requirement 6.1).
+    /// </summary>
+    public static bool IsOwnClone(object? member)
+    {
+        return member is Method { DeclaringType: not null } method && CloneCalls.IsClone(method);
     }
 
     public static bool IsSelf(Expression expression, LocalVariable? receiver)
@@ -254,6 +286,8 @@ internal sealed partial class ThisTiers
         written.UnionWith(BodyWalker.DescendantsAndSelf(body).SelectMany(LentPaths).Select(RootOf));
         written.UnionWith(BodyWalker.DescendantsAndSelf(body).OfType<LocalDeclarationStatement>().Select(RefBound).OfType<Expression>().Where(path => IsOwnedPath(path)).Select(RootOf));
         written.UnionWith(LeasedPaths(body, method is not null && OwnershipAnalyzer.IsOwnDrop(method)).Select(RootOf));
+        written.UnionWith(BodyWalker.DescendantsAndSelf(body).OfType<LocalDeclarationStatement>().Where(declaration => DeclaredLease(declaration, null) == ThisTier.Borrowed)
+            .SelectMany(declaration => OwnershipAnalyzer.Selected(declaration.Initializer!)).Select(OwnershipAnalyzer.Unwrapped).Where(path => IsOwnedPath(path)).Select(RootOf));
 
         var updated = BodyWalker.DescendantsAndSelf(body).OfType<CompoundAssignmentExpression>().Select(compound => compound.Target)
             .Concat(BodyWalker.DescendantsAndSelf(body).SelectMany(Exchanges.Written));

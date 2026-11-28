@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -63,6 +64,7 @@ internal sealed partial class PurityInference(AnalysisContext context)
     private readonly Dictionary<ConcreteType, List<ConformanceAnalyzer.Filler>> fillers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, Promise> settled = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Method> shadowed = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Method> deriving = new(ReferenceEqualityComparer.Instance);
     private ReadonlyInference readonlyInference = new();
     private bool built;
     private bool running;
@@ -309,6 +311,11 @@ internal sealed partial class PurityInference(AnalysisContext context)
             return Promise.All;
         }
 
+        if(method is { IsDerivedClone: true, DeclaringType: ConcreteType derived })
+        {
+            return Derived(method, derived);
+        }
+
         var declared = Promise.Declared(method.Modifiers);
 
         if(method.DeclaringType is AbstractType abstractType && !method.Modifiers.IsStatic && declared == Promise.None && !ClrImplements(abstractType, method.Modifiers))
@@ -317,6 +324,36 @@ internal sealed partial class PurityInference(AnalysisContext context)
         }
 
         return declared;
+    }
+
+    /// <summary>
+    /// A derived <c>Clone</c> reads its receiver and builds a new object, as a declared one with that body does, and copies
+    /// each slot with that slot's own <c>Clone</c>, so it keeps only what every one of those keeps (ownership-v2 8.13).
+    /// </summary>
+    private Promise Derived(Method clone, ConcreteType type)
+    {
+        var promise = new Promise(true, true, false);
+        if(!deriving.Add(clone))
+        {
+            return promise;
+        }
+
+        var visited = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
+        for(var current = type; current is not null && visited.Add(current); current = (current.BaseType is ConstructedType constructed ? constructed.Definition : current.BaseType) as ConcreteType)
+        {
+            var slots = current.FieldsList.Where(field => !field.Modifiers.IsStatic).Select(field => field.Type)
+                .Concat(current.PropertiesList.Where(property => !property.Modifiers.IsStatic).Select(property => property.Type));
+            foreach(var held in slots.SelectMany(slot => slot is UnionType union ? union.Constituents : [slot]))
+            {
+                if(context.Model.Clones.Judge(held).Kind is CloneKind.Declared or CloneKind.Derived && PurityJudge.CloneOf(held) is { } copied)
+                {
+                    promise = promise.Meet(Answer(copied));
+                }
+            }
+        }
+
+        _ = deriving.Remove(clone);
+        return promise;
     }
 
     public Promise ThroughSlot(Method slot, object filler)

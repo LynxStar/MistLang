@@ -11,6 +11,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -72,6 +73,37 @@ public sealed class OwnedProvenanceTests
 
         Assert.Same(read, OwnedProvenance.At(NoClones, OwnershipKind.Owned, read));
         Assert.Same(lease, Assert.IsType<CloneExpression>(OwnedProvenance.At(NoClones, OwnershipKind.Owned, lease)).Source);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("a field as a coalesce operand", false)]
+    [InlineData("a field as a switch arm", false)]
+    [InlineData("a borrowed ref parameter", false)]
+    [InlineData("a borrowed ref parameter as a coalesce operand", false)]
+    [InlineData("a borrowed lease as a coalesce operand", true)]
+    [InlineData("a field through a frozen view as a switch arm", true)]
+    public void AnOwningSlotIsNeverCopiedThroughASelectionButALeaseIs(string source, bool cloned)
+    {
+        var slots = new Selections();
+
+        var bound = OwnedProvenance.At(NoClones, OwnershipKind.Owned, slots.Value(source));
+
+        Assert.Equal(cloned, bound is CloneExpression);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("two constructions", false)]
+    [InlineData("an owned local and a construction", false)]
+    [InlineData("a borrowed lease and a construction", true)]
+    public void ASelectionOfValuesThatAreEachOwnedMovesAndOneWithALeaseIsCloned(string source, bool cloned)
+    {
+        var slots = new Selections();
+
+        var bound = OwnedProvenance.At(NoClones, OwnershipKind.Owned, slots.Choice(source));
+
+        Assert.Equal(cloned, bound is CloneExpression);
     }
 
     [Fact]
@@ -305,6 +337,67 @@ public sealed class OwnedProvenanceTests
         var target = OwnedSlotFragments.Access(OwnedSlotFragments.Ref(new LocalVariable("h", holder)), field);
 
         Assert.Equal(OwnershipKind.Owned, OwnedProvenance.OwnershipOf(target, f.Clones()));
+    }
+
+    private sealed class Selections
+    {
+        private readonly ClassType gear = HandBuiltModel.OwnedClass("Gear");
+        private readonly ClassType holder = HandBuiltModel.OwnedClass("Holder");
+        private readonly Field main;
+
+        public Selections()
+        {
+            gear.MethodsList.Add(new Method("Clone", gear, [], new MemberModifiers { IsOwned = true }) { DeclaringType = gear });
+            main = new Field("Main", gear, OwnershipKind.Unrestricted, default) { DeclaringType = holder };
+        }
+
+        public Expression Value(string source)
+        {
+            return source switch
+            {
+                "a field as a coalesce operand" => Coalesce(Field(new ThisExpression(HandBuiltModel.Node(), holder)), Fresh()),
+                "a field as a switch arm" => Switch(Field(new ThisExpression(HandBuiltModel.Node(), holder))),
+                "a borrowed ref parameter" => Parameter(new ParameterModifier(false, true, OwnershipKind.Borrowed)),
+                "a borrowed ref parameter as a coalesce operand" => Coalesce(Parameter(new ParameterModifier(false, true, OwnershipKind.Borrowed)), Fresh()),
+                "a borrowed lease as a coalesce operand" => Coalesce(Parameter(new ParameterModifier(false, false, OwnershipKind.Borrowed)), Fresh()),
+                _ => Switch(Field(new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("c", holder) { Ownership = OwnershipKind.Frozen }))),
+            };
+        }
+
+        public Expression Choice(string source)
+        {
+            return source switch
+            {
+                "two constructions" => Coalesce(Fresh(), Fresh()),
+                "an owned local and a construction" => Coalesce(new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("o", gear) { Ownership = OwnershipKind.Owned }), Fresh()),
+                _ => Coalesce(Parameter(new ParameterModifier(false, false, OwnershipKind.Borrowed)), Fresh()),
+            };
+        }
+
+        private MemberAccessExpression Field(Expression receiver)
+        {
+            return new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Main", gear, member: new FieldResult(main, holder, []));
+        }
+
+        private LocalReferenceExpression Parameter(ParameterModifier modifier)
+        {
+            return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("s", gear) { Ownership = modifier.Ownership, IsRef = modifier.IsRef, Parameter = new Parameter("s", gear, modifier) });
+        }
+
+        private NewExpression Fresh()
+        {
+            return new NewExpression(HandBuiltModel.Node(), gear, [], null, [], []);
+        }
+
+        private CoalesceExpression Coalesce(Expression left, Expression right)
+        {
+            return new CoalesceExpression(HandBuiltModel.Node(), left, right, gear);
+        }
+
+        private SwitchExpression Switch(Expression result)
+        {
+            return new SwitchExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(gear, 0), [new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), gear, null), null, result)], gear);
+        }
     }
 
     private sealed class Holders

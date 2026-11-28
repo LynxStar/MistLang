@@ -18,7 +18,8 @@ internal sealed class TierInferenceAnalyzer : IProgramAnalyzer
             var locals = LocalOwnership.For(root.Root);
             var refused = RefusedLeaves.For(root.Root, context);
             var reading = locals.Failures.Any(failure => locals.PatternOf(failure.Local) is not null) ? ReadingWrites(root.Root, context) : [];
-            foreach(var (local, site, initializer) in locals.Failures.Where(failure => !refused.Contains(failure.Site)
+            var returned = locals.Failures.Any() ? OwnershipAnalyzer.UnownedReturns(context, root).Select(pair => pair.Returned).ToHashSet<Expression>(ReferenceEqualityComparer.Instance) : [];
+            foreach(var (local, site, initializer) in locals.Failures.Where(failure => !refused.Contains(failure.Site) && !returned.Contains(failure.Site)
                 && !(failure.Site is InvocationExpression call && ThisTiers.ReceiverOf(call) is { } receiver && refused.Contains(receiver))
                 && !(locals.PatternOf(failure.Local) is not null && reading.Contains(failure.Site))))
             {

@@ -28,14 +28,13 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
         foreach(var root in context.Bodies)
         {
             var graph = context.GraphOf(root);
-            var owning = OwningMethod(root, context.Model.Clones);
-            var flow = new OwnershipFlow(context, tiers, DeclaringBlocks(root.Root), WithScopes.Of(root.Root), Parents(root.Root), owning, LocalOwnership.For(root.Root),
+            var flow = new OwnershipFlow(context, tiers, DeclaringBlocks(root.Root), WithScopes.Of(root.Root), Parents(root.Root), OwningMethod(root, context.Model.Clones), LocalOwnership.For(root.Root),
                 self: ThisPlaces.Root(root.Member, root.Root), handOuts: RefusedLeaves.For(root.Root, context), moving: PatternOwnershipAnalyzer.Moving(context, root));
             flow.Judge(graph, flow.Entry(root));
 
-            if(owning is { Body: { } body })
+            foreach(var (returned, method) in UnownedReturns(context, root))
             {
-                JudgeOwnedReturns(context, owning, body, new Origins(body, owning, ScopeKind.Readonly));
+                context.Report(ProgramAnalysisDiagnostics.OwnedReturnNotOwned, returned.Node, [returned], new NameValue(method.Name), new NameValue(Unowned(returned, method)));
             }
 
             OwnedDestinations.Judge(context, root);
@@ -58,7 +57,14 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
         return method.Modifiers.IsOwned || method.ReturnOwnership == OwnershipKind.Owned;
     }
 
-    private static void JudgeOwnedReturns(AnalysisContext context, Method method, object node, Origins origins)
+    internal static IEnumerable<(Expression Returned, Method Method)> UnownedReturns(AnalysisContext context, SourceRoot root)
+    {
+        return OwningMethod(root, context.Model.Clones) is { Body: { } body } owning
+            ? UnownedReturns(context, owning, body, new Origins(body, owning, ScopeKind.Readonly)).Select(returned => (returned, owning))
+            : [];
+    }
+
+    private static IEnumerable<Expression> UnownedReturns(AnalysisContext context, Method method, object node, Origins origins)
     {
         foreach(var child in BodyWalker.ChildrenOf(node))
         {
@@ -71,11 +77,14 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
             {
                 foreach(var returned in Unrefused(context, value).Where(returned => !YieldsOwned(returned, method, origins)))
                 {
-                    context.Report(ProgramAnalysisDiagnostics.OwnedReturnNotOwned, returned.Node, [returned], new NameValue(method.Name), new NameValue(Unowned(returned, method)));
+                    yield return returned;
                 }
             }
 
-            JudgeOwnedReturns(context, method, child, origins);
+            foreach(var returned in UnownedReturns(context, method, child, origins))
+            {
+                yield return returned;
+            }
         }
     }
 

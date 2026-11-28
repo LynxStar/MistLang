@@ -302,7 +302,7 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
     {
         return step switch
         {
-            { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement declaration } when sources.ContainsKey(declaration.Local)
+            { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Initializer: not null } declaration } when sources.ContainsKey(declaration.Local)
                 => state.SetItem(declaration.Local, Active),
             { Kind: FlowStepKind.Introduce, Node: TupleDeconstructionStatement deconstruction, Variable: var target }
                 => Introduced(HandedOffBySplit(state, deconstruction), target),
@@ -312,7 +312,7 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
             { Kind: FlowStepKind.Leave, Node: var key } => state.SetItems(state.Where(pair => ReferenceEquals(homes.GetValueOrDefault(pair.Key), key))
                 .Select(pair => new KeyValuePair<LocalVariable, int>(pair.Key, Left))),
             { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { Target: LocalReferenceExpression reference } }
-                => Rebound(state, reference.Local),
+                => Assigned(Rebound(state, reference.Local), reference.Local),
             { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression { Target: LocalReferenceExpression incremented } }
                 => Rebound(state, incremented.Local),
             { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }
@@ -331,6 +331,11 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
         return deconstruction.LeaseSplit?.Elements.OfType<CloneExpression>().Select(clone => clone.PendingFrom).FirstOrDefault() is { } from && sources.ContainsKey(from)
             ? state.SetItem(from, state.GetValueOrDefault(from) | HandedOff)
             : state;
+    }
+
+    private ImmutableDictionary<LocalVariable, int> Assigned(ImmutableDictionary<LocalVariable, int> state, LocalVariable assigned)
+    {
+        return sources.ContainsKey(assigned) ? state.SetItem(assigned, state.GetValueOrDefault(assigned) | Active) : state;
     }
 
     private ImmutableDictionary<LocalVariable, int> Rebound(ImmutableDictionary<LocalVariable, int> state, LocalVariable written)

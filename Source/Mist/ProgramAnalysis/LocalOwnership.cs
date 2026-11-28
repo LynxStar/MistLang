@@ -33,6 +33,7 @@ internal sealed partial class LocalOwnership
     private readonly LocalVariable? selfRoot;
     private readonly bool ownDrop;
     private readonly bool ownsSelf;
+    private readonly bool ownClone;
 
     private LocalOwnership()
     {
@@ -69,6 +70,7 @@ internal sealed partial class LocalOwnership
         selfRoot = ThisPlaces.Root(member, root);
         ownDrop = member is Method method && OwnershipAnalyzer.IsOwnDrop(method);
         ownsSelf = member is Method { DeclaredThisTier: ThisTier.Owned };
+        ownClone = ThisTiers.IsOwnClone(member);
         demands = LocalDemands.Of(root, tiers);
         var candidates = demands.Candidates.ToList();
         var homes = new Dictionary<LocalVariable, Statement>(ReferenceEqualityComparer.Instance);
@@ -232,6 +234,11 @@ internal sealed partial class LocalOwnership
             return true;
         }
 
+        if(CallsItself(clone))
+        {
+            return false;
+        }
+
         return (clone.PendingInto is not { } into || Of(into) == ThisTier.Owned)
             && (Constructs(clone) || (clone.PendingFrom is { } from ? Of(from) : clone.PendingSelf && !ownsSelf ? ThisTier.None : SourceOf(clone.Source)) < ThisTier.Owned);
     }
@@ -313,7 +320,7 @@ internal sealed partial class LocalOwnership
             MemberAccessExpression { Member: PropertyResult } or PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression
                 => Unchangeable(leaf.Type) ? ThisTier.Owned : ThisTier.None,
             InvocationExpression call when(call.Signature is not { } signature || !DeclarationTiers.GivesOwned(signature))
-                && !Exclusive(call) && !CloneCalls.YieldsOwned(call) && !Unchangeable(call.Type) => ThisTier.None,
+                && !Exclusive(call) && !CloneCalls.YieldsOwned(call) && !(call.Method is { } slot && CloneCalls.IsSlot(slot)) && !Unchangeable(call.Type) => ThisTier.None,
             NewExpression creation when Retains(creation) => ThisTier.None,
             _ => ThisTier.Owned,
         });
@@ -533,6 +540,11 @@ internal sealed partial class LocalOwnership
         {
             if(leaf is CloneExpression { PendingInto: var into } clone && ReferenceEquals(into, local))
             {
+                if(CallsItself(clone))
+                {
+                    return false;
+                }
+
                 leased |= SourceOf(clone.Source) is > ThisTier.None and < ThisTier.Owned;
             }
             else if(Held(leaf, lending: false) < ThisTier.Owned)
@@ -542,6 +554,11 @@ internal sealed partial class LocalOwnership
         }
 
         return leased;
+    }
+
+    private bool CallsItself(CloneExpression clone)
+    {
+        return ownClone && !clone.CopiesOwnedFields && SelectsThis(clone.Source, receiver);
     }
 
     private bool StandsForThis(LocalVariable local, HashSet<LocalVariable> visiting)

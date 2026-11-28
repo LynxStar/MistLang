@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -37,14 +38,14 @@ internal static class OwnedProvenance
 
         if(!Clonable(clones, source.Type))
         {
-            return target == OwnershipKind.Owned && !Owns(source)
+            return target == OwnershipKind.Owned && !Selects(source, Owns)
                 && ResultTransfers.Discipline(source.Type) == SubstructuralDiscipline.None
                 && OwnedStructCopies.Of(source.Type, clones).Required
                     ? Pending(new CloneExpression(source.Node, source, copiesOwnedFields: true), into, clones)
                     : source;
         }
 
-        return target == OwnershipKind.Owned && !Owns(source) && (into is not null || !ReadsField(source) || ThisTiers.IsValue(source.Type))
+        return target == OwnershipKind.Owned && !Selects(source, Owns) && (into is not null || !ReadsSlot(source) || ThisTiers.IsValue(source.Type))
             ? Pending(new CloneExpression(source.Node, source), into, clones)
             : source
             ;
@@ -60,7 +61,7 @@ internal static class OwnedProvenance
 
         if(into is null)
         {
-            return Unwrapped(clone.Source) is ThisExpression or LocalReferenceExpression { Local.IsReceiver: true }
+            return OwnershipAnalyzer.Selected(clone.Source).Any(leaf => leaf is ThisExpression or LocalReferenceExpression { Local.IsReceiver: true })
                 ? new CloneExpression(clone.Node, clone.Source, clone.CopiesOwnedFields) { PendingSelf = true }
                 : clone;
         }
@@ -81,10 +82,19 @@ internal static class OwnedProvenance
             && (root.Ownership == OwnershipKind.Frozen || root is { IsRef: true, IsReadonly: true } || root.Parameter is { Modifier: { IsRef: true, IsReadonly: true } });
     }
 
-    private static bool ReadsField(Expression source)
+    private static bool ReadsSlot(Expression source)
     {
-        return Unwrapped(source) is FieldReferenceExpression { Field.Modifiers.IsStatic: false } or MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } }
-            && !ThroughView(source);
+        return OwnershipAnalyzer.Selected(source).Any(leaf => leaf switch
+        {
+            FieldReferenceExpression { Field.Modifiers.IsStatic: false } or MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } } => !ThroughView(leaf),
+            LocalReferenceExpression { Local.Parameter.Modifier: { IsRef: true, Ownership: OwnershipKind.Borrowed } } => true,
+            _ => false,
+        });
+    }
+
+    private static bool Selects(Expression source, Func<Expression, bool> owns)
+    {
+        return owns(source) || (Unwrapped(source) is SwitchExpression or CoalesceExpression && OwnershipAnalyzer.Selected(source).All(owns));
     }
 
     private static Expression Unwrapped(Expression expression)
@@ -231,7 +241,14 @@ internal static class OwnedProvenance
             ConcreteType { IsIntrinsic: true } => false,
             ConcreteType { DerivedClone: not null } => ResultTransfers.Discipline(type) == SubstructuralDiscipline.None && clones.Judge(type).Kind == CloneKind.Derived,
             MemberType member => CloneDerivation.DeclaresClone(member),
+            TypeParameter parameter => OwnedTypes.ConstrainedOwned(parameter) && ClonesItself(parameter),
             _ => false,
         };
+    }
+
+    private static bool ClonesItself(TypeParameter parameter)
+    {
+        return parameter.ConstraintsList.Exists(constraint => constraint is TypeConstraint { ConstraintType: ConstructedType { Definition: MistType definition, TypeArguments: [var argument] } }
+            && definition.FullyQualifiedName == WellKnownTypes.IClonable.FullyQualifiedName && ReferenceEquals(argument, parameter));
     }
 }

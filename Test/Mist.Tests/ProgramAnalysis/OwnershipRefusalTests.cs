@@ -8,7 +8,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -180,7 +179,7 @@ public sealed class OwnershipRefusalTests
         var body = HandBuiltModel.Block(LifetimeFragments.Declare(source, LifetimeFragments.Fresh(source.Type)), LifetimeFragments.Return(LifetimeFragments.Ref(source)));
         var diagnostics = new DiagnosticBag();
         var context = f.Model.Context(new OwnershipAnalyzer(), diagnostics, body);
-        var flow = new OwnershipFlow(context, new ThisTiers(), new Dictionary<LocalVariable, Block>(),
+        var flow = new OwnershipFlow(context, new ThisTiers(), new Dictionary<LocalVariable, object>(),
             WithScopes.Of(body), new Dictionary<object, object>(), owning: null);
         var graph = FlowGraphBuilder.Build(body);
         var returned = FlowSolution<OwnershipFlow.State>.Solve(graph, flow, OwnershipFlow.Nothing).At(graph.Exit);

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -17,6 +18,7 @@ internal sealed class LocalDemands
     private readonly Dictionary<LocalVariable, List<Expression>> values = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> consumed = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> referents = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, PatternSite> patterns = new(ReferenceEqualityComparer.Instance);
     private readonly LeaseViews views;
 
     private LocalDemands(IReadOnlyList<object> nodes, ThisTiers tiers)
@@ -62,10 +64,34 @@ internal sealed class LocalDemands
             }
         }
 
+        foreach(var site in PatternBindings.Sites(nodes).Where(Leases))
+        {
+            Add(site.Binding);
+            values[site.Binding].Add(site.Scrutinee);
+            patterns[site.Binding] = site;
+        }
+
         foreach(var node in nodes)
         {
             Collect(node, tiers);
         }
+    }
+
+    /// <summary>
+    /// A pattern variable that lends its scrutinee (ownership-v3 Requirement 10.1) is a candidate valued at what it tests, so its
+    /// tier is a demand on the root it leases. A moving, nested or payload binding, and one whose scrutinee only a temporary
+    /// holds, owns or is refused instead, and a pending clone in the scrutinee is read through, since no tier is settled yet.
+    /// </summary>
+    private bool Leases(PatternSite site)
+    {
+        return site is { Moves: false, Nested: false, Payload: false, Binding.IsFailed: false } && LocalOwnership.IsCandidate(site.Binding)
+            && Temporaries.Of(site.Scrutinee, alias => referents.GetValueOrDefault(alias), static _ => true) is { Whole: false, Refused: false } scrutiny
+            && scrutiny.Held.Count != 0;
+    }
+
+    public PatternSite? PatternOf(LocalVariable local)
+    {
+        return patterns.GetValueOrDefault(local);
     }
 
     public IReadOnlyCollection<LocalVariable> Candidates => values.Keys;
@@ -119,7 +145,7 @@ internal sealed class LocalDemands
             {
                 var cloned = leaf is CloneExpression { PendingInto: var into } && ReferenceEquals(into, copy);
                 if(OwnershipAnalyzer.Unwrapped(Referent(cloned ? ((CloneExpression)leaf).Source : leaf)) is LocalReferenceExpression { Local: var source }
-                    && ReferenceEquals(source, local) && Reached(copy, visiting) is var asked && !(cloned && asked == ThisTier.Owned) && asked > reached)
+                    && ReferenceEquals(source, local) && Leased(copy, Reached(copy, visiting)) is var asked && !(cloned && asked == ThisTier.Owned) && asked > reached)
                 {
                     reached = asked;
                 }
@@ -128,6 +154,11 @@ internal sealed class LocalDemands
 
         _ = visiting.Remove(local);
         return reached;
+    }
+
+    public ThisTier Leased(LocalVariable local, ThisTier asked)
+    {
+        return patterns.ContainsKey(local) && asked > ThisTier.Borrowed ? ThisTier.Borrowed : asked;
     }
 
     private void Add(LocalVariable local)

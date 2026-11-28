@@ -22,11 +22,11 @@ internal static partial class PatternBinder
         IMistType type,
         bool bindingsPermitted,
         BindingContext ctx,
-        BuilderContext context, bool scrutineeFailed, TypeParameter? narrowedPack = null)
+        BuilderContext context, bool scrutineeFailed, TypeParameter? narrowedPack = null, bool moves = false)
     {
         return name.Kind == (int)TokenKind.DISCARD
             ? null
-            : DeclareNamed(node, name.Lexeme, type, bindingsPermitted, ctx, context, scrutineeFailed, name.Span, narrowedPack)
+            : DeclareNamed(node, name.Lexeme, type, bindingsPermitted, ctx, context, scrutineeFailed, name.Span, narrowedPack, moves)
             ;
     }
 
@@ -55,7 +55,7 @@ internal static partial class PatternBinder
         IMistType type,
         bool bindingsPermitted,
         BindingContext ctx,
-        BuilderContext context, bool scrutineeFailed, SourceSpan? nameSpan = null, TypeParameter? narrowedPack = null)
+        BuilderContext context, bool scrutineeFailed, SourceSpan? nameSpan = null, TypeParameter? narrowedPack = null, bool moves = false)
     {
         if(!bindingsPermitted)
         {
@@ -64,7 +64,14 @@ internal static partial class PatternBinder
             return null;
         }
 
-        var local = new LocalVariable(name, type) { Ownership = ctx.PatternOwnsPayload ? OwnershipKind.Owned : OwnershipKind.Unrestricted, IsKnownResultError = ctx.IsErrorPattern, IsFailed = scrutineeFailed, NarrowedPack = narrowedPack };
+        var local = new LocalVariable(name, type)
+        {
+            Ownership = ctx.PatternOwnsPayload ? OwnershipKind.Owned : OwnershipKind.Unrestricted,
+            InfersOwnership = !moves && !ctx.PatternOwnsPayload,
+            IsKnownResultError = ctx.IsErrorPattern,
+            IsFailed = scrutineeFailed,
+            NarrowedPack = narrowedPack,
+        };
         ctx.Scope.DeclareLocal(local, node, context.Diagnostics, nameSpan);
 
         return local;

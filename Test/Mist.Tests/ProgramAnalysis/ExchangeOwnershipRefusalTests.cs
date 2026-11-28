@@ -131,13 +131,13 @@ public sealed class ExchangeOwnershipRefusalTests
     [InlineData("a ref local over the pattern variable")]
     public void AReplaceOfAPatternVariablesOwnLocationIsRefusedOnce(string shape)
     {
-        var head = Hold(f.Rig, "Head", optional);
-        var r = Local("r", node);
+        var top = Local("top", optional, OwnershipKind.Owned);
+        var r = Local("r", node, infers: true);
         var alias = new LocalVariable("a", node) { IsRef = true };
         Statement[] inside = shape == "the pattern variable itself"
             ? [Declare(Local("x", node, OwnershipKind.Owned), new ReplaceExpression(HandBuiltModel.Node(), Ref(r, 37), New(node), node))]
             : [Declare(alias, Ref(r)), Declare(Local("x", node, OwnershipKind.Owned), new ReplaceExpression(HandBuiltModel.Node(), Ref(alias, 37), New(node), node))];
-        var member = f.Body(f.Rig, "Steal", ThisTier.Borrowed, Matching(Access(This(f.Rig), head), r, inside));
+        var member = f.Body(f.Rig, "Steal", ThisTier.Borrowed, Declare(top, New(node)), Matching(Ref(top), r, inside));
 
         var refused = Assert.Single(Everything(member));
 
@@ -146,14 +146,29 @@ public sealed class ExchangeOwnershipRefusalTests
     }
 
     [Fact]
-    public void AReplaceOfAFieldReachedThroughAPatternVariableIsLeftToThePatternRules()
+    public void AReplaceOfAFieldReachedThroughABorrowedPatternVariableIsAdmitted()
     {
-        var head = Hold(f.Rig, "Head", optional);
-        var r = Local("r", node);
+        var top = Local("top", optional, OwnershipKind.Owned);
+        var r = Local("r", node, infers: true);
         var replace = new ReplaceExpression(HandBuiltModel.Node(), Access(Ref(r), next), New(node), optional);
-        var member = f.Body(f.Rig, "Pop", ThisTier.Borrowed, Matching(Access(This(f.Rig), head), r, [Declare(Local("x", optional, OwnershipKind.Owned), replace)]));
+        var member = f.Body(f.Rig, "Pop", ThisTier.Borrowed, Declare(top, New(node)), Matching(Ref(top), r, [Declare(Local("x", optional, OwnershipKind.Owned), replace)]));
 
         Assert.Empty(Everything(member));
+    }
+
+    [Fact]
+    public void AReplaceOfAFieldReachedThroughAPatternVariableOfAFrozenValueIsRefusedOnce()
+    {
+        var head = Hold(f.Rig, "Head", optional);
+        var h = Bound(Parameter("h", f.Rig, OwnershipKind.Frozen));
+        var r = Local("r", node, infers: true);
+        var replace = new ReplaceExpression(HandBuiltModel.Node(), Access(Ref(r), next, 37), New(node), optional);
+        var member = f.Body(f.Rig, "Pop", ThisTier.Borrowed, Matching(Access(Ref(h), head), r, [Declare(Local("x", optional, OwnershipKind.Owned), replace)]));
+
+        var refused = Assert.Single(Everything(member));
+
+        Assert.Equal("MIST0576", refused.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
     }
 
     [Fact]

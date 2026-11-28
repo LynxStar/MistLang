@@ -11,8 +11,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// Which operands an exchange operator may name (ownership-v3 Requirement 8.2 to 8.4), and for an owned value that each
 /// location it takes from or writes is an Owning_Slot (8.7, through <see cref="OwningSlots"/>) and that neither operand
 /// holds the other (<see cref="ExchangeDecision.Holds"/>, which reads a pattern variable as the place it binds). A location a
-/// readonly rule already refuses is left to it, and so is a field reached through a pattern variable, which lends its value
-/// until the pattern rules give it a tier; the variable's own location holds that lease, so it is no Owning_Slot.
+/// readonly rule already refuses is left to it. A pattern variable that could not be given a tier names the place it binds, so
+/// a location below it is judged from the root of what it tests.
 /// </summary>
 internal sealed class ExchangeAnalyzer : IProgramAnalyzer
 {
@@ -25,7 +25,6 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
             .DistinctBy(declaration => declaration.Local)
             .ToDictionary(declaration => declaration.Local, declaration => declaration.Initializer!);
         var sites = PatternBindings.Sites(context.Nodes).Where(site => !site.Moves).ToList();
-        var patterned = new HashSet<LocalVariable>(sites.Select(site => site.Binding), ReferenceEqualityComparer.Instance);
         var scrutinees = sites.Where(site => site is { Nested: false, Pattern: TypeTestPattern })
             .DistinctBy(site => site.Binding).ToDictionary(site => site.Binding, site => site.Scrutinee);
         Expression? referent(LocalVariable local)
@@ -38,7 +37,7 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
             return referents.GetValueOrDefault(local) ?? scrutinees.GetValueOrDefault(local);
         }
 
-        var slots = new Slots(context, new ThisTiers(), patterned, referent);
+        var slots = new Slots(context, new ThisTiers(), referent);
 
         foreach(var node in context.Nodes)
         {
@@ -122,7 +121,7 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
         };
     }
 
-    private sealed class Slots(AnalysisContext context, ThisTiers tiers, IReadOnlySet<LocalVariable> patterned, Func<LocalVariable, Expression?> referent)
+    private sealed class Slots(AnalysisContext context, ThisTiers tiers, Func<LocalVariable, Expression?> referent)
     {
         public void Judge(Expression exchange, Expression location, string operation)
         {
@@ -131,20 +130,16 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
                 return;
             }
 
-            var spelled = OwnershipFlow.Spelled(location) ?? "the location";
-
-            if(Root(location) is var (local, whole) && patterned.Contains(local))
-            {
-                if(whole && OwningSlots.Why(new SlotRoot(SlotStart.Local, spelled, RootTier.Borrowed, Copyable: false, [])) is { } lease)
-                {
-                    context.Report(ProgramAnalysisDiagnostics.NotAnOwningSlot, location.Node, [location], new EnumValue(operation), new NameValue(spelled), new EnumValue(lease));
-                }
-
-                return;
-            }
-
             var body = context.RootOf(location);
-            var slot = SlotRoot.Of(location, LocalOwnership.For(body ?? location), tiers, context.MemberOf(location), body);
+            var locals = LocalOwnership.For(body ?? location);
+            var slot = SlotRoot.Of(location, locals, tiers, context.MemberOf(location), body);
+            if(slot is { Silent: true, Start: SlotStart.Local } && Root(location) is var (local, whole) && locals.PatternOf(local) is { Scrutinee: var tested })
+            {
+                var lender = SlotRoot.Of(tested, locals, tiers, context.MemberOf(location), body);
+                slot = whole
+                    ? new SlotRoot(SlotStart.Local, slot.Location, RootTier.Borrowed, Copyable: false, [])
+                    : lender with { Location = slot.Location, Steps = [.. lender.Steps, .. slot.Steps] };
+            }
 
             if(OwningSlots.Why(slot) is { } reason)
             {

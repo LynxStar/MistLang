@@ -40,6 +40,7 @@ internal sealed partial class OwnershipFlow
     private void Judge(FlowGraph graph, State state, FlowStep step)
     {
         JudgeEscapes(state, step);
+        JudgeGrant(state, step);
         JudgeSteps(graph, state, step);
         JudgePins(state, step);
         JudgeTasks(state, step);

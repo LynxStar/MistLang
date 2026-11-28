@@ -86,7 +86,7 @@ internal sealed partial class LocalOwnership
             places[local] = Places(local).ToList();
             sources[local] = places[local].Select(place => place.Root).ToHashSet();
             inferred[local] = ThisTier.Owned;
-            if(demands.IsConsumedSplit(local) || demands.ValuesOf(local).Any(value => Leaves(value, local).Any(Fresh)))
+            if(demands.PatternOf(local) is null && (demands.IsConsumedSplit(local) || demands.ValuesOf(local).Any(value => Leaves(value, local).Any(Fresh))))
             {
                 _ = owners.Add(local);
             }
@@ -101,7 +101,7 @@ internal sealed partial class LocalOwnership
         {
             Settle(candidates, uses, installed, homes);
             settled = true;
-            foreach(var local in candidates.Where(local => !owners.Contains(local) && inferred[local] > ThisTier.None && inferred[local] < required[local] && ByClone(local, required[local])))
+            foreach(var local in candidates.Where(local => !owners.Contains(local) && demands.PatternOf(local) is null && inferred[local] > ThisTier.None && inferred[local] < required[local] && ByClone(local, required[local])))
             {
                 _ = owners.Add(local);
                 settled = false;
@@ -469,6 +469,7 @@ internal sealed partial class LocalOwnership
                             var needed = required[local] == ThisTier.Owned
                                 ? cloned ? ThisTier.None : source.IsRoot ? ThisTier.Owned : ThisTier.Borrowed
                                 : source.IsRoot ? required[local] : ThisTier.Borrowed;
+                            needed = demands.Leased(local, needed);
                             if(known < needed)
                             {
                                 required[source.Root] = needed;
@@ -519,7 +520,7 @@ internal sealed partial class LocalOwnership
         var capped = uses.ReadAfterHandOff.Contains(local) || places.Exists(place => !place.IsRoot);
         chosen = capped && chosen > ThisTier.Borrowed ? ThisTier.Borrowed : chosen;
         copy = capped && copy > ThisTier.Borrowed ? ThisTier.Borrowed : copy;
-        return ThisTiers.IsValue(local.Type) ? StructLease(local, chosen, copy, values, home, uses.MutatingOverlap.Contains(local)) : chosen;
+        return Patterned(local, ThisTiers.IsValue(local.Type) ? StructLease(local, chosen, copy, values, home, uses.MutatingOverlap.Contains(local)) : chosen);
     }
 
     /// <summary>

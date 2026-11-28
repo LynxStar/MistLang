@@ -359,6 +359,8 @@ public sealed class PatternBindingDecisionTests
     [InlineData("a class", ThisTier.Owned, ThisTier.Borrowed)]
     [InlineData("a class", ThisTier.Frozen, ThisTier.Frozen)]
     [InlineData("a struct", ThisTier.Owned, ThisTier.Frozen)]
+    [InlineData("a struct", ThisTier.Borrowed, ThisTier.Frozen)]
+    [InlineData("a struct", ThisTier.ReadonlyRef, ThisTier.ReadonlyRef)]
     [InlineData("a class", ThisTier.None, ThisTier.None)]
     public void ALeaseIsCappedAtBorrowedAndAStructOneAtTheCopyCap(string kind, ThisTier reach, ThisTier expected)
     {

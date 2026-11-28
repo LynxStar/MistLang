@@ -29,7 +29,7 @@ namespace Mist.ProgramAnalysis.Rules;
 internal sealed partial class OwnershipFlow(
     AnalysisContext context,
     ThisTiers tiers,
-    IReadOnlyDictionary<LocalVariable, Block> declaringBlocks,
+    IReadOnlyDictionary<LocalVariable, object> declaringBlocks,
     WithScopes scopes,
     IReadOnlyDictionary<object, object> parents,
     Method? owning,
@@ -142,14 +142,7 @@ internal sealed partial class OwnershipFlow(
             }
         }
 
-        var leases = left.Leases;
-
-        foreach(var (recipient, lease) in right.Leases)
-        {
-            leases = leases.SetItem(recipient, leases.TryGetValue(recipient, out var prior) ? prior.Union(lease) : lease);
-        }
-
-        return new State(moved, leases, left.Complained.Union(right.Complained), MergeValues(left.Installed, right.Installed), JoinValues(left.Values, right.Values),
+        return new State(moved, JoinLeases(left.Leases, right.Leases), left.Complained.Union(right.Complained), MergeValues(left.Installed, right.Installed), JoinValues(left.Values, right.Values),
             JoinPins(left.Pinned, right.Pinned), JoinAwaiting(left.Awaiting, right.Awaiting));
     }
 
@@ -224,7 +217,7 @@ internal sealed partial class OwnershipFlow(
                 return Install(Settled(state, place), read);
 
             case { Kind: FlowStepKind.Bind, Variable: { } bound }:
-                state = BindValue(state, bound, PatternSource(step.Node), step.Node);
+                state = Granted(BindValue(state, bound, PatternSource(step.Node), step.Node), bound);
                 return step.Node is TypeTestPattern { MovesScrutinee: true } && PatternSource(step.Node) is { } scrutinee && Place.Of(scrutinee) is { } taken
                     ? Move(state, taken, scrutinee)
                     : state;
@@ -236,13 +229,13 @@ internal sealed partial class OwnershipFlow(
             case { Kind: FlowStepKind.Introduce, Node: TupleDeconstructionStatement deconstruction, Variable: { } target }:
                 return Introduced(state, deconstruction, target);
 
-            case { Kind: FlowStepKind.Leave, Node: Block block }:
-                state = ReleaseBinding(LeaveInstallation(state, block), block);
+            case { Kind: FlowStepKind.Leave, Node: var key }:
+                state = key is Block block ? ReleaseBinding(LeaveInstallation(state, block), block) : state;
 
                 return state with
                 {
                     Leases = state.Leases.RemoveRange(
-                        state.Leases.Keys.Where(recipient => declaringBlocks.TryGetValue(recipient, out var home) && ReferenceEquals(home, block))),
+                        state.Leases.Keys.Where(recipient => declaringBlocks.TryGetValue(recipient, out var home) && ReferenceEquals(home, key))),
                 };
 
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression { Target: LocalReferenceExpression target } compound }:

@@ -18,7 +18,7 @@ internal sealed class FlowGraphBuilder
     private readonly Dictionary<object, FlowGraph> nested = new(ReferenceEqualityComparer.Instance);
     private readonly List<FlowLoop> loops = [];
     private readonly Stack<(FlowBlock Exit, int Depth)> breakTargets = new();
-    private readonly Stack<Statement> scopes = new();
+    private readonly Stack<object> scopes = new();
     private readonly FlowBlock exit;
 
     private readonly Func<object, object?, IReadOnlyList<LocalVariable>, FlowGraph> nestedBuilder;
@@ -114,7 +114,9 @@ internal sealed class FlowGraphBuilder
             case IfStatement ifStatement:
                 {
                     var (then, otherwise) = Condition(ifStatement.Condition, current);
-                    then = Statement(ifStatement.ThenBranch, then);
+                    var key = Binds(ifStatement.Condition) ? ifStatement.Condition : null;
+                    then = Within(key, () => Statement(ifStatement.ThenBranch, then));
+                    Left(otherwise, key);
 
                     if(ifStatement.ElseBranch is { } elseBranch)
                     {
@@ -125,7 +127,8 @@ internal sealed class FlowGraphBuilder
                 }
 
             case WhileStatement whileStatement:
-                return Loop(current, header => Condition(whileStatement.Condition, header), whileStatement.Body, iterator: null);
+                return Loop(current, header => Condition(whileStatement.Condition, header), whileStatement.Body, iterator: null,
+                    Binds(whileStatement.Condition) ? whileStatement.Condition : null);
 
             case ForStatement forStatement:
                 {
@@ -145,7 +148,8 @@ internal sealed class FlowGraphBuilder
                         current,
                         header => forStatement.Condition is { } condition ? Condition(condition, header) : (header, NewBlock()),
                         forStatement.Body,
-                        forStatement.Iterator);
+                        forStatement.Iterator,
+                        Binds(forStatement.Condition) || Binds(forStatement.Iterator) ? (object?)forStatement.Condition ?? forStatement.Iterator : null);
 
                     if(scoped)
                     {
@@ -198,20 +202,21 @@ internal sealed class FlowGraphBuilder
         FlowBlock current,
         Func<FlowBlock, (FlowBlock Body, FlowBlock Exit)> head,
         Block body,
-        Expression? iterator)
+        Expression? iterator,
+        object? key = null)
     {
         var header = Successor(current);
         var (bodyEntry, loopExit) = head(header);
 
         breakTargets.Push((loopExit, scopes.Count));
-        var bodyEnd = Statement(body, bodyEntry);
-        _ = breakTargets.Pop();
-
-        if(iterator is { } step)
+        var bodyEnd = Within(key, () =>
         {
-            bodyEnd = Expression(step, bodyEnd);
-        }
+            var end = Statement(body, bodyEntry);
+            _ = breakTargets.Pop();
+            return iterator is { } step ? Expression(step, end) : end;
+        });
 
+        Left(loopExit, key);
         bodyEnd.Successors.Add(header);
         loops.Add(new FlowLoop(header, bodyEnd, body));
         return loopExit;
@@ -419,15 +424,20 @@ internal sealed class FlowGraphBuilder
                     foreach(var arm in switchExpression.Arms)
                     {
                         var (matched, unmatched) = Pattern(arm.Pattern, current);
+                        var key = PatternBindings.Sites([arm]).Count != 0 ? arm : null;
 
-                        if(arm.Guard is { } guard)
+                        exits.Add(Within(key, () =>
                         {
-                            var (held, failed) = Condition(guard, matched);
-                            matched = held;
-                            unmatched = Join(unmatched, failed);
-                        }
+                            if(arm.Guard is { } guard)
+                            {
+                                var (held, failed) = Condition(guard, matched);
+                                matched = held;
+                                unmatched = Join(unmatched, failed);
+                            }
 
-                        exits.Add(Expression(arm.Result, matched));
+                            return Expression(arm.Result, matched);
+                        }));
+                        Left(unmatched, key);
                         current = unmatched;
                     }
 
@@ -517,6 +527,38 @@ internal sealed class FlowGraphBuilder
             InvocationExpression call => Expression(call, current),
             _ => current,
         };
+    }
+
+    /// <summary>
+    /// A pattern variable lives for its pattern's scope (<see cref="PatternBindings.ScopeEnd"/>): the branch, loop body and
+    /// iterator, or arm that a test in a condition or arm guards, so its key is left where that region ends, on the exit taken
+    /// when the test fails, and by every jump out of the region.
+    /// </summary>
+    private FlowBlock Within(object? key, Func<FlowBlock> build)
+    {
+        if(key is null)
+        {
+            return build();
+        }
+
+        scopes.Push(key);
+        var end = build();
+        _ = scopes.Pop();
+        Left(end, key);
+        return end;
+    }
+
+    private static void Left(FlowBlock block, object? key)
+    {
+        if(key is not null)
+        {
+            block.Steps.Add(new FlowStep(FlowStepKind.Leave, key));
+        }
+    }
+
+    private static bool Binds(Expression? condition)
+    {
+        return condition is not null && PatternBindings.Sites(BodyWalker.DescendantsAndSelf(condition)).Count != 0;
     }
 
     private void Leave(FlowBlock current, int depth)

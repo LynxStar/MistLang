@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Statements;
 
@@ -21,6 +22,7 @@ internal static class ForLowering
         };
 
         return !initializer.IsEmpty
+            || LifetimeLowering.Renewed(loop).Count != 0
             || !UnitHoisting.Plan(loop.Condition).IsEmpty
             || !UnitHoisting.Plan(loop.Iterator, discarded: true).IsEmpty
             ;
@@ -44,15 +46,18 @@ internal static class ForLowering
                     GuardChain.EmitBreaks(GuardChain.Split(condition), writer, diagnostics);
                 }
 
-                using(writer.Block())
+                BodyEmitter.EmitEnding(loop, () =>
                 {
-                    BodyEmitter.EmitBlock(loop.Body, writer, diagnostics);
-                }
+                    using(writer.Block())
+                    {
+                        BodyEmitter.EmitBlock(loop.Body, writer, diagnostics);
+                    }
 
-                if(loop.Iterator is { } iterator)
-                {
-                    BodyEmitter.EmitSequenced(iterator, null, writer, diagnostics);
-                }
+                    if(loop.Iterator is { } iterator)
+                    {
+                        BodyEmitter.EmitSequenced(iterator, null, writer, diagnostics);
+                    }
+                }, writer);
             }
         }
     }

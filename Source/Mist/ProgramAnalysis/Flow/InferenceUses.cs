@@ -16,7 +16,7 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
     private const int HandedOff = 4;
 
     private readonly IReadOnlyDictionary<LocalVariable, IReadOnlyCollection<LocalVariable>> sources;
-    private readonly Dictionary<LocalVariable, Block> homes;
+    private readonly Dictionary<LocalVariable, object> homes;
     private readonly Dictionary<LocalVariable, Expression> mutations = new(ReferenceEqualityComparer.Instance);
     private readonly LocalVariable? self;
     private readonly IReadOnlyDictionary<LocalVariable, IReadOnlyList<Place>> places;
@@ -30,7 +30,7 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
         this.sources = sources;
         this.self = self;
         this.places = places ?? new Dictionary<LocalVariable, IReadOnlyList<Place>>();
-        homes = new(ReferenceEqualityComparer.Instance);
+        homes = PatternBindings.Homes(root);
         foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {
             if(node is MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } access)
@@ -298,7 +298,9 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
                 => Introduced(HandedOffBySplit(state, deconstruction), target),
             { Kind: FlowStepKind.Evaluate, Node: CloneExpression { PendingFrom: { } from, PendingInto: null } } when sources.ContainsKey(from)
                 => state.SetItem(from, state.GetValueOrDefault(from) | HandedOff),
-            { Kind: FlowStepKind.Leave, Node: Block block } => state.SetItems(state.Where(pair => homes.GetValueOrDefault(pair.Key) == block).Select(pair => new KeyValuePair<LocalVariable, int>(pair.Key, Left))),
+            { Kind: FlowStepKind.Bind, Variable: { } bound } when sources.ContainsKey(bound) => state.SetItem(bound, Active),
+            { Kind: FlowStepKind.Leave, Node: var key } => state.SetItems(state.Where(pair => ReferenceEquals(homes.GetValueOrDefault(pair.Key), key))
+                .Select(pair => new KeyValuePair<LocalVariable, int>(pair.Key, Left))),
             { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { Target: LocalReferenceExpression reference } }
                 => Rebound(state, reference.Local),
             { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression { Target: LocalReferenceExpression incremented } }

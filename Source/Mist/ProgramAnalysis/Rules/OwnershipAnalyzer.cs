@@ -194,9 +194,9 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
         };
     }
 
-    private static Dictionary<LocalVariable, Block> DeclaringBlocks(object root)
+    private static Dictionary<LocalVariable, object> DeclaringBlocks(object root)
     {
-        var blocks = new Dictionary<LocalVariable, Block>(ReferenceEqualityComparer.Instance);
+        var blocks = PatternBindings.Homes(root);
 
         foreach(var block in BodyWalker.DescendantsAndSelf(root).OfType<Block>())
         {

@@ -40,6 +40,9 @@ internal static class LifetimeLowering
     private static Dictionary<Block, List<(string Temp, string Flag, IMistType Type)>>? renewed;
 
     [ThreadStatic]
+    private static HashSet<Statement>? ending;
+
+    [ThreadStatic]
     private static HashSet<LocalVariable>? released;
 
     public static LifetimePlan Active => active ?? LifetimePlan.Empty;
@@ -67,6 +70,7 @@ internal static class LifetimeLowering
         lending = new HashSet<Statement>(ReferenceEqualityComparer.Instance);
         located = new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance);
         renewed = new Dictionary<Block, List<(string, string, IMistType)>>(ReferenceEqualityComparer.Instance);
+        ending = new HashSet<Statement>(ReferenceEqualityComparer.Instance);
         receivers = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
         released = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
         return new Body();
@@ -90,7 +94,11 @@ internal static class LifetimeLowering
 
         if(repeated.Count > 0)
         {
-            renewed[statement is WhileStatement loop ? loop.Body : ((ForStatement)statement).Body] = repeated;
+            renewed[BodyOf(statement)] = repeated;
+            if(LentValues.RepeatsBinding(statement))
+            {
+                _ = ending!.Add(statement);
+            }
         }
 
         return [.. held, .. repeated];
@@ -149,7 +157,17 @@ internal static class LifetimeLowering
 
     public static IReadOnlyList<(string Temp, string Flag, IMistType Type)> Renewed(Block body)
     {
-        return renewed?.GetValueOrDefault(body) ?? [];
+        return renewed?.GetValueOrDefault(body) is { } found && !(ending?.Any(loop => ReferenceEquals(BodyOf(loop), body)) ?? false) ? found : [];
+    }
+
+    public static IReadOnlyList<(string Temp, string Flag, IMistType Type)> Renewed(Statement loop)
+    {
+        return ending?.Contains(loop) == true && renewed?.GetValueOrDefault(BodyOf(loop)) is { } found ? found : [];
+    }
+
+    private static Block BodyOf(Statement loop)
+    {
+        return loop is WhileStatement whileLoop ? whileLoop.Body : ((ForStatement)loop).Body;
     }
 
     public static LifetimeRelease ReleaseOf(LocalDeclarationStatement declaration, IReadOnlyList<Statement> remainder)
@@ -407,6 +425,7 @@ internal static class LifetimeLowering
             lending = null;
             located = null;
             renewed = null;
+            ending = null;
             receivers = null;
             released = null;
         }

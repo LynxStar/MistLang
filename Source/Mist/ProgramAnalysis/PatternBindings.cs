@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -44,8 +45,7 @@ internal sealed record MoveRights(
 /// tuple or list subpattern, and <c>ThroughFields</c> where every subpattern above it reads an instance field, so that a
 /// write through it reaches the scrutinee. A <c>Payload</c> site is the element a Result inspection hands out, which the
 /// Result rules judge. A moving pattern takes no field, even in its type's own <c>Drop()</c>, since 10.3 lists all it may
-/// move. A lease is capped at borrowed, and a struct's below that by the copy cap <see cref="LocalOwnership.Choose"/>
-/// applies to a struct local.
+/// move. A lease is capped at borrowed, and a struct's by its pattern row in <see cref="StructLeases"/>.
 /// </summary>
 internal static class PatternBindings
 {
@@ -249,7 +249,8 @@ internal static class PatternBindings
 
     public static ThisTier Cap(ThisTier reach, IMistType type)
     {
-        return LocalOwnership.Choose(reach, forwards: true, later: true, overlapping: false, copied: ThisTiers.IsValue(type));
+        var capped = reach > ThisTier.Borrowed ? ThisTier.Borrowed : reach;
+        return ThisTiers.IsValue(Requirement.Unrefined(type)) ? StructLeases.Pattern(capped) : capped;
     }
 
     public static object? Guarded(PatternSite site, IReadOnlyDictionary<object, object> parents)
@@ -314,6 +315,23 @@ internal static class PatternBindings
         }
 
         return current;
+    }
+
+    public static Dictionary<LocalVariable, object> Homes(object root)
+    {
+        var homes = new Dictionary<LocalVariable, object>(ReferenceEqualityComparer.Instance);
+        var nodes = BodyWalker.DescendantsAndSelf(root).ToList();
+        var sites = Sites(nodes);
+        if(sites.Count != 0)
+        {
+            var parents = OwnershipAnalyzer.Parents(root);
+            foreach(var site in sites)
+            {
+                _ = homes.TryAdd(site.Binding, ScopeEnd(site, parents));
+            }
+        }
+
+        return homes;
     }
 
     public static object EnterAt(PatternSite site, IReadOnlyDictionary<object, object> parents)

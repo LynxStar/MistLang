@@ -22,8 +22,9 @@ internal static class Temporaries
     /// stands for its target, and a field path over a temporary is held by that temporary, its carrier: only a scrutinee
     /// whose temporary leaves are carriers themselves, with nothing held, is <see cref="Scrutiny.Whole"/>.
     /// </summary>
-    public static Scrutiny Of(Expression scrutinee, Func<LocalVariable, Expression?> referent)
+    public static Scrutiny Of(Expression scrutinee, Func<LocalVariable, Expression?> referent, Func<CloneExpression, bool>? elided = null)
     {
+        elided ??= LocalOwnership.IsElided;
         var held = new List<Expression>();
         var carriers = new List<Expression>();
         var neutral = new List<Expression>();
@@ -32,7 +33,7 @@ internal static class Temporaries
 
         foreach(var leaf in OwnershipAnalyzer.Selected(scrutinee))
         {
-            foreach(var (kind, value, carrier) in Classify(leaf, referent))
+            foreach(var (kind, value, carrier) in Classify(leaf, referent, elided))
             {
                 switch(kind)
                 {
@@ -60,14 +61,14 @@ internal static class Temporaries
         return new Scrutiny(held, carriers, neutral, held.Count == 0 && !refused && !paths && carriers.Count != 0, refused);
     }
 
-    private static IEnumerable<(Kind Kind, Expression Value, Expression? Carrier)> Classify(Expression leaf, Func<LocalVariable, Expression?> referent)
+    private static IEnumerable<(Kind Kind, Expression Value, Expression? Carrier)> Classify(Expression leaf, Func<LocalVariable, Expression?> referent, Func<CloneExpression, bool> elided)
     {
         leaf = OwnershipAnalyzer.Unwrapped(leaf);
 
         if(leaf is CloneExpression { IsPending: true } clone)
         {
-            return LocalOwnership.IsElided(clone)
-                ? OwnershipAnalyzer.Selected(clone.Source).SelectMany(source => Classify(source, referent))
+            return elided(clone)
+                ? OwnershipAnalyzer.Selected(clone.Source).SelectMany(source => Classify(source, referent, elided))
                 : [(Kind.Temporary, leaf, leaf)];
         }
 
@@ -84,15 +85,15 @@ internal static class Temporaries
         switch(leaf)
         {
             case AssignmentExpression assignment:
-                return Classify(assignment.Target, referent);
+                return Classify(assignment.Target, referent, elided);
             case CompoundAssignmentExpression compound:
-                return Classify(compound.Target, referent);
+                return Classify(compound.Target, referent, elided);
             case LocalReferenceExpression { Local: { IsRef: true, Parameter: null } alias } when referent(alias) is { } aliased:
-                return OwnershipAnalyzer.Selected(aliased).SelectMany(source => Classify(source, referent));
+                return OwnershipAnalyzer.Selected(aliased).SelectMany(source => Classify(source, referent, elided));
             case LocalReferenceExpression or ThisExpression or FieldReferenceExpression:
                 return [(Kind.Held, leaf, null)];
             case MemberAccessExpression { Member: FieldResult, Receiver: var receiver }:
-                var bases = OwnershipAnalyzer.Selected(receiver).SelectMany(source => Classify(source, referent)).ToList();
+                var bases = OwnershipAnalyzer.Selected(receiver).SelectMany(source => Classify(source, referent, elided)).ToList();
                 if(bases.Exists(found => found.Kind == Kind.Refused))
                 {
                     return [(Kind.Refused, leaf, null)];

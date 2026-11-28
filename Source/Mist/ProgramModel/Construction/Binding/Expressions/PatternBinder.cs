@@ -283,7 +283,7 @@ internal static partial class PatternBinder
             return BindNamedTupleDeconstruction(node, type, namedTuple, tupleName, scrutineeType, bindingsPermitted, ctx, context, failed, movesScrutinee);
         }
 
-        var binding = name is { } written ? Declare(node, written, tested, bindingsPermitted, ctx, context, failed, NarrowedPack(scrutineeType, tested)) : null;
+        var binding = name is { } written ? Declare(node, written, tested, bindingsPermitted, ctx, context, failed, NarrowedPack(scrutineeType, tested), movesScrutinee) : null;
         return BindTypeTest(node, tested, binding, scrutineeType, ctx, context, failed, movesScrutinee);
     }
 
@@ -562,7 +562,7 @@ internal static partial class PatternBinder
                 ? null
                 : DeclareNamed(
                     elementSite ?? (SyntaxNode)node, elementName, elementTypes[i], bindingsPermitted, ctx, context, scrutineeFailed,
-                    elementSite?.Name?.Span)
+                    elementSite?.Name?.Span, moves: movesScrutinee)
                 ;
 
             elements.Add(new CatchAllPattern(node, elementTypes[i], elementBinding));
@@ -575,7 +575,7 @@ internal static partial class PatternBinder
             elements,
             namedTuple.Underlying,
             matched is ITupleType ? null : namedTuple.Underlying,
-            Declare(node, name, namedTuple.Underlying, bindingsPermitted, ctx, context, scrutineeFailed))
+            Declare(node, name, namedTuple.Underlying, bindingsPermitted, ctx, context, scrutineeFailed, moves: movesScrutinee))
         { IsFailed = scrutineeFailed, MovesScrutinee = movesScrutinee };
     }
 

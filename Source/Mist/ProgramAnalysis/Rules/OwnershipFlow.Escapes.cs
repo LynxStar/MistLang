@@ -119,7 +119,7 @@ internal sealed partial class OwnershipFlow
             return null;
         }
 
-        for(object node = inner; parents.TryGetValue(node, out var parent); node = parent)
+        for(var node = inner; parents.TryGetValue(node, out var parent); node = parent)
         {
             if(ReferenceEquals(parent, outer))
             {
@@ -221,8 +221,8 @@ internal sealed partial class OwnershipFlow
     // the caller's and stays unknown.
     private Expression? Aliased(LocalVariable alias)
     {
-        return alias.IsRef && declaringBlocks.TryGetValue(alias, out var home)
-            && home.Statements.OfType<LocalDeclarationStatement>().FirstOrDefault(candidate => ReferenceEquals(candidate.Local, alias)) is { Initializer: { } aliased }
+        return alias.IsRef && declaringBlocks.TryGetValue(alias, out var home) && home is Block block
+            && block.Statements.OfType<LocalDeclarationStatement>().FirstOrDefault(candidate => ReferenceEquals(candidate.Local, alias)) is { Initializer: { } aliased }
             ? OwnershipAnalyzer.Unwrapped(aliased) : null;
     }
 }

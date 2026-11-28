@@ -9,7 +9,7 @@ namespace Mist.ProgramAnalysis.Flow;
 /// <summary>
 /// The caller holds a fresh linear value lent to a frozen or borrowed parameter, or tested by a pattern,
 /// until the statement ends, or the declaration's scope ends. Loop conditions and steps lend afresh each run and release
-/// the last loan as the body begins.
+/// the last loan as the body begins, or as the body and step end where the test binds (<see cref="RepeatsBinding"/>).
 /// </summary>
 internal static class LentValues
 {
@@ -100,6 +100,16 @@ internal static class LentValues
     public static List<Expression> Repeated(Statement statement)
     {
         return In(RepeatedRoots(statement));
+    }
+
+    /// <summary>
+    /// Whether a loop's condition or step binds a pattern variable, which lives through the body and the step
+    /// (<see cref="PatternBindings.ScopeEnd"/>): a value the test holds is then released when the body and step end, never
+    /// as the body begins, since the variable may name it.
+    /// </summary>
+    public static bool RepeatsBinding(Statement statement)
+    {
+        return RepeatedRoots(statement).Any(root => PatternBindings.Sites(BodyWalker.DescendantsAndSelf(root)).Count != 0);
     }
 
     private static IReadOnlyList<Expression> RepeatedRoots(Statement statement)

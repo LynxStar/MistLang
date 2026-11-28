@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -76,13 +77,31 @@ internal static class SlotMoves
         foreach(var (local, site, _) in locals.Failures)
         {
             var leaf = site is InvocationExpression call ? ThisTiers.ReceiverOf(call) : site;
-            if(leaf is LocalReferenceExpression { Local: var used } && ReferenceEquals(used, local) && initializers.TryGetValue(local, out var initializer))
+            if(leaf is LocalReferenceExpression { Local: var used } && ReferenceEquals(used, local) && Lender(local, initializers, locals) is { } initializer)
             {
                 leases[leaf] = initializer;
             }
         }
 
         return leases;
+    }
+
+    private static Expression? Lender(LocalVariable local, Dictionary<LocalVariable, Expression> initializers, LocalOwnership locals)
+    {
+        if(initializers.TryGetValue(local, out var initializer))
+        {
+            return initializer;
+        }
+
+        var seen = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+        var lender = locals.PatternOf(local)?.Scrutinee;
+        while(lender is not null && OwnershipAnalyzer.Unwrapped(lender) is LocalReferenceExpression { Local: var source } && seen.Add(source) && locals.IsLoan(source)
+            && (initializers.GetValueOrDefault(source) ?? locals.PatternOf(source)?.Scrutinee) is { } next)
+        {
+            lender = next;
+        }
+
+        return lender;
     }
 
     public static SlotMove? Refusal(Expression leaf, UseKind kind, object? root, CloneDerivation clones)

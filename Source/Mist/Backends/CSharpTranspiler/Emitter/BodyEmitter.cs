@@ -798,7 +798,7 @@ internal static partial class BodyEmitter
 
             using(writer.Block())
             {
-                EmitBlock(whileStmt.Body, writer, diagnostics);
+                EmitEnding(whileStmt, () => EmitBlock(whileStmt.Body, writer, diagnostics), writer);
             }
 
             return;
@@ -808,7 +808,37 @@ internal static partial class BodyEmitter
         using(writer.Block())
         {
             GuardChain.EmitBreaks(guards, writer, diagnostics);
-            EmitBlock(whileStmt.Body, writer, diagnostics);
+            EmitEnding(whileStmt, () => EmitBlock(whileStmt.Body, writer, diagnostics), writer);
+        }
+    }
+
+    internal static void EmitEnding(Statement loop, Action run, CSharpWriter writer)
+    {
+        var held = LifetimeLowering.Renewed(loop);
+        if(held.Count == 0)
+        {
+            run();
+            return;
+        }
+
+        writer.WriteLine("try");
+        using(writer.Block())
+        {
+            run();
+        }
+
+        writer.WriteLine("finally");
+        using(writer.Block())
+        {
+            foreach(var (temp, flag, type) in held)
+            {
+                writer.WriteLine($"if ({flag})");
+                using(writer.Block())
+                {
+                    writer.WriteLine($"{flag} = false;");
+                    EmitRelease(temp, type, writer);
+                }
+            }
         }
     }
 

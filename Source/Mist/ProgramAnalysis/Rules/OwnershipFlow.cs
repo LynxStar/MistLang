@@ -52,7 +52,8 @@ internal sealed partial class OwnershipFlow(
         ImmutableHashSet<Place>.Empty,
         ImmutableDictionary<Block, ImmutableHashSet<object>>.Empty,
         ImmutableDictionary<Place, ImmutableHashSet<object>>.Empty,
-        ImmutableDictionary.Create<object, ImmutableHashSet<Pin>>(ReferenceEqualityComparer.Instance));
+        ImmutableDictionary.Create<object, ImmutableHashSet<Pin>>(ReferenceEqualityComparer.Instance),
+        ImmutableDictionary.Create<object, ImmutableHashSet<Loan>>(ReferenceEqualityComparer.Instance));
 
     internal enum Lease
     {
@@ -92,6 +93,8 @@ internal sealed partial class OwnershipFlow(
     internal sealed record Loan(Place Lender, Lease Kind, object Value)
     {
         public bool Interior { get; init; }
+
+        public bool Pending { get; init; }
     }
 
     internal sealed record State(
@@ -100,7 +103,8 @@ internal sealed partial class OwnershipFlow(
         ImmutableHashSet<Place> Complained,
         ImmutableDictionary<Block, ImmutableHashSet<object>> Installed,
         ImmutableDictionary<Place, ImmutableHashSet<object>> Values,
-        ImmutableDictionary<object, ImmutableHashSet<Pin>> Pinned);
+        ImmutableDictionary<object, ImmutableHashSet<Pin>> Pinned,
+        ImmutableDictionary<object, ImmutableHashSet<Loan>> Awaiting);
 
     public State Entry(SourceRoot root)
     {
@@ -146,7 +150,7 @@ internal sealed partial class OwnershipFlow(
         }
 
         return new State(moved, leases, left.Complained.Union(right.Complained), MergeValues(left.Installed, right.Installed), JoinValues(left.Values, right.Values),
-            JoinPins(left.Pinned, right.Pinned));
+            JoinPins(left.Pinned, right.Pinned), JoinAwaiting(left.Awaiting, right.Awaiting));
     }
 
     public bool Same(State left, State right)
@@ -158,7 +162,8 @@ internal sealed partial class OwnershipFlow(
             && left.Complained.SetEquals(right.Complained)
             && SameValues(left.Installed, right.Installed)
             && SameValues(left.Values, right.Values)
-            && SamePins(left.Pinned, right.Pinned);
+            && SamePins(left.Pinned, right.Pinned)
+            && SameAwaiting(left.Awaiting, right.Awaiting);
     }
 
     public State Transfer(State state, FlowStep step)
@@ -170,7 +175,7 @@ internal sealed partial class OwnershipFlow(
             state = Settled(state, implicitSelf);
         }
 
-        return Pinning(Transferred(state, step), step);
+        return Pinning(Awaited(Transferred(state, step), step), step);
     }
 
     private State Transferred(State state, FlowStep step)
@@ -444,7 +449,7 @@ internal sealed partial class OwnershipFlow(
     private IEnumerable<Loan> Loans(State state, Place place)
     {
         var values = ValuesOf(state.Values, place);
-        return state.Leases.Values.SelectMany(loans => loans).Where(loan => loan.Lender.Equals(place) && (loan.Kind is Lease.ReadonlyRef or Lease.Ref || values.Contains(loan.Value)));
+        return AllLoans(state).Where(loan => loan.Lender.Equals(place) && (loan.Kind is Lease.ReadonlyRef or Lease.Ref || values.Contains(loan.Value)));
     }
 
     private Lease? LeaseOf(LocalVariable recipient)

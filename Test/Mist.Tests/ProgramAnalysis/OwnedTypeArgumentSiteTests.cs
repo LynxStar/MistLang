@@ -131,10 +131,10 @@ public sealed class OwnedTypeArgumentSiteTests
     }
 
     [Theory]
-    [InlineData("Task<>", false, "MIST0536")]
+    [InlineData("Task<>", false, "MIST0600")]
     [InlineData("Task<>", true, null)]
     [InlineData("ValueTask<>", false, null)]
-    public void AnAsyncBlocksTaskIsAnInstantiationOfItsResultUnlessAWrittenTargetGaveIt(string task, bool targeted, string? expected)
+    public void AnAsyncBlocksTaskIsJudgedOnceByItsResultUnlessAWrittenTargetGaveIt(string task, bool targeted, string? expected)
     {
         var block = new AsyncBlockExpression(HandBuiltModel.Node(37), HandBuiltModel.Block(), Task(task, engine), isValueTask: task == "ValueTask<>")
         {
@@ -142,7 +142,7 @@ public sealed class OwnedTypeArgumentSiteTests
         };
         f.Root = Statement(block);
 
-        Assert.Equal(expected, Run().SingleOrDefault()?.Number.Value);
+        Assert.Equal(expected, RunWithAsyncResults().SingleOrDefault()?.Number.Value);
     }
 
     [Theory]
@@ -160,7 +160,7 @@ public sealed class OwnedTypeArgumentSiteTests
     [InlineData(false, false, true)]
     [InlineData(true, false, false)]
     [InlineData(true, true, true)]
-    public void AnAsyncLambdasTaskIsJudgedUnlessAWrittenTargetGaveItsResult(bool targeted, bool inferred, bool refused)
+    public void AnAsyncLambdasTaskIsJudgedOnceUnlessAWrittenTargetGaveItsResult(bool targeted, bool inferred, bool refused)
     {
         var lambda = new LambdaExpression(HandBuiltModel.Node(37), [], null, HandBuiltModel.Block(), isStatic: false, new FunctionType([], Task("Task<>", engine)))
         {
@@ -170,7 +170,7 @@ public sealed class OwnedTypeArgumentSiteTests
         };
         f.Root = Statement(lambda);
 
-        AssertOnly(refused ? "MIST0536" : null);
+        Assert.Equal(refused ? ["MIST0600"] : [], RunWithAsyncResults().Select(finding => finding.Number.Value));
     }
 
     [Theory]
@@ -238,6 +238,11 @@ public sealed class OwnedTypeArgumentSiteTests
     private IReadOnlyList<Diagnostic> Run()
     {
         return f.Run(new OwnedTypeArgumentAnalyzer());
+    }
+
+    private IReadOnlyList<Diagnostic> RunWithAsyncResults()
+    {
+        return [.. Run(), .. f.Run(new AsyncResultAnalyzer())];
     }
 
     private IMistType Task(string name, IMistType result)

@@ -585,6 +585,7 @@ internal sealed partial class LocalOwnership
                 => HandOuts.Unproven(scrutinee.Type, bound.Type, OwnedSlots.Clones, interner: null),
             MemberAccessExpression { Member: PropertyResult } or PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression => true,
             InvocationExpression { Method: null } or ErrorExpression or UnresolvedExpression => true,
+            InvocationExpression awaited when TaskSources.AwaitsRefused(awaited) => true,
             InvocationExpression { Signature: { } refused } when DeclarationTiers.RefusesRefReturn(refused) => true,
             LocalReferenceExpression { Local: var local } => DeclarationTiers.RefusesParameter(local, OwnedSlots.Clones),
             FieldReferenceExpression { Field: var field } => Undeclarable(field),

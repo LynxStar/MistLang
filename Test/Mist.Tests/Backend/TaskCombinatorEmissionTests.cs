@@ -38,7 +38,7 @@ public sealed class TaskCombinatorEmissionTests
         Assert.Contains("public static System.Threading.Tasks.Task<T[]> WhenAll<T>(", text);
         Assert.Contains("public static System.Threading.Tasks.Task WhenAny(", text);
         Assert.Contains("public static System.Threading.Tasks.Task<T> WhenAny<T>(", text);
-        Assert.Equal(1, text.Split("async ").Length - 1);
+        _ = Assert.Single(text.Split('\n'), line => line.Contains("async ", StringComparison.Ordinal) && line.Contains(" When", StringComparison.Ordinal));
     }
 
     [Fact]

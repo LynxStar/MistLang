@@ -103,7 +103,7 @@ internal sealed class OwnedTypeArgumentAnalyzer : IProgramAnalyzer
                 break;
 
             case LambdaExpression { Type: IFunctionType function } lambda:
-                if(lambda.IsAsync && (!lambda.IsTargetTyped || lambda.ResultInferred))
+                if(lambda.IsAsync && (!lambda.IsTargetTyped || lambda.ResultInferred) && !AsyncResults.Refuses(lambda, context.Model.Clones))
                 {
                     TaskResult(context, reported, lambda, function.ReturnType);
                 }
@@ -114,7 +114,7 @@ internal sealed class OwnedTypeArgumentAnalyzer : IProgramAnalyzer
 
                 break;
 
-            case AsyncBlockExpression { IsTargetTyped: false } block:
+            case AsyncBlockExpression { IsTargetTyped: false } block when !AsyncResults.Refuses(block, context.Model.Clones):
                 TaskResult(context, reported, block, block.Type);
                 break;
 

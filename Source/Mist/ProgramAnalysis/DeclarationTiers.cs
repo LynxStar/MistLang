@@ -63,7 +63,7 @@ internal static class DeclarationTiers
 
         if(site.Kind is SiteKind.Property or SiteKind.Indexer or SiteKind.IndexerParameter or SiteKind.LocalFunctionResult
                 or SiteKind.LambdaParameter or SiteKind.OperatorResult
-            && OwnedTypes.IsOwnedValue(site.Type, clones))
+            && OwnedTypes.IsOwnedValue(site.Type, clones) && !AsyncResults.Refuses(site, clones))
         {
             return TierFault.NoTierPosition;
         }

@@ -167,7 +167,7 @@ public sealed class UnprovenSourceTests
     }
 
     [Fact]
-    public void AnAwaitedTaskGivesItsResultNoOwnerSinceTheTaskMayBeAwaitedAgain()
+    public void AnAwaitedTaskOfAnOwnedResultIsRefusedWhereTheTaskIsMadeNotAtItsLocal()
     {
         var task = TaskOf("Task<>", SubstructuralDiscipline.Relevant, f.Engine);
         var t = Local("t", task);
@@ -175,10 +175,9 @@ public sealed class UnprovenSourceTests
         var awaited = Awaiting(t, task);
         var body = HandBuiltModel.Block(Declare(t, null), Declare(e, awaited), Run(CallOn(Ref(e), f.Rev)));
 
-        var found = Assert.Single(Diagnose(body));
-        Assert.Equal("MIST0569", found.Number.Value);
-        Assert.Contains("the result of awaiting a task, which another holder may await again", found.Message, StringComparison.Ordinal);
-        Assert.Same(awaited, LocalOwnership.For(body).Unproven(e));
+        Assert.True(TaskSources.AwaitsRefused(awaited));
+        Assert.Empty(Diagnose(body));
+        Assert.Null(LocalOwnership.For(body).Unproven(e));
     }
 
     [Fact]

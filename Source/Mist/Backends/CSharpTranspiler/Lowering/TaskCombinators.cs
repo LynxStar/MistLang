@@ -62,6 +62,27 @@ internal static class TaskCombinators
                 || declaring.FullyQualifiedName == WellKnownTypes.Task.FullyQualifiedName);
     }
 
+    private static void EmitSettles(CSharpWriter writer)
+    {
+        string[] settled =
+        [
+            "public static System.Threading.Tasks.Task Settle(System.Threading.Tasks.Task task) { task.GetAwaiter().GetResult(); return task; }",
+            "public static System.Threading.Tasks.Task<T> Settle<T>(System.Threading.Tasks.Task<T> task) { task.GetAwaiter().GetResult(); return task; }",
+            "public static System.Threading.Tasks.ValueTask Settle(System.Threading.Tasks.ValueTask task) { task.AsTask().GetAwaiter().GetResult(); return default; }",
+            "public static System.Threading.Tasks.ValueTask<T> Settle<T>(System.Threading.Tasks.ValueTask<T> task) => new(task.AsTask().GetAwaiter().GetResult());",
+            "public static async System.Threading.Tasks.Task<System.Threading.Tasks.Task> SettleAsync(System.Threading.Tasks.Task task) { await task; return task; }",
+            "public static async System.Threading.Tasks.Task<System.Threading.Tasks.Task<T>> SettleAsync<T>(System.Threading.Tasks.Task<T> task) { await task; return task; }",
+            "public static async System.Threading.Tasks.Task<System.Threading.Tasks.ValueTask> SettleAsync(System.Threading.Tasks.ValueTask task) { await task; return default; }",
+            "public static async System.Threading.Tasks.Task<System.Threading.Tasks.ValueTask<T>> SettleAsync<T>(System.Threading.Tasks.ValueTask<T> task) => new(await task);",
+        ];
+
+        foreach(var line in settled)
+        {
+            writer.WriteBlankLine();
+            writer.WriteLine(line);
+        }
+    }
+
     public static void Emit(CSharpWriter writer)
     {
         writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
@@ -109,6 +130,7 @@ internal static class TaskCombinators
             writer.WriteLine("public static void Complete(System.Threading.Tasks.ValueTask task) => task.AsTask().GetAwaiter().GetResult();");
             writer.WriteBlankLine();
             writer.WriteLine("public static void Complete<T>(System.Threading.Tasks.ValueTask<T> task) => task.AsTask().GetAwaiter().GetResult();");
+            EmitSettles(writer);
         }
     }
 }

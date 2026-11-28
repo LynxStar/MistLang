@@ -135,7 +135,7 @@ internal sealed class AsyncPromotion
     /// function declared inside any of them, since a local function is emitted as a C# function of its
     /// own and can be made async on its own.
     /// </summary>
-    private static IEnumerable<Method> Methods(ProgramModelClass programModel)
+    internal static IEnumerable<Method> Methods(ProgramModelClass programModel)
     {
         foreach(var assembly in programModel.Assemblies)
         {

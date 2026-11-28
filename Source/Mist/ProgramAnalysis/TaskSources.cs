@@ -9,7 +9,8 @@ namespace Mist.ProgramAnalysis;
 /// <summary>
 /// The tasks a body creates fresh, so their holder owns them (ownership-v3 Requirement 19.1): an async block and an
 /// expression under the <c>async</c> functor make a new task each time they run, and so does a .NET member whose result
-/// <see cref="ClrBoundary.OwnsResult"/> admits.
+/// <see cref="ClrBoundary.OwnsResult"/> admits. A task whose result is an owned value is refused wherever it is made,
+/// by <see cref="AsyncResults"/>, by the .NET boundary or by the generic-argument rule, so awaiting one is no second fault.
 /// </summary>
 internal static class TaskSources
 {
@@ -23,6 +24,12 @@ internal static class TaskSources
             MemberAccessExpression { Member: PropertyResult found } access => ClrBoundary.OwnsResult(found.Property, access.Type, OwnedSlots.Clones),
             _ => false,
         };
+    }
+
+    public static bool AwaitsRefused(Expression leaf)
+    {
+        return OwnershipAnalyzer.Unwrapped(leaf) is InvocationExpression { Method: { } drop } awaited && TaskResult.IsDrop(drop)
+            && TaskResult.Dropped(awaited) is { } task && AsyncResults.RefusesTask(task.Type, OwnedSlots.Clones);
     }
 
     public static bool Consumed(Expression leaf)

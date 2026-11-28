@@ -54,14 +54,15 @@ public sealed class DeclarationTierSiteTests
 
     [Theory]
     [InlineData("local function result", "MIST0557")]
-    [InlineData("async local function result", "MIST0557")]
+    [InlineData("async local function result", "MIST0600")]
     [InlineData("untargeted lambda parameter", "MIST0557")]
     [InlineData("typed owned local", "MIST0554")]
     [InlineData("uninitialized frozen local", "MIST0554")]
     [InlineData("moving type pattern", "MIST0554")]
     public void EachBodySiteIsRefusedOnceAtItsDeclaration(string site, string number)
     {
-        var diagnostic = Assert.Single(f.Model.Analyze(new DeclarationTierAnalyzer(), Body(site)));
+        var body = Body(site);
+        var diagnostic = Assert.Single([.. f.Model.Analyze(new DeclarationTierAnalyzer(), body), .. f.Model.Analyze(new AsyncResultAnalyzer(), body)]);
 
         Assert.Equal(number, diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);

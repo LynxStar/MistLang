@@ -53,7 +53,11 @@ internal sealed partial class OwnershipFlow
 
         if(place.AncestorsAndSelf().FirstOrDefault(candidate => Has(call, candidate, Lease.Borrowed)) is { } borrowed)
         {
-            context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(borrowed.Display), new EnumValue("access"), new EnumValue("borrowed"));
+            if(!Complained(call, borrowed))
+            {
+                context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(borrowed.Display), new EnumValue("access"), new EnumValue("borrowed"));
+            }
+
             return true;
         }
 

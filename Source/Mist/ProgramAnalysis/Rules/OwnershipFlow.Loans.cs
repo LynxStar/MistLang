@@ -67,7 +67,7 @@ internal sealed partial class OwnershipFlow
                 }
             }
 
-            foreach(var loan in state.Leases.Where(pair => !place.Via.Contains(pair.Key)).SelectMany(pair => pair.Value))
+            foreach(var loan in LoansOutside(state, place.Via))
             {
                 if(loan.Kind == Lease.Borrowed && loan.Lender.Equals(candidate))
                 {

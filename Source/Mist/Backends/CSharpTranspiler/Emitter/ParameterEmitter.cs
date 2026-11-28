@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
@@ -26,7 +27,7 @@ internal static class ParameterEmitter
         {
             parts.Add(
                 AttributeEmitter.Inline(parameter.DeclaredAttributesList, diagnostics)
-                + (LendingConvention.ByLocation(parameter) ? "scoped ref " : RefKeywords.For(parameter.Modifier.IsRef, parameter.Modifier.IsReadonly))
+                + (LendingConvention.ByLocation(parameter) ? "scoped ref " : PendingTasks.ByValue(parameter) ? "" : RefKeywords.For(parameter.Modifier.IsRef, parameter.Modifier.IsReadonly))
                 + Collects(parameter)
                 + $"{SpelledType(parameter, NativeSlotNullability.Declares(parameter))} {spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name)}");
         }

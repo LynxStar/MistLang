@@ -33,7 +33,7 @@ internal static class TaskReleases
     public static bool OwesAwait(Block body, Method? method = null)
     {
         var plan = LocalLifetimes.Plan(body, method);
-        return AsyncLifts.DiscardsTask(body) || AsyncLifts.ReplacesHeldField(body) || DropInsertion.ReleasedBindings(body, plan).Exists(declaration => TaskResult.Awaits(declaration.Local.Type))
+        return AsyncLifts.DiscardsTask(body) || AsyncLifts.ReplacesHeldField(body) || PendingTasks.SettlesIn(body) || DropInsertion.ReleasedBindings(body, plan).Exists(declaration => TaskResult.Awaits(declaration.Local.Type))
             || plan.Replacements.Any(replacement => TaskResult.Awaits(replacement.Assignment.Target.Type))
             || DropInsertion.ReleasedTargets(body, plan).Exists(target => TaskResult.Awaits(target.Type))
             || (method is not null && DropInsertion.ReleasedParameters(method, body, plan).Exists(released => TaskResult.Awaits(released.Parameter.Type)));

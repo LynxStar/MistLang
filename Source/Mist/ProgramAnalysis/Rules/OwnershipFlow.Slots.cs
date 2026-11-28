@@ -78,7 +78,7 @@ internal sealed partial class OwnershipFlow
             return false;
         }
 
-        foreach(var (lender, kind, value) in state.Leases.Values.SelectMany(loans => loans))
+        foreach(var (lender, kind, value) in AllLoans(state))
         {
             if(kind is not (Lease.ReadonlyRef or Lease.Ref) && !ValuesOf(state.Values, lender).Contains(value))
             {

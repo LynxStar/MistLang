@@ -182,6 +182,7 @@ internal sealed partial class OwnershipFlow
         {
             Values = renamed,
             Leases = loans,
+            Awaiting = state.Awaiting.SetItems(state.Awaiting.Select(pair => KeyValuePair.Create(pair.Key, pair.Value.Select(loan => loan with { Value = pin(loan.Value) }).ToImmutableHashSet()))),
             Installed = state.Installed.SetItem(scope.Body, values.Select(pin).ToImmutableHashSet()),
         };
     }

@@ -408,6 +408,11 @@ internal static class DropInsertion
         return released;
     }
 
+    public static List<(LocalVariable Parameter, LifetimeRelease Release)> ReleasedParameters(LambdaExpression lambda, LifetimePlan lifetimes)
+    {
+        return [.. lambda.Parameters.Select(parameter => (parameter, lifetimes.ReleaseOf(parameter))).Where(released => released.Item2 is not LifetimeRelease.None)];
+    }
+
     public static LifetimeRelease ReleasedThis(Method method, Block body, LifetimePlan lifetimes)
     {
         if(!LifetimeOwners.SpendsThis(method) || method.DeclaringType is not { } type || !DropsAtScopeExit(type) || ExitAction(type) is null)

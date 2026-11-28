@@ -42,6 +42,7 @@ internal sealed partial class OwnershipFlow
         JudgeEscapes(state, step);
         JudgeSteps(graph, state, step);
         JudgePins(state, step);
+        JudgeTasks(state, step);
     }
 
     private void JudgeSteps(FlowGraph graph, State state, FlowStep step)
@@ -502,20 +503,12 @@ internal sealed partial class OwnershipFlow
         {
             var values = ValuesOf(state.Values, candidate);
 
-            foreach(var (recipient, loans) in state.Leases)
+            foreach(var loan in LoansOutside(state, place.Via))
             {
-                if(place.Via.Contains(recipient))
+                if(loan.Lender.Equals(candidate) && (loan.Kind is Lease.ReadonlyRef or Lease.Ref || values.Contains(loan.Value))
+                    && Forbids(loan.Kind, action, self: candidate.Equals(place) && (!evaluated || loan is { Pending: true, Kind: Lease.Copied }), loan.Interior))
                 {
-                    continue;
-                }
-
-                foreach(var loan in loans)
-                {
-                    if(loan.Lender.Equals(candidate) && (loan.Kind is Lease.ReadonlyRef or Lease.Ref || values.Contains(loan.Value))
-                        && Forbids(loan.Kind, action, self: candidate.Equals(place) && !evaluated, loan.Interior))
-                    {
-                        return (candidate, loan.Kind);
-                    }
+                    return (candidate, loan.Kind);
                 }
             }
         }
@@ -547,7 +540,7 @@ internal sealed partial class OwnershipFlow
             worst = Prefer(worst, place, child, Held.Moved, action);
         }
 
-        foreach(var (lender, kind, value) in state.Leases.Values.SelectMany(loans => loans))
+        foreach(var (lender, kind, value) in AllLoans(state))
         {
             if(kind is not (Lease.ReadonlyRef or Lease.Ref) && !ValuesOf(state.Values, lender).Contains(value))
             {
@@ -606,7 +599,7 @@ internal sealed partial class OwnershipFlow
             }
         }
 
-        foreach(var (lender, kind, value) in state.Leases.Values.SelectMany(loans => loans))
+        foreach(var (lender, kind, value) in AllLoans(state))
         {
             if((lender.Equals(place) || place.IsAncestorOf(lender)) && (kind is Lease.ReadonlyRef or Lease.Ref || ValuesOf(state.Values, lender).Contains(value)))
             {

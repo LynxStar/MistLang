@@ -118,6 +118,14 @@ internal sealed class LifetimeOwners
 
                     break;
 
+                case LambdaExpression lambda:
+                    foreach(var parameter in lambda.Parameters.Where(parameter => Owns(parameter.Type, parameter.IsRef, parameter.Ownership) && !LocalLifetimes.Shares(parameter.Type)))
+                    {
+                        owners.homes[parameter] = lambda;
+                    }
+
+                    break;
+
                 default:
                     owners.Declare(node);
                     break;

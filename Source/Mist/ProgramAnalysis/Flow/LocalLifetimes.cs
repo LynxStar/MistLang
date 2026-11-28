@@ -190,9 +190,17 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
     {
         FlowSolution<Holdings>.Solve(graph, this, entry).Replay((state, step) => Record(state, step, plan));
 
-        foreach(var nested in graph.Nested.Values)
+        foreach(var (closure, nested) in graph.Nested)
         {
             Settle(nested, plan, Nothing);
+
+            foreach(var (owner, holding) in FlowSolution<Holdings>.Solve(nested, this, Nothing).AtExit)
+            {
+                if(owners.IsHome(owner, closure) && holding.HasFlag(Holding.Owned))
+                {
+                    plan.Owe(owner);
+                }
+            }
         }
     }
 
@@ -485,7 +493,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
     /// A delegate's parameter has no holder to complete what it is given, so a relevant task passed through one stays the
     /// caller's to complete (drop-semantics Requirement 7.6); a linear one still moves, as it must have one holder.
     /// </summary>
-    private static bool Shares(IMistType type)
+    internal static bool Shares(IMistType type)
     {
         return TaskResult.Awaits(type) && !IsTracked(type) && OwnedTypes.DisciplineOf(type) == SubstructuralDiscipline.Relevant;
     }

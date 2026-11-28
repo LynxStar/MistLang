@@ -270,7 +270,8 @@ internal static partial class BodyEmitter
             {
                 LifetimeLowering.ReleasedAtExit(declaration, release);
                 var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics);
-                EmitWrapped([(guard, Released(LocalNames.Of(declaration.Local), declaration.Local.Type))], 0, () => EmitStatements(statements, i + 1, writer, diagnostics), writer);
+                var released = CompletedFirst(declaration.Local) + Released(LocalNames.Of(declaration.Local), declaration.Local.Type);
+                EmitWrapped([(guard, released)], 0, () => EmitStatements(statements, i + 1, writer, diagnostics), writer);
                 return;
             }
 
@@ -1027,6 +1028,12 @@ internal static partial class BodyEmitter
             writer.Append($"MistOwnership.Taken({temp} = ");
             EmitMarked(expression, writer, diagnostics);
             writer.Append($", ref {flag})");
+            return;
+        }
+
+        if(PendingTasks.Settles(expression))
+        {
+            EmitSettled(expression, writer, diagnostics);
             return;
         }
 
@@ -1795,6 +1802,7 @@ internal static partial class BodyEmitter
         writer.Append(lambda.IsAsync ? "async " : "");
         writer.Append(lambda.IsStatic ? "static (" : "(");
         writer.Append($"{string.Join(", ", parameters)}) => ");
+        var owned = DropInsertion.ReleasedParameters(lambda, LifetimeLowering.Active);
 
         if(lambda.Result is { } result)
         {
@@ -1803,7 +1811,7 @@ internal static partial class BodyEmitter
 
             var slot = lambda.IsAsync ? TaskResult.Of(ResultTypeOf(lambda)) : ResultTypeOf(lambda);
 
-            if(!NeedsStatements(result, discarded) && LentValues.Within(result).Count == 0 && discard is null)
+            if(!NeedsStatements(result, discarded) && LentValues.Within(result).Count == 0 && discard is null && owned.Count == 0)
             {
                 EmitEntering(result, slot, writer, diagnostics);
                 return;
@@ -1813,7 +1821,7 @@ internal static partial class BodyEmitter
 
             using(writer.Block())
             {
-                List<(string?, string)> held = [.. LifetimeLowering.Lend(result, writer).Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
+                List<(string?, string)> held = [.. HeldParameters(owned, writer), .. LifetimeLowering.Lend(result, writer).Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
                 EmitWrapped(held, 0, () => EmitSequenced(result, discarded ? discard : "return ", writer, diagnostics, slot: slot), writer);
             }
 
@@ -1826,7 +1834,7 @@ internal static partial class BodyEmitter
         {
             if(lambda.Body is { } body)
             {
-                EmitReturningUnit(YieldsUnit(lambda), body, writer, diagnostics);
+                EmitWrapped(HeldParameters(owned, writer), 0, () => EmitReturningUnit(YieldsUnit(lambda), body, writer, diagnostics), writer);
             }
         }
     }

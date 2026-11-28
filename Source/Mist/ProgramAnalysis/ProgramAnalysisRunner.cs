@@ -57,6 +57,7 @@ internal static class ProgramAnalysisRunner
         new DisciplineAnalyzer(),
         new OwnedFieldTypeAnalyzer(),
         new DeclarationTierAnalyzer(),
+        new AsyncResultAnalyzer(),
         new OwnedCompositeAnalyzer(),
         new RefStructPositionAnalyzer(),
         new ReadonlyAnalyzer(),

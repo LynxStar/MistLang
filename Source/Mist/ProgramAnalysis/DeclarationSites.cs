@@ -179,7 +179,7 @@ internal static class DeclarationSites
 
                 yield return new DeclarationSite(
                     SiteKind.LocalFunctionResult, function.Name, ResultType(function.ReturnType, function.Modifiers.IsAsync), WrittenTiers.OfResult(function),
-                    function.DeclarationNode);
+                    function.DeclarationNode, IsAsync: function.Modifiers.IsAsync);
                 break;
 
             case LambdaExpression { IsTargetTyped: false } lambda:

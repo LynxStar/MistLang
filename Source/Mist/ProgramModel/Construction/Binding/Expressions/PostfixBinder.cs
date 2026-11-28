@@ -286,6 +286,7 @@ internal static partial class PostfixBinder
             IsImplicit = isImplicit,
             ContextTypes = ContextBinding.TypesOf(selected, type => choice.Substitution.Apply(type, interner)),
             WrittenRef = ArgumentBinder.RefFlags(arguments),
+            InAsyncContext = ctx.IsAsyncContext,
         };
 
         return TaskResult.IsDrop(selected) ? invocation : AutoDrop(invocation, ctx, context);

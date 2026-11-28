@@ -94,7 +94,7 @@ internal static class SlotSignatures
     }
 
     public static IEnumerable<ConformanceAnalyzer.Filler> ExactFirst(
-        IEnumerable<ConformanceAnalyzer.Filler> fillers, Method slot, TypeSubstitution substitution, TypeInterner interner)
+        IEnumerable<ConformanceAnalyzer.Filler> fillers, Method slot, TypeSubstitution substitution, TypeInterner? interner)
     {
         var parameters = ValuePack.Expand(slot.ParametersList, substitution, interner);
 

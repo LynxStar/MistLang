@@ -10,7 +10,7 @@ internal static class ConformanceAnswers
 {
     public static MethodAnswer? Method(
         Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers,
-        ConformanceDeclaration? mappings, TypeInterner interner)
+        ConformanceDeclaration? mappings, TypeInterner? interner)
     {
         foreach(var mapping in mappings?.Mappings.OfType<MethodMapping>() ?? [])
         {

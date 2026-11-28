@@ -43,7 +43,7 @@ internal static class OwnedTypeArguments
 
     public static TypeArgumentRefusal? Slot(TypeArgumentClosing closing, IMistType argument, CloneDerivation clones)
     {
-        if(argument is ErrorType || closing.Parameter.IsDependent || argument is LiftedType { Value: not TypePackValue } || RefStructs.Is(argument))
+        if(argument is ErrorType || closing.Parameter is { IsDependent: true, IsPack: false } || argument is LiftedType { Value: not TypePackValue } || RefStructs.Is(argument))
         {
             return null;
         }

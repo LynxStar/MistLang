@@ -23,6 +23,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
     public void Analyze(AnalysisContext context)
     {
         var inference = new PurityInference(context);
+        var tiers = new ThisTiers();
 
         foreach(var type in context.Types)
         {
@@ -37,15 +38,15 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
             foreach(var (abstractType, substitution) in reached)
             {
-                CheckSlots(context, inference, concrete, node, abstractType, substitution, fillers, mappings: null, definitions);
+                CheckSlots(context, inference, tiers, concrete, node, abstractType, substitution, fillers, mappings: null, definitions);
                 CheckTypeSlots(context, concrete, node, abstractType, substitution);
             }
 
-            CheckConformances(context, inference, concrete, fillers);
+            CheckConformances(context, inference, tiers, concrete, fillers);
         }
     }
 
-    private static void CheckConformances(AnalysisContext context, PurityInference inference, ConcreteType concrete, List<Filler> fillers)
+    private static void CheckConformances(AnalysisContext context, PurityInference inference, ThisTiers tiers, ConcreteType concrete, List<Filler> fillers)
     {
         var reached = concrete.BaseAbstractTypes.Select(Name).ToHashSet(StringComparer.Ordinal);
 
@@ -64,14 +65,14 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
             foreach(var (abstractType, substitution) in conformed)
             {
-                CheckSlots(context, inference, concrete, conformance.DeclarationNode, abstractType, substitution, fillers, conformance, definitions);
+                CheckSlots(context, inference, tiers, concrete, conformance.DeclarationNode, abstractType, substitution, fillers, conformance, definitions);
                 CheckTypeSlots(context, concrete, conformance.DeclarationNode, abstractType, substitution);
             }
         }
     }
 
     private static void CheckSlots(
-        AnalysisContext context, PurityInference inference, ConcreteType concrete, SyntaxNode at, AbstractType abstractType,
+        AnalysisContext context, PurityInference inference, ThisTiers tiers, ConcreteType concrete, SyntaxNode at, AbstractType abstractType,
         TypeSubstitution substitution, List<Filler> fillers, ConformanceDeclaration? mappings, IReadOnlyList<AbstractType> reached)
     {
         var interner = context.Model.TypeInterner;
@@ -97,7 +98,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                             DiagnosticSnapshot.Type(concrete), new NameValue(SlotSignatures.Display(slot, substitution, interner, owed: true)), DiagnosticSnapshot.Type(abstractType), new NameValue(answering.Name));
                     }
                 }
-                else if(CloneCalls.IsSlot(slot) && answering.DeclaredThisTier == ThisTier.Owned)
+                else if(OwnedTypes.IsOwnedType(concrete, context.Model.Clones) && tiers.Required(answering) == ThisTier.Owned)
                 {
                     context.Report(
                         ProgramAnalysisDiagnostics.CloneSlotConsumesReceiver, answering.DeclarationNode ?? at, [],
@@ -387,7 +388,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
     }
 
     internal static IEnumerable<(AbstractType Abstract, TypeSubstitution Substitution)> Reached(
-        IEnumerable<IMistType> roots, TypeInterner interner, MemberType? conformer = null)
+        IEnumerable<IMistType> roots, TypeInterner? interner, MemberType? conformer = null)
     {
         var reached = AbstractInheritance.Reached(roots, interner).ToList();
         var slots = conformer is null ? TypeSubstitution.Empty : TypeSlots.Closing(conformer, reached.Select(each => each.Definition));

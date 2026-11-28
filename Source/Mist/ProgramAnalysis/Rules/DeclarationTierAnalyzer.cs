@@ -73,11 +73,16 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
         }
     }
 
-    // A relevant base of an owned class that is not itself linear or relevant is MIST0573's (DisciplineAnalyzer).
+    // A base whose drop obligation differs from the class's is MIST0573's (DisciplineAnalyzer), which is the one report there.
     private static bool DropObligationDiffers(ConcreteType type, IMistType ordinary)
     {
-        return type is ClassType && ((ordinary as ConstructedType)?.Definition ?? ordinary) is ClassType { Discipline: SubstructuralDiscipline.Relevant, IsIntrinsic: false, Modifiers.IsClrProjected: false }
-            && type.Discipline is not (SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant);
+        return type is ClassType && ((ordinary as ConstructedType)?.Definition ?? ordinary) is ClassType { IsIntrinsic: false, Modifiers.IsClrProjected: false } parent
+            && Obliged(type) != Obliged(parent);
+    }
+
+    private static bool Obliged(ConcreteType type)
+    {
+        return type.Discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
     }
 
     internal static string ResultRemedy(DeclarationSite site)

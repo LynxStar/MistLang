@@ -1,0 +1,75 @@
+using System.Runtime.CompilerServices;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.ProgramAnalysis;
+
+/// <summary>
+/// The members of the program's Owned_Types that answer each abstract slot. Generic code calls a slot on a value of a
+/// type parameter constrained <c>owned</c>, <c>linear</c> or <c>affine</c>, and the whole program is compiled at once, so
+/// those members are every body such a call can run (ownership-v3 Requirement 5.1). Fillers on ordinary types never
+/// meet an Owned_Value (2.2), and a default implementation is 2.3's refusal, so neither is counted.
+/// </summary>
+internal sealed class SlotFillers
+{
+    private static readonly ConditionalWeakTable<CloneDerivation, SlotFillers> Programs = new();
+
+    private readonly Dictionary<Method, List<(Method Filler, ConcreteType Type)>> answers = new(ReferenceEqualityComparer.Instance);
+
+    private SlotFillers(CloneDerivation clones)
+    {
+        foreach(var type in clones.Concretes.Where(type => CloneDerivation.IsInMist(type) && OwnedTypes.IsOwnedType(type, clones)))
+        {
+            foreach(var (slot, filler) in Answers(type))
+            {
+                if(!answers.TryGetValue(slot, out var known))
+                {
+                    answers[slot] = known = [];
+                }
+
+                if(!known.Exists(each => ReferenceEquals(each.Filler, filler)))
+                {
+                    known.Add((filler, type));
+                }
+            }
+        }
+    }
+
+    public static IReadOnlyList<(Method Filler, ConcreteType Type)> Of(Method slot, CloneDerivation clones)
+    {
+        return Programs.GetValue(clones, static program => new SlotFillers(program)).answers.TryGetValue(Definition(slot), out var found) ? found : [];
+    }
+
+    public static bool IsSlot(Method method)
+    {
+        return Definition(method) is { Body: null, Modifiers.IsStatic: false, DeclaringType: AbstractType };
+    }
+
+    public static IEnumerable<(Method Slot, Method Filler)> Answers(ConcreteType type)
+    {
+        var fillers = ConformanceAnalyzer.Fillers(type).ToList();
+        var conformed = type.ConformancesList.SelectMany(conformance => ConformanceAnalyzer.Reached([conformance.AbstractType], interner: null, type)
+            .Select(each => (each.Abstract, each.Substitution, Mappings: (ConformanceDeclaration?)conformance)));
+        var reached = ConformanceAnalyzer.Reached(type.BaseAbstractTypes, interner: null, type)
+            .Select(each => (each.Abstract, each.Substitution, Mappings: (ConformanceDeclaration?)null));
+
+        foreach(var (abstractType, substitution, mappings) in reached.Concat(conformed))
+        {
+            foreach(var slot in abstractType.MethodsList.Where(IsSlot))
+            {
+                if(ConformanceAnswers.Method(slot, substitution, fillers, mappings, interner: null)?.Member is { } filler)
+                {
+                    yield return (slot, filler);
+                }
+            }
+        }
+    }
+
+    private static Method Definition(Method method)
+    {
+        return method.SourceDeclaration ?? method;
+    }
+}

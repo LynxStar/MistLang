@@ -1,5 +1,7 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -50,17 +52,29 @@ internal static class ForeignMembers
             && TaskResult.Of(OwnedTypes.Unwrapped(result)) is { } produced && !HoldsOwnedValue(produced, clones);
     }
 
-    public static ParameterModifier Taken(Parameter declared, object? callee, Expression argument, CloneDerivation clones)
+    public static ParameterModifier Taken(Parameter declared, object? callee, Expression argument, CloneDerivation clones, bool writtenRef = false)
     {
         var modifier = declared.Modifier;
 
-        if(!Is(callee) || modifier.Direction == ByRefDirection.Out || modifier is { IsRef: true, IsReadonly: false }
-            || !OwnedTypes.IsOwnedValue(Unwrapped(argument).Type, clones))
+        if(!Is(callee) || modifier.Direction == ByRefDirection.Out || modifier is { IsRef: true, IsReadonly: false } || (writtenRef && modifier.IsRef)
+            || !Moves(argument, clones))
         {
             return modifier;
         }
 
         return modifier with { Ownership = OwnershipKind.Owned, IsRef = false, IsReadonly = false };
+    }
+
+    public static bool Moves(Expression value, CloneDerivation clones)
+    {
+        return OwnershipAnalyzer.Selected(value).Prepend(value).Any(leaf => OwnedTypes.IsOwnedValue(Unwrapped(leaf).Type, clones));
+    }
+
+    public static Indexer? IndexerOf(IndexExpression index)
+    {
+        return index.Indexer ?? (index.Slice is null && index.FromEnd is null
+            ? Indexability.Indexers(index.Receiver.Type).FirstOrDefault(indexer => indexer.Modifiers.IsIntrinsic && Is(indexer))
+            : null);
     }
 
     public static object? Setter(Expression target)
@@ -70,7 +84,7 @@ internal static class ForeignMembers
             MemberAccessExpression { Member: PropertyResult found } => found.Property,
             PropertyReferenceExpression reference => reference.Property,
             ExtensionPropertyAccessExpression extension => extension.Property,
-            IndexExpression { Indexer: { } indexer } => indexer,
+            IndexExpression index => IndexerOf(index),
             _ => null,
         };
 

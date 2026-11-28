@@ -36,7 +36,8 @@ internal sealed partial class LocalOwnership
         {
             var refused = site.Nested
                 ? PatternBindings.Role(site, Temporaries.Of(site.Scrutinee, alias => referents.GetValueOrDefault(alias)), PatternBindings.DeclarationRefused(site)) == PatternRole.Member
-                : site.Pattern is TypeTestPattern && HandOuts.Unproven(site.Scrutinee.Type, site.Binding.Type, OwnedSlots.Clones, interner: null);
+                : site.Pattern is TypeTestPattern && (HandOuts.Unproven(site.Scrutinee.Type, site.Binding.Type, OwnedSlots.Clones, interner: null)
+                    || HandOuts.RefusedSource(site.Scrutinee, OwnedSlots.Clones));
 
             if(refused)
             {

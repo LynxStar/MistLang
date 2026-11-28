@@ -177,12 +177,42 @@ internal static class ValueTargets
             }
         }
 
+        foreach(var pair in Defaults((member as ConcreteType)?.DefaultBlock?.Entries ?? [], member as ConcreteType))
+        {
+            yield return pair;
+        }
+
         foreach(var constructor in (member as ConcreteType)?.ConstructorsList ?? [])
         {
             foreach(var pair in Arguments(
                 constructor.ChainArgumentsList, constructor.ChainParameterTypes, constructor.ChainedConstructor, constructor.DeclarationNode, interner))
             {
                 yield return pair;
+            }
+        }
+    }
+
+    private static IEnumerable<ValueTarget> Defaults(IReadOnlyList<DefaultEntry> entries, ConcreteType? holder)
+    {
+        foreach(var entry in entries)
+        {
+            if(holder?.FieldsList.Find(candidate => candidate.Name == entry.FieldName && !candidate.Modifiers.IsStatic) is not { } field)
+            {
+                continue;
+            }
+
+            if(entry is DefaultValueEntry valued)
+            {
+                yield return ValueTarget.Of(valued.Value, field.Type) with { Destination = field };
+            }
+            else if(entry is DefaultBindingEntry { BoundType: { } bound } binding)
+            {
+                yield return new ValueTarget(null, bound, field.Type, binding.BindingNode, []) { Destination = field };
+
+                foreach(var pair in Defaults(binding.NestedEntries, bound as ConcreteType))
+                {
+                    yield return pair;
+                }
             }
         }
     }
@@ -383,7 +413,7 @@ internal static class ValueTargets
             FieldReferenceExpression field => field.Field,
             PropertyReferenceExpression property => property.Property,
             MemberAccessExpression access => Member(access.Member),
-            IndexExpression { Indexer: { } indexer } => indexer,
+            IndexExpression index => ForeignMembers.IndexerOf(index),
             _ => null,
         };
     }

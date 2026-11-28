@@ -17,9 +17,9 @@ public static partial class ProgramAnalysisDiagnostics
 
     public static readonly MistDiagnostic CloneSlotConsumesReceiver = new(
         DiagnosticNumber.Mint("MIST0544"),
-        Title: "Clone filler consumes its receiver",
+        Title: "Slot filler consumes its receiver",
         Template: "'{type}' does not fill slot '{slot}' of '{abstractType}': its '{member}' takes 'this' owned, and a call through the slot leaves its receiver with the caller.",
-        Description: "A call through 'IClonable<T>.Clone()' promises a copy and keeps the receiver live, so a filler that takes 'this' owned would hand the caller the very object it still holds. Give the member no 'this' tier, or a lending one, and return a copy.",
+        Description: "Generic code calls an abstract slot on a value of a type parameter it may hold only as a lease, and after the call the receiver stays with the caller, so the member of an owned type that fills the slot may lend 'this' but never consume it. A filler that takes 'this' owned, by its clause or by what its body does with 'this', would end a value its caller still holds; for 'IClonable<T>.Clone()' it would hand the caller the very object it keeps. Give the member no 'this' tier, or a lending one, and leave 'this' with the caller.",
         Category: DiagnosticCategory.Dec,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

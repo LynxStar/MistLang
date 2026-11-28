@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -93,6 +94,39 @@ public sealed class ForeignMemberDecisionTests
     }
 
     [Theory]
+    [InlineData("a switch with an owned arm", OwnershipKind.Owned)]
+    [InlineData("a coalesce with an owned operand", OwnershipKind.Owned)]
+    [InlineData("a switch of copyable values", OwnershipKind.Unrestricted)]
+    public void ASelectionPassedToADotNetParameterIsAMoveWhereAnyLeafIsAnOwnedValue(string selection, OwnershipKind tier)
+    {
+        var top = f.Model.Type("Object");
+        var declared = new Parameter("item", top);
+        var callee = Method(new MemberModifiers { IsStatic = true, IsClrProjected = true }, HandBuiltModel.Class("Api"), declared);
+        var one = HandBuiltModel.Literal(f.Int32, 1);
+        Expression argument = selection switch
+        {
+            "a switch with an owned arm" => Choice(top, Ref(Local("e", f.Engine)), one),
+            "a coalesce with an owned operand" => new CoalesceExpression(HandBuiltModel.Node(), Ref(Local("o", top)), Ref(Local("e", f.Engine)), top),
+            _ => Choice(top, one, HandBuiltModel.Literal(f.Int32, 2)),
+        };
+
+        Assert.Equal(tier, ForeignMembers.Taken(declared, callee, argument, f.Clones()).Ownership);
+    }
+
+    [Theory]
+    [InlineData(true, OwnershipKind.Unrestricted, true)]
+    [InlineData(false, OwnershipKind.Owned, false)]
+    public void AnOwnedValueWrittenRefToADotNetInParameterStaysAReference(bool writtenRef, OwnershipKind tier, bool byReference)
+    {
+        var declared = new Parameter("item", f.Engine, new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.In));
+        var callee = Method(new MemberModifiers { IsStatic = true, IsClrProjected = true }, HandBuiltModel.Class("Api"), declared);
+
+        var taken = ForeignMembers.Taken(declared, callee, Ref(Local("e", f.Engine)), f.Clones(), writtenRef);
+
+        Assert.Equal((tier, byReference), (taken.Ownership, taken.IsRef));
+    }
+
+    [Theory]
     [InlineData("a .NET ValueTask of a copyable result", true)]
     [InlineData("a .NET ValueTask of an owned result", false)]
     [InlineData("a .NET ValueTask of a container of owned results", false)]
@@ -131,12 +165,17 @@ public sealed class ForeignMemberDecisionTests
     [InlineData("a .NET-projected indexer", true)]
     [InlineData("a Mist property", false)]
     [InlineData("a field", false)]
+    [InlineData("an intrinsic collection's indexer", true)]
+    [InlineData("an array element", false)]
     public void ADotNetSetterIsAParameterAndAFieldIsNot(string target, bool setter)
     {
         var host = HandBuiltModel.Class("Host");
         var receiver = Ref(Local("h", host));
+        var list = new ClassType(target == "an array element" ? "Array<,>" : "List<>", "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true } };
+        list.IndexersList.Add(new Indexer(f.Model.Type("Object"), [new Parameter("i", f.Int32)], new MemberModifiers { IsIntrinsic = true }) { DeclaringType = list });
         Expression written = target switch
         {
+            "an intrinsic collection's indexer" or "an array element" => new IndexExpression(HandBuiltModel.Node(), Ref(Local("l", list)), HandBuiltModel.Literal(f.Int32, 0), f.Model.Type("Object")),
             "a .NET-projected property" => new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Value", f.Engine,
                 member: new PropertyResult(new Property("Value", f.Engine, new MemberModifiers { IsClrProjected = true }) { DeclaringType = host }, host, [])),
             "a .NET-projected indexer" => new IndexExpression(HandBuiltModel.Node(), receiver, HandBuiltModel.Literal(f.Int32, 0), f.Engine)
@@ -156,6 +195,13 @@ public sealed class ForeignMemberDecisionTests
         var task = f.Model.Type(name);
         task.Modifiers = new MemberModifiers { IsIntrinsic = true, Discipline = discipline };
         return task;
+    }
+
+    private SwitchExpression Choice(IMistType type, Expression first, Expression second)
+    {
+        return new SwitchExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(f.Int32, 0), [
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Int32, null), null, first),
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Int32, null), null, second)], type);
     }
 
     private static Method Method(MemberModifiers modifiers, MemberType owner, params Parameter[] parameters)

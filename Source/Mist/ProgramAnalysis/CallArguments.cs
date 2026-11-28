@@ -32,8 +32,8 @@ internal static class CallArguments
     {
         return node switch
         {
-            InvocationExpression invocation => Paired(invocation.Arguments, invocation.Parameters, invocation.Signature, invocation.Method, clones),
-            NewExpression creation => Paired(creation.Arguments, creation.Constructor?.ParametersList, creation.Constructor, creation.Constructor, clones),
+            InvocationExpression invocation => Paired(invocation.Arguments, invocation.Parameters, invocation.Signature, invocation.Method, clones, invocation.WrittenRef),
+            NewExpression creation => Paired(creation.Arguments, creation.Constructor?.ParametersList, creation.Constructor, creation.Constructor, clones, creation.WrittenRef),
             ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry => Paired([entry.Value], add.ParametersList, add, add, clones),
             BinaryExpression { Operator: { } called } binary => Paired([binary.Left, binary.Right], called.ParametersList, called, called, clones),
             UnaryExpression { Operator: { } called } unary => Paired([unary.Operand], called.ParametersList, called, called, clones),
@@ -80,7 +80,7 @@ internal static class CallArguments
     }
 
     private static List<CallArgument> Paired(
-        IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, Method? owner, object? callee, CloneDerivation clones)
+        IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, Method? owner, object? callee, CloneDerivation clones, IReadOnlyList<bool>? writtenRef = null)
     {
         var pairs = new List<CallArgument>();
 
@@ -90,7 +90,7 @@ internal static class CallArguments
             {
                 pairs.Add(Copies(callee, arguments[i], clones)
                     ? new CallArgument(arguments[i], parameter, parameter.Modifier with { Ownership = OwnershipKind.Owned }) { Converted = true }
-                    : new CallArgument(arguments[i], parameter, ForeignMembers.Taken(parameter, callee, arguments[i], clones)));
+                    : new CallArgument(arguments[i], parameter, ForeignMembers.Taken(parameter, callee, arguments[i], clones, writtenRef is not null && i < writtenRef.Count && writtenRef[i])));
             }
         }
 

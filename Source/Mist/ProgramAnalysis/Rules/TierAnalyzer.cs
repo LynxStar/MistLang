@@ -156,7 +156,9 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
             }
 
             var required = ThisTiers.IsValue(Requirement.Unrefined(receiver.Type)) && tiers.ChangesOrdinary(method) ? ThisTier.Borrowed : tiers.Required(method);
-            JudgeReceiver(context, tiers, invocation, receiver, receiver.Type, method.Name, required);
+            var filler = method.DeclaredThisTier is null && SlotFillers.IsSlot(method) ? tiers.Neediest(method) : null;
+            JudgeReceiver(context, tiers, invocation, receiver, receiver.Type, method.Name, required,
+                because: filler is { } found ? $", which may be a '{TypeDisplay.Mist(found.Type)}' whose '{found.Filler.Name}' needs it," : "");
         }
         else if(CallOperands.OnThis(invocation) && (method.DeclaringType ?? OwningType(context, invocation)) is { } declaring && !InConstructor(context, invocation, method))
         {
@@ -197,7 +199,8 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
         return receiver is not null && Requirement.Unrefined(receiver.Type) is var held && ((held as ConstructedType)?.Definition ?? held) is StructType { IsIntrinsic: false, IsReadonly: false };
     }
 
-    private static void JudgeReceiver(AnalysisContext context, ThisTiers tiers, Expression at, Expression? receiver, IMistType type, string member, ThisTier required, string action = "call")
+    private static void JudgeReceiver(
+        AnalysisContext context, ThisTiers tiers, Expression at, Expression? receiver, IMistType type, string member, ThisTier required, string action = "call", string because = "")
     {
         var ordinary = !OwnedTypes.IsOwnedType(type, context.Model.Clones);
         if((ordinary && (receiver is null || !ThisTiers.IsValue(Requirement.Unrefined(type)) || required < ThisTier.Borrowed))
@@ -229,7 +232,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
         {
             context.Report(
                 ProgramAnalysisDiagnostics.ThisTierMismatch, at.Node, receiver is null ? [at] : [at, receiver],
-                new EnumValue(action), new NameValue(member), new EnumValue(ThisTiers.Display(required)), new TextValue($"the receiver '{(receiver is null ? "this" : Display(receiver))}'"), new EnumValue(ThisTiers.Display(provided)));
+                new EnumValue(action), new NameValue(member), new EnumValue(ThisTiers.Display(required)), new TextValue($"the receiver '{(receiver is null ? "this" : Display(receiver))}'{because}"), new EnumValue(ThisTiers.Display(provided)));
         }
     }
 
@@ -280,15 +283,15 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
     private static void JudgeArguments(AnalysisContext context, ThisTiers tiers, Expression call, object? node = null)
     {
-        foreach(var (argument, parameter) in CallArguments.Of(node ?? call, context.Model.Clones) ?? [])
+        foreach(var pair in CallArguments.Of(node ?? call, context.Model.Clones) ?? [])
         {
-            JudgeArgument(context, tiers, call, argument, parameter);
+            JudgeArgument(context, tiers, call, pair.Argument, pair.Parameter, ForeignMembers.Is(CallArguments.Callee(node ?? call)) && pair.Taken.IsRef);
         }
     }
 
-    private static void JudgeArgument(AnalysisContext context, ThisTiers tiers, Expression call, Expression argument, Parameter parameter)
+    private static void JudgeArgument(AnalysisContext context, ThisTiers tiers, Expression call, Expression argument, Parameter parameter, bool foreignRef = false)
     {
-        if(PassedByBareRef(argument, parameter.Modifier, context.Model.Clones, context.RootOf(argument)) is var (kind, name))
+        if(PassedByBareRef(argument, parameter.Modifier, context.Model.Clones, context.RootOf(argument), foreignRef) is var (kind, name))
         {
             context.Report(ProgramAnalysisDiagnostics.OwnedPassedByRef, argument.Node, [argument], new EnumValue(kind), new NameValue(name), new NameValue(parameter.Name));
         }
@@ -299,9 +302,9 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
     /// <summary>
     /// Enforces <see cref="ProgramAnalysisDiagnostics.OwnedPassedByRef"/> (ownership-v2 Requirement 9.9) through <see cref="RefAliases"/>.
     /// </summary>
-    internal static (string Kind, string Name)? PassedByBareRef(Expression argument, ParameterModifier parameter, CloneDerivation clones, object? root)
+    internal static (string Kind, string Name)? PassedByBareRef(Expression argument, ParameterModifier parameter, CloneDerivation clones, object? root, bool foreignRef = false)
     {
-        if(!BareRef(parameter) || (clones.Judge(argument.Type).Kind == CloneKind.Unchangeable && !OwnedTypes.IsOwnedValue(argument.Type, clones)))
+        if(!(BareRef(parameter) || foreignRef) || (clones.Judge(argument.Type).Kind == CloneKind.Unchangeable && !OwnedTypes.IsOwnedValue(argument.Type, clones)))
         {
             return null;
         }
@@ -357,7 +360,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
         }
 
         var leaves = OwnershipAnalyzer.Selected(argument).ToList();
-        var judged = leaves.Where(leaf => !RefusedStatic(leaf, context.Model.Clones)).ToList();
+        var judged = leaves.Where(leaf => !HandOuts.RefusedSource(leaf, context.Model.Clones)).ToList();
         if(judged.Count == 0)
         {
             return;
@@ -383,16 +386,6 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
         context.Report(
             ProgramAnalysisDiagnostics.IncompatibleLend, argument.Node, [argument],
             new EnumValue(ThisTiers.Display(given)), new NameValue(Lender(lender)), new EnumValue(ThisTiers.Display(required)), new NameValue(target), new EnumValue(targetKind));
-    }
-
-    private static bool RefusedStatic(Expression leaf, CloneDerivation clones)
-    {
-        return OwnershipAnalyzer.Unwrapped(leaf) switch
-        {
-            MemberAccessExpression { Member: FieldResult { Field: { Modifiers.IsStatic: true } field } } => OwnedFieldTypes.RefusedAtDeclaration(field, clones),
-            FieldReferenceExpression { Field: { Modifiers.IsStatic: true } field } => OwnedFieldTypes.RefusedAtDeclaration(field, clones),
-            _ => false,
-        };
     }
 
     internal static bool BareRef(ParameterModifier parameter)

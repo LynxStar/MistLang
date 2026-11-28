@@ -10,6 +10,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
@@ -122,14 +123,56 @@ internal static class HandOuts
                 }
             }
 
-            foreach(var obligation in ClrBoundary.Obligations(nodes, context.Model.Clones))
+            foreach(var value in ClrBoundary.Obligations(nodes, context.Model.Clones).Select(obligation => obligation.Value)
+                .Concat(Unconverted(nodes, context)).Concat(IntoRefusedResult(body, context)))
             {
-                _ = refused.Add(obligation.Value);
-                refused.UnionWith(OwnershipAnalyzer.Selected(obligation.Value));
+                _ = refused.Add(value);
+                refused.UnionWith(OwnershipAnalyzer.Selected(value));
             }
 
             return refused;
         });
+    }
+
+    private static IEnumerable<Expression> Unconverted(IReadOnlyList<object> nodes, AnalysisContext context)
+    {
+        var interner = context.Model.TypeInterner;
+
+        return nodes.SelectMany(node => ValueTargets.Of(node, interner))
+            .Where(target => target.Value is { } value && !Taken(target.Callee, target.Destination)
+                && !(target.Destination is Parameter parameter && SlotBorrowArguments.IsSlotBorrow(parameter, target.Callee))
+                && Assignability.Judge(value, target.To, interner) is not null)
+            .Select(target => target.Value!);
+    }
+
+    private static IEnumerable<Expression> IntoRefusedResult(object body, AnalysisContext context)
+    {
+        var clones = context.Model.Clones;
+        var refused = (context.MemberOf(body) ?? FlowGraphs.Shared.MemberOf(body)) switch
+        {
+            Method method => ReferenceEquals(method.Body, body) && DeclarationTiers.Refuses(method, clones),
+            Property property => DeclarationTiers.Refuses(property, clones),
+            Indexer indexer => DeclarationTiers.Refuses(indexer, clones),
+            _ => false,
+        };
+
+        return refused ? Returned(body) : [];
+    }
+
+    private static IEnumerable<Expression> Returned(object node)
+    {
+        foreach(var child in BodyWalker.ChildrenOf(node).Where(child => child is not (LambdaExpression or LocalFunctionStatement or AsyncBlockExpression)))
+        {
+            if(child is ReturnStatement { Value: { } value })
+            {
+                yield return value;
+            }
+
+            foreach(var nested in Returned(child))
+            {
+                yield return nested;
+            }
+        }
     }
 
     public static IEnumerable<HandOut> Of(IEnumerable<object> nodes, AnalysisContext context)
@@ -140,10 +183,14 @@ internal static class HandOuts
         var reported = new HashSet<(SyntaxNode, IMistType, IMistType)>();
         var captured = Captured(list, context);
         var interner = context.Model.TypeInterner;
+        var taken = TakenSelections(list, context);
 
         foreach(var node in list)
         {
-            foreach(var target in ValueTargets.Of(node, interner).Concat(ValueTargets.Conversions(node)).Concat(Operands(node)))
+            var selection = node is Expression chosen && taken.Contains(chosen);
+            var targets = selection ? (node is SwitchExpression ? ValueTargets.Conversions(node) : []) : ValueTargets.Of(node, interner).Concat(ValueTargets.Conversions(node));
+
+            foreach(var target in targets.Concat(Operands(node)))
             {
                 if(Judge(target, context, captured) is { } found && (found.Value is null ? reported.Add((found.At, found.From, found.To)) : judged.Add(found.Value)))
                 {
@@ -163,6 +210,50 @@ internal static class HandOuts
         }
     }
 
+    /// <summary>
+    /// A selection handed to a parameter or setter .NET declares hands it each leaf it selects, so its arms meet the .NET
+    /// member and not the selection's own type (ownership-v3 Requirements 2.6 and 11.1).
+    /// </summary>
+    private static HashSet<Expression> TakenSelections(IReadOnlyList<object> nodes, AnalysisContext context)
+    {
+        var taken = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+
+        foreach(var node in nodes)
+        {
+            foreach(var target in ValueTargets.Of(node, context.Model.TypeInterner).Where(target => Taken(target.Callee, target.Destination)))
+            {
+                Selections(target.Value, taken);
+            }
+
+            if(node is Expression argument && context.MemberOf(argument) is Constructor { ChainedConstructor: { } chained } constructor
+                && constructor.ChainArgumentsList.Contains(argument) && ForeignMembers.Is(chained))
+            {
+                Selections(argument, taken);
+            }
+        }
+
+        return taken;
+    }
+
+    private static void Selections(Expression? value, HashSet<Expression> taken)
+    {
+        switch(value is null ? null : Source(value))
+        {
+            case SwitchExpression choice when taken.Add(choice):
+                foreach(var arm in choice.Arms)
+                {
+                    Selections(arm.Result, taken);
+                }
+
+                break;
+
+            case CoalesceExpression coalesce when taken.Add(coalesce):
+                Selections(coalesce.Left, taken);
+                Selections(coalesce.Right, taken);
+                break;
+        }
+    }
+
     public static IEnumerable<HandOut> Declared(AnalysisContext context)
     {
         var interner = context.Model.TypeInterner;
@@ -176,7 +267,8 @@ internal static class HandOuts
         var clones = context.Model.Clones;
 
         if(target.At is not { } at || Taken(target.Callee, target.Destination) || RefusedElsewhere(target, clones)
-            || (target.Value is { } held && OwnershipAnalyzer.Selected(held).Any(captured.Contains)))
+            || (target.Value is { } held && (OwnershipAnalyzer.Selected(held).Any(captured.Contains) || OwnershipAnalyzer.Selected(held).All(leaf => RefusedSource(leaf, clones))))
+            || OwnedTypeArguments.RefusesWithin(target.To, clones))
         {
             return null;
         }
@@ -193,16 +285,14 @@ internal static class HandOuts
             return new HandOut(ProgramAnalysisDiagnostics.UnprovenOwnedValue, target.Value, from, target.To, at, target.About);
         }
 
-        var to = target.Destination is Parameter declared && ValuePack.PackParameterOf(declared) is { } pack ? pack : target.To;
-
-        if(OwnedTypes.Unwrapped(from) is ConcreteType && OwnedTypes.Unwrapped(to) is AbstractType
-            && ConversionClassifier.Classify(from, to, context.Model.TypeInterner) == ConversionKind.None)
+        if(OwnedTypes.Unwrapped(from) is ConcreteType && OwnedTypes.Unwrapped(target.To) is AbstractType
+            && ConversionClassifier.Classify(from, target.To, context.Model.TypeInterner) == ConversionKind.None)
         {
             return null;
         }
 
-        return Refuses(from, to, clones, context.Model.TypeInterner)
-            ? new HandOut(ProgramAnalysisDiagnostics.OwnedValueShared, target.Value, from, to, at, target.About)
+        return Refuses(from, target.To, clones, context.Model.TypeInterner)
+            ? new HandOut(ProgramAnalysisDiagnostics.OwnedValueShared, target.Value, from, target.To, at, target.About)
             : null;
     }
 
@@ -213,6 +303,20 @@ internal static class HandOuts
             Parameter parameter => DeclarationTiers.Refuses(Declared(target.Callee, parameter), target.Callee?.SourceDeclaration ?? target.Callee, clones),
             LocalVariable local => local.WrittenOwnership != OwnershipKind.Unrestricted && !OwnedTypes.IsOwnedType(local.Type, clones),
             Field field => OwnedFieldTypes.RefusedAtDeclaration(field, clones),
+            _ => false,
+        };
+    }
+
+    internal static bool RefusedSource(Expression leaf, CloneDerivation clones)
+    {
+        return OwnershipAnalyzer.Unwrapped(leaf) switch
+        {
+            MemberAccessExpression { Member: FieldResult { Field: { Modifiers.IsStatic: true } field } } => OwnedFieldTypes.RefusedAtDeclaration(field, clones),
+            FieldReferenceExpression { Field: { Modifiers.IsStatic: true } field } => OwnedFieldTypes.RefusedAtDeclaration(field, clones),
+            MemberAccessExpression { Member: PropertyResult { Property: var property } } => DeclarationTiers.Refuses(property, clones),
+            PropertyReferenceExpression { Property: var property } => DeclarationTiers.Refuses(property, clones),
+            ExtensionPropertyAccessExpression { Property: var property } => DeclarationTiers.Refuses(property, clones),
+            IndexExpression { Indexer: { } indexer } => DeclarationTiers.Refuses(indexer, clones),
             _ => false,
         };
     }

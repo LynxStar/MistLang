@@ -162,7 +162,7 @@ internal static class OwnedProvenance
     }
 
     public static IReadOnlyList<Expression> AtParameters(
-        CloneDerivation clones, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, object? callee)
+        CloneDerivation clones, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, object? callee, IReadOnlyList<bool>? writtenRef = null)
     {
         if(parameters is null)
         {
@@ -174,7 +174,7 @@ internal static class OwnedProvenance
         for(var i = 0; i < arguments.Count; i++)
         {
             var parameter = i < parameters.Count ? parameters[i] : ForeignMembers.Is(callee) ? CallArguments.ParameterAt(parameters, i) : null;
-            var taken = parameter is null ? default : ForeignMembers.Taken(parameter, callee, arguments[i], clones);
+            var taken = parameter is null ? default : ForeignMembers.Taken(parameter, callee, arguments[i], clones, writtenRef is not null && i < writtenRef.Count && writtenRef[i]);
             adjusted.Add(parameter is null ? arguments[i]
                 : LendsClone(clones, parameter, taken, arguments[i]) ? new CloneExpression(arguments[i].Node, arguments[i], copiesOwnedFields: true)
                 : At(clones, taken.Ownership, arguments[i], taken.IsRef));
@@ -199,12 +199,14 @@ internal static class OwnedProvenance
 
     public static OwnershipKind StoreTier(Expression target, Expression value, CloneDerivation clones)
     {
-        return (target is ThisExpression || ForeignMembers.Setter(target) is not null) && OwnedTypes.IsOwnedValue(value.Type, clones) ? OwnershipKind.Owned : OwnershipOf(target, clones);
+        return (target is ThisExpression && OwnedTypes.IsOwnedValue(value.Type, clones)) || (ForeignMembers.Setter(target) is not null && ForeignMembers.Moves(value, clones))
+            ? OwnershipKind.Owned
+            : OwnershipOf(target, clones);
     }
 
     public static OwnershipKind EntryTier(LookupResult? found, Expression value, CloneDerivation clones)
     {
-        return found is PropertyResult { Property: var property } && ForeignMembers.Is(property) && OwnedTypes.IsOwnedValue(value.Type, clones)
+        return found is PropertyResult { Property: var property } && ForeignMembers.Is(property) && ForeignMembers.Moves(value, clones)
             ? OwnershipKind.Owned
             : OwnershipOf(found, holder: null, clones);
     }

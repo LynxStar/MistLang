@@ -141,6 +141,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     leaseRoots: SlotBorrowArguments.IsSlotBorrow(parameters[i], callee));
             }
             else if(LendingConvention.ByLocation(parameters[i]) && StorageLocations.NotALocation(arguments[i]) is null && arguments[i] is not ThisExpression
+                && !(OwnershipAnalyzer.Unwrapped(arguments[i]) is LocalReferenceExpression { Local: var self } && ReferenceEquals(self, ThisTiers.ValueReceiver(context.MemberOf(arguments[i]))))
                 && ReadonlyStorage.Of(arguments[i], context.MemberOf(arguments[i]), leaseRoots: true) is { } hit)
             {
                 hit.Report(context, "lent by location");

@@ -158,10 +158,10 @@ internal static class ClrBoundary
         {
             foreach(var pair in CallArguments.Of(node, clones) ?? [])
             {
-                if(pair.Taken != pair.Parameter.Modifier && !pair.Converted && Obligation(Source(pair.Argument).Type))
+                foreach(var owed in pair.Taken != pair.Parameter.Modifier && !pair.Converted ? Owed(pair.Argument) : [])
                 {
                     var callee = CallArguments.Callee(node)?.Name ?? Name((node as IndexExpression)?.Indexer);
-                    yield return new Obligation(pair.Argument, Source(pair.Argument).Type, Discipline(pair.Argument), pair.Parameter.Name, callee);
+                    yield return new Obligation(owed, Source(owed).Type, Discipline(owed), pair.Parameter.Name, callee);
                 }
             }
 
@@ -173,9 +173,9 @@ internal static class ClrBoundary
                 _ => (null, null),
             };
 
-            if(stored is not null && OwnedTypes.IsOwnedValue(Source(stored).Type, clones) && Obligation(Source(stored).Type))
+            foreach(var owed in stored is null ? [] : Owed(stored).Where(leaf => OwnedTypes.IsOwnedValue(Source(leaf).Type, clones)))
             {
-                yield return new Obligation(stored, Source(stored).Type, Discipline(stored), "value", Name(setter));
+                yield return new Obligation(owed, Source(owed).Type, Discipline(owed), "value", Name(setter));
             }
         }
     }
@@ -191,12 +191,21 @@ internal static class ClrBoundary
         {
             var argument = constructor.ChainArgumentsList[i];
 
-            if(CallArguments.ParameterAt(chained.ParametersList, i) is { } parameter
-                && ForeignMembers.Taken(parameter, chained, argument, clones) != parameter.Modifier && Obligation(Source(argument).Type))
+            if(CallArguments.ParameterAt(chained.ParametersList, i) is not { } parameter || ForeignMembers.Taken(parameter, chained, argument, clones) == parameter.Modifier)
             {
-                yield return new Obligation(argument, Source(argument).Type, Discipline(argument), parameter.Name, chained.Name);
+                continue;
+            }
+
+            foreach(var owed in Owed(argument))
+            {
+                yield return new Obligation(owed, Source(owed).Type, Discipline(owed), parameter.Name, chained.Name);
             }
         }
+    }
+
+    private static IEnumerable<Expression> Owed(Expression value)
+    {
+        return Obligation(Source(value).Type) ? [value] : OwnershipAnalyzer.Selected(value).Where(leaf => Obligation(Source(leaf).Type));
     }
 
     private static SubstructuralDiscipline Discipline(Expression value)

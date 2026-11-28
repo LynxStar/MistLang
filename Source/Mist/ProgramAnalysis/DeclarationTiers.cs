@@ -111,6 +111,16 @@ internal static class DeclarationTiers
         return method.DeclarationNode is not null && Judge(DeclarationSites.Result(method), clones) is not null;
     }
 
+    public static bool Refuses(Property property, CloneDerivation clones)
+    {
+        return property.DeclarationNode is not null && Judge(DeclarationSites.Site(property, storageRefused: false), clones) is not null;
+    }
+
+    public static bool Refuses(Indexer indexer, CloneDerivation clones)
+    {
+        return indexer.DeclarationNode is not null && Judge(DeclarationSites.Site(indexer), clones) is not null;
+    }
+
     public static bool RefusesParameter(LocalVariable local, CloneDerivation clones)
     {
         return local.Parameter is { } parameter && Refuses(parameter, owner: null, clones);

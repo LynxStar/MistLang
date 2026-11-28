@@ -89,6 +89,11 @@ internal static class DeclarationSites
         return new DeclarationSite(SiteKind.Property, property.Name, property.Type, WrittenTiers.OfResult(property.Modifiers), property.DeclarationNode, StorageRefused: storageRefused);
     }
 
+    public static DeclarationSite Site(Indexer indexer)
+    {
+        return new DeclarationSite(SiteKind.Indexer, "this[]", indexer.Type, WrittenTiers.OfResult(indexer.Modifiers), indexer.DeclarationNode);
+    }
+
     public static DeclarationSite Site(Field field, bool storageRefused)
     {
         return new DeclarationSite(
@@ -135,7 +140,7 @@ internal static class DeclarationSites
 
         foreach(var indexer in type.IndexersList)
         {
-            yield return new DeclarationSite(SiteKind.Indexer, "this[]", indexer.Type, WrittenTiers.OfResult(indexer.Modifiers), indexer.DeclarationNode);
+            yield return Site(indexer);
 
             foreach(var parameter in indexer.ParametersList)
             {

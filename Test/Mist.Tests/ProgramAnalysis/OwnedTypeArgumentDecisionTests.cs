@@ -48,6 +48,25 @@ public sealed class OwnedTypeArgumentDecisionTests
     }
 
     [Theory]
+    [InlineData(new[] { "engine", "int" }, true)]
+    [InlineData(new[] { "int", "engine" }, true)]
+    [InlineData(new[] { "int", "string", "token" }, true)]
+    [InlineData(new[] { "optional-engine" }, true)]
+    [InlineData(new[] { "owned-parameter", "int" }, true)]
+    [InlineData(new[] { "int", "string" }, false)]
+    [InlineData(new string[0], false)]
+    public void APackIsAnUnconstrainedParameterAtEveryPosition(string[] arguments, bool refused)
+    {
+        var pack = new TypeParameter("TArgs", 0, new Scope(null), null) { PackKind = TypePackKind.Unbracketed, IsDependent = true };
+        var closing = new LiftedType(UnknownType.Instance, new TypePackValue([.. arguments.Select(s.Of)]));
+
+        var refusals = OwnedTypeArguments.Elements(pack, closing).Select(element => Slot(pack, element)).OfType<TypeArgumentRefusal>().ToList();
+
+        Assert.Equal(refused, refusals.Count > 0);
+        Assert.All(refusals, refusal => Assert.Equal("MIST0536", refusal.Descriptor.Number.Value));
+    }
+
+    [Theory]
     [InlineData("token")]
     [InlineData("linear-parameter")]
     public void ARelevantOnlySlotIsOrdinaryAndRefusesALinearArgument(string argument)

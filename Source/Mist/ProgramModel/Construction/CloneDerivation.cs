@@ -1,7 +1,6 @@
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction;
@@ -34,7 +33,6 @@ internal sealed class CloneDerivation
 {
     private readonly Dictionary<ConcreteType, List<ConcreteType>> subclasses = new(ReferenceEqualityComparer.Instance);
     private readonly List<ConcreteType> concretes = [];
-    private List<Method>? fillers;
 
     public CloneDerivation(IEnumerable<MistType> types)
     {
@@ -56,9 +54,6 @@ internal sealed class CloneDerivation
     public bool IsEmpty => subclasses.Count == 0;
 
     public IReadOnlyList<ConcreteType> Concretes => concretes;
-
-    public IReadOnlyList<Method> ClonableFillers => fillers ??= [.. concretes.Where(type => IsInMist(type) && Session.ConformsToClonable(type))
-        .SelectMany(type => type.MethodsList.Where(method => method is { Name: "Clone", ParametersList.Count: 0, IsDerivedClone: false, Modifiers.IsStatic: false }))];
 
     public CloneVerdict Judge(IMistType type)
     {

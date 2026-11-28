@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -90,14 +91,42 @@ internal sealed partial class ThisTiers
 
     /// <summary>
     /// A member of an ordinary struct has no tier, yet one that writes its <c>this</c> changes the storage it is called on, so
-    /// a call of it on a path of an owned receiver changes that receiver as a borrowed member's call does. A member with no
-    /// Mist body, of .NET or an intrinsic, is left to the target's own rules for its value types.
+    /// a call of it on a path of an owned receiver changes that receiver as a borrowed member's call does. A .NET member whose
+    /// body Mist cannot read changes it unless it or its struct is declared readonly; an intrinsic is left to the target.
     /// </summary>
     public bool ChangesOrdinary(Method callee)
     {
         var declaration = callee.SourceDeclaration ?? callee;
-        return declaration is { Modifiers.IsStatic: false, Body: not null, DeclaringType: StructType { IsIntrinsic: false } owner } and not Constructor
-            && !OwnedTypes.IsOwnedType(owner, OwnedSlots.Clones) && !(readonlyInference ??= new ReadonlyInference(shared: this)).IsReadonly(declaration);
+        return declaration is { Modifiers.IsStatic: false, DeclaringType: StructType { IsIntrinsic: false } owner } and not Constructor
+            && !OwnedTypes.IsOwnedType(owner, OwnedSlots.Clones)
+            && (declaration.Body is null
+                ? ForeignMembers.Is(declaration) && !declaration.Modifiers.IsIntrinsic && !declaration.Modifiers.IsReadonly && !owner.IsReadonly
+                : !(readonlyInference ??= new ReadonlyInference(shared: this)).IsReadonly(declaration));
+    }
+
+    /// <summary>
+    /// The holder a read of a property or an indexer changes: an ordinary struct whose getter writes its receiver.
+    /// </summary>
+    public Expression? GetterHolder(object node)
+    {
+        return node switch
+        {
+            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false, Getter: { } getter, DeclaringType: StructType owner } property }, Receiver: var receiver }
+                when Changes(getter, owner, receiver) && !(readonlyInference ??= new ReadonlyInference(shared: this)).IsReadonlyGetter(property) => receiver,
+            IndexExpression { Indexer: { Getter: { } getter, DeclaringType: StructType owner } indexer, Receiver: var receiver }
+                when Changes(getter, owner, receiver) && !(readonlyInference ??= new ReadonlyInference(shared: this)).IsReadonlyGetter(indexer) => receiver,
+            _ => null,
+        };
+    }
+
+    private static bool Changes(PropertyAccessor getter, StructType owner, Expression receiver)
+    {
+        return (getter.Body is not null || getter.ExpressionBody is not null) && !OwnedTypes.IsOwnedType(owner, OwnedSlots.Clones) && IsValue(Requirement.Unrefined(receiver.Type));
+    }
+
+    public static bool IsValueHolder(IMistType type)
+    {
+        return IsValue(Requirement.Unrefined(type)) || OwnedTypes.Unwrapped(type) is ITupleType;
     }
 
     private ThisTier Needed(Method method, LocalVariable? receiver)
@@ -121,6 +150,7 @@ internal sealed partial class ThisTiers
                     => Max(FromPath(Consumes(callee) ? ThisTier.Owned : PathDemand(callee)), Lent(invocation, receiver)),
                 InvocationExpression invocation => Lent(invocation, receiver),
                 NewExpression creation => Lent(creation, receiver),
+                MemberAccessExpression or IndexExpression when GetterHolder(node) is { } read && IsOwnedPath(read, receiver) => ThisTier.Borrowed,
                 _ => ThisTier.None,
             };
 
@@ -464,7 +494,7 @@ internal sealed partial class ThisTiers
         {
             FieldReferenceExpression { Field: var field } => OwnedSlots.IsOwned(field, field.DeclaringType),
             MemberAccessExpression { Receiver: var receiver, Member: FieldResult { Field: var field } }
-                => (OwnedSlots.IsOwned(field, receiver.Type) && IsSelf(receiver, self)) || ((OwnedSlots.IsOwned(field, receiver.Type) || IsValue(receiver.Type)) && IsOwnedPath(receiver, self)),
+                => (OwnedSlots.IsOwned(field, receiver.Type) && IsSelf(receiver, self)) || ((OwnedSlots.IsOwned(field, receiver.Type) || IsValueHolder(receiver.Type)) && IsOwnedPath(receiver, self)),
             _ => false,
         };
     }

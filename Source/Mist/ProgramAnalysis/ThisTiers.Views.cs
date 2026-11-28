@@ -23,6 +23,7 @@ internal sealed partial class ThisTiers
             InvocationExpression { Method: { } callee } invocation when ReceiverOf(invocation) is { } path && IsValue(Requirement.Unrefined(path.Type)) && ChangesOrdinary(callee) => path,
             AssignmentExpression assignment => Deconstructions.Pairs(assignment).Select(pair => SetterHolder(pair.Target)).FirstOrDefault(IsStructHolder),
             CompoundAssignmentExpression compound when SetterHolder(compound.Target) is { } holder && IsStructHolder(holder) => holder,
+            MemberAccessExpression or IndexExpression => GetterHolder(node),
             _ => null,
         };
 

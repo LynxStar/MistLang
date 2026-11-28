@@ -9,6 +9,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -19,6 +20,12 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
     public void Analyze(AnalysisContext context)
     {
         var tiers = new ThisTiers();
+        var assigned = context.Nodes.SelectMany(node => node switch
+        {
+            AssignmentExpression assignment => Deconstructions.Pairs(assignment).Select(pair => pair.Target),
+            CompoundAssignmentExpression compound => [compound.Target],
+            _ => [],
+        }).ToHashSet(ReferenceEqualityComparer.Instance);
 
         foreach(var node in context.Nodes)
         {
@@ -71,6 +78,10 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
                         JudgeSetter(context, tiers, target);
                     }
 
+                    break;
+
+                case MemberAccessExpression or IndexExpression when !assigned.Contains(node) && tiers.GetterHolder(node) is { } read:
+                    JudgeReceiver(context, tiers, (Expression)node, read, read.Type, (node as MemberAccessExpression)?.MemberName ?? "this[]", ThisTier.Borrowed, "read");
                     break;
             }
         }
@@ -163,12 +174,17 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
             _ => (null, null, "", null),
         };
 
-        if(member is null || ForeignMembers.Is(member) || (receiver?.Type ?? declaring) is not { } holderType)
+        if(member is null || (ForeignMembers.Is(member) && !ChangesForeignStruct(receiver)) || (receiver?.Type ?? declaring) is not { } holderType)
         {
             return;
         }
 
         JudgeReceiver(context, tiers, target, receiver, holderType, name, ThisTier.Borrowed, "set");
+    }
+
+    private static bool ChangesForeignStruct(Expression? receiver)
+    {
+        return receiver is not null && Requirement.Unrefined(receiver.Type) is var held && ((held as ConstructedType)?.Definition ?? held) is StructType { IsIntrinsic: false, IsReadonly: false };
     }
 
     private static void JudgeReceiver(AnalysisContext context, ThisTiers tiers, Expression at, Expression? receiver, IMistType type, string member, ThisTier required, string action = "call")
@@ -216,7 +232,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
     {
         var current = OwnershipAnalyzer.Unwrapped(receiver);
         while(current is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var next }
-            && ThisTiers.IsValue(Requirement.Unrefined(next.Type)))
+            && ThisTiers.IsValueHolder(next.Type))
         {
             current = OwnershipAnalyzer.Unwrapped(next);
         }

@@ -134,19 +134,28 @@ public sealed class ExchangeLoanFlowTests
     [InlineData(false, true, "MIST0569")]
     [InlineData(false, false, null)]
     [InlineData(true, true, "MIST0229")]
+    [InlineData(true, false, "MIST0229")]
     public void ACopyableWriteThroughALeaseCopyMeetsALoanTakenThroughThatCopy(bool frozen, bool usedAfter, string? expected)
     {
         var c = Bound(Tiered("c", session, OwnershipKind.Borrowed));
         var d = Local("d", session, infers: true);
         var s = frozen ? Local("s", session, OwnershipKind.Frozen) : Local("s", session, infers: true);
         var freeze = Static("Freeze", f.Void, Tiered("s", session, OwnershipKind.Frozen));
-        Statement[] used = usedAfter ? [Run(Pass(freeze, Ref(s)))] : [];
+        Statement[] used = usedAfter ? [Run(Pass(freeze, Ref(s, frozen ? 0 : 37)))] : [];
+        var member = Member("F", null, [c.Parameter!],
+            [Declare(d, Ref(c)), Declare(s, Access(Ref(d), next)), Run(Assign(Access(Access(Ref(d), next, frozen ? 37 : 0), count), HandBuiltModel.Literal(f.Int32, 3))), .. used]);
+        IProgramAnalyzer owner = frozen ? new OwnershipAnalyzer() : new TierInferenceAnalyzer();
 
-        var found = Everything(Member("F", null, [c.Parameter!],
-            [Declare(d, Ref(c)), Declare(s, Access(Ref(d), next)), Run(Assign(Access(Access(Ref(d), next), count), HandBuiltModel.Literal(f.Int32, 3))), .. used]));
+        var found = f.Model.Analyze(owner, member.Body!, [.. f.Types, session], session, member);
 
-        Assert.Equal(expected, found.SingleOrDefault()?.Number.Value);
-        Assert.True(found.Count <= 1);
+        if(expected is null)
+        {
+            Assert.Empty(found);
+        }
+        else
+        {
+            AssertAt37(expected, found);
+        }
     }
 
     [Fact]

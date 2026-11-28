@@ -1,9 +1,11 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -14,9 +16,9 @@ namespace Mist.Tests.Backend;
 /// Dropping a class value releases every droppable field of its runtime type exactly once whatever the static type of the
 /// slot holding it, so the drops of a class hierarchy dispatch on the receiver: the topmost is virtual, an empty one where only
 /// a subclass has something to release, each below it overrides and ends with its base's, a declared drop included, and a
-/// hierarchy whose drops cannot share one signature is refused.
+/// hierarchy whose drops cannot share one signature is refused once at the subclass. A struct is emitted flattened, so its
+/// drop releases the fields its bases declare itself.
 /// </summary>
-[Trait("Tier", "1")]
 public sealed class DropDispatchTests
 {
     private readonly LifetimeFragments f = new();
@@ -27,29 +29,31 @@ public sealed class DropDispatchTests
         f.Model.Model.AddSelfAssembly("Probe", isLibrary: true).CompilationUnits.Add(unit);
     }
 
-    [Theory]
-    [InlineData(true, "virtual ", "override ")]
-    [InlineData(false, "", "new ")]
-    public void TheDropsOfAHierarchyDispatchOnTheReceiverWhereItsSubclassesAreKnown(bool known, string root, string below)
+    [Fact]
+    [Trait("Tier", "2")]
+    public void TheDropsOfAHierarchyDispatchOnTheReceiver()
     {
         var parent = Linear("Parent", withField: true);
         var child = Linear("Child", withField: true, parent);
 
-        using(known ? CloneDemand.Enter(f.Model.Model) : null)
+        using(CloneDemand.Enter(f.Model.Model))
         {
-            Assert.Equal(root, DropInsertion.DropModifier(parent));
-            Assert.Equal(below, DropInsertion.DropModifier(child));
-            Assert.Matches($@"public {below}void Drop\(\)\s*\{{\s*this\.Child_Held\.Drop\(\);\s*base\.Drop\(\);\s*\}}", Synthesized(child));
+            Assert.Equal("virtual ", DropInsertion.DropModifier(parent));
+            Assert.Equal("override ", DropInsertion.DropModifier(child));
+            Assert.Matches(@"public override void Drop\(\)\s*\{\s*this\.Child_Held\.Drop\(\);\s*base\.Drop\(\);\s*\}", Synthesized(child));
         }
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ABaseWithNothingToReleaseDropsVirtuallyOnlyWhenASubclassHasSomething(bool extended)
+    [Trait("Tier", "2")]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void ABaseWithNothingToReleaseDropsVirtuallyOnlyWhenASubclassHasSomething(bool extended, bool belowAFieldlessChild)
     {
         var parent = Linear("Parent", withField: false);
-        _ = Linear("Child", withField: extended, parent);
+        var child = Linear("Child", withField: extended && !belowAFieldlessChild, parent);
+        var grandchild = belowAFieldlessChild ? Linear("Grandchild", withField: true, child) : null;
 
         using(CloneDemand.Enter(f.Model.Model))
         {
@@ -59,10 +63,16 @@ public sealed class DropDispatchTests
             {
                 Assert.Matches(@"^public virtual void Drop\(\)\s*\{\s*\}$", Synthesized(parent));
             }
+
+            if(grandchild is not null)
+            {
+                Assert.Equal("override ", DropInsertion.DropModifier(grandchild));
+            }
         }
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void ASealedClassWithNoSubclassKeepsAPlainDrop()
     {
         var alone = Linear("Alone", withField: true);
@@ -74,30 +84,39 @@ public sealed class DropDispatchTests
         }
     }
 
-    [Fact]
-    public void ADeclaredDropBelowABaseDropOverridesItAndEndsWithIt()
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADeclaredDropDispatchesLikeASynthesizedOne(bool declaredOnTheBase)
     {
         var parent = Linear("Parent", withField: true);
-        var child = Linear("Child", withField: false, parent);
+        var child = Linear("Child", withField: declaredOnTheBase, parent);
+        var owner = declaredOnTheBase ? parent : child;
         var drop = new Method("Drop", f.Void, [], new MemberModifiers { Accessibility = Accessibility.Public })
         {
-            DeclaringType = child,
+            DeclaringType = owner,
             Body = HandBuiltModel.Block(new ExpressionStatement(f.Call(f.Peek, f.New(1)))),
             DeclarationNode = HandBuiltModel.Node(),
         };
-        child.MethodsList.Add(drop);
+        owner.MethodsList.Add(drop);
         var writer = new CSharpWriter();
 
         using(CloneDemand.Enter(f.Model.Model))
         {
             BodyEmitter.ResetTemporaries();
-            MethodEmitter.Emit(drop, emitReadonly: false, writer, new DiagnosticBag(), child);
+            MethodEmitter.Emit(drop, emitReadonly: false, writer, new DiagnosticBag(), owner);
         }
 
-        Assert.Matches(@"public override void Drop\(\)\s*\{\s*try\s*\{[\s\S]*Sink\.Peek\([\s\S]*\}\s*finally\s*\{\s*base\.Drop\(\);\s*\}\s*\}", writer.ToString());
+        Assert.Matches(
+            declaredOnTheBase
+                ? @"^public virtual void Drop\(\)\s*\{(?![\s\S]*base\.Drop)[\s\S]*Sink\.Peek\([\s\S]*\}$"
+                : @"public override void Drop\(\)\s*\{\s*try\s*\{[\s\S]*Sink\.Peek\([\s\S]*\}\s*finally\s*\{\s*base\.Drop\(\);\s*\}\s*\}",
+            writer.ToString().Replace("\r\n", "\n", StringComparison.Ordinal).Trim());
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData("the base returns a value", true)]
     [InlineData("the subclass returns a value", true)]
     [InlineData("both return nothing", false)]
@@ -121,11 +140,54 @@ public sealed class DropDispatchTests
         }
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, "'Child'", "'Parent'")]
+    [InlineData(true, "'Child<T>'", "'Parent'")]
+    public void AnUnsharedDropIsReportedOnceAtTheSubclassWithItsDeclaredName(bool generic, string type, string named)
+    {
+        var parent = Linear("Parent", withField: true);
+        parent.MethodsList.Add(new Method("Drop", f.Token, [], default) { DeclaringType = parent });
+        var child = Linear("Child", withField: true, parent);
+        if(generic)
+        {
+            child.TypeParametersList.Add(new TypeParameter("T", 0, new Scope(null), child));
+        }
+
+        var diagnostics = new DiagnosticBag();
+
+        using(CloneDemand.Enter(f.Model.Model))
+        {
+            TypeEmitter.EmitTypeBody(child, ConstraintClosureMap.Build(f.Model.Model, diagnostics), f.Model.Model.VariadicUses, new CSharpWriter(), diagnostics);
+        }
+
+        var refused = Assert.Single(diagnostics.ToImmutableArray(), diagnostic => diagnostic.Number.Value == "MIST0572");
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+        Assert.Contains($"{type} has a Drop of its own while it derives from {named}", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AStructDropReleasesTheFieldsItsBasesDeclareItself()
+    {
+        var parent = HandBuiltModel.Struct("Parent");
+        parent.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        parent.FieldsList.Add(new Field("Parent_Held", f.Token, OwnershipKind.Unrestricted, default) { DeclaringType = parent });
+        var child = HandBuiltModel.Struct("Child");
+        child.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        child.BaseType = parent;
+        child.FieldsList.Add(new Field("Child_Held", f.Token, OwnershipKind.Unrestricted, default) { DeclaringType = child });
+
+        Assert.Matches(@"^public void Drop\(\)\s*\{\s*this\.Parent_Held\.Drop\(\);\s*this\.Child_Held\.Drop\(\);\s*\}$", Synthesized(child));
+    }
+
     private ClassType Linear(string name, bool withField, ClassType? parent = null)
     {
-        var type = HandBuiltModel.Class(name);
-        type.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
-        type.BaseType = parent;
+        var type = new ClassType(name, "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>(37))
+        {
+            Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear },
+            BaseType = parent,
+        };
         if(withField)
         {
             type.FieldsList.Add(new Field($"{name}_Held", f.Token, OwnershipKind.Unrestricted, default) { DeclaringType = type });
@@ -135,7 +197,7 @@ public sealed class DropDispatchTests
         return type;
     }
 
-    private static string Synthesized(ClassType type)
+    private static string Synthesized(ConcreteType type)
     {
         var writer = new CSharpWriter();
         var any = false;

@@ -363,7 +363,7 @@ internal static class TypeEmitter
             if(concrete is not null && DropInsertion.UnsharedDrop(concrete) is { } unshared && concrete.DeclarationNode is { } dropNode)
             {
                 diagnostics.ReportAtNodeTyped(
-                    BackendDiagnostics.UnsharedDrop, dropNode, null, DiagnosticSnapshot.Type(concrete, concrete.Name), DiagnosticSnapshot.Type(unshared, unshared.Name));
+                    BackendDiagnostics.UnsharedDrop, dropNode, null, DropEmitter.Declared(concrete), DropEmitter.Declared(unshared));
             }
 
             if(concrete is not null && DropInsertion.SynthesizesDrop(concrete))

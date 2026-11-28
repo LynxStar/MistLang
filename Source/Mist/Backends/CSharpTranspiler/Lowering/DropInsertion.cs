@@ -182,7 +182,7 @@ internal static class DropInsertion
     {
         if(type is not ClassType)
         {
-            return InheritedDrop(type) is not null ? "new " : "";
+            return "";
         }
 
         if(InheritedDrop(type) is { } inherited)

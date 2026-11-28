@@ -36,6 +36,11 @@ public sealed class StructReceiverRuleTests
     private readonly Method look;
     private readonly Property level;
     private readonly Indexer slot;
+    private readonly Property grows;
+    private readonly Field tq;
+    private readonly Field clr;
+    private readonly Method offset;
+    private readonly Method isEmpty;
     private readonly StructType gauge;
     private readonly Field gaugeCount;
     private readonly ExtensionBlock block;
@@ -71,10 +76,22 @@ public sealed class StructReceiverRuleTests
         point.PropertiesList.Add(level);
         slot = new Indexer(f.Int32, [new Parameter("i", f.Int32)], DeclarationFragments.Public) { DeclaringType = point, Getter = reads(), Setter = writes() };
         point.IndexersList.Add(slot);
+        grows = new Property("Grows", f.Int32, DeclarationFragments.Public)
+        {
+            DeclaringType = point,
+            Getter = new PropertyAccessor { Body = HandBuiltModel.Block(Run(Assign(Access(This(point), qx), HandBuiltModel.Literal(f.Int32, 1L))), new ReturnStatement(Access(This(point), qx), f.Int32)) },
+        };
+        point.PropertiesList.Add(grows);
+        var drawing = new StructType("ClrPoint", "System.Drawing", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public with { IsClrProjected = true } };
+        offset = new Method("Offset", f.Void, [], DeclarationFragments.Public with { IsClrProjected = true }) { DeclaringType = drawing };
+        isEmpty = new Method("IsEmpty", f.Int32, [], DeclarationFragments.Public with { IsClrProjected = true, IsReadonly = true }) { DeclaringType = drawing };
+        drawing.MethodsList.AddRange([offset, isEmpty]);
         car = Class("Car", new MemberModifiers { IsOwned = true });
         v = Hold(car, "V", f.Vec2);
         q = Hold(car, "Q", point);
         count = Hold(car, "Count", f.Int32);
+        tq = Hold(car, "T", Tuple(point, f.Int32));
+        clr = Hold(car, "P", drawing);
 
         gauge = new StructType("Gauge", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
         {
@@ -128,6 +145,11 @@ public sealed class StructReceiverRuleTests
     [InlineData("an ordinary struct field's reading member called", ThisTier.ReadonlyRef)]
     [InlineData("an ordinary struct field's getter read", ThisTier.ReadonlyRef)]
     [InlineData("an ordinary struct field's reading member called through a copy of this", ThisTier.ReadonlyRef)]
+    [InlineData("an ordinary struct field's changing getter read", ThisTier.Borrowed)]
+    [InlineData("an ordinary struct field's changing getter read through a copy of this", ThisTier.Borrowed)]
+    [InlineData("an ordinary struct tuple element changed in place", ThisTier.Borrowed)]
+    [InlineData("a .NET struct field changed in place", ThisTier.Borrowed)]
+    [InlineData("a .NET struct field's readonly member called", ThisTier.ReadonlyRef)]
     public void AMemberChangingAStructFieldInPlaceNeedsBorrowed(string shape, ThisTier expected)
     {
         var get = f.Method(f.Vec2, "Get", ThisTier.ReadonlyRef);
@@ -150,6 +172,11 @@ public sealed class StructReceiverRuleTests
             "an ordinary struct field's reading member called" => Run(CallOn(Access(self, q), look)),
             "an ordinary struct field's getter read" => Declare(Local("n", f.Int32), Level(Access(self, q))),
             "an ordinary struct field's reading member called through a copy of this" => HandBuiltModel.Block(Declare(me, self), Run(CallOn(Access(Ref(me), q), look))),
+            "an ordinary struct field's changing getter read" => Declare(Local("n", f.Int32), Grows(Access(self, q))),
+            "an ordinary struct field's changing getter read through a copy of this" => HandBuiltModel.Block(Declare(me, self), Declare(Local("n", f.Int32), Grows(Access(Ref(me), q)))),
+            "an ordinary struct tuple element changed in place" => Run(CallOn(Access(Access(self, tq), ((TupleType)tq.Type).PositionalFields[0]), bump)),
+            "a .NET struct field changed in place" => Run(CallOn(Access(self, clr), offset)),
+            "a .NET struct field's readonly member called" => Run(CallOn(Access(self, clr), isEmpty)),
             _ => Run(CallOn(Access(self, v), get)),
         };
         var member = f.Body(car, "Grow", null, statement);
@@ -163,12 +190,17 @@ public sealed class StructReceiverRuleTests
     [InlineData("indexer setter", ThisTier.Frozen, "MIST0232")]
     [InlineData("call through a with view", ThisTier.Frozen, "MIST0232")]
     [InlineData("owned field call", ThisTier.Frozen, "MIST0232")]
+    [InlineData("call through a copy of this", ThisTier.Frozen, "MIST0232")]
+    [InlineData("call through a pattern variable", ThisTier.Frozen, "MIST0232")]
+    [InlineData("changing getter", ThisTier.Frozen, "MIST0232")]
+    [InlineData("tuple element call", ThisTier.Frozen, "MIST0232")]
     [InlineData("call", ThisTier.Borrowed, null)]
     [InlineData("reading call", ThisTier.Frozen, null)]
     public void AMemberDeclaredBelowWhatItsStructFieldChangesNeedIsReportedOnceByItsClause(string shape, ThisTier declared, string? expected)
     {
         var self = This(car);
         var k = Local("k", car);
+        var me = Local("me", car, infers: true);
         var engine = Hold(car, "Main", f.Engine);
         var rev = f.Method(f.Engine, "Rev", ThisTier.Borrowed);
         Statement statement = shape switch
@@ -178,6 +210,12 @@ public sealed class StructReceiverRuleTests
             "call through a with view" => new WithBlockStatement(self, HandBuiltModel.Block(Run(CallOn(Access(Ref(k), q), bump))), k),
             "owned field call" => Run(CallOn(Access(self, engine), rev)),
             "reading call" => Run(CallOn(Access(self, q), look)),
+            "call through a copy of this" => HandBuiltModel.Block(Declare(me, self), Run(CallOn(Access(Ref(me), q), bump))),
+            "call through a pattern variable" => new IfStatement(
+                new IsPatternExpression(HandBuiltModel.Node(), self, new TypeTestPattern(HandBuiltModel.Node(), car, k), f.Int32),
+                HandBuiltModel.Block(Run(CallOn(Access(Ref(k), q), bump))), null),
+            "changing getter" => Declare(Local("n", f.Int32), Grows(Access(self, q))),
+            "tuple element call" => Run(CallOn(Access(Access(self, tq), ((TupleType)tq.Type).PositionalFields[0]), bump)),
             _ => Run(CallOn(Access(self, q), bump)),
         };
         var member = new Method("Peek", f.Void, [], DeclarationFragments.Public)
@@ -205,6 +243,7 @@ public sealed class StructReceiverRuleTests
     [InlineData("indexer writes a field", "MIST0571")]
     [InlineData("extension getter writes a field", "MIST0571")]
     [InlineData("getter of an ordinary type writes a field", null)]
+    [InlineData("changes an ordinary struct field in place", "MIST0231")]
     [InlineData("reads", null)]
     public void AGetterThatChangesItsReceiverIsRefusedOnceAtTheWrite(string shape, string? expected)
     {
@@ -217,6 +256,7 @@ public sealed class StructReceiverRuleTests
         Statement first = shape switch
         {
             "reads" => Declare(Local("n", f.Int32), Access(This(car), count)),
+            "changes an ordinary struct field in place" => Run(CallOn(Access(This(car), q), bump, 37)),
             "writes through a struct field" => Run(Assign(Access(Access(This(car), v, 1), f.Vec2.FieldsList[0], 37), HandBuiltModel.Literal(f.Int32, 7L))),
             "writes through an owned field" => Run(Assign(Access(Access(This(car), engine, 1), f.Rpm, 37), HandBuiltModel.Literal(f.Int32, 7L))),
             "exchanges a field" => Run(new SwapExpression(HandBuiltModel.Node(), Access(This(car), count, 37), Ref(Local("m", f.Int32)), f.Int32)),
@@ -367,6 +407,11 @@ public sealed class StructReceiverRuleTests
     private MemberAccessExpression Level(Expression receiver)
     {
         return new MemberAccessExpression(HandBuiltModel.Node(), receiver, level.Name, level.Type, member: new PropertyResult(level, receiver.Type, []));
+    }
+
+    private MemberAccessExpression Grows(Expression receiver)
+    {
+        return new MemberAccessExpression(HandBuiltModel.Node(), receiver, grows.Name, grows.Type, member: new PropertyResult(grows, receiver.Type, []));
     }
 
     private IndexExpression Slot(Expression receiver)

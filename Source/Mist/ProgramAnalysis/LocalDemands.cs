@@ -231,6 +231,9 @@ internal sealed class LocalDemands
                 }
 
                 break;
+            case MemberAccessExpression or IndexExpression when tiers.GetterHolder(node) is { } read:
+                Changed(read, (Expression)node);
+                break;
             case SwapExpression or ReplaceExpression:
                 foreach(var written in Exchanges.Written(node))
                 {
@@ -293,7 +296,7 @@ internal sealed class LocalDemands
     {
         var current = OwnershipAnalyzer.Unwrapped(changed);
         while(current is MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var holder }
-            && ThisTiers.IsValue(Requirement.Unrefined(holder.Type)) && !OwnedSlots.IsOwned(field, holder.Type))
+            && ThisTiers.IsValueHolder(holder.Type) && !OwnedSlots.IsOwned(field, holder.Type))
         {
             current = OwnershipAnalyzer.Unwrapped(holder);
         }

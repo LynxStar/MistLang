@@ -40,6 +40,11 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
                 JudgeContainer(context, concrete);
                 JudgeStaticOwned(context, concrete);
             }
+
+            if(type is ClassType derived)
+            {
+                JudgeBase(context, derived);
+            }
         }
 
         ClosedContainment.Judge(context);
@@ -59,6 +64,34 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
                 context.Report(ProgramAnalysisDiagnostics.StaticOwnedField, at, [], new NameValue(field.Name), DiagnosticSnapshot.Type(declaring, declaring.Name));
             }
         }
+    }
+
+    private static void JudgeBase(AnalysisContext context, ClassType derived)
+    {
+        if(((derived.BaseType as ConstructedType)?.Definition ?? derived.BaseType) is not ClassType { IsIntrinsic: false, Modifiers.IsClrProjected: false } parent
+            || Obliged(derived) == Obliged(parent) || Declarations.NodeOf(derived) is not { } node)
+        {
+            return;
+        }
+
+        var clones = context.Model.Clones;
+        var kind = Kind(derived, clones);
+        context.Report(
+            ProgramAnalysisDiagnostics.BaseDropObligation, node, [],
+            new EnumValue(char.ToUpperInvariant(kind[0]) + kind[1..]), DiagnosticSnapshot.Type(derived, derived.Name), new EnumValue(Kind(parent, clones)), DiagnosticSnapshot.Type(parent, parent.Name),
+            new NameValue(Obliged(derived)
+                ? "a value held as its base is not dropped at the end of its scope, so the drop it owes would never run"
+                : "a value of it is not dropped at the end of its scope, so the fields its base must drop would never be released"));
+    }
+
+    private static bool Obliged(ConcreteType type)
+    {
+        return type.Discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
+    }
+
+    private static string Kind(ConcreteType type, CloneDerivation clones)
+    {
+        return type.Discipline != SubstructuralDiscipline.None ? Display(type.Discipline) : OwnedTypes.IsOwnedType(type, clones) ? "owned" : "ordinary";
     }
 
     private static void JudgeContainer(AnalysisContext context, ConcreteType container)

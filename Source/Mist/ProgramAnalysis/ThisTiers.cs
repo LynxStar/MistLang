@@ -38,7 +38,16 @@ internal sealed partial class ThisTiers
 
     public ThisTier Required(Method method)
     {
-        return method.DeclaredThisTier ?? Inferred(method);
+        return method.DeclaredThisTier ?? (CloneCalls.IsSlot(method) ? ThroughSlot() : Inferred(method));
+    }
+
+    /// <summary>
+    /// A <c>Clone()</c> through the <c>IClonable</c> slot runs whichever filler the type argument brings, so it needs the
+    /// most <c>this</c> access any filler in the program needs.
+    /// </summary>
+    private ThisTier ThroughSlot()
+    {
+        return OwnedSlots.Clones.ClonableFillers.Where(filler => filler.DeclaredThisTier != ThisTier.Owned && !visiting.Contains(filler)).Select(Required).DefaultIfEmpty(ThisTier.None).Max();
     }
 
     public ThisTier Inferred(Method method)
@@ -121,6 +130,7 @@ internal sealed partial class ThisTiers
         var body = method.Body!;
         var needed = ThisTier.None;
         var views = new LeaseViews(BodyWalker.DescendantsAndSelf(body));
+        var locals = LocalDemands.Of(body, this);
 
         foreach(var node in BodyWalker.DescendantsAndSelf(body))
         {
@@ -137,13 +147,16 @@ internal sealed partial class ThisTiers
                     && (OwnedSlots.IsOwnedValue(path.Type) || (IsValue(path.Type) && PathDemand(callee) >= ThisTier.Borrowed))
                     => Max(FromPath(Consumes(callee) ? ThisTier.Owned : PathDemand(callee)), Lent(invocation, receiver)),
                 InvocationExpression invocation => Lent(invocation, receiver),
+                CloneExpression { CopiesOwnedFields: false, PendingInto: null, PendingFrom: null } clone when !IsOwnClone(method) && PurityJudge.CloneOf(clone.Source.Type) is { } copied
+                    => LocalOwnership.SelectsThis(clone.Source, receiver) ? Required(copied)
+                        : !clone.IsPending && OwnershipAnalyzer.Selected(clone.Source).Any(leaf => IsOwnedPath(OwnershipAnalyzer.Unwrapped(leaf), receiver)) ? FromPath(Required(copied)) : ThisTier.None,
                 NewExpression creation => Lent(creation, receiver),
                 MemberAccessExpression or IndexExpression when GetterHolder(node) is { } read && IsOwnedPath(read, receiver) => ThisTier.Borrowed,
                 _ => ThisTier.None,
             };
 
             demand = Max(demand, Max(LendsLocation(node, body, receiver), ThroughView(node, views, method, receiver)));
-            if(method.DeclaredThisTier is null && HandsOff(node, receiver))
+            if(method.DeclaredThisTier is null && HandsOff(node, receiver, locals))
             {
                 demand = ThisTier.Owned;
             }
@@ -154,7 +167,6 @@ internal sealed partial class ThisTiers
             }
         }
 
-        var locals = LocalDemands.Of(body, this);
         foreach(var local in locals.Candidates.Where(local => locals.ValuesOf(local).Any(value => LocalOwnership.SelectsThis(value, receiver))))
         {
             var reached = locals.Reached(local);
@@ -174,11 +186,23 @@ internal sealed partial class ThisTiers
                 : null;
     }
 
-    private static bool HandsOff(object node, LocalVariable? receiver)
+    private static bool HandsOff(object node, LocalVariable? receiver, LocalDemands locals)
     {
-        return node is InvocationExpression { Method: { } callee } && !ForeignMembers.Is(callee) && (CallArguments.Of(node, OwnedSlots.Clones) ?? []).Any(pair
-            => pair.Taken is { Ownership: OwnershipKind.Owned, IsRef: false } && IsSelf(OwnershipAnalyzer.Unwrapped(pair.Argument), receiver)
-                && OwnershipAnalyzer.Substructural(pair.Argument.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine);
+        return node switch
+        {
+            InvocationExpression { Method: { } callee } when ForeignMembers.Is(callee) => false,
+            InvocationExpression { Method: not null } or NewExpression { Constructor: not null } => (CallArguments.Of(node, OwnedSlots.Clones) ?? []).Any(pair
+                => pair.Taken is { Ownership: OwnershipKind.Owned, IsRef: false } && GivesSelf(pair.Argument, receiver, locals)),
+            LocalDeclarationStatement { Local: { Ownership: OwnershipKind.Owned, IsRef: false }, Initializer: { } value } => GivesSelf(value, receiver, locals),
+            _ => false,
+        };
+    }
+
+    private static bool GivesSelf(Expression value, LocalVariable? receiver, LocalDemands locals)
+    {
+        return OwnershipAnalyzer.Substructural(value.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine
+            && OwnershipAnalyzer.Selected(value).Select(OwnershipAnalyzer.Unwrapped).Any(leaf => IsSelf(leaf, receiver)
+                || (leaf is LocalReferenceExpression { Local: var copy } && locals.Candidates.Contains(copy) && locals.ValuesOf(copy).Any(copied => LocalOwnership.SelectsThis(copied, receiver))));
     }
 
     private ThisTier PathDemand(Method callee)

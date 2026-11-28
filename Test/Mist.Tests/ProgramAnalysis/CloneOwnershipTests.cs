@@ -76,6 +76,34 @@ public sealed class CloneOwnershipTests
         Assert.Equal(expected, f.Analyze(new PurityAnalyzer(), read).Select(diagnostic => diagnostic.Number.Value));
     }
 
+    [Theory]
+    [InlineData("a tuple holding a part with an unmarked Clone", new[] { "MIST0139" })]
+    [InlineData("a tuple of copyable values", new string[0])]
+    [InlineData("an optional of the type itself", new string[0])]
+    public void ASynthesizedCloneKeepsWhatTheCloneOfEachValueItsSlotsHoldKeeps(string held, string[] expected)
+    {
+        var engine = Class("Engine", owned: true);
+        _ = Field(engine, "N", f.Int);
+        var part = Class("Part", owned: true);
+        _ = Field(part, "M", f.Int);
+        part.MethodsList.Add(new Method("Clone", part, [], Public) { DeclaringType = part });
+        _ = Field(engine, "P", held switch
+        {
+            "a tuple holding a part with an unmarked Clone" => new TupleType([part, f.Int]),
+            "a tuple of copyable values" => new TupleType([f.Int, f.Int]),
+            _ => new UnionType([engine, f.Unit]),
+        });
+
+        var copy = new Method("Clone", engine, [], Public with { IsReadonly = true, IsOwned = true }) { DeclaringType = engine, IsDerivedClone = true };
+        engine.DerivedClone = copy;
+        var x = new LocalVariable("x", engine);
+        var c = new LocalVariable("c", engine);
+        var read = Method(f.Probe, "Read", f.Int, HandBuiltModel.Block(Declare(x, New(engine)), Declare(c, Call(copy, Ref(x), 37)), Return(HandBuiltModel.Literal(f.Int, 0L))),
+            Pure with { IsStatic = true });
+
+        Assert.Equal(expected, f.Analyze(new PurityAnalyzer(), read).Select(diagnostic => diagnostic.Number.Value));
+    }
+
     private IReadOnlyList<Diagnostic> WriteTheClone(string clone)
     {
         var cache = new ClassType("Cache", "Probe", new Scope(null), null, null) { Modifiers = Public };

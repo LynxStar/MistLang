@@ -343,7 +343,7 @@ internal sealed partial class PurityInference(AnalysisContext context)
         {
             var slots = current.FieldsList.Where(field => !field.Modifiers.IsStatic).Select(field => field.Type)
                 .Concat(current.PropertiesList.Where(property => !property.Modifiers.IsStatic).Select(property => property.Type));
-            foreach(var held in slots.SelectMany(slot => slot is UnionType union ? union.Constituents : [slot]))
+            foreach(var held in slots.SelectMany(CloneDerivation.Copied))
             {
                 if(context.Model.Clones.Judge(held).Kind is CloneKind.Declared or CloneKind.Derived && PurityJudge.CloneOf(held) is { } copied)
                 {

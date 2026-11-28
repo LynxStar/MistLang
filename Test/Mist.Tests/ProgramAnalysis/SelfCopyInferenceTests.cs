@@ -2,10 +2,12 @@ using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -30,7 +32,7 @@ public sealed class SelfCopyInferenceTests
     public void AReturnedCopyOfThisIsAClone_ExceptInTheTypesOwnClone(string member, ThisTier needed, bool cloned)
     {
         var (method, copy) = ReturnsACopyOfThis(member);
-        using var entered = Enter(method);
+        using var entered = Enter();
 
         Assert.Equal(needed, new ThisTiers().Inferred(method));
         Assert.Equal(cloned, !LocalOwnership.IsElided(copy));
@@ -42,7 +44,7 @@ public sealed class SelfCopyInferenceTests
     public void AReturnedCopyOfThisInTheTypesOwnCloneIsRefusedOnceAsReturningThisIs(string member, string[] expected)
     {
         var (method, _) = ReturnsACopyOfThis(member);
-        using var entered = Enter(method);
+        using var entered = Enter();
 
         var found = new IProgramAnalyzer[] { new OwnershipAnalyzer(), new TierInferenceAnalyzer() }
             .SelectMany(analyzer => f.Model.Analyze(analyzer, method.Body!, owner: f.Engine, member: method)).Select(diagnostic => diagnostic.Number.Value);
@@ -56,33 +58,131 @@ public sealed class SelfCopyInferenceTests
         var self = new CloneExpression(HandBuiltModel.Node(), This(f.Engine)) { PendingSelf = true };
         var keep = Static("Keep", f.Void, Parameter("e", f.Engine, OwnershipKind.Owned));
         var copy = new CloneExpression(HandBuiltModel.Node(), This(f.Engine)) { PendingSelf = true };
-        var other = f.Body(f.Engine, "Give", null, Run(Pass(keep, copy)));
-        var clone = Owned("Clone", HandBuiltModel.Block(Run(Pass(keep, self)), new ReturnStatement(New(f.Engine), f.Engine)));
-        using var entered = Enter(clone);
+        _ = f.Body(f.Engine, "Give", null, Run(Pass(keep, copy)));
+        _ = Owned("Clone", HandBuiltModel.Block(Run(Pass(keep, self)), new ReturnStatement(New(f.Engine), f.Engine)));
+        using var entered = Enter();
 
         Assert.True(LocalOwnership.IsElided(self));
         Assert.False(LocalOwnership.IsElided(copy));
-        Assert.NotNull(other.Body);
     }
 
     [Theory]
     [InlineData("linear", ThisTier.Owned)]
     [InlineData("affine", ThisTier.Owned)]
-    [InlineData("plain owned", ThisTier.None)]
+    [InlineData("clonable plain owned", ThisTier.None)]
+    [InlineData("unclonable plain owned", ThisTier.None)]
     [InlineData("ordinary", ThisTier.None)]
+    [InlineData("linear, to a .NET callee", ThisTier.None)]
     public void HandingALinearOrAffineThisToAnOwnedParameterTakesItOwned(string kind, ThisTier needed)
     {
         var type = kind switch
         {
-            "linear" => f.Ticket,
+            "linear" or "linear, to a .NET callee" => f.Ticket,
             "affine" => Class("Stub", new MemberModifiers { Discipline = SubstructuralDiscipline.Affine }),
-            "plain owned" => f.Engine,
+            "clonable plain owned" => Class("Gear", new MemberModifiers { IsOwned = true }),
+            "unclonable plain owned" => f.Engine,
             _ => f.Counter,
         };
+        Expression self = This(type);
+        if(kind == "clonable plain owned")
+        {
+            type.MethodsList.Add(new Method("Clone", type, [], DeclarationFragments.Public with { IsOwned = true }) { DeclaringType = type });
+            self = new CloneExpression(HandBuiltModel.Node(), self) { PendingSelf = true };
+        }
+
         var burn = Static("Burn", f.Void, Parameter("t", type, OwnershipKind.Owned));
-        var give = f.Body(type, "Give", null, Run(Pass(burn, This(type))));
+        if(kind == "linear, to a .NET callee")
+        {
+            burn = new Method("Burn", f.Void, [Parameter("t", type, OwnershipKind.Owned)], new MemberModifiers { IsStatic = true, IsClrProjected = true }) { DeclaringType = HandBuiltModel.Class("Registry") };
+        }
+
+        var give = f.Body(type, "Give", null, Run(Pass(burn, self)));
 
         Assert.Equal(needed, new ThisTiers().Inferred(give));
+    }
+
+    [Theory]
+    [InlineData("a copy", OwnershipKind.Owned, true)]
+    [InlineData("a copy", OwnershipKind.Borrowed, false)]
+    [InlineData("a selection", OwnershipKind.Owned, true)]
+    [InlineData("a selection", OwnershipKind.Borrowed, false)]
+    [InlineData("a construction", OwnershipKind.Owned, true)]
+    [InlineData("a construction", OwnershipKind.Borrowed, false)]
+    [InlineData("a declared binding", OwnershipKind.Owned, true)]
+    [InlineData("a declared binding", OwnershipKind.Frozen, false)]
+    public void ALinearThisReachingAnOwnedDestinationThroughAnyFormTakesItOwned(string form, OwnershipKind taken, bool owned)
+    {
+        var me = Local("me", f.Ticket, infers: true);
+        var holder = Class("Holder", new MemberModifiers { Discipline = SubstructuralDiscipline.Linear });
+        var made = new Constructor("Holder", holder, [Parameter("t", f.Ticket, taken)], DeclarationFragments.Public) { DeclaringType = holder, Body = HandBuiltModel.Block() };
+        var burn = Static("Burn", f.Void, Parameter("t", f.Ticket, taken));
+        Statement[] body = form switch
+        {
+            "a copy" => [Declare(me, This(f.Ticket)), Run(Pass(burn, Ref(me)))],
+            "a selection" => [Run(Pass(burn, Switch(This(f.Ticket))))],
+            "a construction" => [Run(new NewExpression(HandBuiltModel.Node(), holder, [This(f.Ticket)], made, [], [f.Ticket]))],
+            _ => [Declare(Local("me", f.Ticket, taken), This(f.Ticket))],
+        };
+        var give = f.Body(f.Ticket, "Give", null, body);
+
+        Assert.Equal(owned, new ThisTiers().Inferred(give) == ThisTier.Owned);
+    }
+
+    [Theory]
+    [InlineData("a copy handed on", "Clone", new[] { "MIST0264" })]
+    [InlineData("a copy handed on", "Copy", new string[0])]
+    [InlineData("a copy of a copy returned", "Clone", new[] { "MIST0263" })]
+    [InlineData("a copy of a copy returned", "Copy", new string[0])]
+    [InlineData("a copy bound owned", "Clone", new[] { "MIST0264" })]
+    [InlineData("a copy bound owned", "Copy", new string[0])]
+    [InlineData("a copy selected and handed on", "Clone", new[] { "MIST0264" })]
+    [InlineData("a copy selected and handed on", "Copy", new string[0])]
+    [InlineData("a selection of this and a construction", "Clone", new[] { "MIST0264" })]
+    [InlineData("a selection of this and a construction", "Copy", new string[0])]
+    public void ACopyOfThisInTheTypesOwnCloneIsRefusedOnceAndClonedElsewhere(string shape, string member, string[] expected)
+    {
+        var me = Local("me", f.Engine, infers: true);
+        var you = Local("you", f.Engine, infers: true);
+        var x = Local("x", f.Engine, OwnershipKind.Owned);
+        var keep = Static("Keep", f.Void, Parameter("e", f.Engine, OwnershipKind.Owned));
+        Statement[] body = shape switch
+        {
+            "a copy handed on" => [Declare(me, Into(me, This(f.Engine))), Run(Pass(keep, From(me))), new ReturnStatement(New(f.Engine), f.Engine)],
+            "a copy of a copy returned" => [Declare(me, Into(me, This(f.Engine))), Declare(you, Into(you, Ref(me), from: me)), new ReturnStatement(Ref(you), f.Engine)],
+            "a copy bound owned" => [Declare(me, Into(me, This(f.Engine))), Declare(x, From(me)), new ReturnStatement(Ref(x), f.Engine)],
+            "a copy selected and handed on" => [Declare(me, Into(me, This(f.Engine))), Run(Pass(keep, new CloneExpression(HandBuiltModel.Node(), Switch(Ref(me))) { PendingSelf = true })),
+                new ReturnStatement(New(f.Engine), f.Engine)],
+            _ => [Declare(me, Into(me, Switch(This(f.Engine), New(f.Engine)))), new ReturnStatement(Ref(me), f.Engine)],
+        };
+        if(member != "Clone")
+        {
+            f.Engine.MethodsList.Add(new Method("Clone", f.Engine, [], DeclarationFragments.Public with { IsOwned = true }) { DeclaringType = f.Engine });
+        }
+
+        var method = Owned(member, HandBuiltModel.Block(body));
+        using var entered = Enter();
+
+        var found = new IProgramAnalyzer[] { new OwnershipAnalyzer(), new TierInferenceAnalyzer() }
+            .SelectMany(analyzer => f.Model.Analyze(analyzer, method.Body!, owner: f.Engine, member: method)).Select(diagnostic => diagnostic.Number.Value);
+
+        Assert.Equal(expected, found);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AStructsFieldCopyOfThisInItsOwnCloneIsAConstructionAndStaysMade(bool copiesOwnedFields, bool elided)
+    {
+        var copy = new CloneExpression(HandBuiltModel.Node(), This(f.Margin), copiesOwnedFields) { PendingSelf = true };
+        var clone = new Method("Clone", f.Margin, [], DeclarationFragments.Public with { IsOwned = true })
+        {
+            DeclaringType = f.Margin,
+            Body = HandBuiltModel.Block(new ReturnStatement(copy, f.Margin)),
+        };
+        f.Margin.MethodsList.Add(clone);
+        using var entered = Enter(f.Margin);
+
+        Assert.Equal(elided, LocalOwnership.IsElided(copy));
     }
 
     [Theory]
@@ -136,15 +236,25 @@ public sealed class SelfCopyInferenceTests
     }
 
     [Theory]
-    [InlineData("returned", new[] { "MIST0263" })]
-    [InlineData("passed", new[] { "MIST0569" })]
-    public void ACopyOfAReadingLeaseThatCannotBeOwnedIsReportedOnce(string use, string[] expected)
+    [InlineData("returned", false, new[] { "MIST0263" })]
+    [InlineData("passed", false, new[] { "MIST0569" })]
+    [InlineData("returned", true, new[] { "MIST0263" })]
+    [InlineData("passed", true, new[] { "MIST0569" })]
+    public void ACopyOfAReadingLeaseThatCannotBeOwnedIsReportedOnce(string use, bool generic, string[] expected)
     {
-        var x = Bound(Parameter("x", f.Ticket, OwnershipKind.Frozen));
-        var y = Local("y", f.Ticket, infers: true);
-        var burn = Static("Burn", f.Void, Parameter("t", f.Ticket, OwnershipKind.Owned));
-        Statement last = use == "returned" ? new ReturnStatement(Ref(y), f.Ticket) : Run(Pass(burn, Ref(y)));
-        var id = new Method("Id", use == "returned" ? f.Ticket : f.Void, [x.Parameter!], DeclarationFragments.Public with { IsStatic = true, IsOwned = use == "returned" })
+        IMistType type = f.Ticket;
+        if(generic)
+        {
+            var t = DeclarationFragments.Parameter(f.Counter, f.Counter.Scope, "T");
+            t.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
+            type = t;
+        }
+
+        var x = Bound(Parameter("x", type, OwnershipKind.Frozen));
+        var y = Local("y", type, infers: true);
+        var burn = Static("Burn", f.Void, Parameter("t", type, OwnershipKind.Owned));
+        Statement last = use == "returned" ? new ReturnStatement(Ref(y), type) : Run(Pass(burn, Ref(y)));
+        var id = new Method("Id", use == "returned" ? type : f.Void, [x.Parameter!], DeclarationFragments.Public with { IsStatic = true, IsOwned = use == "returned" })
         {
             DeclaringType = f.Counter,
             Body = HandBuiltModel.Block(Declare(y, Ref(x)), last),
@@ -173,16 +283,14 @@ public sealed class SelfCopyInferenceTests
     }
 
     [Theory]
-    [InlineData(true, new string[0])]
-    [InlineData(false, new[] { "MIST0227" })]
-    public void AnOwnedLocalWhoseInitializerMoveIsRefusedHoldsNoLeaseOfTheSlot(bool refusedOnce, string[] expected)
+    [InlineData(1, new string[0])]
+    [InlineData(2, new[] { "MIST0227" })]
+    public void AnOwnedLocalWhoseInitializerMoveIsRefusedHoldsNoLeaseOfTheSlot(int passes, string[] expected)
     {
         var holder = Bound(Parameter("h", f.Rig, OwnershipKind.Borrowed));
         var x = Local("x", f.Engine, OwnershipKind.Owned);
         var keep = Static("Keep", f.Void, Parameter("e", f.Engine, OwnershipKind.Owned));
-        Statement[] uses = refusedOnce ? [Run(Pass(keep, Ref(x)))] : [Run(Pass(keep, Ref(x))), Run(Pass(keep, Ref(x)))];
-        Expression initial = refusedOnce ? Access(Ref(holder), f.First) : New(f.Engine);
-        var body = HandBuiltModel.Block([Declare(x, initial), .. uses]);
+        var body = HandBuiltModel.Block([Declare(x, Access(Ref(holder), f.First)), .. Enumerable.Range(0, passes).Select(_ => Run(Pass(keep, Ref(x))))]);
 
         var found = f.Model.Analyze(new OwnershipAnalyzer(), body).Select(diagnostic => diagnostic.Number.Value);
 
@@ -213,18 +321,29 @@ public sealed class SelfCopyInferenceTests
         return method;
     }
 
-    private IDisposable Enter(Method method)
+    private IDisposable Enter(params DeclaredType[] more)
     {
         var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
         unit.Types.Add(f.Engine);
+        unit.Types.AddRange(more);
         f.Model.Model.AddSelfAssembly("Probe", isLibrary: true).CompilationUnits.Add(unit);
-        _ = method;
         return FlowGraphs.Enter(f.Model.Model);
     }
 
     private static CloneExpression Into(LocalVariable into, Expression source, LocalVariable? from = null)
     {
         return new CloneExpression(source.Node, source) { PendingInto = into, PendingFrom = from };
+    }
+
+    private static CloneExpression From(LocalVariable from)
+    {
+        return new CloneExpression(HandBuiltModel.Node(), Ref(from)) { PendingFrom = from };
+    }
+
+    private static SwitchExpression Switch(params Expression[] results)
+    {
+        return new SwitchExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(results[0].Type, 0),
+            [.. results.Select(result => new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), result.Type, null), null, result))], results[0].Type);
     }
 
     private static InvocationExpression Pass(Method method, params Expression[] arguments)

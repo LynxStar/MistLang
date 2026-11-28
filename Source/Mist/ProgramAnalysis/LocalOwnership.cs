@@ -558,7 +558,8 @@ internal sealed partial class LocalOwnership
 
     private bool CallsItself(CloneExpression clone)
     {
-        return ownClone && !clone.CopiesOwnedFields && SelectsThis(clone.Source, receiver);
+        return ownClone && !clone.CopiesOwnedFields && (SelectsThis(clone.Source, receiver) || OwnershipAnalyzer.Selected(clone.Source).Select(OwnershipAnalyzer.Unwrapped)
+            .Any(leaf => leaf is LocalReferenceExpression { Local: var local } && IsCandidate(local) && StandsForThis(local, [])));
     }
 
     private bool StandsForThis(LocalVariable local, HashSet<LocalVariable> visiting)

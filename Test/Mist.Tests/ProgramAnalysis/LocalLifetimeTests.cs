@@ -318,6 +318,20 @@ public sealed class LocalLifetimeTests
         Assert.False(LocalLifetimes.IsTracked(f.Model.Interner.GetOrCreateConstructedType(task, [f.Int32])));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AHandOffThroughACloneInferenceLeavesOutMovesTheLocalAndOneItMakesDoesNot(bool pending)
+    {
+        var t = new LocalVariable("t", f.Token) { InfersOwnership = true };
+        var handed = pending ? new CloneExpression(HandBuiltModel.Node(), Ref(t)) { PendingFrom = t } : new CloneExpression(HandBuiltModel.Node(), Ref(t));
+        var body = HandBuiltModel.Block(Declare(t, f.New(1)), Run(f.Call(f.Take, handed)));
+        FlowGraphs.Shared.Register(body);
+
+        Assert.Equal(pending, LocalOwnership.IsElided(handed));
+        Assert.Equal(pending ? LifetimeRelease.None : LifetimeRelease.AtExit, new Planned(LocalLifetimes.Plan(body), body).Release(t));
+    }
+
     private static NewExpression Construct(ClassType type, Parameter parameter, Expression argument)
     {
         var constructor = new Constructor(type.Name, type, [parameter], default) { DeclaringType = type };

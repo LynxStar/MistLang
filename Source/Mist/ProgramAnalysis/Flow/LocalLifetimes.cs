@@ -587,6 +587,11 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
     private IEnumerable<(object Owner, Expression At)> Moves(Expression value, Holdings state)
     {
+        if(value is CloneExpression pending && LocalOwnership.IsElided(pending))
+        {
+            value = pending.Source;
+        }
+
         if(Source(value, state) is { } whole)
         {
             yield return (whole, value);
@@ -632,6 +637,11 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
     private static bool MayThrow(Expression expression)
     {
+        if(expression is CloneExpression pending && LocalOwnership.IsElided(pending))
+        {
+            return MayThrow(pending.Source);
+        }
+
         return expression is not (LiteralExpression or LocalReferenceExpression or ThisExpression or DefaultExpression
             or LambdaExpression or FunctionReferenceExpression or MethodGroupExpression or MethodReferenceExpression
             or TypeReferenceExpression or TypeLiteralExpression or NamespaceReferenceExpression or VoidLiteralExpression or TupleLiteralExpression

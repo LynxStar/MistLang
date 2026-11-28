@@ -397,7 +397,7 @@ internal static class OwnedDestinations
         }
 
         if((localSource is { Local: var inferred } && LocalOwnership.IsCandidate(inferred) && locals.Of(inferred) < ThisTier.Owned && NeedsAnOwner(value.Type))
-            || (!OwnershipAnalyzer.YieldsOwned(value, method, origins) && !InfersOwnedThis(value, method) && !(localSource is { Local: var inferredOwner } && ((LocalOwnership.IsCandidate(inferredOwner) && locals.Of(inferredOwner) == ThisTier.Owned) || locals.OwnsBinding(inferredOwner)))))
+            || (!OwnershipAnalyzer.YieldsOwned(value, method, origins) && !InfersOwnedThis(value, method, origins) && !(localSource is { Local: var inferredOwner } && ((LocalOwnership.IsCandidate(inferredOwner) && locals.Of(inferredOwner) == ThisTier.Owned) || locals.OwnsBinding(inferredOwner)))))
         {
             context.Report(
                 ProgramAnalysisDiagnostics.OwnedSourceNotOwned, value.Node, [value], new NameValue(destination),
@@ -431,9 +431,11 @@ internal static class OwnedDestinations
         return converted is not null && DeclarationTiers.GivesOwned(converted) && !OwnershipAnalyzer.ReturnsOwned(converted);
     }
 
-    private static bool InfersOwnedThis(Expression value, Method? method)
+    private static bool InfersOwnedThis(Expression value, Method? method, Origins origins)
     {
-        return Unwrapped(value) is ThisExpression && method is { DeclaredThisTier: null, Body: not null } && new ThisTiers().Inferred(method) == ThisTier.Owned;
+        var leaves = OwnershipAnalyzer.Selected(value).ToList();
+        return leaves.Exists(leaf => Unwrapped(leaf) is ThisExpression) && leaves.TrueForAll(leaf => Unwrapped(leaf) is ThisExpression || OwnershipAnalyzer.YieldsOwned(leaf, method, origins))
+            && method is { DeclaredThisTier: null, Body: not null } && new ThisTiers().Inferred(method) == ThisTier.Owned;
     }
 
     private static bool NeedsAnOwner(IMistType type)

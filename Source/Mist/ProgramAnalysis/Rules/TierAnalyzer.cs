@@ -80,6 +80,11 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
                     break;
 
+                case CloneExpression { CopiesOwnedFields: false } clone when !LocalOwnership.IsElided(clone) && PurityJudge.CloneOf(clone.Source.Type) is { } copied
+                    && !ThisTiers.IsOwnClone(context.MemberOf(clone)):
+                    JudgeReceiver(context, tiers, clone, clone.Source, clone.Source.Type, copied.Name, tiers.Required(copied));
+                    break;
+
                 case MemberAccessExpression or IndexExpression when !assigned.Contains(node) && tiers.GetterHolder(node) is { } read:
                     JudgeReceiver(context, tiers, (Expression)node, read, read.Type, (node as MemberAccessExpression)?.MemberName ?? "this[]", ThisTier.Borrowed, "read");
                     break;

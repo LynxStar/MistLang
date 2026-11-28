@@ -31,7 +31,7 @@ internal static class OwnedProvenance
             into = null;
         }
 
-        if(byReference || target is OwnershipKind.Frozen or OwnershipKind.Borrowed)
+        if(byReference || target is OwnershipKind.Frozen or OwnershipKind.Borrowed || OwnedTypes.IsCopyable(source.Type, clones))
         {
             return source;
         }
@@ -61,7 +61,8 @@ internal static class OwnedProvenance
 
         if(into is null)
         {
-            return OwnershipAnalyzer.Selected(clone.Source).Any(leaf => leaf is ThisExpression or LocalReferenceExpression { Local.IsReceiver: true })
+            return OwnershipAnalyzer.Selected(clone.Source).Any(leaf => leaf is ThisExpression or LocalReferenceExpression { Local.IsReceiver: true }
+                || (leaf is LocalReferenceExpression { Local: var selected } && LocalOwnership.IsCandidate(selected, clones)))
                 ? new CloneExpression(clone.Node, clone.Source, clone.CopiesOwnedFields) { PendingSelf = true }
                 : clone;
         }
@@ -78,8 +79,12 @@ internal static class OwnedProvenance
             current = Unwrapped(receiver);
         }
 
-        return current is LocalReferenceExpression { Local: var root } && !ReferenceEquals(current, Unwrapped(source))
-            && (root.Ownership == OwnershipKind.Frozen || root is { IsRef: true, IsReadonly: true } || root.Parameter is { Modifier: { IsRef: true, IsReadonly: true } });
+        return !ReferenceEquals(current, Unwrapped(source)) && current switch
+        {
+            LocalReferenceExpression { Local: var root } => root.Ownership == OwnershipKind.Frozen || root is { IsRef: true, IsReadonly: true } || root.Parameter is { Modifier: { IsRef: true, IsReadonly: true } },
+            ThisExpression { DeclaredTier: ThisTier.Frozen or ThisTier.ReadonlyRef } => true,
+            _ => false,
+        };
     }
 
     private static bool ReadsSlot(Expression source)
@@ -241,14 +246,8 @@ internal static class OwnedProvenance
             ConcreteType { IsIntrinsic: true } => false,
             ConcreteType { DerivedClone: not null } => ResultTransfers.Discipline(type) == SubstructuralDiscipline.None && clones.Judge(type).Kind == CloneKind.Derived,
             MemberType member => CloneDerivation.DeclaresClone(member),
-            TypeParameter parameter => OwnedTypes.ConstrainedOwned(parameter) && ClonesItself(parameter),
+            TypeParameter parameter => OwnedTypes.ConstrainedOwned(parameter) && CloneDerivation.ClonableBound(parameter) is not null,
             _ => false,
         };
-    }
-
-    private static bool ClonesItself(TypeParameter parameter)
-    {
-        return parameter.ConstraintsList.Exists(constraint => constraint is TypeConstraint { ConstraintType: ConstructedType { Definition: MistType definition, TypeArguments: [var argument] } }
-            && definition.FullyQualifiedName == WellKnownTypes.IClonable.FullyQualifiedName && ReferenceEquals(argument, parameter));
     }
 }

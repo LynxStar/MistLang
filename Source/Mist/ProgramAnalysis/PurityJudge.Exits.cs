@@ -478,8 +478,7 @@ internal static partial class PurityJudge
         return DefinitionOf(type) switch
         {
             MemberType member => Parameterless(member, "Clone") ?? (member as ConcreteType)?.DerivedClone,
-            TypeParameter parameter => parameter.ConstraintsList.OfType<TypeConstraint>().Select(constraint => DefinitionOf(constraint.ConstraintType)).OfType<MemberType>()
-                .Select(bound => Parameterless(bound, "Clone")).FirstOrDefault(method => method is not null && CloneCalls.IsSlot(method)),
+            TypeParameter parameter => CloneDerivation.ClonableBound(parameter) is { } bound ? Parameterless(bound, "Clone") : null,
             _ => null,
         };
     }

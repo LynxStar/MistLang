@@ -60,8 +60,14 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
     internal static IEnumerable<(Expression Returned, Method Method)> UnownedReturns(AnalysisContext context, SourceRoot root)
     {
         return OwningMethod(root, context.Model.Clones) is { Body: { } body } owning
-            ? UnownedReturns(context, owning, body, new Origins(body, owning, ScopeKind.Readonly)).Select(returned => (returned, owning))
+            ? UnownedReturns(context, owning, body, new Origins(body, owning, ScopeKind.Readonly)).Where(returned => !InferredOwner(returned, root.Root)).Select(returned => (returned, owning))
             : [];
+    }
+
+    private static bool InferredOwner(Expression returned, object root)
+    {
+        return Unwrapped(returned) is LocalReferenceExpression { Local: var local } && LocalOwnership.IsCandidate(local) && LocalOwnership.For(root) is var locals
+            && !locals.Failed(local) && locals.Of(local) == ThisTier.Owned;
     }
 
     private static IEnumerable<Expression> UnownedReturns(AnalysisContext context, Method method, object node, Origins origins)

@@ -45,6 +45,7 @@ public sealed class ProjectFileParserManifestDecisionTests : IDisposable
         { "name = \"App\"\n[references]\n\" \" = { path = \"../Lib\" }", "MIST0068" },
         { "name = \"App\"\n[references]\n\"Bad Ref\" = { path = \"../Lib\" }", "MIST0067" },
         { "name = \"App\"\nglobal_usings = 5", "MIST0076" },
+        { "name = \"App\"\n[global_usings]\nnamespaces = [\"Company.Tools.9Invalid\"]", "MIST0081" },
         { "name = \"App\"\ndiagnostics = 3", "MIST0103" },
     };
 
@@ -132,6 +133,22 @@ public sealed class ProjectFileParserManifestDecisionTests : IDisposable
         Assert.Same(DriverDiagnostics.GlobalUsingDuplicateNamespace, occurrence.Descriptor);
         Assert.Equal(DiagnosticSeverity.Error, occurrence.Severity);
         Assert.Contains(DriverDiagnostics.GlobalUsingDuplicateNamespace.Number, diagnostics.Operation.Policy.Promoted);
+    }
+
+    [Fact]
+    public void TheCliPromotionList_OverridesTheRootManifestsPromotionOfItsOwnWarning()
+    {
+        File.WriteAllText(ManifestPath, DuplicateUsingPromoted);
+        var diagnostics = new DiagnosticBag(new DiagnosticOperation
+        {
+            Overrides = new DiagnosticPolicyOverrides(PromoteAll: false, Promoted: [DriverDiagnostics.CsprojPropertyManagedOverride.Number]),
+        });
+
+        Assert.NotNull(ProjectFileParser.ParseRoot(projectDir, diagnostics));
+
+        var occurrence = Assert.Single(diagnostics.Admitted);
+        Assert.Equal("MIST0082", occurrence.Number.Value);
+        Assert.Equal(DiagnosticSeverity.Warning, occurrence.Severity);
     }
 
     [Fact]

@@ -35,8 +35,19 @@ public class LinearBox<T>
 
     public T Drop()
     {
-        System.Console.WriteLine("LinearBox<T>.Drop()");
-        return this.Value;
+        var __e1309 = true;
+        try
+        {
+            System.Console.WriteLine("LinearBox<T>.Drop()");
+            return MistOwnership.Handed(this.Value, ref __e1309);
+        }
+        finally
+        {
+            if (__e1309)
+            {
+                MistOwnership.Released(this.Value);
+            }
+        }
     }
 }
 

@@ -65,7 +65,7 @@ public class AffineHolder<T>
         }
         finally
         {
-            ((dynamic)this.Value!).Drop();
+            MistOwnership.Released(this.Value);
         }
     }
 }
@@ -96,7 +96,7 @@ public class RelevantHolder<T>
         }
         finally
         {
-            ((dynamic)this.Value!).Drop();
+            MistOwnership.Released(this.Value);
         }
     }
 }

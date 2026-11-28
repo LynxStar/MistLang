@@ -395,6 +395,106 @@ public sealed class PendingLeaseFlowTests
         Assert.Empty(Flow(Declare(e, New(f.Engine)), Declare(t, Pass(work, Ref(e))), new IfStatement(test, HandBuiltModel.Block(), null), Run(Await(Ref(t))), Run(CallOn(Ref(e), f.Rev))));
     }
 
+    [Theory]
+    [InlineData("an is-pattern variable", false)]
+    [InlineData("an is-pattern variable", true)]
+    [InlineData("a switch-expression arm variable", false)]
+    [InlineData("a switch-expression arm variable", true)]
+    [InlineData("a declared frozen lease", false)]
+    [InlineData("a declared frozen lease", true)]
+    [InlineData("a readonly ref local", false)]
+    [InlineData("a readonly ref local", true)]
+    public void ALoanHandedToATaskThroughAnAliasIsALoanOfItsRootUntilTheTaskIsAwaited(string alias, bool awaited)
+    {
+        var t = Local("t", task);
+        var m = Local("m", f.Engine, infers: true);
+        var lease = alias == "a readonly ref local" ? new LocalVariable("r", f.Engine) { IsRef = true, IsReadonly = true } : Local("l", f.Engine, OwnershipKind.Frozen);
+        var boolean = f.Model.Type("Boolean");
+        Statement lent = alias switch
+        {
+            "an is-pattern variable" => new IfStatement(
+                new IsPatternExpression(HandBuiltModel.Node(), Ref(e), new TypeTestPattern(HandBuiltModel.Node(), f.Engine, m), boolean), HandBuiltModel.Block(Run(Assign(Ref(t), Pass(peek, Ref(m))))), null),
+            "a switch-expression arm variable" => Run(Assign(Ref(t), new SwitchExpression(
+                HandBuiltModel.Node(), Ref(e), [new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Engine, m), null, Pass(peek, Ref(m)))], task))),
+            _ => HandBuiltModel.Block(Declare(lease, Ref(e)), Run(Assign(Ref(t), Pass(peek, Ref(lease))))),
+        };
+        Statement[] body = awaited
+            ? [Declare(e, New(f.Engine)), Declare(t, Pass(idle)), lent, Run(Await(Ref(t))), Run(CallOn(Ref(e, 37), f.Rev, 37))]
+            : [Declare(e, New(f.Engine)), Declare(t, Pass(idle)), lent, Run(CallOn(Ref(e, 37), f.Rev, 37)), Run(Await(Ref(t)))];
+
+        var found = Flow(body);
+        if(awaited)
+        {
+            Assert.Empty(found);
+        }
+        else
+        {
+            AssertLeaseAt37(found);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AwaitingTheNarrowedVariableOfAHeldTaskEndsItsLoans(bool awaited)
+    {
+        var held = Local("held", task);
+        var k = Local("k", task);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(held), new TypeTestPattern(HandBuiltModel.Node(), task, k), f.Model.Type("Boolean"));
+        Statement[] inside = awaited ? [Run(Await(Ref(k))), Run(CallOn(Ref(e, 37), f.Rev, 37))] : [Run(CallOn(Ref(e, 37), f.Rev, 37)), Run(Await(Ref(k)))];
+
+        var found = Flow(Declare(e, New(f.Engine)), Declare(held, Pass(work, Ref(e))), new IfStatement(test, HandBuiltModel.Block(inside), null));
+        if(awaited)
+        {
+            Assert.Empty(found);
+        }
+        else
+        {
+            AssertLeaseAt37(found);
+        }
+    }
+
+    [Theory]
+    [InlineData("a named binding", false)]
+    [InlineData("a named binding", true)]
+    [InlineData("an unnamed construction", false)]
+    [InlineData("an unnamed construction", true)]
+    public void ACallWhoseContextClauseReadsAnInstalledValueLendsItToItsTask(string installed, bool escapes)
+    {
+        var ticket = f.Ticket;
+        var reads = Async("Reads", task);
+        reads.ContextBindingsList.Add(new ContextBinding(ticket, "t"));
+        var tk = Local("tk", ticket);
+        var stash = Local("stash", task);
+        Statement[] inside = escapes ? [Run(Await(Pass(keep, Pass(reads, 37))))]
+            : installed == "a named binding" ? [Declare(stash, Pass(reads)), Run(Assign(Access(Ref(tk, 37), f.Id), HandBuiltModel.Literal(f.Int32, 9L))), Run(Await(Ref(stash)))]
+            : [Declare(stash, Pass(reads)), Run(Await(Ref(stash)))];
+        var scope = installed == "a named binding" ? new WithBlockStatement(New(ticket), HandBuiltModel.Block(inside), tk) : new WithBlockStatement(New(ticket), HandBuiltModel.Block(inside));
+
+        var found = Flow(scope);
+        if(escapes)
+        {
+            AssertEscapeAt37(found, "pass");
+        }
+        else if(installed == "a named binding")
+        {
+            AssertLeaseAt37(found);
+        }
+        else
+        {
+            Assert.Empty(found);
+        }
+    }
+
+    [Fact]
+    public void ACallWhoseContextClauseReadsNoInstalledValueLendsNothing()
+    {
+        var reads = Async("Reads", task);
+        reads.ContextBindingsList.Add(new ContextBinding(f.Ticket, "t"));
+
+        Assert.Empty(Flow(Run(Await(Pass(keep, Pass(reads, 37))))));
+    }
+
     private IMistType ValueTask()
     {
         var valueTask = f.Model.Type("ValueTask<>");

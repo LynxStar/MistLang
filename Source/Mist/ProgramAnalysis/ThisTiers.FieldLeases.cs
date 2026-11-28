@@ -25,12 +25,12 @@ internal sealed partial class ThisTiers
         return needed;
     }
 
-    private IEnumerable<Expression> LeasedPaths(object body, bool ownDrop)
+    private IEnumerable<Expression> LeasedPaths(object body, bool ownDrop, LocalVariable? receiver)
     {
         var locals = LocalDemands.Of(body, this);
         var named = locals.Candidates.Where(local => Reach(locals, local, ownDrop, []) >= ThisTier.Borrowed).SelectMany(locals.ValuesOf)
-            .Concat(Bindings(body, null).Where(scope => BindingReach(locals, scope, ownDrop) >= ThisTier.Borrowed).Select(scope => scope.Value));
-        return named.SelectMany(Leaves).Where(leaf => IsOwnedPath(leaf) && OwnedSlots.IsOwnedValue(leaf.Type)).ToList();
+            .Concat(Bindings(body, receiver).Where(scope => BindingReach(locals, scope, ownDrop) >= ThisTier.Borrowed).Select(scope => scope.Value));
+        return named.SelectMany(Leaves).Where(leaf => IsOwnedPath(leaf, receiver) && OwnedSlots.IsOwnedValue(leaf.Type)).ToList();
     }
 
     private static IEnumerable<WithBlockStatement> Bindings(object body, LocalVariable? receiver)

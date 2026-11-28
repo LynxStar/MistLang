@@ -52,8 +52,8 @@ internal sealed partial class OwnershipFlow
         {
             { Kind: FlowStepKind.Evaluate, Node: Expression produced } when Producers.Is(produced) => Followed(state, produced, Lent(state, produced)),
             { Kind: FlowStepKind.Evaluate, Node: LocalReferenceExpression read } when Moving(state, read) is { } loans
-                && Home(read) is { Kind: not TaskHomeKind.Escapes } home && !ReferenceEquals(home.Holder, read.Local) => Followed(Without(state, read.Local), read, loans),
-            { Kind: FlowStepKind.Evaluate, Node: LocalReferenceExpression read } when Moving(state, read) is not null && Home(read) is { Kind: TaskHomeKind.Escapes } => Without(state, read.Local),
+                && Home(read) is { Kind: not TaskHomeKind.Escapes } home && !ReferenceEquals(home.Holder, read.Local) => Followed(Without(state, Holding(state, read.Local)), read, loans),
+            { Kind: FlowStepKind.Evaluate, Node: LocalReferenceExpression read } when Moving(state, read) is not null && Home(read) is { Kind: TaskHomeKind.Escapes } => Without(state, Holding(state, read.Local)),
             { Kind: FlowStepKind.Evaluate, Node: InvocationExpression awaited } when state.Awaiting.ContainsKey(awaited) => state with { Awaiting = state.Awaiting.Remove(awaited) },
             { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement declaration } => Rehomed(state, declaration, declaration.Local),
             { Kind: FlowStepKind.Bind, Node: var pattern, Variable: { } bound } => Rehomed(state, pattern, bound),
@@ -70,11 +70,11 @@ internal sealed partial class OwnershipFlow
     {
         var loans = ImmutableHashSet<Loan>.Empty;
 
-        foreach(var (operand, kind) in PendingLoans.Operands(producer, tiers, self?.Type))
+        foreach(var (operand, kind) in PendingLoans.Operands(producer, tiers, self?.Type, parents))
         {
             var places = operand is null ? self is null ? [] : [Place.Of(self)] : MovedSources(operand);
 
-            foreach(var place in places.Where(Stateful).Where(place => !CapturedLender(place.Root)))
+            foreach(var place in places.SelectMany(place => Rooted(state, place)).Where(Stateful).Where(place => !CapturedLender(place.Root)).Distinct())
             {
                 loans = loans.Union(ValuesOf(state.Values, place).Select(value => new Loan(place, kind, value) { Pending = true }));
             }
@@ -96,7 +96,51 @@ internal sealed partial class OwnershipFlow
 
     private ImmutableHashSet<Loan>? Moving(State state, LocalReferenceExpression read)
     {
-        return state.Awaiting.TryGetValue(read.Local, out var loans) && !loans.IsEmpty && !Exchanged(read) && !IsTarget(read) ? loans : null;
+        return state.Awaiting.TryGetValue(Holding(state, read.Local), out var loans) && !loans.IsEmpty && !Exchanged(read) && !IsTarget(read) ? loans : null;
+    }
+
+    private LocalVariable Holding(State state, LocalVariable local)
+    {
+        var seen = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+
+        while(!state.Awaiting.ContainsKey(local) && seen.Add(local) && SiteOf(local) is { Moves: false, Nested: false, Scrutinee: var tested }
+            && OwnershipAnalyzer.Unwrapped(tested) is LocalReferenceExpression { Local: { IsRef: false } holder })
+        {
+            local = holder;
+        }
+
+        return local;
+    }
+
+    /// <summary>
+    /// What a loan taken through <paramref name="place"/> is a loan of. The recipient of a lease (a pattern variable, a declared
+    /// or inferred lease, a copy of one, a <c>ref</c> local, a <c>with</c> binding) stands for what it leases, so the loan is of
+    /// its lender at the same field path, followed until a place that leases nothing (ownership-v3 Requirements 10.1 and 12.2).
+    /// A pattern variable that tests a task without taking it leaves the task with the local it tests (<see cref="TaskHomes"/>),
+    /// so the narrowed variable is that local's task wherever it is read (<see cref="Holding"/>).
+    /// </summary>
+    private IEnumerable<Place> Rooted(State state, Place place)
+    {
+        var seen = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+        var pending = new Stack<Place>([place]);
+
+        while(pending.TryPop(out var current))
+        {
+            var lenders = !IsSelf(current.Root) && seen.Add(current.Root) && state.Leases.TryGetValue(current.Root, out var loans)
+                ? loans.Select(loan => loan.Lender).Where(lender => !ReferenceEquals(lender.Root, current.Root)).Distinct().ToList()
+                : [];
+
+            if(lenders.Count == 0)
+            {
+                yield return current;
+                continue;
+            }
+
+            foreach(var lender in lenders)
+            {
+                pending.Push(current.Path.Aggregate(lender, (holder, field) => holder.Child(field)));
+            }
+        }
     }
 
     private bool Exchanged(Expression read)

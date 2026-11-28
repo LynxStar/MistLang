@@ -11,6 +11,10 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class OwnershipFlow
 {
+    private readonly HashSet<Method> refusedInside = new(ReferenceEqualityComparer.Instance);
+
+    private readonly HashSet<Method> refusedCalls = new(ReferenceEqualityComparer.Instance);
+
     public void Judge(FlowGraph graph, State entry)
     {
         var solution = FlowSolution<State>.Solve(graph, this, entry);
@@ -229,7 +233,10 @@ internal sealed partial class OwnershipFlow
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: LambdaExpression or AsyncBlockExpression or LocalFunctionStatement } when graph.Nested.TryGetValue(step.Node, out var nested):
-                new OwnershipFlow(context, tiers, declaringBlocks, scopes, parents, owning: null, locals, self, Captures.Of(step.Node)?.Own ?? own, refused, movers).Judge(nested, state);
+                var inner = new OwnershipFlow(context, tiers, declaringBlocks, scopes, parents, owning: null, locals, self, Captures.Of(step.Node)?.Own ?? own, refused, movers);
+                inner.refusedCalls.UnionWith(refusedCalls);
+                inner.Judge(nested, state);
+                refusedInside.UnionWith(inner.refusedInside);
                 break;
         }
     }
@@ -293,14 +300,18 @@ internal sealed partial class OwnershipFlow
             JudgeSelfRead(state, target, implicitSelf);
         }
 
-        var (written, at) = target is MemberAccessExpression { Receiver: var receiver } && Place.Nearest(receiver, self, Referred) is { } holder ? (holder, receiver)
+        var (written, at) = SetterHolder(target) is { } receiver && Place.Nearest(receiver, self, Referred) is { } holder ? (holder, receiver)
             : implicitSelf is not null ? (implicitSelf, target) : (null, null);
 
         var inPlace = StoredInPlace(target);
 
         if(PlaceOf(target) is { } slot)
         {
-            JudgeAction(state, slot, target, Action.Write, evaluated: false, inPlace);
+            var function = EnclosingFunction(target);
+            if((function is null || !refusedCalls.Contains(function)) && Refuses(state, slot, target, Action.Write, evaluated: false, inPlace) && function is not null)
+            {
+                _ = refusedInside.Add(function);
+            }
         }
         else if(written is not null && at is not null && Lent(state, written, Action.Write, evaluated: !inPlace, inPlace) is var (lent, kind))
         {
@@ -468,6 +479,11 @@ internal sealed partial class OwnershipFlow
 
     private bool JudgeFieldUses(State state, InvocationExpression invocation, Method method, Expression receiver, Place held)
     {
+        if(refusedInside.Contains(method) || CapturedByClosure(held.Root, invocation))
+        {
+            return true;
+        }
+
         foreach(var (field, use) in tiers.FieldUses(method))
         {
             if(!Place.Holds(field, held.Type))
@@ -475,17 +491,9 @@ internal sealed partial class OwnershipFlow
                 continue;
             }
 
-            var child = held.Child(field);
-            var current = StateOf(state, child);
-            var refused = current switch
+            if(Unavailable(state, held.Child(field), use) is { } current)
             {
-                Held.Moved or Held.Borrowed => true,
-                Held.Frozen or Held.Copied => use.HasFlag(FieldUse.Writes),
-                _ => false,
-            };
-
-            if(refused)
-            {
+                _ = refusedCalls.Add(method);
                 context.Report(
                     ProgramAnalysisDiagnostics.FieldStateCall, invocation.Node, [invocation, receiver],
                     new NameValue(method.Name), new NameValue(held.Display), new EnumValue(use.HasFlag(FieldUse.Writes) ? "writes" : "reads"), new NameValue(field.Name), new EnumValue(Describe(current)));
@@ -494,5 +502,33 @@ internal sealed partial class OwnershipFlow
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// The state of a field that a member's use of it meets. A write replaces the field's value whole, so a view of anything
+    /// inside it would outlive what it views: every loan below the field blocks it, as it blocks a direct store of the field.
+    /// </summary>
+    private Method? EnclosingFunction(object node)
+    {
+        for(var current = node; parents.TryGetValue(current, out var parent); current = parent)
+        {
+            if(parent is LocalFunctionStatement function)
+            {
+                return function.Function;
+            }
+        }
+
+        return null;
+    }
+
+    private Held? Unavailable(State state, Place child, FieldUse use)
+    {
+        var current = StateOf(state, child);
+        if(current is Held.Moved or Held.Borrowed || (use.HasFlag(FieldUse.Writes) && current is Held.Frozen or Held.Copied))
+        {
+            return current;
+        }
+
+        return use.HasFlag(FieldUse.Writes) && Blocking(state, child, Action.Write) is var (_, below) ? below : null;
     }
 }

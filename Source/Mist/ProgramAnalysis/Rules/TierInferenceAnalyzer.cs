@@ -4,6 +4,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -19,7 +20,8 @@ internal sealed class TierInferenceAnalyzer : IProgramAnalyzer
             var refused = RefusedLeaves.For(root.Root, context);
             var reading = locals.Failures.Any(failure => locals.PatternOf(failure.Local) is not null) ? ReadingWrites(root.Root, context) : [];
             var returned = locals.Failures.Any() ? OwnershipAnalyzer.UnownedReturns(context, root).Select(pair => pair.Returned).ToHashSet<Expression>(ReferenceEqualityComparer.Instance) : [];
-            foreach(var (local, site, initializer) in locals.Failures.Where(failure => !refused.Contains(failure.Site) && !returned.Contains(failure.Site)
+            var reported = locals.Failures.Any() ? ReportedElsewhere(root.Root) : [];
+            foreach(var (local, site, initializer) in locals.Failures.Where(failure => !refused.Contains(failure.Site) && !returned.Contains(failure.Site) && !reported.Contains(failure.Site)
                 && !(failure.Site is InvocationExpression call && ThisTiers.ReceiverOf(call) is { } receiver && refused.Contains(receiver))
                 && !(locals.PatternOf(failure.Local) is not null && reading.Contains(failure.Site))))
             {
@@ -44,6 +46,39 @@ internal sealed class TierInferenceAnalyzer : IProgramAnalyzer
             .ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
         sites.UnionWith(nodes.OfType<InvocationExpression>().Where(call => ThisTiers.ReceiverOf(call) is { } receiver && ReceiverSites.Copied(receiver, narrowed) is not null));
         return sites;
+    }
+
+    /// <summary>
+    /// A use of a local inside a closure that may not capture it is <see cref="EscapeAnalyzer"/>'s one report, and a use inside an
+    /// exchange or store <see cref="ExchangeAnalyzer"/> refuses as one operand holding the other is that refusal's.
+    /// </summary>
+    private static HashSet<Expression> ReportedElsewhere(object root)
+    {
+        var found = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        var nodes = BodyWalker.DescendantsAndSelf(root).ToList();
+
+        foreach(var node in nodes)
+        {
+            (var parameters, var inside) = node switch
+            {
+                LambdaExpression { IsStatic: false } lambda => (lambda.Parameters, Captures.Inside(lambda)),
+                LocalFunctionStatement { Function.Modifiers.IsStatic: false } function => (function.Parameters, Captures.Inside(function)),
+                _ => (null, null),
+            };
+
+            if(parameters is not null && inside is not null)
+            {
+                var own = Captures.OwnNames(parameters, inside);
+                found.UnionWith(inside.OfType<LocalReferenceExpression>().Where(reference => !own.Contains(reference.Local) && EscapeAnalyzer.Refused(reference.Local, every: true)));
+            }
+        }
+
+        foreach(var refused in ExchangeAnalyzer.Overlapping(nodes, _ => LocalOwnership.For(root)))
+        {
+            found.UnionWith(BodyWalker.DescendantsAndSelf(refused).OfType<Expression>());
+        }
+
+        return found;
     }
 
     private static bool Copied(Expression location, IReadOnlyDictionary<LocalVariable, Expression> narrowed)

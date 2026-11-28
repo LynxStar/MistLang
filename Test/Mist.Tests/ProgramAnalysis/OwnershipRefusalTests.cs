@@ -375,17 +375,17 @@ public sealed class OwnershipRefusalTests
     }
 
     /// <summary>
-    /// Refused twice, as a call through `this` already is: the site names the parameter, the
-    /// declaration names what the body needs.
+    /// Refused once, at the declaration, as a call through `this` is: the declaration names what
+    /// the body needs, and the lend is the same mistake.
     /// </summary>
     [Theory]
     [InlineData("this-lend-frozen-to-borrowed")]
     [InlineData("this-lend-readonly-ref-to-frozen")]
-    public void ThisLentPastItsDeclaredTier_IsRefusedAtTheLendAndTheDeclaration(string caseName)
+    public void ThisLentPastItsDeclaredTier_IsRefusedOnceAtTheDeclaration(string caseName)
     {
         var ids = new OwnershipFragments().Analyze(caseName).Select(diagnostic => diagnostic.Number.Value).Order().ToList();
 
-        Assert.Equal(new[] { "MIST0230", "MIST0232" }, ids);
+        Assert.Equal(new[] { "MIST0232" }, ids);
     }
 
     /// <summary>

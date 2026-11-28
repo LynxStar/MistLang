@@ -118,18 +118,23 @@ internal sealed partial class OwnershipFlow
 
     /// <summary>
     /// A local function's this-tier is inferred like a member's, which does not count handing <c>this</c> to an owned
-    /// parameter, so a call of one whose body does so moves <c>this</c> by reading the body.
+    /// parameter, so a call of one whose body does so, or calls a local function that does, moves <c>this</c> by reading the body.
     /// </summary>
-    private static bool HandsOnThis(Method method)
+    internal static bool HandsOnThis(Method method)
     {
-        return method is { DeclaringType: null, DeclaringBlock: null, Body: { } body } && BodyWalker.DescendantsAndSelf(body)
-            .SelectMany(node => CallArguments.Of(node, OwnedSlots.Clones) ?? [])
-            .Any(pair => pair.Taken is { Ownership: OwnershipKind.Owned, IsRef: false } && OwnershipAnalyzer.Unwrapped(pair.Argument) switch
+        return HandsOnThis(method, new HashSet<Method>(ReferenceEqualityComparer.Instance));
+    }
+
+    private static bool HandsOnThis(Method method, HashSet<Method> visiting)
+    {
+        return method is { DeclaringType: null, DeclaringBlock: null, Body: { } body } && visiting.Add(method) && BodyWalker.DescendantsAndSelf(body).Any(node =>
+            (CallArguments.Of(node, OwnedSlots.Clones) ?? []).Any(pair => pair.Taken is { Ownership: OwnershipKind.Owned, IsRef: false } && OwnershipAnalyzer.Unwrapped(pair.Argument) switch
             {
                 ThisExpression => true,
                 CloneExpression clone => LocalOwnership.IsElided(clone) && OwnershipAnalyzer.Unwrapped(clone.Source) is ThisExpression,
                 _ => false,
-            });
+            })
+            || (node is InvocationExpression { Receiver: MethodReferenceExpression, Method: { } callee } && HandsOnThis(callee, visiting)));
     }
 
     private bool Consumes(InvocationExpression invocation)

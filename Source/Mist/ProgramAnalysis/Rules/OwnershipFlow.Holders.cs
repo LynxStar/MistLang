@@ -46,7 +46,7 @@ internal sealed partial class OwnershipFlow
 
     private void JudgeSetterWrite(State state, Expression target, Place? holder, Expression? at)
     {
-        if(Setter(target) is not { } setter || holder is null || at is null || !OwnedSlots.IsOwnedValue(holder.Type) || ForeignMembers.Is(setter))
+        if(Setter(target) is not { } setter || holder is null || at is null || !OwnedSlots.IsOwnedValue(holder.Type) || ForeignMembers.Is(setter) || CapturedByClosure(holder.Root, at))
         {
             return;
         }
@@ -64,8 +64,7 @@ internal sealed partial class OwnershipFlow
                 continue;
             }
 
-            var current = StateOf(state, holder.Child(field));
-            if(current is Held.Moved or Held.Borrowed or Held.Frozen or Held.Copied)
+            if(Unavailable(state, holder.Child(field), FieldUse.Writes) is { } current)
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.FieldStateCall, at.Node, [at],
@@ -82,7 +81,19 @@ internal sealed partial class OwnershipFlow
         {
             MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false, Setter: not null } property } } => property,
             PropertyReferenceExpression { Property: { Modifiers.IsStatic: false, Setter: not null } property } => property,
+            ExtensionPropertyAccessExpression { Property: { Setter: not null } property } => property,
             IndexExpression { Indexer: { Setter: not null } indexer } => indexer,
+            _ => null,
+        };
+    }
+
+    private static Expression? SetterHolder(Expression target)
+    {
+        return target switch
+        {
+            MemberAccessExpression { Receiver: var receiver } => receiver,
+            ExtensionPropertyAccessExpression { Receiver: var receiver } => receiver,
+            IndexExpression { Indexer: { } indexer, Receiver: var receiver } when !ForeignMembers.Is(indexer) => receiver,
             _ => null,
         };
     }

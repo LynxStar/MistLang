@@ -227,6 +227,11 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
     {
         var blocks = PatternBindings.Homes(root);
 
+        foreach(var scope in BodyWalker.DescendantsAndSelf(root).OfType<WithBlockStatement>().Where(scope => scope.Binding is not null))
+        {
+            blocks[scope.Binding!] = scope.Body;
+        }
+
         foreach(var block in BodyWalker.DescendantsAndSelf(root).OfType<Block>())
         {
             foreach(var declaration in block.Statements.OfType<LocalDeclarationStatement>())

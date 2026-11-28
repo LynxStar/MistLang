@@ -158,7 +158,7 @@ public sealed class ExtensionReceiverTierTests
 
         var found = Diagnose(member.Body!, member).Select(diagnostic => diagnostic.Number.Value).Order();
 
-        Assert.Equal(["MIST0230", "MIST0232"], found);
+        Assert.Equal(["MIST0232"], found);
         Assert.Equal(found, Diagnose(twin.Body!, twin).Select(diagnostic => diagnostic.Number.Value).Order());
     }
 

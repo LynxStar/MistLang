@@ -257,8 +257,9 @@ internal sealed partial class OwnershipFlow(
                 return state with { Unentered = state.Unentered.Remove(entered) };
 
             case { Kind: FlowStepKind.Introduce, Node: WithBlockStatement introduced, Variable: { } binding }:
+                var entering = state;
                 state = Install(BindValue(state, binding, introduced.Value, introduced), introduced);
-                return Takes(introduced, binding) ? MovedSources(introduced.Value).Aggregate(state, (current, source) => Move(current, source, introduced.Value)) : LeaseBinding(state, introduced, binding);
+                return Takes(introduced, binding) ? MovedSources(introduced.Value).Aggregate(state, (current, source) => Move(current, source, introduced.Value, entering)) : LeaseBinding(state, introduced, binding);
 
             case { Kind: FlowStepKind.Introduce, Node: TupleDeconstructionStatement deconstruction, Variable: { } target }:
                 return Introduced(state, deconstruction, target);
@@ -295,7 +296,7 @@ internal sealed partial class OwnershipFlow(
 
                 if(Consumes(invocation))
                 {
-                    foreach(var held in ReceiverPlaces(invocation).Where(Tracked))
+                    foreach(var held in ReceiverPlaces(invocation).Where(Tracked).Where(place => !MoveRefused(state, place)))
                     {
                         state = state with { Moved = Without(state.Moved, held).SetItem(held, new Moved(invocation.Node, IsDrop(invocation))) };
                     }
@@ -377,7 +378,8 @@ internal sealed partial class OwnershipFlow(
     private State MoveArguments(State state, object call)
     {
         var pairs = CallArguments.Of(call, OwnedSlots.Clones) ?? [];
-        var lent = new List<Place>();
+        var lent = call is InvocationExpression invocation && ReceiverAction(invocation, tiers) is Action.Borrow or Action.Freeze or Action.View
+            ? ReceiverPlaces(invocation).ToList() : [];
 
         foreach(var (argument, _, taken) in pairs)
         {
@@ -462,11 +464,21 @@ internal sealed partial class OwnershipFlow(
         return Has(state, place, Lease.Borrowed) ? state with { Complained = state.Complained.Add(place) } : state;
     }
 
-    private State Move(State state, Place place, Expression at)
+    private State Move(State state, Place place, Expression at, State? judged = null)
     {
-        return Tracked(place) && !EndsTested(place, at, Action.Move) && !(place is { IsRoot: true, Via.IsEmpty: true } && DeclaredLease(place.Root))
+        return Tracked(place) && !EndsTested(place, at, Action.Move) && !(place is { IsRoot: true, Via.IsEmpty: true } && DeclaredLease(place.Root)) && !MoveRefused(judged ?? state, place)
             ? state with { Moved = Without(state.Moved, place).SetItem(place, new Moved(at, Dropped: false)) }
             : state;
+    }
+
+    /// <summary>
+    /// A move the judge refuses for what holds the place (an installation, a loan, a lease of it or of a field below it)
+    /// moves nothing, so a later use of the place is not reported a second time as a use after a move.
+    /// </summary>
+    private bool MoveRefused(State state, Place place)
+    {
+        return InstalledHit(state, place) is not null || LoanAccess(state, place) is not null || place.AncestorsAndSelf().Any(candidate => Has(state, candidate, Lease.Borrowed))
+            || Lent(state, place, Action.Move, evaluated: true) is not null || Blocking(state, place, Action.Move) is not null;
     }
 
     private static State Forget(State state, LocalVariable local)

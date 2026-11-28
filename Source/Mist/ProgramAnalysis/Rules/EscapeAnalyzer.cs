@@ -86,7 +86,7 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
 
     private static bool SpendsThis(InvocationExpression call, ThisTiers tiers, bool built)
     {
-        return call.Method is { Modifiers.IsStatic: false } callee
+        return call.Method is { Modifiers.IsStatic: false } callee && (callee.DeclaringType is not null || callee.DeclaringBlock is not null)
             && (call.Receiver is MethodReferenceExpression || (ThisTiers.ReceiverOf(call) is { } receiver && OwnershipAnalyzer.Unwrapped(receiver) is ThisExpression))
             && (ThisTiers.DropsReceiver(callee) || (!built && tiers.Required(callee) == ThisTier.Owned));
     }

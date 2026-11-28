@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -10,6 +11,16 @@ internal sealed class LeaseWriteAnalyzer : IProgramAnalyzer
     {
         var tiers = new ThisTiers();
         var readings = new Dictionary<object, LeaseWrites>(ReferenceEqualityComparer.Instance);
+        var statements = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
+        foreach(var assignment in context.Nodes.OfType<AssignmentExpression>())
+        {
+            if(Exchanges.TakeOf(assignment) is { } take)
+            {
+                statements[take] = assignment;
+            }
+        }
+
+        var reported = new HashSet<(object, string)>();
 
         foreach(var node in context.Nodes)
         {
@@ -26,7 +37,7 @@ internal sealed class LeaseWriteAnalyzer : IProgramAnalyzer
                     readings[root] = reading;
                 }
 
-                if(reading.Through(write.Location) is { } lease)
+                if(reading.Through(write.Location) is { } lease && reported.Add((statements.GetValueOrDefault(node) ?? node, lease.Lease)))
                 {
                     context.Report(
                         ProgramAnalysisDiagnostics.WriteThroughReadingLease, write.Location.Node, [write.Location],

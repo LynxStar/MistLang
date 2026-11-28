@@ -366,7 +366,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
         var given = argument is ThisExpression ? tiers.Provided(argument, context.MemberOf(call), context.RootOf(call))
             : judged.Count == leaves.Count ? locals.Lends(argument) : judged.Min(locals.Lends);
 
-        if(given >= required)
+        if(given >= required || ReportedAsThisTierInsufficient(context, tiers, call, argument))
         {
             return;
         }

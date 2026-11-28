@@ -41,7 +41,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         JudgeClosings(context, inference, promises);
     }
 
-    private static void Walk(object node, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises)
+    private static void Walk(object node, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises, object? judged = null)
     {
         if(node is Block { IsReadonly: true } block)
         {
@@ -55,11 +55,14 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             frame = entered;
         }
 
-        Judge(node, frame, context, inference, promises);
+        if(!ReferenceEquals(node, judged))
+        {
+            Judge(node, frame, context, inference, promises);
+        }
 
         foreach(var child in BodyWalker.ChildrenOf(node))
         {
-            Walk(child, frame, context, inference, promises);
+            Walk(child, frame, context, inference, promises, node is AssignmentExpression assignment && Exchanges.TakeOf(assignment) is { } take ? take : judged);
         }
     }
 
@@ -86,6 +89,10 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
         switch(node)
         {
+            case AssignmentExpression assignment when Exchanges.TakeOf(assignment) is { } take:
+                JudgeExchange([(assignment.Target, assignment.Value), .. Exchanges.Stores(take)], frame, context, inference);
+                break;
+
             case AssignmentExpression assignment:
                 foreach(var (target, value) in Deconstructions.Pairs(assignment))
                 {
@@ -95,11 +102,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                 break;
 
             case SwapExpression or ReplaceExpression:
-                foreach(var (target, value) in Exchanges.Stores(node))
-                {
-                    JudgeAssignment(target, value, frame, context, inference);
-                }
-
+                JudgeExchange(Exchanges.Stores(node), frame, context, inference);
                 break;
 
             case CompoundAssignmentExpression compound:
@@ -416,6 +419,20 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         var named = value is LocalReferenceExpression local ? $"'{local.Local.Name}'" : "the value";
 
         context.Report(ProgramAnalysisDiagnostics.PureScopeStoresUnowned, value.Node, [value], new NameValue(named), new NameValue($"readonly {frame.Describe()}"), new NameValue(origin));
+    }
+
+    private static void JudgeExchange(IEnumerable<(Expression Target, Expression Value)> stores, Frame frame, AnalysisContext context, PurityInference inference)
+    {
+        var refused = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+
+        foreach(var (target, value) in stores)
+        {
+            if(target is not MemberAccessExpression { Receiver: var receiver } || Written(target) is null || ReadonlyParameterReceivers.RootOf(receiver) is not { } parameter
+                || refused.Add(parameter.Local))
+            {
+                JudgeAssignment(target, value, frame, context, inference);
+            }
+        }
     }
 
     private static void JudgeAssignment(

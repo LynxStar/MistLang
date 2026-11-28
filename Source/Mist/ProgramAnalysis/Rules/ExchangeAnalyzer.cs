@@ -18,6 +18,71 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
 {
     public string Id => "exchange-operators";
 
+    public static IEnumerable<(Expression At, Expression Target, Expression Holder)> HolderStores(IEnumerable<object> nodes, Func<object, LocalOwnership> locals)
+    {
+        var referents = Referents(nodes);
+        var scrutinees = Scrutinees(nodes);
+        Expression? holder(LocalVariable local)
+        {
+            return referents.GetValueOrDefault(local) ?? scrutinees.GetValueOrDefault(local);
+        }
+
+        foreach(var node in nodes)
+        {
+            var stores = node switch
+            {
+                AssignmentExpression assignment when Exchanges.TakeOf(assignment) is null => Deconstructions.Pairs(assignment),
+                ReplaceExpression { IsTake: false } replace => [(replace.Slot, replace.Value)],
+                _ => [],
+            };
+
+            foreach(var (target, value) in stores)
+            {
+                if(target is MemberAccessExpression or FieldReferenceExpression or IndexExpression && ExchangeDecision.HolderStored(target, value, locals(node), holder) is { } held)
+                {
+                    yield return ((Expression)node, target, held);
+                }
+            }
+        }
+    }
+
+    public static IEnumerable<Expression> Overlapping(IReadOnlyList<object> nodes, Func<object, LocalOwnership> locals)
+    {
+        var referents = Referents(nodes);
+        var scrutinees = Scrutinees(nodes);
+        Expression? referent(LocalVariable local)
+        {
+            return referents.GetValueOrDefault(local);
+        }
+
+        Expression? holder(LocalVariable local)
+        {
+            return referents.GetValueOrDefault(local) ?? scrutinees.GetValueOrDefault(local);
+        }
+
+        foreach(var node in nodes)
+        {
+            var overlaps = node switch
+            {
+                SwapExpression swap => OwnedSlots.IsOwnedValue(swap.Left.Type) && ExchangeDecision.NotAnOperand(swap.Left) is null && ExchangeDecision.NotAnOperand(swap.Right) is null
+                    && Overlaps(swap, referent, holder),
+                AssignmentExpression assignment when Exchanges.TakeOf(assignment) is { } take => ExchangeDecision.NotAnOperand(assignment.Target) is null && ExchangeDecision.NotAnOperand(take.Slot) is null
+                    && (ExchangeDecision.SameLocation(assignment.Target, take.Slot, referent) || (OwnedSlots.IsOwnedValue(take.Slot.Type) && ExchangeDecision.Holds(take.Slot, assignment.Target, holder))),
+                _ => false,
+            };
+
+            if(overlaps)
+            {
+                yield return (Expression)node;
+            }
+        }
+
+        foreach(var store in HolderStores(nodes, locals))
+        {
+            yield return store.At;
+        }
+    }
+
     public static bool Refuses(AnalysisContext context, Expression exchange, Expression location)
     {
         var referents = Referents(context);
@@ -45,7 +110,12 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
 
     private static Dictionary<LocalVariable, Expression> Scrutinees(AnalysisContext context)
     {
-        return PatternBindings.Sites(context.Nodes).Where(site => site is { Moves: false, Nested: false, Pattern: TypeTestPattern })
+        return Scrutinees(context.Nodes);
+    }
+
+    private static Dictionary<LocalVariable, Expression> Scrutinees(IEnumerable<object> nodes)
+    {
+        return PatternBindings.Sites(nodes).Where(site => site is { Moves: false, Nested: false, Pattern: TypeTestPattern })
             .DistinctBy(site => site.Binding).ToDictionary(site => site.Binding, site => site.Scrutinee);
     }
 
@@ -69,9 +139,22 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
         }
 
         var slots = new Slots(context, new ThisTiers(), referent);
+        var holderStores = new Dictionary<object, (Expression At, Expression Target, Expression Holder)>(ReferenceEqualityComparer.Instance);
+        foreach(var store in HolderStores(context.Nodes, node => LocalOwnership.For(context.RootOf(node) ?? node)))
+        {
+            holderStores[store.At] = store;
+        }
+
+        var written = WrittenThroughReadingLease(context);
 
         foreach(var node in context.Nodes)
         {
+            if(holderStores.TryGetValue(node, out var stored))
+            {
+                Overlap(context, stored.At, node is ReplaceExpression ? "replace between" : "store between", stored.Target, stored.Holder);
+                continue;
+            }
+
             switch(node)
             {
                 case SwapExpression swap:
@@ -83,23 +166,29 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
                     }
                     else
                     {
-                        var refused = slots.Judge(swap, swap.Left, "swap");
-                        _ = slots.Judge(swap, swap.Right, "swap", refused);
+                        var refused = left ? slots.Judge(swap, swap.Left, "swap") : null;
+                        if(right)
+                        {
+                            _ = slots.Judge(swap, swap.Right, "swap", refused);
+                        }
                     }
 
                     break;
 
                 case ReplaceExpression replace:
-                    if(Judge(context, replace.Slot, replace.IsTake ? "take from" : "replace", replace.IsTake ? ":=" : "=:"))
+                    if(Judge(context, replace.Slot, replace.IsTake ? "take from" : "replace", replace.IsTake ? ":=" : "=:") && !replace.IsTake && !written.Contains(replace))
                     {
-                        _ = slots.Judge(replace, replace.Slot, replace.IsTake ? "take from" : "replace");
+                        _ = slots.Judge(replace, replace.Slot, "replace");
                     }
 
                     break;
 
                 case AssignmentExpression assignment when Exchanges.TakeOf(assignment) is { } take:
-                    if(!Judge(context, assignment.Target, "take into", ":=") || ExchangeDecision.NotAnOperand(take.Slot) is not null)
+                    var into = Judge(context, assignment.Target, "take into", ":=");
+                    var from = ExchangeDecision.NotAnOperand(take.Slot) is null;
+                    if(!into || !from)
                     {
+                        _ = from ? slots.Judge(take, take.Slot, "take from") : null;
                         break;
                     }
 
@@ -113,7 +202,8 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
                     }
                     else
                     {
-                        _ = slots.Judge(assignment, assignment.Target, "take into");
+                        var refused = slots.Judge(assignment, assignment.Target, "take into");
+                        _ = slots.Judge(take, take.Slot, "take from", refused);
                     }
 
                     break;
@@ -121,9 +211,46 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
         }
     }
 
+    /// <summary>
+    /// The replaces whose result is stored into a location <see cref="LeaseWriteAnalyzer"/> refuses through a reading lease of
+    /// the same root as the replaced slot: the statement is one mistake, reported at its target.
+    /// </summary>
+    private static HashSet<ReplaceExpression> WrittenThroughReadingLease(AnalysisContext context)
+    {
+        var found = new HashSet<ReplaceExpression>(ReferenceEqualityComparer.Instance);
+        var tiers = new ThisTiers();
+
+        foreach(var assignment in context.Nodes.OfType<AssignmentExpression>())
+        {
+            if(Exchanges.Unconverted(assignment.Value) is ReplaceExpression { IsTake: false } replace && context.RootOf(assignment) is { } root
+                && RootLocal(assignment.Target) is { } target && ReferenceEquals(target, RootLocal(replace.Slot)) && new LeaseWrites(root, tiers).Through(assignment.Target) is not null)
+            {
+                _ = found.Add(replace);
+            }
+        }
+
+        return found;
+    }
+
+    private static LocalVariable? RootLocal(Expression location)
+    {
+        var current = OwnershipAnalyzer.Unwrapped(location);
+        while(current is MemberAccessExpression { Receiver: var receiver })
+        {
+            current = OwnershipAnalyzer.Unwrapped(receiver);
+        }
+
+        return current is LocalReferenceExpression { Local: var local } ? local : null;
+    }
+
     private static Dictionary<LocalVariable, Expression> Referents(AnalysisContext context)
     {
-        return context.Nodes.OfType<LocalDeclarationStatement>()
+        return Referents(context.Nodes);
+    }
+
+    private static Dictionary<LocalVariable, Expression> Referents(IEnumerable<object> nodes)
+    {
+        return nodes.OfType<LocalDeclarationStatement>()
             .Where(declaration => declaration.Local is { IsRef: true, Parameter: null } && declaration.Initializer is not null)
             .DistinctBy(declaration => declaration.Local)
             .ToDictionary(declaration => declaration.Local, declaration => declaration.Initializer!);

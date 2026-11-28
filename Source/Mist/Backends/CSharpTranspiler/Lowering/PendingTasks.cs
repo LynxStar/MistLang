@@ -112,7 +112,7 @@ internal static class PendingTasks
 
             foreach(var producer in BodyWalker.DescendantsAndSelf(root).OfType<Expression>().Where(Producers.Is))
             {
-                var lent = PendingLoans.Operands(producer, tiers, owner);
+                var lent = PendingLoans.Operands(producer, tiers, owner, parents);
                 if(lent.Count == 0)
                 {
                     continue;
@@ -150,6 +150,12 @@ internal static class PendingTasks
     {
         foreach(var operand in lent)
         {
+            if(PendingLoans.Temporary(operand.Operand) is { } scope)
+            {
+                _ = !Within(holder, scope.Body, scopes, parents) && decided.Settled.Add(producer);
+                continue;
+            }
+
             if(operand.Operand is not { } lending || Lender(lending, leased) is not { } lender)
             {
                 continue;
@@ -177,6 +183,27 @@ internal static class PendingTasks
                     var unguarded = decided.Unguarded.TryGetValue(producer, out var found) ? found : decided.Unguarded[producer] = [];
                     unguarded.Add(holder);
                 }
+            }
+        }
+    }
+
+    private static bool Within(LocalVariable holder, Block body, Dictionary<LocalVariable, Declared> scopes, IReadOnlyDictionary<object, object> parents)
+    {
+        if(holder.Parameter is not null || !scopes.TryGetValue(holder, out var held))
+        {
+            return false;
+        }
+
+        for(var node = held.Container; ; node = parents[node])
+        {
+            if(ReferenceEquals(node, body))
+            {
+                return true;
+            }
+
+            if(!parents.ContainsKey(node))
+            {
+                return false;
             }
         }
     }

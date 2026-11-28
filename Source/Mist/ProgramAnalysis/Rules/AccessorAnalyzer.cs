@@ -24,9 +24,12 @@ internal sealed class AccessorAnalyzer : IProgramAnalyzer
     public void Analyze(AnalysisContext context)
     {
         var nested = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var operands = new HashSet<object>(ReferenceEqualityComparer.Instance);
 
         foreach(var node in context.Nodes)
         {
+            operands.UnionWith(ExchangeOperands(node).Where(operand => ExchangeDecision.NotAnOperand(operand) is not null));
+
             switch(node)
             {
                 case LambdaExpression lambda:
@@ -39,7 +42,7 @@ internal sealed class AccessorAnalyzer : IProgramAnalyzer
             }
         }
 
-        foreach(var node in context.Nodes)
+        foreach(var node in context.Nodes.Where(node => !operands.Contains(node)))
         {
             switch(node)
             {
@@ -75,6 +78,21 @@ internal sealed class AccessorAnalyzer : IProgramAnalyzer
                     break;
             }
         }
+    }
+
+    /// <summary>
+    /// An exchange operand that is no storage location is <see cref="ExchangeAnalyzer"/>'s one report, so its accessors are not
+    /// judged a second time.
+    /// </summary>
+    private static IEnumerable<Expression> ExchangeOperands(object node)
+    {
+        return node switch
+        {
+            SwapExpression swap => [swap.Left, swap.Right],
+            ReplaceExpression replace => [replace.Slot],
+            AssignmentExpression assignment when Exchanges.TakeOf(assignment) is not null => [assignment.Target],
+            _ => [],
+        };
     }
 
     private static void Judge(AnalysisContext context, Use use, Slot slot, Construction construction)

@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -10,7 +11,8 @@ namespace Mist.Tests.Backend;
 
 /// <summary>
 /// What a holder releases: a with block a value of a type parameter under a discipline or owned, a completed value task the
-/// result nobody took, and a type under any discipline, or owned, every droppable field and automatic property it holds.
+/// result nobody took (a default one holds none, and a task, awaitable again, is left alone), and a type under any
+/// discipline, or owned, every droppable field and automatic property it holds.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class HeldReleaseDecisionTests
@@ -33,14 +35,17 @@ public sealed class HeldReleaseDecisionTests
     }
 
     [Theory]
-    [InlineData(true, true, "v.AsTask().GetAwaiter().GetResult().Drop();")]
-    [InlineData(true, false, "(await v).Drop();")]
-    [InlineData(false, true, "MistTasks.Complete(v);")]
-    [InlineData(false, false, "await v;")]
-    public void CompletingAValueTaskReleasesTheResultNobodyTook(bool linearResult, bool blocking, string expected)
+    [InlineData(true, true, true, "if (v.AsTask().GetAwaiter().GetResult() is { } __e1) { __e1.Drop(); }")]
+    [InlineData(true, true, false, "if ((await v) is { } __e1) { __e1.Drop(); }")]
+    [InlineData(true, false, true, "MistTasks.Complete(v);")]
+    [InlineData(true, false, false, "await v;")]
+    [InlineData(false, true, true, "MistTasks.Complete(v);")]
+    [InlineData(false, true, false, "await v;")]
+    public void CompletingAValueTaskReleasesTheResultNobodyTook(bool valueTask, bool linearResult, bool blocking, string expected)
     {
-        var definition = ((ConstructedType)f.ValueTask).Definition;
+        var definition = ((ConstructedType)(valueTask ? f.ValueTask : f.Task)).Definition;
         var task = f.Model.Interner.GetOrCreateConstructedType(definition, [linearResult ? f.Token : f.Int32]);
+        BodyEmitter.ResetTemporaries();
 
         Assert.Equal(expected, TaskReleases.Completion("v", task, blocking));
     }

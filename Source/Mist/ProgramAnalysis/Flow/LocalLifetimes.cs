@@ -99,7 +99,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
         if(owners.Count == 0 && owners.Declarations.Count == 0)
         {
-            return overwrites.Count > 0 || BodyWalker.DescendantsAndSelf(root).OfType<WithBlockStatement>().Any()
+            return overwrites.Count > 0 || method is Constructor || BodyWalker.DescendantsAndSelf(root).OfType<WithBlockStatement>().Any()
                 ? new LifetimePlan(owners.Declarations) { Ownership = LocalOwnership.For(root), Overwrites = overwrites, Member = method }
                 : LifetimePlan.Empty;
         }
@@ -248,7 +248,8 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
         foreach(var (owner, owned, at) in Changes(state, step))
         {
-            var passed = !owned && entry is not CallEntry.Certain && !(call?.Receiver is MemberAccessExpression { Receiver: var receiver } && ReferenceEquals(receiver, at));
+            var passed = !owned && entry is not CallEntry.Certain && !(call?.Receiver is MemberAccessExpression { Receiver: var receiver }
+                && (ReferenceEquals(receiver, at) || Rules.OwnershipAnalyzer.Selected(receiver).Any(leaf => ReferenceEquals(leaf, at))));
             plan.Mark(at, owner, owned, passed && entry is CallEntry.Absentable ? call : null);
 
             if(passed && state.TryGetValue(owner, out var holding) && holding.HasFlag(Holding.Owned))
@@ -441,10 +442,14 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                     yield return passed;
                 }
 
-                if(ThisTiers.ReceiverOf(invocation) is { } receiver && Source(receiver, state) is { } dropped
-                    && (invocation is { Method.Name: "Drop", Receiver: MemberAccessExpression } || ConsumesReceiver(invocation, tiers)))
+                if(ThisTiers.ReceiverOf(invocation) is { } receiver
+                    && (invocation is { Method.Name: "Drop", Receiver: MemberAccessExpression } || ConsumesReceiver(invocation, tiers))
+                    && Moves(receiver, state).ToList() is { Count: > 0 } dropped)
                 {
-                    yield return (dropped, false, receiver);
+                    foreach(var (owner, at) in dropped)
+                    {
+                        yield return (owner, false, at);
+                    }
                 }
                 else if(invocation is { Receiver: MethodReferenceExpression, Method: { } callee } && (callee.DeclaringType ?? (object?)callee.DeclaringBlock) is not null
                     && (ThisTiers.DropsReceiver(callee) || ConsumesReceiver(invocation, tiers))

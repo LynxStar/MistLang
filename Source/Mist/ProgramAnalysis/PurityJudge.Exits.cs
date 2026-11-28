@@ -174,34 +174,17 @@ internal static partial class PurityJudge
         if(member is Method { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: ConcreteType { IsIntrinsic: false } owner, DeclarationNode: { } declared } dropping
             && ReferenceEquals(dropping.Body, root))
         {
-            foreach(var field in owner.FieldsList.Where(field => !field.Modifiers.IsStatic))
+            foreach(var slot in InstanceStorage.Of(owner))
             {
-                if(LocalLifetimes.IsTracked(field.Type)
-                    ? planned().ReleaseOf(field) == LifetimeRelease.None
-                    : Moved(nodes, moved => moved switch
-                    {
-                        FieldReferenceExpression reference => ReferenceEquals(reference.Field, field),
-                        MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => ReferenceEquals(found.Field, field),
-                        _ => false,
-                    }))
+                bool named(Expression moved)
                 {
-                    continue;
+                    return EndedValues.Names(moved, slot.Member);
                 }
 
-                foreach(var (drop, _) in FieldDrops(field.Type, owner, closing: null, []))
-                {
-                    yield return new ExitDrop(field.Name, drop, declared, IsAwait: false);
-                }
-            }
-
-            foreach(var slot in InstanceStorage.Of(owner).Where(slot => slot.Property is not null))
-            {
-                if(Moved(nodes, moved => moved switch
-                {
-                    PropertyReferenceExpression reference => ReferenceEquals(reference.Property, slot.Property),
-                    MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult found } => ReferenceEquals(found.Property, slot.Property),
-                    _ => false,
-                }))
+                if(LocalLifetimes.IsTracked(slot.Type) ? planned().ReleaseOf(slot.Member) == LifetimeRelease.None
+                    : OwnedTypes.DisciplineOf(slot.Type) is SubstructuralDiscipline.Relevant
+                        ? HandedThroughout.Holds(dropping.Body!, statement => Moved([.. BodyWalker.DescendantsAndSelf(statement)], named))
+                        : Moved(nodes, named))
                 {
                     continue;
                 }
@@ -449,9 +432,9 @@ internal static partial class PurityJudge
     private static IEnumerable<(Method Drop, bool IsAwait)> FieldDrops(IMistType stored, ConcreteType holder, ConstructedType? closing, HashSet<ConcreteType> visited)
     {
         var declaredType = stored is not TypeParameter && UnionMembers.Union(stored) is { } union && OptionalUnion.InnerType(union) is TypeParameter inner ? inner : stored;
-        var held = declaredType is TypeParameter parameter && IsDroppable(parameter) ? Closed(parameter, holder, closing) : stored;
+        var held = declaredType is TypeParameter parameter && IsHeldDroppable(parameter) ? Closed(parameter, holder, closing) : stored;
 
-        if(held is TypeParameter && declaredType is TypeParameter declared && IsDroppable(declared))
+        if(held is TypeParameter && declaredType is TypeParameter declared && IsHeldDroppable(declared))
         {
             yield return (UnknownDrop, false);
             yield break;
@@ -471,6 +454,11 @@ internal static partial class PurityJudge
         {
             Kind: TypeParameterConstraintKind.Linear or TypeParameterConstraintKind.Affine or TypeParameterConstraintKind.Relevant,
         });
+    }
+
+    private static bool IsHeldDroppable(TypeParameter parameter)
+    {
+        return IsDroppable(parameter) || parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Owned });
     }
 
     private static IMistType Closed(IMistType declared, MemberType definition, ConstructedType? closing)

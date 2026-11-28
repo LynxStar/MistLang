@@ -36,6 +36,25 @@ public sealed class StoredValueLifetimeTests
     }
 
     [Theory]
+    [InlineData(true, "Guarded")]
+    [InlineData(false, "None")]
+    public void ACoalescingStoreIntoAFieldMovesItsValueOnlyWhereTheFieldWasEmpty(bool coalescing, string expected)
+    {
+        var slot = new Field("Slot", f.Optional(f.Token), OwnershipKind.Unrestricted, default) { DeclaringType = f.Holder };
+        f.Holder.FieldsList.Add(slot);
+        var k = Tiered("k", f.Token);
+        var target = new MemberAccessExpression(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), f.Holder), "Slot", slot.Type, member: new FieldResult(slot, f.Holder, []));
+        var fill = new Method("Fill", f.Void, [k], default)
+        {
+            DeclaringType = f.Holder,
+            Body = HandBuiltModel.Block(Run(new AssignmentExpression(HandBuiltModel.Node(), target, Ref(k), f.Token, coalescing))),
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+
+        Assert.Equal(Enum.Parse<LifetimeRelease>(expected), LocalLifetimes.Plan(fill.Body!, fill).ReleaseOf(k));
+    }
+
+    [Theory]
     [InlineData("stores", "None")]
     [InlineData("fills", "Guarded")]
     [InlineData("lends", "AtExit")]

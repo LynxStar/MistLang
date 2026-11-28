@@ -6,6 +6,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
@@ -70,7 +71,7 @@ internal static partial class BodyEmitter
 
         var (owner, release) = LifetimeLowering.Active.Replaced(assignment) is var (planned, owed) ? (planned, owed)
             : assignment.Target is LocalReferenceExpression { Local: var kept } && LifetimeLowering.IsReleasedAtExit(kept) ? (null, LifetimeRelease.AtExit)
-            : TaskReleases.HeldField(assignment.Target) is { } field && !LifetimeLowering.Active.Covers(field) ? (null, LifetimeRelease.AtExit)
+            : TaskReleases.HeldField(assignment.Target) is { } field && !LifetimeLowering.Active.Covers(field) && !FirstStored(assignment) ? (null, LifetimeRelease.AtExit)
             : ((object?)null, LifetimeRelease.None);
 
         if(release is LifetimeRelease.None)
@@ -129,6 +130,11 @@ internal static partial class BodyEmitter
         }
 
         return true;
+    }
+
+    private static bool FirstStored(AssignmentExpression assignment)
+    {
+        return LifetimeLowering.Active.Member is Constructor constructor && EndedValues.StoreOf(constructor, assignment) is ConstructorStore.First;
     }
 
     private static string WholePart(string old, InstanceStorage slot, EndGuard guard)

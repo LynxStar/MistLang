@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -87,9 +88,9 @@ internal sealed class LifetimeOwners
 
             if(method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false } && holder is not null)
             {
-                foreach(var field in holder.FieldsList.Where(field => !field.Modifiers.IsStatic && LocalLifetimes.IsHeld(field.Type)))
+                foreach(var slot in InstanceStorage.Of(holder).Where(slot => LocalLifetimes.IsHeld(slot.Type)))
                 {
-                    owners.Enter(field, root);
+                    owners.Enter(slot.Member, root);
                 }
             }
         }
@@ -249,6 +250,7 @@ internal sealed class LifetimeOwners
             LocalVariable local => LocalLifetimes.IsHeld(local.Type),
             Parameter parameter => LocalLifetimes.IsHeld(parameter.Type),
             Field field => LocalLifetimes.IsHeld(field.Type),
+            Property property => LocalLifetimes.IsHeld(property.Type),
             Expression expression => LocalLifetimes.IsHeld(expression.Type),
             Method { DeclaringType: { } declaring } => LocalLifetimes.IsHeld(declaring),
             _ => false,
@@ -292,10 +294,12 @@ internal sealed class LifetimeOwners
 
     private object? FieldOf(Expression expression)
     {
-        var field = expression switch
+        object? field = expression switch
         {
             FieldReferenceExpression reference => reference.Field,
             MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => found.Field,
+            PropertyReferenceExpression reference => reference.Property,
+            MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult found } => found.Property,
             _ => null,
         };
 
@@ -363,7 +367,7 @@ internal sealed class LifetimeOwners
 
     private void Scope(WithBlockStatement scope)
     {
-        if(locals.IsView(scope.Value))
+        if(locals.IsView(scope.Value) || IsRelevantParameter(scope.Value.Type))
         {
             return;
         }
@@ -395,6 +399,15 @@ internal sealed class LifetimeOwners
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// A relevant value a with installs keeps its holder's own release at scope exit (drop-semantics 5.10), as a closed
+    /// relevant type's does, so the scope releases its installed instance without taking the holder's over.
+    /// </summary>
+    private static bool IsRelevantParameter(IMistType type)
+    {
+        return (OptionalUnion.InnerType(type) ?? type) is TypeParameter parameter && OwnedTypes.DisciplineOf(parameter) is SubstructuralDiscipline.Relevant;
     }
 
     /// <summary>

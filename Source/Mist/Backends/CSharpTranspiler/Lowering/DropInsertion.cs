@@ -164,40 +164,47 @@ internal static partial class DropInsertion
     }
 
     /// <summary>
-    /// The fields a DECLARED drop still owes, which is every droppable one its body does not hand on.
+    /// The storage a DECLARED drop still owes, which is every droppable slot its body does not hand on, in declaration order.
     /// A container's obligation does not end because the author wrote a Drop of their own -- what they
-    /// wrote is what happens IN ADDITION to releasing what it holds. A field returned out is moved, so
-    /// `Drop()` returning its own value releases nothing. A linear field is released on exactly the paths
-    /// that leave it held, as the plan says; any other droppable one keeps the whole-body approximation.
+    /// wrote is what happens IN ADDITION to releasing what it holds. A slot returned out is moved, so
+    /// `Drop()` returning its own value releases nothing. A linear slot is released on exactly the paths
+    /// that leave it held, as the plan says; a relevant one, whose drop may run more than once, unless every path hands it
+    /// on; any other droppable one keeps the whole-body approximation.
     /// </summary>
-    public static List<(Field Field, LifetimeRelease Release)> ReleasedFields(Method drop, ConcreteType type, LifetimePlan lifetimes)
+    public static List<(InstanceStorage Slot, LifetimeRelease Release)> ReleasedStorage(Method drop, ConcreteType type, LifetimePlan lifetimes)
     {
         if(drop is not { Name: "Drop", ParametersList.Count: 0 } || drop.Body is not { } body)
         {
             return [];
         }
 
-        var released = new List<(Field, LifetimeRelease)>();
+        var released = new List<(InstanceStorage, LifetimeRelease)>();
 
-        foreach(var field in DroppableFields(type))
+        foreach(var slot in DroppableStorage(type))
         {
-            var release = LocalLifetimes.IsHeld(field.Type)
-                ? lifetimes.ReleaseOf(field)
-                : body.Statements.Any(statement => Moves(statement, Field(field))) ? LifetimeRelease.None : LifetimeRelease.AtExit;
+            var named = slot.Field is { } field ? Field(field) : Property(slot.Property!);
+            var release = LocalLifetimes.IsHeld(slot.Type) ? lifetimes.ReleaseOf(slot.Member)
+                : OwnedTypes.DisciplineOf(slot.Type) is SubstructuralDiscipline.Relevant ? HandedThroughout.Holds(body, statement => Moves(statement, named)) ? LifetimeRelease.None : LifetimeRelease.AtExit
+                : body.Statements.Any(statement => Moves(statement, named)) ? LifetimeRelease.None : LifetimeRelease.AtExit;
 
             if(release is not LifetimeRelease.None)
             {
-                released.Add((field, release));
+                released.Add((slot, release));
             }
         }
 
         return released;
     }
 
-    public static List<InstanceStorage> ReleasedProperties(Method drop, ConcreteType type)
+    public static List<(Field Field, LifetimeRelease Release)> ReleasedFields(Method drop, ConcreteType type, LifetimePlan lifetimes)
     {
-        return drop is { Name: "Drop", ParametersList.Count: 0, Body: { } body }
-            ? [.. DroppableProperties(type).Where(slot => !body.Statements.Any(statement => Moves(statement, Property(slot.Property!))))]
+        return [.. ReleasedStorage(drop, type, lifetimes).Where(released => released.Slot.Field is not null).Select(released => (released.Slot.Field!, released.Release))];
+    }
+
+    public static List<InstanceStorage> PropertiesOwedBy(Method drop, ConcreteType type)
+    {
+        return drop.Body is { } body
+            ? [.. ReleasedStorage(drop, type, LocalLifetimes.Plan(body, drop, type)).Where(released => released.Slot.Property is not null).Select(released => released.Slot)]
             : [];
     }
 

@@ -192,13 +192,11 @@ internal static partial class BodyEmitter
 
         if(owner is not null)
         {
-            foreach(var (field, release) in Enumerable.Reverse(DropInsertion.ReleasedFields(method, owner, LifetimeLowering.Active)))
+            foreach(var (slot, release) in Enumerable.Reverse(DropInsertion.ReleasedStorage(method, owner, LifetimeLowering.Active)))
             {
-                var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.Flag(field, owned: true, writer) : null;
-                held.Add((flag, DropInsertion.FieldDrop(field)));
+                var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.Flag(slot.Member, owned: true, writer) : null;
+                held.Add((flag, DropInsertion.StorageDrop(slot)));
             }
-
-            held.AddRange(Enumerable.Reverse(DropInsertion.ReleasedProperties(method, owner)).Select(property => ((string?)null, DropInsertion.PropertyDrop(property))));
         }
 
         return held;

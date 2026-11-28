@@ -57,7 +57,9 @@ internal static class TaskReleases
     {
         if(TaskResult.IsValueTask(type) && TaskResult.Of(type) is { } result && DropInsertion.Releases(result))
         {
-            return $"{DropInsertion.DropChain(blocking ? $"{name}.AsTask().GetAwaiter().GetResult()" : $"(await {name})", result)};";
+            var taken = BodyEmitter.TemporaryName();
+            var completed = blocking ? $"{name}.AsTask().GetAwaiter().GetResult()" : $"(await {name})";
+            return $"if ({completed} is {{ }} {taken}) {{ {DropInsertion.DropChain(taken, result)}; }}";
         }
 
         if(TaskResult.IsTask(type))

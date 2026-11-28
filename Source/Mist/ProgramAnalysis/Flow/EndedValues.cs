@@ -177,7 +177,7 @@ internal static class EndedValues
         {
             var guard = Unguarded(slot.Type) || TaskResult.Awaits(slot.Type) ? EndGuard.None : EndGuard.Null;
             var kind = stores.Where(found => ReferenceEquals(found.Slot, slot.Member)).Select(found => (ConstructorStore?)found.Store).FirstOrDefault() ?? ConstructorStore.Unknown;
-            if(!Seeds(slot, constructor) || kind is ConstructorStore.Overwrite)
+            if(kind is not ConstructorStore.First && (!Seeds(slot, constructor) || kind is ConstructorStore.Overwrite))
             {
                 ended.Add((slot, guard));
             }
@@ -319,9 +319,17 @@ internal static class EndedValues
     private static EndGuard? Seeded(object storage, object? member, EndGuard guard, AssignmentExpression? store)
     {
         if(member is Constructor { DeclaringType: ConcreteType declaring } constructor
-            && InstanceStorage.Of(declaring).FirstOrDefault(slot => ReferenceEquals(slot.Member, storage)) is { } slot && Seeds(slot, constructor))
+            && InstanceStorage.Of(declaring).FirstOrDefault(slot => ReferenceEquals(slot.Member, storage)) is { } slot)
         {
-            return store is not null && StoreOf(constructor, store) is ConstructorStore.Overwrite ? guard : null;
+            if(Seeds(slot, constructor))
+            {
+                return store is not null && StoreOf(constructor, store) is ConstructorStore.Overwrite ? guard : null;
+            }
+
+            if(TaskResult.IsValueTask(slot.Type) && store is not null && StoreOf(constructor, store) is ConstructorStore.First)
+            {
+                return null;
+            }
         }
 
         return guard;

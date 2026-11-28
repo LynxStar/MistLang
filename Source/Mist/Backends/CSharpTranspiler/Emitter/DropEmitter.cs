@@ -1,7 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -26,14 +25,9 @@ internal static class DropEmitter
 
         using(writer.Block())
         {
-            foreach(var field in Released(type))
+            foreach(var release in Released(type))
             {
-                writer.WriteLine(DropInsertion.FieldDrop(field));
-            }
-
-            foreach(var property in DropInsertion.DroppableProperties(type))
-            {
-                writer.WriteLine(DropInsertion.PropertyDrop(property));
+                writer.WriteLine(release);
             }
 
             if(inherited)
@@ -47,20 +41,23 @@ internal static class DropEmitter
     /// A struct is emitted flattened, every field of its bases copied into it and no base left in C#, so its drop releases the
     /// inherited fields itself, base first as they are laid out.
     /// </summary>
-    private static IEnumerable<Field> Released(ConcreteType type)
+    private static IEnumerable<string> Released(ConcreteType type)
     {
+        var own = DropInsertion.DroppableStorage(type).Select(DropInsertion.StorageDrop);
         if(type is not StructType)
         {
-            return DropInsertion.DroppableFields(type);
+            return own;
         }
 
         var chain = new List<ConcreteType>();
-        for(var current = type; current is not null && !chain.Contains(current); current = ((current.BaseType as ConstructedType)?.Definition ?? current.BaseType) as StructType)
+        for(var current = ((type.BaseType as ConstructedType)?.Definition ?? type.BaseType) as StructType;
+            current is not null && !ReferenceEquals(current, type) && !chain.Contains(current);
+            current = ((current.BaseType as ConstructedType)?.Definition ?? current.BaseType) as StructType)
         {
             chain.Insert(0, current);
         }
 
-        return chain.SelectMany(DropInsertion.DroppableFields);
+        return chain.SelectMany(DropInsertion.DroppableFields).Select(DropInsertion.FieldDrop).Concat(own);
     }
 
     public static TypeValue Declared(ConcreteType type)

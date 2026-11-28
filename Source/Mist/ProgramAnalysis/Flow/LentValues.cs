@@ -20,6 +20,8 @@ internal static class LentValues
         {
             InvocationExpression invocation => (invocation.Arguments, invocation.Parameters),
             NewExpression creation => (creation.Arguments, creation.Constructor?.ParametersList),
+            BinaryExpression { Operator: { } called } binary => ([binary.Left, binary.Right], called.ParametersList),
+            UnaryExpression { Operator: { } called } unary => ([unary.Operand], called.ParametersList),
             _ => ([], null),
         };
 
@@ -37,6 +39,12 @@ internal static class LentValues
 
     public static Expression? Receiver(object node)
     {
+        if(node is MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsStatic: false }, IsConditional: false, Receiver: var read }
+            && (FreshLeaves.All(read) || Made(read, FreshLeaves.All).Any()))
+        {
+            return read;
+        }
+
         return node is InvocationExpression { Method: { Modifiers.IsStatic: false } callee, Receiver: MemberAccessExpression { IsConditional: false, Receiver: var receiver } } invocation
             && callee is not { Name: "Drop", ParametersList.Count: 0 } && (FreshLeaves.All(receiver) || Made(receiver, FreshLeaves.All).Any()) && !ReferenceEquals(ResultCarrierOf(node), receiver)
             && !LocalLifetimes.ConsumesReceiver(invocation)

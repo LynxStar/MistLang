@@ -137,7 +137,7 @@ internal static class ExtensionBlockEmitter
             }
             else if(getter.ExpressionBody is { } expression)
             {
-                BodyEmitter.EmitSequenced(expression, "return ", writer, diagnostics, slot: property.Type);
+                BodyEmitter.EmitHeld(expression, "return ", property.Type, writer, diagnostics);
             }
         }
     }

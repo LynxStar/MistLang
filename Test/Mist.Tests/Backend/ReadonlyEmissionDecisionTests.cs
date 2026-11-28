@@ -38,6 +38,26 @@ public sealed class ReadonlyEmissionDecisionTests
         Assert.True(emission.OnMethod(setting));
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AStructDropThatOwesAnAutomaticPropertyIsNotReadonly(bool owes, bool isReadonly)
+    {
+        var f = new LifetimeFragments();
+        var keeper = f.RelevantStruct("Keeper");
+        keeper.MethodsList.Clear();
+        keeper.PropertiesList.Add(new Property("Note", owes ? f.Shared : f.Int32, Public)
+        {
+            DeclaringType = keeper,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        });
+        var drop = new Method("Drop", f.Void, [], Public) { DeclaringType = keeper, Body = HandBuiltModel.Block(), DeclarationNode = HandBuiltModel.Node() };
+        keeper.MethodsList.Add(drop);
+
+        Assert.Equal(isReadonly, ReadonlyEmission.For(keeper).OnMethod(drop));
+    }
+
     private static Method Peek(StructType owner, string name, Property level, Field x, bool sets)
     {
         var cell = level.DeclaringType!;

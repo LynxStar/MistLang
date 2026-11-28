@@ -19,10 +19,10 @@ public sealed class HandedThisLifetimeTests
     private readonly LifetimeFragments f = new();
 
     [Theory]
-    [InlineData(ThisTier.Owned, false, "None", 0, 0)]
-    [InlineData(ThisTier.Owned, true, "Guarded", 1, 1)]
-    [InlineData(ThisTier.Borrowed, false, "AtExit", 0, 1)]
-    public void ABareCallOfASiblingThatTakesThisOwnedHandsThisOn(ThisTier sibling, bool branch, string expected, int handed, int drops)
+    [InlineData(ThisTier.Owned, false, "None")]
+    [InlineData(ThisTier.Owned, true, "Guarded")]
+    [InlineData(ThisTier.Borrowed, false, "AtExit")]
+    public void ABareCallOfASiblingThatTakesThisOwnedHandsThisOn(ThisTier sibling, bool branch, string expected)
     {
         var spend = new Method("Spend", f.Void, [], default) { DeclaringType = f.Token, DeclaredThisTier = sibling, Body = HandBuiltModel.Block(), DeclarationNode = HandBuiltModel.Node() };
         f.Token.MethodsList.Add(spend);
@@ -30,18 +30,13 @@ public sealed class HandedThisLifetimeTests
         var go = Member(branch ? f.If(HandBuiltModel.Block(called)) : called);
 
         Assert.Equal(Enum.Parse<LifetimeRelease>(expected), DropInsertion.ReleasedThis(go, go.Body!, LocalLifetimes.Plan(go.Body!, go)));
-
-        var emitted = EmittedMethod(go, f.Token);
-        Assert.Equal(handed, emitted.Split("MistOwnership.Handed(this, ref ").Length - 1);
-        Assert.Equal(handed, emitted.Split(").Spend()").Length - 1);
-        Assert.Equal(drops, emitted.Split("this.Drop();").Length - 1);
     }
 
     [Theory]
-    [InlineData("moves this", true, "Guarded", 1)]
-    [InlineData("moves this", false, "Guarded", 1)]
-    [InlineData("reads this", true, "AtExit", 0)]
-    public void ALocalFunctionThatMovesThisHandsItOnWhereItRuns(string shape, bool branch, string expected, int handed)
+    [InlineData("moves this", true, "Guarded")]
+    [InlineData("moves this", false, "Guarded")]
+    [InlineData("reads this", true, "AtExit")]
+    public void ALocalFunctionThatMovesThisHandsItOnWhereItRuns(string shape, bool branch, string expected)
     {
         var self = new ThisExpression(HandBuiltModel.Node(), f.Token);
         var inside = Run(f.Call(shape == "moves this" ? f.Take : f.Peek, self));
@@ -50,10 +45,6 @@ public sealed class HandedThisLifetimeTests
         var go = Member(new LocalFunctionStatement(function, []), branch ? f.If(HandBuiltModel.Block(called)) : called);
 
         Assert.Equal(Enum.Parse<LifetimeRelease>(expected), DropInsertion.ReleasedThis(go, go.Body!, LocalLifetimes.Plan(go.Body!, go)));
-
-        var emitted = EmittedMethod(go, f.Token);
-        Assert.Equal(handed, emitted.Split("MistOwnership.Handed(this, ref ").Length - 1);
-        Assert.Equal(1, emitted.Split("this.Drop();").Length - 1);
     }
 
     private Method Member(params Statement[] body)

@@ -136,6 +136,16 @@ internal static partial class DropInsertion
         return [.. InstanceStorage.Of(type).Where(slot => slot.Property is not null && Droppable(slot.Type))];
     }
 
+    public static List<InstanceStorage> DroppableStorage(ConcreteType type)
+    {
+        return [.. InstanceStorage.Of(type).Where(slot => Droppable(slot.Type)).OrderBy(slot => slot.DeclarationNode?.Span.Start ?? int.MaxValue)];
+    }
+
+    public static string StorageDrop(InstanceStorage slot)
+    {
+        return slot.Field is { } field ? FieldDrop(field) : PropertyDrop(slot);
+    }
+
     private static bool HoldsDroppable(ConcreteType type)
     {
         return DroppableFields(type).Count > 0 || DroppableProperties(type).Count > 0;
@@ -143,7 +153,7 @@ internal static partial class DropInsertion
 
     private static bool Droppable(IMistType type)
     {
-        return ExitAction(type) is not null || IsDroppableParameter(type) || TaskResult.Awaits(type);
+        return ExitAction(type) is not null || IsDroppableParameter(type) || IsOwnedParameter(type) || TaskResult.Awaits(type);
     }
 
     public static bool IsDroppableParameter(IMistType type)

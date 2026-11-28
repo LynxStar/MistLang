@@ -48,13 +48,15 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// A bare call of an instance sibling in an extension block: C# resolves no extension member through an implicit receiver,
-    /// so the call names the carrier and hands it the block's receiver as a call through that receiver would.
+    /// A bare call of a sibling in an extension block: C# resolves no extension member through an implicit receiver, and infers
+    /// no block type parameter for a static carrier, which has no receiver to infer it from. So the call names the carrier, hands
+    /// an instance sibling the block's receiver as a call through that receiver would, and spells the block's type parameters
+    /// for a static one.
     /// </summary>
     private static bool IsBlockSibling(InvocationExpression call)
     {
-        return call is { Receiver: MethodReferenceExpression, Method: { Modifiers.IsStatic: false, DeclaringBlock: not null } method }
-            && CellEmitter.ExtensionReceiver is not null && ExtensionCalls.Carrier(method) is not null;
+        return call is { Receiver: MethodReferenceExpression, Method: { DeclaringBlock: { } block } method } && ExtensionCalls.Carrier(method) is not null
+            && (method.Modifiers.IsStatic ? block.TypeParametersList.Count > 0 : CellEmitter.ExtensionReceiver is not null);
     }
 
     private static void EmitSiblingCall(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics, string? handed = null)
@@ -62,8 +64,9 @@ internal static partial class BodyEmitter
         var reference = (MethodReferenceExpression)call.Receiver;
         var method = call.Method!;
         var block = method.DeclaringBlock!;
-        var callee = new MemberAccessExpression(call.Node, new LocalReferenceExpression(call.Node, CellEmitter.ExtensionReceiver!), method.Name, reference.Type, reference.TypeArguments);
-        var arguments = reference.TypeArguments.Count == 0 ? ExtensionBlockEmitter.CallTypeArguments(method, [])
+        Expression receiver = CellEmitter.ExtensionReceiver is { } self ? new LocalReferenceExpression(call.Node, self) : reference;
+        var callee = new MemberAccessExpression(call.Node, receiver, method.Name, reference.Type, reference.TypeArguments);
+        var arguments = reference.TypeArguments.Count == 0 && !method.Modifiers.IsStatic ? ExtensionBlockEmitter.CallTypeArguments(method, [])
             : ([.. block.TypeParametersList, .. reference.TypeArguments], ExtensionBlockEmitter.CarrierTypeParameters(method, block));
         EmitCarrierCall(call, callee, ExtensionCalls.Carrier(method)!, writer, diagnostics, arguments, handed);
     }

@@ -43,33 +43,40 @@ public sealed class InstalledLocationEmissionTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(true, "object __e1 = new Grip(1);", "System.Runtime.CompilerServices.Unsafe.Unbox<Grip>(__e1).Drop();")]
-    [InlineData(false, "object __e1 = new Grip(1);", "System.Runtime.CompilerServices.Unsafe.Unbox<Grip>(__e1).Drop();")]
-    public void AWithInstallsAStructThatIsNotCopyableItIsGivenAndReleasesTheValueItInstalled(bool linear, string installed, string released)
+    [InlineData("linear", "object __e1 = new Grip(1);", true)]
+    [InlineData("dropping owned", "object __e1 = new Grip(1);", true)]
+    [InlineData("copyable owned", "var __e1 = new Grip(1);", false)]
+    public void AWithInstallsAStructThatIsNotCopyableItIsGivenAndReleasesTheValueItInstalled(string kind, string installed, bool boxed)
     {
-        var grip = Struct("Grip", linear, dropped: true);
+        var grip = Struct("Grip", kind == "linear", dropped: kind != "copyable owned");
         var emitted = Emitted(HandBuiltModel.Block(With(f.New(1, grip), HandBuiltModel.Block())));
 
         Assert.Contains(installed, emitted, StringComparison.Ordinal);
         Assert.Contains("MistContext.Push<Grip>(__e1);", emitted, StringComparison.Ordinal);
-        Assert.Contains(released, emitted, StringComparison.Ordinal);
+        Assert.Equal(boxed, emitted.Contains("System.Runtime.CompilerServices.Unsafe.Unbox<Grip>(__e1).Drop();", StringComparison.Ordinal));
     }
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(true, "System.Runtime.CompilerServices.Unsafe.Unbox<Pack>(p).Drop();")]
-    [InlineData(false, "System.Runtime.CompilerServices.Unsafe.Unbox<Pack>(p).Drop();")]
-    public void ANamedWithBindingOfAnAffineOrDroppingOwnedStructIsReleasedInTheBoxItInstalled(bool owned, string released)
+    [InlineData("affine", "object p = new Pack(1);")]
+    [InlineData("dropping owned", "object p = new Pack(1);")]
+    [InlineData("copyable owned", "var p = new Pack(1);")]
+    public void ANamedWithBindingOfAnAffineOrDroppingOwnedStructIsReleasedInTheBoxItInstalled(string kind, string installed)
     {
         var pack = HandBuiltModel.Struct("Pack");
-        pack.Modifiers = new MemberModifiers { IsOwned = owned, Discipline = owned ? SubstructuralDiscipline.None : SubstructuralDiscipline.Affine };
-        pack.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = pack });
+        pack.Modifiers = new MemberModifiers { IsOwned = kind != "affine", Discipline = kind == "affine" ? SubstructuralDiscipline.Affine : SubstructuralDiscipline.None };
+        if(kind != "copyable owned")
+        {
+            pack.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = pack });
+        }
+
         pack.ConstructorsList.Add(new Constructor("Pack", pack, [new Parameter("id", f.Int32)], default) { DeclaringType = pack });
         var p = new LocalVariable("p", pack) { IsContextBound = true };
 
         var emitted = Emitted(HandBuiltModel.Block(With(f.New(1, pack), HandBuiltModel.Block(), p)));
 
-        Assert.Contains(released, emitted, StringComparison.Ordinal);
+        Assert.Contains(installed, emitted, StringComparison.Ordinal);
+        Assert.Equal(kind != "copyable owned", emitted.Contains("System.Runtime.CompilerServices.Unsafe.Unbox<Pack>(p).Drop();", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -102,6 +109,47 @@ public sealed class InstalledLocationEmissionTests
         var released = emitted.IndexOf("l.Drop();", StringComparison.Ordinal);
         Assert.InRange(released, emitted.IndexOf("Sink.Risky()", StringComparison.Ordinal) + 1, emitted.IndexOf("await ", StringComparison.Ordinal));
         Assert.DoesNotContain("GetAwaiter().GetResult()", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ALinearStructLocalThatIsNoRefStructIsReleasedInAsyncCodeAtTheEndOfItsScopeAfterTheAwait()
+    {
+        var grip = Struct("Grip", linear: true, dropped: true);
+        var l = f.Local("l", grip);
+        var look = Looking(grip);
+
+        var emitted = EmittedAsync(Declare(l, f.New(1, grip)), Run(f.Call(look, Ref(l))), Run(Awaited(f.Call(f.Producing(f.Task)))), Run(f.Call(f.Risky)));
+
+        Assert.True(emitted.IndexOf("await ", StringComparison.Ordinal) < emitted.IndexOf("l.Drop();", StringComparison.Ordinal));
+        Assert.True(emitted.IndexOf("Sink.Risky()", StringComparison.Ordinal) < emitted.IndexOf("l.Drop();", StringComparison.Ordinal));
+        Assert.DoesNotContain("GetAwaiter().GetResult()", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, "var c = MistContext.Peek", "Sink.Look(MistCells.Located<T>(ref c));")]
+    [InlineData(true, "var c = (T)MistContext.Peek", "Sink.Look(c);")]
+    public void AContextClauseOfAnOwnedTypeParameterThatMayBeAStructReadsTheInstalledValueInPlace(bool classConstrained, string peek, string read)
+    {
+        var t = new TypeParameter("T", 0, new Scope(null), declaringType: null);
+        t.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+        if(classConstrained)
+        {
+            t.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Class));
+        }
+
+        var c = new LocalVariable("c", t) { IsContextBound = true };
+        var look = new Method("Look", f.Void, [new Parameter("c", t)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var reader = new Method("Read", f.Void, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink, Body = HandBuiltModel.Block(Run(f.Call(look, Ref(c)))) };
+        t.DeclaringMethod = reader;
+        reader.TypeParametersList.Add(t);
+        reader.ContextBindingsList.Add(new ContextBinding(t, "c"));
+
+        var emitted = EmittedMethod(reader);
+
+        Assert.Contains(peek, emitted, StringComparison.Ordinal);
+        Assert.Contains(read, emitted, StringComparison.Ordinal);
     }
 
     [Fact]

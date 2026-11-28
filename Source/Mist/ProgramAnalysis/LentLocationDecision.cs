@@ -79,7 +79,9 @@ internal static partial class LentLocationDecision
 
     public static bool InstalledByLocation(IMistType key, CloneDerivation clones)
     {
-        return HeldInPlace(key, clones) && Requirement.Unrefined(key) is not TypeParameter && !RefStructs.Is(key);
+        return !RefStructs.Is(key) && (Requirement.Unrefined(key) is TypeParameter open
+            ? !ClassConstrained(open) && OwnedTypes.IsOwnedValue(key, clones)
+            : HeldInPlace(key, clones));
     }
 
     public static string? Installed(WithBlockStatement scope, CloneDerivation clones)
@@ -109,8 +111,7 @@ internal static partial class LentLocationDecision
         }
 
         return RefStructs.Is(binding.ContextType) ? "a context clause reads a struct that is not copyable by location, and the backend cannot read a ref struct from the context"
-            : Requirement.Unrefined(binding.ContextType) is TypeParameter open
-                && !open.ConstraintsList.OfType<KeywordConstraint>().Any(constraint => constraint.Kind == TypeParameterConstraintKind.Class)
+            : Requirement.Unrefined(binding.ContextType) is TypeParameter open && !ClassConstrained(open)
                 ? "a context clause reads a 'linear' or 'affine' value by location, and the backend cannot read a value of a type parameter that is not a class from the context in place"
             : null;
     }
@@ -119,10 +120,17 @@ internal static partial class LentLocationDecision
     /// A context value one holder changes for every other: a <c>linear</c> or <c>affine</c> struct, which a copy would give a
     /// second holder, and any other struct that is an Owned_Value, whose copy would take a change made through one binding
     /// away from the value the scope installed and releases. A Copyable_Value stays a copy, a change to it reaching no one else.
+    /// A type parameter constrained <c>owned</c> is an Owned_Value whatever closes it, so a value of one that may be a struct is
+    /// held in place too.
     /// </summary>
     private static bool HeldInPlace(IMistType key, CloneDerivation clones)
     {
         return LendingConvention.Located(key) || (ThisTiers.IsValue(Requirement.Unrefined(key)) && OwnedTypes.IsOwnedValue(key, clones));
+    }
+
+    private static bool ClassConstrained(TypeParameter open)
+    {
+        return open.ConstraintsList.OfType<KeywordConstraint>().Any(constraint => constraint.Kind == TypeParameterConstraintKind.Class);
     }
 
     public static string? Assigned(Expression target, Expression? value)

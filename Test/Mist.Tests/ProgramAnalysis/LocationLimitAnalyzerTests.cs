@@ -35,7 +35,9 @@ public sealed class LocationLimitAnalyzerTests
     [InlineData("an async block in a synchronous member", new[] { "MIST0581" })]
     [InlineData("an async member using it only before the await", new[] { "MIST0581" })]
     [InlineData("an async member holding a task it awaits after the last use", new[] { "MIST0581" })]
-    [InlineData("an async member enclosing it in a block that ends before the await", new string[0])]
+    [InlineData("an async member enclosing it in braces that end before the await", new string[0])]
+    [InlineData("an async member declaring it in a for loop that awaits", new[] { "MIST0581" })]
+    [InlineData("an async member declaring it in a for loop that does not await", new string[0])]
     public void ARefStructLocalWhoseScopeReachesAnAwaitIsRefusedInAsyncCode(string site, string[] expected)
     {
         var lease = Disciplined(HandBuiltModel.Struct("Lease"), isRef: true);
@@ -45,7 +47,9 @@ public sealed class LocationLimitAnalyzerTests
         Statement[] held = site switch
         {
             "an async member using it only before the await" => [Declare(l, New(lease)), Run(Call(look, Ref(l))), Run(Awaited(Produced()))],
-            "an async member enclosing it in a block that ends before the await" => [HandBuiltModel.Block(Declare(l, New(lease)), Run(Call(look, Ref(l)))), Run(Awaited(Produced()))],
+            "an async member enclosing it in braces that end before the await" => [HandBuiltModel.Block(Declare(l, New(lease)), Run(Call(look, Ref(l)))), Run(Awaited(Produced()))],
+            "an async member declaring it in a for loop that awaits" => [new ForStatement(Declare(l, New(lease)), null, null, HandBuiltModel.Block(Run(Awaited(Produced())), Run(Call(look, Ref(l)))))],
+            "an async member declaring it in a for loop that does not await" => [new ForStatement(Declare(l, New(lease)), null, null, HandBuiltModel.Block(Run(Call(look, Ref(l))))), Run(Awaited(Produced()))],
             "an async member holding a task it awaits after the last use" => [Declare(l, New(lease)), Declare(t, Produced()), Run(Call(look, Ref(l))), Run(Awaited(Ref(t)))],
             _ => [Declare(l, New(lease)), Run(Awaited(Produced())), Run(Call(look, Ref(l)))],
         };
@@ -62,6 +66,36 @@ public sealed class LocationLimitAnalyzerTests
             _ => inner,
         };
         var member = new Method("Run", Void, [], DeclarationFragments.Public with { IsStatic = true, IsAsync = asynchronous }) { Body = body };
+
+        Assert.Equal(expected, Numbers(new HandBuiltModel().Analyze(new LocationLimitAnalyzer(), body, member: member)));
+    }
+
+    [Theory]
+    [InlineData("read after the await", new[] { "MIST0581" })]
+    [InlineData("read in the statement that awaits", new[] { "MIST0581" })]
+    [InlineData("read in a loop that awaits", new[] { "MIST0581" })]
+    [InlineData("read only before the await", new string[0])]
+    [InlineData("declared in a for loop read after an await in its body", new[] { "MIST0581" })]
+    [InlineData("declared in a for loop that awaits after it", new string[0])]
+    public void ARefStructLocalThatIsNeitherLinearNorAffineIsRefusedOnlyWhereItIsReadAcrossAnAwait(string shape, string[] expected)
+    {
+        var view = HandBuiltModel.Struct("View");
+        view.Modifiers = new MemberModifiers { IsRef = true };
+        var v = Local("v", view);
+        var look = Static("Look", Void, Parameter("v", view, OwnershipKind.Unrestricted));
+        var both = Static("Both", Void, Parameter("v", view, OwnershipKind.Unrestricted), Parameter("t", Void, OwnershipKind.Unrestricted));
+        var condition = Local("c", HandBuiltModel.Struct("Boolean"));
+        Statement[] statements = shape switch
+        {
+            "read after the await" => [Declare(v, New(view)), Run(Awaited(Produced())), Run(Call(look, Ref(v)))],
+            "read in the statement that awaits" => [Declare(v, New(view)), Run(Call(both, Ref(v), Awaited(Produced())))],
+            "read in a loop that awaits" => [Declare(v, New(view)), new WhileStatement(Ref(condition), HandBuiltModel.Block(Run(Call(look, Ref(v))), Run(Awaited(Produced()))))],
+            "read only before the await" => [Declare(v, New(view)), Run(Call(look, Ref(v))), Run(Awaited(Produced()))],
+            "declared in a for loop read after an await in its body" => [new ForStatement(Declare(v, New(view)), null, null, HandBuiltModel.Block(Run(Awaited(Produced())), Run(Call(look, Ref(v)))))],
+            _ => [new ForStatement(Declare(v, New(view)), null, null, HandBuiltModel.Block(Run(Call(look, Ref(v))))), Run(Awaited(Produced()))],
+        };
+        var body = HandBuiltModel.Block(statements);
+        var member = new Method("Run", Void, [], DeclarationFragments.Public with { IsStatic = true, IsAsync = true }) { Body = body };
 
         Assert.Equal(expected, Numbers(new HandBuiltModel().Analyze(new LocationLimitAnalyzer(), body, member: member)));
     }

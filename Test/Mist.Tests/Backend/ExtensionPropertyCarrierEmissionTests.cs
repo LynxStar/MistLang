@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -81,6 +82,29 @@ public sealed class ExtensionPropertyCarrierEmissionTests
             + "    public static int Peek(this Counter self)\n    {\n        return 1;\n    }\n\n"
             + "    public static int get_Seed()\n    {\n        return 7;\n    }\n}",
             Emit(block));
+    }
+
+    [Theory]
+    [InlineData(false, "return Probe.CounterExtensions.Peek(self);")]
+    [InlineData(true, "return Peek();")]
+    public void AGetterThatBareCallsASiblingHandsAnInstanceOneTheReceiver(bool isStatic, string expected)
+    {
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), new ExtensionBlockDeclarationNode())
+        {
+            CarrierName = "CounterExtensions",
+            ResolvedReceiverType = Counter,
+            Receiver = new LocalVariable("self", Counter) { IsReceiver = true },
+        };
+        var peek = new Method("Peek", IntegerType, [], new MemberModifiers { IsStatic = isStatic })
+        {
+            DeclaringBlock = block,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(IntegerType, 1), IntegerType)),
+        };
+        block.MethodsList.Add(peek);
+        var called = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), peek), [], IntegerType, peek, []);
+        block.PropertiesList.Add(new Property("Peeked", IntegerType, default) { Getter = new PropertyAccessor { ExpressionBody = called } });
+
+        Assert.Contains(expected, Emit(block).Split('\n').Select(line => line.Trim()));
     }
 
     private static MemberAccessExpression SelfMember(string name, IMistType type)

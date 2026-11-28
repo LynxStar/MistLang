@@ -75,7 +75,8 @@ internal static class CellEmitter
     /// </summary>
     public static string Installed(IMistType type, string box)
     {
-        return $"System.Runtime.CompilerServices.Unsafe.Unbox<{TypeNameEmitter.Emit(type)}>({box})";
+        return Requirement.Unrefined(type) is TypeParameter ? $"{Helper("Located")}<{TypeNameEmitter.Emit(type)}>(ref {box})"
+            : $"System.Runtime.CompilerServices.Unsafe.Unbox<{TypeNameEmitter.Emit(type)}>({box})";
     }
 
     public static bool InPlace(IMistType key)
@@ -142,6 +143,7 @@ internal static class CellEmitter
             [
                 "public static System.Runtime.CompilerServices.StrongBox<T> Lend<T>(T value, out System.Runtime.CompilerServices.StrongBox<T> cell) { cell = new System.Runtime.CompilerServices.StrongBox<T>(value); return cell; }",
                 "public static T Hold<T>(T value, out T held) { held = value; return value; }",
+                "public static ref T Located<T>(ref object held) { if (typeof(T).IsValueType) { return ref System.Runtime.CompilerServices.Unsafe.As<System.Runtime.CompilerServices.StrongBox<T>>(held).Value; } return ref System.Runtime.CompilerServices.Unsafe.As<object, T>(ref held); }",
                 "public static T Then<A, T>(A first, T value) { _ = first; return value; }",
                 "public static R Back<R, T>(R completed, System.Runtime.CompilerServices.StrongBox<T> cell, ref T slot) { slot = cell.Value!; return completed; }",
                 "public static async System.Threading.Tasks.Task WriteBack<T>(System.Threading.Tasks.Task task, System.Runtime.CompilerServices.StrongBox<T> cell, System.Action<T> back) { try { await task; } finally { back(cell.Value!); } }",

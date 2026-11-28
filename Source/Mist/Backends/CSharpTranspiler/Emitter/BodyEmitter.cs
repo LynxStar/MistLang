@@ -735,20 +735,7 @@ internal static partial class BodyEmitter
         var type = keyed ?? TypeNameEmitter.EmitContextKey(withBlock.KeyType);
 
         var located = CellEmitter.InPlace(withBlock.KeyType);
-        var entered = !located && keyed is null && UnionMembers.Of(withBlock.KeyType) is not null ? withBlock.KeyType : null;
-        var installed = entered ?? withBlock.Value.Type;
-        if(CellEmitter.Reinstalled(withBlock) is { } box)
-        {
-            writer.WriteLine($"object {bound} = {LocalNames.Of(box)};");
-        }
-        else if(entered is not null)
-        {
-            EmitSequenced(withBlock.Value, $"{TypeNameEmitter.Emit(entered)} {bound} = ", writer, diagnostics, slot: entered);
-        }
-        else
-        {
-            EmitSequenced(withBlock.Value, located ? $"object {bound} = " : $"var {bound} = ", writer, diagnostics);
-        }
+        var installed = EmitInstalled(withBlock, bound, located, keyed, writer, diagnostics);
 
         var held = located ? CellEmitter.Installed(withBlock.KeyType, bound) : bound;
         var plan = LifetimeLowering.Active;

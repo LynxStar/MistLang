@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
@@ -158,6 +159,45 @@ public sealed class OwnedThisReleaseTests
 
         Assert.Equal(drops, emitted.Split("self.Drop();").Length - 1);
         Assert.Equal(drops, emitted.Split("MistOwnership.Handed(self, ref ").Length - 1);
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public void ABareCallOfAnExtensionSiblingThatSpendsTheReceiverHandsItOnOnce(bool spends, int handed)
+    {
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), new ExtensionBlockDeclarationNode())
+        {
+            ResolvedReceiverType = f.Token,
+            CarrierName = "TokenExtensions",
+            Receiver = new LocalVariable("self", f.Token) { IsReceiver = true },
+        };
+        var sibling = new Method(spends ? "Spend" : "Peek", f.Void, [], DeclarationFragments.Public)
+        {
+            DeclaringBlock = block,
+            DeclaredThisTier = spends ? ThisTier.Owned : ThisTier.Borrowed,
+            Body = HandBuiltModel.Block(),
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        var called = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), sibling), [], f.Void, sibling, []);
+        var go = new Method("Go", f.Void, [], DeclarationFragments.Public)
+        {
+            DeclaringBlock = block,
+            DeclaredThisTier = ThisTier.Owned,
+            Body = HandBuiltModel.Block(f.If(HandBuiltModel.Block(Run(called)))),
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        block.MethodsList.AddRange([sibling, go]);
+
+        string emitted;
+        using(CellEmitter.Receiving(block.Receiver, located: false, celled: false))
+        {
+            emitted = EmittedMethod(go);
+        }
+
+        Assert.Equal(handed, emitted.Split("Probe.TokenExtensions.Spend(MistOwnership.Handed(self, ref ").Length - 1);
+        Assert.Equal(1 - handed, emitted.Split("Probe.TokenExtensions.Peek(self)").Length - 1);
+        Assert.Equal(1, emitted.Split("self.Drop();").Length - 1);
     }
 
     [Theory]

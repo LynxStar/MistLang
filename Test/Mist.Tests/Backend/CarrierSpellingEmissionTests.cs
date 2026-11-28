@@ -15,8 +15,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// Calls and installs whose C# spelling differs from Mist's: a bare call of an extension block's instance sibling names the
-/// carrier and passes the block's receiver, a method emitted once per union instantiation declares no type parameter and so no
+/// Calls and installs whose C# spelling differs from Mist's: a bare call of an extension block's sibling names the carrier,
+/// passing an instance sibling the block's receiver and a static one the block's type parameters, a method emitted once per union instantiation declares no type parameter and so no
 /// constraint, and a value a <c>with</c> files under a union key enters the union before it is installed, so the reader's cast
 /// to the key finds the union it asks for.
 /// </summary>
@@ -32,6 +32,24 @@ public sealed class CarrierSpellingEmissionTests
     {
         var (block, receiver) = Block();
         var a = Sibling(block, "A", isStatic);
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), a), [], a.ReturnType, a, []);
+
+        Assert.Equal(expected, Rendered(call, receiver));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true, "Probe.HolderExtensions.A<T>()")]
+    [InlineData(false, "A()")]
+    public void ABareCallOfAStaticSiblingSpellsTheBlocksTypeParametersCSharpCannotInfer(bool generic, string expected)
+    {
+        var (block, receiver) = Block();
+        if(generic)
+        {
+            block.TypeParametersList.Add(new TypeParameter("T", 0, block.Scope, null));
+        }
+
+        var a = Sibling(block, "A", isStatic: true);
         var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), a), [], a.ReturnType, a, []);
 
         Assert.Equal(expected, Rendered(call, receiver));
@@ -53,7 +71,7 @@ public sealed class CarrierSpellingEmissionTests
     }
 
     [Theory]
-    [Trait("Tier", "1")]
+    [Trait("Tier", "2")]
     [InlineData(true)]
     [InlineData(false)]
     public void AMethodEmittedPerUnionInstantiationDeclaresNoConstraint(bool specialized)
@@ -81,20 +99,46 @@ public sealed class CarrierSpellingEmissionTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AWithFilingAValueUnderAUnionKeyInstallsTheUnion(bool union)
+    [InlineData("union", true)]
+    [InlineData("optional, from a member", true)]
+    [InlineData("optional, from void", true)]
+    [InlineData("the member's own type", false)]
+    public void AWithFilingAValueUnderAUnionKeyInstallsTheUnion(string key, bool entered)
     {
-        var name = built.Type("String");
         var gauge = HandBuiltModel.Struct("Gauge");
-        IMistType key = union ? new UnionType([gauge, name]) : gauge;
-        var h = new LocalVariable("h", key) { IsContextBound = true };
-        var value = new NewExpression(HandBuiltModel.Node(), gauge, [], constructor: null, initializer: [], parameterTypes: null);
+        IMistType filed = key switch
+        {
+            "union" => new UnionType([gauge, built.Type("String")]),
+            "the member's own type" => gauge,
+            _ => new UnionType([gauge, built.Type("Void")]),
+        };
+        var h = new LocalVariable("h", filed) { IsContextBound = true };
+        Expression value = key == "optional, from void" ? new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, filed)
+            : new NewExpression(HandBuiltModel.Node(), gauge, [], constructor: null, initializer: [], parameterTypes: null);
 
-        var emitted = LifetimeFragments.Emitted(HandBuiltModel.Block(new WithBlockStatement(value, HandBuiltModel.Block(), h, key)));
+        var emitted = LifetimeFragments.Emitted(HandBuiltModel.Block(new WithBlockStatement(value, HandBuiltModel.Block(), h, filed)));
 
-        Assert.Equal(!union, emitted.Contains("var h = new Gauge()", StringComparison.Ordinal));
-        Assert.Equal(union, emitted.Contains($"{TypeNameEmitter.Emit(key)} h = ", StringComparison.Ordinal));
+        Assert.Equal(!entered, emitted.Contains("var h = new Gauge()", StringComparison.Ordinal));
+        Assert.Equal(entered, emitted.Contains($"{TypeNameEmitter.Emit(filed)} h = ", StringComparison.Ordinal));
+        Assert.Contains($"MistContext.Push<{TypeNameEmitter.EmitContextKey(filed)}>(h);", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AUnionKeyedWithReleasesTheLinearMemberItInstalledOnce()
+    {
+        var f = new LifetimeFragments();
+        var grip = HandBuiltModel.Struct("Grip");
+        grip.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        grip.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = grip });
+        IMistType filed = new UnionType([grip, built.Type("String")]);
+        var h = new LocalVariable("h", filed) { IsContextBound = true };
+        var value = new NewExpression(HandBuiltModel.Node(), grip, [], constructor: null, initializer: [], parameterTypes: null);
+
+        var emitted = LifetimeFragments.Emitted(HandBuiltModel.Block(new WithBlockStatement(value, HandBuiltModel.Block(), h, filed)));
+
+        Assert.Contains($"{TypeNameEmitter.Emit(filed)} h = ", emitted, StringComparison.Ordinal);
+        Assert.Equal(1, emitted.Split(".Drop()").Length - 1);
     }
 
     private static (ExtensionBlock Block, LocalVariable Receiver) Block()

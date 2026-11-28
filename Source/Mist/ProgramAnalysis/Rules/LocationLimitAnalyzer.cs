@@ -82,6 +82,12 @@ internal sealed class LocationLimitAnalyzer : IProgramAnalyzer
             }
         }
 
+        if(asynchronous && node is ForStatement { Initializer: LocalDeclarationStatement { Local: var declared } initializer } loop
+            && LentLocationDecision.AcrossAwait(loop) is { } across && (declared.DeclarationNode ?? initializer.Initializer?.Node) is { } site)
+        {
+            context.Report(ProgramAnalysisDiagnostics.LentLocationInAsync, site, [], new NameValue(declared.Name), new EnumValue(across));
+        }
+
         foreach(var child in BodyWalker.ChildrenOf(node))
         {
             JudgeAsync(context, child, child switch

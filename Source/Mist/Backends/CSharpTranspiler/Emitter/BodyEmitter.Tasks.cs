@@ -91,7 +91,7 @@ internal static partial class BodyEmitter
         {
             using(writer.Block())
             {
-                EmitReturningUnit(false, asyncBlock.Body, writer, diagnostics);
+                EmitAsMistAsync(true, () => EmitReturningUnit(false, asyncBlock.Body, writer, diagnostics));
             }
         }
         finally

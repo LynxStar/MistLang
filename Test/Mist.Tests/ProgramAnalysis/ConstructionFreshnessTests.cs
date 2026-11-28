@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -13,7 +14,7 @@ namespace Mist.Tests.ProgramAnalysis;
 /// <summary>
 /// ownership-v3 Requirement 1.3: a construction of an owned value is owned from its creation, so it is fresh wherever its
 /// constructor keeps <c>this</c> private (<see cref="ThisEscapes"/>), and a construction of a ref struct of an owned type is
-/// no view of another value (<see cref="Origins"/>).
+/// no view of another value (<see cref="Origins"/>, <see cref="FreshReturns"/>).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ConstructionFreshnessTests
@@ -23,26 +24,65 @@ public sealed class ConstructionFreshnessTests
     [Theory]
     [InlineData("stores a construction into this whole", false)]
     [InlineData("stores into this what a member with no body returns for it", true)]
+    [InlineData("stores an owned parameter into this whole", true)]
+    [InlineData("stores a borrowed parameter into this whole", false)]
+    [InlineData("stores a construction into this whole after storing a field", true)]
     [InlineData("moves this into an owned parameter inside a local function it calls", false)]
     [InlineData("runs a member with no body on this inside a local function it calls", true)]
     public void AConstructionIsFreshWhereItsConstructorKeepsThisPrivate(string constructor, bool retains)
     {
         var grip = Linear(HandBuiltModel.Struct("Grip"));
+        var ticket = Linear(HandBuiltModel.Struct("Ticket"));
+        var held = Hold(grip, "T", ticket);
         var peek = new Method("Peek", grip, [], DeclarationFragments.Public) { DeclaringType = grip };
         var take = Static("Take", Void, Parameter("g", grip, OwnershipKind.Owned));
+        var given = Parameter("o", grip, constructor.Contains("borrowed", StringComparison.Ordinal) ? OwnershipKind.Borrowed : OwnershipKind.Owned);
         var plain = new Constructor("Grip", grip, [], DeclarationFragments.Public) { DeclaringType = grip, Body = HandBuiltModel.Block() };
+        var whole = Run(Assign(This(grip), new NewExpression(HandBuiltModel.Node(), grip, [], plain, [], [])));
         var statements = constructor switch
         {
-            "stores a construction into this whole" => [Run(Assign(This(grip), new NewExpression(HandBuiltModel.Node(), grip, [], plain, [], [])))],
+            "stores a construction into this whole" => [whole],
             "stores into this what a member with no body returns for it" => [Run(Assign(This(grip), CallOn(This(grip), peek)))],
+            "stores an owned parameter into this whole" or "stores a borrowed parameter into this whole" => [Run(Assign(This(grip), Ref(Bound(given))))],
+            "stores a construction into this whole after storing a field" => [Run(Assign(Access(This(grip), held), New(ticket))), whole],
             "moves this into an owned parameter inside a local function it calls" => Local(Pass(take, This(grip))),
             _ => Local(CallOn(This(grip), peek)),
         };
-        var make = new Constructor("Grip", grip, [new Parameter("b", Void)], DeclarationFragments.Public) { DeclaringType = grip, Body = HandBuiltModel.Block(statements) };
+        var make = new Constructor("Grip", grip, [given], DeclarationFragments.Public) { DeclaringType = grip, Body = HandBuiltModel.Block(statements) };
         grip.ConstructorsList.AddRange([plain, make]);
         grip.MethodsList.Add(peek);
 
         Assert.Equal(retains, LocalOwnership.Retains(new NewExpression(HandBuiltModel.Node(), grip, [], make, [], [])));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AFieldStoreAfterAStoreIntoThisWholeOverwritesWhatThatStoreGaveIt(bool stored)
+    {
+        var grip = Linear(HandBuiltModel.Struct("Grip"));
+        var ticket = Linear(HandBuiltModel.Struct("Ticket"));
+        var field = Assign(Access(This(grip), Hold(grip, "T", ticket)), New(ticket));
+        var body = stored ? HandBuiltModel.Block(Run(Assign(This(grip), New(grip))), Run(field)) : HandBuiltModel.Block(Run(field));
+        var make = new Constructor("Grip", grip, [], DeclarationFragments.Public) { DeclaringType = grip, Body = body };
+
+        Assert.Equal(stored ? ConstructorStore.Overwrite : ConstructorStore.First, EndedValues.StoreOf(make, field));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AMemberReturningAConstructionOfARefStructReturnsFreshOnlyWhereItsTypeIsOwned(bool linear, bool unfresh)
+    {
+        var lease = HandBuiltModel.Struct("Lease");
+        lease.Modifiers = new MemberModifiers { IsRef = true, Discipline = linear ? SubstructuralDiscipline.Linear : SubstructuralDiscipline.None };
+        var make = new Method("Make", lease, [], DeclarationFragments.Public with { IsStatic = true })
+        {
+            ReturnOwnership = OwnershipKind.Owned,
+            Body = HandBuiltModel.Block(new ReturnStatement(New(lease), lease)),
+        };
+
+        Assert.Equal(unfresh, new FreshReturns(new HandBuiltModel().Model.Clones).Unfresh(make).Any());
     }
 
     [Theory]

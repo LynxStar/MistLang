@@ -96,7 +96,7 @@ internal static partial class BodyEmitter
             using var lifetimes = LifetimeLowering.Enter(body, method, holder);
             using var reach = UnitHoisting.Enter(body);
             EmitContextBindings(method, writer);
-            EmitWrapped(Held(method, body, spell, holder, writer), 0, () => EmitBlock(body, writer, diagnostics), writer);
+            EmitAsMistAsync(method.Modifiers.IsAsync, () => EmitWrapped(Held(method, body, spell, holder, writer), 0, () => EmitBlock(body, writer, diagnostics), writer));
         }
         finally
         {
@@ -259,6 +259,8 @@ internal static partial class BodyEmitter
     {
         for(var i = index; i < statements.Count; i++)
         {
+            EmitReleasePoint(statements, i, writer);
+
             if(LifetimeLowering.Lend(statements[i], writer) is { Count: > 0 } lent)
             {
                 List<(string?, string)> held = [.. lent.Select(value => ((string?)value.Flag, $"{value.Flag} = false; {DropInsertion.EndChain(value.Temp, value.Type, blockingAwaits)}"))];
@@ -282,7 +284,7 @@ internal static partial class BodyEmitter
                 var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics);
                 EndOwnStatement(declaration, writer);
                 var released = CompletedFirst(declaration.Local) + Released(LocalNames.Of(declaration.Local), declaration.Local.Type);
-                if(!blockingAwaits && RefStructs.Is(declaration.Local.Type))
+                if(HoldsRefStruct(declaration))
                 {
                     EmitHeldRefStruct(statements, i, [(guard, released)], writer, diagnostics);
                     return;
@@ -322,6 +324,8 @@ internal static partial class BodyEmitter
             EmitStatement(statements[i], writer, diagnostics);
             EndOwnStatement(statements[i], writer);
         }
+
+        EmitReleasePoint(statements, statements.Count, writer);
     }
 
     /// <summary>
@@ -735,7 +739,15 @@ internal static partial class BodyEmitter
         var type = keyed ?? TypeNameEmitter.EmitContextKey(withBlock.KeyType);
 
         var located = LentLocationDecision.InstalledByLocation(withBlock.KeyType);
-        EmitSequenced(withBlock.Value, located ? $"object {bound} = " : $"var {bound} = ", writer, diagnostics);
+        if(LentLocationDecision.Reinstalled(withBlock) is { } box)
+        {
+            writer.WriteLine($"object {bound} = {LocalNames.Of(box)};");
+        }
+        else
+        {
+            EmitSequenced(withBlock.Value, located ? $"object {bound} = " : $"var {bound} = ", writer, diagnostics);
+        }
+
         var held = located ? CellEmitter.Installed(withBlock.KeyType, bound) : bound;
         var plan = LifetimeLowering.Active;
         var owning = binding is not null && plan.Covers(binding) ? binding : null;
@@ -782,7 +794,7 @@ internal static partial class BodyEmitter
     {
         var (name, type) = held switch
         {
-            LocalVariable local => (LocalNames.Of(local), local.Type),
+            LocalVariable local => (CellEmitter.Read(local), local.Type),
             Parameter parameter when value is LocalReferenceExpression { Local: { } reached } && ReferenceEquals(reached.Parameter, parameter)
                 => (LocalNames.Of(reached), parameter.Type),
             Parameter parameter => (IdentifierSpelling.Of(parameter.Name), parameter.Type),
@@ -1773,7 +1785,7 @@ internal static partial class BodyEmitter
                 writer.Append($"({TypeNameEmitter.Emit(arm)})(");
             }
 
-            EmitLambdaBody(lambda, writer, diagnostics);
+            EmitAsMistAsync(lambda.IsAsync, () => EmitLambdaBody(lambda, writer, diagnostics));
 
             if(lambda.UnionCarrierDelegateType is not null)
             {

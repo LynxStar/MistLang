@@ -6,29 +6,111 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    [ThreadStatic]
+    private static bool mistAsync;
+
+    [ThreadStatic]
+    private static int releasing;
+
+    [ThreadStatic]
+    private static List<ReleasePoint>? releasePoints;
+
+    private static bool HoldsRefStruct(LocalDeclarationStatement declaration)
+    {
+        return RefStructs.Is(declaration.Local.Type) && (!blockingAwaits || releasing > 0);
+    }
+
     /// <summary>
-    /// C# holds no ref struct across an await, and a release at the end of the scope would. So a releasable ref struct local in
-    /// async code is released after its last use before the block's first await (<see cref="LentLocationDecision.AsyncRegion"/>),
-    /// where those statements declare nothing the rest of the block reads; anywhere else a task its scope waits for is completed
-    /// in place, as a synchronous member's is.
+    /// Mist-async code releases the local where <see cref="LentLocationDecision.AsyncRegion"/> says, the statements up to
+    /// that point completing in place only the calls the backend made async. Code that is synchronous in Mist completes every
+    /// task its scope waits for in place, so the release stays at the end of the scope.
     /// </summary>
     private static void EmitHeldRefStruct(
         IReadOnlyList<Statement> statements, int index, List<(string?, string)> held, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(LentLocationDecision.AsyncRegion(statements, index) is (var end, null) && !Declares(statements, index + 1, end))
+        if(!mistAsync || LentLocationDecision.AsyncRegion(statements, index) is not (var end, null))
         {
-            var region = statements.Skip(index + 1).Take(end - index).ToList();
-            Blocking(() => EmitWrapped(held, 0, () => EmitStatements(region, 0, writer, diagnostics), writer));
-            EmitStatements(statements, end + 1, writer, diagnostics);
+            Blocking(() => EmitWrapped(held, 0, () => EmitStatements(statements, index + 1, writer, diagnostics), writer));
             return;
         }
 
-        Blocking(() => EmitWrapped(held, 0, () => EmitStatements(statements, index + 1, writer, diagnostics), writer));
+        if(LentLocationDecision.Declares(statements, index + 1, end))
+        {
+            EmitReleasedAt(statements, index, end + 1, held, writer, diagnostics);
+            return;
+        }
+
+        var region = statements.Skip(index + 1).Take(end - index).ToList();
+        releasing++;
+
+        try
+        {
+            Blocking(() => EmitWrapped(held, 0, () => EmitStatements(region, 0, writer, diagnostics), writer));
+        }
+        finally
+        {
+            releasing--;
+        }
+
+        EmitStatements(statements, end + 1, writer, diagnostics);
     }
 
-    private static bool Declares(IReadOnlyList<Statement> statements, int from, int end)
+    private static void EmitReleasedAt(
+        IReadOnlyList<Statement> statements, int index, int at, List<(string?, string)> held, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        return statements.Skip(from).Take(end - from + 1).Any(statement => statement is LocalDeclarationStatement or TupleDeconstructionStatement or LocalFunctionStatement);
+        var points = releasePoints ??= [];
+        var point = new ReleasePoint(statements, at, held, points.Find(pending => ReferenceEquals(pending.Statements, statements))?.Blocking ?? blockingAwaits);
+        points.Add(point);
+        blockingAwaits = true;
+        releasing++;
+
+        try
+        {
+            EmitStatements(statements, index + 1, writer, diagnostics);
+        }
+        finally
+        {
+            releasing--;
+        }
+
+        if(points.Remove(point))
+        {
+            throw new InvalidOperationException("ICE: a ref struct local's release point was never emitted.");
+        }
+    }
+
+    private static void EmitReleasePoint(IReadOnlyList<Statement> statements, int at, CSharpWriter writer)
+    {
+        if(releasePoints?.Find(pending => ReferenceEquals(pending.Statements, statements) && pending.At == at) is not { } point)
+        {
+            return;
+        }
+
+        _ = releasePoints.Remove(point);
+        foreach(var (flag, release) in point.Held)
+        {
+            EmitGuarded(flag, release, writer);
+        }
+
+        if(!releasePoints.Exists(pending => ReferenceEquals(pending.Statements, statements)))
+        {
+            blockingAwaits = point.Blocking;
+        }
+    }
+
+    private static void EmitAsMistAsync(bool asynchronous, Action emit)
+    {
+        var enclosing = mistAsync;
+        mistAsync = asynchronous;
+
+        try
+        {
+            emit();
+        }
+        finally
+        {
+            mistAsync = enclosing;
+        }
     }
 
     private static void Blocking(Action emit)
@@ -45,4 +127,6 @@ internal static partial class BodyEmitter
             blockingAwaits = enclosing;
         }
     }
+
+    private sealed record ReleasePoint(IReadOnlyList<Statement> Statements, int At, IReadOnlyList<(string? Flag, string Release)> Held, bool Blocking);
 }

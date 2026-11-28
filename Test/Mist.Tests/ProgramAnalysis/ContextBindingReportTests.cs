@@ -12,8 +12,9 @@ using static Mist.Tests.Helpers.OwnedSlotFragments;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// One mistake, one report, for a context binding the ownership rules see: writing a <c>with</c> binding is the context
-/// rule's (MIST0132), and handing a <c>linear</c> context binding to an owned destination is the ownership flow's (MIST0479).
+/// One mistake, one report, for a context binding the ownership rules see: writing a <c>with</c> binding or lending its slot
+/// is the context rule's (MIST0132), and handing a <c>linear</c> context binding to an owned destination is the ownership
+/// flow's (MIST0479).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ContextBindingReportTests
@@ -34,6 +35,25 @@ public sealed class ContextBindingReportTests
             : HandBuiltModel.Block(Declare(t, New(seal)), new WithBlockStatement(Ref(t), HandBuiltModel.Block(replaced)));
         var main = new Method("Main", Void, [], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = holder, Body = body };
         holder.MethodsList.Add(main);
+
+        Assert.Equal(expected, Numbers(new HandBuiltModel().Analyze(new OwnershipAnalyzer(), body, types: [holder, seal], member: main)));
+    }
+
+    [Theory]
+    [InlineData(true, new string[0])]
+    [InlineData(false, new[] { "MIST0479" })]
+    public void ALendOfAWithBindingsSlotIsLeftToTheContextRule(bool bound, string[] expected)
+    {
+        var seal = Seal();
+        var holder = Holder();
+        var swap = new Method("Swap", Void, [Parameter("q", seal, OwnershipKind.Borrowed, isRef: true)], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = holder };
+        var t = new LocalVariable("t", seal) { IsContextBound = bound };
+        var lent = Run(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), swap), [Ref(t)], Void, swap, [seal]) { WrittenRef = [true] });
+        var body = bound
+            ? HandBuiltModel.Block(new WithBlockStatement(New(seal), HandBuiltModel.Block(lent), t))
+            : HandBuiltModel.Block(Declare(t, New(seal)), new WithBlockStatement(Ref(t), HandBuiltModel.Block(lent)));
+        var main = new Method("Main", Void, [], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = holder, Body = body };
+        holder.MethodsList.AddRange([swap, main]);
 
         Assert.Equal(expected, Numbers(new HandBuiltModel().Analyze(new OwnershipAnalyzer(), body, types: [holder, seal], member: main)));
     }

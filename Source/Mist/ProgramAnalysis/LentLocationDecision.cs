@@ -1,7 +1,6 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -25,7 +24,7 @@ namespace Mist.ProgramAnalysis;
 /// pattern variable is a copy of the value it tests (Requirement 10.1 makes it a lease), so only one that owns a temporary
 /// scrutinee (10.2) is a location.
 /// </summary>
-internal static class LentLocationDecision
+internal static partial class LentLocationDecision
 {
     public static string? Declared(Parameter parameter, object owner)
     {
@@ -91,87 +90,29 @@ internal static class LentLocationDecision
         }
 
         return RefStructs.Is(scope.KeyType) ? "a with scope installs a 'linear' or 'affine' struct by location, and the backend cannot install a ref struct"
-            : FreshLeaves.All(scope.Value) ? null
-            : "a with scope installs a 'linear' or 'affine' struct by location, and the backend can install only a value made for the scope";
+            : FreshLeaves.All(scope.Value) || Reinstalled(scope) is not null ? null
+            : "a with scope installs a 'linear' or 'affine' struct by location, and the backend can install only a value made for the scope or a context binding it already holds there";
+    }
+
+    public static LocalVariable? Reinstalled(WithBlockStatement scope)
+    {
+        return scope.Value is LocalReferenceExpression { Local: { IsContextBound: true } bound } && InstalledByLocation(scope.KeyType) && InstalledByLocation(bound.Type)
+            ? bound
+            : null;
     }
 
     public static string? Bound(ContextBinding binding)
     {
-        return LendingConvention.Located(binding.ContextType) && RefStructs.Is(binding.ContextType)
-            ? "a context clause reads a 'linear' or 'affine' struct by location, and the backend cannot read a ref struct from the context"
+        if(!LendingConvention.Located(binding.ContextType))
+        {
+            return null;
+        }
+
+        return RefStructs.Is(binding.ContextType) ? "a context clause reads a 'linear' or 'affine' struct by location, and the backend cannot read a ref struct from the context"
+            : Requirement.Unrefined(binding.ContextType) is TypeParameter open
+                && !open.ConstraintsList.OfType<KeywordConstraint>().Any(constraint => constraint.Kind == TypeParameterConstraintKind.Class)
+                ? "a context clause reads a 'linear' or 'affine' value by location, and the backend cannot read a value of a type parameter that is not a class from the context in place"
             : null;
-    }
-
-    /// <summary>
-    /// A <c>linear</c> or <c>affine</c> ref struct local declared at <paramref name="index"/> in async code, when a later statement
-    /// of its block may suspend: the last statement before that one that uses it, which its release follows, or the reason it
-    /// cannot be released before the first suspension. C# holds no ref struct across an await, and a release at the end of the
-    /// scope would hold it across every await that comes before.
-    /// </summary>
-    public static (int End, string? Refusal)? AsyncRegion(IReadOnlyList<Statement> statements, int index)
-    {
-        if(statements[index] is not LocalDeclarationStatement { Local: var local } || !RefStructs.Is(local.Type)
-            || OwnedTypes.DisciplineOf(local.Type) == SubstructuralDiscipline.None)
-        {
-            return null;
-        }
-
-        var suspending = index + 1;
-        while(suspending < statements.Count && !Suspends(statements[suspending]))
-        {
-            suspending++;
-        }
-
-        if(suspending == statements.Count)
-        {
-            return null;
-        }
-
-        for(var at = suspending; at < statements.Count; at++)
-        {
-            if(Uses(statements[at], local))
-            {
-                return (at, "a 'linear' or 'affine' ref struct local is used after an await, so it cannot be released before it");
-            }
-        }
-
-        var end = index;
-        for(var at = index + 1; at < suspending; at++)
-        {
-            if(Uses(statements[at], local))
-            {
-                end = at;
-            }
-        }
-
-        return (end, null);
-    }
-
-    private static bool Uses(Statement statement, LocalVariable local)
-    {
-        return BodyWalker.DescendantsAndSelf(statement).OfType<LocalReferenceExpression>().Any(read => ReferenceEquals(read.Local, local));
-    }
-
-    private static bool Suspends(Statement statement)
-    {
-        var pending = new Stack<object>([statement]);
-        while(pending.TryPop(out var node))
-        {
-            if(node is Expression expression && (TaskResult.Awaits(expression.Type) || expression is InvocationExpression { Method.Modifiers.IsAsync: true }))
-            {
-                return true;
-            }
-
-            if(node is not (LambdaExpression or LocalFunctionStatement or AsyncBlockExpression))
-            {
-                foreach(var child in BodyWalker.ChildrenOf(node))
-                {
-                    pending.Push(child);
-                }
-            }
-        }
-
-        return false;
     }
 
     public static string? Assigned(Expression target, Expression? value)

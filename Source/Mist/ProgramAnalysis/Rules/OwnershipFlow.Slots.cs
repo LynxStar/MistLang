@@ -79,7 +79,11 @@ internal sealed partial class OwnershipFlow
 
         if(installed is not null)
         {
-            RefuseInstalledConsumption(installed, at, Verb(Action.SlotBorrow));
+            if(at is not LocalReferenceExpression { Local.IsContextBound: true })
+            {
+                RefuseInstalledConsumption(installed, at, Verb(Action.SlotBorrow));
+            }
+
             return false;
         }
 

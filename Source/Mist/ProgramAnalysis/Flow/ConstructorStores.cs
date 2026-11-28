@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -107,7 +108,8 @@ internal sealed class ConstructorStores : IFlowLattice<(ImmutableHashSet<object>
         }
 
         IEnumerable<Expression> targets = node is AssignmentExpression { IsCoalescing: false } assignment ? [assignment.Target] : Exchanges.Written(node);
-        return targets.SelectMany(target => InstanceStorage.Of(declaring).Select(slot => slot.Member).Where(storage => EndedValues.Names(target, storage)));
+        return targets.SelectMany(target => InstanceStorage.Of(declaring).Select(slot => slot.Member)
+            .Where(storage => OwnershipAnalyzer.Unwrapped(target) is ThisExpression || EndedValues.Names(target, storage)));
     }
 
     private sealed record Solved(

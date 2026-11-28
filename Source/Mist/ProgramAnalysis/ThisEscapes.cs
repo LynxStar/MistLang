@@ -74,7 +74,7 @@ internal static class ThisEscapes
             }
 
             var self = next.Self ?? ReceiverOf(member);
-            var walk = new Walker(pending, self, retaining ? OwnerOf(member) : null);
+            var walk = new Walker(pending, self, retaining ? OwnerOf(member) : null, FreshWholeStore(member));
 
             foreach(var root in Roots(member))
             {
@@ -91,6 +91,29 @@ internal static class ThisEscapes
         }
 
         return false;
+    }
+
+    private static AssignmentExpression? FreshWholeStore(object member)
+    {
+        if(member is not Constructor { Body: { } body, ChainKind: ConstructorChainKind.None } constructor || PurityInference.InstanceInitializers(constructor).Any())
+        {
+            return null;
+        }
+
+        for(var i = 0; i < body.Statements.Count; i++)
+        {
+            if(body.Statements[i] is ExpressionStatement { Expression: AssignmentExpression { Target: ThisExpression, IsCoalescing: false } store })
+            {
+                return FreshLeaves.All(store.Value) ? store : null;
+            }
+
+            if(BodyWalker.DescendantsAndSelf(body.Statements[i]).Any(node => ReachesThis(node, null)))
+            {
+                return null;
+            }
+        }
+
+        return null;
     }
 
     private static object Declared(object member)
@@ -175,7 +198,7 @@ internal static class ThisEscapes
         return owner is not null && OwnedTypes.IsOwnedValue(owner, OwnedSlots.Clones) ? owner : null;
     }
 
-    private sealed class Walker(Stack<(object Member, LocalVariable? Self)> pending, LocalVariable? self, MemberType? owned)
+    private sealed class Walker(Stack<(object Member, LocalVariable? Self)> pending, LocalVariable? self, MemberType? owned, AssignmentExpression? whole)
     {
         private readonly HashSet<LocalVariable> aliases = new(ReferenceEqualityComparer.Instance);
 
@@ -207,7 +230,7 @@ internal static class ThisEscapes
                 case FunctionReferenceExpression { Method.Modifiers.IsStatic: false, Receiver: var receiver } when receiver is null || IsThisOrAlias(receiver):
                     return true;
 
-                case AssignmentExpression { Target: ThisExpression } store:
+                case AssignmentExpression store when ReferenceEquals(store, whole):
                     return Leaks(store.Value, store);
 
                 // A local function's body is walked where it is declared, by this walker, so its uses of this are judged as this member's.
@@ -276,6 +299,10 @@ internal static class ThisEscapes
 
                 case LocalFunctionStatement:
                     return BodyWalker.ChildrenOf(node).Any(child => Leaks(child, node));
+
+                case AssignmentExpression { Target: ThisExpression, Value: var value }
+                    when OwnershipAnalyzer.Unwrapped(value) is LocalReferenceExpression { Local.Parameter.Modifier.Ownership: OwnershipKind.Borrowed or OwnershipKind.Frozen }:
+                    return false;
 
                 case Expression argument when Aliases(OwnershipAnalyzer.Unwrapped(argument)) && Passed(parent, argument) is { } pair:
                     return !(pair.Taken is { Ownership: OwnershipKind.Borrowed or OwnershipKind.Frozen or OwnershipKind.Owned } or { IsRef: true, IsReadonly: true }

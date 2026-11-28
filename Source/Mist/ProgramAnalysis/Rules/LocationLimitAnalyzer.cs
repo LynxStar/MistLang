@@ -31,7 +31,7 @@ internal sealed class LocationLimitAnalyzer : IProgramAnalyzer
             JudgeAsync(context, root.Root, root.Member is Method { Modifiers.IsAsync: true });
         }
 
-        var methods = context.Types.OfType<MemberType>().SelectMany(type => type.EnumerateDelegates())
+        var methods = context.Types.OfType<MemberType>().Where(type => type is not ConcreteType { CloneSource: not null }).SelectMany(type => type.EnumerateDelegates())
             .Concat(context.Extensions.SelectMany(block => block.MethodsList))
             .Concat(context.Nodes.OfType<LocalFunctionStatement>().Select(local => local.Function));
 
@@ -44,6 +44,27 @@ internal sealed class LocationLimitAnalyzer : IProgramAnalyzer
                     context.Report(ProgramAnalysisDiagnostics.LentLocationUnsupported, at, [], new NameValue(binding.Identifier), new EnumValue(unsupported));
                 }
             }
+
+            foreach(var parameter in method.ParametersList.Where(parameter => method.Modifiers.IsAsync && RefStructs.Is(parameter.Type)))
+            {
+                JudgeAsyncParameter(context, parameter.Name, parameter.DeclarationNode ?? method.DeclarationNode);
+            }
+        }
+
+        foreach(var lambda in context.Nodes.OfType<LambdaExpression>().Where(lambda => lambda.IsAsync))
+        {
+            foreach(var parameter in lambda.Parameters.Where(parameter => RefStructs.Is(parameter.Type)))
+            {
+                JudgeAsyncParameter(context, parameter.Name, parameter.DeclarationNode ?? lambda.Node);
+            }
+        }
+    }
+
+    private static void JudgeAsyncParameter(AnalysisContext context, string name, Storm.Runtime.SyntaxNode? at)
+    {
+        if(at is not null)
+        {
+            context.Report(ProgramAnalysisDiagnostics.LentLocationInAsync, at, [], new NameValue(name), new EnumValue("an async member cannot take a ref struct parameter, since its task would hold the value across an await"));
         }
     }
 

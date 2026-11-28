@@ -4,6 +4,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -13,36 +14,72 @@ namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
 /// <see cref="LocationLimitAnalyzer"/> refuses, once and where it is written, a context value of a <c>linear</c> or
-/// <c>affine</c> struct the C# backend cannot hold by location, and a ref struct local async code would hold across an
-/// await; code the backend completes synchronously holds no ref struct across one.
+/// <c>affine</c> struct the C# backend cannot hold by location, and a ref struct local or parameter async code would hold
+/// across an await; code the backend completes synchronously holds no ref struct across one.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class LocationLimitAnalyzerTests
 {
     private static readonly IMistType Void = HandBuiltModel.Struct("Void");
 
+    private static readonly LifetimeFragments Tasks = new();
+
     [Theory]
     [InlineData("an async member", new[] { "MIST0581" })]
     [InlineData("a synchronous member", new string[0])]
     [InlineData("an async lambda in a synchronous member", new[] { "MIST0581" })]
     [InlineData("a synchronous lambda in an async member", new string[0])]
+    [InlineData("an async local function in a synchronous member", new[] { "MIST0581" })]
+    [InlineData("a synchronous local function in an async member", new string[0])]
+    [InlineData("an async block in a synchronous member", new[] { "MIST0581" })]
     [InlineData("an async member releasing it before the await", new string[0])]
+    [InlineData("an async member holding a task it awaits after the last use", new string[0])]
     public void ARefStructLocalUsedAfterAnAwaitIsRefusedInAsyncCode(string site, string[] expected)
     {
         var lease = Disciplined(HandBuiltModel.Struct("Lease"), isRef: true);
         var l = Local("l", lease);
-        var work = new Method("Work", Void, [], DeclarationFragments.Public with { IsStatic = true, IsAsync = true });
         var look = Static("Look", Void, Parameter("l", lease, OwnershipKind.Unrestricted));
-        Statement[] held = site == "an async member releasing it before the await"
-            ? [Declare(l, New(lease)), Run(Call(look, Ref(l))), Run(Call(work))]
-            : [Declare(l, New(lease)), Run(Call(work)), Run(Call(look, Ref(l)))];
-        var body = site.Contains("lambda", StringComparison.Ordinal)
-            ? HandBuiltModel.Block(Run(new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(held), false, Void) { IsAsync = site == "an async lambda in a synchronous member" }))
-            : HandBuiltModel.Block(held);
-        var asynchronous = site is "an async member" or "a synchronous lambda in an async member" or "an async member releasing it before the await";
+        var t = Local("t", Tasks.Task);
+        Statement[] held = site switch
+        {
+            "an async member releasing it before the await" => [Declare(l, New(lease)), Run(Call(look, Ref(l))), Run(Awaited(Produced()))],
+            "an async member holding a task it awaits after the last use" => [Declare(l, New(lease)), Declare(t, Produced()), Run(Call(look, Ref(l))), Run(Awaited(Ref(t)))],
+            _ => [Declare(l, New(lease)), Run(Awaited(Produced())), Run(Call(look, Ref(l)))],
+        };
+        var inner = HandBuiltModel.Block(held);
+        var asynchronous = site.StartsWith("an async member", StringComparison.Ordinal) || site.EndsWith("in an async member", StringComparison.Ordinal);
+        var body = site switch
+        {
+            _ when site.Contains("lambda", StringComparison.Ordinal)
+                => HandBuiltModel.Block(Run(new LambdaExpression(HandBuiltModel.Node(), [], null, inner, false, Void) { IsAsync = site.StartsWith("an async", StringComparison.Ordinal) })),
+            _ when site.Contains("local function", StringComparison.Ordinal)
+                => HandBuiltModel.Block(new LocalFunctionStatement(
+                    new Method("K", Void, [], new MemberModifiers { IsAsync = site.StartsWith("an async", StringComparison.Ordinal) }) { Body = inner }, [])),
+            _ when site.Contains("block", StringComparison.Ordinal) => HandBuiltModel.Block(Run(new AsyncBlockExpression(HandBuiltModel.Node(), inner, Tasks.Task, isValueTask: false))),
+            _ => inner,
+        };
         var member = new Method("Run", Void, [], DeclarationFragments.Public with { IsStatic = true, IsAsync = asynchronous }) { Body = body };
 
         Assert.Equal(expected, Numbers(new HandBuiltModel().Analyze(new LocationLimitAnalyzer(), body, member: member)));
+    }
+
+    [Theory]
+    [InlineData(true, true, new[] { "MIST0581" })]
+    [InlineData(true, false, new string[0])]
+    [InlineData(false, true, new string[0])]
+    public void AnAsyncMemberCannotTakeARefStructParameter(bool isRef, bool asynchronous, string[] expected)
+    {
+        var holder = Class("Program", new MemberModifiers { Accessibility = Accessibility.Public });
+        var lease = Disciplined(HandBuiltModel.Struct("Lease"), isRef);
+        var burn = new Method("Burn", Void, [Parameter("l", lease, OwnershipKind.Owned)], DeclarationFragments.Public with { IsStatic = true, IsAsync = asynchronous })
+        {
+            DeclaringType = holder,
+            Body = HandBuiltModel.Block(),
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        holder.MethodsList.Add(burn);
+
+        Assert.Equal(expected, Numbers(new HandBuiltModel().Analyze(new LocationLimitAnalyzer(), types: [holder])));
     }
 
     [Theory]
@@ -77,6 +114,38 @@ public sealed class LocationLimitAnalyzerTests
         holder.MethodsList.Add(read);
 
         Assert.Equal(expected, Numbers(new HandBuiltModel().Analyze(new LocationLimitAnalyzer(), types: [holder])));
+    }
+
+    [Theory]
+    [InlineData(false, new[] { "MIST0582" })]
+    [InlineData(true, new string[0])]
+    public void AContextClauseOfALinearTypeParameterIsRefusedUnlessItIsAClass(bool isClass, string[] expected)
+    {
+        var holder = Class("Program", new MemberModifiers { Accessibility = Accessibility.Public });
+        var read = new Method("Read", Void, [], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = holder, Body = HandBuiltModel.Block(), DeclarationNode = HandBuiltModel.Node() };
+        var open = new TypeParameter("T", 0, new Scope(null), null) { DeclaringMethod = read };
+        open.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
+        if(isClass)
+        {
+            open.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Class));
+        }
+
+        read.ContextBindingsList.Add(new ContextBinding(open, "g"));
+        holder.MethodsList.Add(read);
+
+        Assert.Equal(expected, Numbers(new HandBuiltModel().Analyze(new LocationLimitAnalyzer(), types: [holder])));
+    }
+
+    private static InvocationExpression Produced()
+    {
+        var work = Tasks.Producing(Tasks.Task);
+        return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), work), [], work.ReturnType, work, []);
+    }
+
+    private static InvocationExpression Awaited(Expression task)
+    {
+        var drop = ((ClassType)((ConstructedType)task.Type).Definition).MethodsList.Single(method => method.Name == "Drop");
+        return new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), task, "Drop", drop.ReturnType), [], drop.ReturnType, drop, []);
     }
 
     private static StructType Disciplined(StructType type, bool isRef)

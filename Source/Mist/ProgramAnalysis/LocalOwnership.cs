@@ -13,7 +13,7 @@ using Mist.ProgramModel.Model.Statements;
 namespace Mist.ProgramAnalysis;
 
 // Inference is an annotation of the finished body, shared by rights, flow and cleanup consumers.
-internal sealed class LocalOwnership
+internal sealed partial class LocalOwnership
 {
     public static readonly LocalOwnership Empty = new();
 
@@ -30,6 +30,7 @@ internal sealed class LocalOwnership
     private readonly LocalDemands? demands;
     private readonly ThisTier self = ThisTier.Owned;
     private readonly LocalVariable? receiver;
+    private readonly LocalVariable? selfRoot;
     private readonly bool ownDrop;
     private readonly bool ownsSelf;
 
@@ -65,6 +66,7 @@ internal sealed class LocalOwnership
         var member = FlowGraphs.Shared.MemberOf(root);
         self = ThisTiers.Source(member, root, tiers);
         receiver = tiers.Receiver(member, root);
+        selfRoot = ThisPlaces.Root(member, root, tiers);
         ownDrop = member is Method method && OwnershipAnalyzer.IsOwnDrop(method);
         ownsSelf = member is Method { DeclaredThisTier: ThisTier.Owned };
         demands = LocalDemands.Of(root, tiers);
@@ -80,10 +82,12 @@ internal sealed class LocalOwnership
 
         var required = new Dictionary<LocalVariable, ThisTier>(ReferenceEqualityComparer.Instance);
         var sources = new Dictionary<LocalVariable, IReadOnlyCollection<LocalVariable>>(ReferenceEqualityComparer.Instance);
+        var places = new Dictionary<LocalVariable, IReadOnlyList<Place>>(ReferenceEqualityComparer.Instance);
         foreach(var local in candidates)
         {
             required[local] = demands.Required(local);
-            sources[local] = Places(local).Select(place => place.Root).ToHashSet();
+            places[local] = Places(local).ToList();
+            sources[local] = places[local].Select(place => place.Root).ToHashSet();
             inferred[local] = ThisTier.Owned;
             if(demands.IsConsumedSplit(local) || demands.ValuesOf(local).Any(value => Leaves(value, local).Any(Fresh)))
             {
@@ -92,7 +96,7 @@ internal sealed class LocalOwnership
         }
 
         Forward(candidates, required);
-        var uses = InferenceUses.Of(root, sources, FlowGraphs.Shared.GraphOf(root));
+        var uses = InferenceUses.Of(root, sources, FlowGraphs.Shared.GraphOf(root), selfRoot, places);
         var installed = nodes.OfType<WithBlockStatement>().ToList();
 
         var settled = false;
@@ -246,7 +250,7 @@ internal sealed class LocalOwnership
 
     private bool Decides(CloneExpression clone)
     {
-        return (clone.PendingInto is null || inferred.ContainsKey(clone.PendingInto)) && (clone.PendingFrom is null || inferred.ContainsKey(clone.PendingFrom));
+        return (clone.PendingInto is null || inferred.ContainsKey(clone.PendingInto)) && (clone.PendingFrom is null || inferred.ContainsKey(clone.PendingFrom) || LeasesField(clone.PendingFrom));
     }
 
     public Expression Effective(Expression expression)
@@ -290,6 +294,8 @@ internal sealed class LocalOwnership
             FieldReferenceExpression { Field: var field } when lending && OwnedSlots.IsOwned(field, field.DeclaringType)
                 && (OwnedSlots.IsOwnedValue(leaf.Type) || Origins.IsUnchangeable(leaf.Type)) => ThisTier.Owned,
             FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult } when ownDrop && OwnedSlots.IsOwned(leaf) => ThisTier.Owned,
+            FieldReferenceExpression when !lending && Leased(leaf) => Capped(self),
+            MemberAccessExpression { Receiver: var holder } when !lending && Leased(leaf) => Capped(Held(holder, lending)),
             LocalReferenceExpression or FieldReferenceExpression => Provided(leaf),
             MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } when OwnedSlots.IsV2(field)
                 => lending && OwnedSlots.IsOwnedValue(leaf.Type) ? Held(receiver, lending) : Holder(receiver, lending),
@@ -427,7 +433,8 @@ internal sealed class LocalOwnership
 
     private IEnumerable<Place> Places(LocalVariable local)
     {
-        return demands!.ValuesOf(local).SelectMany(value => Leaves(value, local)).SelectMany(Sources).Where(place => !IsReceiver(place.Root)).Distinct();
+        return demands!.ValuesOf(local).SelectMany(value => Leaves(value, local)).SelectMany(leaf => Leased(leaf) ? Sources(leaf, selfRoot) : Sources(leaf))
+            .Where(place => !IsReceiver(place.Root)).Distinct();
     }
 
     private void Forward(IReadOnlyList<LocalVariable> candidates, Dictionary<LocalVariable, ThisTier> required)
@@ -517,7 +524,7 @@ internal sealed class LocalOwnership
             {
                 var source = SourceOf(clone.Source);
                 leased |= source is > ThisTier.None and < ThisTier.Owned;
-                weak |= source < required && !(OwnershipAnalyzer.Unwrapped(clone.Source) is LocalReferenceExpression { Local: var lender } && IsCandidate(lender));
+                weak |= source < required && !(OwnershipAnalyzer.Unwrapped(clone.Source) is LocalReferenceExpression { Local: var lender } && IsCandidate(lender)) && !Leased(clone.Source);
             }
             else if(Held(leaf, lending: false) < ThisTier.Owned)
             {
@@ -596,7 +603,7 @@ internal sealed class LocalOwnership
 
     private bool Ungranted(Expression leaf, HashSet<LocalVariable> visiting)
     {
-        if(!OwnedSlots.IsOwnedValue(leaf.Type) || !OwnedSlots.IsOwned(leaf))
+        if(!OwnedSlots.IsOwnedValue(leaf.Type) || !OwnedSlots.IsOwned(leaf) || Leased(leaf))
         {
             return false;
         }

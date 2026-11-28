@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -113,9 +114,92 @@ public sealed class WithBindingTierTests
         Assert.Empty(Diagnose(body));
     }
 
-    private IReadOnlyList<Diagnostic> Diagnose(Block body)
+    [Theory]
+    [InlineData("calls a borrowed member", ThisTier.Borrowed)]
+    [InlineData("passes it borrowed", ThisTier.Borrowed)]
+    [InlineData("writes its field", ThisTier.Borrowed)]
+    [InlineData("passes it frozen", ThisTier.Frozen)]
+    [InlineData("copies it and changes the copy", ThisTier.Borrowed)]
+    public void ABindingOverAFieldOfThisRaisesItsMemberToTheBindingsUse(string use, ThisTier tier)
     {
-        return [.. f.Model.Analyze(new OwnershipAnalyzer(), body), .. f.Model.Analyze(new TierAnalyzer(), body), .. f.Model.Analyze(new TierInferenceAnalyzer(), body)];
+        var line = Hold(f.Engine, "Line", conn);
+        var n = Hold(conn, "N", f.Int32);
+        var bump = f.Method(conn, "Bump", ThisTier.Borrowed);
+        conn.MethodsList.Add(new Method("Clone", conn, [], DeclarationFragments.Public with { IsOwned = true }) { DeclaringType = conn });
+        var c = ContextBound("c", conn);
+        var y = Local("y", conn, infers: true);
+        var copy = new CloneExpression(HandBuiltModel.Node(), Ref(c)) { PendingInto = y, PendingFrom = c };
+        Statement[] uses = use switch
+        {
+            "calls a borrowed member" => [Run(CallOn(Ref(c), bump))],
+            "passes it borrowed" => [Run(Pass(Static("Lend", f.Void, Tiered("c", OwnershipKind.Borrowed, conn)), Ref(c)))],
+            "writes its field" => [Run(Assign(Access(Ref(c), n), HandBuiltModel.Literal(f.Int32, 5L)))],
+            "passes it frozen" => [Run(Pass(Static("Freeze", f.Void, Tiered("c", OwnershipKind.Frozen, conn)), Ref(c)))],
+            _ => [Declare(y, copy), Run(CallOn(Ref(y), bump))],
+        };
+        var member = f.Body(f.Engine, "Use", null, new WithBlockStatement(Access(This(f.Engine), line), HandBuiltModel.Block(uses), c));
+        using var entered = Entered();
+
+        var tiers = new ThisTiers();
+        Assert.Equal(tier, tiers.Inferred(member));
+        Assert.Equal(tier == ThisTier.Borrowed, tiers.FieldUses(member)[line].HasFlag(FieldUse.Writes));
+        Assert.Equal(tier, LocalOwnership.For(member.Body!).Of(c));
+        Assert.Equal(use == "copies it and changes the copy", LocalOwnership.IsElided(copy));
+        Assert.Empty(Diagnose(member.Body!, member));
+    }
+
+    [Theory]
+    [InlineData("this", "stores the field", "MIST0229")]
+    [InlineData("this", "calls a member that replaces it", "MIST0235")]
+    [InlineData("this", "uses the field by its path", "MIST0229")]
+    [InlineData("a borrowed holder", "stores the field", "MIST0229")]
+    [InlineData("a borrowed holder", "calls a member that replaces it", "MIST0235")]
+    [InlineData("this", "is installed while a frozen lease of the field is live", "MIST0229")]
+    public void WhileABindingOverAFieldIsInstalledNothingReplacesTheField(string holding, string change, string refusal)
+    {
+        var line = Hold(f.Engine, "Line", conn);
+        var bump = f.Method(conn, "Bump", ThisTier.Borrowed);
+        var reset = f.Body(f.Engine, "Reset", null, Run(Assign(Access(This(f.Engine), line), New(conn))));
+        var holder = Bound(Tiered("engine", OwnershipKind.Borrowed, f.Engine));
+        Expression at()
+        {
+            return holding == "this" ? This(f.Engine) : Ref(holder);
+        }
+
+        var c = ContextBound("c", conn);
+        var k = Local("k", conn, OwnershipKind.Frozen);
+        var frozen = change == "is installed while a frozen lease of the field is live";
+        Expression changed = change switch
+        {
+            "stores the field" => Assign(Access(at(), line, 37), New(conn)),
+            "calls a member that replaces it" => CallOn(at(), reset, 37),
+            _ when frozen => CallOn(Ref(k), use),
+            _ => CallOn(Access(at(), line, 37), use),
+        };
+        var scope = new WithBlockStatement(Access(at(), line, frozen ? 37 : 0), HandBuiltModel.Block(Run(CallOn(Ref(c), bump)), Run(changed)), c);
+        var member = frozen ? f.Body(f.Engine, "M", ThisTier.Borrowed, Declare(k, Access(at(), line)), scope) : f.Body(f.Engine, "M", ThisTier.Borrowed, scope);
+        using var entered = Entered();
+
+        var found = Diagnose(member.Body!, member);
+        Assert.Equal(refusal, Assert.Single(found).Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(found[0].Location).Offset);
+    }
+
+    private IReadOnlyList<Diagnostic> Diagnose(Block body, object? member = null)
+    {
+        return
+        [
+            .. f.Model.Analyze(new OwnershipAnalyzer(), body, member: member), .. f.Model.Analyze(new TierAnalyzer(), body, member: member),
+            .. f.Model.Analyze(new TierInferenceAnalyzer(), body, member: member),
+        ];
+    }
+
+    private IDisposable Entered()
+    {
+        var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
+        unit.Types.AddRange([f.Engine, conn]);
+        f.Model.Model.AddSelfAssembly("Probe", isLibrary: true).CompilationUnits.Add(unit);
+        return FlowGraphs.Enter(f.Model.Model);
     }
 
     private static LocalVariable ContextBound(string name, IMistType type)

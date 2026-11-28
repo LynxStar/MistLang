@@ -179,42 +179,6 @@ public sealed class InferredTierTests
         Assert.Equal(37, Assert.IsType<SourceRange>(found[0].Location).Offset);
     }
 
-    [Theory]
-    [InlineData("a borrowed holder", true)]
-    [InlineData("an owned local", false)]
-    [InlineData("an alias of this", true)]
-    [InlineData("this", true)]
-    public void AFieldLeaseIsGrantedOnlyThroughAHolderTheBodyTracks(string holder, bool refused)
-    {
-        var dog = holder switch
-        {
-            "a borrowed holder" => Bound(Declared("dog", OwnershipKind.Borrowed, type: f.Dog)),
-            "an owned local" => Local("dog", f.Dog, OwnershipKind.Owned),
-            _ => Local("dog", f.Dog, infers: true),
-        };
-        var collar = Local("collar", f.Engine, infers: true);
-        var read = Access(holder == "this" ? This(f.Dog) : Ref(dog), f.Collar, 37);
-        Statement[] opening = holder switch
-        {
-            "an owned local" => [Declare(dog, New(f.Dog))],
-            "an alias of this" => [Declare(dog, This(f.Dog))],
-            _ => [],
-        };
-        var body = HandBuiltModel.Block([.. opening, Declare(collar, Into(collar, read)), Run(CallOn(Ref(collar), f.Rev))]);
-
-        var refusals = f.Model.Analyze(new TierInferenceAnalyzer(), body);
-        Assert.Equal(refused ? ["MIST0569"] : [], refusals.Select(diagnostic => diagnostic.Number.Value));
-        if(refused)
-        {
-            Assert.Contains("':='", refusals[0].Message, StringComparison.Ordinal);
-            Assert.Equal(37, Assert.IsType<SourceRange>(refusals[0].Location).Offset);
-        }
-        else
-        {
-            Assert.Empty(Diagnose(body));
-        }
-    }
-
     [Fact]
     public void ADeconstructionTargetOfAFreshElementOwnsIt()
     {

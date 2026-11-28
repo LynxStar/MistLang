@@ -1,7 +1,10 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -15,13 +18,31 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
     private readonly IReadOnlyDictionary<LocalVariable, IReadOnlyCollection<LocalVariable>> sources;
     private readonly Dictionary<LocalVariable, Block> homes;
     private readonly Dictionary<LocalVariable, Expression> mutations = new(ReferenceEqualityComparer.Instance);
+    private readonly LocalVariable? self;
+    private readonly IReadOnlyDictionary<LocalVariable, IReadOnlyList<Place>> places;
+    private readonly Dictionary<Expression, (Expression Access, Field Field)> accesses = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Expression, IReadOnlyDictionary<Field, FieldUse>> touched = new(ReferenceEqualityComparer.Instance);
+    private readonly ThisTiers tiers = new();
 
-    private InferenceUses(object root, IReadOnlyDictionary<LocalVariable, IReadOnlyCollection<LocalVariable>> sources)
+    private InferenceUses(object root, IReadOnlyDictionary<LocalVariable, IReadOnlyCollection<LocalVariable>> sources, LocalVariable? self,
+        IReadOnlyDictionary<LocalVariable, IReadOnlyList<Place>>? places)
     {
         this.sources = sources;
+        this.self = self;
+        this.places = places ?? new Dictionary<LocalVariable, IReadOnlyList<Place>>();
         homes = new(ReferenceEqualityComparer.Instance);
-        foreach(var block in BodyWalker.DescendantsAndSelf(root).OfType<Block>())
+        foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {
+            if(node is MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } access)
+            {
+                accesses[receiver] = (access, field);
+            }
+
+            if(node is not Block block)
+            {
+                continue;
+            }
+
             foreach(var local in block.Statements.SelectMany(LocalOwnership.Declared))
             {
                 _ = homes.TryAdd(local, block);
@@ -42,12 +63,13 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
         return mutations.GetValueOrDefault(local);
     }
 
-    public static InferenceUses Of(object root, IReadOnlyDictionary<LocalVariable, IReadOnlyCollection<LocalVariable>> sources, FlowGraph graph)
+    public static InferenceUses Of(object root, IReadOnlyDictionary<LocalVariable, IReadOnlyCollection<LocalVariable>> sources, FlowGraph graph, LocalVariable? self = null,
+        IReadOnlyDictionary<LocalVariable, IReadOnlyList<Place>>? places = null)
     {
-        var uses = new InferenceUses(root, sources);
+        var uses = new InferenceUses(root, sources, self, places);
         var mutating = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
         var rebound = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
-        var tiers = new ThisTiers();
+        var tiers = uses.tiers;
         foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {
             if(node is AssignmentExpression { IsCoalescing: false, Target: LocalReferenceExpression target })
@@ -55,21 +77,38 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
                 _ = rebound.Add(target);
             }
 
+            foreach(var (holder, setter) in Setters(node))
+            {
+                uses.touched[holder] = tiers.SetterUses(setter);
+            }
+
             if(node is not InvocationExpression call)
             {
                 continue;
             }
 
-            if(call.Method is { } method && tiers.Required(method) >= ThisTier.Borrowed && ThisTiers.ReceiverOf(call) is { } receiver)
+            if(call.Method is { DeclaringType: not null, DeclaringBlock: null, Body: not null, Modifiers.IsStatic: false } member)
             {
-                mutating.UnionWith(BodyWalker.DescendantsAndSelf(receiver).OfType<LocalReferenceExpression>());
+                uses.touched[ThisTiers.ReceiverOf(call) is { } on ? on : call] = tiers.FieldUses(member);
+            }
+
+            if(call.Method is { } method && tiers.Required(method) >= ThisTier.Borrowed)
+            {
+                if(ThisTiers.ReceiverOf(call) is { } receiver)
+                {
+                    mutating.UnionWith(BodyWalker.DescendantsAndSelf(receiver).OfType<Expression>().Where(uses.Names));
+                }
+                else if(self is not null && CallOperands.OnThis(call))
+                {
+                    _ = mutating.Add(call);
+                }
             }
 
             for(var i = 0; call.Parameters is { } parameters && i < parameters.Count && i < call.Arguments.Count; i++)
             {
                 if(parameters[i].Modifier.Ownership == OwnershipKind.Borrowed)
                 {
-                    mutating.UnionWith(BodyWalker.DescendantsAndSelf(call.Arguments[i]).OfType<LocalReferenceExpression>());
+                    mutating.UnionWith(BodyWalker.DescendantsAndSelf(call.Arguments[i]).OfType<Expression>().Where(uses.Names));
                 }
             }
         }
@@ -84,16 +123,16 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
         FlowSolution<ImmutableDictionary<LocalVariable, int>>.Solve(graph, uses, ImmutableDictionary<LocalVariable, int>.Empty)
             .Replay((state, step) =>
             {
-                if(step is { Kind: FlowStepKind.Evaluate, Node: LocalReferenceExpression reference } && !rebound.Contains(reference))
+                if(step is { Kind: FlowStepKind.Evaluate, Node: Expression reference } && uses.Named(reference) is { } named && !rebound.Contains(reference))
                 {
-                    if((state.GetValueOrDefault(reference.Local) & HandedOff) != 0)
+                    if((state.GetValueOrDefault(named) & HandedOff) != 0)
                     {
-                        _ = uses.ReadAfterHandOff.Add(reference.Local);
+                        _ = uses.ReadAfterHandOff.Add(named);
                     }
 
                     foreach(var (local, active) in state)
                     {
-                        if(uses.SourcesOf(local).Contains(reference.Local))
+                        if(uses.Reaches(local, named, reference))
                         {
                             _ = uses.Later.Add(local);
                             if((active & Active) != 0)
@@ -118,10 +157,10 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
 
                     foreach(var target in targets)
                     {
-                        var written = BodyWalker.DescendantsAndSelf(target).OfType<LocalReferenceExpression>().Select(reference => reference.Local).ToHashSet();
+                        var written = BodyWalker.DescendantsAndSelf(target).OfType<Expression>().Where(uses.Names).ToList();
                         foreach(var (local, active) in state)
                         {
-                            if((active & Active) != 0 && uses.SourcesOf(local).Any(written.Contains))
+                            if((active & Active) != 0 && written.Exists(reference => uses.Reaches(local, uses.Named(reference)!, reference)))
                             {
                                 _ = uses.Later.Add(local);
                                 _ = uses.Overlapping.Add(local);
@@ -136,6 +175,91 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
         {
             Walk(nested, mutating, rebound);
         }
+    }
+
+    private bool Names(Expression expression)
+    {
+        return Named(expression) is not null;
+    }
+
+    private LocalVariable? Named(Expression expression)
+    {
+        return expression switch
+        {
+            LocalReferenceExpression reference => reference.Local,
+            ThisExpression or FieldReferenceExpression { Field.Modifiers.IsStatic: false } or PropertyReferenceExpression { Property.Modifiers.IsStatic: false } => self,
+            InvocationExpression invocation when self is not null && CallOperands.OnThis(invocation) => self,
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// A use reaches a local's source when it names the source's root through a field path that contains the source's place
+    /// or lies inside it, so a sibling field of the same holder is no use of the lease.
+    /// </summary>
+    private bool Reaches(LocalVariable local, LocalVariable named, Expression reference)
+    {
+        if(!SourcesOf(local).Contains(named))
+        {
+            return false;
+        }
+
+        var path = PathOf(reference);
+        return !places.TryGetValue(local, out var held) || held.Where(place => ReferenceEquals(place.Root, named))
+            .DefaultIfEmpty(Place.Of(named)).Any(place => Related(place.Path, path) && Touches(reference, place.Path, path.Count));
+    }
+
+    private bool Touches(Expression reference, IReadOnlyList<Field> held, int depth)
+    {
+        return depth >= held.Count || !touched.TryGetValue(reference, out var fields) || fields.ContainsKey(held[depth]);
+    }
+
+    private static IEnumerable<(Expression Holder, object Setter)> Setters(object node)
+    {
+        IReadOnlyList<Expression> targets = node switch
+        {
+            AssignmentExpression assignment => [.. Deconstructions.Pairs(assignment).Select(pair => pair.Target)],
+            CompoundAssignmentExpression compound => [compound.Target],
+            _ => [],
+        };
+
+        foreach(var target in targets)
+        {
+            switch(target)
+            {
+                case MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false, Setter: not null, DeclaringBlock: null } property }, Receiver: var holder }:
+                    yield return (holder, property);
+                    break;
+                case PropertyReferenceExpression { Property: { Modifiers.IsStatic: false, Setter: not null, DeclaringBlock: null } property }:
+                    yield return (target, property);
+                    break;
+            }
+        }
+    }
+
+    private List<Field> PathOf(Expression reference)
+    {
+        var path = reference is FieldReferenceExpression { Field: var first } ? new List<Field> { first } : [];
+        for(var at = reference; accesses.TryGetValue(at, out var access); at = access.Access)
+        {
+            path.Add(access.Field);
+        }
+
+        return path;
+    }
+
+    private static bool Related(IReadOnlyList<Field> held, IReadOnlyList<Field> used)
+    {
+        var shared = Math.Min(held.Count, used.Count);
+        for(var i = 0; i < shared; i++)
+        {
+            if(!ReferenceEquals(held[i], used[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private IReadOnlyCollection<LocalVariable> SourcesOf(LocalVariable local)

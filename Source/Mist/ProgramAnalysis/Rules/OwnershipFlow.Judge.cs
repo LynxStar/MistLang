@@ -137,6 +137,10 @@ internal sealed partial class OwnershipFlow
 
                 break;
 
+            case { Kind: FlowStepKind.Introduce, Node: WithBlockStatement scope, Variable: { } binding }:
+                JudgeBindingLease(state, scope, binding);
+                break;
+
             case { Kind: FlowStepKind.Introduce, Node: TupleDeconstructionStatement deconstruction, Variable: { } target }:
                 JudgeIntroduced(state, deconstruction, target);
                 break;
@@ -190,10 +194,12 @@ internal sealed partial class OwnershipFlow
                 }
 
                 JudgeArguments(state, call, invocation);
+                JudgeHolderLends(state, invocation);
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: NewExpression creation }:
                 JudgeArguments(state, CallScope(state), creation);
+                JudgeHolderLends(state, creation);
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: ObjectInitializerAssignment { IsTargetFailed: false } entry }:
@@ -284,6 +290,10 @@ internal sealed partial class OwnershipFlow
         else if(written is not null && at is not null && Lent(state, written, Action.Write, evaluated: true) is var (lent, kind))
         {
             context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(lent.Display), new EnumValue("mutate"), new EnumValue(Display(kind)));
+        }
+        else
+        {
+            JudgeSetterWrite(state, target, written, at);
         }
 
         if(TakesStore(target))

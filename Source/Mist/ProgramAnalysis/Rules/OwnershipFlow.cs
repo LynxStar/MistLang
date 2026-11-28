@@ -214,13 +214,13 @@ internal sealed partial class OwnershipFlow(
 
             case { Kind: FlowStepKind.Introduce, Node: WithBlockStatement introduced, Variable: { } binding }:
                 state = Install(BindValue(state, binding, introduced.Value, introduced), introduced);
-                return Takes(introduced, binding) ? MovedSources(introduced.Value).Aggregate(state, (current, source) => Move(current, source, introduced.Value)) : state;
+                return Takes(introduced, binding) ? MovedSources(introduced.Value).Aggregate(state, (current, source) => Move(current, source, introduced.Value)) : LeaseBinding(state, introduced, binding);
 
             case { Kind: FlowStepKind.Introduce, Node: TupleDeconstructionStatement deconstruction, Variable: { } target }:
                 return Introduced(state, deconstruction, target);
 
             case { Kind: FlowStepKind.Leave, Node: Block block }:
-                state = LeaveInstallation(state, block);
+                state = ReleaseBinding(LeaveInstallation(state, block), block);
 
                 return state with
                 {

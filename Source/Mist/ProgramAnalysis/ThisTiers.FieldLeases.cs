@@ -1,0 +1,124 @@
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Statements;
+
+namespace Mist.ProgramAnalysis;
+
+internal sealed partial class ThisTiers
+{
+    private ThisTier LeaseDemand(LocalDemands locals, object body, LocalVariable? receiver, bool ownDrop)
+    {
+        var needed = ThisTier.None;
+        foreach(var local in locals.Candidates.Where(local => locals.ValuesOf(local).Any(value => NamesOwnedPath(value, receiver))))
+        {
+            needed = Max(needed, Reach(locals, local, ownDrop, []));
+        }
+
+        foreach(var scope in Bindings(body, receiver))
+        {
+            needed = Max(needed, BindingReach(locals, scope, ownDrop));
+        }
+
+        return needed;
+    }
+
+    private IEnumerable<Expression> LeasedPaths(object body, bool ownDrop)
+    {
+        var locals = LocalDemands.Of(body, this);
+        var named = locals.Candidates.Where(local => Reach(locals, local, ownDrop, []) >= ThisTier.Borrowed).SelectMany(locals.ValuesOf)
+            .Concat(Bindings(body, null).Where(scope => BindingReach(locals, scope, ownDrop) >= ThisTier.Borrowed).Select(scope => scope.Value));
+        return named.SelectMany(Leaves).Where(leaf => IsOwnedPath(leaf) && OwnedSlots.IsOwnedValue(leaf.Type)).ToList();
+    }
+
+    private static IEnumerable<WithBlockStatement> Bindings(object body, LocalVariable? receiver)
+    {
+        return BodyWalker.DescendantsAndSelf(body).OfType<WithBlockStatement>().Where(scope => scope.Binding is not null && NamesOwnedPath(scope.Value, receiver));
+    }
+
+    private static bool NamesOwnedPath(Expression value, LocalVariable? receiver)
+    {
+        return Leaves(value).Any(leaf => IsOwnedPath(leaf, receiver) && OwnedSlots.IsOwnedValue(leaf.Type));
+    }
+
+    /// <summary>
+    /// What a lease of an owned field asks of its holder: its own uses and those of every local copied from it, where a
+    /// use that needs ownership is served by a clone (ownership-v3 Requirement 6.5), which only reads the field, except in
+    /// the type's own <c>Drop()</c>, where the field moves.
+    /// </summary>
+    private static ThisTier Reach(LocalDemands locals, LocalVariable local, bool ownDrop, HashSet<LocalVariable> visiting)
+    {
+        if(!visiting.Add(local))
+        {
+            return ThisTier.None;
+        }
+
+        var required = locals.Required(local);
+        var own = required == ThisTier.Owned && !ownDrop && locals.ValuesOf(local).All(value => Cloned(value, local)) ? ThisTier.ReadonlyRef : FromPath(required);
+        return Copies(locals, local).Aggregate(own, (tier, copy) => Max(tier, Reach(locals, copy, ownDrop, visiting)));
+    }
+
+    private ThisTier BindingReach(LocalDemands locals, WithBlockStatement scope, bool ownDrop)
+    {
+        var visiting = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+        return Copies(locals, scope.Binding!).Aggregate(FromPath(BindingDemand(scope.Body, scope.Binding!)), (tier, copy) => Max(tier, Reach(locals, copy, ownDrop, visiting)));
+    }
+
+    private static IEnumerable<LocalVariable> Copies(LocalDemands locals, LocalVariable source)
+    {
+        return locals.Candidates.Where(copy => locals.ValuesOf(copy).SelectMany(Leaves).Any(leaf => leaf is LocalReferenceExpression { Local: var named } && ReferenceEquals(named, source)));
+    }
+
+    private static bool Cloned(Expression value, LocalVariable local)
+    {
+        return OwnershipAnalyzer.Selected(value).All(leaf => leaf is CloneExpression { IsPending: true, PendingInto: var into } && ReferenceEquals(into, local));
+    }
+
+    private static IEnumerable<Expression> Leaves(Expression value)
+    {
+        return OwnershipAnalyzer.Selected(value).Select(leaf => OwnershipAnalyzer.Unwrapped(leaf is CloneExpression { IsPending: true } clone ? clone.Source : leaf));
+    }
+
+    private ThisTier BindingDemand(Block body, LocalVariable binding)
+    {
+        var demand = ThisTier.None;
+        foreach(var node in BodyWalker.DescendantsAndSelf(body))
+        {
+            if(node is InvocationExpression { Method: { } callee } call && ReceiverOf(call) is { } on && Binds(on, binding))
+            {
+                demand = Max(demand, Consumes(callee) ? ThisTier.Owned : Required(callee));
+            }
+
+            if(Written(node).Any(target => target is MemberAccessExpression { Receiver: var holder } && Binds(holder, binding)))
+            {
+                demand = Max(demand, ThisTier.Borrowed);
+            }
+
+            foreach(var (argument, parameter, taken) in CallArguments.Of(node, OwnedSlots.Clones) ?? [])
+            {
+                if(Binds(argument, binding))
+                {
+                    demand = Max(demand, taken is { Ownership: OwnershipKind.Owned, IsRef: false } ? ThisTier.Owned : LendTier(parameter));
+                }
+            }
+        }
+
+        return demand;
+    }
+
+    private static IEnumerable<Expression> Written(object node)
+    {
+        return node switch
+        {
+            AssignmentExpression assignment => Deconstructions.Pairs(assignment).Select(pair => pair.Target),
+            CompoundAssignmentExpression compound => [compound.Target],
+            _ => [],
+        };
+    }
+
+    private static bool Binds(Expression expression, LocalVariable binding)
+    {
+        return OwnershipAnalyzer.Unwrapped(expression) is LocalReferenceExpression { Local: var local } && ReferenceEquals(local, binding);
+    }
+}

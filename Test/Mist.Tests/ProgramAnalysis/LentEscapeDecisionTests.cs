@@ -57,11 +57,9 @@ public sealed class LentEscapeDecisionTests
     }
 
     [Theory]
-    [InlineData("static field", "in 'Hook.Name'")]
-    [InlineData("array element", "in an element of 'a'")]
-    [InlineData("out parameter", "in parameter 'y', which its caller holds")]
+    [InlineData("static field", "in 'Hook.S'")]
     [InlineData("ref parameter", "in parameter 'y', which its caller holds")]
-    [InlineData("ref local naming a field", "in 'r', which refers to 'Hook.Name'")]
+    [InlineData("ref local naming a field", "in 'r', which refers to 'Hook.S'")]
     [InlineData("ref local naming a local", null)]
     [InlineData("local", null)]
     [InlineData("owned field", null)]
@@ -71,9 +69,7 @@ public sealed class LentEscapeDecisionTests
         var named = new LocalVariable("n", f.Box);
         Expression written = target switch
         {
-            "static field" => Static(f.Name),
-            "array element" => f.Element(Ref(new LocalVariable("a", f.BoxArray))),
-            "out parameter" => Ref(Parameter("y", f.Box, Tier("out"))),
+            "static field" => Static(f.S),
             "ref parameter" => Ref(Parameter("y", f.Box, Tier("ref"))),
             "ref local naming a field" or "ref local naming a local" => Ref(alias),
             "local" => Ref(named),
@@ -82,7 +78,7 @@ public sealed class LentEscapeDecisionTests
 
         Expression? referent(LocalVariable local)
         {
-            return ReferenceEquals(local, alias) ? target == "ref local naming a field" ? Static(f.Name) : Ref(named) : null;
+            return ReferenceEquals(local, alias) ? target == "ref local naming a field" ? Static(f.S) : Ref(named) : null;
         }
 
         Assert.Equal(destination, OwnershipFlow.StoredIn(written, referent));

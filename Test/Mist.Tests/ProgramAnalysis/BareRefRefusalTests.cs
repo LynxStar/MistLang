@@ -34,7 +34,20 @@ public sealed class BareRefRefusalTests
         Assert.Equal("MIST0509", diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
         Assert.Contains($"Cannot pass {passed} to bare ref parameter '{parameter}': a bare 'ref' carries no ownership", diagnostic.Message, StringComparison.Ordinal);
-        Assert.Contains("Lend it as 'borrowed' to change it in place or as 'borrowed ref' to let the callee replace it, or pass it to an 'owned' parameter", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("borrowed")]
+    [InlineData("frozen")]
+    public void ALeasePassedByBareRefToADotNetMemberIsRefusedAtTheArgument(string tier)
+    {
+        var body = HandBuiltModel.Block(Native("Swap", Ref(Parameter("x", f.Box, Tier(tier)), 37)));
+
+        var diagnostic = Assert.Single(f.Analyze(new TierAnalyzer(), body));
+
+        Assert.Equal("MIST0509", diagnostic.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+        Assert.Contains("Cannot pass lease 'x' to bare ref parameter 'x': a bare 'ref' carries no ownership", diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Fact]

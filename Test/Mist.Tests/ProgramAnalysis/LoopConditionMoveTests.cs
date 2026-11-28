@@ -1,4 +1,6 @@
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
@@ -30,6 +32,23 @@ public sealed class LoopConditionMoveTests
         };
 
         var refused = Assert.Single(f.AnalyzeMoves(HandBuiltModel.Block(Declare(x, f.New(1)), loop)));
+
+        Assert.Equal("MIST0228", refused.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnOuterValueMovedThroughASelectionInTheBodyIsRefusedOnceAsAPlainMoveIs(bool selected)
+    {
+        var x = f.Local("x", f.Token, OwnershipKind.Owned);
+        Expression moved = selected
+            ? new SwitchExpression(HandBuiltModel.Node(), f.Condition(),
+                [new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Boolean, null), null, Ref(x)),
+                    new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Boolean, null), null, f.New(2))], f.Token)
+            : Ref(x);
+
+        var refused = Assert.Single(f.AnalyzeMoves(HandBuiltModel.Block(Declare(x, f.New(1)), f.While(HandBuiltModel.Block(Run(f.Call(f.Take, moved)))))));
 
         Assert.Equal("MIST0228", refused.Number.Value);
     }

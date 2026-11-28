@@ -238,7 +238,8 @@ internal sealed partial class OwnershipFlow
     {
         if(state.Moved.TryGetValue(place, out var move))
         {
-            if(!ReferenceEquals(move.Node, read) && !IsReceiverOf(move.Node, read) && !IsPendingCloneOf(move.Node, read))
+            if(!ReferenceEquals(move.Node, read) && !IsReceiverOf(move.Node, read) && !IsPendingCloneOf(move.Node, read)
+                && !(move.Node is Expression moved && OwnershipAnalyzer.Selected(moved).Any(leaf => ReferenceEquals(leaf, read))))
             {
                 context.Report(ProgramAnalysisDiagnostics.UseAfterMove, read.Node, [read], new NameValue(place.Display), new EnumValue(move.Dropped ? "dropped" : "moved"));
             }

@@ -36,13 +36,14 @@ internal static class OwnedProvenance
             return source;
         }
 
-        if(target == OwnershipKind.Owned && source is SwitchExpression or CoalesceExpression
+        if(target == OwnershipKind.Owned && Bare(source) is SwitchExpression or CoalesceExpression
             && OwnershipAnalyzer.Selected(source).Any(Owns) && !OwnershipAnalyzer.Selected(source).All(Owns))
         {
-            return Leafwise(clones, source, into, lifted: false);
+            return Leafwise(clones, source, into);
         }
 
-        if(!Clonable(clones, source.Type))
+        var copied = OptionalUnion.InnerType(source.Type) is { } held && Clonable(clones, held) ? held : source.Type;
+        if(!Clonable(clones, copied))
         {
             return target == OwnershipKind.Owned && !Selects(Unwrapped(source), Owns)
                 && ResultTransfers.Discipline(source.Type) == SubstructuralDiscipline.None
@@ -51,7 +52,7 @@ internal static class OwnedProvenance
                     : source;
         }
 
-        return target == OwnershipKind.Owned && !Selects(source, Owns) && (into is not null || !ReadsSlot(source) || ThisTiers.IsValue(source.Type))
+        return target == OwnershipKind.Owned && !Selects(source, Owns) && (into is not null || !ReadsSlot(source) || ThisTiers.IsValue(copied))
             ? Pending(new CloneExpression(source.Node, source), into, clones)
             : source
             ;
@@ -59,33 +60,43 @@ internal static class OwnedProvenance
 
     /// <summary>
     /// A selection that may yield a value it owns moves that value, so each leaf gets its own treatment: a lease is cloned
-    /// where it is selected, and a leaf on the left of <c>??</c> is cloned lifted, only when it holds a value.
+    /// where it is selected, and an optional lease is cloned lifted, only when it holds a value.
     /// </summary>
-    private static Expression Leafwise(CloneDerivation clones, Expression value, LocalVariable? into, bool lifted)
+    private static Expression Leafwise(CloneDerivation clones, Expression value, LocalVariable? into)
     {
-        switch(value)
+        return Bare(value) switch
         {
-            case SwitchExpression choice:
-                return new SwitchExpression(choice.Node, choice.Scrutinee,
-                    [.. choice.Arms.Select(arm => new SwitchArm(arm.Node, arm.Pattern, arm.Guard, Leafwise(clones, arm.Result, into, lifted)))], choice.Type);
+            SwitchExpression choice => Rewrapped(value, new SwitchExpression(choice.Node, choice.Scrutinee,
+                [.. choice.Arms.Select(arm => new SwitchArm(arm.Node, arm.Pattern, arm.Guard, Leafwise(clones, arm.Result, into)))], choice.Type)),
+            CoalesceExpression coalesce
+                => Rewrapped(value, new CoalesceExpression(coalesce.Node, Leafwise(clones, coalesce.Left, into), Leafwise(clones, coalesce.Right, into), coalesce.Type)),
+            _ when Owns(value) => value,
+            _ => At(clones, OwnershipKind.Owned, value, into: into),
+        };
+    }
 
-            case CoalesceExpression coalesce:
-                return new CoalesceExpression(coalesce.Node, Leafwise(clones, coalesce.Left, into, lifted: true), Leafwise(clones, coalesce.Right, into, lifted), coalesce.Type);
-        }
-
-        if(Owns(value))
+    private static Expression Bare(Expression expression)
+    {
+        return expression switch
         {
-            return value;
-        }
+            ImplicitConversionExpression { Operator: null, AmbiguousOperators.Count: 0 } conversion => Bare(conversion.Operand),
+            CastExpression { Operator: null, AmbiguousOperators.Count: 0 } cast => Bare(cast.Operand),
+            AsExpression converted => Bare(converted.Operand),
+            _ => expression,
+        };
+    }
 
-        if(!lifted || OptionalUnion.InnerType(value.Type) is not { } inner)
+    private static Expression Rewrapped(Expression wrapper, Expression selection)
+    {
+        return wrapper switch
         {
-            return At(clones, OwnershipKind.Owned, value, into: into);
-        }
-
-        return OwnedTypes.IsCopyable(inner, clones) || !Clonable(clones, inner) || (into is null && ReadsSlot(value) && !ThisTiers.IsValue(inner))
-            ? value
-            : Pending(new CloneExpression(value.Node, value), into, clones);
+            ImplicitConversionExpression { Operator: null, AmbiguousOperators.Count: 0 } conversion
+                => new ImplicitConversionExpression(conversion.Node, Rewrapped(conversion.Operand, selection), conversion.TargetType, []),
+            CastExpression { Operator: null, AmbiguousOperators.Count: 0 } cast
+                => new CastExpression(cast.Node, Rewrapped(cast.Operand, selection), cast.TargetType, [], cast.Type) { IsConditional = cast.IsConditional },
+            AsExpression converted => new AsExpression(converted.Node, Rewrapped(converted.Operand, selection), converted.TargetType, converted.Kind, converted.Constituent, converted.Type),
+            _ => selection,
+        };
     }
 
     private static CloneExpression Pending(CloneExpression clone, LocalVariable? into, CloneDerivation clones)

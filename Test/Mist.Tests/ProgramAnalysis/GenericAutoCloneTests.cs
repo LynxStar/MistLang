@@ -73,6 +73,25 @@ public sealed class GenericAutoCloneTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheCloneOfAnOptionalClassIsTheCloneTheClassDeclaresOrDerives(bool derived)
+    {
+        var gear = CloneFragments.Class("Gear", owned: true);
+        var clone = new Method("Clone", gear, [], CloneFragments.Public with { IsOwned = true }) { DeclaringType = gear, IsDerivedClone = derived };
+        if(derived)
+        {
+            gear.DerivedClone = clone;
+        }
+        else
+        {
+            gear.MethodsList.Add(clone);
+        }
+
+        Assert.Same(clone, PurityJudge.CloneOf(new UnionType([gear, f.Model.Type("Void")])));
+    }
+
+    [Theory]
     [InlineData(ThisTier.Borrowed, ThisTier.Borrowed)]
     [InlineData(ThisTier.Frozen, ThisTier.Frozen)]
     [InlineData(ThisTier.Owned, ThisTier.None)]

@@ -52,7 +52,7 @@ public sealed class RootTierTests
     public void ThisIsHeldAtItsMembersTier(ThisTier tier, string expected)
     {
         var member = f.Body(f.Engine, "M", tier);
-        var self = ThisPlaces.Root(member, member.Body!, new ThisTiers())!;
+        var self = ThisPlaces.Root(member, member.Body!)!;
 
         Assert.Equal(Enum.Parse<RootTier>(expected), RootTiers.Of(self, LocalOwnership.Empty, new ThisTiers()));
     }
@@ -61,7 +61,7 @@ public sealed class RootTierTests
     public void AConstructorHoldsThisBorrowed()
     {
         var constructor = new Constructor("Engine", f.Engine, [], DeclarationFragments.Public) { DeclaringType = f.Engine, Body = HandBuiltModel.Block() };
-        var self = ThisPlaces.Root(constructor, constructor.Body!, new ThisTiers())!;
+        var self = ThisPlaces.Root(constructor, constructor.Body!)!;
 
         Assert.Equal(RootTier.Borrowed, RootTiers.Of(self, LocalOwnership.Empty, new ThisTiers()));
     }

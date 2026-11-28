@@ -22,6 +22,7 @@ internal sealed partial class ReadonlyInference(Func<object, Promise>? inferred 
 {
     private readonly Dictionary<object, bool> settled = new(ReferenceEqualityComparer.Instance);
     private readonly FormattingCallbacks formatting = callbacks ?? new();
+    private readonly ThisTiers tiers = new();
 
     public bool IsReadonly(Method method)
     {
@@ -204,7 +205,8 @@ internal sealed partial class ReadonlyInference(Func<object, Promise>? inferred 
             ImplicitConversionExpression { Operator: { Modifiers.IsIntrinsic: false } conversion } => Unproven(conversion, callees),
             CloneExpression clone when !LocalOwnership.IsElided(clone) => CloneWrites(clone, origins, callees),
             InvocationExpression { Method: null } call => CallsFunctionValue(call, origins, callees),
-            InvocationExpression invocation => (!OwnLocalCallee(invocation, origins) && Unproven(invocation.Method, callees))
+            InvocationExpression invocation => (StructReceivers.Changed(invocation, tiers) is { } changed && origins.Of(changed) is not Origin.Own)
+                || (!OwnLocalCallee(invocation, origins) && Unproven(invocation.Method, callees))
                 || ComparesWriting(ElementComparisons.Of(invocation, out _), callees),
             BinaryExpression { Operator: null } comparison => ComparesWriting(ElementComparisons.OfAnonymous(comparison), callees),
             NewExpression { Constructor: { } constructor } => Unproven(constructor, callees),

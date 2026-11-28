@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis;
 
@@ -40,10 +41,14 @@ internal static class ReadonlyStorage
     public static ReadonlyHit? Of(Expression location, object? member, bool leaseRoots = false)
     {
         var current = OwnershipAnalyzer.Unwrapped(location);
+        if(ReadonlyThis(current, member) is { } through)
+        {
+            return through;
+        }
 
         while(true)
         {
-            if(Hit(current, member, leaseRoots) is { } hit)
+            if(Hit(current, member, leaseRoots, ReferenceEquals(current, OwnershipAnalyzer.Unwrapped(location))) is { } hit)
             {
                 return hit;
             }
@@ -59,7 +64,28 @@ internal static class ReadonlyStorage
         }
     }
 
-    private static ReadonlyHit? Hit(Expression current, object? member, bool leaseRoots)
+    private static ReadonlyHit? ReadonlyThis(Expression location, object? member)
+    {
+        var current = location;
+        while(current is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
+            && ThisTiers.IsValue(Requirement.Unrefined(receiver.Type)))
+        {
+            current = OwnershipAnalyzer.Unwrapped(receiver);
+        }
+
+        var inStruct = current switch
+        {
+            ThisExpression self => ThisTiers.IsValue(Requirement.Unrefined(self.Type)),
+            FieldReferenceExpression { Field: { Modifiers.IsStatic: false, DeclaringType: StructType } } => true,
+            _ => false,
+        };
+
+        return inStruct && member is not Constructor && StructReceivers.IsDeclaredReadonly(member)
+            ? new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, location, "this", null)
+            : null;
+    }
+
+    private static ReadonlyHit? Hit(Expression current, object? member, bool leaseRoots, bool whole)
     {
         if(PositionDecision.ReadonlyReference(current) is { } through)
         {
@@ -71,6 +97,7 @@ internal static class ReadonlyStorage
         return current switch
         {
             LocalReferenceExpression { Local: { IsRef: false } local } when PositionDecision.ReadonlyKind(local, member) is { } kind
+                && (whole || !StructReceivers.IsLocated(local, member))
                 => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyVariableReassigned, current, local.Name, kind),
             ThisExpression when !ThisTiers.IsValue(Requirement.Unrefined(current.Type))
                 => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyVariableReassigned, current, "this", "receiver"),

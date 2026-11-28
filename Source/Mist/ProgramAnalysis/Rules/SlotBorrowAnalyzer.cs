@@ -58,7 +58,7 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
             }
         }
 
-        JudgeLends(context, JudgeDeclarations(context));
+        JudgeLends(context, JudgeDeclarations(context), tiers);
     }
 
     private static HashSet<LocalVariable> JudgeDeclarations(AnalysisContext context)
@@ -137,7 +137,7 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void JudgeLends(AnalysisContext context, HashSet<LocalVariable> refused)
+    private static void JudgeLends(AnalysisContext context, HashSet<LocalVariable> refused, ThisTiers tiers)
     {
         var narrowed = new Dictionary<LocalVariable, Expression>(ReferenceEqualityComparer.Instance);
         foreach(var (binding, scrutinee) in LocalOwnership.Narrowings(context.Nodes))
@@ -147,6 +147,11 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
 
         foreach(var node in context.Nodes)
         {
+            if(node is InvocationExpression { Method: { } callee } changing && StructReceivers.Changed(changing, tiers) is { } receiver)
+            {
+                JudgeReceiver(context, receiver, callee, narrowed);
+            }
+
             switch(node)
             {
                 case InvocationExpression { Parameters: { } parameters } invocation:
@@ -162,11 +167,20 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
                     foreach(var (target, value) in Deconstructions.Pairs(assignment))
                     {
                         ReportAssigned(context, target, value, refused);
+                        JudgeWritten(context, target, "assign to", narrowed);
                     }
 
                     break;
                 case CompoundAssignmentExpression compound:
                     ReportAssigned(context, compound.Target, value: null, refused);
+                    JudgeWritten(context, compound.Target, "update", narrowed);
+                    break;
+                case SwapExpression or ReplaceExpression:
+                    foreach(var written in Exchanges.Written(node))
+                    {
+                        JudgeWritten(context, written, "exchange", narrowed);
+                    }
+
                     break;
             }
         }
@@ -193,6 +207,12 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
                     ProgramAnalysisDiagnostics.LentLocationUnsupported, arguments[i].Node, [arguments[i]],
                     new NameValue(OwnershipFlow.Spelled(SlotBorrowArguments.Location(arguments[i])) ?? "the argument"), new EnumValue(unsupported));
             }
+            else if(parameters[i].Modifier is { IsRef: true, IsReadonly: false } && ReceiverSites.Copied(arguments[i], narrowed) is { } copied)
+            {
+                context.Report(
+                    ProgramAnalysisDiagnostics.LentLocationUnsupported, arguments[i].Node, [arguments[i]],
+                    new NameValue(OwnershipFlow.Spelled(SlotBorrowArguments.Location(arguments[i])) ?? "the argument"), new EnumValue(copied));
+            }
             else if(LentLocationDecision.Awaited(arguments, parameters, i) is { } awaited)
             {
                 context.Report(
@@ -200,6 +220,51 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
                     new NameValue(OwnershipFlow.Spelled(arguments[i]) ?? "the argument"), new EnumValue(awaited));
             }
         }
+    }
+
+    private static void JudgeReceiver(AnalysisContext context, Expression receiver, Method callee, IReadOnlyDictionary<LocalVariable, Expression> narrowed)
+    {
+        if(OwnershipAnalyzer.Refused(context, receiver))
+        {
+            return;
+        }
+
+        if(ReceiverSites.Unsupported(receiver, callee, narrowed) is { } unsupported)
+        {
+            context.Report(
+                ProgramAnalysisDiagnostics.LentLocationUnsupported, receiver.Node, [receiver],
+                new NameValue(OwnershipFlow.Spelled(receiver) ?? "the receiver"), new EnumValue(unsupported));
+        }
+        else if(!FreshLeaves.All(receiver) && ReceiverSites.Readonly(receiver, context.MemberOf(receiver)) is { } hit)
+        {
+            hit.Report(context, $"changed by '{callee.Name}'");
+        }
+    }
+
+    private static void JudgeWritten(AnalysisContext context, Expression target, string action, IReadOnlyDictionary<LocalVariable, Expression> narrowed)
+    {
+        var member = context.MemberOf(target);
+        if(action != "exchange" && ReceiverSites.Replaces(target, member))
+        {
+            context.Report(ProgramAnalysisDiagnostics.ReceiverReplaced, target.Node, [target], new EnumValue(action), new NameValue(MemberName(member)));
+        }
+        else if(target is not LocalReferenceExpression && ReceiverSites.Copied(target, narrowed) is { } copied)
+        {
+            context.Report(
+                ProgramAnalysisDiagnostics.LentLocationUnsupported, target.Node, [target],
+                new NameValue(OwnershipFlow.Spelled(target) ?? "the target"), new EnumValue(copied));
+        }
+    }
+
+    private static string MemberName(object? member)
+    {
+        return member switch
+        {
+            Method method => method.Name,
+            Property property => property.Name,
+            Indexer => "this[]",
+            _ => "this",
+        };
     }
 
     private static void ReportAssigned(AnalysisContext context, Expression target, Expression? value, HashSet<LocalVariable> refused)

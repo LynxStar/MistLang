@@ -59,11 +59,16 @@ public sealed class PurityRefusalTests
     [InlineData("readonly-method-writes-through-a-ref-parameter", "MIST0261")]
     [InlineData("readonly-type-settable-property-read-through-an-unrestricted-reference", "MIST0139")]
     [InlineData("static-initializer-lambda-converting-to-a-pure-function-type", "MIST0137")]
-    [InlineData("struct-local-member-writes-through-an-owned-field-of-a-copy", "MIST0137")]
     public void RefusedFragmentKeepsItsDiagnostic(string caseName, string expected)
     {
         var diagnostic = Assert.Single(new PurityFragments().Analyze(caseName));
 
         Assert.True(diagnostic.Number.Value == expected, $"{caseName}: expected {expected}, got {diagnostic.Number.Value}");
+    }
+
+    [Fact]
+    public void ALocalMemberOfAnOwnedStructWritesThroughItsOwnedFieldIntoItsOwnState()
+    {
+        Assert.Empty(new PurityFragments().Analyze("struct-member-writes-through-its-own-owned-field"));
     }
 }

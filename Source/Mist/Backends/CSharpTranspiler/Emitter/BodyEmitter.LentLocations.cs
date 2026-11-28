@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
@@ -25,10 +26,21 @@ internal static partial class BodyEmitter
             return false;
         }
 
+        EmitLocation(argument, writer, diagnostics, keyword: false);
+        return true;
+    }
+
+    private static void EmitLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics, bool keyword = true)
+    {
+        if(keyword)
+        {
+            writer.Append("ref ");
+        }
+
         if(!FreshLeaves.All(argument))
         {
             EmitExpression(argument, writer, diagnostics);
-            return true;
+            return;
         }
 
         if(LifetimeLowering.LentAt(argument) is var (temp, flag))
@@ -36,7 +48,7 @@ internal static partial class BodyEmitter
             writer.Append($"MistOwnership.Lent(ref {temp}, ");
             EmitMarked(argument, writer, diagnostics);
             writer.Append($", ref {flag})");
-            return true;
+            return;
         }
 
         writer.Append(LifetimeLowering.LocatedAt(argument) is { } located
@@ -44,6 +56,18 @@ internal static partial class BodyEmitter
             : $"MistOwnership.Lent(ref (new {TypeNameEmitter.EmitInferable(argument.Type)}[1])[0], ");
         EmitMarked(argument, writer, diagnostics);
         writer.Append(")");
+    }
+
+    private static bool EmitLentReceiver(Expression receiver, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(!ThisTiers.IsValue(Requirement.Unrefined(receiver.Type)) || LifetimeLowering.LentAt(receiver) is not var (temp, flag))
+        {
+            return false;
+        }
+
+        writer.Append($"MistOwnership.Lent(ref {temp}, ");
+        EmitMarked(receiver, writer, diagnostics);
+        writer.Append($", ref {flag})");
         return true;
     }
 

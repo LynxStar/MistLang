@@ -62,6 +62,16 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("member", SlotKind.Name), new Slot("declared", SlotKind.Enum), new Slot("required", SlotKind.Enum), new Slot("receiver", SlotKind.Name)]);
 
+    public static readonly MistDiagnostic AccessorChangesThis = new(
+        DiagnosticNumber.Mint("MIST0571"),
+        Title: "Getter changes its receiver",
+        Template: "Cannot change '{target}' in a getter of '{member}': a getter holds '{receiver}' at readonly ref, and this change needs {required} access. Make the change in a method or a setter.",
+        Description: "Reading a property or an indexer must not change the value it is read from, so a getter of an owned type holds its receiver at readonly ref, as a 'with readonly ref' method does. This getter writes a field of its receiver, or lends one to code that may. Move the change into a method or a setter, which may hold the receiver at borrowed.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("target", SlotKind.Name), new Slot("member", SlotKind.Name), new Slot("receiver", SlotKind.Name), new Slot("required", SlotKind.Enum)]);
+
     public static readonly MistDiagnostic CompositeState = new(
         DiagnosticNumber.Mint("MIST0234"),
         Title: "Composite state conflict",

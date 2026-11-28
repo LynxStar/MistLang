@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -13,7 +14,14 @@ internal static partial class BodyEmitter
         writer.Append($"{carrier}.{CalleeName(call.Method!.Name, arguments, parameters)}{EmitTypeArguments(arguments, parameters)}(");
         if(!call.Method.Modifiers.IsStatic)
         {
-            EmitExpression(callee.Receiver, writer, diagnostics);
+            if(StructReceivers.ByLocation(call.Method))
+            {
+                EmitLocation(callee.Receiver, writer, diagnostics);
+            }
+            else
+            {
+                EmitExpression(callee.Receiver, writer, diagnostics);
+            }
 
             if(ExtensionCalls.NeedsNonNullReceiver(callee.Receiver.Type, call.Method))
             {

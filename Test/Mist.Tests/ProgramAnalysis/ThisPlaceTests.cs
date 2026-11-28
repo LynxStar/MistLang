@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
@@ -20,14 +19,13 @@ public sealed class ThisPlaceTests
     public void AnInstanceBodyOfAnOwnedTypeHasOneSelf()
     {
         var member = f.Body(f.Rig, "M", ThisTier.Borrowed);
-        var tiers = new ThisTiers();
 
-        var self = ThisPlaces.Root(member, member.Body!, tiers);
+        var self = ThisPlaces.Root(member, member.Body!);
 
         Assert.NotNull(self);
         Assert.Equal("this", self.Name);
-        Assert.Same(self, ThisPlaces.Root(member, member.Body!, tiers));
-        Assert.NotSame(self, ThisPlaces.Root(member, HandBuiltModel.Block(), tiers));
+        Assert.Same(self, ThisPlaces.Root(member, member.Body!));
+        Assert.NotSame(self, ThisPlaces.Root(member, HandBuiltModel.Block()));
     }
 
     [Theory]
@@ -43,7 +41,7 @@ public sealed class ThisPlaceTests
             _ => null,
         };
 
-        Assert.Null(ThisPlaces.Root(member, HandBuiltModel.Block(), new ThisTiers()));
+        Assert.Null(ThisPlaces.Root(member, HandBuiltModel.Block()));
     }
 
     [Fact]
@@ -53,7 +51,7 @@ public sealed class ThisPlaceTests
         var member = new Method("M", f.Void, [], DeclarationFragments.Public) { DeclaringBlock = block, DeclaredThisTier = ThisTier.Owned, Body = HandBuiltModel.Block() };
         block.MethodsList.Add(member);
 
-        Assert.Same(block.Receiver, ThisPlaces.Root(member, member.Body!, new ThisTiers()));
+        Assert.Same(block.Receiver, ThisPlaces.Root(member, member.Body!));
     }
 
     [Fact]

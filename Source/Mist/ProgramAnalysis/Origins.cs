@@ -157,7 +157,8 @@ internal sealed partial class Origins
             return IsView(field.Type) ? Origin.External : holder;
         }
 
-        return OwnedSlots.IsOwned(field, holderType ?? field.DeclaringType) && (holderType is null || !ThisTiers.IsValue(holderType)) ? holder : Origin.External;
+        return OwnedSlots.IsOwned(field, holderType ?? field.DeclaringType)
+            && (holderType is null || !ThisTiers.IsValue(holderType) || OwnedTypes.IsOwnedType(holderType, OwnedSlots.Clones)) ? holder : Origin.External;
     }
 
     public static Origin Through(Origin holder, Property property)

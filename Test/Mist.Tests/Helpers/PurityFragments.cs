@@ -126,7 +126,7 @@ internal sealed partial class PurityFragments
             "readonly-method-writes-through-a-ref-parameter" => ReadonlyMethodWritesThroughARefParameter(),
             "readonly-type-settable-property-read-through-an-unrestricted-reference" => ReadonlyTypeSettablePropertyReadThroughAnUnrestrictedReference(),
             "static-initializer-lambda-converting-to-a-pure-function-type" => StaticInitializerLambdaConvertingToAPureFunctionType(),
-            "struct-local-member-writes-through-an-owned-field-of-a-copy" => StructLocalMemberWritesThroughAnOwnedFieldOfACopy(),
+            "struct-member-writes-through-its-own-owned-field" => StructMemberWritesThroughItsOwnOwnedField(),
             _ => throw new ArgumentOutOfRangeException(nameof(name)),
         };
     }
@@ -520,7 +520,7 @@ internal sealed partial class PurityFragments
         return model.Analyze(new PurityAnalyzer(), lambda, owner: holder, member: stored);
     }
 
-    private IReadOnlyList<Diagnostic> StructLocalMemberWritesThroughAnOwnedFieldOfACopy()
+    private IReadOnlyList<Diagnostic> StructMemberWritesThroughItsOwnOwnedField()
     {
         var target = new MemberAccessExpression(Node(37), new FieldReferenceExpression(Node(), inner), "N", integer, member: new FieldResult(n, box, []));
         var bump = Method(cell, "Bump", unit, Local, HandBuiltModel.Block(new ExpressionStatement(Assign(target, Literal(integer, 42L)))));

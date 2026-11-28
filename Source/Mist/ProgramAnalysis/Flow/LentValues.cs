@@ -33,6 +33,20 @@ internal static class LentValues
     }
 
     /// <summary>
+    /// The receiver a call of a member that does not consume it lends for the call, when the receiver is a value made for
+    /// it: the caller holds it as it holds a fresh argument (ownership-v3 Requirement 7.2), so a change the member makes
+    /// stays on the value the caller releases.
+    /// </summary>
+    public static Expression? Receiver(object node)
+    {
+        return node is InvocationExpression { Method: { Modifiers.IsStatic: false } callee, Receiver: MemberAccessExpression { IsConditional: false, Receiver: var receiver } } invocation
+            && callee is not { Name: "Drop", ParametersList.Count: 0 } && FreshLeaves.All(receiver) && !ReferenceEquals(ResultCarrierOf(node), receiver)
+            && !LocalLifetimes.ConsumesReceiver(invocation)
+                ? receiver
+                : null;
+    }
+
+    /// <summary>
     /// A fresh value lent by location that no release follows, because its type is never dropped by a statement's end: the
     /// caller still holds it in a temporary, since a location is what the parameter takes.
     /// </summary>
@@ -52,8 +66,12 @@ internal static class LentValues
 
     private static IEnumerable<Expression> Unlent(object node)
     {
-        return (CallArguments.Of(node, OwnedSlots.Clones) ?? []).Where(pair => LendingConvention.ByLocation(pair.Parameter)
+        var located = (CallArguments.Of(node, OwnedSlots.Clones) ?? []).Where(pair => LendingConvention.ByLocation(pair.Parameter)
             && !LocalLifetimes.IsTracked(pair.Argument.Type) && FreshLeaves.All(pair.Argument)).Select(pair => pair.Argument);
+        return node is InvocationExpression { Method: { } callee } && Receiver(node) is { } receiver && !LocalLifetimes.IsTracked(receiver.Type)
+            && StructReceivers.ByLocation(callee)
+                ? located.Prepend(receiver)
+                : located;
     }
 
     public static List<Expression> Once(Statement statement, LocalOwnership? ownership = null)
@@ -170,6 +188,11 @@ internal static class LentValues
 
         foreach(var node in Walked(roots))
         {
+            if(Receiver(node) is { } receiver && LocalLifetimes.IsTracked(receiver.Type))
+            {
+                lent.Add(receiver);
+            }
+
             lent.AddRange(Of(node).Select(found => found.Value));
             if((ResultCarrierOf(node) ?? TestedTemporary(node)) is { } carrier && !lent.Contains(carrier))
             {

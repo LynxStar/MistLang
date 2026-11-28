@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -87,7 +88,7 @@ internal static class ExtensionBlockEmitter
 
         writer.WriteLine(
             $"public static {asyncModifier}{returnType} {name}{TypeParameters(typeParameters)}"
-            + $"({Parameters(parameters, method.Modifiers.IsStatic, block, receiver)})");
+            + $"({Parameters(parameters, method.Modifiers.IsStatic, block, receiver, StructReceivers.ByLocation(method))})");
         ConstraintEmitter.Emit(typeParameters, writer);
 
         using(writer.Block())
@@ -146,13 +147,14 @@ internal static class ExtensionBlockEmitter
         IReadOnlyList<string> declared,
         bool isStatic,
         ExtensionBlock block,
-        IMistType receiver)
+        IMistType receiver,
+        bool located = false)
     {
         var parts = declared.Where(part => part.Length > 0).ToList();
 
         if(!isStatic)
         {
-            parts.Insert(0, $"this {TypeNameEmitter.Emit(receiver)} {IdentifierSpelling.Of(block.ReceiverParameterName)}");
+            parts.Insert(0, $"this {(located ? "ref " : "")}{TypeNameEmitter.Emit(receiver)} {IdentifierSpelling.Of(block.ReceiverParameterName)}");
         }
 
         return string.Join(", ", parts);

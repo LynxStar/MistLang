@@ -20,7 +20,6 @@ internal sealed partial class ThisTiers
     private readonly HashSet<Method> visiting = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, IReadOnlyDictionary<Field, FieldUse>> uses = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> visitingUses = new(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<Method> byLocation = new(ReferenceEqualityComparer.Instance);
 
     public static string Display(ThisTier tier)
     {
@@ -52,14 +51,7 @@ internal sealed partial class ThisTiers
             return ThisTier.None;
         }
 
-        var receiver = ExtensionReceiver(method);
-        var needed = Needed(method, receiver);
-        if(receiver is not null && IsValue(receiver.Type) && (method.DeclaredThisTier ?? needed) == ThisTier.Borrowed)
-        {
-            _ = byLocation.Add(method);
-            needed = Needed(method, null);
-        }
-
+        var needed = Needed(method, ExtensionReceiver(method));
         _ = visiting.Remove(method);
         inferred[method] = needed;
         return needed;
@@ -67,24 +59,9 @@ internal sealed partial class ThisTiers
 
     /// <summary>
     /// In a member of an extension block over an owned value type the block's receiver stands where <c>this</c> stands
-    /// in a member of the type, at the member's own tier, except an owned struct's receiver at borrowed: that one would
-    /// need passing by location, which the backend does not do for a receiver, so that receiver is read as an untiered source.
+    /// in a member of the type, at the member's own tier; an owned struct's receiver at borrowed is the caller's location
+    /// (<see cref="StructReceivers.ByLocation"/>).
     /// </summary>
-    public LocalVariable? Receiver(object? member, object? root = null)
-    {
-        switch(member)
-        {
-            case Method method when ExtensionReceiver(method) is { } receiver:
-                var declaration = method.ClosedBlock is not null ? method.SourceDeclaration ?? method : method;
-                _ = Inferred(declaration);
-                return byLocation.Contains(declaration) || (IsValue(receiver.Type) && declaration.DeclaredThisTier == ThisTier.Borrowed) ? null : receiver;
-            case Property property when ExtensionReceiver(property) is { } receiver:
-                return IsValue(receiver.Type) && Source(property, root, this) == ThisTier.Borrowed ? null : receiver;
-            default:
-                return null;
-        }
-    }
-
     public static LocalVariable? ExtensionReceiver(object? member)
     {
         var block = member switch
@@ -113,7 +90,8 @@ internal sealed partial class ThisTiers
                 LocalDeclarationStatement declaration when RefBound(declaration) is { } bound && IsOwnedPath(bound, receiver) => ThisTier.Borrowed,
                 InvocationExpression { Method: { } callee } invocation when(invocation.Receiver is MemberAccessExpression { Receiver: var self } && IsSelf(self, receiver)) || IsImplicit(invocation)
                     => Max(Required(callee), Lent(invocation, receiver)),
-                InvocationExpression { Method: { } callee } invocation when ReceiverOf(invocation) is { } path && IsOwnedPath(path, receiver) && OwnedSlots.IsOwnedValue(path.Type)
+                InvocationExpression { Method: { } callee } invocation when ReceiverOf(invocation) is { } path && IsOwnedPath(path, receiver)
+                    && (OwnedSlots.IsOwnedValue(path.Type) || (IsValue(path.Type) && Required(callee) >= ThisTier.Borrowed))
                     => Max(FromPath(Consumes(callee) ? ThisTier.Owned : Required(callee)), Lent(invocation, receiver)),
                 InvocationExpression invocation => Lent(invocation, receiver),
                 NewExpression creation => Lent(creation, receiver),
@@ -137,7 +115,7 @@ internal sealed partial class ThisTiers
         return method.DeclaredThisTier is null ? Max(needed, LeaseDemand(locals, body, receiver, OwnershipAnalyzer.IsOwnDrop(method))) : needed;
     }
 
-    private static ThisTier LendsLocation(object node, Block body, LocalVariable? receiver)
+    private static ThisTier LendsLocation(object node, object body, LocalVariable? receiver)
     {
         return node is InvocationExpression or NewExpression && (CallArguments.Of(node, OwnedSlots.Clones) ?? [])
             .Any(pair => pair.Taken is { IsRef: true, IsReadonly: false } && Locations(SlotBorrowArguments.Location(pair.Argument), body).Any(location => IsOwnedPath(location, receiver)))
@@ -145,7 +123,7 @@ internal sealed partial class ThisTiers
             : ThisTier.None;
     }
 
-    private static IEnumerable<Expression> Locations(Expression argument, Block body)
+    private static IEnumerable<Expression> Locations(Expression argument, object body)
     {
         var location = OwnershipAnalyzer.Unwrapped(argument);
         return location is LocalReferenceExpression { Local: { IsRef: true, Parameter: null } }
@@ -451,7 +429,7 @@ internal sealed partial class ThisTiers
         {
             FieldReferenceExpression { Field: var field } => OwnedSlots.IsOwned(field, field.DeclaringType),
             MemberAccessExpression { Receiver: var receiver, Member: FieldResult { Field: var field } }
-                => OwnedSlots.IsOwned(field, receiver.Type) && (IsSelf(receiver, self) || IsOwnedPath(receiver, self)),
+                => (OwnedSlots.IsOwned(field, receiver.Type) && IsSelf(receiver, self)) || ((OwnedSlots.IsOwned(field, receiver.Type) || IsValue(receiver.Type)) && IsOwnedPath(receiver, self)),
             _ => false,
         };
     }

@@ -229,15 +229,16 @@ public sealed class ExtensionReceiverTierTests
     }
 
     [Fact]
-    public void AnOwnedStructReceiverThatNeedsBorrowedKeepsItsUntieredReading()
+    public void AnOwnedStructReceiverThatNeedsBorrowedIsHeldAtBorrowedAsTheCallersLocation()
     {
         var block = Block(f.Margin);
         var edge = f.Margin.FieldsList.Single(field => field.Name == "Edge");
         var member = Member(block, "Tune", null, Run(CallOn(Access(Ref(block.Receiver!), edge), f.Rev)));
         var tiers = new ThisTiers();
 
-        Assert.Null(tiers.Receiver(member));
-        Assert.Equal(ThisTier.None, tiers.Inferred(member));
+        Assert.Same(block.Receiver, ThisTiers.ExtensionReceiver(member));
+        Assert.Equal(ThisTier.Borrowed, tiers.Inferred(member));
+        Assert.True(StructReceivers.ByLocation(member, tiers));
     }
 
     [Fact]
@@ -247,7 +248,7 @@ public sealed class ExtensionReceiverTierTests
         var edge = f.Margin.FieldsList.Single(field => field.Name == "Edge");
         var member = Member(block, "Look", null, Run(Pass(read, Access(Ref(block.Receiver!), edge))));
 
-        Assert.Same(block.Receiver, new ThisTiers().Receiver(member));
+        Assert.Same(block.Receiver, ThisTiers.ExtensionReceiver(member));
         Assert.Equal(ThisTier.ReadonlyRef, ThisTiers.Source(member, null, new ThisTiers()));
     }
 
@@ -257,7 +258,7 @@ public sealed class ExtensionReceiverTierTests
         var block = Block(DeclarationFragments.Parameter(f.Engine, f.Engine.Scope, "T"));
         var generic = Member(block, "G", null, Run(CallOn(Ref(block.Receiver!), f.Rev)));
 
-        Assert.Null(new ThisTiers().Receiver(generic));
+        Assert.Null(ThisTiers.ExtensionReceiver(generic));
         Assert.Empty(CallSide(generic));
     }
 
@@ -266,7 +267,7 @@ public sealed class ExtensionReceiverTierTests
     {
         var unknown = Member(Block(UnknownType.Instance), "U", null);
 
-        Assert.Null(new ThisTiers().Receiver(unknown));
+        Assert.Null(ThisTiers.ExtensionReceiver(unknown));
         Assert.Equal(["MIST0486"], CallSide(unknown));
     }
 

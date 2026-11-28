@@ -44,6 +44,16 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("action", SlotKind.Enum), new Slot("place", SlotKind.Name), new Slot("callee", SlotKind.Name), new Slot("operand", SlotKind.Name)]);
 
+    public static readonly MistDiagnostic ReceiverReplaced = new(
+        DiagnosticNumber.Mint("MIST0580"),
+        Title: "Owned struct receiver replaced",
+        Template: "Cannot {action} 'this' in '{member}': a member changes its owned struct receiver in place; to leave another value, take it as 'borrowed ref'.",
+        Description: "In a member of an owned struct, 'this' is the receiver's storage location, and the caller still owns the value in it. Assigning 'this' as a whole would end that value without its owner and leave a new one the caller never made. Change the fields instead, or write a static member that takes the value as 'borrowed ref' and leaves a different value in the caller's location.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("action", SlotKind.Enum), new Slot("member", SlotKind.Name)]);
+
     public static readonly MistDiagnostic LentLocationInAsync = new(
         DiagnosticNumber.Mint("MIST0581"),
         Title: "Location lent in async code",

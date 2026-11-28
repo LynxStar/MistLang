@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
@@ -91,6 +92,32 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
                     new NameValue(method.Name), new EnumValue(ThisTiers.Display(declared)), new EnumValue(ThisTiers.Display(needed)),
                     new NameValue(method.DeclaringBlock?.Receiver?.Name ?? "this"));
             }
+
+            JudgeGetter(context, root);
+        }
+    }
+
+    private static void JudgeGetter(AnalysisContext context, SourceRoot root)
+    {
+        var (getter, setter, declaring, receiver, name) = root.Member switch
+        {
+            Property property => (property.Getter, property.Setter, property.DeclaringType ?? property.DeclaringBlock?.ResolvedReceiverType, property.DeclaringBlock?.Receiver, property.Name),
+            Indexer indexer => (indexer.Getter, indexer.Setter, indexer.DeclaringType, null, "this[]"),
+            _ => (null, null, null, null, ""),
+        };
+
+        if(getter is null || declaring is null || !OwnedTypes.IsOwnedType(declaring, context.Model.Clones)
+            || !ReferenceEquals(PurityInference.AccessorOf(getter, setter, root.Root), getter))
+        {
+            return;
+        }
+
+        foreach(var written in ThisTiers.GetterWrites(root.Member!, root.Root))
+        {
+            context.Report(
+                ProgramAnalysisDiagnostics.AccessorChangesThis, written.Node, [written],
+                new NameValue(OwnershipFlow.Spelled(written) ?? Display(written)), new NameValue(name), new NameValue(receiver?.Name ?? "this"),
+                new EnumValue(ThisTiers.Display(ThisTier.Borrowed)));
         }
     }
 
@@ -145,19 +172,28 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
     private static void JudgeReceiver(AnalysisContext context, ThisTiers tiers, Expression at, Expression? receiver, IMistType type, string member, ThisTier required, string action = "call")
     {
-        if(!OwnedTypes.IsOwnedType(type, context.Model.Clones) || (ThisTiers.IsValue(type) && !OwnedSlots.IsOwnedValue(type)) || ReportedAsThisTierInsufficient(context, tiers, at, receiver))
+        if(!OwnedTypes.IsOwnedType(type, context.Model.Clones) || ReportedAsThisTierInsufficient(context, tiers, at, receiver))
         {
             return;
         }
 
         var locals = LocalOwnership.For(context.RootOf(at) ?? at);
-        var provided = receiver switch
+        var holder = receiver;
+        if(ThisTiers.IsValue(type) && !OwnedSlots.IsOwnedValue(type))
+        {
+            if(required < ThisTier.Borrowed || (receiver is not null && !Stored(receiver, out holder)))
+            {
+                return;
+            }
+        }
+
+        var provided = holder switch
         {
             null => ThisTiers.Source(context.MemberOf(at), context.RootOf(at), tiers),
-            ThisExpression or FieldReferenceExpression => tiers.Provided(receiver, context.MemberOf(at), context.RootOf(at)),
+            ThisExpression or FieldReferenceExpression => tiers.Provided(holder, context.MemberOf(at), context.RootOf(at)),
             MemberAccessExpression { Member: FieldResult { Field: var field } } access when OwnedSlots.IsOwned(field, access.Receiver.Type)
-                => locals.Lends(receiver),
-            _ => locals.Provided(receiver),
+                => locals.Lends(holder),
+            _ => locals.Provided(holder),
         };
 
         if(required > provided)
@@ -166,6 +202,30 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
                 ProgramAnalysisDiagnostics.ThisTierMismatch, at.Node, receiver is null ? [at] : [at, receiver],
                 new EnumValue(action), new NameValue(member), new EnumValue(ThisTiers.Display(required)), new NameValue(receiver is null ? "this" : Display(receiver)), new EnumValue(ThisTiers.Display(provided)));
         }
+    }
+
+    /// <summary>
+    /// A copyable struct owns nothing of its own, so a member that changes it changes the storage it sits in (ownership-v3
+    /// Requirement 7.2): a field's is that of its nearest class holder, or of <c>this</c>, across every struct field between,
+    /// and a tiered root's is the root's. An untiered local is the caller's own copy, and a computed value a copy no one names.
+    /// </summary>
+    private static bool Stored(Expression receiver, out Expression? holder)
+    {
+        var current = OwnershipAnalyzer.Unwrapped(receiver);
+        while(current is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var next }
+            && ThisTiers.IsValue(Requirement.Unrefined(next.Type)))
+        {
+            current = OwnershipAnalyzer.Unwrapped(next);
+        }
+
+        holder = current switch
+        {
+            MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var owner } when OwnedSlots.IsOwned(field, owner.Type) => owner,
+            LocalReferenceExpression { Local: var root } when OwnedSlots.IsOwnedValue(root.Type) || ThisTiers.Declared(root) != ThisTier.None => current,
+            _ => null,
+        };
+
+        return holder is not null || current is ThisExpression or FieldReferenceExpression { Field.Modifiers.IsStatic: false };
     }
 
     private static bool ReportedAsThisTierInsufficient(AnalysisContext context, ThisTiers tiers, Expression at, Expression? receiver)

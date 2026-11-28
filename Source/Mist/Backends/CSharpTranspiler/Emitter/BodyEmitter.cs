@@ -45,6 +45,11 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static IMistType? enclosingType;
 
+    internal static IMistType? Enclosing()
+    {
+        return enclosingType;
+    }
+
     public static void EmitBlock(Block block, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         EmitBlock(block, [], writer, diagnostics);
@@ -540,6 +545,11 @@ internal static partial class BodyEmitter
         DiagnosticBag diagnostics,
         Method? callee = null)
     {
+        if(callee is not null && enclosingType is { } enclosing && LocalFunctionEmitter.Receiver(callee, enclosing) is { } passing)
+        {
+            writer.Append($"{passing} {ReceiverSpelling.This}{(arguments.Count > 0 ? ", " : "")}");
+        }
+
         // The call site is FLAT and the parameter is one tuple, which is the whole of what `params`
         // means on the value side. C# has no such convention, so the arguments the pack absorbs are
         // packed here -- the one place that knows both how many there are and where they end.
@@ -2813,7 +2823,7 @@ internal static partial class BodyEmitter
                 writer.Append(")");
             }
         }
-        else
+        else if(!EmitLentReceiver(memberAccess.Receiver, writer, diagnostics))
         {
             EmitSubExpression(memberAccess.Receiver, PostfixPrecedence, writer, diagnostics);
         }

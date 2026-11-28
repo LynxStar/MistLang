@@ -142,6 +142,14 @@ internal static partial class PurityJudge
                 }
             }
 
+            if(LentValues.Receiver(node) is { } receiver && LocalLifetimes.IsTracked(receiver.Type))
+            {
+                foreach(var (drop, isAwait) in Drops(receiver.Type, awaitable: false, []))
+                {
+                    yield return new ExitDrop("lent receiver", drop, receiver.Node, isAwait);
+                }
+            }
+
             foreach(var (value, parameter) in LentValues.Of(node))
             {
                 foreach(var (drop, isAwait) in Drops(value.Type, awaitable: false, []))

@@ -36,17 +36,18 @@ internal static class ReceiverSpelling
 
     public static IDisposable Enter(IMistType type, bool qualifiesEveryMember = false)
     {
+        var scope = new Scope(carried, ReceiverSpelling.qualifiesEveryMember);
         carried = type;
         ReceiverSpelling.qualifiesEveryMember = qualifiesEveryMember;
-        return new Scope();
+        return scope;
     }
 
-    private sealed class Scope : IDisposable
+    private sealed class Scope(IMistType? outer, bool outerQualifies) : IDisposable
     {
         public void Dispose()
         {
-            carried = null;
-            qualifiesEveryMember = false;
+            carried = outer;
+            qualifiesEveryMember = outerQualifies;
         }
     }
 }

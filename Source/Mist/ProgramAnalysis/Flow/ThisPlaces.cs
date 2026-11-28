@@ -8,7 +8,7 @@ namespace Mist.ProgramAnalysis.Flow;
 /// <summary>
 /// The root that <c>this</c> is in a body, so the flow can hold its state as it holds a local's: one synthetic local per
 /// instance body of an owned value type, which the body's closures share, or in a member of an extension block over an owned
-/// value type the block's receiver, at the member's own tier (<see cref="ThisTiers.Receiver"/>). A body whose <c>this</c> is
+/// value type the block's receiver, at the member's own tier (<see cref="ThisTiers.ExtensionReceiver"/>). A body whose <c>this</c> is
 /// not an owned value has none.
 /// </summary>
 internal static class ThisPlaces
@@ -17,9 +17,9 @@ internal static class ThisPlaces
 
     private static readonly ConditionalWeakTable<LocalVariable, Origin> Origins = new();
 
-    public static LocalVariable? Root(object? member, object body, ThisTiers tiers)
+    public static LocalVariable? Root(object? member, object body)
     {
-        if(tiers.Receiver(member, body) is { } receiver)
+        if(ThisTiers.ExtensionReceiver(member) is { } receiver)
         {
             return receiver;
         }

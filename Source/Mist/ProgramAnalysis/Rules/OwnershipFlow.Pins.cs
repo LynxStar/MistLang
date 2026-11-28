@@ -49,7 +49,7 @@ internal sealed partial class OwnershipFlow
 
     private IEnumerable<Place> PinnedPlaces(Expression operand)
     {
-        return locals.Selected(operand).Where(leaf => !refused.Contains(leaf)).SelectMany(leaf => LocalOwnership.Sources(leaf, self, Referred)).Distinct();
+        return locals.Selected(operand).Where(leaf => !refused.Contains(leaf)).SelectMany(Placed).Distinct();
     }
 
     private Dictionary<Expression, (object Call, CallOperand Operand)> PinSites()
@@ -182,9 +182,19 @@ internal sealed partial class OwnershipFlow
                 break;
 
             case SwapExpression or ReplaceExpression:
-                foreach(var (target, value) in Exchanges.Stores(node))
+                foreach(var location in Exchanges.Written(node))
                 {
-                    foreach(var act in Stores(target, value))
+                    var exchanged = OwnedSlots.IsOwnedValue(location.Type) ? Placed(location).ToList() : [];
+
+                    foreach(var act in exchanged.Count > 0 ? exchanged.Select(place => (place, Action.Exchange, location, false)) : Stores(location, null))
+                    {
+                        yield return act;
+                    }
+                }
+
+                if(node is ReplaceExpression { Slot: var slot, Value: var put })
+                {
+                    foreach(var act in Taken(slot, put))
                     {
                         yield return act;
                     }
@@ -210,23 +220,28 @@ internal sealed partial class OwnershipFlow
 
     private IEnumerable<(Place Place, Action Action, Expression At, bool ByLocation)> Stores(Expression target, Expression? value)
     {
-        if(Place.Of(target, self, Aliased) is { } slot)
+        if(PlaceOf(target) is { } slot)
         {
             yield return (slot, Action.Write, target, false);
         }
-        else if(target is MemberAccessExpression { Member: PropertyResult, Receiver: var receiver } && Place.Nearest(receiver, self) is { } holder)
+        else if(target is MemberAccessExpression { Member: PropertyResult, Receiver: var receiver } && Place.Nearest(receiver, self, Referred) is { } holder)
         {
             yield return (holder, Action.Borrow, target, ThisTiers.IsValue(holder.Type));
         }
 
         if(value is not null)
         {
-            foreach(var moved in MovedSources(value).Where(source => Tracked(source)
-                && (TakesStore(target) || (target is LocalReferenceExpression { Local: var local } && MovesInto(local, source)))))
+            foreach(var act in Taken(target, value))
             {
-                yield return (moved, Action.Move, value, false);
+                yield return act;
             }
         }
+    }
+
+    private IEnumerable<(Place Place, Action Action, Expression At, bool ByLocation)> Taken(Expression target, Expression value)
+    {
+        return MovedSources(value).Where(source => Tracked(source) && (TakesStore(target) || (target is LocalReferenceExpression { Local: var local } && MovesInto(local, source))))
+            .Select(moved => (moved, Action.Move, value, false));
     }
 
     private static ImmutableDictionary<object, ImmutableHashSet<Pin>> JoinPins(

@@ -68,6 +68,7 @@ internal sealed partial class OwnershipFlow(
     {
         Live,
         ReadonlyRef,
+        Ref,
         Copied,
         Frozen,
         Borrowed,
@@ -359,18 +360,34 @@ internal sealed partial class OwnershipFlow(
 
     private IEnumerable<Place> MovedSources(Expression value)
     {
-        return MovedSources(value, refused, locals, self, Referred);
+        return locals.Selected(value).Where(leaf => !refused.Contains(leaf)).SelectMany(Placed).Distinct();
     }
 
     internal static IEnumerable<Place> MovedSources(Expression value, IReadOnlySet<Expression> refused, LocalOwnership? locals = null, LocalVariable? self = null)
     {
-        return MovedSources(value, refused, locals, self, referent: null);
+        return (locals ?? LocalOwnership.Empty).Selected(value).Where(leaf => !refused.Contains(leaf)).SelectMany(leaf => LocalOwnership.Sources(leaf, self)).Distinct();
     }
 
-    private static IEnumerable<Place> MovedSources(
-        Expression value, IReadOnlySet<Expression> refused, LocalOwnership? locals, LocalVariable? self, Func<LocalVariable, Expression?>? referent)
+    private IEnumerable<Place> Placed(Expression leaf)
     {
-        return (locals ?? LocalOwnership.Empty).Selected(value).Where(leaf => !refused.Contains(leaf)).SelectMany(leaf => LocalOwnership.Sources(leaf, self, referent)).Distinct();
+        var copy = CopyHolding(leaf);
+        var roots = copy is null ? [] : locals.AliasesOf(copy);
+
+        return roots.Count > 1
+            ? roots.SelectMany(root => LocalOwnership.Sources(leaf, self, local => ReferenceEquals(local, copy) ? root : Referred(local))).Distinct()
+            : LocalOwnership.Sources(leaf, self, Referred);
+    }
+
+    private static LocalVariable? CopyHolding(Expression leaf)
+    {
+        var current = OwnershipAnalyzer.Resolved(leaf);
+
+        while(current is MemberAccessExpression { Receiver: var receiver })
+        {
+            current = OwnershipAnalyzer.Resolved(receiver);
+        }
+
+        return current is LocalReferenceExpression { Local: { IsRef: false } copy } && !ReferenceEquals(current, OwnershipAnalyzer.Resolved(leaf)) ? copy : null;
     }
 
     private Place? PlaceOf(Expression expression)
@@ -400,7 +417,7 @@ internal sealed partial class OwnershipFlow(
 
     private State Move(State state, Place place, Expression at)
     {
-        return Tracked(place)
+        return Tracked(place) && !(place is { IsRoot: true, Via.IsEmpty: true } && DeclaredLease(place.Root))
             ? state with { Moved = Without(state.Moved, place).SetItem(place, new Moved(at, Dropped: false)) }
             : state;
     }

@@ -21,6 +21,18 @@ internal sealed partial class OwnershipFlow
             .SelectMany(loan => ValuesOf(state.Values, loan.Place).Select(value => new Loan(loan.Place, kind, value) { Interior = loan.Interior }))];
     }
 
+    private State HoldInside(State call, Expression argument, Action action)
+    {
+        foreach(var (place, interior) in RefLoans.Of(argument, self, Referred).Where(loan => Stateful(loan.Place)))
+        {
+            var kind = action == Action.View ? Lease.ReadonlyRef : Lease.Ref;
+            var loans = ValuesOf(call.Values, place).Select(value => new Loan(place, kind, value) { Interior = interior });
+            call = call with { Leases = call.Leases.SetItem(place.Root, (call.Leases.TryGetValue(place.Root, out var prior) ? prior : []).Union(loans)) };
+        }
+
+        return call;
+    }
+
     private State Exchanged(State state, object node)
     {
         if(Overlaps(node))
@@ -117,11 +129,21 @@ internal sealed partial class OwnershipFlow
 
         if(Lent(state, place, Action.Exchange, evaluated: true) is var (lent, kind))
         {
+            if(kind == Lease.Borrowed && Complained(state, place))
+            {
+                return;
+            }
+
             context.Report(ProgramAnalysisDiagnostics.LeaseViolation, location.Node, [location], new NameValue(lent.Display), new EnumValue(Verb(Action.Exchange)), new EnumValue(Display(kind)));
             return;
         }
 
         JudgeComposite(state, place, location, Action.Exchange);
+    }
+
+    private static bool Complained(State state, Place place)
+    {
+        return place.AncestorsAndSelf().Any(state.Complained.Contains);
     }
 
     private bool RefusedOperand(Expression location)

@@ -17,8 +17,9 @@ namespace Mist.Tests.ProgramAnalysis;
 /// <summary>
 /// The flow of an exchange of an owned value (ownership-v3 Requirement 8.7) and of a <c>ref</c> local's loan (9.4) over
 /// hand-built bodies: an exchanged location must be Live, a swap moves neither operand and a replace moves its value, a
-/// <c>ref</c> local lends the location it names, and a lease copy of a root reaches that root's fields. Each refusal is the
-/// one complaint every ownership rule makes.
+/// <c>ref</c> local lends the location it names, and a lease copy of a root reaches that root's fields, or each root's when
+/// it may copy several. Each refusal is the one complaint the ownership flow makes, and the rows over a whole member the one
+/// complaint every ownership rule makes.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ExchangeLoanFlowTests
@@ -70,12 +71,18 @@ public sealed class ExchangeLoanFlowTests
 
     [Theory]
     [InlineData("a frozen lease of it")]
+    [InlineData("a borrowed lease of it")]
     [InlineData("a ref local over it")]
     public void ALentLocationIsNotExchanged(string lent)
     {
         var h = Owned("h");
         var n = Owned("n");
-        var lease = lent == "a ref local over it" ? new LocalVariable("r", session) { IsRef = true } : Local("w", session, OwnershipKind.Frozen);
+        var lease = lent switch
+        {
+            "a ref local over it" => new LocalVariable("r", session) { IsRef = true },
+            "a borrowed lease of it" => Local("w", session, OwnershipKind.Borrowed),
+            _ => Local("w", session, OwnershipKind.Frozen),
+        };
 
         AssertAt37("MIST0229", Flow(
             Declare(h, New(session)), Declare(n, New(session)), Declare(lease, Access(Ref(h), next)), Run(Swap(Access(Ref(h), next, 37), Ref(n)))));
@@ -136,6 +143,100 @@ public sealed class ExchangeLoanFlowTests
         session.MethodsList.Add(member);
 
         Assert.Empty(Everything(member));
+    }
+
+    [Theory]
+    [InlineData(false, "exchange")]
+    [InlineData(true, "exchange")]
+    [InlineData(true, "mutate")]
+    public void APinnedLocationIsNotChangedByALaterArgumentEvenThroughALeaseCopy(bool throughCopy, string change)
+    {
+        var c = Bound(Tiered("c", session, OwnershipKind.Borrowed));
+        var d = Local("d", session, infers: true);
+        var n = Owned("n");
+        var pair = Static("Pair", f.Void, Tiered("a", session, OwnershipKind.Borrowed), Tiered("b", session, OwnershipKind.Owned));
+        var mark = Static("Mark", f.Void, Tiered("a", session, OwnershipKind.Borrowed), Tiered("k", f.Int32, OwnershipKind.Unrestricted));
+        Expression holder()
+        {
+            return Ref(throughCopy ? d : c);
+        }
+
+        var call = change == "exchange"
+            ? Pass(pair, Access(holder(), next), Replace(Access(holder(), next, 37), Ref(n)))
+            : Pass(mark, Access(holder(), next), Access(Assign(Access(holder(), next, 37), Ref(n)), count));
+        Statement[] copied = throughCopy ? [Declare(d, Ref(c))] : [];
+
+        var refused = Assert.Single(Everything(Member("F", null, [c.Parameter!], [.. copied, Declare(n, New(session)), Run(call)])));
+
+        Assert.Equal("MIST0579", refused.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+        Assert.StartsWith($"Cannot {change} 'c.Next'", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALeaseCopyOfEitherOfTwoRootsLendsTheFieldOfEach(bool swapped)
+    {
+        var first = Owned("first");
+        var second = Owned("second");
+        var d = Local("d", session, infers: true);
+        var s = Local("s", session, infers: true);
+        var n = Owned("n");
+        var chosen = new IfStatement(HandBuiltModel.Literal(f.Int32, 1), HandBuiltModel.Block(Run(Assign(Ref(d), Ref(second)))), null);
+        Statement written = swapped ? Run(Swap(Access(Ref(second), next, 37), Ref(n))) : Run(Assign(Access(Ref(second), next, 37), New(session)));
+
+        AssertAt37("MIST0229", Everything(Member("F", null, [],
+            Declare(first, New(session)), Declare(second, New(session)), Declare(d, Ref(first)), chosen, Declare(s, Access(Ref(d), next)), Declare(n, New(session)),
+            written, Run(Pass(look, Ref(s))))));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACopyThatNoTierFitsIsReportedOnceByItsTierNotAgainByTheFlow(bool swapped)
+    {
+        var c = Bound(Tiered("c", session, OwnershipKind.Borrowed));
+        var v = Bound(Tiered("v", session, OwnershipKind.Owned));
+        var d = Local("d", session, infers: true);
+        var s = Local("s", session, infers: true);
+        var freeze = Static("Freeze", f.Void, Tiered("s", session, OwnershipKind.Frozen));
+        Statement written = swapped ? Run(Swap(Access(Ref(d), next), Ref(v))) : Run(Assign(Access(Ref(d), next), Ref(v)));
+
+        var refused = Assert.Single(Everything(Member("F", null, [c.Parameter!, v.Parameter!],
+            Declare(d, Ref(c)), Declare(s, Access(Ref(c), next)), written, Run(Pass(freeze, Ref(s))))));
+
+        Assert.Equal("MIST0569", refused.Number.Value);
+    }
+
+    [Fact]
+    public void AStoreThroughThisUnderAFieldLeaseTakenThroughAnAliasOfThisIsRefusedOnce()
+    {
+        var me = Local("me", session, infers: true);
+        var s = Local("s", session, infers: true);
+        var freeze = Static("Freeze", f.Void, Tiered("s", session, OwnershipKind.Frozen));
+
+        var member = Member("F", ThisTier.Borrowed, [],
+            Declare(me, This(session)), Declare(s, Access(Ref(me), next)), Run(Assign(Access(This(session), next), New(session))), Run(Pass(freeze, Ref(s))));
+        var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
+        unit.Types.Add(session);
+        f.Model.Model.AddSelfAssembly("Probe", isLibrary: true).CompilationUnits.Add(unit);
+        using var entered = Mist.ProgramAnalysis.Flow.FlowGraphs.Enter(f.Model.Model);
+
+        var refused = Assert.Single(Everything(member));
+
+        Assert.Equal("MIST0229", refused.Number.Value);
+    }
+
+    [Fact]
+    public void AFieldOfAMovedThisIsNotExchanged()
+    {
+        var n = Owned("n");
+        var consume = Static("Consume", f.Void, Tiered("s", session, OwnershipKind.Owned));
+        var moved = new ThisExpression(HandBuiltModel.Node(37), session);
+
+        AssertAt37("MIST0227", Everything(Member("F", ThisTier.Owned, [],
+            Run(Pass(consume, This(session))), Declare(n, New(session)), Run(Swap(Access(moved, next), Ref(n))))));
     }
 
     private static void AssertAt37(string number, IReadOnlyList<Diagnostic> found)

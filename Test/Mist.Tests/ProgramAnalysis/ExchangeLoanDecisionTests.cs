@@ -65,6 +65,9 @@ public sealed class ExchangeLoanDecisionTests
     [InlineData("Moved", "Exchange", true)]
     [InlineData("ReadonlyRef", "Write", true)]
     [InlineData("ReadonlyRef", "Read", false)]
+    [InlineData("Ref", "Exchange", true)]
+    [InlineData("Ref", "Write", true)]
+    [InlineData("Ref", "Read", false)]
     [InlineData("Moved", "Write", false)]
     public void ALocationIsExchangedOnlyLiveAndAHolderIsNotWrittenOverAnAliasInsideIt(string held, string action, bool blocked)
     {

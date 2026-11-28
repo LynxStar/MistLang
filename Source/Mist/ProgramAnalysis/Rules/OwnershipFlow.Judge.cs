@@ -234,7 +234,7 @@ internal sealed partial class OwnershipFlow
         }
         else if(Has(state, place, Lease.Borrowed))
         {
-            if(!state.Complained.Contains(place))
+            if(!Complained(state, place))
             {
                 context.Report(ProgramAnalysisDiagnostics.LeaseViolation, read.Node, [read], new NameValue(place.Display), new EnumValue("access"), new EnumValue("borrowed"));
             }
@@ -337,6 +337,8 @@ internal sealed partial class OwnershipFlow
             {
                 JudgeHolderWrite(state, call, argument);
             }
+
+            call = taken is Action.Write or Action.View && places.Count == 0 ? HoldInside(call, argument, taken.Value) : call;
 
             foreach(var place in places)
             {
@@ -457,7 +459,11 @@ internal sealed partial class OwnershipFlow
 
         if(Lent(state, place, action, evaluated) is var (lent, kind))
         {
-            context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(lent.Display), new EnumValue(Verb(action)), new EnumValue(Display(kind)));
+            if(kind != Lease.Borrowed || !Complained(state, place))
+            {
+                context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(lent.Display), new EnumValue(Verb(action)), new EnumValue(Display(kind)));
+            }
+
             return;
         }
 
@@ -571,7 +577,7 @@ internal sealed partial class OwnershipFlow
             _ when RequiresLive(action) => held != Held.Live,
             Held.Moved => action != Action.Write,
             Held.Borrowed => true,
-            Held.Frozen or Held.Copied or Held.ReadonlyRef => action is Action.Write or Action.Borrow or Action.Move,
+            Held.Frozen or Held.Copied or Held.ReadonlyRef or Held.Ref => action is Action.Write or Action.Borrow or Action.Move,
             _ => false,
         };
     }
@@ -583,6 +589,7 @@ internal sealed partial class OwnershipFlow
             Lease.Borrowed or Lease.Slot => Held.Borrowed,
             Lease.Frozen => Held.Frozen,
             Lease.Copied => Held.Copied,
+            Lease.Ref => Held.Ref,
             _ => Held.ReadonlyRef,
         };
     }
@@ -684,6 +691,7 @@ internal sealed partial class OwnershipFlow
             Held.Moved => "moved",
             Held.Borrowed => "lent borrowed",
             Held.Frozen => "lent frozen",
+            Held.Ref => "lent ref",
             _ => "lent readonly ref",
         };
     }

@@ -37,44 +37,62 @@ internal sealed partial class LocalOwnership
     /// The root a lease copy stands for: a candidate inferred a lease whose every value is one root, <c>this</c>, the
     /// extension receiver, a declared lease or a local the flow tracks, directly or through other such copies. Its fields are
     /// that root's fields (<see cref="Place.Of(Expression, LocalVariable?, Func{LocalVariable, Expression?}?)"/>). Before the
-    /// tiers settle only the roots that are leases themselves count, since a copy of an owned local may yet take it.
+    /// tiers settle only the roots that are leases themselves count, since a copy of an owned local may yet take it. A copy
+    /// whose values are several such roots may stand for any of them (<see cref="AliasesOf"/>).
     /// </summary>
     public Expression? AliasOf(LocalVariable local)
     {
-        return IsLoan(local) ? Alias(local, settled: true, new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance)) : null;
+        return AliasesOf(local) is [var single] ? single : null;
+    }
+
+    public IReadOnlyList<Expression> AliasesOf(LocalVariable local)
+    {
+        return IsLoan(local) && !Failed(local) ? Roots(local, settled: true, new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance)) ?? [] : [];
     }
 
     private Expression? Alias(LocalVariable local, bool settled, HashSet<LocalVariable> visiting)
+    {
+        return Roots(local, settled, visiting) is [var single] ? single : null;
+    }
+
+    private List<Expression>? Roots(LocalVariable local, bool settled, HashSet<LocalVariable> visiting)
     {
         if(demands is null || !IsCandidate(local) || !visiting.Add(local))
         {
             return null;
         }
 
-        Expression? named = null;
+        var roots = new List<Expression>();
+        var complete = true;
 
         foreach(var leaf in demands.ValuesOf(local).SelectMany(value => Leaves(value, local)).Select(OwnershipAnalyzer.Unwrapped))
         {
-            var root = leaf switch
+            IReadOnlyList<Expression>? found = leaf switch
             {
-                ThisExpression when selfRoot is not null => leaf,
-                LocalReferenceExpression { Local: var source } when IsReceiver(source) => leaf,
-                LocalReferenceExpression { Local: var source } when IsCandidate(source) => settled && !IsLoan(source) ? leaf : Alias(source, settled, visiting),
-                LocalReferenceExpression { Local: var source } when !source.IsRef && (LeaseRoot(source) || (settled && OwnershipAnalyzer.Tracked(source))) => leaf,
+                ThisExpression when selfRoot is not null => [leaf],
+                LocalReferenceExpression { Local: var source } when IsReceiver(source) => [leaf],
+                LocalReferenceExpression { Local: var source } when IsCandidate(source) => settled && !IsLoan(source) ? [leaf] : Roots(source, settled, visiting),
+                LocalReferenceExpression { Local: var source } when !source.IsRef && (LeaseRoot(source) || (settled && OwnershipAnalyzer.Tracked(source))) => [leaf],
                 _ => null,
             };
 
-            if(root is null || (named is not null && !SameRoot(named, root)))
+            if(found is null)
             {
-                named = null;
+                complete = false;
                 break;
             }
 
-            named = root;
+            foreach(var root in found)
+            {
+                if(!roots.Exists(known => SameRoot(known, root)))
+                {
+                    roots.Add(root);
+                }
+            }
         }
 
         _ = visiting.Remove(local);
-        return named;
+        return complete && roots.Count > 0 ? roots : null;
     }
 
     private static bool SameRoot(Expression left, Expression right)

@@ -68,6 +68,36 @@ public sealed class ConsumedConversionFlowTests
     }
 
     [Fact]
+    public void AnOwnedBindingFilledFromALeaseIsRefusedOnceAsAnUnownedValue()
+    {
+        var lent = Bound(Parameter("lent", f.Ticket, OwnershipKind.Borrowed));
+        var x = Local("x", f.Ticket, OwnershipKind.Owned);
+        var burn = Static("Burn", f.Void, Parameter("t", f.Ticket, OwnershipKind.Owned));
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), burn), [Ref(x)], f.Void, burn, [f.Ticket]);
+
+        var refused = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), HandBuiltModel.Block(Declare(x, Ref(lent, 37)), Run(call))));
+
+        Assert.Equal("MIST0264", refused.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+    }
+
+    [Fact]
+    public void ALeasePassedTwiceToAnOwnedParameterIsRefusedAtEachPassAndNeverMoved()
+    {
+        var lent = Bound(Parameter("lent", f.Ticket, OwnershipKind.Borrowed));
+        var burn = Static("Burn", f.Void, Parameter("t", f.Ticket, OwnershipKind.Owned));
+        InvocationExpression burnLent(int offset)
+        {
+            return new(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), burn), [Ref(lent, offset)], f.Void, burn, [f.Ticket]);
+        }
+
+
+        var refused = f.Model.Analyze(new OwnershipAnalyzer(), HandBuiltModel.Block(Run(burnLent(37)), Run(burnLent(38))));
+
+        Assert.Equal([("MIST0264", 37), ("MIST0264", 38)], refused.Select(found => (found.Number.Value, Assert.IsType<SourceRange>(found.Location).Offset)).Order());
+    }
+
+    [Fact]
     public void ALeaseTheBinderClonesIsAnOperandToCopy()
     {
         f.Engine.MethodsList.Add(new Method("Clone", f.Engine, [], DeclarationFragments.Public with { IsOwned = true }) { DeclaringType = f.Engine });

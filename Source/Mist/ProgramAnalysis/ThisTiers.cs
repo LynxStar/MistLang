@@ -130,7 +130,7 @@ internal sealed partial class ThisTiers
         var locals = LocalDemands.Of(body, this);
         foreach(var local in locals.Candidates.Where(local => locals.ValuesOf(local).Any(value => LocalOwnership.SelectsThis(value, receiver))))
         {
-            needed = Max(needed, FromPath(locals.Required(local)));
+            needed = Max(needed, FromPath(locals.Reached(local)));
         }
 
         return method.DeclaredThisTier is null ? Max(needed, LeaseDemand(locals, body, receiver, OwnershipAnalyzer.IsOwnDrop(method))) : needed;

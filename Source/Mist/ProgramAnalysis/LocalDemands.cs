@@ -92,6 +92,41 @@ internal sealed class LocalDemands
         return UsesOf(local).Select(use => use.Tier).DefaultIfEmpty(ThisTier.None).Max();
     }
 
+    /// <summary>
+    /// What a local's own uses ask of it, raised by what every local copied from it asks: a copy of a lease is a lease of the
+    /// same lender, so <c>var a = t; a.Gear = 8;</c> asks <c>t</c> for borrowed. An owned demand a pending clone into the copy
+    /// answers asks nothing of the source.
+    /// </summary>
+    public ThisTier Reached(LocalVariable local)
+    {
+        return Reached(local, new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance));
+    }
+
+    private ThisTier Reached(LocalVariable local, HashSet<LocalVariable> visiting)
+    {
+        var reached = Required(local);
+        if(!visiting.Add(local))
+        {
+            return reached;
+        }
+
+        foreach(var (copy, known) in values)
+        {
+            foreach(var leaf in known.SelectMany(OwnershipAnalyzer.Selected))
+            {
+                var cloned = leaf is CloneExpression { PendingInto: var into } && ReferenceEquals(into, copy);
+                if(OwnershipAnalyzer.Unwrapped(Referent(cloned ? ((CloneExpression)leaf).Source : leaf)) is LocalReferenceExpression { Local: var source }
+                    && ReferenceEquals(source, local) && Reached(copy, visiting) is var asked && !(cloned && asked == ThisTier.Owned) && asked > reached)
+                {
+                    reached = asked;
+                }
+            }
+        }
+
+        _ = visiting.Remove(local);
+        return reached;
+    }
+
     private void Add(LocalVariable local)
     {
         _ = values.TryAdd(local, []);
@@ -151,6 +186,7 @@ internal sealed class LocalDemands
                 foreach(var written in Exchanges.Written(node))
                 {
                     Demand(written, ThisTier.Owned, written);
+                    Path(OwnershipAnalyzer.Unwrapped(written), ThisTier.Borrowed, written, writes: true);
                 }
 
                 foreach(var (target, value) in Exchanges.Stores(node))

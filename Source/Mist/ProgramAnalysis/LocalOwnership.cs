@@ -121,7 +121,14 @@ internal sealed partial class LocalOwnership
             else if(inferred[local] > ThisTier.None && inferred[local] < required[local]
                 && demands.UsesOf(local).FirstOrDefault(use => use.Tier > ThisTier.ReadonlyRef) is { Site: { } site })
             {
-                failures[local] = (site, null);
+                if(member is Method { DeclaredThisTier: { } declared } && declared < ThisTier.Borrowed && StandsForThis(local, []))
+                {
+                    _ = quiet.Add(local);
+                }
+                else
+                {
+                    failures[local] = (site, null);
+                }
             }
             else if(inferred[local] == ThisTier.None && Unowned(local) is var (value, leaf))
             {
@@ -510,17 +517,24 @@ internal sealed partial class LocalOwnership
         return places.Exists(place => !place.IsRoot) && chosen > ThisTier.Borrowed ? ThisTier.Borrowed : chosen;
     }
 
+    /// <summary>
+    /// Owned by clone (ownership-v3 Requirement 6.5) only where the unmet demand is a use that needs ownership. A lease that
+    /// serves every other use lends, and one that cannot serve a use is refused there (13.2), never cloned, since a clone would
+    /// move that use's write off the lender.
+    /// </summary>
     private bool ByClone(LocalVariable local, ThisTier required)
     {
+        if(required < ThisTier.Owned)
+        {
+            return false;
+        }
+
         var leased = false;
-        var weak = required == ThisTier.Owned;
         foreach(var leaf in demands!.ValuesOf(local).SelectMany(OwnershipAnalyzer.Selected))
         {
             if(leaf is CloneExpression { PendingInto: var into } clone && ReferenceEquals(into, local))
             {
-                var source = SourceOf(clone.Source);
-                leased |= source is > ThisTier.None and < ThisTier.Owned;
-                weak |= source < required && !(OwnershipAnalyzer.Unwrapped(clone.Source) is LocalReferenceExpression { Local: var lender } && IsCandidate(lender)) && !Leased(clone.Source);
+                leased |= SourceOf(clone.Source) is > ThisTier.None and < ThisTier.Owned;
             }
             else if(Held(leaf, lending: false) < ThisTier.Owned)
             {
@@ -528,7 +542,13 @@ internal sealed partial class LocalOwnership
             }
         }
 
-        return leased && weak;
+        return leased;
+    }
+
+    private bool StandsForThis(LocalVariable local, HashSet<LocalVariable> visiting)
+    {
+        return visiting.Add(local) && demands!.ValuesOf(local).SelectMany(value => Leaves(value, local)).Select(OwnershipAnalyzer.Unwrapped).Any(leaf
+            => ThisTiers.IsSelf(leaf, receiver) || (leaf is LocalReferenceExpression { Local: var source } && IsCandidate(source) && StandsForThis(source, visiting)));
     }
 
     /// <summary>

@@ -103,25 +103,98 @@ public sealed class InferredTierTests
 
     [Theory]
     [InlineData(OwnershipKind.Borrowed, "returned")]
-    [InlineData(OwnershipKind.Frozen, "changed")]
+    [InlineData(OwnershipKind.Frozen, "returned")]
     [InlineData(OwnershipKind.Borrowed, "swapped")]
-    public void ALeaseCopyNoLeaseTierServesIsOwnedByItsClone(OwnershipKind lent, string use)
+    public void ALeaseCopyAUseThatNeedsOwnershipIsOwnedByItsClone(OwnershipKind lent, string use)
     {
         var p = Lease("p", lent);
         var spare = Local("spare", f.Engine, OwnershipKind.Owned);
         var x = Local("x", f.Engine, infers: true);
         var clone = Into(x, Ref(p));
-        Statement used = use switch
-        {
-            "returned" => new ReturnStatement(Ref(x), f.Engine),
-            "changed" => Run(CallOn(Ref(x), f.Rev)),
-            _ => Run(new SwapExpression(HandBuiltModel.Node(), Ref(x), Ref(spare), f.Void)),
-        };
+        Statement used = use == "returned" ? new ReturnStatement(Ref(x), f.Engine) : Run(new SwapExpression(HandBuiltModel.Node(), Ref(x), Ref(spare), f.Void));
         var body = HandBuiltModel.Block(Declare(spare, New(f.Engine)), Declare(x, clone), used);
 
         var locals = LocalOwnership.For(body);
         Assert.Equal(ThisTier.Owned, locals.Of(x));
         Assert.True(locals.Applies(clone));
+        Assert.Empty(Diagnose(body));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACopyOfAFrozenLeaseThatAUseWouldChangeIsRefusedOnceAndNotCloned(bool chained)
+    {
+        var p = Lease("p", OwnershipKind.Frozen);
+        var s = Local("s", f.Engine, infers: true);
+        var t = Local("t", f.Engine, infers: true);
+        var first = Into(s, Ref(p));
+        var second = Into(t, Ref(s), from: s);
+        Statement[] copies = chained ? [Declare(s, first), Declare(t, second)] : [Declare(s, first)];
+        var body = HandBuiltModel.Block([.. copies, Run(CallOn(Ref(chained ? t : s), f.Rev, 37))]);
+
+        var found = Diagnose(body);
+        Assert.Equal("MIST0569", Assert.Single(found).Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(found[0].Location).Offset);
+        var locals = LocalOwnership.For(body);
+        Assert.False(locals.Applies(first));
+        Assert.False(locals.Applies(second));
+    }
+
+    [Fact]
+    public void AChainOfCopiesOfThisWrittenAtItsEndMakesTheMemberNeedBorrowed()
+    {
+        var t = Local("t", f.Engine, infers: true);
+        var a = Local("a", f.Engine, infers: true);
+        var first = Into(t, This(f.Engine));
+        var second = Into(a, Ref(t), from: t);
+        var shift = f.Body(f.Engine, "Shift", null, Declare(t, first), Declare(a, second), Run(Assign(Access(Ref(a), f.Rpm), HandBuiltModel.Literal(f.Int32, 8L))));
+
+        Assert.Equal(ThisTier.Borrowed, new ThisTiers().Inferred(shift));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(ThisTier.Frozen)]
+    public void AChainOfCopiesOfThisLendsItAndAMemberDeclaredTooLowIsRefusedOnlyThere(ThisTier? declared)
+    {
+        var t = Local("t", f.Engine, infers: true);
+        var a = Local("a", f.Engine, infers: true);
+        var first = new CloneExpression(HandBuiltModel.Node(), This(f.Engine)) { PendingInto = t, PendingSelf = true };
+        var second = Into(a, Ref(t), from: t);
+        var shift = new Method("Shift", f.Void, [], DeclarationFragments.Public)
+        {
+            DeclaringType = f.Engine,
+            DeclaredThisTier = declared,
+            DeclarationNode = DeclarationFragments.At<MethodDeclarationNode>(41),
+            Body = HandBuiltModel.Block(Declare(t, first), Declare(a, second), Run(Assign(Access(Ref(a), f.Rpm, 37), HandBuiltModel.Literal(f.Int32, 8L)))),
+        };
+        f.Engine.MethodsList.Add(shift);
+        var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
+        unit.Types.Add(f.Engine);
+        f.Model.Model.AddSelfAssembly("Probe", isLibrary: true).CompilationUnits.Add(unit);
+        using var entered = FlowGraphs.Enter(f.Model.Model);
+
+        var locals = LocalOwnership.For(shift.Body!);
+        Assert.False(locals.Applies(first));
+        Assert.False(locals.Applies(second));
+        var found = new[] { new TierInferenceAnalyzer(), new LeaseWriteAnalyzer(), (IProgramAnalyzer)new TierAnalyzer() }
+            .SelectMany(analyzer => f.Model.Analyze(analyzer, shift.Body!, owner: f.Engine, member: shift)).Select(diagnostic => diagnostic.Number.Value);
+        Assert.Equal(declared is null ? [] : ["MIST0232"], found);
+    }
+
+    [Fact]
+    public void AChainOfCopiesOfALeaseThatIsReturnedClonesOnce()
+    {
+        var p = Lease("p", OwnershipKind.Borrowed);
+        var t = Local("t", f.Engine, infers: true);
+        var a = Local("a", f.Engine, infers: true);
+        var first = Into(t, Ref(p));
+        var second = Into(a, Ref(t), from: t);
+        var body = HandBuiltModel.Block(Declare(t, first), Declare(a, second), new ReturnStatement(Ref(a), f.Engine));
+
+        var locals = LocalOwnership.For(body);
+        Assert.Equal(1, new[] { first, second }.Count(locals.Applies));
         Assert.Empty(Diagnose(body));
     }
 

@@ -52,6 +52,7 @@ internal static class ProgramAnalysisRunner
         new CloneFreshnessAnalyzer(),
         new TierAnalyzer(),
         new SlotBorrowAnalyzer(),
+        new LeaseWriteAnalyzer(),
         new DisciplineAnalyzer(),
         new OwnedFieldTypeAnalyzer(),
         new DeclarationTierAnalyzer(),

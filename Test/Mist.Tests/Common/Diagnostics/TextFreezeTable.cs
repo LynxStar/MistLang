@@ -202,6 +202,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.OwnedValueTypeArgument"] = "Cannot close type parameter 'arg1' with the owned type 'arg0': 'arg1' is not constrained 'owned', 'linear' or 'affine', so the generic code treats its values as shared references.",
         ["ProgramAnalysisDiagnostics.TypeArgumentNotHoldable"] = "Cannot close type parameter 'arg1' of 'arg2' with 'arg0': 'arg2' holds what 'arg1' stands for, so the argument must be an owned type, an unchangeable type or a type parameter constrained 'owned', 'linear' or 'affine'.",
         ["ProgramAnalysisDiagnostics.OwnedValueElement"] = "arg1 cannot be of the owned type 'arg0': an array, a stack buffer or a function type is an ordinary type, which treats what it holds or passes as shared references.",
+        ["ProgramAnalysisDiagnostics.WriteThroughReadingLease"] = "Cannot arg0 'arg1': it is reached through arg2, and a arg3 lease lends its value only to be read.",
         ["ProgramAnalysisDiagnostics.NativeSlotNotFilled"] = "'arg0' does not fill slot 'arg1' of 'arg2': the CLR declares it abstract and no member of 'arg0' or a base answers it.",
         ["ProgramAnalysisDiagnostics.NativeSlotSealed"] = "'arg0.arg1' cannot fill slot 'arg2' of 'arg3': the CLR declares it sealed.",
         ["ProgramAnalysisDiagnostics.NativeSlotShape"] = "'arg0.arg1' fills slot 'arg2' of 'arg3' but differs in arg4: the slot declares arg5.",

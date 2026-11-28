@@ -2,7 +2,6 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 
 namespace Mist.ProgramAnalysis;
 
@@ -14,11 +13,6 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal static class AsyncResults
 {
-    public static bool Refuses(Method method, CloneDerivation clones)
-    {
-        return method.Modifiers.IsAsync && RefusesTask(method.ReturnType, clones);
-    }
-
     public static bool Refuses(Expression closure, CloneDerivation clones)
     {
         return closure switch

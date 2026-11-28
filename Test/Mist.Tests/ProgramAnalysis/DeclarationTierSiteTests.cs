@@ -53,6 +53,32 @@ public sealed class DeclarationTierSiteTests
     }
 
     [Theory]
+    [InlineData("async method")]
+    [InlineData("async abstract slot")]
+    public void AnAsyncMemberWhoseTaskAnswersAnOwnedValueIsRefusedOnceAsAnAsyncResult(string site)
+    {
+        var task = f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Task<>"), [f.Engine]);
+        MistType owner;
+
+        if(site == "async method")
+        {
+            var host = Declared("Host", default);
+            Add(host, Method("Make", task, Static with { IsAsync = true }));
+            owner = host;
+        }
+        else
+        {
+            f.Reader.MethodsList.Add(Method("Make", task, DeclarationFragments.Public with { IsAsync = true }));
+            owner = f.Reader;
+        }
+
+        var diagnostic = Assert.Single([.. f.Model.Analyze(new DeclarationTierAnalyzer(), types: [owner]), .. f.Model.Analyze(new AsyncResultAnalyzer(), types: [owner])]);
+
+        Assert.Equal("MIST0600", diagnostic.Number.Value);
+        Assert.Contains("async method 'Make'", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("local function result", "MIST0557")]
     [InlineData("async local function result", "MIST0600")]
     [InlineData("untargeted lambda parameter", "MIST0557")]

@@ -180,6 +180,28 @@ public sealed class PendingTaskDecisionTests
         Assert.Equal([new PendingOperand(null, OwnershipFlow.Lease.Borrowed)], PendingLoans.Operands(bare, new ThisTiers()));
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void ABareCallOfAnAsyncLocalFunctionHoldsTheThisItsBodyReaches(bool reaches, bool holds)
+    {
+        var body = HandBuiltModel.Block(new ReturnStatement(reaches ? Read(f.Owned.Rpm) : HandBuiltModel.Literal(f.Owned.Int32, 1L), f.Owned.Int32));
+        var local = new Method("L", f.Task, [], new MemberModifiers { IsAsync = true }) { Body = body, DeclaredThisTier = ThisTier.Borrowed };
+        var bare = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), local), [], f.Task, local, []) { InAsyncContext = true };
+
+        IReadOnlyList<PendingOperand> expected = holds ? [new PendingOperand(null, OwnershipFlow.Lease.Borrowed)] : [];
+        Assert.Equal(expected, PendingLoans.Operands(bare, new ThisTiers(), f.Owned.Engine));
+        Assert.Empty(PendingLoans.Operands(bare, new ThisTiers(), f.Owned.Counter));
+    }
+
+    [Fact]
+    public void AnAsyncBlockLendsNothingThroughItsOwnCall()
+    {
+        var block = new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(Run(Invoke(f.Work, inAsync: true, Ref(e))), Run(Invoke(f.Work, inAsync: true, Ref(e)))), f.Task, isValueTask: false);
+
+        Assert.Empty(PendingLoans.Operands(block, new ThisTiers()));
+    }
+
     [Fact]
     public void ACallThatLeavesNoTaskRunningHoldsNothing()
     {

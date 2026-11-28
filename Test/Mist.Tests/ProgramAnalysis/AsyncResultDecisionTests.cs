@@ -1,7 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.OwnedSlotFragments;
@@ -17,17 +16,6 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class AsyncResultDecisionTests
 {
     private readonly PendingTaskFragments f = new();
-
-    [Theory]
-    [InlineData(true, "Engine", true)]
-    [InlineData(true, "Int32", false)]
-    [InlineData(false, "Engine", false)]
-    public void AnAsyncMethodIsRefusedExactlyWhenItsTaskAnswersAnOwnedValue(bool isAsync, string result, bool refused)
-    {
-        var method = new Method("Make", f.TaskOf(Result(result)), [], new MemberModifiers { IsAsync = isAsync });
-
-        Assert.Equal(refused, AsyncResults.Refuses(method, f.Owned.Clones()));
-    }
 
     [Theory]
     [InlineData("Return", true, true)]

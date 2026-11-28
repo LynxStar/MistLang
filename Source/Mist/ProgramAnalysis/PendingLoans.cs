@@ -16,7 +16,7 @@ internal sealed record PendingOperand(Expression? Operand, OwnershipFlow.Lease K
 /// </summary>
 internal static class PendingLoans
 {
-    public static IReadOnlyList<PendingOperand> Operands(Expression producer, ThisTiers tiers)
+    public static IReadOnlyList<PendingOperand> Operands(Expression producer, ThisTiers tiers, IMistType? enclosing = null)
     {
         if(producer is not InvocationExpression call || !Producers.Is(call))
         {
@@ -33,7 +33,7 @@ internal static class PendingLoans
             }
         }
 
-        if(ThisTiers.ReceiverOf(call) is null && CallOperands.OnThis(call) && call.Method?.DeclaringType is { } declaring
+        if(ThisTiers.ReceiverOf(call) is null && CallOperands.OnThis(call) && (call.Method?.DeclaringType ?? (call.Method is { DeclaringBlock: null } ? enclosing : null)) is { } declaring
             && OwnedTypes.IsOwnedValue(declaring, OwnedSlots.Clones) && Kind(OwnershipFlow.ReceiverAction(call, tiers), declaring) is { } lent)
         {
             operands.Add(new PendingOperand(null, lent));

@@ -23,12 +23,24 @@ internal static partial class BodyEmitter
 
     private static List<(string? Flag, string Release)> HeldParameters(IReadOnlyList<(LocalVariable Parameter, LifetimeRelease Release)> owned, CSharpWriter writer)
     {
-        return [.. owned.Select(released => (released.Release is LifetimeRelease.Guarded ? LifetimeLowering.Flag(released.Parameter, owned: true, writer) : null,
-            Released(LocalNames.Of(released.Parameter), released.Parameter.Type)))];
+        var flags = owned.Select(released => released.Release is LifetimeRelease.Guarded ? LifetimeLowering.Flag(released.Parameter, owned: true, writer) : null).ToList();
+        return [.. owned.Select((released, i) => (flags[i], CompletedFirst(released.Parameter) + Released(LocalNames.Of(released.Parameter), released.Parameter.Type)))];
     }
 
-    private static string CompletedFirst(LocalVariable lender)
+    private static string CompletedFirst(object lender)
     {
-        return string.Concat(PendingTasks.HoldersOf(lender).Select(holder => TaskReleases.Completion(LocalNames.Of(holder), holder.Type, blockingAwaits) + " "));
+        return string.Concat(PendingTasks.HoldersOf(lender).Select(Completed));
+    }
+
+    private static string Completed(LocalVariable holder)
+    {
+        var completion = TaskReleases.Completion(LocalNames.Of(holder), holder.Type, blockingAwaits);
+
+        return (LifetimeLowering.FlagOf(holder) ?? (holder.Parameter is { } parameter ? LifetimeLowering.FlagOf(parameter) : null)) switch
+        {
+            { } flag => $"if ({flag}) {{ {completion} }} ",
+            null when PendingTasks.IsAssigned(holder) => completion + " ",
+            null => "",
+        };
     }
 }

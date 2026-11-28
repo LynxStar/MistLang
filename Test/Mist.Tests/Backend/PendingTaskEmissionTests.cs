@@ -1,11 +1,13 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -14,7 +16,7 @@ namespace Mist.Tests.Backend;
 /// <summary>
 /// How C# keeps ownership-v3 Requirement 12.2, as <see cref="PendingTasks"/> decides it: a sync context settles a lending
 /// producer it does not await, a relevant task still lent a value completes before that value is released, an async
-/// member takes a <c>readonly ref</c> owned value by value, and a lambda completes the task a delegate call hands it.
+/// member takes a <c>readonly ref</c> owned value by value.
 /// </summary>
 public sealed class PendingTaskEmissionTests
 {
@@ -28,17 +30,22 @@ public sealed class PendingTaskEmissionTests
         idle = Async("Idle");
     }
 
-    [Fact]
+    [Theory]
     [Trait("Tier", "1")]
-    public void MistTasksSettlesEachTaskKindAndYieldsIt()
+    [InlineData("public static System.Threading.Tasks.Task Settle(System.Threading.Tasks.Task task) { task.GetAwaiter().GetResult(); return task; }")]
+    [InlineData("public static System.Threading.Tasks.Task<T> Settle<T>(System.Threading.Tasks.Task<T> task) { task.GetAwaiter().GetResult(); return task; }")]
+    [InlineData("public static System.Threading.Tasks.ValueTask Settle(System.Threading.Tasks.ValueTask task) { task.AsTask().GetAwaiter().GetResult(); return default; }")]
+    [InlineData("public static System.Threading.Tasks.ValueTask<T> Settle<T>(System.Threading.Tasks.ValueTask<T> task) => new(task.AsTask().GetAwaiter().GetResult());")]
+    [InlineData("public static async System.Threading.Tasks.Task<System.Threading.Tasks.Task> SettleAsync(System.Threading.Tasks.Task task) { await task; return task; }")]
+    [InlineData("public static async System.Threading.Tasks.Task<System.Threading.Tasks.Task<T>> SettleAsync<T>(System.Threading.Tasks.Task<T> task) { await task; return task; }")]
+    [InlineData("public static async System.Threading.Tasks.Task<System.Threading.Tasks.ValueTask> SettleAsync(System.Threading.Tasks.ValueTask task) { await task; return default; }")]
+    [InlineData("public static async System.Threading.Tasks.Task<System.Threading.Tasks.ValueTask<T>> SettleAsync<T>(System.Threading.Tasks.ValueTask<T> task) => new(await task);")]
+    public void MistTasksSettlesEachTaskKindAndYieldsIt(string settle)
     {
         var writer = new CSharpWriter();
         TaskCombinators.Emit(writer);
-        var text = writer.ToString();
 
-        Assert.Contains("public static System.Threading.Tasks.Task<T> Settle<T>(System.Threading.Tasks.Task<T> task) { task.GetAwaiter().GetResult(); return task; }", text, StringComparison.Ordinal);
-        Assert.Contains("public static async System.Threading.Tasks.Task<System.Threading.Tasks.Task<T>> SettleAsync<T>(System.Threading.Tasks.Task<T> task) { await task; return task; }", text, StringComparison.Ordinal);
-        Assert.Contains("SettleAsync(System.Threading.Tasks.ValueTask task)", text, StringComparison.Ordinal);
+        Assert.Contains(settle, writer.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -68,7 +75,7 @@ public sealed class PendingTaskEmissionTests
         var produced = Invoke(lends ? work : idle, lends ? [Ref(e)] : []);
         var body = HandBuiltModel.Block(Declare(e, f.New(1)), Declare(t, produced));
 
-        using var pending = PendingTasks.Enter([], [body], new([]));
+        using var pending = PendingTasks.Enter([], [(body, null)], new([]));
         var emitted = Emitted(body);
 
         Assert.Equal(settled is not null, PendingTasks.Settles(produced));
@@ -85,24 +92,105 @@ public sealed class PendingTaskEmissionTests
         var inner = HandBuiltModel.Block(Declare(e, f.New(1)), Run(Assign(t, Invoke(work, inAsync: true, Ref(e)))), Run(f.Call(f.Risky)));
         var body = HandBuiltModel.Block(Declare(t, Invoke(idle, inAsync: true)), inner, Run(f.Call(f.Risky)));
 
-        using var pending = PendingTasks.Enter([], [body], new([]));
+        using var pending = PendingTasks.Enter([], [(body, null)], new([]));
 
         Assert.Equal([t], PendingTasks.HoldersOf(e));
-        Assert.Matches(@"await t; e\.Drop\(\);", Emitted(body));
+        Assert.Matches(@"if \(__e\d+\) \{ await t; \} e\.Drop\(\);", Emitted(body));
     }
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ALambdaCompletesTheLinearTaskADelegateCallHandsIt(bool linear)
+    [InlineData("no initializer")]
+    [InlineData("move")]
+    [InlineData("swap")]
+    public void AnOuterHolderTheTaskReachesCompletesItBeforeTheLenderIsDropped(string reached)
     {
-        var j = f.Local("j", linear ? f.ValueTask : f.Task);
-        var lambda = new LambdaExpression(HandBuiltModel.Node(), [j], HandBuiltModel.Literal(f.Int32, 0), null, false, f.Model.Interner.GetOrCreateFunctionType([j.Type], f.Int32));
-        var body = HandBuiltModel.Block(Run(lambda));
+        var e = f.Local("e");
+        var t = f.Local("t", f.Task);
+        var u = f.Local("u", f.Task);
+        Statement[] lends = reached switch
+        {
+            "no initializer" => [Run(Assign(t, Invoke(work, inAsync: true, Ref(e))))],
+            "move" => [Declare(u, Invoke(work, inAsync: true, Ref(e))), Run(Assign(t, Ref(u)))],
+            _ => [Declare(u, Invoke(work, inAsync: true, Ref(e))), Run(new SwapExpression(HandBuiltModel.Node(), Ref(t), Ref(u), f.Void))],
+        };
+        var inner = HandBuiltModel.Block([Declare(e, f.New(1)), .. lends, Run(f.Call(f.Risky))]);
+        var body = HandBuiltModel.Block(Declare(t, reached == "no initializer" ? null : Invoke(idle, inAsync: true)), inner, Run(f.Call(f.Risky)));
 
-        Assert.Equal(linear ? LifetimeRelease.AtExit : LifetimeRelease.None, LocalLifetimes.Plan(body).ReleaseOf(j));
-        Assert.Equal(linear, Emitted(body).Contains("MistTasks.Complete(j);", StringComparison.Ordinal));
+        using var pending = PendingTasks.Enter([], [(body, null)], new([]));
+
+        Assert.Equal([t], PendingTasks.HoldersOf(e));
+        Assert.Matches(@"(if \(__e\d+\) \{ )?await t;( \})? e\.Drop\(\);", Emitted(body));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("for initializer holder")]
+    [InlineData("split lender")]
+    [InlineData("pattern lender")]
+    public void AHolderOrLenderDeclaredOutsideABlockStatementCompletesTheTaskFirst(string declared)
+    {
+        var e = f.Local("e");
+        var t = f.Local("t", f.Task);
+        var lends = Run(Assign(t, Invoke(work, inAsync: true, Ref(e))));
+        var x = f.Local("x");
+        var moves = new IsPatternExpression(HandBuiltModel.Node(), Ref(x), new TypeTestPattern(HandBuiltModel.Node(), f.Token, e) { MovesScrutinee = true }, f.Boolean);
+        var body = declared switch
+        {
+            "for initializer holder" => HandBuiltModel.Block(f.For(Declare(t, Invoke(idle, inAsync: true)), HandBuiltModel.Block(Declare(e, f.New(1)), lends, Run(f.Call(f.Risky))))),
+            "split lender" => HandBuiltModel.Block(
+                Declare(t, Invoke(idle, inAsync: true)), new TupleDeconstructionStatement([e, f.Local("k", f.Int32)], f.Tuple(f.New(1), HandBuiltModel.Literal(f.Int32, 1))), lends, Run(f.Call(f.Risky))),
+            _ => HandBuiltModel.Block(Declare(x, f.New(1)), Declare(t, Invoke(idle, inAsync: true)), new IfStatement(moves, HandBuiltModel.Block(lends, Run(f.Call(f.Risky))), null, conditionBinds: true)),
+        };
+
+        using var pending = PendingTasks.Enter([], [(body, null)], new([]));
+
+        Assert.Equal([t], PendingTasks.HoldersOf(e));
+        Assert.Matches(@"(if \(__e\d+\) \{ )?await t;( \})? e\.Drop\(\);", Emitted(body));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AParameterHolderOrLenderCompletesTheTaskBeforeTheLenderIsDropped(bool lenderIsParameter)
+    {
+        var held = Owned("t", f.Task, OwnershipKind.Unrestricted);
+        var t = new LocalVariable("t", f.Task) { Parameter = held };
+        var lender = Tiered("e", f.Token);
+        var e = lenderIsParameter ? new LocalVariable("e", f.Token) { Parameter = lender, Ownership = OwnershipKind.Owned } : f.Local("e");
+        Statement[] statements = [.. lenderIsParameter ? [] : new Statement[] { Declare(e, f.New(1)) }, Run(Assign(t, Invoke(work, inAsync: true, Ref(e)))), Run(f.Call(f.Risky))];
+        var method = new Method("Run", f.Void, lenderIsParameter ? [held, lender] : [held], new MemberModifiers { IsStatic = true, IsAsync = true })
+        {
+            DeclaringType = f.Sink,
+            Body = HandBuiltModel.Block(statements),
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+
+        using var pending = PendingTasks.Enter([method], [(method.Body!, null)], new([]));
+
+        Assert.Equal([t], PendingTasks.HoldersOf(lenderIsParameter ? lender : e));
+        Assert.Matches(@"(if \(__e\d+\) \{ )?await t;( \})? e\.Drop\(\);", EmittedMethod(method));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ABodyThatCannotAwaitSettlesALendingProducerByBlocking()
+    {
+        var e = f.Local("e");
+        var t = f.Local("t", f.Task);
+        var body = HandBuiltModel.Block(Declare(e, f.New(1)), Declare(t, Invoke(work, Ref(e))));
+        var method = new Method("Run", f.Void, [new Parameter("n", f.Int32, new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Unrestricted))], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = f.Sink,
+            Body = body,
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+
+        using var pending = PendingTasks.Enter([method], [(body, null)], new([]));
+
+        Assert.True(TaskReleases.OwesAwait(body, method));
+        Assert.Contains("MistTasks.Settle(Sink.Work(e))", EmittedMethod(method), StringComparison.Ordinal);
     }
 
     private Method Async(string name, params Parameter[] parameters)

@@ -396,7 +396,7 @@ internal sealed partial class OwnershipFlow
             return;
         }
 
-        if(tiers.Required(method) >= ThisTier.Borrowed && Lent(state, held, Action.Write, evaluated: true) is var (lent, kind))
+        if(tiers.Required(method) >= ThisTier.Borrowed && !Complained(state, held) && Lent(state, held, Action.Write, evaluated: true) is var (lent, kind))
         {
             context.Report(ProgramAnalysisDiagnostics.LeaseViolation, receiver.Node, [receiver], new NameValue(lent.Display), new EnumValue("mutate"), new EnumValue(Display(kind)));
         }

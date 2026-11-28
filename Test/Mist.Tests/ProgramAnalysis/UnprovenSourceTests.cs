@@ -167,15 +167,13 @@ public sealed class UnprovenSourceTests
     }
 
     [Fact]
-    public void AnAwaitedTaskOfAnOwnedResultIsRefusedWhereTheTaskIsMadeNotAtItsLocal()
+    public void AnAwaitedTaskOfAnOwnedResultLeavesItsLocalSilent()
     {
         var task = TaskOf("Task<>", SubstructuralDiscipline.Relevant, f.Engine);
         var t = Local("t", task);
         var e = Local("e", f.Engine, infers: true);
-        var awaited = Awaiting(t, task);
-        var body = HandBuiltModel.Block(Declare(t, null), Declare(e, awaited), Run(CallOn(Ref(e), f.Rev)));
+        var body = HandBuiltModel.Block(Declare(t, null), Declare(e, Awaiting(t, task)), Run(CallOn(Ref(e), f.Rev)));
 
-        Assert.True(TaskSources.AwaitsRefused(awaited));
         Assert.Empty(Diagnose(body));
         Assert.Null(LocalOwnership.For(body).Unproven(e));
     }

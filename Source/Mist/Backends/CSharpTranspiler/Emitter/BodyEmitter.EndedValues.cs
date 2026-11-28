@@ -31,7 +31,7 @@ internal static partial class BodyEmitter
         }
 
         var flag = plan.ReleaseOf(binding) is LifetimeRelease.Guarded ? LifetimeLowering.Flag(binding, owned: true, writer) : null;
-        EmitWrapped([(flag, Released(LocalNames.Of(binding), binding.Type))], 0, () => EmitStatements(block.Statements, 0, writer, diagnostics), writer);
+        EmitWrapped([(flag, CompletedFirst(binding) + Released(LocalNames.Of(binding), binding.Type))], 0, () => EmitStatements(block.Statements, 0, writer, diagnostics), writer);
     }
 
     /// <summary>

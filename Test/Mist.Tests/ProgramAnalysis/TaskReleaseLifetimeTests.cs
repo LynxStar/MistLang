@@ -28,6 +28,17 @@ public sealed class TaskReleaseLifetimeTests
         Assert.Equal(LifetimeRelease.AtExit, Release(body, t));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALambdaHoldsALinearTaskItIsHandedAndLeavesARelevantOneToTheCaller(bool linear)
+    {
+        var j = f.Local("j", linear ? f.ValueTask : f.Task);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [j], HandBuiltModel.Literal(f.Int32, 0), null, false, f.Model.Interner.GetOrCreateFunctionType([j.Type], f.Int32));
+
+        Assert.Equal(linear ? LifetimeRelease.AtExit : LifetimeRelease.None, LocalLifetimes.Plan(HandBuiltModel.Block(Run(lambda))).ReleaseOf(j));
+    }
+
     [Fact]
     public void AnAwaitOnOneBranchLeavesAGuardedCompletion()
     {

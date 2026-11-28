@@ -68,17 +68,28 @@ internal sealed partial class OwnershipFlow
     {
         var loans = ImmutableHashSet<Loan>.Empty;
 
-        foreach(var (operand, kind) in PendingLoans.Operands(producer, tiers))
+        foreach(var (operand, kind) in PendingLoans.Operands(producer, tiers, self?.Type))
         {
             var places = operand is null ? self is null ? [] : [Place.Of(self)] : MovedSources(operand);
 
-            foreach(var place in places.Where(Stateful))
+            foreach(var place in places.Where(Stateful).Where(place => !CapturedLender(place.Root)))
             {
                 loans = loans.Union(ValuesOf(state.Values, place).Select(value => new Loan(place, kind, value) { Pending = true }));
             }
         }
 
         return loans;
+    }
+
+    private bool CapturedLender(LocalVariable root)
+    {
+        return own is not null && !own.Contains(root) && !IsSelf(root) && EscapeAnalyzer.Refused(root, every: false);
+    }
+
+    private bool Mistyped(Expression task, TaskHome home)
+    {
+        return home.At is MemberAccessExpression { IsFailed: true } || (home.At is { } taker && ValueTargets.Of(taker, context.Model.TypeInterner)
+            .Any(target => target.Value is { } value && BodyWalker.DescendantsAndSelf(value).Contains(task) && Assignability.Judge(value, target.To, context.Model.TypeInterner) is not null));
     }
 
     private ImmutableHashSet<Loan>? Moving(State state, LocalReferenceExpression read)
@@ -200,6 +211,11 @@ internal sealed partial class OwnershipFlow
 
     private void Escaped(Expression task, TaskHome home, string described, Loan loan)
     {
+        if(Mistyped(task, home))
+        {
+            return;
+        }
+
         var action = home.At switch
         {
             ReturnStatement => "return",

@@ -197,6 +197,161 @@ public sealed class PendingLeaseFlowTests
         Assert.Empty(Flow(Declare(t, Pass(idle)), nested, Run(Await(Ref(t)))));
     }
 
+    [Fact]
+    public void AClosureCannotReplaceATaskThatStillHoldsALease()
+    {
+        var t = Local("t", task);
+        var replaces = new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(Run(Assign(Ref(t, 37), Pass(idle)))), false, Function(f.Void));
+
+        AssertEscapeAt37(Flow(Declare(e, New(f.Engine)), Declare(t, Pass(work, Ref(e))), Declare(Local("a", replaces.Type), replaces), Run(Await(Ref(t)))), "replace");
+    }
+
+    [Fact]
+    public void AClosureCannotStoreALendingTaskInAnOuterHolder()
+    {
+        var t = Local("t", task);
+        var inner = Local("x", f.Engine, infers: true);
+        var stores = new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(Declare(inner, New(f.Engine)), Run(Assign(Ref(t), Pass(work, 37, Ref(inner))))), false, Function(f.Void));
+
+        AssertEscapeAt37(Flow(Declare(t, Pass(idle)), Declare(Local("a", stores.Type), stores), Run(Await(Ref(t)))), "store");
+    }
+
+    [Fact]
+    public void AClosureCannotReturnATaskThatStillHoldsALease()
+    {
+        var t = Local("t", task);
+        var returns = new LambdaExpression(HandBuiltModel.Node(), [], Ref(t, 37), null, false, Function(task));
+
+        AssertEscapeAt37(Flow(Declare(e, New(f.Engine)), Declare(t, Pass(work, Ref(e))), Declare(Local("g", returns.Type), returns), Run(Await(Ref(t)))), "return");
+    }
+
+    [Fact]
+    public void AClosureThatAwaitsAPendingTaskLeavesItsHolderInPlace()
+    {
+        var t = Local("t", task);
+        var u = Local("u", task);
+        var awaits = new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(new ReturnStatement(Await(Ref(t)), f.Int32)), task, isValueTask: false);
+
+        Assert.Empty(Flow(Declare(e, New(f.Engine)), Declare(t, Pass(work, Ref(e))), Declare(u, awaits), Run(Await(Ref(u)))));
+    }
+
+    [Fact]
+    public void ATaskThatStillHoldsALeaseCannotBeStoredInAField()
+    {
+        var holder = Class("Holder", default);
+        var pending = Hold(holder, "Pending", task);
+        var h = Local("h", holder);
+
+        AssertEscapeAt37(Flow(Declare(e, New(f.Engine)), Declare(h, New(holder)), Run(Assign(Access(Ref(h), pending), Pass(work, 37, Ref(e))))), "store");
+    }
+
+    [Fact]
+    public void ATaskThatStillHoldsALeaseCannotBePassedToADelegate()
+    {
+        var t = Local("t", task);
+        var sink = Local("sink", f.Model.Interner.GetOrCreateFunctionType([task], f.Int32, false));
+        var handed = new InvocationExpression(HandBuiltModel.Node(), Ref(sink), [Ref(t, 37)], f.Int32, null, [task]) { InAsyncContext = true };
+
+        AssertEscapeAt37(Flow(Declare(e, New(f.Engine)), Declare(t, Pass(work, Ref(e))), Run(handed)), "pass");
+    }
+
+    [Fact]
+    public void ABareAsyncCallLendsThisUntilItsTaskIsAwaited()
+    {
+        var spin = new Method("Spin", task, [], DeclarationFragments.Public with { IsAsync = true }) { DeclaringType = f.Engine, DeclaredThisTier = ThisTier.Borrowed };
+        var t = Local("t", task);
+
+        AssertLeaseAt37(FlowOnThis(Declare(t, Bare(spin)), Run(Bare(f.Rev, 37)), Run(Await(Ref(t)))));
+    }
+
+    [Fact]
+    public void AnAsyncLocalFunctionThatReadsThisLendsItUntilItsTaskIsAwaited()
+    {
+        var reads = new Method("L", task, [], new MemberModifiers { IsAsync = true }) { Body = HandBuiltModel.Block(new ReturnStatement(Read(f.Rpm), f.Int32)) };
+        var t = Local("t", task);
+
+        var found = FlowOnThis(new LocalFunctionStatement(reads, []), Declare(t, Bare(reads)), Run(Bare(f.Rev, 37)), Run(Await(Ref(t))));
+
+        AssertLeaseAt37(found);
+        Assert.Contains("'this'", found[0].Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AWriteOfALentValuesHolderIsRefusedWhileTheTaskIsPending()
+    {
+        var r = Local("r", f.Rig, infers: true);
+        var t = Local("t", task);
+
+        var found = Assert.Single(Flow(Declare(r, New(f.Rig)), Declare(t, Pass(peek, Access(Ref(r), f.First))), Run(Assign(Ref(r, 37), New(f.Rig))), Run(Await(Ref(t)))));
+
+        Assert.Equal(37, Assert.IsType<SourceRange>(found.Location).Offset);
+    }
+
+    [Fact]
+    public void ALenderFrozenByAPendingTaskLendsNoSlot()
+    {
+        var rotate = Static("Rotate", f.Void, new Parameter("s", f.Engine, new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Borrowed)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(41) });
+        var t = Local("t", task);
+        var lends = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), rotate), [Ref(e, 37)], f.Void, rotate, [f.Engine]) { WrittenRef = [true] };
+
+        AssertLeaseAt37(Flow(Declare(e, New(f.Engine)), Declare(t, Pass(peek, Ref(e))), Run(lends), Run(Await(Ref(t)))));
+    }
+
+    [Fact]
+    public void ASplitTaskHolderKeepsTheLease()
+    {
+        var t = Local("t", task);
+        var n = Local("n", f.Int32);
+        var split = new TupleDeconstructionStatement([t, n], Literal(Tuple(task, f.Int32), Pass(work, Ref(e)), HandBuiltModel.Literal(f.Int32, 1L)));
+
+        AssertLeaseAt37(Flow(Declare(e, New(f.Engine)), split, Run(CallOn(Ref(e, 37), f.Rev, 37)), Run(Await(Ref(t)))));
+    }
+
+    [Fact]
+    public void LeasesJoinedFromTwoBranchesAreReportedOncePerUse()
+    {
+        var t = Local("t", task);
+        var branch = new IfStatement(Ref(Local("c", f.Int32)), HandBuiltModel.Block(Run(Assign(Ref(t), Pass(peek, Ref(e))))), HandBuiltModel.Block(Run(Assign(Ref(t), Pass(work, Ref(e))))));
+
+        AssertLeaseAt37(Flow(Declare(e, New(f.Engine)), Declare(t, null), branch, Run(CallOn(Ref(e, 37), f.Rev, 37)), Run(Await(Ref(t)))));
+    }
+
+    [Fact]
+    public void AWriteOfTheHolderCompletesTheTaskAndEndsItsLease()
+    {
+        var t = Local("t", task);
+
+        Assert.Empty(Flow(Declare(e, New(f.Engine)), Declare(t, Pass(work, Ref(e))), Run(Assign(Ref(t), Pass(idle))), Run(CallOn(Ref(e), f.Rev)), Run(Await(Ref(t)))));
+    }
+
+    [Fact]
+    public void ALinearTaskAwaitedBeforeItsLenderEndsIsAdmitted()
+    {
+        var valueTask = ValueTask();
+        var worker = new AbstractType("Worker", "Probe", new Scope(null), null, null);
+        var slot = new Method("Work", valueTask, [Tiered("e", f.Engine, OwnershipKind.Borrowed)], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = worker };
+        var t = new LocalVariable("t", valueTask) { DeclarationNode = HandBuiltModel.Node(37) };
+        var inner = Local("e", f.Engine, infers: true);
+        var nested = HandBuiltModel.Block(Declare(inner, New(f.Engine)), Run(Assign(Ref(t), Pass(slot, Ref(inner)))), Run(Await(Ref(t))));
+
+        Assert.Empty(Flow(Declare(t, Pass(slot, New(f.Engine))), Run(Await(Ref(t))), nested));
+    }
+
+    [Fact]
+    public void ALenderCapturedByATaskBodyIsLeftToTheCaptureRule()
+    {
+        var b = Local("b", f.Engine, infers: true);
+        var block = new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(new ReturnStatement(Pass(work, Ref(b)), task)), f.Model.Interner.GetOrCreateConstructedType(definition, [task]), isValueTask: false);
+
+        Assert.Empty(Flow(Declare(b, New(f.Engine)), Declare(Local("x", block.Type), block)));
+    }
+
+    [Fact]
+    public void ATaskInAPositionOfTheWrongTypeIsLeftToTheTypeRule()
+    {
+        Assert.Empty(Flow(Declare(e, New(f.Engine)), Declare(Local("x", f.Int32), Pass(work, Ref(e))), Run(CallOn(Ref(e), f.Rev))));
+    }
+
     private IMistType ValueTask()
     {
         var valueTask = f.Model.Type("ValueTask<>");
@@ -223,6 +378,22 @@ public sealed class PendingLeaseFlowTests
     private IReadOnlyList<Diagnostic> Flow(params Statement[] statements)
     {
         return f.Model.Analyze(new OwnershipAnalyzer(), HandBuiltModel.Block(statements));
+    }
+
+    private IReadOnlyList<Diagnostic> FlowOnThis(params Statement[] statements)
+    {
+        var member = f.Body(f.Engine, "Run", ThisTier.Borrowed, statements);
+        return f.Model.Analyze(new OwnershipAnalyzer(), member.Body!, member: member);
+    }
+
+    private IMistType Function(IMistType result)
+    {
+        return f.Model.Interner.GetOrCreateFunctionType([], result, false);
+    }
+
+    private static InvocationExpression Bare(Method method, int offset = 0)
+    {
+        return new InvocationExpression(HandBuiltModel.Node(offset), new MethodReferenceExpression(HandBuiltModel.Node(offset), method), [], method.ReturnType, method, []) { InAsyncContext = true };
     }
 
     private InvocationExpression Await(Expression awaited)

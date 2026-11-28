@@ -172,10 +172,13 @@ internal static partial class BodyEmitter
     {
         var held = new List<(string?, string)>();
 
-        foreach(var (parameter, release) in DropInsertion.ReleasedParameters(method, body, LifetimeLowering.Active))
+        var parameters = DropInsertion.ReleasedParameters(method, body, LifetimeLowering.Active);
+        var flags = parameters.Select(released => released.Release is LifetimeRelease.Guarded ? LifetimeLowering.Flag(released.Parameter, owned: true, writer) : null).ToList();
+
+        for(var i = 0; i < parameters.Count; i++)
         {
-            var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.Flag(parameter, owned: true, writer) : null;
-            held.Add((flag, Released(spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name), parameter.Type)));
+            var parameter = parameters[i].Parameter;
+            held.Add((flags[i], CompletedFirst(parameter) + Released(spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name), parameter.Type)));
         }
 
         if(DropInsertion.ReleasedThis(method, body, LifetimeLowering.Active) is not LifetimeRelease.None and var spent)
@@ -283,7 +286,7 @@ internal static partial class BodyEmitter
 
                 foreach(var target in releasing)
                 {
-                    held.Add((LifetimeLowering.Flag(target, owned: true, writer), Released(LocalNames.Of(target), target.Type)));
+                    held.Add((LifetimeLowering.Flag(target, owned: true, writer), CompletedFirst(target) + Released(LocalNames.Of(target), target.Type)));
                 }
 
                 EmitWrapped(held, 0, () => EmitStatements(statements, i + 1, writer, diagnostics), writer);

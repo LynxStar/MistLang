@@ -55,6 +55,11 @@ internal static class TaskReleases
 
     public static string Completion(string name, IMistType type, bool blocking)
     {
+        if(TaskResult.IsValueTask(type) && TaskResult.Of(type) is { } result && DropInsertion.Releases(result))
+        {
+            return $"{DropInsertion.DropChain(blocking ? $"{name}.AsTask().GetAwaiter().GetResult()" : $"(await {name})", result)};";
+        }
+
         if(TaskResult.IsTask(type))
         {
             return blocking ? $"{Complete(name)};" : $"await {name};";

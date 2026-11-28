@@ -63,12 +63,22 @@ internal static class LifetimeLowering
 
     public static Body? Enter(Block body, Method? method = null, ConcreteType? holder = null)
     {
+        return Enter((object)body, method, holder);
+    }
+
+    public static Body? Enter(Expression value)
+    {
+        return Enter(value, method: null, holder: null);
+    }
+
+    private static Body? Enter(object root, Method? method, ConcreteType? holder)
+    {
         if(active is not null)
         {
             return null;
         }
 
-        active = LocalLifetimes.Plan(body, method, holder);
+        active = LocalLifetimes.Plan(root, method, holder);
         flags = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
         lent = new Dictionary<Expression, (string, string)>(ReferenceEqualityComparer.Instance);
         lending = new HashSet<Statement>(ReferenceEqualityComparer.Instance);

@@ -190,6 +190,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
         {
             SwitchExpression choice => choice.Arms.SelectMany(arm => Selected(arm.Result)),
             CoalesceExpression coalesce => Selected(coalesce.Left).Concat(Selected(coalesce.Right)),
+            AssignmentExpression stored => Selected(stored.Target),
             var leaf => [leaf],
         };
     }

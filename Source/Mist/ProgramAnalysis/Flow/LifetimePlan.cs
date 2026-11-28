@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -16,7 +17,7 @@ internal readonly record struct LifetimeMark(object Owner, bool Owned, Invocatio
 
 /// <summary>
 /// A mark sits on the expression, not its statement, because a throw on either side of a hand-off made
-/// mid-expression must see who owns the value.
+/// mid-expression must see who owns the value. A later mark of one owner on the same expression wraps its earlier one, as it happens after it.
 /// </summary>
 internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDeclarationStatement> declarations)
 {
@@ -32,6 +33,8 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
     private readonly Dictionary<AssignmentExpression, (object Owner, Holding Holding)> replaced = new(ReferenceEqualityComparer.Instance);
 
     public LocalOwnership? Ownership { get; init; }
+
+    public Method? Member { get; init; }
 
     public IReadOnlyDictionary<object, List<LocalVariable>> Bound { get; init; } = new Dictionary<object, List<LocalVariable>>();
 
@@ -159,7 +162,8 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
 
         if(!found.Contains(new LifetimeMark(owner, owned, gate)))
         {
-            found.Add(new LifetimeMark(owner, owned, gate));
+            var earlier = found.FindIndex(mark => ReferenceEquals(mark.Owner, owner));
+            found.Insert(earlier < 0 ? found.Count : earlier, new LifetimeMark(owner, owned, gate));
         }
 
         if(owned)

@@ -192,6 +192,11 @@ internal sealed class LifetimeOwners
             return OwnerOf(source);
         }
 
+        if(OwnershipAnalyzer.Unwrapped(expression) is AssignmentExpression stored)
+        {
+            return OwnerOf(stored.Target);
+        }
+
         expression = OwnershipAnalyzer.Resolved(expression);
         return expression switch
         {

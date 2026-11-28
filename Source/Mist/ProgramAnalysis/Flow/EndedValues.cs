@@ -145,6 +145,7 @@ internal static class EndedValues
 
         return OwnershipAnalyzer.Unwrapped(target) switch
         {
+            ThisExpression => store is not null && Whole(store, member).Count > 0 ? EndGuard.None : null,
             LocalReferenceExpression { Local: { IsRef: true, Parameter: null } alias } => referent(alias) is { } storage ? Overwritten(storage, member, referent, store) : null,
             LocalReferenceExpression { Local.Parameter.Modifier: { IsRef: true, IsReadonly: false } } => guard,
             FieldReferenceExpression { Field: { Modifiers.IsStatic: false } field } => OfThis(field, member, guard, store),
@@ -157,6 +158,32 @@ internal static class EndedValues
             IndexExpression { Indexer: null } or ElementReadExpression => guard,
             _ => null,
         };
+    }
+
+    /// <summary>
+    /// The old values a store of the whole of <c>this</c> in a struct's constructor ends: each slot's, as a store into that
+    /// slot alone would end it, so a slot the constructor has not yet stored ends nothing.
+    /// </summary>
+    public static IReadOnlyList<(InstanceStorage Slot, EndGuard Guard)> Whole(AssignmentExpression store, object? member)
+    {
+        if(member is not Constructor { DeclaringType: StructType declaring } constructor || OwnershipAnalyzer.Unwrapped(store.Target) is not ThisExpression)
+        {
+            return [];
+        }
+
+        var stores = ConstructorStores.Whole(constructor, store);
+        var ended = new List<(InstanceStorage, EndGuard)>();
+        foreach(var slot in InstanceStorage.Of(declaring).Where(slot => EndsOnAssignment(slot.Type) || TaskResult.Awaits(slot.Type)))
+        {
+            var guard = Unguarded(slot.Type) || TaskResult.Awaits(slot.Type) ? EndGuard.None : EndGuard.Null;
+            var kind = stores.Where(found => ReferenceEquals(found.Slot, slot.Member)).Select(found => (ConstructorStore?)found.Store).FirstOrDefault() ?? ConstructorStore.Unknown;
+            if(!Seeds(slot, constructor) || kind is ConstructorStore.Overwrite)
+            {
+                ended.Add((slot, guard));
+            }
+        }
+
+        return ended;
     }
 
     public static Property? UnendableSetterStore(AssignmentExpression store)
@@ -189,6 +216,11 @@ internal static class EndedValues
             if(tracked.FirstOrDefault(slot => Names(assignment.Target, slot.Member)) is { } slot && StoreOf(constructor, assignment) is ConstructorStore.Unknown)
             {
                 yield return (assignment, slot.Name);
+            }
+            else if(OwnershipAnalyzer.Unwrapped(assignment.Target) is ThisExpression && ConstructorStores.Whole(constructor, assignment)
+                .FirstOrDefault(found => found.Store is ConstructorStore.Unknown && tracked.Exists(slot => ReferenceEquals(slot.Member, found.Slot))) is { Slot: { } unknown })
+            {
+                yield return (assignment, tracked.First(slot => ReferenceEquals(slot.Member, unknown)).Name);
             }
         }
     }

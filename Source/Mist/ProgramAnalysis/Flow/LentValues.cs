@@ -25,10 +25,12 @@ internal static class LentValues
 
         for(var i = 0; i < arguments.Count && parameters is not null && i < parameters.Count; i++)
         {
-            if(parameters[i].Modifier is { IsRef: false, Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed }
-                && LocalLifetimes.IsTracked(arguments[i].Type) && FreshLeaves.All(arguments[i]))
+            if(parameters[i].Modifier is { IsRef: false, Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed })
             {
-                yield return (arguments[i], parameters[i]);
+                foreach(var made in Made(arguments[i], FreshLeaves.All))
+                {
+                    yield return (made, parameters[i]);
+                }
             }
         }
     }
@@ -36,7 +38,7 @@ internal static class LentValues
     public static Expression? Receiver(object node)
     {
         return node is InvocationExpression { Method: { Modifiers.IsStatic: false } callee, Receiver: MemberAccessExpression { IsConditional: false, Receiver: var receiver } } invocation
-            && callee is not { Name: "Drop", ParametersList.Count: 0 } && FreshLeaves.All(receiver) && !ReferenceEquals(ResultCarrierOf(node), receiver)
+            && callee is not { Name: "Drop", ParametersList.Count: 0 } && (FreshLeaves.All(receiver) || Made(receiver, FreshLeaves.All).Any()) && !ReferenceEquals(ResultCarrierOf(node), receiver)
             && !LocalLifetimes.ConsumesReceiver(invocation)
                 ? receiver
                 : null;
@@ -174,11 +176,27 @@ internal static class LentValues
         {
             IsPatternExpression test => Temporaries.Of(test.Scrutinee, static _ => null).Carriers,
             SwitchExpression choice => Temporaries.Of(choice.Scrutinee, static _ => null).Carriers,
-            MemberAccessExpression { Member: FieldResult, Receiver: var receiver } when LocalOwnership.Fresh(Rules.OwnershipAnalyzer.Unwrapped(receiver)) => [receiver],
+            MemberAccessExpression { Member: FieldResult, Receiver: var receiver } => Made(receiver, made => LocalOwnership.Fresh(Rules.OwnershipAnalyzer.Unwrapped(made))),
             _ => [],
         };
 
         return carriers.Where(carrier => ResultTypes.Of(carrier.Type) is null && ResultTransfers.Inspection(carrier.Type) is null && LocalLifetimes.IsTracked(carrier.Type));
+    }
+
+    /// <summary>
+    /// What a lent value makes for itself: the whole value where it is made there, or else each arm of a selection that is,
+    /// which is the caller's to hold until the lend ends; an arm that names storage stays with its holder.
+    /// </summary>
+    private static IEnumerable<Expression> Made(Expression value, Func<Expression, bool> fresh)
+    {
+        if(fresh(value))
+        {
+            return LocalLifetimes.IsTracked(value.Type) ? [value] : [];
+        }
+
+        return Rules.OwnershipAnalyzer.Unwrapped(value) is SwitchExpression or CoalesceExpression
+            ? Rules.OwnershipAnalyzer.Selected(value).Where(leaf => fresh(leaf) && LocalLifetimes.IsTracked(leaf.Type))
+            : [];
     }
 
     private static Dictionary<object, object> ParentsOf(IReadOnlyList<Expression> roots, Statement? statement)
@@ -223,7 +241,7 @@ internal static class LentValues
 
             if(Receiver(node) is { } receiver && LocalLifetimes.IsTracked(receiver.Type))
             {
-                lent.Add(receiver);
+                lent.AddRange(Made(receiver, FreshLeaves.All));
             }
 
             lent.AddRange(Of(node).Select(found => found.Value));

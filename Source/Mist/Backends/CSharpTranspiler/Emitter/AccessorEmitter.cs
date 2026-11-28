@@ -32,13 +32,13 @@ internal static class AccessorEmitter
             return;
         }
 
-        if(accessor.ExpressionBody is { } expression && BodyEmitter.NeedsStatements(expression, discarded: isSetter))
+        if(accessor.ExpressionBody is { } expression && (BodyEmitter.NeedsStatements(expression, discarded: isSetter) || BodyEmitter.HoldsLent(expression)))
         {
             writer.WriteLine(header);
 
             using(writer.Block())
             {
-                BodyEmitter.EmitSequenced(expression, isSetter ? null : "return ", writer, diagnostics, slot: result);
+                BodyEmitter.EmitHeld(expression, isSetter ? null : "return ", result, writer, diagnostics);
             }
 
             return;

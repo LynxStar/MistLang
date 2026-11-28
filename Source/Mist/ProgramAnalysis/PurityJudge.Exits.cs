@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -187,9 +188,27 @@ internal static partial class PurityJudge
                     continue;
                 }
 
-                foreach(var (drop, _) in FieldDrops(field, owner, closing: null, []))
+                foreach(var (drop, _) in FieldDrops(field.Type, owner, closing: null, []))
                 {
                     yield return new ExitDrop(field.Name, drop, declared, IsAwait: false);
+                }
+            }
+
+            foreach(var slot in InstanceStorage.Of(owner).Where(slot => slot.Property is not null))
+            {
+                if(Moved(nodes, moved => moved switch
+                {
+                    PropertyReferenceExpression reference => ReferenceEquals(reference.Property, slot.Property),
+                    MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult found } => ReferenceEquals(found.Property, slot.Property),
+                    _ => false,
+                }))
+                {
+                    continue;
+                }
+
+                foreach(var (drop, _) in FieldDrops(slot.Type, owner, closing: null, []))
+                {
+                    yield return new ExitDrop(slot.Name, drop, declared, IsAwait: false);
                 }
             }
         }
@@ -383,6 +402,11 @@ internal static partial class PurityJudge
             if(awaitable && declared is not null && TaskResult.IsTask(type))
             {
                 yield return (declared, true);
+
+                foreach(var drop in TaskResult.IsValueTask(type) && TaskResult.Of(type) is { } result ? Drops(result, awaitable: false, visited) : [])
+                {
+                    yield return drop;
+                }
             }
 
             yield break;
@@ -400,14 +424,14 @@ internal static partial class PurityJudge
             yield break;
         }
 
-        if(!DropsAtScopeExit(concrete))
+        if(!DropsAtScopeExit(concrete) && !OwnedDeclarations.IsOwned(concrete))
         {
             yield break;
         }
 
-        foreach(var field in concrete.FieldsList.Where(field => !field.Modifiers.IsStatic))
+        foreach(var slot in InstanceStorage.Of(concrete))
         {
-            foreach(var drop in FieldDrops(field, concrete, type as ConstructedType, visited))
+            foreach(var drop in FieldDrops(slot.Type, concrete, type as ConstructedType, visited))
             {
                 yield return drop;
             }
@@ -422,10 +446,10 @@ internal static partial class PurityJudge
         }
     }
 
-    private static IEnumerable<(Method Drop, bool IsAwait)> FieldDrops(Field field, ConcreteType holder, ConstructedType? closing, HashSet<ConcreteType> visited)
+    private static IEnumerable<(Method Drop, bool IsAwait)> FieldDrops(IMistType stored, ConcreteType holder, ConstructedType? closing, HashSet<ConcreteType> visited)
     {
-        var declaredType = field.Type is not TypeParameter && UnionMembers.Union(field.Type) is { } union && OptionalUnion.InnerType(union) is TypeParameter inner ? inner : field.Type;
-        var held = declaredType is TypeParameter parameter && IsDroppable(parameter) ? Closed(parameter, holder, closing) : field.Type;
+        var declaredType = stored is not TypeParameter && UnionMembers.Union(stored) is { } union && OptionalUnion.InnerType(union) is TypeParameter inner ? inner : stored;
+        var held = declaredType is TypeParameter parameter && IsDroppable(parameter) ? Closed(parameter, holder, closing) : stored;
 
         if(held is TypeParameter && declaredType is TypeParameter declared && IsDroppable(declared))
         {

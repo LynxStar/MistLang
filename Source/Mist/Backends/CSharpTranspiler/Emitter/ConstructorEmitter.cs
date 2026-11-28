@@ -97,7 +97,7 @@ internal static class ConstructorEmitter
 
             // Through the call path whenever nothing has to be hoisted, so a flat argument list into
             // a value pack is packed exactly as a `new` of the same constructor packs it.
-            var hoists = constructor.ChainArgumentsList.Exists(argument => BodyEmitter.NeedsStatements(argument, discarded: false));
+            var hoists = constructor.ChainArgumentsList.Exists(argument => BodyEmitter.NeedsStatements(argument, discarded: false) || BodyEmitter.HoldsLent(argument));
 
             if(!hoists)
             {
@@ -118,7 +118,7 @@ internal static class ConstructorEmitter
                     : null;
                 var closed = constructor.ChainParameterTypes is { } types && i < types.Count ? types[i] : null;
 
-                if(!BodyEmitter.NeedsStatements(argument, discarded: false))
+                if(!BodyEmitter.NeedsStatements(argument, discarded: false) && !BodyEmitter.HoldsLent(argument))
                 {
                     if(parameter is not null)
                     {

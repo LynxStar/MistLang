@@ -197,6 +197,8 @@ internal static partial class BodyEmitter
                 var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.Flag(field, owned: true, writer) : null;
                 held.Add((flag, DropInsertion.FieldDrop(field)));
             }
+
+            held.AddRange(Enumerable.Reverse(DropInsertion.ReleasedProperties(method, owner)).Select(property => ((string?)null, DropInsertion.PropertyDrop(property))));
         }
 
         return held;
@@ -756,7 +758,7 @@ internal static partial class BodyEmitter
                     EmitGuarded(flag, $"{DropInsertion.DropChain(bound, withBlock.Value.Type)};", writer);
                 }
             }
-            else if(!(plan.Ownership?.IsView(withBlock.Value) ?? LifetimeOwners.IsView(withBlock.Value)) && DropInsertion.ExitAction(withBlock.Value.Type) is not null)
+            else if(!(plan.Ownership?.IsView(withBlock.Value) ?? LifetimeOwners.IsView(withBlock.Value)) && DropInsertion.ReleasesInstalled(withBlock.Value.Type))
             {
                 writer.WriteLine($"{DropInsertion.DropChain(bound, withBlock.Value.Type)};");
             }
@@ -1065,7 +1067,7 @@ internal static partial class BodyEmitter
                 return;
             }
 
-            if(EmitReceiverDrop(expression, marks, writer))
+            if(EmitReceiverDrop(expression, marks, writer, diagnostics))
             {
                 return;
             }

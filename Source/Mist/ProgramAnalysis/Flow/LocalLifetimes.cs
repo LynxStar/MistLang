@@ -100,11 +100,11 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         if(owners.Count == 0 && owners.Declarations.Count == 0)
         {
             return overwrites.Count > 0 || BodyWalker.DescendantsAndSelf(root).OfType<WithBlockStatement>().Any()
-                ? new LifetimePlan(owners.Declarations) { Ownership = LocalOwnership.For(root), Overwrites = overwrites }
+                ? new LifetimePlan(owners.Declarations) { Ownership = LocalOwnership.For(root), Overwrites = overwrites, Member = method }
                 : LifetimePlan.Empty;
         }
 
-        var plan = new LifetimePlan(owners.Declarations) { Ownership = LocalOwnership.For(root), Bound = owners.Bound, Taken = owners.Taken, HandOffs = owners.HandOffs, Overwrites = overwrites };
+        var plan = new LifetimePlan(owners.Declarations) { Ownership = LocalOwnership.For(root), Bound = owners.Bound, Taken = owners.Taken, HandOffs = owners.HandOffs, Overwrites = overwrites, Member = method };
 
         if(owners.Count > 0)
         {
@@ -212,7 +212,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
         foreach(var (closure, nested) in graph.Nested)
         {
-            Settle(nested, plan, Nothing);
+            Settle(nested, plan, closure is LocalFunctionStatement && owners.Self is { } self ? Nothing.SetItem(self, Holding.Owned) : Nothing);
 
             foreach(var (owner, holding) in FlowSolution<Holdings>.Solve(nested, this, Nothing).AtExit)
             {
@@ -388,6 +388,16 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
                 break;
 
+            case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { IsCoalescing: true } filling }
+                when(owners.TargetOf(filling.Target) is { } filled && state.ContainsKey(filled)) || Keeps(filling.Target):
+                foreach(var (moved, at) in Moves(filling.Value, state))
+                {
+                    _ = partials.Add(at);
+                    yield return (moved, false, at);
+                }
+
+                break;
+
             case { Kind: FlowStepKind.Evaluate, Node: ReplaceExpression replace }:
                 if(Source(replace.Value, state) is { } replacing)
                 {
@@ -436,9 +446,27 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                 {
                     yield return (dropped, false, receiver);
                 }
-                else if(invocation is { Receiver: MethodReferenceExpression, Method: { } callee } && ThisTiers.DropsReceiver(callee) && owners.Self is { } spent && state.ContainsKey(spent))
+                else if(invocation is { Receiver: MethodReferenceExpression, Method: { } callee } && (callee.DeclaringType ?? (object?)callee.DeclaringBlock) is not null
+                    && (ThisTiers.DropsReceiver(callee) || ConsumesReceiver(invocation, tiers))
+                    && owners.Self is { } spent && state.ContainsKey(spent))
                 {
                     yield return (spent, false, invocation);
+                }
+
+                break;
+
+            case { Kind: FlowStepKind.Evaluate, Node: BinaryExpression { Operator: { } called } binary }:
+                foreach(var passed in Passed([binary.Left, binary.Right], called.ParametersList, called, state))
+                {
+                    yield return passed;
+                }
+
+                break;
+
+            case { Kind: FlowStepKind.Evaluate, Node: UnaryExpression { Operator: { } called } unary }:
+                foreach(var passed in Passed([unary.Operand], called.ParametersList, called, state))
+                {
+                    yield return passed;
                 }
 
                 break;
@@ -460,7 +488,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
                 foreach(var entry in creation.Initializer)
                 {
-                    if(entry.Member is FieldResult { Field: var field } && Keeps(field))
+                    if(entry.Member is FieldResult { Field: var field } ? Keeps(field) : entry.Member is PropertyResult { Property: var property } && Keeps(property))
                     {
                         foreach(var (stored, at) in Moves(entry.Value, state))
                         {
@@ -479,6 +507,9 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         {
             FieldReferenceExpression { Field: var field } => Keeps(field),
             MemberAccessExpression { Member: FieldResult { Field: var field } } => Keeps(field),
+            LocalReferenceExpression { Local: var local } => local.IsRef || local.Parameter is { Modifier.IsRef: true },
+            PropertyReferenceExpression { Property: var property } => Keeps(property),
+            MemberAccessExpression { Member: PropertyResult { Property: var property } } => Keeps(property),
             _ => ThisTiers.OwnedSlot(target) is not null,
         };
     }
@@ -491,6 +522,11 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
     private static bool Keeps(Field field)
     {
         return !field.Modifiers.IsStatic && (OwnedSlots.IsOwned(field, field.DeclaringType) || IsHeld(field.Type));
+    }
+
+    private static bool Keeps(Property property)
+    {
+        return property is { Modifiers.IsStatic: false, HasBackingStorage: true } && IsHeld(property.Type);
     }
 
     private IEnumerable<(object, bool, Expression)> Passed(

@@ -31,6 +31,11 @@ internal static class DropEmitter
                 writer.WriteLine(DropInsertion.FieldDrop(field));
             }
 
+            foreach(var property in DropInsertion.DroppableProperties(type))
+            {
+                writer.WriteLine(DropInsertion.PropertyDrop(property));
+            }
+
             if(inherited)
             {
                 writer.WriteLine("base.Drop();");

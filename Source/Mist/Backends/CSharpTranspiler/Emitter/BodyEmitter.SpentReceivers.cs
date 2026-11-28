@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
@@ -8,17 +9,34 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private static bool EmitReceiverDrop(Expression expression, IReadOnlyList<(string Flag, bool Owned, string? Receiver)> marks, CSharpWriter writer)
+    private static bool EmitReceiverDrop(Expression expression, IReadOnlyList<(string Flag, bool Owned, string? Receiver)> marks, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(expression is not InvocationExpression { Receiver: MethodReferenceExpression, Method: { } drop } || !ThisTiers.DropsReceiver(drop))
+        if(expression is not InvocationExpression { Receiver: MethodReferenceExpression reference, Method: { } callee } invocation
+            || !(ThisTiers.DropsReceiver(callee) || LocalLifetimes.ConsumesReceiver(invocation)))
         {
             return false;
         }
 
-        LifetimeLowering.Open(marks, writer);
-        writer.Append(ReceiverSpelling.This);
-        LifetimeLowering.Close(marks, writer);
-        writer.Append($".{IdentifierSpelling.Of(drop.Name)}()");
+        var handing = new CSharpWriter();
+        LifetimeLowering.Open(marks, handing);
+        handing.Append(ReceiverSpelling.This);
+        LifetimeLowering.Close(marks, handing);
+        var handed = handing.ToString();
+
+        if(ThisTiers.DropsReceiver(callee))
+        {
+            writer.Append($"{handed}.{IdentifierSpelling.Of(callee.Name)}()");
+            return true;
+        }
+
+        var qualifier = ReceiverSpelling.Qualifier(callee.DeclaringType, isStatic: false);
+        var name = Render(reference, diagnostics);
+        writer.Append(name.StartsWith('(') ? name.Replace($"){ReceiverSpelling.This})", $"){handed})", StringComparison.Ordinal)
+            : $"{handed}.{name[(name.StartsWith(qualifier, StringComparison.Ordinal) ? qualifier.Length : 0)..]}");
+        writer.Append("(");
+        EmitWitnesses(invocation, writer, diagnostics);
+        EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method);
+        writer.Append(")");
         return true;
     }
 

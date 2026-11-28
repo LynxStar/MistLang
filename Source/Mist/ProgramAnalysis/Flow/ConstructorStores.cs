@@ -14,7 +14,7 @@ namespace Mist.ProgramAnalysis.Flow;
 /// </summary>
 internal sealed class ConstructorStores : IFlowLattice<(ImmutableHashSet<object> May, ImmutableHashSet<object> Must)>
 {
-    private static readonly ConditionalWeakTable<Constructor, IReadOnlyDictionary<AssignmentExpression, ConstructorStore>> Known = new();
+    private static readonly ConditionalWeakTable<Constructor, Solved> Known = new();
 
     private static readonly ImmutableHashSet<object> None = ImmutableHashSet.Create<object>(ReferenceEqualityComparer.Instance);
 
@@ -27,7 +27,12 @@ internal sealed class ConstructorStores : IFlowLattice<(ImmutableHashSet<object>
 
     public static IReadOnlyDictionary<AssignmentExpression, ConstructorStore> Of(Constructor constructor)
     {
-        return Known.GetValue(constructor, Solve);
+        return Known.GetValue(constructor, Solve).Stores;
+    }
+
+    public static IReadOnlyList<(object Slot, ConstructorStore Store)> Whole(Constructor constructor, AssignmentExpression store)
+    {
+        return Known.GetValue(constructor, Solve).Wholes.GetValueOrDefault(store) ?? [];
     }
 
     public (ImmutableHashSet<object> May, ImmutableHashSet<object> Must) Join((ImmutableHashSet<object> May, ImmutableHashSet<object> Must) left, (ImmutableHashSet<object> May, ImmutableHashSet<object> Must) right)
@@ -55,33 +60,56 @@ internal sealed class ConstructorStores : IFlowLattice<(ImmutableHashSet<object>
         return state;
     }
 
-    private static IReadOnlyDictionary<AssignmentExpression, ConstructorStore> Solve(Constructor constructor)
+    private static Solved Solve(Constructor constructor)
     {
         var found = new Dictionary<AssignmentExpression, ConstructorStore>(ReferenceEqualityComparer.Instance);
+        var wholes = new Dictionary<AssignmentExpression, IReadOnlyList<(object, ConstructorStore)>>(ReferenceEqualityComparer.Instance);
         if(constructor is not { Body: { } body, DeclaringType: ConcreteType declaring })
         {
-            return found;
+            return new Solved(found, wholes);
         }
 
         var lattice = new ConstructorStores(declaring);
         var solution = FlowSolution<(ImmutableHashSet<object> May, ImmutableHashSet<object> Must)>.Solve(FlowGraphs.Shared.GraphOf(body), lattice, (None, None));
 
+        static ConstructorStore kindOf((ImmutableHashSet<object> May, ImmutableHashSet<object> Must) state, object field)
+        {
+            return !state.May.Contains(field) ? ConstructorStore.First
+                : state.Must.Contains(field) ? ConstructorStore.Overwrite
+                : ConstructorStore.Unknown;
+        }
+
         solution.Replay((state, step) =>
         {
-            if(step is { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { IsCoalescing: false } store } && lattice.Stored(store).FirstOrDefault() is { } field)
+            if(step is { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { IsCoalescing: false } store } && IsWhole(store))
             {
-                found[store] = !state.May.Contains(field) ? ConstructorStore.First
-                    : state.Must.Contains(field) ? ConstructorStore.Overwrite
-                    : ConstructorStore.Unknown;
+                wholes[store] = [.. lattice.Stored(store).Select(slot => (slot, kindOf(state, slot)))];
+            }
+            else if(step is { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { IsCoalescing: false } stored } && lattice.Stored(stored).FirstOrDefault() is { } field)
+            {
+                found[stored] = kindOf(state, field);
             }
         });
 
-        return found;
+        return new Solved(found, wholes);
+    }
+
+    private static bool IsWhole(AssignmentExpression store)
+    {
+        return Rules.OwnershipAnalyzer.Unwrapped(store.Target) is ThisExpression;
     }
 
     private IEnumerable<object> Stored(object node)
     {
+        if(node is AssignmentExpression { IsCoalescing: false } whole && IsWhole(whole))
+        {
+            return InstanceStorage.Of(declaring).Select(slot => slot.Member);
+        }
+
         IEnumerable<Expression> targets = node is AssignmentExpression { IsCoalescing: false } assignment ? [assignment.Target] : Exchanges.Written(node);
         return targets.SelectMany(target => InstanceStorage.Of(declaring).Select(slot => slot.Member).Where(storage => EndedValues.Names(target, storage)));
     }
+
+    private sealed record Solved(
+        IReadOnlyDictionary<AssignmentExpression, ConstructorStore> Stores, IReadOnlyDictionary<AssignmentExpression, IReadOnlyList<(object Slot, ConstructorStore Store)>> Wholes);
 }

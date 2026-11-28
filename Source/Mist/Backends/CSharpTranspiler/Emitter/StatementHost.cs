@@ -23,7 +23,7 @@ internal static class StatementHost
         CSharpWriter writer,
         DiagnosticBag diagnostics)
     {
-        if(!BodyEmitter.NeedsStatements(value, discarded: false))
+        if(!BodyEmitter.NeedsStatements(value, discarded: false) && !BodyEmitter.HoldsLent(value))
         {
             BodyEmitter.EmitEntering(value, type, writer, diagnostics);
             return null;
@@ -45,7 +45,7 @@ internal static class StatementHost
 
             using(writer.Block())
             {
-                BodyEmitter.EmitSequenced(method.Value, "return ", writer, diagnostics, slot: method.Type);
+                BodyEmitter.EmitHeld(method.Value, "return ", method.Type, writer, diagnostics);
             }
         }
     }

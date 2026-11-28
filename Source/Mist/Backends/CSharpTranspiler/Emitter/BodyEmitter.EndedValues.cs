@@ -2,6 +2,8 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -99,7 +101,8 @@ internal static partial class BodyEmitter
             writer.WriteLine($"var {held} = {flag ?? "false"};");
         }
 
-        var ending = owner is null && TaskReleases.HeldField(assignment.Target) is not null ? ReleasedField(old, assignment.Target.Type)
+        var ending = EndedValues.Whole(assignment, LifetimeLowering.Active.Member) is { Count: > 0 } parts ? string.Join(" ", parts.Select(part => WholePart(old, part.Slot, part.Guard)))
+            : owner is null && TaskReleases.HeldField(assignment.Target) is not null ? ReleasedField(old, assignment.Target.Type)
             : LifetimeLowering.Active.Overwrite(assignment) is EndGuard.Null ? $"if ({old} is not null) {{ {DropInsertion.EndChain(old, assignment.Target.Type, blockingAwaits)} }}"
             : DropInsertion.EndChain(old, assignment.Target.Type, blockingAwaits);
         var take = Exchanges.TakeOf(assignment) is not null;
@@ -126,6 +129,13 @@ internal static partial class BodyEmitter
         }
 
         return true;
+    }
+
+    private static string WholePart(string old, InstanceStorage slot, EndGuard guard)
+    {
+        var held = $"{old}.{BackingStorage.Slot(slot)}";
+        var ending = TaskResult.Awaits(slot.Type) ? ReleasedField(held, slot.Type) : DropInsertion.EndChain(held, slot.Type, blockingAwaits);
+        return guard is EndGuard.Null ? $"if ({held} is not null) {{ {ending} }}" : ending;
     }
 
     private static string SpilledTarget(Expression target, CSharpWriter writer, DiagnosticBag diagnostics)

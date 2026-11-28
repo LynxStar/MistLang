@@ -52,7 +52,7 @@ internal static class CastOperatorEmitter
             }
             else if(castOperator.Body is not null)
             {
-                BodyEmitter.EmitSynchronousBlock(castOperator.Body, [], writer, diagnostics);
+                BodyEmitter.EmitSynchronousMethodBody(castOperator, castOperator.Body, writer, diagnostics);
             }
         }
 

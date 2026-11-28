@@ -1623,31 +1623,35 @@ sizeCalls=2
 --- 2. Linear container holds affine field ---
   LinearHoldsAffine.Drop()
   AffineToken(2).Drop()
---- 5. Affine container holds affine field ---
+--- 3. Affine container holds affine field ---
   AffineHoldsAffine.Drop()
-  AffineToken(5).Drop()
---- 7. Relevant container holds relevant field ---
+  AffineToken(3).Drop()
+--- 4. Relevant container holds relevant field ---
   RelevantHoldsRelevant.Drop()
-  RelevantToken(7).Drop()
---- 8. Relevant container holds unrestricted field ---
+  RelevantToken(4).Drop()
+--- 5. Relevant container holds unrestricted field ---
   RelevantHoldsPlain.Drop()
---- 9. Generic linear box with linear type argument ---
+--- 6. Generic linear box with linear type argument ---
   LinearBox<T>.Drop()
-  LinearToken(9).Drop()
---- 10. Generic affine box with affine type argument ---
+  LinearToken(6).Drop()
+--- 7. Generic affine box with affine type argument ---
   AffineBox<T>.Drop()
-  AffineToken(10).Drop()
---- 11. Generic relevant box with relevant type argument ---
+  AffineToken(7).Drop()
+--- 8. Generic relevant box with relevant type argument ---
   RelevantBox<T>.Drop()
-  RelevantToken(11).Drop()
---- 12. Linear satisfies affine constraint ---
+  RelevantToken(8).Drop()
+--- 9. Linear satisfies affine constraint ---
   AffineBoxWithLinear.Drop()
   AffineBox<T>.Drop()
-  LinearToken(12).Drop()
---- 14. Task<T> stored in relevant container ---
+  LinearToken(9).Drop()
+--- 10. Task<T> stored in relevant container ---
   RelevantTaskHolder<T>.Resolve()
   result=42
   RelevantTaskHolder<T>.Drop()
+--- 11. ValueTask<T> stored in linear container ---
+  LinearValueTaskHolder<T>.Resolve()
+  result=7
+  LinearValueTaskHolder<T>.Drop()
 === Done ===
 === Structured Concurrency Sample ===
 [task-type-reference]
@@ -1917,7 +1921,7 @@ voidCall=Void voidBlock=Void
 [truth-table] freeze=1100
 [truth-table] after frozen returns, write=Engine(Rpm=1150, Temp=115)
 [move] after owned-to-owned=Engine(Rpm=3000, Temp=100)
-[move] after owned-to-unrestricted=Engine(Rpm=4000, Temp=110)
+[move] after owned-to-inferred=Engine(Rpm=4000, Temp=110)
 [move] consumed=Engine(Rpm=6000, Temp=220)
 [move] transfer complete
 [default] explicit default(T)=Engine(Rpm=0, Temp=0)
@@ -1927,16 +1931,51 @@ voidCall=Void voidBlock=Void
 [owned-type-restrict] initial=Vault(accesses=0, secret=top-secret-123)
 [owned-type-restrict] rotated=Vault(accesses=1, secret=new-secret-456)
 [owned-type-restrict] replaced=Vault(accesses=1, secret=replaced-789)
+[partial-move] taken=Engine(Rpm=100, Temp=10)
+[partial-move] left holds its default=Engine(Rpm=0, Temp=0)
+[partial-move] right still live=Engine(Rpm=200, Temp=20)
+[partial-move] clone of right changed=Engine(Rpm=1200, Temp=120)
+[partial-move] right after clone=Engine(Rpm=200, Temp=20)
+[partial-move] left restored=Engine(Rpm=105, Temp=10)
+[partial-move] replaced default=Engine(Rpm=0, Temp=0)
+[field-lending] frozen left=Engine(Rpm=300, Temp=30)
+[field-lending] right during freeze=Engine(Rpm=400, Temp=40)
+[field-lending] right after write=Engine(Rpm=450, Temp=45)
+[field-lending] frozen left unchanged=Engine(Rpm=300, Temp=30)
+[field-lending] left written after freeze ends=Engine(Rpm=301, Temp=30)
 [this-tier] summary=Account(Alice, balance=100)
 [this-tier] after deposit=Account(Alice, balance=150)
 [this-tier] peek=Alice
-[this-tier] shared summary=Account(Bob, balance=200)
+[this-tier] inferred summary=Account(Bob, balance=200)
 [this-tier] closed=Closed account: Charlie with balance 300
 [inference] inferred owned=Account(Inferred, balance=75)
 [inference] copy=Account(Original, balance=101)
 [inference] original still live=Account(Original, balance=101)
 [inference] simple=just a string
 [inference] alias=just a string
+[slot-borrow] rotated out Session(1)
+[slot-borrow] caller's local now holds Session(2)
+[slot-borrow] rotated out Session(1)
+[slot-borrow] desk's field now holds Session(2)
+[slot-borrow] narrowed to Session(3)
+[slot-borrow] cleared Session(3)
+[slot-borrow] tested again after the call: empty
+[exchange] popped 3, 2, 1; empty after=True
+[exchange] swapped left=Engine(Rpm=20, Temp=2) right=Engine(Rpm=10, Temp=1)
+[exchange] replace result used: Page(1) out, Page(2) in
+[page] Page(2) released
+[exchange] replace result dropped: Page(3) in
+[page] Page(1) released
+[page] Page(3) released
+[exchange] logger scope ended
+[pattern] leased Page(7)
+[pattern] lender still holds Page(7)
+[pattern] consumed Page(7)
+[page] Page(7) released
+[pattern] after the moving pattern
+[pattern] moved Page(8) into the branch
+[page] Page(8) released
+[pattern] after the branch
 --- Ownership Done ---
 === Anonymous Types Sample ===
 --- Explicit property assignment ---

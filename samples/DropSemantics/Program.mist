@@ -33,7 +33,7 @@ public linear class FileHandle
 // PROOF: linear type whose Drop returns a value — container dies, value escapes
 public linear class LinearBox<T> where T : linear
 {
-    owned T Value;
+    T Value;
 
     public LinearBox(owned T value)
     {

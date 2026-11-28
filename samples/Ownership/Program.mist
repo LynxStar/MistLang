@@ -391,7 +391,7 @@ public class TruthTableDemo
 // ─── Move semantics ──────────────────────────────────────────────────────────
 
 // PROOF: Move from owned to owned makes source dead
-// PROOF: Move from owned to unrestricted makes source dead
+// PROOF: Move from owned into an inferred local makes source dead
 // PROOF: Move into function parameter makes caller binding dead
 public class MoveDemo
 {
@@ -409,7 +409,7 @@ public class MoveDemo
 
         owned var e3 = new Engine(4000, 110);
         var e4 = e3;
-        Console.WriteLine($"[move] after owned-to-unrestricted={e4.Describe()}");
+        Console.WriteLine($"[move] after owned-to-inferred={e4.Describe()}");
 
         owned var e5 = new Engine(5000, 120);
         ConsumeEngine(e5);
@@ -482,6 +482,61 @@ public class OwnedTypeFieldRestrictionDemo
     }
 }
 
+public owned class TwoFields
+{
+    public Engine Left;
+    public Engine Right;
+
+    public TwoFields(owned Engine left, owned Engine right)
+    {
+        this.Left = left;
+        this.Right = right;
+    }
+}
+
+public class PartialMoveDemo
+{
+    public static void Run()
+    {
+        owned var pair = new TwoFields(new Engine(100, 10), new Engine(200, 20));
+
+        owned var extracted := pair.Left;
+        Console.WriteLine($"[partial-move] taken={extracted.Describe()}");
+        Console.WriteLine($"[partial-move] left holds its default={pair.Left.Describe()}");
+        Console.WriteLine($"[partial-move] right still live={pair.Right.Describe()}");
+
+        owned var cloned = pair.Right.Clone();
+        cloned.Rev(1000);
+        Console.WriteLine($"[partial-move] clone of right changed={cloned.Describe()}");
+        Console.WriteLine($"[partial-move] right after clone={pair.Right.Describe()}");
+
+        extracted.Rev(5);
+        owned var vacated = pair.Left =: extracted;
+        Console.WriteLine($"[partial-move] left restored={pair.Left.Describe()}");
+        Console.WriteLine($"[partial-move] replaced default={vacated.Describe()}");
+    }
+}
+
+public class FieldLendingDemo
+{
+    public static void Run()
+    {
+        owned var pair = new TwoFields(new Engine(300, 30), new Engine(400, 40));
+        {
+            frozen var frozenLeft = pair.Left;
+            Console.WriteLine($"[field-lending] frozen left={frozenLeft.Describe()}");
+            Console.WriteLine($"[field-lending] right during freeze={pair.Right.Describe()}");
+
+            pair.Right = new Engine(450, 45);
+            Console.WriteLine($"[field-lending] right after write={pair.Right.Describe()}");
+            Console.WriteLine($"[field-lending] frozen left unchanged={frozenLeft.Describe()}");
+        }
+
+        pair.Left.Rev(1);
+        Console.WriteLine($"[field-lending] left written after freeze ends={pair.Left.Describe()}");
+    }
+}
+
 // ─── This-tier inference and explicit annotation ──────────────────────────────
 
 public owned class Account
@@ -533,8 +588,8 @@ public class ThisTierDemo
 
         Console.WriteLine($"[this-tier] peek={acct.PeekName()}");
 
-        var shared = new Account("Bob", 200);
-        Console.WriteLine($"[this-tier] shared summary={shared.Summary()}");
+        var inferred = new Account("Bob", 200);
+        Console.WriteLine($"[this-tier] inferred summary={inferred.Summary()}");
 
         owned var closing = new Account("Charlie", 300);
         var result = closing.Close();
@@ -574,6 +629,226 @@ public class OwnershipInferenceDemo
     }
 }
 
+public owned class Session
+{
+    int Id;
+    Session? Next;
+    public Session(int id) { this.Id = id; this.Next = void; }
+
+    public int GetId()
+    {
+        return Id;
+    }
+}
+
+public owned class Desk
+{
+    Session current;
+
+    public Desk(owned Session first)
+    {
+        this.current = first;
+    }
+
+    public void Cycle()
+    {
+        SlotBorrowDemo.Rotate(ref this.current);
+    }
+
+    public int CurrentId()
+    {
+        return this.current.GetId();
+    }
+}
+
+public class SlotBorrowDemo
+{
+    public static void Rotate(borrowed ref Session s)
+    {
+        owned Session old = s =: new Session(2);
+        Console.WriteLine($"[slot-borrow] rotated out Session({old.GetId()})");
+    }
+
+    public static void Clear(borrowed ref Session? s)
+    {
+        owned Session? old = s =: void;
+        if (old is Session gone)
+        {
+            Console.WriteLine($"[slot-borrow] cleared Session({gone.GetId()})");
+        }
+    }
+
+    public static void Run()
+    {
+        owned var session = new Session(1);
+        Rotate(ref session);
+        Console.WriteLine($"[slot-borrow] caller's local now holds Session({session.GetId()})");
+
+        owned var desk = new Desk(new Session(1));
+        desk.Cycle();
+        Console.WriteLine($"[slot-borrow] desk's field now holds Session({desk.CurrentId()})");
+
+        owned Session? slot = void;
+        slot ??= new Session(3);
+        Console.WriteLine($"[slot-borrow] narrowed to Session({slot.GetId()})");
+        Clear(ref slot);
+        if (slot is Session still)
+        {
+            Console.WriteLine($"[slot-borrow] still Session({still.GetId()})");
+        }
+        else
+        {
+            Console.WriteLine("[slot-borrow] tested again after the call: empty");
+        }
+    }
+}
+
+public owned class Node
+{
+    public int Value;
+    public Node? Next;
+
+    public Node(int value, owned Node? next)
+    {
+        this.Value = value;
+        this.Next = next;
+    }
+}
+
+public owned class Stack
+{
+    Node? head;
+
+    public void Push(int value)
+    {
+        owned Node? rest := this.head;
+        this.head = new Node(value, rest);
+    }
+
+    public int? Pop()
+    {
+        owned Node? top := this.head;
+        if (top is Node node)
+        {
+            this.head :=: node.Next;
+            return node.Value;
+        }
+
+        return void;
+    }
+}
+
+public linear class Page
+{
+    public int Number;
+
+    public Page(int number)
+    {
+        this.Number = number;
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine($"[page] Page({Number}) released");
+    }
+}
+
+public linear class Logger
+{
+    Page current;
+    int next;
+
+    public Logger()
+    {
+        this.current = new Page(1);
+        this.next = 2;
+    }
+
+    public owned Page Rotate()
+    {
+        var number = this.next;
+        this.next = number + 1;
+        return this.current =: new Page(number);
+    }
+
+    public void Turn()
+    {
+        var number = this.next;
+        this.next = number + 1;
+        this.current =: new Page(number);
+    }
+
+    public int CurrentNumber()
+    {
+        return this.current.Number;
+    }
+}
+
+public class ExchangeDemo
+{
+    public static void Run()
+    {
+        owned var stack = new Stack();
+        stack.Push(1);
+        stack.Push(2);
+        stack.Push(3);
+        var first = stack.Pop();
+        var second = stack.Pop();
+        var third = stack.Pop();
+        var fourth = stack.Pop();
+        Console.WriteLine($"[exchange] popped {first}, {second}, {third}; empty after={fourth is void}");
+
+        owned var left = new Engine(10, 1);
+        owned var right = new Engine(20, 2);
+        left :=: right;
+        Console.WriteLine($"[exchange] swapped left={left.Describe()} right={right.Describe()}");
+
+        {
+            owned var log = new Logger();
+            owned var rotated = log.Rotate();
+            Console.WriteLine($"[exchange] replace result used: Page({rotated.Number}) out, Page({log.CurrentNumber()}) in");
+            log.Turn();
+            Console.WriteLine($"[exchange] replace result dropped: Page({log.CurrentNumber()}) in");
+        }
+        Console.WriteLine("[exchange] logger scope ended");
+    }
+}
+
+public class PatternDemo
+{
+    public static void Consume(owned Page p)
+    {
+        Console.WriteLine($"[pattern] consumed Page({p.Number})");
+    }
+
+    public static void Run()
+    {
+        owned Page? kept = new Page(7);
+        if (kept is Page seen)
+        {
+            Console.WriteLine($"[pattern] leased Page({seen.Number})");
+        }
+
+        if (kept is Page again)
+        {
+            Console.WriteLine($"[pattern] lender still holds Page({again.Number})");
+        }
+
+        if (kept is owned Page mine)
+        {
+            Consume(mine);
+        }
+        Console.WriteLine("[pattern] after the moving pattern");
+
+        owned Page? other = new Page(8);
+        if (other is owned Page held)
+        {
+            Console.WriteLine($"[pattern] moved Page({held.Number}) into the branch");
+        }
+        Console.WriteLine("[pattern] after the branch");
+    }
+}
+
 // ─── Main orchestrator ────────────────────────────────────────────────────────
 
 public class Program
@@ -598,8 +873,13 @@ public class Program
         MoveDemo.Run();
         DefaultDemo.Run();
         OwnedTypeFieldRestrictionDemo.Run();
+        PartialMoveDemo.Run();
+        FieldLendingDemo.Run();
         ThisTierDemo.Run();
         OwnershipInferenceDemo.Run();
+        SlotBorrowDemo.Run();
+        ExchangeDemo.Run();
+        PatternDemo.Run();
         Console.WriteLine("--- Ownership Done ---");
     }
 }

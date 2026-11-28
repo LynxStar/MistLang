@@ -251,7 +251,7 @@ public relevant class RelevantHoldsPlain
 // PROOF: linear constraint allows T to be used as a field in a linear container
 public linear class LinearBox<T> where T : linear
 {
-    owned T Value;
+    T Value;
     public LinearBox(owned T value) { this.Value = value; }
     public owned T Drop()
     {
@@ -264,7 +264,7 @@ public linear class LinearBox<T> where T : linear
 // PROOF: affine constraint allows T to be used as a field in an affine container
 public affine class AffineBox<T> where T : affine
 {
-    owned T Value;
+    T Value;
     public AffineBox(owned T value) { this.Value = value; }
     public void Drop()
     {
@@ -303,7 +303,7 @@ public affine class AffineBoxWithLinear
     }
 }
 
-// ─── Task<T> in a compatible container (MIST_TC_0110 removal) ────────────────
+// ─── Task<T> and ValueTask<T> in compatible containers (MIST_TC_0110 removal) ─
 
 // PROOF: Task<T> is relevant — it can be stored in a relevant container
 // PROOF: MIST_TC_0110 no longer fires — the discipline matrix handles correctness
@@ -324,6 +324,26 @@ public relevant class RelevantTaskHolder<T>
         if (Dropped) { return; }
         this.Dropped = true;
         Console.WriteLine("  RelevantTaskHolder<T>.Drop()");
+    }
+}
+
+public linear class LinearValueTaskHolder<T> where T : owned
+{
+    ValueTask<T>? Pending;
+    public LinearValueTaskHolder(owned ValueTask<T> task) { this.Pending = task; }
+    public owned T? Resolve()
+    {
+        Console.WriteLine("  LinearValueTaskHolder<T>.Resolve()");
+        owned ValueTask<T>? pending := this.Pending;
+        if (pending is owned ValueTask<T> task)
+        {
+            return await task;
+        }
+        return void;
+    }
+    public void Drop()
+    {
+        Console.WriteLine("  LinearValueTaskHolder<T>.Drop()");
     }
 }
 
@@ -353,58 +373,65 @@ public class Program
         }
 
         // 2. Affine container with valid fields
-        Console.WriteLine("--- 5. Affine container holds affine field ---");
-        with (var holder = new AffineHoldsAffine(5))
+        Console.WriteLine("--- 3. Affine container holds affine field ---");
+        with (var holder = new AffineHoldsAffine(3))
         {
             // PROOF: affine container dropped in with block
         }
 
         // 3. Relevant container with valid fields
-        Console.WriteLine("--- 7. Relevant container holds relevant field ---");
+        Console.WriteLine("--- 4. Relevant container holds relevant field ---");
         {
-            var holder = new RelevantHoldsRelevant(7);
+            var holder = new RelevantHoldsRelevant(4);
             // PROOF: auto-drop at scope exit for relevant type
         }
 
-        Console.WriteLine("--- 8. Relevant container holds unrestricted field ---");
+        Console.WriteLine("--- 5. Relevant container holds unrestricted field ---");
         {
-            var holder = new RelevantHoldsPlain(8);
+            var holder = new RelevantHoldsPlain(5);
         }
 
         // 4. Generic containers with substructural constraints
-        Console.WriteLine("--- 9. Generic linear box with linear type argument ---");
+        Console.WriteLine("--- 6. Generic linear box with linear type argument ---");
         {
-            var box = new LinearBox<LinearToken>(new LinearToken(9));
+            var box = new LinearBox<LinearToken>(new LinearToken(6));
             // PROOF: LinearBox<LinearToken> is valid — LinearToken satisfies 'where T : linear'
             // Drop returns the LinearToken
         }
 
-        Console.WriteLine("--- 10. Generic affine box with affine type argument ---");
-        with (var box = new AffineBox<AffineToken>(new AffineToken(10)))
+        Console.WriteLine("--- 7. Generic affine box with affine type argument ---");
+        with (var box = new AffineBox<AffineToken>(new AffineToken(7)))
         {
             // PROOF: AffineBox<AffineToken> is valid — AffineToken satisfies 'where T : affine'
         }
 
-        Console.WriteLine("--- 11. Generic relevant box with relevant type argument ---");
+        Console.WriteLine("--- 8. Generic relevant box with relevant type argument ---");
         {
-            var box = new RelevantBox<RelevantToken>(new RelevantToken(11));
+            var box = new RelevantBox<RelevantToken>(new RelevantToken(8));
             // PROOF: RelevantBox<RelevantToken> is valid — RelevantToken satisfies 'where T : relevant'
         }
 
         // 5. Constraint satisfaction: linear satisfies affine
-        Console.WriteLine("--- 12. Linear satisfies affine constraint ---");
-        with (var holder = new AffineBoxWithLinear(12))
+        Console.WriteLine("--- 9. Linear satisfies affine constraint ---");
+        with (var holder = new AffineBoxWithLinear(9))
         {
             // PROOF: LinearToken satisfies 'where T : affine' — exactly-once ⊆ at-most-once
         }
 
-        // 6. Task<T> stored in a compatible container (MIST_TC_0110 removal)
-        Console.WriteLine("--- 14. Task<T> stored in relevant container ---");
+        // 6. Task<T> and ValueTask<T> stored in compatible containers (MIST_TC_0110 removal)
+        Console.WriteLine("--- 10. Task<T> stored in relevant container ---");
         {
             var holder = new RelevantTaskHolder<int>(async { return 42; });
             // PROOF: Task<int> is relevant and is stored as a field in relevant RelevantTaskHolder<T>
             // PROOF: MIST_TC_0110 would have rejected this — now the matrix permits it
             var result = await holder.Resolve();
+            Console.WriteLine($"  result={result}");
+        }
+
+        Console.WriteLine("--- 11. ValueTask<T> stored in linear container ---");
+        {
+            var holder = new LinearValueTaskHolder<int>(async valuetask { return 7; });
+            var result = holder.Resolve();
             Console.WriteLine($"  result={result}");
         }
 
@@ -422,31 +449,35 @@ public class Program
 --- 2. Linear container holds affine field ---
   LinearHoldsAffine.Drop()
   AffineToken(2).Drop()
---- 5. Affine container holds affine field ---
+--- 3. Affine container holds affine field ---
   AffineHoldsAffine.Drop()
-  AffineToken(5).Drop()
---- 7. Relevant container holds relevant field ---
+  AffineToken(3).Drop()
+--- 4. Relevant container holds relevant field ---
   RelevantHoldsRelevant.Drop()
-  RelevantToken(7).Drop()
---- 8. Relevant container holds unrestricted field ---
+  RelevantToken(4).Drop()
+--- 5. Relevant container holds unrestricted field ---
   RelevantHoldsPlain.Drop()
---- 9. Generic linear box with linear type argument ---
+--- 6. Generic linear box with linear type argument ---
   LinearBox<T>.Drop()
-  LinearToken(9).Drop()
---- 10. Generic affine box with affine type argument ---
+  LinearToken(6).Drop()
+--- 7. Generic affine box with affine type argument ---
   AffineBox<T>.Drop()
-  AffineToken(10).Drop()
---- 11. Generic relevant box with relevant type argument ---
+  AffineToken(7).Drop()
+--- 8. Generic relevant box with relevant type argument ---
   RelevantBox<T>.Drop()
-  RelevantToken(11).Drop()
---- 12. Linear satisfies affine constraint ---
+  RelevantToken(8).Drop()
+--- 9. Linear satisfies affine constraint ---
   AffineBoxWithLinear.Drop()
   AffineBox<T>.Drop()
-  LinearToken(12).Drop()
---- 14. Task<T> stored in relevant container ---
+  LinearToken(9).Drop()
+--- 10. Task<T> stored in relevant container ---
   RelevantTaskHolder<T>.Resolve()
   result=42
   RelevantTaskHolder<T>.Drop()
+--- 11. ValueTask<T> stored in linear container ---
+  LinearValueTaskHolder<T>.Resolve()
+  result=7
+  LinearValueTaskHolder<T>.Drop()
 === Done ===
 ```
 

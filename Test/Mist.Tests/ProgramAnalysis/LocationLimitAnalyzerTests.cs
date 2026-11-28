@@ -42,7 +42,7 @@ public sealed class LocationLimitAnalyzerTests
     {
         var lease = Disciplined(HandBuiltModel.Struct("Lease"), isRef: true);
         var l = Local("l", lease);
-        var look = Static("Look", Void, Parameter("l", lease, OwnershipKind.Unrestricted));
+        var look = Static("Look", Void, Parameter("l", lease, OwnershipKind.Borrowed));
         var t = Local("t", Tasks.Task);
         Statement[] held = site switch
         {

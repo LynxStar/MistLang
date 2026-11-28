@@ -41,7 +41,7 @@ public sealed class BareRefRefusalTests
     public void AnOwnedParameterPassedByBareRefToAChainedConstructorIsRefused()
     {
         var w = HandBuiltModel.Class("W");
-        var target = new Constructor("W", w, [new Parameter("x", f.Box, Tier("ref"))], default) { DeclaringType = w };
+        var target = new Constructor("W", w, [new Parameter("x", f.Box, Tier("ref"))], new MemberModifiers { IsClrProjected = true }) { DeclaringType = w };
         var y = Parameter("y", f.Box, Tier("owned"));
         var argument = Ref(y, 37);
 
@@ -72,24 +72,24 @@ public sealed class BareRefRefusalTests
         switch(program)
         {
             case "B1":
-                return (HandBuiltModel.Block([.. declareB, Pass("Keep", "ref", Ref(b, 37))]), null, null);
+                return (HandBuiltModel.Block([.. declareB, Native("Keep", Ref(b, 37))]), null, null);
             case "B4":
-                return (HandBuiltModel.Block(Pass("Keep", "ref", Ref(Parameter("b", f.Box, Tier("owned")), 37))), null, null);
+                return (HandBuiltModel.Block(Native("Keep", Ref(Parameter("b", f.Box, Tier("owned")), 37))), null, null);
             case "B5":
-                var tryGet = new Method("TryGetValue", f.Model.Type("Boolean"), [new Parameter("key", f.Model.Type("String")), new Parameter("value", f.Box, Tier("out"))], new MemberModifiers { IsStatic = true });
+                var tryGet = new Method("TryGetValue", f.Model.Type("Boolean"), [new Parameter("key", f.Model.Type("String")), new Parameter("value", f.Box, Tier("out"))], new MemberModifiers { IsStatic = true, IsClrProjected = true });
                 return (HandBuiltModel.Block([.. declareB, Run(Call(tryGet, null, 0, HandBuiltModel.Literal(f.Model.Type("String"), "k"), Ref(b, 37)))]), null, null);
             case "B6":
-                return (HandBuiltModel.Block([.. declareP, Pass("Keep", "ref", Access(Ref(p), f.Kept, 37))]), null, null);
+                return (HandBuiltModel.Block([.. declareP, Native("Keep", Access(Ref(p), f.Kept, 37))]), null, null);
             case "B7":
-                return (HandBuiltModel.Block([.. declareP, Pass("Replace", "ref", Access(Ref(p), f.Kept, 37))]), null, null);
+                return (HandBuiltModel.Block([.. declareP, Native("Replace", Access(Ref(p), f.Kept, 37))]), null, null);
             case "B8":
                 var type = HandBuiltModel.Class("Q");
                 type.Modifiers = DeclarationFragments.Public with { IsOwned = true };
                 var q = new LocalVariable("q", type) { Ownership = OwnershipKind.Owned };
-                return (HandBuiltModel.Block(Declare(q, Fresh(type)), Pass("Keep", "ref", Access(Ref(q), Member(type, "In", f.Box), 37))), null, null);
+                return (HandBuiltModel.Block(Declare(q, Fresh(type)), Native("Keep", Access(Ref(q), Member(type, "In", f.Box), 37))), null, null);
             case "B9":
                 var leak = new Method("Leak", f.Model.Type("Void"), [], default) { DeclaringType = f.Holder };
-                return (HandBuiltModel.Block(Pass("Keep", "ref", new FieldReferenceExpression(HandBuiltModel.Node(37), f.Kept))), f.Holder, leak);
+                return (HandBuiltModel.Block(Native("Keep", new FieldReferenceExpression(HandBuiltModel.Node(37), f.Kept))), f.Holder, leak);
             case "owned value that cannot change":
                 var integer = new StructType("Int32", "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true, IsOwned = true, IsReadonly = true } };
                 var n = new LocalVariable("n", integer) { Ownership = OwnershipKind.Owned };
@@ -104,10 +104,15 @@ public sealed class BareRefRefusalTests
         }
     }
 
-    private ExpressionStatement Pass(string name, string tier, Expression argument)
+    private ExpressionStatement Pass(string name, string tier, Expression argument, bool native = false)
     {
         var parameter = new Parameter("x", argument.Type, Tier(tier));
-        var method = new Method(name, f.Model.Type("Void"), [parameter], new MemberModifiers { IsStatic = true });
+        var method = new Method(name, f.Model.Type("Void"), [parameter], new MemberModifiers { IsStatic = true, IsClrProjected = native });
         return Run(Call(method, null, 0, argument));
+    }
+
+    private ExpressionStatement Native(string name, Expression argument)
+    {
+        return Pass(name, "ref", argument, native: true);
     }
 }

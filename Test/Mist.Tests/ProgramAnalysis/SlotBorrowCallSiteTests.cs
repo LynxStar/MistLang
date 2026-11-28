@@ -67,7 +67,7 @@ public sealed class SlotBorrowCallSiteTests
     public void AssignabilityLeavesASlotBorrowPositionToTheSlotRule()
     {
         var n = Local("n", f.Int32);
-        var take = Static("Take", f.Void, Tiered("s", session, OwnershipKind.Unrestricted));
+        var take = Static("Take", f.Void, Tiered("s", session, OwnershipKind.Borrowed));
         Statement declared = Declare(n, HandBuiltModel.Literal(f.Int32, 1));
 
         Assert.Empty(f.Model.Analyze(new AssignabilityAnalyzer(), HandBuiltModel.Block(declared, Run(Lend(rotate, written: true, Ref(n, 37))))));

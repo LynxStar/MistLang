@@ -49,9 +49,9 @@ public sealed class RefAliasRefusalTests
         switch(program)
         {
             case "A1":
-                return HandBuiltModel.Block(Declare(b, Fresh(f.Box)), Declare(r, Ref(b)), Pass("Keep", Ref(r, 37)));
+                return HandBuiltModel.Block(Declare(b, Fresh(f.Box)), Declare(r, Ref(b)), Pass("Keep", Ref(r, 37), native: true));
             case "A2":
-                return HandBuiltModel.Block(declareP, Declare(r, Access(Ref(p), f.Kept)), Pass("Keep", Ref(r, 37)));
+                return HandBuiltModel.Block(declareP, Declare(r, Access(Ref(p), f.Kept)), Pass("Keep", Ref(r, 37), native: true));
             default:
                 var int32 = new StructType("Int32", "Standard", new Scope(null), null, null)
                 {
@@ -63,9 +63,9 @@ public sealed class RefAliasRefusalTests
         }
     }
 
-    private ExpressionStatement Pass(string name, Expression argument)
+    private ExpressionStatement Pass(string name, Expression argument, bool native = false)
     {
-        var method = new Method(name, f.Model.Type("Void"), [new Parameter("x", argument.Type, Tier("ref"))], new MemberModifiers { IsStatic = true });
+        var method = new Method(name, f.Model.Type("Void"), [new Parameter("x", argument.Type, Tier("ref"))], new MemberModifiers { IsStatic = true, IsClrProjected = native });
         return Run(Call(method, null, 0, argument));
     }
 }

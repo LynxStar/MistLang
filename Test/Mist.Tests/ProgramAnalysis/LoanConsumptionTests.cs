@@ -23,7 +23,6 @@ public sealed class LoanConsumptionTests
                 (OwnershipKind.Frozen, false, false),
                 (OwnershipKind.Borrowed, false, false),
                 (OwnershipKind.Unrestricted, true, true),
-                (OwnershipKind.Unrestricted, true, false),
             })
             {
                 foreach(var action in new[] { "drop", "move", "return" })

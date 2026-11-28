@@ -19,31 +19,26 @@ public sealed class LentEscapeRefusalTests
     private readonly LendFragments f = new();
 
     [Theory]
-    [InlineData("S1", "store borrowed 'x' in 'Hook.S'")]
-    [InlineData("S2", "store frozen 'x' in 'Hook.S'")]
-    [InlineData("S3", "store readonly ref 'x' in 'Hook.S'")]
-    [InlineData("S4", "store borrowed 'x' in 'Hook.S'")]
-    [InlineData("S6", "return borrowed 'x' from 'Leak'")]
+    [InlineData("S1", "store borrowed 'x' in parameter 'slot', which its caller holds")]
+    [InlineData("S2", "store frozen 'x' in parameter 'slot', which its caller holds")]
+    [InlineData("S3", "store readonly ref 'x' in parameter 'slot', which its caller holds")]
+    [InlineData("S4", "store borrowed 'x' in parameter 'slot', which its caller holds")]
     [InlineData("S8", "store borrowed 'x' in an element of 'a'")]
-    [InlineData("S9", "store borrowed 'x' in 'X'")]
-    [InlineData("S10", "store borrowed 'x' in 'X'")]
-    [InlineData("S12", "store borrowed 'x' in 'Hook.S'")]
-    [InlineData("S13", "store borrowed 'o' in 'Hook.S'")]
-    [InlineData("out parameter", "store borrowed 'x' in parameter 'y', which its caller holds")]
+    [InlineData("S12", "store borrowed 'x' in parameter 'slot', which its caller holds")]
+    [InlineData("S13", "store borrowed 'o' in parameter 'slot', which its caller holds")]
     [InlineData("array literal", "store borrowed 'x' in an array")]
-    [InlineData("deconstructed", "store borrowed 'x' in 'Hook.S'")]
-    [InlineData("reassigned alias", "store borrowed 'x' in 'Hook.S'")]
-    [InlineData("pattern", "store borrowed 'x' in 'Hook.S'")]
-    [InlineData("coalescing", "store borrowed 'x' in 'Hook.S'")]
-    [InlineData("ref local", "store borrowed 'x' in 'r', which refers to 'Hook.S'")]
-    [InlineData("owned field of a lent holder", "store borrowed 'p' in 'Hook.S'")]
+    [InlineData("deconstructed", "store borrowed 'x' in parameter 'slot', which its caller holds")]
+    [InlineData("reassigned alias", "store borrowed 'x' in parameter 'slot', which its caller holds")]
+    [InlineData("pattern", "store borrowed 'x' in parameter 'slot', which its caller holds")]
+    [InlineData("coalescing", "store borrowed 'x' in parameter 'slot', which its caller holds")]
+    [InlineData("owned field of a lent holder", "store borrowed 'p' in parameter 'slot', which its caller holds")]
     [InlineData("captured outer local", "store borrowed 'x' in 'kept', declared outside this closure")]
     [InlineData("captured outer local through an alias", "store borrowed 'x' in 'kept', declared outside this closure")]
     [InlineData("local outliving the lend's block", "store borrowed 'o' in 'kept', declared outside the block that holds 'o'")]
     [InlineData("local a closure captures", "store borrowed 'x' in 't', which a closure captures")]
     [InlineData("local outliving the lend's enclosing block", "store borrowed 'o' in 'kept', declared outside the block that holds 'o'")]
     [InlineData("ref local naming a local outliving the lend's block", "store borrowed 'o' in 'kept', declared outside the block that holds 'o'")]
-    [InlineData("inferred loan of an owned local", "store readonly ref 'y' in 'Hook.S'")]
+    [InlineData("inferred loan of an owned local", "store readonly ref 'y' in parameter 'slot', which its caller holds")]
     public void ALentValueCannotGetOut(string program, string message)
     {
         var (root, owner, member) = Program(program);
@@ -71,6 +66,20 @@ public sealed class LentEscapeRefusalTests
         Assert.Equal("MIST0264", diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
         Assert.Contains($"owned {destination}", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("S9")]
+    [InlineData("S10")]
+    public void ALentValueStoredInAnOwnedFieldIsAMoveTheLeaseCannotMake(string program)
+    {
+        var (root, owner, member) = Program(program);
+
+        var diagnostic = Assert.Single(f.Analyze(new OwnershipAnalyzer(), root, owner, member));
+
+        Assert.Equal("MIST0264", diagnostic.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+        Assert.Contains("owned field 'X'", diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -114,27 +123,35 @@ public sealed class LentEscapeRefusalTests
         return new Method("Add", f.Model.Type("Void"), [new Parameter("item", f.Box)], Native) { DeclaringType = f.Boxes };
     }
 
+    private static InvocationExpression LendingSlot(Method method, Expression value, Expression slot)
+    {
+        var callee = new FunctionReferenceExpression(HandBuiltModel.Node(), null, method, method.ReturnType);
+        return new InvocationExpression(HandBuiltModel.Node(), callee, [value, slot], method.ReturnType, method, [.. method.ParametersList.Select(parameter => parameter.Type)])
+        {
+            WrittenRef = [false, true],
+        };
+    }
+
     private (object Root, MistType? Owner, object? Member) Program(string program)
     {
         var tier = program switch { "S2" or "frozen chain argument" => "frozen", "S3" => "readonly ref", "bare ref parameter stored" => "ref", _ => "borrowed" };
         var x = Parameter("x", f.Box, Tier(tier));
-        var hook = Static(f.S);
+        var slot = Parameter("slot", f.Box, Tier("borrowed ref"));
+        var held = Ref(slot);
         Block keep;
         var extra = new List<LocalVariable>();
         var functions = new List<Statement>();
         switch(program)
         {
             case "S1" or "S2" or "S3" or "S12":
-                keep = HandBuiltModel.Block(Run(Store(hook, Ref(x, 37))));
+                extra.Add(slot);
+                keep = HandBuiltModel.Block(Run(Store(held, Ref(x, 37))));
                 break;
             case "S4":
                 var y = new LocalVariable("y", f.Box) { InfersOwnership = true };
-                keep = HandBuiltModel.Block(Declare(y, Ref(x)), Run(Store(hook, Ref(y, 37))));
+                extra.Add(slot);
+                keep = HandBuiltModel.Block(Declare(y, Ref(x)), Run(Store(held, Ref(y, 37))));
                 break;
-            case "S6":
-                var leak = Local("Leak", f.Box, HandBuiltModel.Block(new ReturnStatement(Ref(x, 37), f.Box)), x);
-                var b6 = new LocalVariable("b", f.Box) { Ownership = OwnershipKind.Owned };
-                return (HandBuiltModel.Block(leak, Declare(b6, Fresh(f.Box)), Run(Store(hook, Call(leak.Function, null, 0, Ref(b6))))), null, null);
             case "S7":
                 var list = Member(f.Hook, "L", f.Boxes, isStatic: true);
                 keep = HandBuiltModel.Block(Run(Call(NativeAdd(), Static(list), 0, Ref(x, 37))));
@@ -145,7 +162,7 @@ public sealed class LentEscapeRefusalTests
                 keep = HandBuiltModel.Block(Run(Store(f.Element(Ref(a)), Ref(x, 37))));
                 break;
             case "S9" or "S10":
-                var w = HandBuiltModel.Class("W");
+                var w = HandBuiltModel.OwnedClass("W");
                 var field = Member(w, "X", f.Box);
                 var body = HandBuiltModel.Block(Run(Store(new FieldReferenceExpression(HandBuiltModel.Node(), field), Ref(x, 37))));
                 object declared = program == "S9"
@@ -155,12 +172,7 @@ public sealed class LentEscapeRefusalTests
             case "S13":
                 var b13 = new LocalVariable("b", f.Box) { Ownership = OwnershipKind.Owned };
                 var o = new LocalVariable("o", f.Box) { Ownership = OwnershipKind.Borrowed };
-                return (HandBuiltModel.Block(Declare(b13, Fresh(f.Box)), Declare(o, Ref(b13)), Run(Store(hook, Ref(o, 37)))), null, null);
-            case "out parameter":
-                var outward = Parameter("y", f.Box, Tier("out"));
-                extra.Add(outward);
-                keep = HandBuiltModel.Block(Run(Store(Ref(outward), Ref(x, 37))));
-                break;
+                return (HandBuiltModel.Block(Local("Keep", f.Model.Type("Void"), HandBuiltModel.Block(Declare(b13, Fresh(f.Box)), Declare(o, Ref(b13)), Run(Store(held, Ref(o, 37)))), slot)), null, null);
             case "array literal":
                 keep = HandBuiltModel.Block(Run(new ArrayLiteralExpression(HandBuiltModel.Node(), f.Box, [Ref(x, 37)], f.BoxArray)));
                 break;
@@ -169,30 +181,31 @@ public sealed class LentEscapeRefusalTests
                 var first = new LocalVariable("y", f.Box);
                 var second = new LocalVariable("n", f.Int32);
                 var literal = new TupleLiteralExpression(HandBuiltModel.Node(), [Ref(x), HandBuiltModel.Literal(f.Int32, 1L)], [null, null], tuple);
-                keep = HandBuiltModel.Block(new TupleDeconstructionStatement([first, second], literal), Run(Store(hook, Ref(first, 37))));
+                extra.Add(slot);
+                keep = HandBuiltModel.Block(new TupleDeconstructionStatement([first, second], literal), Run(Store(held, Ref(first, 37))));
                 break;
             case "reassigned alias" or "alias given a fresh value":
                 var alias = new LocalVariable("y", f.Box);
                 var given = program == "reassigned alias" ? (Expression)Ref(x) : Fresh(f.Box);
                 var initial = program == "reassigned alias" ? (Expression)Fresh(f.Box) : Ref(x);
-                keep = HandBuiltModel.Block(Declare(alias, initial), Run(Store(Ref(alias), given)), Run(Store(hook, Ref(alias, 37))));
+                extra.Add(slot);
+                keep = HandBuiltModel.Block(Declare(alias, initial), Run(Store(Ref(alias), given)), Run(Store(held, Ref(alias, 37))));
                 break;
             case "pattern":
                 var bound = new LocalVariable("y", f.Box);
                 var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(x), new TypeTestPattern(HandBuiltModel.Node(), f.Box, bound), f.Model.Type("Boolean"));
-                keep = HandBuiltModel.Block(new IfStatement(test, HandBuiltModel.Block(Run(Store(hook, Ref(bound, 37)))), null));
+                extra.Add(slot);
+                keep = HandBuiltModel.Block(new IfStatement(test, HandBuiltModel.Block(Run(Store(held, Ref(bound, 37)))), null));
                 break;
             case "coalescing":
-                keep = HandBuiltModel.Block(Run(new AssignmentExpression(HandBuiltModel.Node(), hook, Ref(x, 37), f.Box, isCoalescing: true)));
-                break;
-            case "ref local":
-                var r = new LocalVariable("r", f.Box) { IsRef = true };
-                keep = HandBuiltModel.Block(Declare(r, Static(f.S)), Run(Store(Ref(r), Ref(x, 37))));
+                extra.Add(slot);
+                keep = HandBuiltModel.Block(Run(new AssignmentExpression(HandBuiltModel.Node(), held, Ref(x, 37), f.Box, isCoalescing: true)));
                 break;
             case "owned field of a lent holder":
                 var lent = Parameter("p", f.Holder, Tier("borrowed"));
                 x = lent;
-                keep = HandBuiltModel.Block(Run(Store(hook, Access(Ref(lent), f.Kept, 37))));
+                extra.Add(slot);
+                keep = HandBuiltModel.Block(Run(Store(held, Access(Ref(lent), f.Kept, 37))));
                 break;
             case "constructor argument":
                 var made = HandBuiltModel.Class("W");
@@ -260,11 +273,12 @@ public sealed class LentEscapeRefusalTests
             case "inferred loan of an owned local":
                 var lending = new LocalVariable("b", f.Box) { Ownership = OwnershipKind.Owned };
                 var loan = new LocalVariable("y", f.Box) { InfersOwnership = true };
-                return (HandBuiltModel.Block(
-                    Declare(lending, Fresh(f.Box)), Declare(loan, Ref(lending)), Run(Store(hook, Ref(loan, 37))),
-                    Run(Store(Access(Ref(lending), f.V), HandBuiltModel.Literal(f.Int32, 1L)))), null, null);
+                return (HandBuiltModel.Block(Local("Keep", f.Model.Type("Void"), HandBuiltModel.Block(
+                    Declare(lending, Fresh(f.Box)), Declare(loan, Ref(lending)), Run(Store(held, Ref(loan, 37))),
+                    Run(Store(Access(Ref(lending), f.V), HandBuiltModel.Literal(f.Int32, 1L)))), slot)), null, null);
             case "bare ref parameter stored":
-                keep = HandBuiltModel.Block(Run(Store(hook, Ref(x))));
+                extra.Add(slot);
+                keep = HandBuiltModel.Block(Run(Store(held, Ref(x))));
                 break;
             case "C1":
                 keep = HandBuiltModel.Block(Run(Store(Access(Ref(x), f.V), HandBuiltModel.Literal(f.Int32, 5L))), Declare(new LocalVariable("n", f.Int32) { InfersOwnership = true }, Access(Ref(x), f.V)));
@@ -276,10 +290,12 @@ public sealed class LentEscapeRefusalTests
                 keep = HandBuiltModel.Block(Run(Call(lend.Function, null, 0, Ref(x))));
                 break;
             case "C3":
-                keep = HandBuiltModel.Block(Run(Store(Access(Static(f.S), f.V), Access(Ref(x), f.V))));
+                extra.Add(slot);
+                keep = HandBuiltModel.Block(Run(Store(Access(held, f.V), Access(Ref(x), f.V))));
                 break;
             case "clone":
-                keep = HandBuiltModel.Block(Run(Store(hook, new CloneExpression(HandBuiltModel.Node(), Ref(x)))));
+                extra.Add(slot);
+                keep = HandBuiltModel.Block(Run(Store(held, new CloneExpression(HandBuiltModel.Node(), Ref(x)))));
                 break;
             case "frozen and readonly ref re-lends":
                 var frozen = Parameter("y", f.Box, Tier("frozen"));
@@ -290,10 +306,8 @@ public sealed class LentEscapeRefusalTests
                 keep = HandBuiltModel.Block(Run(Call(freeze.Function, null, 0, Ref(x))), Run(Call(look.Function, null, 0, Ref(x))));
                 break;
             default:
-                var byRef = Parameter("y", f.Box, Tier("ref"));
-                var swap = Local("Swap", f.Model.Type("Void"), HandBuiltModel.Block(), byRef);
-                functions.Add(swap);
-                keep = HandBuiltModel.Block(Run(Call(swap.Function, null, 0, Ref(x))));
+                var swap = new Method("Swap", f.Model.Type("Void"), [new Parameter("y", f.Box, Tier("ref"))], Native with { IsStatic = true });
+                keep = HandBuiltModel.Block(Run(Call(swap, null, 0, Ref(x))));
                 break;
         }
 
@@ -302,8 +316,10 @@ public sealed class LentEscapeRefusalTests
         if(program == "S12")
         {
             var owned = Parameter("b", f.Box, Tier("owned"));
-            var outer = Local("Outer", f.Model.Type("Void"), HandBuiltModel.Block(Run(Call(keeper.Function, null, 0, Ref(owned)))), owned);
-            return (HandBuiltModel.Block([.. functions, keeper, outer, Run(Call(outer.Function, null, 0, Fresh(f.Box)))]), null, null);
+            var outerSlot = Parameter("outer", f.Box, Tier("borrowed ref"));
+            var outer = Local("Outer", f.Model.Type("Void"), HandBuiltModel.Block(Run(LendingSlot(keeper.Function, Ref(owned), Ref(outerSlot)))), owned, outerSlot);
+            var top = new LocalVariable("t", f.Box) { Ownership = OwnershipKind.Owned };
+            return (HandBuiltModel.Block([.. functions, keeper, outer, Declare(top, Fresh(f.Box)), Run(LendingSlot(outer.Function, Fresh(f.Box), Ref(top)))]), null, null);
         }
 
         return (HandBuiltModel.Block([.. functions, keeper, Declare(lender, Fresh(f.Box))]), null, null);

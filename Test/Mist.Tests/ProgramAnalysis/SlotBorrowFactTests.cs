@@ -33,7 +33,7 @@ public sealed class SlotBorrowFactTests
     [Fact]
     public void AFactAboutAStableMemberOfALentLocationIsGoneAfterTheLend()
     {
-        var holder = HandBuiltModel.Class("Holder");
+        var holder = HandBuiltModel.OwnedClass("Holder");
         var count = new Field("N", h.Int, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsReadonly = true }) { DeclaringType = holder };
         holder.FieldsList.Add(count);
         var b = HandBuiltRefinements.Local(holder, "b");

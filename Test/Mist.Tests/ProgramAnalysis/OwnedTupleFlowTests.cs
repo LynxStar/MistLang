@@ -289,7 +289,7 @@ public sealed class OwnedTupleFlowTests
                 var constructor = new Constructor("Engine", f.Engine, [Declared("t", tuple, OwnershipKind.Owned)], DeclarationFragments.Public) { DeclaringType = f.Engine };
                 return Run(new NewExpression(HandBuiltModel.Node(), f.Engine, [literal], constructor, [], [tuple]));
             case "an argument to a .NET parameter of the tuple type":
-                return Run(Pass(Static("Hold", f.Void, Parameter("t", tuple, OwnershipKind.Unrestricted)), literal));
+                return Run(Pass(new Method("Hold", f.Void, [Parameter("t", tuple, OwnershipKind.Unrestricted)], new MemberModifiers { IsStatic = true, IsClrProjected = true }), literal));
             case "an argument to a generic parameter":
                 var identity = new Method("Id", f.Void, [], new MemberModifiers { IsStatic = true, Accessibility = Accessibility.Public }) { Scope = new Scope(null) };
                 identity.ParametersList.Add(Declared("x", DeclarationFragments.Parameter(identity, identity.Scope, "T"), OwnershipKind.Unrestricted));

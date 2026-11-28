@@ -263,7 +263,7 @@ public sealed class OwnedSlotFlowTests
     public void AnUntieredOwnedValuePassedByBareRefIsRefused()
     {
         var e = Local("e", f.Engine, infers: true);
-        var bare = Static("Bare", f.Void, Parameter("e", f.Engine, OwnershipKind.Unrestricted, isRef: true));
+        var bare = new Method("Bare", f.Void, [Parameter("e", f.Engine, OwnershipKind.Unrestricted, isRef: true)], new MemberModifiers { IsStatic = true, IsClrProjected = true });
         var body = HandBuiltModel.Block(Declare(e, New(f.Engine)), Run(Call(bare, Ref(e, 37))));
 
         var diagnostic = Assert.Single(Analyze(new TierAnalyzer(), body));

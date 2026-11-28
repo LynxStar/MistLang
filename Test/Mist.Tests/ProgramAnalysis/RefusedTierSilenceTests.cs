@@ -200,7 +200,7 @@ public sealed class RefusedTierSilenceTests
     public void AnOwnedValuePassedByBareRefToADotNetParameterIsStillRefused()
     {
         var e = Written("e", f.Engine, OwnershipKind.Owned);
-        var native = Static("Exchange", f.Void, Parameter("location", f.Engine, OwnershipKind.Unrestricted, isRef: true));
+        var native = new Method("Exchange", f.Void, [Parameter("location", f.Engine, OwnershipKind.Unrestricted, isRef: true)], new MemberModifiers { IsStatic = true, IsClrProjected = true });
         var body = HandBuiltModel.Block(Declare(e, New(f.Engine)), Run(Call(native, Ref(e, 37))));
 
         Assert.Equal("MIST0509", Assert.Single(f.Model.Analyze(new TierAnalyzer(), body)).Number.Value);

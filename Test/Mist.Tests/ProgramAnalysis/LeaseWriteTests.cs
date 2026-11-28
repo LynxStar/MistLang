@@ -108,7 +108,7 @@ public sealed class LeaseWriteTests
     {
         var o = Local("o", car, OwnershipKind.Owned);
         var x = new LocalVariable("x", car) { IsRef = true, IsReadonly = isReadonly };
-        var p = Bound(new Parameter("p", car, new ParameterModifier(IsReadonly: isReadonly, IsRef: true, OwnershipKind.Unrestricted)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(41) });
+        var p = Bound(new Parameter("p", car, new ParameterModifier(IsReadonly: isReadonly, IsRef: true, isReadonly ? OwnershipKind.Unrestricted : OwnershipKind.Borrowed)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(41) });
 
         Assert.Equal(isReadonly ? 1 : 0, Writes(HandBuiltModel.Block(Declare(o, New(car)), Declare(x, Ref(o)), Run(Assign(Access(Ref(x), gear, 37), Number(4))))).Count(Refused));
         Assert.Equal(isReadonly ? 1 : 0, Writes(HandBuiltModel.Block(Run(Call(inc, Access(Ref(p), gear, 37))))).Count(Refused));

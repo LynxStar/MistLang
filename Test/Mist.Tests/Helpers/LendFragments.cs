@@ -16,7 +16,6 @@ internal sealed class LendFragments
     public LendFragments()
     {
         V = Member(Box, "V", Int32);
-        S = Member(Hook, "S", Box, isStatic: true);
         Name = Member(Hook, "Name", Model.Type("String"), isStatic: true);
         In = Member(Holder, "In", Box);
         Kept = Member(Holder, "Kept", Box, OwnershipKind.Owned);
@@ -36,8 +35,6 @@ internal sealed class LendFragments
     public ClassType Int32 => Model.Type("Int32");
 
     public Field V { get; }
-
-    public Field S { get; }
 
     public Field Name { get; }
 
@@ -65,6 +62,7 @@ internal sealed class LendFragments
             "borrowed" => new ParameterModifier(false, false, OwnershipKind.Borrowed),
             "frozen" => new ParameterModifier(false, false, OwnershipKind.Frozen),
             "owned" => new ParameterModifier(false, false, OwnershipKind.Owned),
+            "borrowed ref" => new ParameterModifier(false, true, OwnershipKind.Borrowed, ByRefDirection.Ref),
             "readonly ref" => new ParameterModifier(true, true, OwnershipKind.Unrestricted),
             "ref" => new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref),
             "out" => new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Out),

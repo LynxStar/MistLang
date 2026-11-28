@@ -43,7 +43,7 @@ public sealed class OwnedDestinationDecisionTests
     [Theory]
     [InlineData(OwnershipKind.Owned, false, true)]
     [InlineData(OwnershipKind.Owned, true, false)]
-    [InlineData(OwnershipKind.Unrestricted, false, false)]
+    [InlineData(OwnershipKind.Borrowed, false, false)]
     public void AChainArgumentIsJudgedByTheParameterItFills(OwnershipKind ownership, bool flattened, bool refused)
     {
         var inner = new Parameter("inner", box, new ParameterModifier(false, false, ownership)) { IsFlattened = flattened };
@@ -221,7 +221,7 @@ public sealed class OwnedDestinationDecisionTests
     private (Constructor Chaining, Expression First) Chain(List<Parameter> targetParameters, params Expression[] arguments)
     {
         var target = new Constructor(holder.Name, holder, targetParameters, Public) { DeclaringType = holder, Body = HandBuiltModel.Block() };
-        var chaining = new Constructor(holder.Name, holder, [new Parameter("ext", box)], Public) { DeclaringType = holder, Body = HandBuiltModel.Block(), ChainedConstructor = target };
+        var chaining = new Constructor(holder.Name, holder, [Input("ext").Parameter!], Public) { DeclaringType = holder, Body = HandBuiltModel.Block(), ChainedConstructor = target };
         chaining.ChainArgumentsList.AddRange(arguments);
         holder.ConstructorsList.AddRange([target, chaining]);
         return (chaining, arguments[0]);

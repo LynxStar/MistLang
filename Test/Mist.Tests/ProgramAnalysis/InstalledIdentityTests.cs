@@ -42,11 +42,11 @@ public sealed class InstalledIdentityTests
 
     private Statement Consume(LocalVariable local, string action)
     {
-        var sink = new Method("Consume", f.Void, [new Parameter("v", local.Type, new ParameterModifier(false, false, action == "plain" ? OwnershipKind.Unrestricted : OwnershipKind.Owned))], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var sink = new Method("Consume", f.Void, [new Parameter("v", local.Type, new ParameterModifier(false, false, OwnershipKind.Owned))], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
         return action switch
         {
             "return" => Return(Ref(local)),
-            "move" or "plain" => Run(f.Call(sink, Ref(local))),
+            "move" => Run(f.Call(sink, Ref(local))),
             _ => Run(Drop(local)),
         };
     }
@@ -122,7 +122,6 @@ public sealed class InstalledIdentityTests
     [InlineData("drop")]
     [InlineData("move")]
     [InlineData("return")]
-    [InlineData("plain")]
     public void AnAliasBoundBeforeInstallationRemainsProtectedAfterHolderReassignment(string action)
     {
         var r = f.Local("r");
@@ -352,7 +351,6 @@ public sealed class InstalledIdentityTests
     [InlineData("drop")]
     [InlineData("move")]
     [InlineData("return")]
-    [InlineData("plain")]
     public void AContextBindingAndItsAliasesCannotConsumeTheAmbientValue(string action)
     {
         var r = new LocalVariable("context", f.Token) { IsContextBound = true };

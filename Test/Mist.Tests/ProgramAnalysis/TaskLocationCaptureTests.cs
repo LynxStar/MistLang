@@ -67,13 +67,12 @@ public sealed class TaskLocationCaptureTests
     }
 
     [Theory]
-    [InlineData(true, true, null)]
-    [InlineData(false, true, "p")]
-    [InlineData(true, false, null)]
-    public void AnAsyncMembersCellParameterIsNoLocationOfItsFrame(bool asynchronous, bool bare, string? refused)
+    [InlineData(true, null)]
+    [InlineData(false, "p")]
+    public void AnAsyncMembersCellParameterIsNoLocationOfItsFrame(bool asynchronous, string? refused)
     {
         var look = Static("Look", f.Owned.Int32, Tiered("e", f.Owned.Engine, OwnershipKind.Frozen));
-        var p = Tiered("p", f.Owned.Engine, bare ? OwnershipKind.Unrestricted : OwnershipKind.Borrowed, isRef: true);
+        var p = Tiered("p", f.Owned.Engine, OwnershipKind.Borrowed, isRef: true);
         var member = new Method("Go", f.Task, [p], new MemberModifiers { IsStatic = true, IsAsync = asynchronous })
         {
             Body = HandBuiltModel.Block(Run(Lift(Call(look, Ref(Bound(p), 37))))),

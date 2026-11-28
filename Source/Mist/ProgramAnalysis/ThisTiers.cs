@@ -480,7 +480,7 @@ internal sealed partial class ThisTiers
 
     /// <summary>
     /// A <c>Drop()</c> called on its own receiver consumes it when the receiver's type is linear or affine, as a drop of any
-    /// other holder of it does; a plain owned type's <c>Drop()</c> stays an ordinary call (ownership-v3 Requirement 9.2).
+    /// other holder of it does; a plain owned type's <c>Drop()</c> stays an ordinary call.
     /// </summary>
     public static bool DropsReceiver(Method callee)
     {

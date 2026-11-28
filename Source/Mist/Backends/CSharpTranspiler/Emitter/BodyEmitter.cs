@@ -185,6 +185,10 @@ internal static partial class BodyEmitter
         {
             held.Insert(0, (spent is LifetimeRelease.Guarded ? LifetimeLowering.Flag(method, owned: true, writer) : null, Released("this", method.DeclaringType!)));
         }
+        else if(SpentReceiver(method, writer) is { } receiver)
+        {
+            held.Insert(0, receiver);
+        }
 
         if(owner is not null)
         {
@@ -1061,12 +1065,8 @@ internal static partial class BodyEmitter
                 return;
             }
 
-            if(expression is InvocationExpression { Receiver: MethodReferenceExpression, Method: { } drop } && ThisTiers.DropsReceiver(drop))
+            if(EmitReceiverDrop(expression, marks, writer))
             {
-                LifetimeLowering.Open(marks, writer);
-                writer.Append(ReceiverSpelling.This);
-                LifetimeLowering.Close(marks, writer);
-                writer.Append($".{IdentifierSpelling.Of(drop.Name)}()");
                 return;
             }
 

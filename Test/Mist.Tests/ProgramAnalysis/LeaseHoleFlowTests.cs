@@ -13,7 +13,8 @@ namespace Mist.Tests.ProgramAnalysis;
 /// <summary>
 /// Uses of a lender while its lease is outstanding, over hand-built bodies: a use inside a loop is reported as a use outside
 /// one is, a write of a field of a lent struct is a write of the struct, and a location an async member holds in a cell stays
-/// lent until the task the call made completes, wherever that task is held. Each program reports once.
+/// lent until the task the call made completes, wherever that task is held. A use reported on every path into a join is not
+/// reported again after it.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class LeaseHoleFlowTests
@@ -40,6 +41,8 @@ public sealed class LeaseHoleFlowTests
     [InlineData("two reads inside a loop", 1)]
     [InlineData("a read inside a for loop", 1)]
     [InlineData("a read outside a loop", 1)]
+    [InlineData("a read on one branch and after it", 2)]
+    [InlineData("a read on both branches and after them", 2)]
     [InlineData("a loop after the lease's block", 0)]
     public void AReadOfABorrowedLenderIsReportedInsideALoopAsOutsideOne(string shape, int reports)
     {
@@ -54,6 +57,9 @@ public sealed class LeaseHoleFlowTests
             "two reads inside a loop" => [lease, new WhileStatement(Condition(), HandBuiltModel.Block(read, Run(Access(Ref(h, 41), f.Rpm)))), bump],
             "a read inside a for loop" => [lease, new ForStatement(null, Condition(), null, HandBuiltModel.Block(read)), bump],
             "a read outside a loop" => [lease, read, bump],
+            "a read on one branch and after it" => [lease, new IfStatement(Condition(), HandBuiltModel.Block(read), null), Run(Access(Ref(h, 37), f.Rpm)), bump],
+            "a read on both branches and after them" =>
+                [lease, new IfStatement(Condition(), HandBuiltModel.Block(read), HandBuiltModel.Block(Run(Access(Ref(h, 37), f.Rpm)))), Run(Access(Ref(h, 37), f.Rpm)), bump],
             _ => [HandBuiltModel.Block(lease, bump), new WhileStatement(Condition(), HandBuiltModel.Block(read))],
         };
 
@@ -87,6 +93,39 @@ public sealed class LeaseHoleFlowTests
         var b = Local("b", gauge, OwnershipKind.Borrowed);
 
         Assert.Empty(Flow(Declare(t, New(gauge)), Run(Assign(Access(Ref(t), n), Five())), HandBuiltModel.Block(Declare(b, Ref(t)), Run(CallOn(Ref(b), punch)))));
+    }
+
+    [Theory]
+    [InlineData("a field written while a copy of it is read later", 1)]
+    [InlineData("a field written after the copy's last read", 0)]
+    public void AWriteOfAFieldOfAStructUnderACopiedLeaseIsAWriteOfTheStruct(string shape, int reports)
+    {
+        var t = Local("t", gauge, OwnershipKind.Owned);
+        var b = Local("b", gauge, infers: true);
+        Statement written = Run(Assign(Access(Ref(t, 37), n), Five()));
+        Statement read = Run(Access(Ref(b), n));
+        Statement[] statements = shape.EndsWith("read later", StringComparison.Ordinal) ? [written, read] : [read, written];
+
+        AssertLeaseAt37(Flow([Declare(t, New(gauge)), Declare(b, Ref(t)), .. statements]), reports, "mutate");
+    }
+
+    [Theory]
+    [InlineData("a suppressed call written to before it is awaited", 1)]
+    [InlineData("a suppressed call awaited before the write", 0)]
+    [InlineData("an async block written to before it is awaited", 1)]
+    [InlineData("an async block awaited before the write", 0)]
+    public void ALocationLentToACellByASuppressedCallOrAnAsyncBlockStaysLentUntilItsTaskCompletes(string shape, int reports)
+    {
+        var t = Local("t", gauge);
+        var j = Local("j", p.Task);
+        Expression task = shape.StartsWith("a suppressed call", StringComparison.Ordinal)
+            ? new AsyncExpression(HandBuiltModel.Node(), Lend(Ref(t)), p.Task, isLift: false)
+            : new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(Run(p.Await(Lend(Ref(t))))), p.Task, isValueTask: false);
+        Statement awaited = Run(p.Await(Ref(j)));
+        Statement written = Run(Assign(Access(Ref(t, 37), n), Five()));
+        Statement[] statements = reports == 1 ? [written, awaited] : [awaited, written];
+
+        AssertLeaseAt37(Flow([Declare(t, New(gauge)), Declare(j, task), .. statements]), reports, "mutate");
     }
 
     [Theory]

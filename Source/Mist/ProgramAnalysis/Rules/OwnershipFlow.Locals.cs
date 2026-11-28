@@ -107,7 +107,7 @@ internal sealed partial class OwnershipFlow
             }
             else if(target is not LocalReferenceExpression { Local: var local })
             {
-                call = JudgeWrite(state, call, target, value);
+                call = JudgeWrite(StoredInPlace(target) ? Live(state, graph, node) : state, call, target, value);
             }
             else if(operand is null && !local.IsRef && LeaseOf(local) is { } lease)
             {

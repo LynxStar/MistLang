@@ -173,7 +173,7 @@ internal sealed partial class OwnershipFlow
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }:
-                JudgeWrite(state, compound.Target, compound);
+                JudgeWrite(StoredInPlace(compound.Target) ? Live(state, graph, compound) : state, compound.Target, compound);
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: ReturnStatement { Value: { } value, IsRef: false } }:

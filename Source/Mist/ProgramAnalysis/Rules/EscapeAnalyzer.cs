@@ -29,6 +29,7 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
 
                 case LocalFunctionStatement { Function.Modifiers.IsStatic: false } function:
                     JudgeCaptures(context, null, "local function", Captures.OwnNames(function.Parameters, Captures.Inside(function)), Captures.Inside(function), every: true);
+                    JudgeSpentThis(context, function, tiers);
                     break;
 
                 case AsyncBlockExpression or AsyncExpression:
@@ -65,6 +66,30 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
         {
             context.Report(ProgramAnalysisDiagnostics.CapturedBinding, closure.Node, [closure], new EnumValue("owned"), new NameValue("this"), new EnumValue(kind), new NameValue(OwnedValue));
         }
+    }
+
+    /// <summary>
+    /// A local function may read <c>this</c> but not consume it: the member is the holder of an owned <c>this</c>, and the
+    /// function's call would spend it where the member cannot see it, which would leave the member releasing it again.
+    /// </summary>
+    private static void JudgeSpentThis(AnalysisContext context, LocalFunctionStatement function, ThisTiers tiers)
+    {
+        if(context.OwnerOf(function) is not { } owner || !OwnedTypes.IsOwnedValue(owner, context.Model.Clones))
+        {
+            return;
+        }
+
+        foreach(var spent in Captures.Inside(function).OfType<InvocationExpression>().Where(call => SpendsThis(call, tiers)))
+        {
+            context.Report(ProgramAnalysisDiagnostics.CapturedBinding, spent.Node, [spent], new EnumValue("owned"), new NameValue("this"), new EnumValue("local function"), new NameValue(OwnedValue));
+        }
+    }
+
+    private static bool SpendsThis(InvocationExpression call, ThisTiers tiers)
+    {
+        return call.Method is { Modifiers.IsStatic: false } callee
+            && (call.Receiver is MethodReferenceExpression || (ThisTiers.ReceiverOf(call) is { } receiver && OwnershipAnalyzer.Unwrapped(receiver) is ThisExpression))
+            && (ThisTiers.DropsReceiver(callee) || tiers.Required(callee) == ThisTier.Owned);
     }
 
     private static bool ReachesThis(Expression closure, IReadOnlyList<object> inside, IReadOnlySet<object>? admitted)

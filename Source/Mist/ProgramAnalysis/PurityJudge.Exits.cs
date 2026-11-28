@@ -94,7 +94,7 @@ internal static partial class PurityJudge
             }
 
             if(declaration.Initializer is { } initializer
-                && !Moved(nodes, moved => moved is LocalReferenceExpression reference && ReferenceEquals(reference.Local, local), Generic(local.Type)))
+                && !Moved(nodes, moved => moved is LocalReferenceExpression reference && ReferenceEquals(reference.Local, local)))
             {
                 foreach(var (drop, isAwait) in Drops(local.Type, awaitable: true, []))
                 {
@@ -215,7 +215,7 @@ internal static partial class PurityJudge
             var released = LocalLifetimes.IsTracked(type)
                 ? planned().ReleaseOf(identity) != LifetimeRelease.None
                 : !byRef && DropsAtScopeExit(type) && !Moved(nodes, moved => moved is LocalReferenceExpression { Local: var reached }
-                    && (ReferenceEquals(reached, identity) || ReferenceEquals(reached.Parameter, identity)), Generic(type));
+                    && (ReferenceEquals(reached, identity) || ReferenceEquals(reached.Parameter, identity)));
 
             if(released)
             {
@@ -264,7 +264,7 @@ internal static partial class PurityJudge
         return method.ParametersList.Select(parameter => (parameter.Name, parameter.Type, parameter.Modifier.IsRef, (object)parameter));
     }
 
-    private static bool Moved(IReadOnlyList<object> nodes, Func<Expression, bool> isTarget, bool stored = false)
+    private static bool Moved(IReadOnlyList<object> nodes, Func<Expression, bool> isTarget)
     {
         foreach(var node in nodes)
         {
@@ -273,7 +273,6 @@ internal static partial class PurityJudge
                 ReturnStatement { Value: { } returned } => isTarget(returned),
                 InvocationExpression invocation => MovesThroughArguments(invocation, isTarget) || IsExplicitDrop(invocation, isTarget),
                 NewExpression creation => creation.Arguments.Any(isTarget),
-                AssignmentExpression { Target: not LocalReferenceExpression } assignment when stored => isTarget(assignment.Value),
                 _ => false,
             };
 
@@ -337,11 +336,6 @@ internal static partial class PurityJudge
             ? members.Any(DropsAtScopeExit)
             : type is TypeParameter ? OwnedTypes.DisciplineOf(type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant
             : DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant };
-    }
-
-    private static bool Generic(IMistType type)
-    {
-        return (type as TypeParameter ?? (UnionMembers.Union(type) is { } union ? OptionalUnion.InnerType(union) : null) as TypeParameter) is { } parameter && IsDroppable(parameter);
     }
 
     public static IEnumerable<(Method Drop, bool IsAwait)> Drops(IMistType type, bool awaitable)

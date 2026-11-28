@@ -133,7 +133,7 @@ internal static class LiftOperands
         }
     }
 
-    private static string? Located(LocalVariable local, object? member, AnalysisContext context, ThisTiers tiers)
+    public static string? Located(LocalVariable local, object? member, AnalysisContext context, ThisTiers tiers)
     {
         if(StructReceivers.IsLocated(local, member) && !(member is Method method && Cells.HoldsThis(method, tiers, OwnedSlots.Clones)))
         {

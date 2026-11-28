@@ -141,9 +141,15 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
     private static void JudgeLends(AnalysisContext context, HashSet<LocalVariable> refused, ThisTiers tiers)
     {
         var narrowed = ReceiverSites.PatternCopies(context.Nodes);
+        var cells = new HeldCellLends(context, tiers);
 
         foreach(var node in context.Nodes)
         {
+            if(node is InvocationExpression celled)
+            {
+                cells.Judge(celled);
+            }
+
             if(node is InvocationExpression { Method: { } callee } changing && StructReceivers.Changed(changing, tiers) is { } receiver)
             {
                 JudgeReceiver(context, receiver, callee, narrowed);

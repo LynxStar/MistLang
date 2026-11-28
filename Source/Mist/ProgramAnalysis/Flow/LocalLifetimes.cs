@@ -65,7 +65,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         }
 
         return type is TypeParameter
-            ? OwnedTypes.DisciplineOf(type) is SubstructuralDiscipline.Linear
+            ? OwnedTypes.DisciplineOf(type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant
             : PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Linear }
                 && !TaskResult.IsTask(type)
                 && PurityJudge.Drops(type, awaitable: false).Any();

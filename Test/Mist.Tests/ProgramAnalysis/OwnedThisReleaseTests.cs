@@ -4,6 +4,7 @@ using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -138,6 +139,57 @@ public sealed class OwnedThisReleaseTests
 
         Assert.Equal("MIST0227", used.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(used.Location).Offset);
+    }
+
+    [Theory]
+    [InlineData("drops it on one branch", "Guarded", 1)]
+    [InlineData("reads it", null, 0)]
+    public void AnExtensionMemberThatDropsItsLinearReceiverReleasesItOnlyWhereItDoesNotDrop(string shape, string? expected, int drops)
+    {
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = f.Token, Receiver = new LocalVariable("self", f.Token) { IsReceiver = true } };
+        var self = new LocalReferenceExpression(HandBuiltModel.Node(), block.Receiver);
+        Statement used = shape == "reads it" ? Run(f.Call(f.Peek, self)) : f.If(HandBuiltModel.Block(Run(DropOf(self))));
+        var kill = new Method("Kill", f.Void, [], DeclarationFragments.Public) { DeclaringBlock = block, Body = HandBuiltModel.Block(used), DeclarationNode = HandBuiltModel.Node() };
+        block.MethodsList.Add(kill);
+        var plan = LocalLifetimes.Plan(kill.Body!, kill);
+
+        Assert.Equal(expected is null ? null : Enum.Parse<LifetimeRelease>(expected), DropInsertion.ReleasedReceiver(kill, plan)?.Release);
+        var emitted = EmittedMethod(kill);
+
+        Assert.Equal(drops, emitted.Split("self.Drop();").Length - 1);
+        Assert.Equal(drops, emitted.Split("MistOwnership.Handed(self, ref ").Length - 1);
+    }
+
+    [Theory]
+    [InlineData("drops this", 1)]
+    [InlineData("calls a member that spends this", 1)]
+    [InlineData("reads this", 0)]
+    public void ALocalFunctionThatSpendsAnOwnedThisIsReportedWhereItSpendsIt(string shape, int reports)
+    {
+        var id = new Field("Id", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = f.Token };
+        f.Token.FieldsList.Add(id);
+        var spend = Spending("keeps");
+        var self = new ThisExpression(HandBuiltModel.Node(), f.Token);
+        Expression inside = shape switch
+        {
+            "drops this" => DropOf(self),
+            "calls a member that spends this" => new InvocationExpression(HandBuiltModel.Node(37), new MethodReferenceExpression(HandBuiltModel.Node(), spend), [], f.Void, spend, []),
+            _ => new MemberAccessExpression(HandBuiltModel.Node(), self, id.Name, f.Int32, member: new FieldResult(id, f.Token, [])),
+        };
+        var dropped = inside is InvocationExpression { Method.Name: "Drop" } drop ? new InvocationExpression(HandBuiltModel.Node(37), drop.Receiver, [], drop.Type, drop.Method, []) : inside;
+        var step = new Method("Step", f.Void, [], default) { Body = HandBuiltModel.Block(Run(dropped)) };
+        var called = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), step), [], f.Void, step, []);
+        var later = new Method("Later", f.Void, [], default) { DeclaringType = f.Token, Body = HandBuiltModel.Block(new LocalFunctionStatement(step, []), Run(called)) };
+        f.Token.MethodsList.Add(later);
+
+        var found = f.Model.Analyze(new EscapeAnalyzer(), later.Body!, owner: f.Token, member: later);
+
+        Assert.Equal(reports, found.Count);
+        Assert.All(found, captured =>
+        {
+            Assert.Equal("MIST0269", captured.Number.Value);
+            Assert.Equal(37, Assert.IsType<SourceRange>(captured.Location).Offset);
+        });
     }
 
     private Method Dropping(ClassType type, string call, ThisTier? declared, params Statement[] after)

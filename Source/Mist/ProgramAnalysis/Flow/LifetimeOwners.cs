@@ -79,6 +79,11 @@ internal sealed class LifetimeOwners
                 owners.Self = method;
                 owners.Enter(method, root);
             }
+            else if(SpentReceiver(method) is { } receiver)
+            {
+                owners.Self = receiver;
+                owners.Enter(receiver, root);
+            }
 
             if(method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false } && holder is not null)
             {
@@ -254,6 +259,15 @@ internal sealed class LifetimeOwners
         return method is { Modifiers.IsStatic: false, DeclaringType: not null, Body: not null } and not Constructor
             && method is not { Name: "Drop", ParametersList.Count: 0 }
             && new ThisTiers().Required(method) == ThisTier.Owned;
+    }
+
+    public static LocalVariable? SpentReceiver(Method method)
+    {
+        return method is { Modifiers.IsStatic: false, DeclaringType: null, Body: not null, DeclaringBlock.Receiver: { } receiver }
+            && method is not { Name: "Drop", ParametersList.Count: 0 }
+            && LocalLifetimes.IsHeld(receiver.Type) && new ThisTiers().Required(method) == ThisTier.Owned
+            ? receiver
+            : null;
     }
 
     public static bool IsView(Expression expression)

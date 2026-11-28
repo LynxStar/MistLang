@@ -12,8 +12,9 @@ namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
 /// <see cref="SlotBorrowAnalyzer"/> admits a call that copies a caller's location into an async member's cell wherever its
-/// task completes, since the lender stays lent until then (<see cref="LeaseHoleFlowTests"/>). It refuses an async member's
-/// parameter taken by reference that no cell or copy may hold.
+/// task completes, since the lender stays lent until then (<see cref="LeaseHoleFlowTests"/>), except where the C# backend
+/// cannot hold the location in a delegate while the task is held. It refuses an async member's parameter taken by reference
+/// that no cell or copy may hold.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class CellLendAnalyzerTests
@@ -23,38 +24,50 @@ public sealed class CellLendAnalyzerTests
     private readonly PendingTaskFragments f = new();
 
     [Theory]
-    [InlineData("awaited at the call")]
-    [InlineData("completed by a sync context")]
-    [InlineData("a value made for the lend")]
-    [InlineData("the caller's own cell")]
-    [InlineData("held in a local")]
-    [InlineData("discarded in async code")]
-    [InlineData("awaited inside an async block that does not declare it")]
-    public void ACellLendIsAdmittedWhereverItsTaskCompletes(string site)
+    [InlineData("an owned local held in a local", false)]
+    [InlineData("an owned local discarded in async code", false)]
+    [InlineData("a value made for the lend held in a local", false)]
+    [InlineData("the caller's own cell held in a local", false)]
+    [InlineData("an owned local suppressed and held", false)]
+    [InlineData("a ref parameter completed by a sync context", false)]
+    [InlineData("a ref parameter suppressed and held", true)]
+    public void ACellLendIsRefusedOnlyWhereTheBackendCannotHoldItsLocationWhileTheTaskIsHeld(string site, bool refused)
     {
         var holder = HandBuiltModel.OwnedClass("Ops");
         var punch = new Method("Punch", f.Task, [PendingTaskFragments.Tiered("t", Ticket, OwnershipKind.Borrowed)], Asynchronous) { DeclaringType = holder };
-        var own = PendingTaskFragments.Tiered("p", Ticket, OwnershipKind.Borrowed);
+        var synchronous = site.StartsWith("a ref parameter", StringComparison.Ordinal) || site.Contains("suppressed", StringComparison.Ordinal);
+        var own = PendingTaskFragments.Tiered("p", Ticket, OwnershipKind.Borrowed, isRef: synchronous);
 
         var t = Local("t", Ticket, OwnershipKind.Owned);
         Expression lent = site switch
         {
-            "a value made for the lend" => New(Ticket),
-            "the caller's own cell" => Ref(Bound(own), 37),
+            "a value made for the lend held in a local" => New(Ticket),
+            "the caller's own cell held in a local" or "a ref parameter completed by a sync context" or "a ref parameter suppressed and held" => Ref(Bound(own), 37),
             _ => Ref(t, 37),
         };
-        var call = PendingTaskFragments.Invoke(punch, site != "completed by a sync context", lent);
+        var call = PendingTaskFragments.Invoke(punch, !synchronous, lent);
         Statement use = site switch
         {
-            "awaited at the call" => Run(f.Await(call)),
-            "held in a local" or "a value made for the lend" or "the caller's own cell" => Declare(Local("j", f.Task), call),
-            "awaited inside an async block that does not declare it" => Run(new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(Run(f.Await(call))), f.Task, isValueTask: false)),
-            _ => Run(call),
+            "an owned local discarded in async code" or "a ref parameter completed by a sync context" => Run(call),
+            _ when site.Contains("suppressed", StringComparison.Ordinal) => Declare(Local("j", f.Task), new AsyncExpression(HandBuiltModel.Node(), call, f.Task, isLift: false)),
+            _ => Declare(Local("j", f.Task), call),
         };
-        var go = new Method("Go", f.Task, [own], Asynchronous) { DeclaringType = holder, Body = HandBuiltModel.Block(Declare(t, New(Ticket)), use) };
+        var modifiers = synchronous ? Asynchronous with { IsAsync = false } : Asynchronous;
+        var go = new Method("Go", f.Task, [own], modifiers) { DeclaringType = holder, Body = HandBuiltModel.Block(Declare(t, New(Ticket)), use) };
         holder.MethodsList.AddRange([punch, go]);
 
-        Assert.Empty(f.Owned.Model.Analyze(new SlotBorrowAnalyzer(), go.Body, types: [holder], member: go));
+        var found = f.Owned.Model.Analyze(new SlotBorrowAnalyzer(), go.Body, types: [holder], member: go);
+
+        if(refused)
+        {
+            var diagnostic = Assert.Single(found);
+            Assert.Equal("MIST0581", diagnostic.Number.Value);
+            Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+        }
+        else
+        {
+            Assert.Empty(found);
+        }
     }
 
     [Theory]

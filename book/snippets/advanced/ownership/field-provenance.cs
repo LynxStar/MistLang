@@ -43,6 +43,8 @@ public class FieldProvenanceDemo
         Snippet.Slot s = new Snippet.Slot(new Snippet.Node(1));
         s.Current = new Snippet.Node(2);
         s.Count = 2;
+        Snippet.Node spare = new Snippet.Node(3);
+        s.Current = spare;
         System.Console.WriteLine($"provenance={s.Describe()}");
     }
 

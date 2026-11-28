@@ -2,7 +2,7 @@ using Standard;
 
 namespace Snippet;
 
-public class Point
+public owned class Point
 {
     public int X;
     public int Y;

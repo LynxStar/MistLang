@@ -28,7 +28,7 @@ public class SubclassCloneDemo
     public static void Run()
     {
         Animal pet = new Dog(4, "Rex");
-        owned Animal kept = pet;
+        var kept = pet.Clone();
 
         if (kept is Dog dog)
         {

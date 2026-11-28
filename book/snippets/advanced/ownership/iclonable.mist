@@ -2,9 +2,8 @@ using Standard;
 
 namespace Snippet;
 
-// A type that bridges shared values to owned ones by implementing IClonable<T>.
-// Clone() returns an `owned Tag` — a fresh, independent value.
-public class Tag : IClonable<Tag>
+// An owned type's Clone() returns an `owned Tag` — a fresh, independent value.
+public owned class Tag : IClonable<Tag>
 {
     public int Code;
 
@@ -24,17 +23,39 @@ public class Tag : IClonable<Tag>
     }
 }
 
+public class Note : IClonable<Note>
+{
+    public string Text;
+
+    public Note(string text)
+    {
+        this.Text = text;
+    }
+
+    public Note Clone()
+    {
+        return new Note(Text);
+    }
+}
+
 public class IClonableDemo
 {
+    public static owned Tag Keep(frozen Tag lent)
+    {
+        owned Tag fresh = lent;
+        fresh.Code = fresh.Code + 1;
+        return fresh;
+    }
+
     public static void Run()
     {
-        // A plain (non-owned) binding — shared, not uniquely owned.
-        var shared = new Tag(7);
+        owned var original = new Tag(7);
+        owned var kept = Keep(original);
+        Console.WriteLine($"source={original.Describe()}, owned clone={kept.Describe()}");
 
-        // Moving a non-owned source into an owned destination: because Tag
-        // implements IClonable<T>, the compiler inserts an implicit .Clone().
-        owned Tag fresh = shared;
-
-        Console.WriteLine($"source={shared.Describe()}, owned clone={fresh.Describe()}");
+        var note = new Note("draft");
+        var copy = note.Clone();
+        copy.Text = "final";
+        Console.WriteLine($"note={note.Text}, copy={copy.Text}");
     }
 }

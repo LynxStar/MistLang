@@ -268,9 +268,21 @@ abstract Collection
 Generic constraints work as in C#, with additional ownership/substructural constraints (`owned`, `linear`, `affine`, `relevant`):
 
 ```mist
-public class OwnedBox<T> where T : owned { }
-public class LinearBox<T> where T : linear { }
+public owned class OwnedBox<T> where T : owned
+{
+    T Value;
+    public OwnedBox(owned T value) { this.Value = value; }
+}
+
+public linear class LinearBox<T> where T : linear
+{
+    T Value;
+    public LinearBox(owned T value) { this.Value = value; }
+}
+
 public class Clonable<T> where T : IClonable<T> { }
 ```
+
+A field of a type parameter constrained `owned`, `linear` or `affine` holds an owned value, so only an owned type may declare one. An owned type supplied for an unconstrained type parameter is refused (`List<Engine>` is MIST0536): generic code over an unconstrained `T` treats its values as shared references. A `linear` or `affine` argument needs a `linear` or `affine` constraint.
 
 For the full ownership and drop-semantics model, see `mist-ownership.md`.

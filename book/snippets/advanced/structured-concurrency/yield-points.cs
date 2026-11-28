@@ -15,21 +15,25 @@ async System.Threading.Tasks.Task<int> SlowCompute()
 async System.Threading.Tasks.Task Main()
 {
     System.Threading.Tasks.Task<int> task = SlowCompute();
+    var __e1310 = true;
     try
     {
-        var __e1310 = System.Threading.Tasks.Task.Yield();
+        var __e1311 = System.Threading.Tasks.Task.Yield();
         try
         {
-            int result = await task;
+            int result = await MistOwnership.Handed(task, ref __e1310);
             System.Console.WriteLine(result.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
         finally
         {
-            await __e1310;
+            await __e1311;
         }
     }
     finally
     {
-        await task;
+        if (__e1310)
+        {
+            await task;
+        }
     }
 }

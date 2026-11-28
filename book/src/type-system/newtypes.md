@@ -198,7 +198,7 @@ Only the receiver changes. A static member the body names belongs to the type wh
 {{#endtab }}
 {{#endtabs }}
 
-The three casts into `Jaguar` count `made` to 3 in `Jaguar`'s statics, while the cast back counts 1 in `Tiger`'s. The last of them initializes an owned binding, and a cast that runs a `Clone` body already hands over a value nothing else holds -- what that `Clone` returns -- so the binding takes it as it is rather than cloning it a second time (see [Implicit Cloning](../advanced/ownership.md#implicit-cloning)). In the emitted C#, each conversion is an operator on the newtype whose parameter stands for `this`, and a member C# would refuse from the newtype -- a private field of `Tiger` -- is reached through an `UnsafeAccessor` declared beside it.
+The three casts into `Jaguar` count `made` to 3 in `Jaguar`'s statics, while the cast back counts 1 in `Tiger`'s. Each cast runs one `Clone` body and nothing more: `Tiger` and `Jaguar` are ordinary types, so their `Clone` returns a fresh `Tiger` or `Jaguar` rather than an `owned` one (see [Clone](../advanced/ownership.md#clone)), and no destination of an ordinary type clones a value a second time. In the emitted C#, each conversion is an operator on the newtype whose parameter stands for `this`, and a member C# would refuse from the newtype -- a private field of `Tiger` -- is reached through an `UnsafeAccessor` declared beside it.
 
 A class with no `IClonable` of itself, including one that only inherits `IClonable` of a base, defines no copy, and a cast either way is refused:
 

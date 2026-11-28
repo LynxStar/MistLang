@@ -2,13 +2,23 @@
 
 Ownership in Mist is a way to guarantee that a value has exactly one owner. An owned value is the sole, unique reference to its entire object graph — no other binding aliases it, and no one can mutate it behind your back. The compiler tracks ownership at every point in your program and rejects code that would create a second owner or use a value after it has been given away.
 
-The defining idea is that **ownership is a property of a binding, not of a type**. Any non-substructural type — whether it is a plain class, a struct, or a type the author marked `owned` — can be held in an `owned` binding and gain unique-ownership tracking. You do not need to design a type up front to participate in ownership; you opt in at the point where you declare the variable.
+The defining idea is that **ownership is a property of a type**. A type declared `owned` is an **owned type**: every value of it is owned from the moment it is created, and everything it holds is owned too or cannot change. Every other type is an **ordinary type**: its values are **shared references**, which any number of holders may reach, and it carries no ownership at all.
 
-The entire system is compile-time. Ownership annotations are erased in the emitted C# — there is no reference counting, no runtime state, and no hidden allocations. The only runtime artifact ownership ever introduces is the occasional `.Clone()` call inserted at a move boundary, which we cover at the end of this chapter.
+Three invariants hold the system together, and every rule in this chapter enforces one of them:
 
-## Binding-Level Ownership
+1. An owned object has exactly one owner, held in exactly one place.
+2. An owned place accepts only an object proven to be owned.
+3. No ownership level (`owned`, `borrowed`, `frozen`, `readonly ref`) is granted unless the source's state proves it.
 
-You create an owned binding with the `owned` specifier on a variable declaration. The binding guarantees that the variable is the unique owner of the value and its whole object graph.
+Each proof is local. A caller proves it may grant the level it passes; the callee trusts the keyword and does only what that level allows. No rule looks into another function's body or walks an object graph.
+
+The entire system is compile-time. Ownership annotations are erased in the emitted C# — there is no reference counting, no runtime state, and no hidden allocations. The only runtime artifact ownership ever introduces is the occasional `.Clone()` call inserted where an owned value is copied out of a loan, which we cover at the end of this chapter.
+
+## Owned Types
+
+A class or struct declared `owned`, `linear` or `affine` is an owned type (`linear` and `affine` imply `owned`, see [Drop Semantics](./drop-semantics.md)). So is a subclass of an owned type, with or without the modifier, a newtype or alias of one, and an optional, union or tuple that holds one: `Node?` is owned when `Node` is.
+
+A value of an owned type is owned from its creation. You can say so with the `owned` specifier, or leave it to the compiler, which [infers](#the-tier-of-a-local) the same thing for a local initialized from a new value:
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -23,50 +33,16 @@ You create an owned binding with the `owned` specifier on a variable declaration
 {{#endtab }}
 {{#endtabs }}
 
-An owned binding must be initialized with a value that yields unique ownership. There are three sources the compiler accepts directly:
+A value is owned when it comes from one of these sources:
 
 - A constructor call (`new Foo(...)`) — a freshly allocated value that no one else holds.
+- `default(T)`, or a bare `default` when the target type is known — a freshly built, fully independent value graph.
 - A call to a function whose return type is declared `owned` — the callee handed you a fresh value.
+- The result of `Clone()` (see [Clone](#clone)).
 - A move from another owned binding — ownership transfers from the source to the destination (see [Move Semantics](#move-semantics)).
+- The value an [exchange operator](#moving-out-of-a-field-the-exchange-operators) yields.
 
-In addition, a `default(T)` expression (or a bare `default` when the target type is known) counts as a unique-ownership source. `default` produces a freshly allocated, fully independent value graph, so it is equivalent to a constructor call for ownership purposes.
-
-If you try to initialize an owned binding from a reference value that is not uniquely owned and cannot be cloned, the compiler reports an error — the binding cannot prove it is the sole owner. A struct instead follows the field-wise construction rule described under [Owned Fields](#owned-fields).
-
-### Owned Bindings Work for Any Non-Substructural Type
-
-The `owned` specifier is not restricted to types that were designed for it. A plain class, a struct, or an `owned` type can all be held in an owned binding. The type's declaration does not have to mention ownership at all.
-
-Substructural types are the one exception. Types declared `linear`, `affine`, or `relevant` already carry their own usage discipline through drop semantics, so layering ownership tracking on top is neither necessary nor sound. Applying the `owned` binding specifier to a substructural type is a compile error.
-
-Linear and affine structs, including ref structs and constructed structs, move like their class counterparts: initialization or assignment to another local, an `owned` argument, a `with owned` receiver call, storage into an owned field, return, and `Drop()` consume the source binding, so later reads, writes, passes and member accesses are errors even though the backend physically copies the value.
-
-## Method Visibility on Owned Bindings
-
-What you can *do* with a value held in an owned binding depends on whether the value's type opts into the ownership cooperation contract. This is where the distinction between an ordinary (non-owned) type and an `owned` type matters.
-
-### Non-Owned Types Appear Readonly
-
-When a non-owned type is held in an owned binding, the instance appears **readonly** from the binding's perspective. You can call readonly methods — methods that do not mutate any field of the receiver — but mutable methods are hidden. Calling a mutable method is a compile error.
-
-{{#tabs }}
-{{#tab name="Mist" }}
-```mist
-{{#include ../../snippets/advanced/ownership/non-owned-readonly.mist}}
-```
-{{#endtab }}
-{{#tab name="Emitted C#" }}
-```csharp
-{{#include ../../snippets/advanced/ownership/non-owned-readonly.cs}}
-```
-{{#endtab }}
-{{#endtabs }}
-
-The reasoning is that an ordinary type made no promise about how its mutations behave. A mutable method might stash an external alias into a field, quietly breaking the uniqueness guarantee the owned binding depends on. Rather than trust an unverified type, the compiler hides its mutable surface. You still have two safe ways to change the value: declare the type `owned` (the next section), or assign its fields directly under the provenance rule (see [Field Assignment Provenance](#field-assignment-provenance)).
-
-### Owned Types Get Full Access
-
-When a type is declared `owned`, the compiler permits *all* method calls on it in an owned binding — both readonly and mutable. The full mutable surface is available.
+Every method of an owned type is available on an owned binding, readonly and mutable alike. What a lease of the value may call depends on the method's [this-tier](#this-tiers).
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -81,34 +57,117 @@ When a type is declared `owned`, the compiler permits *all* method calls on it i
 {{#endtab }}
 {{#endtabs }}
 
-This is not blind trust. An `owned` type's mutable methods are available precisely because the compiler has *verified* that the type honors its cooperation contract, described next.
+`linear` and `affine` types add a drop discipline on top of ownership. Linear and affine structs, including ref structs and constructed structs, move like their class counterparts: initialization or assignment to another local, an `owned` argument, a `with owned` receiver call, storage into a field, return, and `Drop()` consume the source binding, so later reads, writes, passes and member accesses are errors even though the backend physically copies the value. A `relevant` type is not owned: it is an ordinary type whose values are shared references.
 
-## The Cooperation Contract
+### Ordinary Types Are Shared References
 
-Declaring a type `owned` is a behavioral promise: the type author guarantees that every mutation inside the type maintains ownership invariants. Concretely, every field assignment inside the type's methods and constructors must come from an owned source.
-
-The compiler enforces this contract at the type's definition site. For each assignment `this.field = source` inside an `owned` type, the source must be one of: a move from an owned parameter or binding, a constructor call, a call returning an owned value, a `default` expression, or a value that can be cloned via `IClonable<T>`. A primitive or a struct holding nothing changeable needs no extra work. A struct that holds objects follows the field-wise construction rule below.
+A value of an ordinary type is a shared reference. Assigning it to another local gives a second reference to the same object, and a change through one is visible through the other:
 
 {{#tabs }}
 {{#tab name="Mist" }}
 ```mist
-{{#include ../../snippets/advanced/ownership/cooperation-contract.mist}}
+{{#include ../../snippets/advanced/ownership/shared-references.mist}}
 ```
 {{#endtab }}
 {{#tab name="Emitted C#" }}
 ```csharp
-{{#include ../../snippets/advanced/ownership/cooperation-contract.cs}}
+{{#include ../../snippets/advanced/ownership/shared-references.cs}}
 ```
 {{#endtab }}
 {{#endtabs }}
 
-If a method or constructor in an `owned` type assigns a field from a non-owned source that cannot be cloned — for example, storing an unverified parameter directly into a field — the compiler reports a contract violation, naming the method, the field, and the offending source. The fix is to make the parameter `owned`, clone it, or construct a fresh value.
+The compiler cannot know how many holders a shared reference has, so it assumes the worst case, and an ownership keyword on one would promise something it cannot prove. `owned`, `borrowed`, `borrowed ref` and `frozen` on a local, parameter, return or field of an ordinary type are refused:
 
-An `owned` type additionally enforces a **field-type restriction**: every field must have a type that is another `owned type`, implements `IClonable<T>`, or is an unchangeable value type. A struct that holds a changeable object needs an owned or clonable type, as a class does. This guarantees full ownership of the entire object graph. See [Owned Fields](#owned-fields) for details. The `owned` modifier applies to classes and structs; applying it to an abstract type is an error.
+```text
+error MIST0554: Local 'c' is written 'owned', but its type 'Counter' is an ordinary type: only an owned type can be owned, borrowed or frozen. Remove 'owned', or declare the type 'owned'.
+```
 
-## Field Assignment Provenance
+`readonly ref` stays available on an ordinary type as a readonly alias of a storage location, as [Ref Parameters](./ref-parameters.md) describes; there it grants no ownership. When you need one holder for an object of your own type, declare the type `owned`.
 
-Beyond method calls, you can update a field of an owned-bound instance directly with an assignment. This is the mechanism that lets even non-owned types in owned bindings have their state changed safely. The rule is **provenance**: the source of a field assignment on an owned binding must itself be owned.
+`int` and the other primitives are owned types that cannot change, and a `string` cannot change either, so a copy of one is a value of its own. Such a **copyable** value — a value of a type that cannot change, is not `linear` or `affine`, and has no `Drop()` — needs no tier and is never restricted by the rules below.
+
+## A Changeable Owned Value Is Never a Shared Reference
+
+An owned value cannot be handed to anything that would hold it as a shared reference, whether it comes from a local, a field or `this`. A local, parameter or field typed as an ordinary type — an interface or other abstract type, `unknown`, a `Func`, or a type parameter not constrained `owned`, `linear` or `affine` — is such a destination:
+
+```text
+error MIST0486: Cannot hand 'e', an owned value of type 'Engine', to 'unknown': there it would be a shared reference, and an owned value has exactly one holder.
+```
+
+The refusal changes nothing about the source, which stays owned. For the same reason, every parameter of a changeable owned type states its tier, and every result of one is `owned`:
+
+```text
+error MIST0555: Parameter 'e' of 'Look' has the owned value type 'Engine' but no tier. Write one of 'owned', 'borrowed', 'borrowed ref', 'frozen' or 'readonly ref'.
+```
+
+| Tier | What the callee gets | The caller afterwards |
+|---|---|---|
+| `owned` | the value itself: a move | the binding is dead |
+| `borrowed` | the object, to read and change, for the call | gets the same object back |
+| `borrowed ref` | the storage location: it may leave a different value there | holds whatever the callee left |
+| `frozen` | the object, to read, guaranteed unchanged for the call | unchanged |
+| `readonly ref` | a live readonly view | unchanged by the callee |
+
+[Ref Parameters](./ref-parameters.md) covers `readonly ref`, `borrowed` and `borrowed ref`, and [Readonly Contexts](./readonly-contexts.md) covers `frozen`. An owned struct satisfies every tier. A `borrowed` one is passed as a copy, which is a clone, and a `linear` or `affine` one is lent as its location instead, since a copy would be a second holder. `Vec2` below holds only `int` fields, so every copy of it is a value of its own, and the caller's `v` is untouched by all four calls:
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/ownership/value-types.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/ownership/value-types.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+A member with no position for a tier cannot take or give a changeable owned value: a property, an indexer, a lambda's parameter, a local function's result, and an operator or cast parameter where the grammar takes no ownership specifier. A static field cannot hold one either, since a static is reachable from everywhere.
+
+**The .NET boundary.** Mist can prove nothing about .NET code, which may keep any reference it is given. So passing an owned value to a parameter a .NET member declares is a move, whatever the parameter's type; to keep the original, pass a `Clone()`. Calling a .NET member on an owned value is refused, `ToString` and the call an interpolation hole makes included, because lending the receiver proves nothing to .NET; declare a Mist member that does the work instead:
+
+```text
+error MIST0596: Cannot call .NET member 'ToString' on 'f', an owned value of type 'Engine': .NET code may keep the object it runs on, and lending it proves nothing to .NET. Declare a Mist member on 'Engine' that does this instead.
+```
+
+A .NET member that returns a value of an owned type is refused too, since nothing proves the value unique, unless the type is an intrinsic whose contract the emitter supplies, such as `ValueTask<T>`.
+
+**Async members.** A `Task<T>` may be awaited more than once, and each await hands out the same result, so an async member cannot return an owned value (`MIST0600`). A lease passed to an async member lasts until the task that call produces is awaited.
+
+## Fields of an Owned Type
+
+Every field of an owned type is owned, with or without the keyword, so the type owns its whole graph. That needs a rule for the field's type: every field of an owned type must be another owned type, a type whose values cannot change, or a type parameter constrained `owned`, `linear` or `affine`.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/ownership/field-type-restriction.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/ownership/field-type-restriction.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+A field of any other type is refused at the field. The judgment reads the field type's own declaration, never the owner's use of it:
+
+```text
+error MIST0237: Field 'Look' of owned type 'Heading' has type 'Style', which is an ordinary type, neither owned nor unchangeable. Every field of an owned type must be an owned type, an unchangeable type, or a type parameter constrained 'owned', 'linear' or 'affine', so that the owned type owns its whole graph.
+```
+
+An array, `List<T>` and the other generic containers are ordinary types, so for now an owned type holds no array or list field, and a list holds no owned values. The `owned` modifier applies to classes and structs; applying it to an abstract type is an error. An owned type cannot name an ordinary base class, since inside the base's members `this` would be a shared reference.
+
+### Field Assignment Provenance
+
+Because every field of an owned type is owned, every value written into one must be proven owned. The rule is **provenance**, and it treats a field write exactly like an owned binding's initializer:
+
+- A constructor call, an owned-returning call, a `Clone()` result, a move from an owned binding, or a `default` expression — accepted as owned.
+- A copyable value, such as a primitive or a `string` — accepted directly.
+- A lease of an owned value whose type implements `IClonable<T>` — accepted, with an implicit `.Clone()` inserted.
+- Anything else is a compile error.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -123,237 +182,162 @@ Beyond method calls, you can update a field of an owned-bound instance directly 
 {{#endtab }}
 {{#endtabs }}
 
-The provenance rule treats sources exactly like an owned binding initializer:
+The same rule binds the type's own methods and constructors. Declaring a type `owned` is a promise that every field assignment inside it comes from an owned source, and the compiler checks the promise at each assignment: an `owned` parameter moves its value in, and a constructor call is fresh.
 
-- A constructor call, an owned-returning call, a move from an owned binding, or a `default` expression — accepted as owned.
-- A primitive or an unchangeable struct — accepted directly. Any other struct is constructed from its fields: plain fields may share, while owned fields holding changeable objects move from an owned source or clone from a shared source. This includes owned fields nested in structs and tuples; a required clone that cannot be made is an error naming the field and its type.
-- A non-owned reference value that implements `IClonable<T>` — accepted, with an implicit `.Clone()` inserted.
-- Anything else — a non-owned reference with no way to become owned — is a compile error.
-
-This single rule is why field assignment is safe even on a non-owned type's instance: the assignment cannot smuggle an external alias into the owned graph, because the source must already be (or become) owned.
-
-## Owned Fields
-
-So far, ownership has been about the *binding* — `owned var x` makes the entire value graph of `x` uniquely owned. But what about the individual fields inside an object? The `owned` modifier can be placed on a field declaration to opt that specific field into ownership semantics, regardless of whether the containing type is itself an `owned type`.
-
-This unlocks **jagged ownership**: some fields of an object participate in ownership discipline (provenance-checked writes, extraction only through owned bindings) while other fields remain freely shared. You get the safety of ownership exactly where you need it, without forcing the entire type to be declared `owned`.
-
-### Owned Field Declaration
-
-Mark a field with the `owned` specifier to make it ownership-protected:
-
+{{#tabs }}
+{{#tab name="Mist" }}
 ```mist
-public class Document
-{
-    // This field is ownership-protected
-    public owned string Content;
+{{#include ../../snippets/advanced/ownership/cooperation-contract.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/ownership/cooperation-contract.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
 
-    // This field is freely shared — no ownership tracking
-    public int Version;
+A static read is never an owned source, so a static's object can never be written into an owned graph, and a constructor cannot store a shared reference it was handed. The fix for a refused write is to take the value `owned`, clone it, or construct a fresh one.
 
-    public Document(owned string content, int version)
-    {
-        this.Content = content;
-        this.Version = version;
-    }
-}
+### No Owned Values in Ordinary Types
+
+An ordinary type holds no changeable owned value: such a field is refused with `MIST0531`. An ordinary object is itself a shared reference, so an owned field reached through it could be reached by every holder of its parent, and nothing could trust it to have one owner. An owned field is worth something only when its parent is always owned, and a type whose instances are always owned is exactly an owned type. Where a type needs owned fields, declare it `owned`.
+
+```text
+error MIST0531: Field 'Spare' of 'Garage' has owned value type 'Engine', but 'Garage' is not an owned type, and an ordinary type holds no owned value. Declare 'Garage' 'owned', or change the field's type.
 ```
 
-An `owned` field enforces two rules:
+## Moving Out of a Field: The Exchange Operators
 
-1. **Provenance on writes** — any value written into the field must come from an owned source (a constructor call, a move from an owned binding, an owned-returning function, or a clone via `IClonable<T>`). This is the same provenance rule as field assignment on owned bindings, but now it applies to the specific field at all times. Where the source is a shared value of a clonable type, the compiler inserts the `.Clone()` itself — at a field initializer, in a constructor or method assignment, and in an object initializer — so the field receives an independent copy. A shared reference whose type cannot be cloned is refused at the write; a struct follows the field-wise construction rule.
-2. **Extraction requires an owned parent** — moving out of, borrowing, freezing, or taking a readonly ref of the field is only permitted when the parent binding is owned. Through a shared parent, you can write (with provenance) and read: a read of a clonable field through a shared parent is compiled as a clone, and a read of a field whose type cannot be cloned is refused, since the only way to hand it out would be to alias it.
+A field is never left empty. Moving an owned value out of a field, or out of a `borrowed ref` parameter, with an ordinary read is refused:
 
-The `owned` modifier is valid on fields of reference types and value types. A struct copied into an owned field is a construction from its fields: plain fields may share their objects, and owned fields holding changeable objects, including those nested in structs or tuples, move from an owned source or clone from a shared source. If a required clone is unavailable, the copy is refused. On a primitive or a struct holding nothing changeable, `owned` needs no additional copying. Static fields cannot be marked `owned` — ownership requires an instance-level owner.
-
-### Jagged Ownership
-
-The power of owned fields is that ownership can be *partial*. A type doesn't need to commit fully to being an `owned type` — it can protect specific fields while leaving others freely aliasable:
-
-```mist
-// Non-owned type with selective ownership protection
-public class Connection
-{
-    // Protected — only mutated through ownership
-    public owned Socket Handle;
-
-    // Freely shared — anyone can read or write
-    public string Label;
-    public int RetryCount;
-}
+```text
+error MIST0584: Cannot move out of 'this.main': a field or a 'borrowed ref' parameter is never left empty. Take its value with ':=', replace it with '=:', or copy it with 'Clone()'.
 ```
 
-Through an owned binding to a `Connection`, you get full access to all fields including the owned `Handle`. Through a shared binding, you can still write to `Handle` (provided you supply an owned source) and clone-read it (if the type is `IClonable`), but you cannot move it out or take a reference to it. The non-owned fields `Label` and `RetryCount` are unrestricted regardless of binding tier.
+A value leaves a field only through one of three **exchange operators**, each of which puts a value in as it takes one out:
 
-This jagged pattern is the common case — most types have a mix of "sensitive state that must not be aliased" and "metadata that can be freely shared."
+- **Swap**, `a :=: b;`, exchanges the contents of two locations of the same type.
+- **Take**, `a := b;`, moves `b`'s value into `a` and leaves `b`'s default behind, so `b`'s type must have a default. An optional always has one, `void`. `a` may be a new local: `owned Node? top := this.head;`.
+- **Replace**, `slot =: value`, is an expression: it stores `value` in the slot and yields the slot's old value. It has the precedence of `=` and associates to the right, so `old = s =: v` is `old = (s =: v)`.
 
-### The This-Tier System
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/ownership/exchange-operators.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/ownership/exchange-operators.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
 
-When a method touches owned fields, the compiler needs to know what level of access the caller must provide. Rather than the blunt "hide all mutable methods" rule, owned fields use a precise **this-tier** system.
+`Push` takes the old list out of `head`, leaving `void`, and builds the new node around it. `Pop` takes the top node out, then swaps its `Next` into `head`. `Rotate` replaces the current page with a new one and returns the old one, which the caller now owns. The program prints:
 
-The compiler infers the minimum ownership tier required on `this` for each method by analyzing its body:
+```text
+popped 3, then 2
+finished page 1, writing page 2
+swapped: 20, 10
+```
 
-- A method that **writes to** or **moves out of** an owned field requires at least `borrowed` access.
-- A method that **freezes** an owned field requires at least `frozen` access.
-- A method that only **reads** owned fields requires at least `readonly ref` access.
-- A method that doesn't touch owned fields requires no tier — it's callable from any binding.
+Each operand is a storage location named from the current scope: a local, a parameter, a field path or an array element. A property or an indexer is a call, not a location, so it is not an operand, and a location outside the current scope is reached only through a [`borrowed ref`](./ref-parameters.md#borrowed-ref-parameters) parameter. For an owned value, each location an operator takes from must be an owning slot that is live and writable, and the value put in must be proven owned. For an ordinary type no ownership rule applies, so `slots[0] :=: slots[1]` on an `int[]` simply swaps two elements.
+
+A value an operator ends, whether the old value of a take's receiver or a replace result nobody uses, ends there as it would at the end of its scope: a [linear](./drop-semantics.md#linear-types) value is dropped at that point. After an operator writes a location, the compiler forgets what it knew about the location's contents, as it does after `=`.
+
+Inside a type's own `Drop()`, the whole object is being consumed, so its fields may be moved out directly. Awaiting a task held in a field is a move out of that field, so a task field that is awaited is declared optional and taken first: `owned ValueTask<int>? pending := this.Pending;`.
+
+## This-Tiers
+
+A method of an owned type works on `this`, which is owned too, so each method states — or the compiler infers — the minimum ownership tier it needs on its receiver. That **this-tier** decides which bindings may call it.
+
+The compiler infers the tier from the method's body:
+
+- A method that **writes to** a field, or exchanges one, requires at least `borrowed` access.
+- A method that **freezes** a field requires at least `frozen` access.
+- A method that only **reads** fields requires `readonly ref` access, which every binding satisfies.
 
 If a method calls a helper on `this`, the helper's tier requirement composes transitively: calling a `borrowed`-requiring helper makes the outer method also require `borrowed`. Passing `this` to a parameter composes the same way: a method that lends `this` to a `borrowed` parameter requires `borrowed` access, and one that lends it to a `frozen` parameter requires `frozen`. A method whose declared tier is lower than such a lend is refused at the lend, as a method declared `with frozen` cannot pass `this` where `borrowed` is needed. Inside a constructor `this` is owned, so a constructor may lend it at any tier.
 
+{{#tabs }}
+{{#tab name="Mist" }}
 ```mist
-public class Account
-{
-    public owned int Balance;
-
-    // Inferred: requires 'borrowed' (writes to owned field)
-    public void Deposit(owned int amount)
-    {
-        this.Balance = this.Balance + amount;
-    }
-
-    // Inferred: requires 'readonly ref' (only reads owned field)
-    public string Summary()
-    {
-        return $"Balance={Balance}";
-    }
-}
+{{#include ../../snippets/advanced/ownership/this-tier-inference.mist}}
 ```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/ownership/this-tier-inference.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
 
-At the call site, the compiler checks that the receiver's binding tier satisfies the method's requirement:
+At the call site, the compiler checks that the receiver's tier satisfies the method's requirement:
 
 | Caller binding | Can call methods requiring |
 |---|---|
-| `owned` | Any tier (None, ReadonlyRef, Frozen, Borrowed, Owned) |
-| `borrowed` | None, ReadonlyRef, Frozen, Borrowed |
-| `frozen` | None, ReadonlyRef, Frozen |
-| `readonly ref` | None, ReadonlyRef |
-| shared (no tier) | None only |
+| `owned` | Any tier (ReadonlyRef, Frozen, Borrowed, Owned) |
+| `borrowed` | ReadonlyRef, Frozen, Borrowed |
+| `frozen` | ReadonlyRef, Frozen |
+| `readonly ref` | ReadonlyRef |
 
-A shared binding can call `Summary()` (no ownership needed) but cannot call `Deposit()` (requires `borrowed`). An owned binding can call both.
+The frozen lease in `Report` can call `Summary()` but not `Deposit()`; the owned `acct` can call both. A method of an ordinary type has no this-tier: its `this` is a shared reference, like every other value of the type.
 
 ### Explicit `with` Annotation
 
 Sometimes you want to declare a method's this-tier explicitly rather than relying on inference. Use the `with` clause:
 
+{{#tabs }}
+{{#tab name="Mist" }}
 ```mist
-public class Resource
-{
-    public owned Handle Data;
+{{#include ../../snippets/advanced/ownership/with-annotation.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/ownership/with-annotation.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
 
-    // Explicitly declares frozen tier
-    public string Peek() with frozen
-    {
-        return Data.Describe();
-    }
+The `with` annotation overrides inference. If you declare a tier that is *less* restrictive than what the body actually needs (e.g., `with frozen` but the body writes to a field), the compiler reports `MIST0232`. Over-constraining is always valid — you can declare `with owned` on a method that only reads, if you want to communicate that calling it consumes the receiver.
 
-    // Explicitly declares owned tier — consumes the receiver
-    public Handle Consume() with owned
-    {
-        return this.Data;
-    }
-}
+A method declared `with owned` consumes `this`: the caller's binding is moved into the method and becomes dead after the call, as `res` is after `Retire()`. This is analogous to passing the receiver as an `owned` parameter.
+
+## The Tier of a Local
+
+You rarely write a tier on a local. A local of an owned type declared with `var`, or with its type and no tier, gets one inferred from its uses, and it is always one of `owned`, `borrowed`, `frozen` or `readonly ref`. It is never a shared reference. A local of an ordinary type is always a shared reference, and nothing is inferred for it.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/ownership/ownership-inference.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/ownership/ownership-inference.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+A local initialized from a new value, such as `counter`, is owned. A local initialized from another one takes the value only if that is consistent with every use of both: `last` is owned, and the move leaves `counter` dead, because `counter` is not used again. Where the source is used again, the local is a lease of it instead, at the weakest tier its own uses need: `view` only reads, so it is a `readonly ref` lease, and `editor` changes the counter, so it is `borrowed`. A lease lasts until the end of the block that declares it, so each sits in a block of its own, and `counter` is usable again after each block. `first` and `second` are shared references to one `Label`, so the change through `second` shows through `first`. The program prints:
+
+```text
+view=Counter(1)
+after editor=Counter(2)
+last=Counter(3)
+first=final, second=final
 ```
 
-The `with` annotation overrides inference. If you declare a tier that is *less* restrictive than what the body actually needs (e.g., `with frozen` but the body writes to an owned field), the compiler reports an error. Over-constraining is always valid — you can declare `with owned` on a method that only reads, if you want to communicate that calling it consumes the receiver.
+The compiler infers every local of a function together, since `var y = x` constrains both. An explicit tier, such as `owned var x = ...`, overrides inference and is checked against every use. If no tier fits a local's uses, the compiler reports the first use that its source cannot grant:
 
-A method declared `with owned` consumes `this`: the caller's binding is moved into the method and becomes dead after the call. This is analogous to passing the receiver as an `owned` parameter.
-
-### The `owned type` Field-Type Restriction
-
-When a type is declared `owned`, the compiler implicitly treats **all** its instance fields as `owned`. This means every field gets provenance enforcement and extraction restrictions automatically — you don't need to mark each one.
-
-But `owned type` goes further with a **field-type restriction**: every field of an `owned type` must have a type that is:
-
-- Another `owned type`, or
-- A type implementing `IClonable<T>`, or
-- An unchangeable value type: a primitive, or a struct none of whose fields holds a changeable object. A struct holding one must instead be owned or clonable, just like a class.
-
-This guarantees that `owned type` provides **full** ownership of the entire object graph. No field can hold an arbitrary shared reference that might alias external state.
-
-```mist
-// Valid: all fields satisfy the restriction
-owned class Vault
-{
-    public owned string Secret;     // String implements IClonable<String>
-    public int AccessCount;         // Value type — always accepted
-    public owned Vault Inner;       // Another owned type — accepted
-}
-
-// Invalid: Widget is not owned and not IClonable
-// owned class Broken
-// {
-//     public Widget data;  // ERROR: MIST0237
-// }
+```text
+error MIST0569: No ownership tier fits local 'x': this use needs borrowed access, and no tier from owned to readonly ref that its value can grant gives it.
 ```
 
-The restriction is evaluated after `IClonable<T>` auto-derivation, so types that become clonable through the derivation mechanism are accepted. A field type whose own plain field holds a changeable object does not derive (see [Auto-Derivation](#auto-derivation)), so it is refused here too.
-
-### Solving Static Aliasing and Non-Owned Constructors
-
-Owned fields solve two long-standing problems directly through their provenance enforcement:
-
-**The static aliasing problem**: A static field holds a shared reference. Without owned fields, code could read a static and store it into a field of an owned object, silently introducing an external alias into the owned graph. With owned fields, the provenance rule blocks this: a static read is not an owned source, so writing it into an owned field is a compile error.
-
-**The non-owned constructor problem**: A constructor of a non-owned type might store its parameters into fields without provenance checking. When that type is later held in an owned binding, those fields might contain shared references. With owned fields, the provenance rule applies at the field level — if a field is `owned`, every assignment to it (including in constructors) must come from an owned source, regardless of the containing type's status.
-
-Both problems dissolve because the `MoveBoundaryResolver` applies uniformly to all owned-field assignments. No special case is needed — the rule is simply "to write into an owned field, provide an owned value."
-
-### Per-Field State Tracking and Partial Moves
-
-When an instance is held in an owned binding, each owned field has its own independent ownership state. You can move a value out of one field while leaving sibling fields untouched:
-
-```mist
-public class Pair
-{
-    public owned string Left;
-    public owned string Right;
-}
-
-owned var p = new Pair("alpha", "beta");
-
-// Move Left out — Left enters Moved state, Right is still Live
-owned var extracted = p.Left;
-
-// Sibling field is unaffected
-Console.WriteLine(p.Right);  // fine — Right is Live
-
-// Restore Left by writing a new owned value
-p.Left = "restored";  // Left returns to Live
-```
-
-**State transitions for fields** mirror the standard ownership states: Live, LentReadonly, LentFrozen, LentRef, and Moved. Each field transitions independently.
-
-**Reading into a shared destination is a move**: `var x = p.Left` moves the value out of `Left` (the field enters Moved), and so does passing `p.Left` to an owned parameter or storing it into another owned field. Reading it into an *owned* binding is different when the field's type implements `IClonable<T>`: the compiler inserts a `.Clone()` there, the binding gets an independent copy and the field stays Live. For a copy anywhere else, write `p.Left.Clone()` yourself. A field whose value cannot change, such as a `string`, is never tracked: reading it is a copy.
-
-**Leases on a field** work as leases on a binding do. `frozen var f = p.Left` leaves `Left` lent frozen until the block that declared `f` ends: `Left` may be read and frozen again but not written, borrowed or moved, while `Right` is untouched. A `borrowed` lease locks the field entirely for its duration. A lease on the parent constrains every field in the same way.
-
-**Composite state** restricts whole-object operations. The parent's composite state is the most restrictive state among all its owned fields. If any field is Moved or lent borrowed, you cannot pass the parent as a whole to another binding or parameter — the object is incomplete, and even a plain read of the whole is refused. If a field is lent frozen, the parent may still be read, frozen or viewed as a whole, but not moved, borrowed or written. You can always access sibling fields and restore the moved field.
-
-**Method calls look at the fields they touch**: calling a method on the parent is refused when the method reads or writes an owned field that is moved or lent borrowed, or writes one that is lent frozen, counting the fields its helpers reach on `this`. A method that touches only Live fields is callable while a sibling is out.
-
-**Sibling independence**: field A being borrowed does not prevent operations on field B. Each field is tracked independently. The composite state only restricts operations on the parent *as a whole*.
-
-**Field restoration**: writing a new owned value into a Moved field brings it back to Live. The parent binding itself remains alive (addressable on the stack) even when its composite state is Moved — this is what makes restoration possible.
-
-### Ownership Inference on Local Bindings
-
-With owned fields and the this-tier system in place, the compiler can often determine the right ownership tier for a local variable without an explicit annotation. When you declare a variable with `var`, the compiler infers the minimum tier that satisfies all uses:
-
-```mist
-// Inferred as 'owned' — new yields ownership, and Deposit requires borrowed
-var acct = new Account("Alice", 100);
-acct.Deposit(50);  // requires borrowed → var infers owned (which satisfies borrowed)
-
-// Inferred as 'shared' — no ownership operations needed
-var label = "hello";
-var alias = label;  // both coexist, no move → shared
-```
-
-The inference algorithm tries tiers from most permissive to least: `owned` → `borrowed` → `frozen` → `readonly ref` → `shared`. It selects the first tier that doesn't produce a contradiction. `shared` is always a valid fallback — it never conflicts because it imposes no restrictions.
-
-The inference operates within a single function scope and computes a fixed-point over all `var` bindings simultaneously. Variables that depend on each other's tiers (e.g., `var y = x` constrains both) are resolved together.
-
-If you want a specific tier for documentation or API clarity, use an explicit specifier: `owned var x = ...`. Explicit annotations override inference and are validated against all uses — if you declare `owned` but the variable is used in a way that contradicts ownership, the compiler reports an error.
+That local was initialized from a `frozen` parameter, which cannot lend `borrowed` access, and then changed. A `with` binding of an owned value is an owned local of its context.
 
 ## Move Semantics
 
@@ -374,40 +358,53 @@ Ownership can be transferred from one binding to another. This is a **move**: af
 
 A move happens whenever an owned value flows to a new home:
 
-- Assigning an owned binding to another binding (`owned var y = x;` or `var y = x;`) moves ownership; `x` becomes dead.
-- Passing an owned binding to a parameter declared `owned` moves ownership into the callee.
+- Assigning an owned binding to another owned binding (`owned var y = x;`, or `var y = x;` where `y` is [inferred](#the-tier-of-a-local) owned) moves ownership; `x` becomes dead.
+- Passing an owned binding to a parameter declared `owned`, or to any parameter a .NET member declares, moves ownership into the callee.
 - Returning an `owned` value transfers ownership to the binding at the call site.
+- `x is owned T t` moves `x` into `t` when the pattern matches (see [Type Patterns](#type-patterns-on-owned-values)).
 
-After a move, reading, writing, passing, or taking a reference to the moved binding produces a **use-after-move** error that names the binding, where it was moved, and where the invalid access happened.
+After a move, reading, writing, passing, or taking a reference to the moved binding is a **use-after-move** error:
+
+```text
+error MIST0227: Variable 'e' has been moved and cannot be accessed here.
+```
 
 Moves interact with control flow. If a binding is moved in one branch of a conditional but not another, it is treated as moved at the join point after the conditional. Moving a binding inside a loop body is an error unless the binding is reassigned a new owned value within the same iteration after the move.
 
-A move is only permitted when the binding is **Live** — the sole owner with exclusive access. If the binding currently has an outstanding lend (it is lent as `borrowed`, `frozen`, or `readonly ref`), moving it is rejected until the lend returns. This is part of the broader ownership state machine that governs lending, which is covered in [Readonly Contexts](readonly-contexts.md).
-
-Passing an owned binding to an *ordinary* parameter — one declared neither `owned` nor `borrowed`, `frozen` or `readonly ref` — is not a move, but it is a handoff: the callee may keep what it was given, so the compiler no longer treats the binding as the only holder of its value. The binding stays usable, and so does its value: you can read it, mutate it and pass it again. What it can no longer do is make an ownership claim — move into another `owned` binding, an `owned` parameter, an `owned` field or a `with owned` receiver, or be returned from an `owned`-returning method — until it is reassigned a fresh owned value. The same holds for an `owned` field of an owned binding handed to such a parameter: the holder cannot be moved or returned owned until that field is written afresh. A lent parameter gives the value back when the call returns and leaves the binding Live; a value of a type that cannot change, such as a `string`, is never affected.
-
-```text
-error MIST0263: 'Make' returns owned but this value is not: 'c' was handed to parameter 'c' of 'Keep' without a move, so another holder may still reach it.
-```
+A move is only permitted when the binding is **Live** — the sole owner with exclusive access. If the binding currently has an outstanding lend (it is lent as `borrowed`, `frozen`, or `readonly ref`), moving it is rejected until the lend returns. This is part of the broader ownership state machine that governs lending, which is covered in [Readonly Contexts](readonly-contexts.md). Moving out of a field is not a move of this kind at all: a field gives up its value only through an [exchange operator](#moving-out-of-a-field-the-exchange-operators).
 
 In the emitted C#, a move is just an ordinary assignment. There is no nulling of the source and no runtime move tracking — the safety was all proven at compile time.
 
-## IClonable: Bridging Shared to Owned
+## Type Patterns on Owned Values
 
-Sometimes you have a value that is *not* owned — a shared reference, or a value lent to you — and you need to produce an owned value from it. The bridge is the standard-library abstract type `IClonable<T>`:
+A type test on an owned value lends it by default, so the scrutinee stays usable after the test. `x is T name` binds `name` as a lease of `x` for the pattern's scope, at the tier through which `x` is reached, capped at `borrowed`: a test on an owned local lends it `borrowed`, one on a `frozen` parameter lends it `frozen`. To move the value instead, write `x is owned T name`: on a match, `x` is consumed in that branch and `name` owns the value.
 
+{{#tabs }}
+{{#tab name="Mist" }}
 ```mist
-abstract IClonable<T>
-{
-    owned T Clone();
-}
+{{#include ../../snippets/advanced/ownership/type-patterns.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/ownership/type-patterns.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+`Issue` returns a union, `Ticket | string`, which is owned because a `Ticket` is. The first test lends the ticket to `seen`, which may change it, and `issued` still owns it afterwards. The second test moves the ticket into `mine`, which can then be passed to `Keep`'s `owned` parameter. The program prints:
+
+```text
+lent: seat 13
+kept seat 13
+refused: no such seat
 ```
 
-`Clone()` returns an `owned T` — a fresh, fully independent value graph. Because the return is owned, the result is exactly what every move boundary needs.
+`is owned` takes its value from an owned local, an owned parameter or a temporary. A field cannot be moved out of with a pattern, any more than with a read; take it with `:=` first. When the scrutinee is itself a temporary, such as a call result, the pattern variable owns the value whichever form you write, since nothing else holds it. A property, positional or `var` subpattern that would bind a changeable owned member, as in `x is Node { Next: var rest }`, is refused: lending a member apart from its parent is not supported. A tuple deconstruction such as `var (a, b) = pair;` consumes the whole tuple and is permitted. Switch expressions follow the same rules.
 
-### Implicit Cloning
+## Clone
 
-You rarely call `Clone()` by hand. Wherever a reference value must move into an owned destination — an owned binding initializer, a field assignment on an owned binding, or an `owned` parameter — and the source is not already owned, the compiler checks whether the source's type implements `IClonable<T>`. If it does, the compiler inserts a `.Clone()` call automatically. If it does not, and the source is not already owned, the compiler reports an error suggesting you implement `IClonable<T>`.
+`Clone()` is how you get a second, independent value. The standard-library abstract type `IClonable<T>` declares it, and an owned type's `Clone()` returns `owned T` — a fresh, fully unique copy. An ordinary type's `Clone()` returns `T`, with no tier, and the value must still be **fresh**: every `return` in its body must be a value the body creates, such as a construction, `default`, an array or collection literal, or another verified `Clone()` result.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -422,23 +419,29 @@ You rarely call `Clone()` by hand. Wherever a reference value must move into an 
 {{#endtab }}
 {{#endtabs }}
 
-Implicit cloning bridges shared references into owned destinations. A struct copy instead constructs a value from its fields, sharing plain objects and cloning owned ones when the source is shared. It applies identically at every move boundary, so you never have to remember different rules for bindings, fields, and parameters.
+A `Clone()` of an ordinary type that hands back an object something else holds is refused:
 
-A source that already owns its value is not cloned again: a construction, a call returning `owned` (an explicit `Clone()` among them), an owned binding, and a cast whose conversion hands over an owned value -- a newtype's conversion that runs a `Clone` body (see [Clonable Class Sources](../type-system/newtypes.md#clonable-class-sources)), or a conversion operator declared `owned`. So `owned Jaguar kept = (Jaguar)tiger;` runs one `Clone`, not two. A newtype's field-by-field copy is not such a source: the copy's fields are still the operand's, so an owned destination clones it once.
+```text
+error MIST0543: 'Clone' of 'Cache' must return a value it creates, and this one is not: field 'Shared' is storage other references reach. A fresh value is a construction, 'default', an array or collection literal, a verified 'Clone()' result, a call to a member whose every return is fresh, or a local holding only such values that nothing else was given.
+```
 
-### Cloning from a Lent Value
+A call to an owned type's `Clone()` names the concrete type or a type parameter constrained `owned`, `linear` or `affine`, and yields an owned value. An owned value never reaches code typed against `IClonable<T>` itself.
 
-When the source is a value held in a lent tier (`borrowed`, `frozen`, or `readonly ref`) whose type implements `IClonable<T>`, the compiler still inserts the implicit clone. Cloning reads *through* the reference to build a fresh value — it does not consume or move the underlying value, so the lender keeps its value after the lend returns. This lets you populate an owned destination from data you were only lent.
+### Implicit Cloning from a Lease
+
+Where a lease of an owned value — a `borrowed`, `frozen` or `readonly ref` binding — must move into an owned destination, such as an owned binding's initializer, a field assignment or an `owned` parameter, the compiler inserts the `.Clone()` call itself when the type implements `IClonable<T>`. That is what `Keep` does above: `owned Tag fresh = lent;` clones the frozen `lent`, and the lender keeps its value after the loan returns. If the type cannot be cloned, the move is refused.
+
+Only a lease is cloned. A construction, an owned return, an owned local and a `Clone()` result are already owned, so they move in as they are and are never cloned a second time. A value of an ordinary type has no owned destination, so it is never cloned implicitly: call `Clone()` yourself, as `note.Clone()` does. Copying an owned struct into an owned place is a construction of a new value from the struct's fields.
 
 ### Auto-Derivation
 
 You do not have to write `Clone()` for most types. The compiler **auto-derives** `IClonable<T>`, supplying the `Clone()`, for a class or struct that declares no `Clone()` of its own — but only where it can tell from the program alone that the copy needs no decision from you. That is the case when every instance field of the type, and of each of its base classes, is one of:
 
 - a field whose type is **unchangeable**: a value type none of whose fields holds anything changeable, `string`, an enum, `void`, or a `readonly` type holding nothing changeable;
-- an **`owned` field** — every field of an `owned type` counts — whose type implements `IClonable<T>`, by declaration, by conformance or by this same derivation;
+- a field of an **owned type** whose type implements `IClonable<T>`, by declaration, by conformance or by this same derivation — every field of an owned type is owned;
 - a field whose type is a **struct or a tuple** each of whose fields meets the same test.
 
-An optional or union field is judged constituent by constituent. The bootstrap value types (`Int32`, `Boolean`, `Float64`, and the rest) and `String` implement `IClonable<T>` as base cases. A generic type is judged with its type arguments substituted, so `Box<int>` can derive where `Box<Style>` does not; a type parameter left unsubstituted qualifies only where its constraints make every argument qualify.
+An optional or union field is judged constituent by constituent. The bootstrap value types (`Int32`, `Boolean`, `Float64`, and the rest) and `String` implement `IClonable<T>` as base cases. A generic type is judged with its type arguments substituted; a type parameter left unsubstituted qualifies only where its constraints make every argument qualify.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -453,19 +456,13 @@ An optional or union field is judged constituent by constituent. The bootstrap v
 {{#endtab }}
 {{#endtabs }}
 
-The derived `Clone()` returns a **fully unique copy**: nothing changeable in the copy is reachable from the original. An object whose `Clone()` is declared rather than derived is copied by calling it, through an abstract type's conformance included.
+`Badge` is ordinary, so its derived `Clone()` returns a fresh `Badge`; `Heading` is owned, and its derived `Clone()` copies its `Style` too. The derived `Clone()` returns a **fully unique copy**: nothing changeable in the copy is reachable from the original. An object whose `Clone()` is declared rather than derived is copied by calling it, through an abstract type's conformance included.
 
-**A field that is not `owned` and holds a changeable object prevents derivation.** Another field may hold the same object, or the field may lead back to the object being cloned, and whether a copy should share or duplicate it is yours to decide. Mark the field `owned` — which also states that it is the only holder — or implement `Clone()` yourself. Otherwise the type is not clonable. An owned destination fed a shared class value of it is refused with an error that names the first field standing in the way and why:
-
-```text
-error MIST0264: Cannot move this value into owned binding 'mine': parameter 'p' is not owned, so the caller may still hold its value; 'Person' cannot be cloned: field 'Home' of 'Person' is not owned and holds 'Address', which can change; make that field 'owned' or give the type a 'Clone()' of its own. ...
-```
-
-Calling `Clone()` on a generic instantiation that does not derive — `Box<Style>` above — is refused with `MIST0506` and the same explanation, and such an instantiation does not satisfy an `IClonable<T>` constraint.
+**A field of an ordinary type that holds a changeable object prevents derivation.** Another holder may reach the same object, or the field may lead back to the object being cloned, and whether a copy should share or duplicate it is yours to decide. Make the field's type an owned type, which the holder must then be too, or implement `Clone()` yourself. Otherwise the type is not clonable, and calling `Clone()` on it is refused with `MIST0506`, naming the first field standing in the way and why. A generic instantiation that does not derive is refused the same way, and does not satisfy an `IClonable<T>` constraint.
 
 #### Subclasses
 
-A class that derives copies the value's **actual class**: a `Dog` held as an `Animal` comes back a `Dog`, typed `owned Animal`. Because of that, a class derives only when it and every subclass, direct or indirect, qualify; a subclass that does not withdraws the derivation from its bases, and the error names it. A subclass that derives has its own `Clone()` returning its own type.
+A class that derives copies the value's **actual class**: a `Dog` held as an `Animal` comes back a `Dog`, typed `Animal` (or `owned Animal` for an owned type). Because of that, a class derives only when it and every subclass, direct or indirect, qualify; a subclass that does not withdraws the derivation from its bases, and the error names it. A subclass that derives has its own `Clone()` returning its own type.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -486,16 +483,15 @@ In the emitted C#, `IClonable<T>` is an ordinary interface with a `Clone()` meth
 
 ## Summary
 
-- Ownership is a property of a **binding** (`owned var`), not of a type. Any non-substructural type can be owned.
-- A **non-owned type** in an owned binding appears readonly — only readonly methods and provenance-checked field assignments are available.
-- An **`owned` type** opts into a cooperation contract the compiler verifies, earning full mutable method access in owned bindings.
-- **Field assignment provenance** requires an owned or cloned source, or a struct constructed from its fields under the field-wise copy rule.
-- **Owned fields** let you protect individual fields with ownership semantics. Writes require provenance; extraction requires an owned parent binding.
-- The **this-tier system** infers per-method access requirements from owned-field usage, replacing blanket method hiding with precise call-site checks. Use `with {tier}` to annotate explicitly.
-- **Jagged ownership** — a type with some fields `owned` and some not — gives you targeted protection without requiring `owned type` on the whole class.
-- An **`owned type`** additionally enforces a field-type restriction: all fields must be owned types, implement `IClonable<T>`, or be unchangeable value types — guaranteeing full graph ownership.
-- **Per-field state tracking** enables partial moves and sibling independence: move one field out while the rest remain accessible, and restore it later.
-- **Ownership inference** on `var` bindings finds the minimum tier satisfying all uses, with `shared` as the ultimate fallback.
+- Ownership is a property of a **type**. A type declared `owned`, `linear` or `affine`, its subclasses, and the optionals, unions and tuples that hold one are owned types; every value of one is owned from its creation.
+- Every other type is **ordinary**: its values are shared references, and `owned`, `borrowed`, `borrowed ref` and `frozen` do not apply to it.
+- A changeable owned value is **never a shared reference**: it is passed with a tier, returned `owned`, moved into .NET, and never handed to an ordinary destination.
+- Every field of an owned type is owned, and its type must be owned, unchangeable or a type parameter constrained `owned`, `linear` or `affine`. An ordinary type holds no owned value.
+- **Field assignment provenance** requires an owned or cloned source for every write into an owned type's field.
+- A value leaves a field only through the **exchange operators** `:=:`, `:=` and `=:`, so a field is never left empty.
+- The **this-tier system** infers per-method access requirements on an owned type's receiver. Use `with {tier}` to annotate explicitly.
+- A local of an owned type with no tier is **inferred** owned, borrowed, frozen or readonly ref, never a shared reference.
 - **Moves** transfer ownership and leave the source dead; using a moved binding is a compile error.
-- **`IClonable<T>`** bridges shared values to owned ones, with the compiler inserting clones implicitly at move boundaries and auto-deriving the abstract type where every field is unchangeable, owned and clonable, or a struct or tuple of such fields.
+- A **type pattern** lends its value unless it says `is owned`.
+- **`Clone()`** of an owned type returns `owned T`, and of an ordinary type a fresh `T`. The compiler clones a lease implicitly where it must become owned, and auto-derives `Clone()` where every field is unchangeable, owned and clonable, or a struct or tuple of such fields.
 - The whole system is compile-time only; the sole runtime artifact is an occasional `.Clone()` call.

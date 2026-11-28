@@ -10,11 +10,24 @@ public linear class Connection
     public void Drop() { Console.WriteLine($"Connection({Id}).Drop()"); }
 }
 
+public relevant class Subscription
+{
+    int Id;
+    bool Dropped;
+    public Subscription(int id) { this.Id = id; this.Dropped = false; }
+    public void Drop()
+    {
+        if (Dropped) { return; }
+        this.Dropped = true;
+        Console.WriteLine($"Subscription({Id}).Drop()");
+    }
+}
+
 // An affine box requires 'where T : affine'
 public affine class AffineHolder<T> where T : affine
 {
     T Value;
-    public AffineHolder(T value) { this.Value = value; }
+    public AffineHolder(owned T value) { this.Value = value; }
     public void Drop() { Console.WriteLine("AffineHolder<T>.Drop()"); }
 }
 
@@ -42,8 +55,9 @@ public class Program
             Console.WriteLine("Linear type in affine box");
         }
 
-        // Linear satisfies relevant: exactly-once ⊆ at-least-once
-        var r = new RelevantHolder<Connection>(new Connection(2));
-        Console.WriteLine("Linear type in relevant box");
+        // A relevant box takes a relevant type. A linear type is owned, and a
+        // relevant box is an ordinary type, which holds no owned value.
+        var r = new RelevantHolder<Subscription>(new Subscription(2));
+        Console.WriteLine("Relevant type in relevant box");
     }
 }

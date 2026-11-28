@@ -2,7 +2,7 @@ using Standard;
 
 namespace Snippet;
 
-public class Handle
+public owned class Handle
 {
     public int Id;
 

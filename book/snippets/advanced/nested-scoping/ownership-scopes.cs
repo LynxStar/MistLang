@@ -34,7 +34,8 @@ public class OwnershipScopeDemo
     {
         Snippet.Resource res = new Snippet.Resource(1);
         {
-            ReadOnly(res);
+            Snippet.Resource view = res;
+            ReadOnly(view);
         }
         res.Update(2);
         System.Console.WriteLine($"after update: {res.Describe()}");

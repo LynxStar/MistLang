@@ -2,7 +2,7 @@ using Standard;
 
 namespace Snippet;
 
-public class Payload
+public owned class Payload
 {
     public int Size;
 

@@ -22,14 +22,7 @@ async System.Threading.Tasks.Task Main()
         {
             int value = await ComputeAsync();
             System.Threading.Tasks.Task<int> promotedTask = System.Threading.Tasks.Task.Run(async () => await ComputePromoted());
-            try
-            {
-                System.Console.WriteLine((await promotedTask).ToString(System.Globalization.CultureInfo.InvariantCulture));
-            }
-            finally
-            {
-                await promotedTask;
-            }
+            System.Console.WriteLine((await promotedTask).ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
         finally
         {

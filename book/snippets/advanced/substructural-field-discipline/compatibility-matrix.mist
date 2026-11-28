@@ -34,26 +34,33 @@ public relevant class Subscription
     }
 }
 
-public class PlainData
+// Nothing in it can change once it is built
+public readonly class Label
 {
-    int Value;
-    public PlainData(int v) { this.Value = v; }
+    string Text;
+    public Label(string text) { this.Text = text; }
 }
 
-// Linear containers can hold ANY discipline — exactly-once satisfies all invariants
+// A shared reference: it can change, and any number of holders may reach it
+public class Tally
+{
+    public int Count;
+    public Tally(int count) { this.Count = count; }
+}
+
+// A linear container is an owned type: it holds linear, affine and owned
+// fields, and data that cannot change
 public linear class LinearHolder
 {
     Resource Lin;
     Token Aff;
-    Subscription Rel;
-    PlainData Plain;
+    Label Name;
 
     public LinearHolder()
     {
         this.Lin = new Resource(1);
         this.Aff = new Token(2);
-        this.Rel = new Subscription(3);
-        this.Plain = new PlainData(4);
+        this.Name = new Label("holder");
     }
 
     public void Drop()
@@ -62,12 +69,36 @@ public linear class LinearHolder
     }
 }
 
+// A relevant container is an ordinary type: it holds relevant fields and
+// shared references, but no owned value
+public relevant class RelevantHolder
+{
+    Subscription Rel;
+    Tally Seen;
+    bool Dropped;
+
+    public RelevantHolder()
+    {
+        this.Rel = new Subscription(3);
+        this.Seen = new Tally(0);
+        this.Dropped = false;
+    }
+
+    public void Drop()
+    {
+        if (Dropped) { return; }
+        this.Dropped = true;
+        Console.WriteLine("RelevantHolder.Drop()");
+    }
+}
+
 public class Program
 {
     public static void Main()
     {
         var holder = new LinearHolder();
-        Console.WriteLine("Linear container holds all four disciplines:");
-        // auto-drop fires exactly once at scope exit
+        var feed = new RelevantHolder();
+        Console.WriteLine("Each container holds what its discipline can promise:");
+        // auto-drop fires at scope exit: feed first, then holder
     }
 }

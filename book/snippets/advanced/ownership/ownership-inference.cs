@@ -2,9 +2,9 @@ using Standard;
 
 namespace Snippet;
 
-public class Counter
+public class Counter : Standard.IClonable<Snippet.Counter>
 {
-    public int Value;
+    private int Value;
 
     public Counter(int value)
     {
@@ -21,6 +21,23 @@ public class Counter
     {
         return System.FormattableString.Invariant($"Counter({this.Value})");
     }
+
+    public Snippet.Counter Clone()
+    {
+        var copy = (Snippet.Counter)MemberwiseClone();
+        return copy;
+    }
+}
+
+public class Label
+{
+    public string Text;
+
+    public Label(string text)
+    {
+        this.Text = "";
+        this.Text = text;
+    }
 }
 
 public class OwnershipInferenceDemo
@@ -29,11 +46,22 @@ public class OwnershipInferenceDemo
     {
         Snippet.Counter counter = new Snippet.Counter(0);
         counter.Increment();
-        System.Console.WriteLine($"inferred owned={counter.Describe()}");
-        string label = "hello";
-        string alias = label;
-        System.Console.WriteLine($"label={label}");
-        System.Console.WriteLine($"alias={alias}");
+        {
+            Snippet.Counter view = counter;
+            System.Console.WriteLine($"view={view.Describe()}");
+        }
+        {
+            Snippet.Counter editor = counter;
+            editor.Increment();
+        }
+        System.Console.WriteLine($"after editor={counter.Describe()}");
+        Snippet.Counter last = counter;
+        last.Increment();
+        System.Console.WriteLine($"last={last.Describe()}");
+        Snippet.Label first = new Snippet.Label("draft");
+        Snippet.Label second = first;
+        second.Text = "final";
+        System.Console.WriteLine($"first={first.Text}, second={second.Text}");
     }
 
     public OwnershipInferenceDemo()

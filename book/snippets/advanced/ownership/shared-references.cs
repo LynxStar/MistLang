@@ -23,7 +23,7 @@ public class Counter
     }
 }
 
-public class UnrestrictedDemo
+public class SharedReferenceDemo
 {
     public static void Run()
     {
@@ -33,12 +33,12 @@ public class UnrestrictedDemo
         System.Console.WriteLine($"c1={c1.Describe()}, c2={c2.Describe()}");
     }
 
-    public UnrestrictedDemo()
+    public SharedReferenceDemo()
     {
     }
 
-    public static UnrestrictedDemo __CreateDefault()
+    public static SharedReferenceDemo __CreateDefault()
     {
-        return new UnrestrictedDemo();
+        return new SharedReferenceDemo();
     }
 }

@@ -6,185 +6,221 @@ This file provides detailed reference for Mist's ownership and substructural typ
 
 ## Overview
 
-Mist's ownership system is opt-in. By default, bindings are unrestricted (shared references, like normal C#). You opt into ownership tracking per-binding or per-type to get move semantics, lending, and automatic resource cleanup.
+Ownership is a property of a **type**, not of a binding:
 
-## Ownership Tiers
+- An **owned type** is a class or struct declared `owned`, `linear` or `affine` (`linear` and `affine` imply `owned`), a subclass of an owned type, a newtype or alias of one, or an optional, union or tuple holding one (`Node?` is owned when `Node` is). Every value of an owned type is owned from its creation and has exactly one owner.
+- Every other type is an **ordinary type**. Its values are **shared references**, like normal C#, and it carries no ownership at all: `owned`, `borrowed`, `borrowed ref` and `frozen` on a local, parameter, return or field of an ordinary type are compile errors (MIST0554). `readonly ref` on an ordinary type is only a readonly alias of a storage location.
+- Interfaces and other abstract types, `Func` types, arrays, `List<T>` and every type parameter not constrained `owned`, `linear` or `affine` are ordinary.
+- `int`, `string` and the other primitives are owned types that cannot change. A value of a type that cannot change, is not `linear`/`affine` and has no `Drop()` is **copyable**: it needs no tier and none of the rules below restrict it.
 
-| Tier | Keyword | Access | Aliasing | Use Case |
-|------|---------|--------|----------|----------|
-| Unrestricted | (none) | Full | Unlimited | Default — shared references |
-| Owned | `owned` | Full (owned types) or readonly (non-owned types) | None — exclusive | Unique ownership, move semantics |
-| Borrowed | `borrowed` | Exclusive read/write | Temporary exclusive | Mutation without taking ownership |
-| Frozen | `frozen` | Read-only | Temporary shared | Read-only snapshot |
-| Readonly ref | `readonly ref` | Read-only | Temporary shared | Lightest lending tier |
+Ownership is compile-time only. Every keyword is erased in the emitted C#; the only runtime artifact is an occasional inserted `.Clone()`.
 
-## Owned Bindings
+## Ownership Tiers (owned types only)
 
-An `owned` binding has exclusive access to its value. Assignment moves the value:
+| Tier | Keyword | Access | Use Case |
+|------|---------|--------|----------|
+| Owned | `owned` | Full, exclusive | Unique ownership, move semantics |
+| Object borrow | `borrowed` | Exclusive read/write of the object; caller gets the same object back | Mutation without taking ownership |
+| Slot borrow | `borrowed ref` | Exclusive read/write of the caller's location; callee may leave a different value | Replacing a value in the caller's slot |
+| Frozen | `frozen` | Read-only, guaranteed unchanged while lent | Read-only snapshot |
+| Readonly ref | `readonly ref` | Read-only live view | Lightest lending tier |
 
-```mist
-owned var engine = new Engine(1000, 80);
-engine.Rev(500);           // mutable access (Engine is an owned type)
+A changeable owned value is **never a shared reference**:
 
-owned var e2 = engine;     // MOVE — engine is now dead
-// engine.Rev(100);        // ERROR: use-after-move
-```
+- every parameter of an owned value type states a tier (MIST0555); a bare `ref` is not a tier;
+- every return of an owned value type is `owned` (MIST0556);
+- handing an owned value to an ordinary destination (an interface, `object`, `Func`, unconstrained `T`, a field of an ordinary type) is refused (MIST0486);
+- an ordinary type holds no owned value in a field (MIST0531), and a static field holds none;
+- properties, indexers, lambda parameters and local-function results cannot take or give an owned value;
+- an async member cannot return an owned value (MIST0600): its `Task<T>` may be awaited more than once.
 
-### Owned Types vs Non-Owned Types in Owned Bindings
-
-When you put a value in an `owned` binding, what methods you can call depends on whether the type itself is declared `owned`:
-
-**Owned type** (`public owned class Engine`) — full mutable access. The type opts into the "cooperation contract": all fields follow ownership discipline, so mutations are safe.
-
-**Non-owned type** (`public class Widget`) — readonly-only access. Mutable methods are hidden from the owned binding because the type hasn't guaranteed field safety.
+## Owned Types
 
 ```mist
-// Non-owned type in owned binding: readonly methods only
-owned var w = new Widget(10, "alpha");
-var val = w.GetValue();    // OK — readonly
-// w.SetValue(99);         // ERROR — mutable method hidden
+public owned class Engine
+{
+    int Rpm;
+    int Temperature;
 
-// Owned type in owned binding: full access
-owned var engine = new Engine(1000, 80);
-engine.Rev(500);           // OK — Engine is owned, cooperation contract satisfied
+    public Engine(int rpm, int temperature)
+    {
+        this.Rpm = rpm;
+        this.Temperature = temperature;
+    }
+
+    public void Rev(int amount) { this.Rpm = Rpm + amount; }
+    public string Describe() { return $"Engine(Rpm={Rpm})"; }
+}
+
+var engine = new Engine(1000, 80);   // inferred owned
+engine.Rev(500);                      // full mutable access
 ```
+
+Every field of an owned type is owned (no keyword needed), and its type must be one of: an owned type, a type whose values cannot change, or a type parameter constrained `owned`, `linear` or `affine` (MIST0237). So an owned type cannot hold a `List<T>`, an array, a `relevant` type or a changeable ordinary class. An owned type cannot have an ordinary base class.
+
+Owned sources (what may initialize an owned binding or be written into a field of an owned type): a construction, `default`, an `owned` return, a `Clone()` result, a move from an owned binding, a value an exchange operator yields, and a copyable value. A lease of an owned value whose type implements `IClonable<T>` is cloned implicitly.
 
 ## Move Semantics
 
-Assignment from an owned binding always moves:
-
 ```mist
 owned var a = new Engine(1000, 80);
-owned var b = a;    // move: a → b, a is dead
-var c = b;          // move: owned → unrestricted, b is dead
-ConsumeEngine(b);   // move into parameter, caller's binding is dead
+owned var b = a;      // move: a is dead
+ConsumeEngine(b);     // fn(owned Engine e): move into the parameter, b is dead
+// b.Rev(1);          // ERROR MIST0227: use after move
 ```
 
-Move is elided when a value is returned from a function (the caller receives ownership).
+- Returning an `owned` value transfers ownership to the caller.
+- Passing an owned value to any parameter a .NET member declares is a **move**; pass `x.Clone()` to keep the original.
+- Calling a .NET member (including `ToString` or an interpolation hole) on an owned value is refused (MIST0596); declare a Mist member instead.
+- A moved binding may be reassigned a fresh owned value.
 
-## Lending (Temporary Access)
+## Tier Inference on Locals
 
-Owned bindings can lend their value temporarily without giving up ownership:
+A local of an owned type written with `var` (or with its type and no tier) is inferred **owned, borrowed, frozen or readonly ref** — never a shared reference:
+
+```mist
+var counter = new Counter(0);   // owned: created here
+{
+    var view = counter;         // readonly ref lease: only reads, counter used again later
+    Console.WriteLine(view.Describe());
+}
+{
+    var editor = counter;       // borrowed lease: changes it, counter used again later
+    editor.Increment();
+}
+var last = counter;             // owned: counter is not used again, so this is a move
+```
+
+A lease lasts until the end of its block. If no tier fits, the compiler reports MIST0569 at the first use the source cannot grant. A local of an ordinary type is always a shared reference.
+
+## Lending
 
 ```mist
 owned var engine = new Engine(2000, 90);
-
-// Lend as readonly ref — owner enters LentReadonly state
-AcceptReadonly(engine);      // fn(readonly ref Engine e)
-// Owner back to Live after call returns
-
-// Lend as frozen — owner enters LentFrozen state
-AcceptFrozen(engine);        // fn(frozen Engine e)
-engine.Rev(50);              // OK — owner is Live again after freeze returns
-
-// Lend as borrowed — exclusive temporary access
-AcceptBorrowed(engine);      // fn(borrowed Engine e) { e.Rev(100); }
-// Owner is Live again after borrow returns
+AcceptReadonly(engine);      // fn(readonly ref Engine e): owner LentReadonly during call
+AcceptFrozen(engine);        // fn(frozen Engine e): owner LentFrozen, cannot change it
+AcceptBorrowed(engine);      // fn(borrowed Engine e): exclusive access for the call
+Rotate(ref engine);          // fn(borrowed ref Engine e): callee may leave a different Engine
 ```
 
-### Recipient Capabilities
+| Recipient Tier | Read | Write | Re-lend as readonly ref | Re-lend as frozen | Re-lend as borrowed | Re-lend as borrowed ref |
+|----------------|------|-------|------------------------|-------------------|---------------------|-------------------------|
+| `readonly ref` | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ |
+| `frozen` | ✓ | ✗ | ✓ | ✓ | ✗ | ✗ |
+| `borrowed` | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ |
+| `borrowed ref` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-| Recipient Tier | Read | Write | Re-lend as readonly ref | Re-lend as frozen | Re-lend as borrowed |
-|----------------|------|-------|------------------------|-------------------|---------------------|
-| `readonly ref` | ✓ | ✗ | ✓ | ✓ | ✗ |
-| `frozen` | ✓ | ✗ | ✓ | ✓ | ✗ |
-| `borrowed` | ✓ | ✓ | ✓ | ✓ | ✓ |
+A `borrowed ref` argument is written `ref x` at the call site and must be an **owning slot**: an owned local or parameter, a `borrowed ref` parameter, or a field reached through `this` or an owned, `borrowed` or `borrowed ref` binding (MIST0576 otherwise). The order `ref borrowed` is refused (MIST0511). A `borrowed` owned struct is passed as a copy (a clone); a `linear`/`affine` struct is lent by location.
 
-## This-Tier (Method Receiver Annotations)
+## Exchange Operators (the only way out of a field)
 
-Methods can declare what ownership tier they require of `this`:
+Moving an owned value out of a field or a `borrowed ref` parameter by an ordinary read is refused (MIST0584). Use:
+
+| Operator | Form | Meaning |
+|---|---|---|
+| Swap | `a :=: b;` | exchange the contents of two locations |
+| Take | `a := b;` | move `b` into `a`, leave `b`'s default (`b` must be defaultable; `T?` is) |
+| Replace | `slot =: value` | expression: store `value`, yield the old value |
 
 ```mist
-public class Account
+public owned class Stack
 {
-    public owned string Name;
-    public owned int Balance;
+    Node? head;
 
-    // Inferred this-tier: borrowed (writes to owned field)
-    public void Deposit(owned int amount) { this.Balance = this.Balance + amount; }
+    public void Push(int value)
+    {
+        owned Node? rest := this.head;
+        this.head = new Node(value, rest);
+    }
+
+    public int? Pop()
+    {
+        owned Node? top := this.head;
+        if (top is Node node)
+        {
+            this.head :=: node.Next;
+            return node.Value;
+        }
+        return void;
+    }
+}
+
+public owned class Logger
+{
+    Page current;
+    public owned Page Rotate() { return this.current =: new Page(); }
+}
+```
+
+Operands are storage locations (locals, parameters, field paths, array elements), never properties or indexers. A value an operator ends is dropped there like a value leaving its scope. Inside a type's own `Drop()`, its fields may be moved out directly. A task field that is awaited is declared optional and taken first: `owned ValueTask<int>? pending := this.Pending;`. On ordinary types the operators apply no ownership rule (`a[i] :=: a[j]` on an `int[]` works).
+
+## Type Patterns
+
+- `x is T name` **lends**: `name` is a lease of `x` (tier of `x`, capped at `borrowed`), and `x` stays owned.
+- `x is owned T name` **moves** `x` into `name` on a match; `x` must be an owned local, owned parameter or temporary (a field is refused; take it with `:=` first).
+- A temporary scrutinee (a call result) is owned by the pattern variable either way.
+- A subpattern that binds an owned member (`x is Node { Next: var rest }`) is refused (MIST0591).
+- `var (a, b) = pair;` consumes the whole tuple and is allowed.
+
+```mist
+public static owned Ticket | string Issue(int seat) { ... }
+
+owned var issued = Issue(12);
+if (issued is Ticket seen) { seen.Seat = 13; }       // lent; issued still owns it
+if (issued is owned Ticket mine) { Keep(mine); }     // moved into mine
+```
+
+## This-Tier (Method Receiver Annotations, owned types only)
+
+```mist
+public owned class Account
+{
+    string Name;
+    int Balance;
+
+    // Inferred this-tier: borrowed (writes a field)
+    public void Deposit(int amount) { this.Balance = this.Balance + amount; }
 
     // Inferred this-tier: readonly ref (only reads)
     public string Summary() { return $"Account({Name})"; }
 
-    // Explicit this-tier annotation
+    // Explicit this-tier annotations
     public string PeekName() with frozen { return this.Name; }
     public string Close() with owned { return $"Closed: {Name}"; }  // consumes receiver
 }
 ```
 
-## IClonable — Bridging Shared to Owned
+An owned binding can call every tier; `borrowed` can call borrowed/frozen/readonly ref; `frozen` can call frozen/readonly ref; `readonly ref` only readonly ref. Declaring a lower tier than the body needs is MIST0232. Methods of ordinary types have no this-tier.
 
-Types implementing `IClonable<T>` can be auto-cloned when assigned to an owned binding:
+## Clone
+
+- An owned type's `Clone()` returns `owned T` (and implements `IClonable<T>`, whose `Clone()` returns `T`).
+- An ordinary type's `Clone()` returns `T`, and every return in its body must be fresh: a construction, `default`, an array or collection literal, or a verified `Clone()` result (MIST0543 otherwise).
+- Implicit clone: when a **lease** of an owned value (`borrowed`, `frozen`, `readonly ref`) moves into an owned destination, the compiler inserts `.Clone()`. A shared reference of an ordinary type is never cloned implicitly; call `Clone()` yourself.
+- Auto-derivation supplies `Clone()` when every field is unchangeable, an owned clonable type, or a struct/tuple of such fields.
 
 ```mist
-public class Config : IClonable<Config>
+public owned class Config : IClonable<Config>
 {
-    public int Timeout;
-    public string Host;
-
+    int Timeout;
+    string Host;
+    public Config(int timeout, string host) { this.Timeout = timeout; this.Host = host; }
     public owned Config Clone() { return new Config(Timeout, Host); }
 }
 
-var shared = new Config(30, "localhost");
-owned var mine = shared;   // implicit .Clone() inserted by compiler
-// shared is still usable — mine is an independent copy
-```
-
-Implicit clone also fires at owned-parameter boundaries and when cloning from lent tiers (borrowed, frozen, readonly ref).
-
-## Field Provenance
-
-When assigning to a field on an owned binding, the source must satisfy provenance:
-
-1. **Constructor call** (`new T(...)`) — fresh graph, always valid
-2. **Owned-returning method** — returns ownership
-3. **Move from owned binding** — transferred ownership
-4. **IClonable source** — auto-clone produces fresh ownership
-
-```mist
-owned var container = new Container(new Widget(1, "first"));  // new = provenance OK
-container.Replace(replacement);  // owned parameter = provenance OK
-container.Inner = shared;        // IClonable = provenance OK (auto-clone)
-```
-
-## Owned Fields on Non-Owned Types (Jagged Ownership)
-
-A non-owned type can have individual `owned` fields:
-
-```mist
-public class Document
+public static void Save(frozen Config c)
 {
-    public owned string Content;  // owned field
-    public int Version;           // non-owned field
-
-    public void UpdateContent(owned string newContent)
-    {
-        this.Content = newContent;      // provenance via owned parameter
-        this.Version = this.Version + 1;
-    }
-
-    public void BumpVersion() { this.Version = this.Version + 1; }  // no ownership semantics
+    owned Config mine = c;   // implicit .Clone() from the frozen lease
 }
-```
-
-## Partial Moves and Field-Level State
-
-Individual fields can be moved independently:
-
-```mist
-owned var pair = new TwoFields("alpha", "beta");
-owned var extracted = pair.Left;  // Left is Moved, Right is still Live
-Console.WriteLine(pair.Right);    // OK — sibling still accessible
-pair.Left = "restored";           // restore: Left returns to Live
 ```
 
 ## Substructural Modifiers (Drop Semantics)
 
-| Modifier | Drop Behavior | Aliasing | Forgetting |
-|----------|--------------|----------|------------|
-| `linear` | Exactly once (compiler-enforced) | Not allowed | Not allowed |
-| `affine` | At most once (only in `with` blocks) | Not allowed | Allowed outside `with` |
-| `relevant` | At least once (fires for every reference) | Allowed | Not allowed |
+| Modifier | Drop Behavior | Owned? | Aliasing | Forgetting |
+|----------|--------------|--------|----------|------------|
+| `linear` | Exactly once (compiler-enforced) | Yes | Not allowed | Not allowed |
+| `affine` | At most once (only in `with` blocks) | Yes | Not allowed | Allowed outside `with` |
+| `relevant` | At least once (fires for every reference) | No (ordinary) | Allowed | Not allowed |
 
 ### Linear Types
 
@@ -200,20 +236,21 @@ public linear class FileHandle
     var f = new FileHandle(1);
     // compiler inserts f.Drop() at scope exit — exactly once
 }
+
+public static void Send(owned FileHandle f) { }                    // a linear parameter states its tier
+public static owned FileHandle Open(int fd) { return new FileHandle(fd); }   // a linear result is owned
 ```
 
-Drop is elided when a linear value is moved (the recipient becomes responsible).
+Drop is elided when a linear value is moved (the recipient becomes responsible). An optional or union holding a linear value (`FileHandle?`, `FileHandle | string`) is dropped by the member it holds, exactly once.
 
-### Drop with Return Value
-
-Linear types can return a value from Drop (container dies, value escapes):
+### Drop with a Return Value
 
 ```mist
 public linear class LinearBox<T> where T : linear
 {
     T Value;
-    public LinearBox(T value) { this.Value = value; }
-    public T Drop() { return Value; }  // yields the contained value
+    public LinearBox(owned T value) { this.Value = value; }
+    public owned T Drop() { return Value; }  // yields the contained value
 }
 
 var box = new LinearBox<FileHandle>(new FileHandle(42));
@@ -230,7 +267,6 @@ public affine class AuthToken
     public void Drop() { Console.WriteLine($"Revoking {Token}"); }
 }
 
-// Drop only fires in with-blocks
 with(new AuthToken("abc")) { }  // Drop fires at block exit
 
 var token = new AuthToken("xyz");
@@ -253,9 +289,20 @@ public relevant class SharedResource
 }
 
 var res = new SharedResource("conn-1");
-var alias = res;  // aliasing allowed
+var alias = res;  // aliasing allowed: a relevant type is ordinary
 // Drop fires for BOTH alias and res (idempotent)
 ```
+
+### Field Discipline
+
+| Container ↓ \ Field → | `linear` | `affine` | `relevant` | owned | unchangeable | ordinary changeable |
+|---|---|---|---|---|---|---|
+| `linear` | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ |
+| `affine` | ✗ | ✓ | ✗ | ✓ | ✓ | ✗ |
+| `relevant` | ✗ | ✗ | ✓ | ✗ | ✓ | ✓ |
+| no discipline | ✗ | ✗ | ✗ | ✗ | ✓ | ✓ |
+
+A `Task<T>` is relevant, so it is held by a `relevant` type, never a linear or affine one. A type parameter constrained `relevant` is ordinary, so it does not accept a linear argument (MIST0536); `linear` satisfies an `affine` constraint.
 
 ### Drop Ordering
 
@@ -308,12 +355,18 @@ Fields typed as IDisposable-droppable CLR types are excluded from synthetic drop
 
 ## Value Types and Ownership
 
-Value types (structs, primitives) satisfy all lending tiers because they are copied — no aliasing occurs:
+An owned struct satisfies every tier. A `borrowed` owned struct is passed as a copy (a clone); a `linear` or `affine` struct is never copied and is lent by location. A struct whose fields cannot change is copyable, so passing it never aliases the original:
 
 ```mist
+public owned struct Vec2 { public int X; public int Y; }
+
 var v = new Vec2(3, 4);
-AcceptOwned(v);       // copy — original unaffected
-AcceptBorrowed(v);    // copy
-AcceptFrozen(v);      // copy
-AcceptReadonly(v);    // copy
+AcceptReadonly(v);    // fn(readonly ref Vec2 v)
+AcceptFrozen(v);      // fn(frozen Vec2 v)
+AcceptBorrowed(v);    // fn(borrowed Vec2 v): a copy
+AcceptOwned(v);       // fn(owned Vec2 v): a copy; v is unaffected
 ```
+
+## Pure Scopes and Ownership
+
+A pure scope owns what it creates (including a verified `Clone()` result) and, for owned types, its `owned` parameters and `owned` call results. It may read a `frozen` input of an owned type. An ordinary type has no `frozen` or `owned` input: a pure helper cannot read a changeable ordinary argument (declare the type `owned` if it must).

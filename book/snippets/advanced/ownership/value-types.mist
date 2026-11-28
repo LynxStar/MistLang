@@ -1,6 +1,6 @@
 using Standard;
 
-public struct Vec2
+public owned struct Vec2
 {
     public int X;
     public int Y;

@@ -12,7 +12,7 @@ The three substructural modifiers are:
 
 Types without a substructural modifier can still declare `Drop()` — it only fires inside `with` blocks (zero or more times).
 
-Linear and affine structs, including ref structs and constructed structs, follow the same single-holder moves as classes: initializing or assigning another local, passing an `owned` argument, calling a `with owned` receiver, storing into an owned field, returning, or calling `Drop()` consumes the source binding and makes later reads, writes, passes and member accesses errors; affine automatic drops remain confined to `with` blocks. Neither a linear nor an affine value can be an array element: an array has no discipline of its own and cannot promise its elements their drops.
+Linear and affine structs, including ref structs and constructed structs, follow the same single-holder moves as classes: initializing or assigning another local, passing an `owned` argument, calling a `with owned` receiver, storing into a field, returning, or calling `Drop()` consumes the source binding and makes later reads, writes, passes and member accesses errors; affine automatic drops remain confined to `with` blocks. Neither a linear nor an affine value can be an array element: an array has no discipline of its own and cannot promise its elements their drops.
 
 ## Linear Types
 
@@ -31,11 +31,11 @@ A `linear` type guarantees exactly-once cleanup. The compiler inserts a `Drop()`
 {{#endtab }}
 {{#endtabs }}
 
-Linear types imply `owned` — they have single-holder move semantics. You cannot alias a linear value; assigning it to another variable is a move.
+Linear types imply `owned` — a linear type is an [owned type](./ownership.md#owned-types), with single-holder move semantics. You cannot alias a linear value; assigning it to another variable is a move. Like every owned value, a linear value is passed with a tier the parameter states (`owned` to hand it over, or a lease such as `borrowed` to lend it), and a member returning one returns `owned`.
 
 ### Drop Elision
 
-The compiler is smart about when to insert `Drop()`. If a linear value is moved to a function parameter, into another local, or returned from the function, the caller's `Drop()` is elided — the new owner takes responsibility.
+The compiler is smart about when to insert `Drop()`. If a linear value is moved to an `owned` parameter, into another local, or returned from the function, the caller's `Drop()` is elided — the new owner takes responsibility.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -86,9 +86,9 @@ When ownership is the same on every path, the emitted C# releases the local unco
 
 ### Parameters, Fields and Scopes
 
-Linear and affine method context bindings provide non-owning access: neither the binding nor its aliases may consume or return the installed instance, and reinstalling such access acquires no cleanup. A second owning installation of the same installed value is refused; use an explicit lease for a nested context. A callee taking an installed value must explicitly accept a borrowed, frozen or ref loan.
+Linear and affine method context bindings provide non-owning access: neither the binding nor its aliases may consume or return the installed instance, and reinstalling such access acquires no cleanup. A second owning installation of the same installed value is refused; use an explicit lease for a nested context. A callee taking an installed value must explicitly accept a `borrowed`, `frozen` or `readonly ref` loan.
 
-The same rule covers every other holder of a linear value. A parameter the caller handed over is released at the end of the function on the paths that did not drop, return or pass it on. A manual `Drop()` releases each droppable field its body did not drop or hand on, after the body and in declaration order, on exactly the paths where the field is still held. A `with` given a linear or affine local takes responsibility for the exact value it installed: it releases that value as the block ends, after the context is popped, and the local's own name does not release it again. Reinitializing the local inside the block gives it a fresh value with its own release, which the `with` leaves alone. While the value is installed it may be read and lent but not consumed — a `Drop()`, a move to an owned destination, an owned return of it, or the same through an alias of it, is refused where it is written. A `with` that declares its binding owns the value it binds the same way. A `for` initializer is released once the loop is left, by its condition, a `break` or a `return`. A pattern binding is a view of the value it matched, so passing it on passes on the matched local, and a tuple literal that is deconstructed hands each element to its target as a declaration would.
+The same rule covers every other holder of a linear value. A parameter the caller handed over is released at the end of the function on the paths that did not drop, return or pass it on. A manual `Drop()` releases each droppable field its body did not drop or hand on, after the body and in declaration order, on exactly the paths where the field is still held. A `with` given a linear or affine local takes responsibility for the exact value it installed: it releases that value as the block ends, after the context is popped, and the local's own name does not release it again. Reinitializing the local inside the block gives it a fresh value with its own release, which the `with` leaves alone. While the value is installed it may be read and lent but not consumed — a `Drop()`, a move to an owned destination, an owned return of it, or the same through an alias of it, is refused where it is written. A `with` that declares its binding owns the value it binds the same way. A `for` initializer is released once the loop is left, by its condition, a `break` or a `return`. A pattern binding `x is T t` lends the value it matched, so `x` keeps its release; `x is owned T t` moves the value into `t`, which then owes the release on that branch. A tuple literal that is deconstructed hands each element to its target as a declaration would.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -201,12 +201,14 @@ This inference cascades transitively — if type A contains type B which contain
 Drop semantics build on the existing ownership system:
 
 - **Lending** (`readonly ref`, `frozen`, `borrowed`) does not transfer drop responsibility. The owner still drops at scope exit, and the lease itself is never dropped — not by a function that receives it as a `frozen` or `borrowed` parameter, nor by a `with` it is given to. A fresh value passed straight to such a parameter stays with the caller, which releases it once that statement is done.
-- **Storing into a field** transfers drop responsibility to the value that holds the field.
-- **Moving** (passing by value to a function) transfers drop responsibility to the callee.
+- **Storing into a field** transfers drop responsibility to the value that holds the field. The value leaves that field again only through an exchange operator (`:=` or `=:`, see [Moving Out of a Field](./ownership.md#moving-out-of-a-field-the-exchange-operators)) or the holder's own `Drop()`, so a field is never left empty. A value an exchange or an assignment replaces is released at that point, as it would be at the end of its scope.
+- **Moving** (passing to an `owned` parameter) transfers drop responsibility to the callee. Passing it to a .NET parameter is a move too.
 - **Moving into another local** (`var b = a;` or `b = a;`) transfers drop responsibility to the destination.
 - **Returning** transfers drop responsibility to the caller.
 
-Linear and affine types are always owned — the substructural modifier implies `owned`. You don't need to write `owned linear class` — just `linear class`.
+An optional or a union holding a linear or affine value is treated as the value it holds: `Connection?` and `Connection | string` are released by the member they hold, exactly once, and nothing is released when they hold `void` or a `string`. Moving the union, or moving its payload out with `u is owned Connection c`, moves the obligation with it.
+
+Linear and affine types are always owned — the substructural modifier implies `owned`. You don't need to write `owned linear class` — just `linear class`. A `relevant` type is not owned: it is an ordinary type whose values are shared references.
 
 ## IDisposable Interop
 
@@ -256,7 +258,7 @@ This is intentional. Mist's drop semantics are more expressive than IDisposable 
 
 ## Discipline Summary
 
-| Feature | Linear | Relevant | Affine | Unrestricted |
+| Feature | Linear | Relevant | Affine | No discipline |
 |---|---|---|---|---|
 | Auto-drop at scope exit | Yes (exactly once) | Yes (every reference) | No | No |
 | Drop in `with` blocks | Yes | Yes | Yes (only mechanism) | Yes |

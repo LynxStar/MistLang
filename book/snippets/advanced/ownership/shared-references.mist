@@ -8,7 +8,7 @@ public class Counter
     public string Describe() { return $"Counter({Value})"; }
 }
 
-public class UnrestrictedDemo
+public class SharedReferenceDemo
 {
     public static void Run()
     {

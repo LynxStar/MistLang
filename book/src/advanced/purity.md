@@ -56,15 +56,17 @@ Purity is judged against the reference a scope holds, not against the object beh
 | A struct, by value | the scope's own copy | yes | yes (the copy) |
 | A reference-typed field inside that struct | outside: the copy still points at another object | stable fields only | no |
 | A struct by `ref` or `in` | outside: the caller's storage | stable fields only | no |
-| A class, unrestricted or `readonly ref` | outside, and may change between reads | stable fields only | no |
-| A class, `frozen` | outside, but fixed for its lifetime | yes | no |
-| A class, `owned` | moved in, so the scope's own | yes | yes |
+| A class of an ordinary type (a shared reference), or any class by `readonly ref` or `borrowed` | outside, and may change between reads | stable fields only | no |
+| A value of an owned type, `frozen` | outside, but fixed for its lifetime | yes | no |
+| A value of an owned type, `owned` | moved in, so the scope's own | yes | yes |
 
 A **stable field** is one that cannot change once its object is constructed: a `readonly` field, the storage of a property with no setter or an `init`-only one, a field of a readonly type, or a `readonly` static.
 
-A scope owns a local or parameter declared `owned` (see [Ownership](./ownership.md)), a value it has just allocated, the result of a call that returns `owned`, and a local whose every assignment is one of those and which is never passed by `ref`. An allocation is not the scope's when its constructor lets `this` escape, since something else may then hold the new object.
+A scope owns a value it has just allocated, the result of a verified `Clone()` (one whose every return is a fresh value, see [Clone](./ownership.md#clone)), and a local whose every assignment is one of those and which is never passed by `ref`. For an [owned type](./ownership.md#owned-types) it also owns an `owned` parameter or local and the result of a call that returns `owned`. An allocation is not the scope's when its constructor lets `this` escape, since something else may then hold the new object.
 
-A `frozen` reference is a value for its lifetime. While a caller lends an object as `frozen`, nothing can change it (see [The LentFrozen State](./readonly-contexts.md#the-lentfrozen-state)), so every read through the reference gives the same answer for as long as the reference exists. The object may change once the loan ends, but the next call receives a new loan, and that is a different input. A pure member that reads a frozen input therefore still gives the same result for the same inputs. An unrestricted reference has no such guarantee: other code holding the same object can change it between two reads, even within a single call.
+The `frozen` and `owned` rows exist only for owned types. An ordinary type carries no ownership tier, so a pure scope cannot hold a changeable ordinary input frozen, and cannot own an ordinary object a factory returns, other than a `Clone()` result. Where a pure helper needs to read such an input, or a pure caller needs to own what a factory builds, declare the type `owned`.
+
+A `frozen` reference is a value for its lifetime. While a caller lends an object as `frozen`, nothing can change it (see [The LentFrozen State](./readonly-contexts.md#the-lentfrozen-state)), so every read through the reference gives the same answer for as long as the reference exists. The object may change once the loan ends, but the next call receives a new loan, and that is a different input. A pure member that reads a frozen input therefore still gives the same result for the same inputs. A shared reference has no such guarantee: other code holding the same object can change it between two reads, even within a single call. Neither does a `readonly ref` or `borrowed` lease, through which the owner, or the callee itself, may change the object.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -79,16 +81,17 @@ A `frozen` reference is a value for its lifetime. While a caller lends an object
 {{#endtab }}
 {{#endtabs }}
 
-`Seeded` holds its list in an owned binding, so it may call `Add`, which is `local`, and `Count`, which is `local readonly`: everything they touch is inside `Seeded`. `Size` reads `Count` on a list it holds frozen. Between the two calls to `Size`, `Main` adds to the list; the second loan is a different input and gives a different answer, which determinism allows. `Shifted` writes `p.X`, but `p` is its own copy of the caller's struct, so the caller's `p.X` is still 1 afterwards. The program prints:
+`Seeded` created its list, so it owns it and may call `Add`, which is `local`, and `Count`, which is `local readonly`: everything they touch is inside `Seeded`. `Gauge` is an owned type, so `Doubled` can hold one `frozen` and read its changeable `Level`. Between the two calls to `Doubled`, `Main` raises the gauge; the second loan is a different input and gives a different answer, which determinism allows. `Spent` takes its gauge `owned`, so the gauge is its own and it may change it. `Shifted` writes `p.X`, but `p` is its own copy of the caller's struct, so the caller's `p.X` is still 1 afterwards. The program prints:
 
 ```text
 Seeded()=3
-Size(xs)=2
-Size(xs) after Add=3
+Doubled(gauge)=8
+Doubled(gauge) after Raise=10
+Spent(gauge)=6
 Shifted(p)=13 p.X=1
 ```
 
-Take the `frozen` away and the same body is refused:
+An input of an ordinary type is a shared reference, and it has no frozen form, so a pure member handed a list cannot read its count:
 
 ```mist
 public static pure int Size(List<int> xs)
@@ -97,7 +100,7 @@ public static pure int Size(List<int> xs)
 }
 ```
 
-The compiler reports `MIST0139` at `xs.Count`: `Count` is local readonly, and calling it needs an owned or frozen receiver. Reading a mutable field of an unrestricted input is refused too, as `MIST0138`, and writing one is `MIST0137`. A pure scope also may not store a frozen input inside something it owns, since that may outlive the loan (`MIST0141`).
+The compiler reports `MIST0139` at `xs.Count`: `Count` is local readonly, and calling it needs a receiver the scope owns or holds frozen. Writing `frozen List<int> xs` instead is refused with `MIST0554`, since only a value of an owned type can be frozen. Reading a mutable field of a shared input, or through a `readonly ref` or `borrowed` lease, is refused too, as `MIST0138`, and writing one is `MIST0137`. A pure scope also may not store a frozen input inside something it owns, since that may outlive the loan (`MIST0141`).
 
 ## What a Pure Scope May Call
 
@@ -156,9 +159,9 @@ You can write `local`, `local readonly` or `pure` on a class, a struct or an [ab
 {{#endtab }}
 {{#endtabs }}
 
-`Tally` is local, so `Add` is local and `Total`, which also says `readonly`, is local readonly. `local` does not reach the constructor, which states its own `pure`, so the compiler checks that promise; had it stated nothing, inference would have found the same one, as it does for `Vec` [below](#inference), and a pure scope could still call `new Tally(10)`. `Counted` owns its tally through an owned binding, so it may call both, and returns 17. `Money` is a pure type: `Combined` reads `a` and `b` through ordinary references it neither owns nor holds frozen, which the stable fields of a pure type allow, and returns 270.
+`Tally` is local, so `Add` is local and `Total`, which also says `readonly`, is local readonly. `local` does not reach the constructor, which states its own `pure`, so the compiler checks that promise; had it stated nothing, inference would have found the same one, as it does for `Vec` [below](#inference), and a pure scope could still call `new Tally(10)`. `Counted` created its tally, so it owns it and may call both, and returns 17. `Money` is a pure type: `Combined` reads `a` and `b` through shared references it neither owns nor holds frozen, which the stable fields of a pure type allow, and returns 270.
 
-A member of a local type may call a `local` or stronger member on a field the instance owns (see [Owned Fields](./ownership.md#owned-fields)), and only a pure member on a field it does not own, whose object other references may share.
+A member of a local type may call a `local` or stronger member on a field the instance owns, which every field of an owned type is (see [Fields of an Owned Type](./ownership.md#fields-of-an-owned-type)), and only a pure member on a field it does not own, whose object other references may share.
 
 ## Promises on Accessors
 
@@ -276,7 +279,7 @@ Standard declares the promise of each member it supplies that keeps one:
 
 "Every member" means every member the type declares. `ToString` and `GetHashCode` come to every value from Standard's universal extension instead, which states no promise, so a pure scope may not call `n.ToString()` even on an `int`. To turn a value into text in a pure scope, interpolate it or concatenate it, as [Mist Is Culture-Invariant](#mist-is-culture-invariant) describes.
 
-Standard declares `List<T>` as an intrinsic over `System.Collections.Generic.List<T>`. It is never an `owned` class. `owned` on a class is the [cooperation contract](./ownership.md#the-cooperation-contract): every field assignment inside the type must come from an owned source. A container stores whatever its callers hand it, so it cannot promise to own its elements. A pure scope that changes a list owns the list itself, through an owned binding or by creating it, as `Seeded` and `Spread` do. The pure constructor is what lets a constructorless type hold a list in a field initializer.
+Standard declares `List<T>` as an intrinsic over `System.Collections.Generic.List<T>`. It is an ordinary type, never an owned one. An [owned type](./ownership.md#owned-types) owns its whole graph, and every value stored in it must be proven owned, while a container stores whatever its callers hand it, so it cannot promise to own its elements. A pure scope that changes a list owns the list by creating it, as `Seeded` and `Spread` do. The pure constructor is what lets a constructorless type hold a list in a field initializer.
 
 ## Where Mist Requires Purity
 

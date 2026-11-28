@@ -2,8 +2,20 @@ using Standard;
 
 namespace Snippet;
 
-// Neither type declares Clone(): every field is unchangeable or owned, so the compiler derives one.
-public class Style
+// None of these types declares Clone(): every field is unchangeable or owned, so the compiler derives one.
+public class Badge
+{
+    public string Font;
+    public int Size;
+
+    public Badge(string font, int size)
+    {
+        this.Font = font;
+        this.Size = size;
+    }
+}
+
+public owned class Style
 {
     public string Font;
     public int Size;
@@ -41,8 +53,8 @@ public class AutoCloneDemo
 {
     public static void Run()
     {
-        var shared = new Style("sans", 10);
-        owned Style mine = shared;
+        var shared = new Badge("sans", 10);
+        var mine = shared.Clone();
         shared.Size = 11;
         Console.WriteLine($"shared={shared.Size}, mine={mine.Size}");
 

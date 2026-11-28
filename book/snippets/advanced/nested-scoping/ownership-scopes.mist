@@ -1,6 +1,6 @@
 using Standard;
 
-public class Resource
+public owned class Resource
 {
     public int Id;
     public Resource(int id) { this.Id = id; }
@@ -20,8 +20,9 @@ public class OwnershipScopeDemo
         owned Resource res = new Resource(1);
 
         {
-            // Borrow is confined to this block
-            ReadOnly(res);
+            // A frozen lease of res, confined to this block
+            frozen var view = res;
+            ReadOnly(view);
         }
 
         // After the block, the owner is fully restored

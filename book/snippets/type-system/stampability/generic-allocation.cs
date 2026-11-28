@@ -36,8 +36,8 @@ public class Program
     private static int AllocationLength<T>()
         where T : unmanaged
     {
-        T[] items = new T[2];
-        System.Span<T> buffer = stackalloc T[3];
+        T[] items = MistStamp.Array(new T[2]);
+        System.Span<T> buffer = MistStamp.Span(stackalloc T[3]);
         return items.Length + buffer.Length;
     }
 

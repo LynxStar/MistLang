@@ -23,6 +23,30 @@ public class Connection
     }
 }
 
+public class Subscription
+{
+    private int Id;
+    private bool Dropped;
+
+    public Subscription(int id)
+    {
+        this.Id = default(int);
+        this.Dropped = default(bool);
+        this.Id = id;
+        this.Dropped = false;
+    }
+
+    public void Drop()
+    {
+        if (this.Dropped)
+        {
+            return;
+        }
+        this.Dropped = true;
+        System.Console.WriteLine(System.FormattableString.Invariant($"Subscription({this.Id}).Drop()"));
+    }
+}
+
 public class AffineHolder<T>
 {
     [System.Diagnostics.CodeAnalysis.AllowNull]
@@ -94,10 +118,10 @@ public class Program
                 __e1309.Drop();
             }
         }
-        Snippets.RelevantHolder<Snippets.Connection> r = new Snippets.RelevantHolder<Snippets.Connection>(new Snippets.Connection(2));
+        Snippets.RelevantHolder<Snippets.Subscription> r = new Snippets.RelevantHolder<Snippets.Subscription>(new Snippets.Subscription(2));
         try
         {
-            System.Console.WriteLine("Linear type in relevant box");
+            System.Console.WriteLine("Relevant type in relevant box");
         }
         finally
         {

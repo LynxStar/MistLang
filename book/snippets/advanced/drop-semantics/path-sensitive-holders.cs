@@ -27,26 +27,32 @@ public class Pair
     public Pair(bool early)
     {
         this.Early = default(bool);
-        this.First = new Snippets.Lease(1);
-        this.Second = new Snippets.Lease(2);
+        Snippets.Lease __e1310 = new Snippets.Lease(1);
+        var __e1309 = this.First;
+        this.First = __e1310;
+        if (__e1309 is not null) { __e1309.Drop(); }
+        Snippets.Lease __e1312 = new Snippets.Lease(2);
+        var __e1311 = this.Second;
+        this.Second = __e1312;
+        if (__e1311 is not null) { __e1311.Drop(); }
         this.Early = early;
     }
 
     public void Drop()
     {
-        var __e1309 = true;
+        var __e1313 = true;
         try
         {
             try
             {
                 if (this.Early)
                 {
-                    MistOwnership.Handed(this.First, ref __e1309).Drop();
+                    MistOwnership.Handed(this.First, ref __e1313).Drop();
                 }
             }
             finally
             {
-                if (__e1309)
+                if (__e1313)
                 {
                     this.First.Drop();
                 }
@@ -63,17 +69,17 @@ public class Program
 {
     public static void Settle(Snippets.Lease lease, bool early)
     {
-        var __e1310 = true;
+        var __e1314 = true;
         try
         {
             if (early)
             {
-                MistOwnership.Handed(lease, ref __e1310).Drop();
+                MistOwnership.Handed(lease, ref __e1314).Drop();
             }
         }
         finally
         {
-            if (__e1310)
+            if (__e1314)
             {
                 lease.Drop();
             }
@@ -89,8 +95,8 @@ public class Program
         {
             Snippets.Lease scoped = new Snippets.Lease(5);
             {
-                var __e1311 = scoped;
-                MistContext.Push<Snippets.Lease>(__e1311);
+                var __e1315 = scoped;
+                MistContext.Push<Snippets.Lease>(__e1315);
                 try
                 {
                     System.Console.WriteLine("inside the with");
@@ -98,7 +104,7 @@ public class Program
                 finally
                 {
                     MistContext.Pop<Snippets.Lease>();
-                    __e1311.Drop();
+                    __e1315.Drop();
                 }
             }
             {

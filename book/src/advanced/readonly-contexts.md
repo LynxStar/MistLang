@@ -8,6 +8,8 @@ These constructs complement the ownership system introduced in the previous chap
 
 The `frozen` modifier on a parameter declares that the callee receives an immutable, non-storable view of the argument. The callee can read fields and call readonly methods on the parameter, but cannot mutate it, store it, or pass it to a function expecting a mutable reference.
 
+`frozen` is an ownership tier: a frozen loan needs an owner that can prove nothing else changes the object while the loan lasts. Only a value of an [owned type](./ownership.md#owned-types) has such an owner, so `frozen` applies only to owned types, and on an ordinary type it is refused with `MIST0554`. For an ordinary type, a [`readonly` parameter](#readonly-parameters) promises that the method itself changes nothing, though other holders of the same shared reference still may.
+
 {{#tabs }}
 {{#tab name="Mist" }}
 ```mist
@@ -21,7 +23,7 @@ The `frozen` modifier on a parameter declares that the callee receives an immuta
 {{#endtab }}
 {{#endtabs }}
 
-In the emitted C#, the `frozen` keyword disappears entirely. The parameter becomes a plain `Pair p`. All immutability enforcement happens at compile time — if `FreezeAndRead` tried to call `p.SetX(10)` or assign to `p.X`, the Mist compiler would reject it with an error.
+In the emitted C#, the `frozen` keyword disappears entirely. The parameter becomes an ordinary C# parameter, `Pair p`. All immutability enforcement happens at compile time — if `FreezeAndRead` tried to call `p.SetX(10)` or assign to `p.X`, the Mist compiler would reject it with an error.
 
 ## The LentFrozen State
 
@@ -150,7 +152,7 @@ The check follows the type parameter wherever it goes. A generic method that is 
 
 ## When to Use Each Construct
 
-Use `frozen` parameters when you want to accept a reference to an object and promise the caller you won't modify it. This is stronger than `readonly ref` — a frozen borrow also prevents the callee from storing the reference or passing it to something that might mutate it later.
+Use `frozen` parameters when you want to accept an owned value and rely on it not changing for as long as you hold it. This is stronger than `readonly ref` — a frozen borrow also stops the owner from changing the value while the loan is out. For an ordinary type, use a `readonly` parameter.
 
 Use `readonly` blocks when you want to create a safe region within a method where you can reason about immutability locally. This is especially valuable in methods that mix mutation and reading — you can isolate the reading portion in a `readonly` block to make the intent explicit and compiler-verified.
 

@@ -25,8 +25,14 @@ public class Session
 
     public Session(int connId, int logId)
     {
-        this.Conn = new Snippets.Handle(connId);
-        this.Log = new Snippets.Handle(logId);
+        Snippets.Handle __e1310 = new Snippets.Handle(connId);
+        var __e1309 = this.Conn;
+        this.Conn = __e1310;
+        if (__e1309 is not null) { __e1309.Drop(); }
+        Snippets.Handle __e1312 = new Snippets.Handle(logId);
+        var __e1311 = this.Log;
+        this.Log = __e1312;
+        if (__e1311 is not null) { __e1311.Drop(); }
     }
 
     public void Drop()

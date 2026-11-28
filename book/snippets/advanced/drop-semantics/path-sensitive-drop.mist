@@ -34,7 +34,7 @@ public class Program
         // released here only on the path that did not drop it
     }
 
-    public static Lease KeepOrReplace(bool keep)
+    public static owned Lease KeepOrReplace(bool keep)
     {
         var lease = new Lease(2);
         if (keep)

@@ -2,11 +2,11 @@ using Standard;
 
 namespace Snippet;
 
-public class Counter
+public owned class Counter
 {
-    public owned int Value;
+    int Value;
 
-    public Counter(owned int value)
+    public Counter(int value)
     {
         this.Value = value;
     }
@@ -23,6 +23,16 @@ public class Counter
     }
 }
 
+public class Label
+{
+    public string Text;
+
+    public Label(string text)
+    {
+        this.Text = text;
+    }
+}
+
 public class OwnershipInferenceDemo
 {
     public static void Run()
@@ -30,12 +40,26 @@ public class OwnershipInferenceDemo
         // var infers 'owned' — new yields ownership, Increment requires borrowed
         var counter = new Counter(0);
         counter.Increment();
-        Console.WriteLine($"inferred owned={counter.Describe()}");
 
-        // var infers 'shared' — no ownership operations needed
-        var label = "hello";
-        var alias = label;
-        Console.WriteLine($"label={label}");
-        Console.WriteLine($"alias={alias}");
+        {
+            var view = counter;
+            Console.WriteLine($"view={view.Describe()}");
+        }
+
+        {
+            var editor = counter;
+            editor.Increment();
+        }
+        Console.WriteLine($"after editor={counter.Describe()}");
+
+        var last = counter;
+        last.Increment();
+        Console.WriteLine($"last={last.Describe()}");
+
+        // Label is an ordinary type: both locals are shared references to one object
+        var first = new Label("draft");
+        var second = first;
+        second.Text = "final";
+        Console.WriteLine($"first={first.Text}, second={second.Text}");
     }
 }

@@ -5,7 +5,7 @@ namespace Snippets;
 // Affine containers may never be dropped (0 or 1 times).
 // This means they can only hold fields that tolerate zero drops:
 //   ✓ affine fields (need 0 or 1 drops — satisfied)
-//   ✓ unrestricted fields (no requirements)
+//   ✓ other owned fields, and data that cannot change
 //   ✗ linear fields (need exactly 1 drop — violated if container is never dropped)
 //   ✗ relevant fields (need at least 1 drop — violated if container is never dropped)
 
@@ -16,22 +16,24 @@ public affine class AffineToken
     public void Drop() { Console.WriteLine($"AffineToken({Id}).Drop()"); }
 }
 
-public class PlainData
+public owned class Counter
 {
     int Value;
-    public PlainData(int v) { this.Value = v; }
+    public Counter(int v) { this.Value = v; }
 }
 
-// Valid: affine container holds affine + unrestricted fields
+// Valid: affine container holds an affine field, an owned field and an int
 public affine class AffineContainer
 {
     AffineToken Inner;
-    PlainData Data;
+    Counter Uses;
+    int Id;
 
     public AffineContainer(int id)
     {
         this.Inner = new AffineToken(id);
-        this.Data = new PlainData(id);
+        this.Uses = new Counter(0);
+        this.Id = id;
     }
 
     public void Drop()

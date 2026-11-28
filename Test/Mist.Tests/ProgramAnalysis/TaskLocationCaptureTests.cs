@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.OwnedSlotFragments;
@@ -51,6 +52,21 @@ public sealed class TaskLocationCaptureTests
     }
 
     [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, "p")]
+    public void AReadonlyRefOwnedParameterIsALocationOnlyOfASyncMember(bool asynchronous, string? refused)
+    {
+        var look = Static("Look", f.Owned.Int32, Tiered("e", f.Owned.Engine, OwnershipKind.Frozen));
+        var p = Tiered("p", f.Owned.Engine, OwnershipKind.Unrestricted, isRef: true, isReadonly: true);
+        var member = new Method("Go", f.Task, [p], new MemberModifiers { IsStatic = true, IsAsync = asynchronous })
+        {
+            Body = HandBuiltModel.Block(Run(Lift(Call(look, Ref(Bound(p), 37))))),
+        };
+
+        AssertRefused(f.Owned.Model.Analyze(new SlotBorrowAnalyzer(), member.Body, member: member), refused);
+    }
+
+    [Theory]
     [InlineData("a lift of a bare call", "this")]
     [InlineData("an async block reading a field", "this")]
     [InlineData("a lift of a static call", null)]
@@ -69,6 +85,26 @@ public sealed class TaskLocationCaptureTests
         var member = f.Owned.Body(point, "Go", ThisTier.None, task);
 
         AssertRefused(f.Owned.Model.Analyze(new SlotBorrowAnalyzer(), member.Body!, owner: point, member: member), refused);
+    }
+
+    [Theory]
+    [InlineData(ThisTier.Borrowed, "MIST0581")]
+    [InlineData(ThisTier.ReadonlyRef, "MIST0603")]
+    public void AnAsyncMemberThatChangesItsStructReceiverIsRefusedOnceForALiftOfThis(ThisTier tier, string number)
+    {
+        var bump = f.Owned.Method(f.Owned.Margin, "Bump", ThisTier.Borrowed);
+        var go = new Method("Go", f.Owned.Void, [], DeclarationFragments.Public with { IsAsync = true })
+        {
+            DeclaringType = f.Owned.Margin,
+            DeclaredThisTier = tier,
+            DeclarationNode = HandBuiltModel.Node(),
+            Body = HandBuiltModel.Block(Run(Lift(Call(bump)))),
+        };
+        f.Owned.Margin.MethodsList.Add(go);
+
+        var found = f.Owned.Model.Analyze(new SlotBorrowAnalyzer(), go.Body, types: [f.Owned.Margin], owner: f.Owned.Margin, member: go);
+
+        Assert.Equal(number, Assert.Single(found).Number.Value);
     }
 
     private AsyncExpression Lift(Expression call)

@@ -63,7 +63,17 @@ public sealed class LiftOperandTests
         Assert.Equal([receiver, argument], LiftOperands.Of(Lift(CallOn(receiver, absorb, 0, argument)), new ThisTiers()));
     }
 
+    [Fact]
+    public void AConstantOperandIsLeftToItsTask()
+    {
+        var spend = Static("Spend", f.Owned.Int32, Tiered("e", f.Owned.Engine, OwnershipKind.Owned), Tiered("n", f.Owned.Int32, OwnershipKind.Unrestricted));
+        var taken = Ref(e);
+
+        Assert.Equal([taken], LiftOperands.Of(Lift(Call(spend, taken, HandBuiltModel.Literal(f.Owned.Int32, 5))), new ThisTiers()));
+    }
+
     [Theory]
+    [InlineData("a slot borrow of a static field")]
     [InlineData("a slot borrow of a local")]
     [InlineData("a struct receiver")]
     [InlineData("a slot borrow of a field of a class")]
@@ -75,6 +85,7 @@ public sealed class LiftOperandTests
         var (call, expected) = operand switch
         {
             "a slot borrow of a local" => (Call(Swap(), taken, Ref(x)), new Expression[] { taken }),
+            "a slot borrow of a static field" => (Call(Swap(), taken, Access(new TypeReferenceExpression(HandBuiltModel.Node(), f.Owned.Rig), Spare())), [taken]),
             "a struct receiver" => (CallOn(Ref(v), f.Owned.Method(f.Owned.Vec2, "Absorb", ThisTier.Borrowed, Tiered("e", f.Owned.Engine, OwnershipKind.Owned)), 0, taken), [taken]),
             _ => Holder(Ref(rig), taken),
         };
@@ -85,6 +96,11 @@ public sealed class LiftOperandTests
     private (InvocationExpression Call, Expression[] Expected) Holder(LocalReferenceExpression holder, Expression taken)
     {
         return (Call(Swap(), taken, Access(holder, f.Owned.First)), [taken, holder]);
+    }
+
+    private Field Spare()
+    {
+        return new Field("Spare", f.Owned.Engine, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = f.Owned.Rig };
     }
 
     private Method Swap()

@@ -15,9 +15,9 @@ internal sealed record UncapturedUse(Expression At, string Subject, string Reaso
 /// <summary>
 /// Where a lift evaluates the operands of its call (ownership-v3 Requirement 12.3 with 12.2). When the call takes ownership
 /// of an operand, or is given a copy made for it, each operand is evaluated where the lift stands, left to right, so the
-/// task gets the values they had there and a moved value leaves its holder at once. An operand passed by location is never
-/// copied: only what names the location is evaluated there, through each class reference it is reached by, and the task
-/// holds the location. Otherwise the whole call runs in the task. What a task body evaluates in its task, the C# backend
+/// task gets the values they had there and a moved value leaves its holder at once; a constant, which nothing can change,
+/// stays in the task, where C# still converts it to its parameter. An operand passed by location is never copied: only what
+/// names the location is evaluated there, through each class reference it is reached by, and the task holds the location. Otherwise the whole call runs in the task. What a task body evaluates in its task, the C# backend
 /// must capture in a lambda, which holds no storage location of the frame that made it (<see cref="Uncapturable"/>).
 /// </summary>
 internal static class LiftOperands
@@ -74,7 +74,8 @@ internal static class LiftOperands
 
         foreach(var node in held.OfType<Expression>().Where(AsyncUses.ReachesThis))
         {
-            if(!reachesThis && InStruct(member) && (admitted.Contains(node) || context.OwnerOf(task) is not { } owner || !OwnedTypes.IsOwnedValue(owner, context.Model.Clones)))
+            if(!reachesThis && InStruct(member) && !Changing(member, tiers)
+                && (admitted.Contains(node) || context.OwnerOf(task) is not { } owner || !OwnedTypes.IsOwnedValue(owner, context.Model.Clones)))
             {
                 reachesThis = true;
                 yield return new UncapturedUse(node, "this", "a struct's 'this' is its receiver's storage location");
@@ -97,7 +98,11 @@ internal static class LiftOperands
     {
         if(!byLocation)
         {
-            evaluated.Add(operand);
+            if(!BodyWalker.DescendantsAndSelf(operand).All(node => node is LiteralExpression or UnaryExpression or BinaryExpression or DefaultExpression))
+            {
+                evaluated.Add(operand);
+            }
+
             return;
         }
 
@@ -107,6 +112,8 @@ internal static class LiftOperands
         {
             switch(current)
             {
+                case MemberAccessExpression { Member: FieldResult, Receiver: TypeReferenceExpression }:
+                    return;
                 case MemberAccessExpression { Member: FieldResult, Receiver: var holder } when ThisTiers.IsValue(Requirement.Unrefined(holder.Type)):
                     current = holder;
                     continue;
@@ -147,6 +154,11 @@ internal static class LiftOperands
             ?? context.Bodies.Select(root => root.Member).OfType<Method>().FirstOrDefault(method => method.ParametersList.Contains(parameter));
 
         return callable is { Modifiers.IsAsync: true } && parameter.Modifier is { IsRef: true, IsReadonly: true } && OwnedTypes.IsOwnedValue(parameter.Type, OwnedSlots.Clones);
+    }
+
+    private static bool Changing(object? member, ThisTiers tiers)
+    {
+        return member is Method { Modifiers.IsAsync: true, Body: not null } method && StructReceivers.Changes(method, tiers);
     }
 
     private static bool InStruct(object? member)

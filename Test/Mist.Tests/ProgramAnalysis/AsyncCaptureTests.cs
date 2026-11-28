@@ -93,6 +93,18 @@ public sealed class AsyncCaptureTests
     }
 
     [Fact]
+    public void ALiftWhoseCallReadsAFieldOfThisCapturesThis()
+    {
+        var twice = Static("Twice", f.Owned.Int32, Tiered("n", f.Owned.Int32, OwnershipKind.Unrestricted));
+        var lift = Lift(Call(twice, Read(f.Owned.Rpm)), 37);
+        var member = f.Owned.Body(f.Owned.Engine, "Run", ThisTier.Borrowed, Declare(Local("t", f.Task), lift));
+
+        AssertAt37(
+            [.. f.Owned.Model.Analyze(new EscapeAnalyzer(), member.Body!, owner: f.Owned.Engine, member: member),
+                .. f.Owned.Model.Analyze(new HandOutAnalyzer(), member.Body!, owner: f.Owned.Engine, member: member)], "MIST0269");
+    }
+
+    [Fact]
     public void ALiftThatStillLendsCannotBeReturned()
     {
         var returned = Lift(Call(measure, Ref(e)), 37);

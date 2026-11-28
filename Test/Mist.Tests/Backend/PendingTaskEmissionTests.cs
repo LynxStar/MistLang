@@ -126,6 +126,7 @@ public sealed class PendingTaskEmissionTests
     [Theory]
     [Trait("Tier", "2")]
     [InlineData("for initializer holder")]
+    [InlineData("for initializer lender")]
     [InlineData("split lender")]
     [InlineData("pattern lender")]
     public void AHolderOrLenderDeclaredOutsideABlockStatementCompletesTheTaskFirst(string declared)
@@ -138,6 +139,7 @@ public sealed class PendingTaskEmissionTests
         var body = declared switch
         {
             "for initializer holder" => HandBuiltModel.Block(f.For(Declare(t, Invoke(idle, inAsync: true)), HandBuiltModel.Block(Declare(e, f.New(1)), lends, Run(f.Call(f.Risky))))),
+            "for initializer lender" => HandBuiltModel.Block(Declare(t, Invoke(idle, inAsync: true)), f.For(Declare(e, f.New(1)), HandBuiltModel.Block(lends, Run(f.Call(f.Risky))))),
             "split lender" => HandBuiltModel.Block(
                 Declare(t, Invoke(idle, inAsync: true)), new TupleDeconstructionStatement([e, f.Local("k", f.Int32)], f.Tuple(f.New(1), HandBuiltModel.Literal(f.Int32, 1))), lends, Run(f.Call(f.Risky))),
             _ => HandBuiltModel.Block(Declare(x, f.New(1)), Declare(t, Invoke(idle, inAsync: true)), new IfStatement(moves, HandBuiltModel.Block(lends, Run(f.Call(f.Risky))), null, conditionBinds: true)),
@@ -147,6 +149,22 @@ public sealed class PendingTaskEmissionTests
 
         Assert.Equal([t], PendingTasks.HoldersOf(e));
         Assert.Matches(@"(if \(__e\d+\) \{ )?await t;( \})? e\.Drop\(\);", Emitted(body));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void APatternVariableThatLeavesItsScrutineeInPlaceLendsTheScrutinee()
+    {
+        var x = f.Local("x");
+        var k = f.Local("k");
+        var t = f.Local("t", f.Task);
+        var inner = HandBuiltModel.Block(Declare(x, f.New(1)), new IfStatement(f.Is(Ref(x), k), HandBuiltModel.Block(Run(Assign(t, Invoke(work, inAsync: true, Ref(k))))), null, conditionBinds: true));
+        var body = HandBuiltModel.Block(Declare(t, Invoke(idle, inAsync: true)), inner, Run(f.Call(f.Risky)));
+
+        using var pending = PendingTasks.Enter([], [(body, null)], new([]));
+
+        Assert.Equal([t], PendingTasks.HoldersOf(x));
+        Assert.Matches(@"if \(__e\d+\) \{ await t; \} x\.Drop\(\);", Emitted(body));
     }
 
     [Theory]

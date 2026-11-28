@@ -24,6 +24,7 @@ public sealed class AsyncUseDecisionTests
     private readonly Method consume;
     private readonly Method pick;
     private readonly Method share;
+    private readonly Method bump;
 
     public AsyncUseDecisionTests()
     {
@@ -32,13 +33,15 @@ public sealed class AsyncUseDecisionTests
         consume = Static("Consume", f.Owned.Int32, Tiered("e", f.Owned.Engine, OwnershipKind.Owned));
         pick = Static("Pick", f.Owned.Engine, Tiered("e", f.Owned.Engine, OwnershipKind.Borrowed));
         share = Static("Share", f.Owned.Int32, Tiered("e", f.Owned.Engine, OwnershipKind.Unrestricted));
+        bump = Static("Bump", f.Owned.Int32, Tiered("n", f.Owned.Int32, OwnershipKind.Unrestricted, isRef: true));
     }
 
     [Theory]
     [InlineData("an argument the call borrows", true)]
     [InlineData("an argument the call takes", true)]
-    [InlineData("a clone the call takes", true)]
+    [InlineData("a clone made at the lift for the call to take", true)]
     [InlineData("the holder of a field the call borrows", true)]
+    [InlineData("the holder of a value the call changes by location", false)]
     [InlineData("the receiver of the call", true)]
     [InlineData("an argument of a nested call", false)]
     [InlineData("an operand that is no call", false)]
@@ -51,8 +54,9 @@ public sealed class AsyncUseDecisionTests
         {
             "an argument the call borrows" => Call(measure, used),
             "an argument the call takes" => Call(consume, used),
-            "a clone the call takes" => Call(consume, new CloneExpression(HandBuiltModel.Node(), used)),
+            "a clone made at the lift for the call to take" => Call(consume, new CloneExpression(HandBuiltModel.Node(), used)),
             "the holder of a field the call borrows" => Call(measure, Access(used, f.Owned.First)),
+            "the holder of a value the call changes by location" => Call(bump, Access(used, f.Owned.Rpm)),
             "the receiver of the call" => CallOn(used, f.Owned.Rev),
             "an argument of a nested call" => Call(consume, Call(pick, used)),
             "an operand that is no call" => Access(used, f.Owned.Rpm),
@@ -66,7 +70,10 @@ public sealed class AsyncUseDecisionTests
     [Theory]
     [InlineData("an argument a call borrows", true)]
     [InlineData("the receiver a call borrows", true)]
+    [InlineData("an argument of a lift the block awaits", true)]
     [InlineData("an argument a call takes", false)]
+    [InlineData("a clone made in the block for a call", false)]
+    [InlineData("the holder of a value a call changes by location", false)]
     [InlineData("a value the block stores", false)]
     public void AnAsyncBlockUsesAnEnclosingOwnedValueOnlyAsWhatItsCallsLend(string use, bool admitted)
     {
@@ -75,7 +82,10 @@ public sealed class AsyncUseDecisionTests
         {
             "an argument a call borrows" => Run(Call(measure, used)),
             "the receiver a call borrows" => Run(CallOn(used, f.Owned.Rev)),
+            "an argument of a lift the block awaits" => Run(f.Await(new AsyncExpression(HandBuiltModel.Node(), Call(measure, used), f.Task, isLift: true))),
             "an argument a call takes" => Run(Call(consume, used)),
+            "a clone made in the block for a call" => Run(Call(measure, new CloneExpression(HandBuiltModel.Node(), used))),
+            "the holder of a value a call changes by location" => Run(Call(bump, Access(used, f.Owned.Rpm))),
             _ => Declare(Local("x", f.Owned.Engine, infers: true), used),
         };
         var block = new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(statement), f.Task, isValueTask: false);

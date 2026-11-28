@@ -939,7 +939,7 @@ internal static partial class BodyEmitter
 
                 using(writer.Block())
                 {
-                    EmitGuarded(guard, Released(LocalNames.Of(held.Local), held.Local.Type), writer);
+                    EmitGuarded(guard, CompletedFirst(held.Local) + Released(LocalNames.Of(held.Local), held.Local.Type), writer);
                 }
             }
 

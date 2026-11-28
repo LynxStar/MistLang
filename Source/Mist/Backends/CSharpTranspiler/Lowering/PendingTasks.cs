@@ -16,8 +16,10 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// How C# keeps ownership-v3 Requirement 12.2. A producer a sync context does not await, because the position wants its
 /// task, still ends its leases with the call, so it is settled there and its finished task is what the position gets. A
 /// relevant task still holding a loan when its lender leaves scope is completed first, since the lease ends no later than
-/// the lender. Where that release cannot complete it -- a <c>with</c> block's binding, or a holder declared without a value
-/// that nothing guards, which C# cannot read where the lender is released -- the producer is settled where it stands instead.
+/// the lender, and a pattern variable that does not move its scrutinee lends what the scrutinee is rooted at. Where that
+/// release cannot complete it -- a <c>with</c> block's binding, a lender or holder declared where no scope here places it, or
+/// a holder declared without a value that nothing guards, which C# cannot read where the lender is released -- the producer
+/// is settled where it stands instead.
 /// A <c>readonly ref</c> owned value an async member takes is passed by value: C# gives an async method no
 /// by-reference parameter, and the lender stays copied until the task completes, so the value cannot change under it.
 /// Decided once per compile from the finished model, because a parameter carries no owner and a call no enclosing body.
@@ -91,6 +93,7 @@ internal static class PendingTasks
             var parents = OwnershipAnalyzer.Parents(root);
             var scopes = Scopes(root, decided.Assigned);
             var installed = Installed(root, scopes);
+            var leased = Leased(root);
             var canonical = new Dictionary<Parameter, LocalVariable>(ReferenceEqualityComparer.Instance);
             LocalVariable canonicalOf(LocalVariable local)
             {
@@ -116,7 +119,7 @@ internal static class PendingTasks
                 {
                     foreach(var reached in Reached(canonicalOf(holder), moves).Where(reached => !TaskHomes.IsLinear(reached.Type)))
                     {
-                        Hold(decided, producer, reached, lent, scopes, installed, parents);
+                        Hold(decided, producer, reached, lent, scopes, installed, leased, parents);
                     }
                 }
             }
@@ -126,16 +129,20 @@ internal static class PendingTasks
     }
 
     private static void Hold(Decisions decided, Expression producer, LocalVariable holder, IReadOnlyList<PendingOperand> lent, Dictionary<LocalVariable, Declared> scopes,
-        Dictionary<LocalVariable, Declared> installed, IReadOnlyDictionary<object, object> parents)
+        Dictionary<LocalVariable, Declared> installed, Dictionary<LocalVariable, Expression?> leased, IReadOnlyDictionary<object, object> parents)
     {
         foreach(var operand in lent)
         {
-            if(operand.Operand is not { } lending || Root(lending) is not { } lender)
+            if(operand.Operand is not { } lending || Lender(lending, leased) is not { } lender)
             {
                 continue;
             }
 
-            if(installed.ContainsKey(lender) && !scopes.ContainsKey(lender))
+            if(!Placed(holder, scopes) || !Placed(lender, installed))
+            {
+                _ = decided.Settled.Add(producer);
+            }
+            else if(installed.ContainsKey(lender) && !scopes.ContainsKey(lender))
             {
                 _ = Outlives(holder, lender, installed, parents) && decided.Settled.Add(producer);
             }
@@ -155,6 +162,28 @@ internal static class PendingTasks
                 }
             }
         }
+    }
+
+    private static bool Placed(LocalVariable local, Dictionary<LocalVariable, Declared> scopes)
+    {
+        return local.Parameter is not null || scopes.ContainsKey(local);
+    }
+
+    private static LocalVariable? Lender(Expression lending, Dictionary<LocalVariable, Expression?> leased)
+    {
+        var lender = Root(lending);
+
+        for(var steps = 0; lender is not null && steps < leased.Count && leased.TryGetValue(lender, out var scrutinee); steps++)
+        {
+            if(scrutinee is null || Root(scrutinee) is not { } owner)
+            {
+                return lender;
+            }
+
+            lender = owner;
+        }
+
+        return lender;
     }
 
     private static bool Outlives(LocalVariable holder, LocalVariable lender, Dictionary<LocalVariable, Declared> scopes, IReadOnlyDictionary<object, object> parents)
@@ -237,6 +266,22 @@ internal static class PendingTasks
                         _ = assigned.Add(target);
                     }
                 }
+            }
+        }
+
+        return found;
+    }
+
+    private static Dictionary<LocalVariable, Expression?> Leased(object root)
+    {
+        var found = new Dictionary<LocalVariable, Expression?>(ReferenceEqualityComparer.Instance);
+
+        foreach(var test in PatternBindings.Sites(BodyWalker.DescendantsAndSelf(root)).GroupBy(site => site.Test, ReferenceEqualityComparer.Instance))
+        {
+            var moves = test.Any(site => site.Moves);
+            foreach(var site in test.Where(site => !site.Moves))
+            {
+                found[site.Binding] = moves ? null : site.Scrutinee;
             }
         }
 

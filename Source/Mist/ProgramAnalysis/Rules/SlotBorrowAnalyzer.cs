@@ -169,6 +169,16 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
                     new NameValue(subject), new EnumValue(reason));
             }
 
+            if(node is AsyncExpression { IsLift: true } or AsyncBlockExpression)
+            {
+                foreach(var use in LiftOperands.Uncapturable(context, (Expression)node, tiers))
+                {
+                    context.Report(
+                        ProgramAnalysisDiagnostics.AsyncLocationUncapturable, use.At.Node, [use.At], new NameValue(use.Subject), new NameValue(LiftOperands.Described(node)),
+                        new EnumValue(use.Reason));
+                }
+            }
+
             switch(node)
             {
                 case LocalDeclarationStatement { Local: { IsRef: true, IsReadonly: false }, Initializer: { } bound } when ReceiverSites.Replaces(bound, context.MemberOf(bound)):

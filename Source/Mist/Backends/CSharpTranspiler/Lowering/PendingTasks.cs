@@ -16,7 +16,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// How C# keeps ownership-v3 Requirement 12.2. A producer a sync context does not await, because the position wants its
 /// task, still ends its leases with the call, so it is settled there and its finished task is what the position gets. A
 /// relevant task still holding a loan when its lender leaves scope is completed first, since the lease ends no later than
-/// the lender. A <c>readonly ref</c> owned value an async member takes is passed by value: C# gives an async method no
+/// the lender. Where that release cannot complete it -- a <c>with</c> block's binding, or a holder declared without a value
+/// that nothing guards, which C# cannot read where the lender is released -- the producer is settled where it stands instead.
+/// A <c>readonly ref</c> owned value an async member takes is passed by value: C# gives an async method no
 /// by-reference parameter, and the lender stays copied until the task completes, so the value cannot change under it.
 /// Decided once per compile from the finished model, because a parameter carries no owner and a call no enclosing body.
 /// </summary>
@@ -39,7 +41,8 @@ internal static class PendingTasks
 
     public static bool Settles(Expression expression)
     {
-        return entered is { } decided && decided.Settled.Contains(expression);
+        return entered is { } decided && (decided.Settled.Contains(expression)
+            || (decided.Unguarded.TryGetValue(expression, out var holders) && holders.Exists(holder => LifetimeLowering.FlagOf(holder) is null)));
     }
 
     public static bool SettlesIn(object body)
@@ -62,14 +65,16 @@ internal static class PendingTasks
         return holder.Parameter is not null || (entered is { } decided && decided.Assigned.Contains(holder));
     }
 
-    private sealed record Decisions(HashSet<object> Settled, HashSet<object> ByValue, Dictionary<object, List<LocalVariable>> Holders, HashSet<LocalVariable> Assigned);
+    private sealed record Decisions(
+        HashSet<object> Settled, HashSet<object> ByValue, Dictionary<object, List<LocalVariable>> Holders, HashSet<LocalVariable> Assigned,
+        Dictionary<Expression, List<LocalVariable>> Unguarded);
 
     private readonly record struct Declared(object Container, int Index);
 
     private static Decisions Decide(IEnumerable<Method> methods, IEnumerable<(object Root, IMistType? Owner)> roots, CloneDerivation clones)
     {
         var decided = new Decisions(new(ReferenceEqualityComparer.Instance), new(ReferenceEqualityComparer.Instance), new(ReferenceEqualityComparer.Instance),
-            new(ReferenceEqualityComparer.Instance));
+            new(ReferenceEqualityComparer.Instance), new(ReferenceEqualityComparer.Instance));
         var tiers = new ThisTiers();
 
         foreach(var method in methods.Where(method => method.Modifiers.IsAsync))
@@ -85,6 +90,7 @@ internal static class PendingTasks
         {
             var parents = OwnershipAnalyzer.Parents(root);
             var scopes = Scopes(root, decided.Assigned);
+            var installed = Installed(root, scopes);
             var canonical = new Dictionary<Parameter, LocalVariable>(ReferenceEqualityComparer.Instance);
             LocalVariable canonicalOf(LocalVariable local)
             {
@@ -110,7 +116,7 @@ internal static class PendingTasks
                 {
                     foreach(var reached in Reached(canonicalOf(holder), moves).Where(reached => !TaskHomes.IsLinear(reached.Type)))
                     {
-                        Hold(decided, reached, lent, scopes, parents);
+                        Hold(decided, producer, reached, lent, scopes, installed, parents);
                     }
                 }
             }
@@ -119,18 +125,33 @@ internal static class PendingTasks
         return decided;
     }
 
-    private static void Hold(Decisions decided, LocalVariable holder, IReadOnlyList<PendingOperand> lent, Dictionary<LocalVariable, Declared> scopes,
-        IReadOnlyDictionary<object, object> parents)
+    private static void Hold(Decisions decided, Expression producer, LocalVariable holder, IReadOnlyList<PendingOperand> lent, Dictionary<LocalVariable, Declared> scopes,
+        Dictionary<LocalVariable, Declared> installed, IReadOnlyDictionary<object, object> parents)
     {
         foreach(var operand in lent)
         {
-            if(operand.Operand is { } lending && Root(lending) is { } lender && Outlives(holder, lender, scopes, parents))
+            if(operand.Operand is not { } lending || Root(lending) is not { } lender)
+            {
+                continue;
+            }
+
+            if(installed.ContainsKey(lender) && !scopes.ContainsKey(lender))
+            {
+                _ = Outlives(holder, lender, installed, parents) && decided.Settled.Add(producer);
+            }
+            else if(Outlives(holder, lender, scopes, parents))
             {
                 var key = lender.Parameter ?? (object)lender;
                 var holders = decided.Holders.TryGetValue(key, out var known) ? known : decided.Holders[key] = [];
                 if(!holders.Contains(holder))
                 {
                     holders.Add(holder);
+                }
+
+                if(holder.Parameter is null && !decided.Assigned.Contains(holder))
+                {
+                    var unguarded = decided.Unguarded.TryGetValue(producer, out var found) ? found : decided.Unguarded[producer] = [];
+                    unguarded.Add(holder);
                 }
             }
         }
@@ -216,6 +237,21 @@ internal static class PendingTasks
                         _ = assigned.Add(target);
                     }
                 }
+            }
+        }
+
+        return found;
+    }
+
+    private static Dictionary<LocalVariable, Declared> Installed(object root, Dictionary<LocalVariable, Declared> scopes)
+    {
+        var found = new Dictionary<LocalVariable, Declared>(scopes, ReferenceEqualityComparer.Instance);
+
+        foreach(var node in BodyWalker.DescendantsAndSelf(root))
+        {
+            if(node is WithBlockStatement { Binding: { } binding } installing)
+            {
+                found[binding] = new Declared(installing.Body, -1);
             }
         }
 

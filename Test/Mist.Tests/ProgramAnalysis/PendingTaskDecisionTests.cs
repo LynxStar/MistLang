@@ -194,12 +194,20 @@ public sealed class PendingTaskDecisionTests
         Assert.Empty(PendingLoans.Operands(bare, new ThisTiers(), f.Owned.Counter));
     }
 
-    [Fact]
-    public void AnAsyncBlockLendsNothingThroughItsOwnCall()
+    [Theory]
+    [InlineData(true, 2)]
+    [InlineData(false, 0)]
+    public void AnAsyncBlockHoldsWhatItsAsyncCallsLendOnlyWhenTheirTasksCompleteInsideIt(bool discarded, int held)
     {
-        var block = new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(Run(Invoke(f.Work, inAsync: true, Ref(e))), Run(Invoke(f.Work, inAsync: true, Ref(e)))), f.Task, isValueTask: false);
+        Statement lending()
+        {
+            var call = Invoke(f.Work, inAsync: true, Ref(e));
+            return discarded ? Run(call) : new ReturnStatement(call, f.Task);
+        }
 
-        Assert.Empty(PendingLoans.Operands(block, new ThisTiers()));
+        var block = new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(lending(), lending()), f.Task, isValueTask: false);
+
+        Assert.Equal(held, PendingLoans.Operands(block, new ThisTiers()).Count);
     }
 
     [Fact]

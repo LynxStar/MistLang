@@ -17,6 +17,8 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
             JudgeFrames(context, root);
         }
 
+        var tiers = new ThisTiers();
+
         foreach(var node in context.Nodes)
         {
             switch(node)
@@ -29,14 +31,10 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
                     JudgeCaptures(context, null, "local function", Captures.OwnNames(function.Parameters, Captures.Inside(function)), Captures.Inside(function), every: true);
                     break;
 
-                case AsyncBlockExpression block:
-                    var body = BodyWalker.DescendantsAndSelf(block.Body).ToList();
-                    JudgeCaptures(context, block, "task body", Captures.OwnNames([], body), body, every: false);
-                    break;
-
-                case AsyncExpression lifted:
-                    var operand = BodyWalker.DescendantsAndSelf(lifted.Operand).ToList();
-                    JudgeCaptures(context, lifted, "task body", Captures.OwnNames([], operand), operand, every: false);
+                case AsyncBlockExpression or AsyncExpression:
+                    var task = (Expression)node;
+                    var body = BodyWalker.DescendantsAndSelf(AsyncUses.Body(task)!).ToList();
+                    JudgeCaptures(context, task, "task body", Captures.OwnNames([], body), body, every: false, AsyncUses.Admitted(task, tiers));
                     break;
             }
         }
@@ -45,13 +43,15 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
     /// <summary>
     /// A closure is a second holder of everything it captures, so it never holds an owned value or a lease of one,
     /// whatever tier the local has (ownership-v3 Requirements 2.5 and 12.3), nor <c>this</c> of an owned value; a
-    /// local function may read <c>this</c> (local-functions Requirement 3.4). One capture is one mistake, so each
-    /// captured local is reported once per closure.
+    /// local function may read <c>this</c> (local-functions Requirement 3.4). A task body may use what its task lends
+    /// (<see cref="AsyncUses"/>). One capture is one mistake, so each captured local is reported once per closure.
     /// </summary>
     private static void JudgeCaptures(
-        AnalysisContext context, Expression? closure, string kind, HashSet<LocalVariable> own, IReadOnlyList<object> inside, bool every)
+        AnalysisContext context, Expression? closure, string kind, HashSet<LocalVariable> own, IReadOnlyList<object> inside, bool every,
+        IReadOnlySet<object>? admitted = null)
     {
-        foreach(var reference in inside.OfType<LocalReferenceExpression>().Where(reference => !own.Contains(reference.Local)).DistinctBy(reference => reference.Local))
+        foreach(var reference in inside.OfType<LocalReferenceExpression>().Where(reference => !own.Contains(reference.Local) && admitted?.Contains(reference) != true)
+            .DistinctBy(reference => reference.Local))
         {
             var (discipline, reason) = Why(reference.Local);
 
@@ -61,21 +61,17 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
             }
         }
 
-        if(closure is not null && context.OwnerOf(closure) is { } owner && OwnedTypes.IsOwnedValue(owner, context.Model.Clones) && ThisReach.Reaches(Body(closure)))
+        if(closure is not null && context.OwnerOf(closure) is { } owner && OwnedTypes.IsOwnedValue(owner, context.Model.Clones) && ReachesThis(closure, inside, admitted))
         {
             context.Report(ProgramAnalysisDiagnostics.CapturedBinding, closure.Node, [closure], new EnumValue("owned"), new NameValue("this"), new EnumValue(kind), new NameValue(OwnedValue));
         }
     }
 
-    private static object Body(Expression closure)
+    private static bool ReachesThis(Expression closure, IReadOnlyList<object> inside, IReadOnlySet<object>? admitted)
     {
-        return closure switch
-        {
-            LambdaExpression lambda => (object?)lambda.Body ?? lambda.Result!,
-            AsyncBlockExpression block => block.Body,
-            AsyncExpression lifted => lifted.Operand,
-            _ => closure,
-        };
+        return admitted is null
+            ? ThisReach.Reaches(closure is LambdaExpression lambda ? (object?)lambda.Body ?? lambda.Result! : closure)
+            : inside.Any(node => AsyncUses.ReachesThis(node) && !admitted.Contains(node));
     }
 
     private const string OwnedValue = "an owned value has exactly one holder, and the closure would be another";

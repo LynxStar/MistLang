@@ -214,35 +214,37 @@ internal static class HandOuts
     internal static HashSet<Expression> Captured(IEnumerable<object> nodes, AnalysisContext context)
     {
         var captured = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        var tiers = new ThisTiers();
 
         foreach(var node in nodes)
         {
-            if(Closure(node) is not var (own, inside, every))
+            if(Closure(node, tiers) is not var (own, inside, every, admitted))
             {
                 continue;
             }
 
-            captured.UnionWith(inside.OfType<LocalReferenceExpression>().Where(reference => !own.Contains(reference.Local) && EscapeAnalyzer.Refused(reference.Local, every)));
+            captured.UnionWith(inside.OfType<LocalReferenceExpression>().Where(reference => !own.Contains(reference.Local) && !admitted.Contains(reference)
+                && EscapeAnalyzer.Refused(reference.Local, every)));
 
             if(node is not LocalFunctionStatement && context.OwnerOf(node) is { } owner && OwnedTypes.IsOwnedValue(owner, context.Model.Clones))
             {
-                captured.UnionWith(inside.OfType<Expression>().Where(expression => ThisEscapes.ReachesThis(expression, self: null)
-                    || expression is FunctionReferenceExpression { Receiver: null, Method.Modifiers.IsStatic: false }));
+                captured.UnionWith(inside.OfType<Expression>().Where(expression => !admitted.Contains(expression) && (ThisEscapes.ReachesThis(expression, self: null)
+                    || expression is FunctionReferenceExpression { Receiver: null, Method.Modifiers.IsStatic: false })));
             }
         }
 
         return captured;
     }
 
-    private static (HashSet<LocalVariable> Own, IReadOnlyList<object> Inside, bool Every)? Closure(object node)
+    private static (HashSet<LocalVariable> Own, IReadOnlyList<object> Inside, bool Every, IReadOnlySet<object> Admitted)? Closure(object node, ThisTiers tiers)
     {
-        if(node is AsyncExpression lifted)
+        if(node is AsyncExpression or AsyncBlockExpression)
         {
-            var inside = BodyWalker.DescendantsAndSelf(lifted.Operand).ToList();
-            return (Captures.OwnNames([], inside), inside, false);
+            var inside = BodyWalker.DescendantsAndSelf(AsyncUses.Body(node)!).ToList();
+            return (Captures.OwnNames([], inside), inside, false, AsyncUses.Admitted((Expression)node, tiers));
         }
 
-        return Captures.Of(node) is var (own, body) ? (own, body, node is not AsyncBlockExpression) : null;
+        return Captures.Of(node) is var (own, body) ? (own, body, true, new HashSet<object>()) : null;
     }
 
     private static IEnumerable<ValueTarget> Operands(object node)

@@ -24,6 +24,32 @@ internal static partial class BodyEmitter
         }
     }
 
+    internal static void EmitInTask(Expression operand, IReadOnlyList<(Expression Part, string Name)> bound, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var enclosing = blockingAwaits;
+        var enclosingParts = boundParts;
+        blockingAwaits = false;
+
+        if(bound.Count > 0)
+        {
+            boundParts = new Dictionary<Expression, string>(enclosingParts ?? [], ReferenceEqualityComparer.Instance);
+            foreach(var (part, name) in bound)
+            {
+                boundParts[part] = name;
+            }
+        }
+
+        try
+        {
+            EmitExpression(operand, writer, diagnostics);
+        }
+        finally
+        {
+            blockingAwaits = enclosing;
+            boundParts = enclosingParts;
+        }
+    }
+
     private static string Released(string name, IMistType type, bool full = false)
     {
         if(!TaskResult.Awaits(type))

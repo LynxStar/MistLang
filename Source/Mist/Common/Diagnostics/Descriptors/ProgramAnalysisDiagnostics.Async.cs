@@ -33,4 +33,14 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("holder", SlotKind.Name), new Slot("lender", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic AsyncLocationUncapturable = new(
+        DiagnosticNumber.Mint("MIST0603"),
+        Title: "Task body holds a storage location",
+        Template: "Cannot use '{subject}' in {task}: {reason}, and the C# backend runs a task body in a lambda, which cannot hold a storage location of the frame that made it. This is a limit of the C# backend, not a rule of Mist.",
+        Description: "A lift or an async block runs its body in a task, and the C# backend gives that task a lambda, which captures the variables it uses. A lambda cannot capture a 'ref' parameter, a 'ref' local, a parameter or receiver passed by location, or the 'this' of a struct, because each of them is a storage location of the frame that made the task and may be gone before the task runs. Copy the value into a local first, pass it to the call by value, or make the call synchronous.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("subject", SlotKind.Name), new Slot("task", SlotKind.Name), new Slot("reason", SlotKind.Enum)]);
 }

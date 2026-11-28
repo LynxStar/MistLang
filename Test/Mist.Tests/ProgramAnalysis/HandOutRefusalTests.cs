@@ -239,28 +239,50 @@ public sealed class HandOutRefusalTests
     }
 
     [Theory]
-    [InlineData("an owned local in a lift")]
-    [InlineData("an owned local in an async block")]
-    [InlineData("a readonly ref of an owned value in an async block")]
-    public void ATaskBodyNeverUsesAnOwnedValueOfItsEnclosingScope(string captured)
+    [InlineData("an owned local passed to a nested call of a lift")]
+    [InlineData("an owned local an async block moves")]
+    [InlineData("a readonly ref of an owned value an async block hands out")]
+    public void ATaskBodyUsesAnOwnedValueOfItsEnclosingScopeOnlyAsAnOperandItsTaskLends(string captured)
     {
         var measure = Static("Measure", f.Int32, Declared("e", f.Engine, OwnershipKind.Borrowed));
+        var pick = new Method("Pick", f.Engine, [Declared("e", f.Engine, OwnershipKind.Borrowed)], new MemberModifiers { IsStatic = true, Accessibility = Accessibility.Public })
+        {
+            ReturnOwnership = OwnershipKind.Owned,
+        };
         var owned = Written("e", f.Engine, OwnershipKind.Owned);
         var lent = new LocalVariable("e", f.Engine) { IsRef = true, IsReadonly = true, Parameter = Declared("e", f.Engine, OwnershipKind.Unrestricted, isRef: true) };
         Statement task = captured switch
         {
-            "an owned local in a lift" => Run(new AsyncExpression(HandBuiltModel.Node(), Pass(measure, Ref(owned, 37)), f.Int32, isLift: true)),
-            "an owned local in an async block" => Run(new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(Run(Pass(measure, Ref(owned, 37)))), f.Int32, false)),
+            "an owned local passed to a nested call of a lift" => Run(new AsyncExpression(HandBuiltModel.Node(), Pass(keep, Pass(pick, Ref(owned, 37))), f.Int32, isLift: true)),
+            "an owned local an async block moves" => Run(new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(Run(Pass(keep, Ref(owned, 37)))), f.Int32, false)),
             _ => Run(new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(Run(Pass(stash, Conversion(Ref(lent, 37), shape)))), f.Int32, false)),
         };
         var read = Static("Read", f.Void, Declared("e", f.Engine, OwnershipKind.Unrestricted, isRef: true));
         var body = captured.StartsWith("an owned", StringComparison.Ordinal)
-            ? HandBuiltModel.Block(Declare(owned, New(f.Engine)), task, Run(Pass(keep, Ref(owned))))
+            ? HandBuiltModel.Block(Declare(owned, New(f.Engine)), task, Run(Pass(measure, Ref(owned))))
             : HandBuiltModel.Block(task, Run(Pass(read, Ref(lent))));
 
         var diagnostic = Assert.Single(AllOwnershipRules(body));
 
         Assert.Equal("MIST0269", diagnostic.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+    }
+
+    [Theory]
+    [InlineData("an owned local a lift lends")]
+    [InlineData("an owned local an async block lends")]
+    public void ATaskBodyLendsAnOwnedValueOfItsEnclosingScopeUntilItsTaskCompletes(string captured)
+    {
+        var measure = Static("Measure", f.Int32, Declared("e", f.Engine, OwnershipKind.Borrowed));
+        var owned = Written("e", f.Engine, OwnershipKind.Owned);
+        Statement task = captured == "an owned local a lift lends"
+            ? Run(new AsyncExpression(HandBuiltModel.Node(), Pass(measure, Ref(owned)), f.Int32, isLift: true))
+            : Run(new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(Run(Pass(measure, Ref(owned)))), f.Int32, false));
+        var body = HandBuiltModel.Block(Declare(owned, New(f.Engine)), task, Run(Pass(keep, Ref(owned, 37))));
+
+        var diagnostic = Assert.Single(AllOwnershipRules(body));
+
+        Assert.Equal("MIST0229", diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
     }
 

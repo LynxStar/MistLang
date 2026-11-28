@@ -1131,22 +1131,7 @@ internal static partial class BodyEmitter
                 break;
 
             case AsyncExpression lift:
-                var needsAwait = AsyncLifts.NeedsAwait(lift.Operand);
-                writer.Append(needsAwait
-                    ? "System.Threading.Tasks.Task.Run(async () => "
-                    : "System.Threading.Tasks.Task.Run(() => ");
-                var enclosingBlocking = blockingAwaits;
-                blockingAwaits = false;
-                try
-                {
-                    EmitExpression(lift.Operand, writer, diagnostics);
-                }
-                finally
-                {
-                    blockingAwaits = enclosingBlocking;
-                }
-
-                writer.Append(")");
+                LiftEmitter.Emit(lift, writer, diagnostics);
                 break;
 
             case AsyncBlockExpression asyncBlock:

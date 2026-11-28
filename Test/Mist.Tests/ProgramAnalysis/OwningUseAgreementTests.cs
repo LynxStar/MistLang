@@ -32,14 +32,14 @@ public sealed class OwningUseAgreementTests
     }
 
     [Theory]
-    [InlineData("Store")]
-    [InlineData("Argument")]
-    [InlineData("Receiver")]
-    [InlineData("Return")]
-    [InlineData("Element")]
-    [InlineData("Split")]
-    [InlineData("Pattern")]
-    public void ALeaseHandedToATakingUseIsListedWithItsKindAndRefusedOnceThere(string use)
+    [InlineData("Store", "MIST0264", nameof(OwnershipAnalyzer))]
+    [InlineData("Argument", "MIST0264", nameof(OwnershipAnalyzer))]
+    [InlineData("Receiver", "MIST0231", nameof(TierAnalyzer))]
+    [InlineData("Return", "MIST0263", nameof(OwnershipAnalyzer))]
+    [InlineData("Element", "MIST0264", nameof(OwnershipAnalyzer))]
+    [InlineData("Split", "MIST0264", nameof(OwnershipAnalyzer))]
+    [InlineData("Pattern", "MIST0592", nameof(PatternOwnershipAnalyzer))]
+    public void ALeaseHandedToATakingUseIsListedWithItsKindAndRefusedOnceThereByItsJudge(string use, string number, string judge)
     {
         var kind = Enum.Parse<UseKind>(use);
         var pair = Tuple(locked, f.Int32);
@@ -69,7 +69,9 @@ public sealed class OwningUseAgreementTests
         Assert.Contains(uses, use => use.Kind == kind && ReferenceEquals(OwnershipAnalyzer.Unwrapped(use.Value), taken));
 
         IProgramAnalyzer[] analyzers = [new OwnershipAnalyzer(), new SlotMoveAnalyzer(), new HandOutAnalyzer(), new PatternOwnershipAnalyzer(), new TierAnalyzer()];
-        var refused = Assert.Single(analyzers.SelectMany(analyzer => f.Model.Analyze(analyzer, member.Body!, [.. f.Types, locked], locked, member)));
+        var (by, refused) = Assert.Single(analyzers.SelectMany(analyzer => f.Model.Analyze(analyzer, member.Body!, [.. f.Types, locked], locked, member)
+            .Select(found => (analyzer.GetType().Name, found))));
         Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+        Assert.Equal((judge, number), (by, refused.Number.Value));
     }
 }

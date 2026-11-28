@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -196,20 +197,66 @@ public sealed class EndedValueDecisionTests
     [Fact]
     public void AStoreThroughAnAutomaticSetterOrIntoABackingFieldEndsTheOldValueOnce()
     {
-        var automatic = Note("Auto", new PropertyAccessor { IsAuto = true });
-        var written = Note("Written", new PropertyAccessor { Body = HandBuiltModel.Block() });
-        var car = Owned("c", f.Holder, OwnershipKind.Borrowed);
-        var through = new MemberAccessExpression(HandBuiltModel.Node(), Ref(car), "Auto", f.Shared, member: new PropertyResult(automatic, f.Holder, []));
-        var setter = new MemberAccessExpression(HandBuiltModel.Node(), Ref(car), "Written", f.Shared, member: new PropertyResult(written, f.Holder, []));
+        var keeper = f.Relevant("Keeper");
+        var automatic = Note(keeper, "Auto", f.Shared, new PropertyAccessor { IsAuto = true });
+        var written = Note(keeper, "Written", f.Shared, new PropertyAccessor { Body = HandBuiltModel.Block() });
+        var held = new LocalVariable("k", keeper);
+        var through = new MemberAccessExpression(HandBuiltModel.Node(), Ref(held), "Auto", f.Shared, member: new PropertyResult(automatic, keeper, []));
+        var setter = new MemberAccessExpression(HandBuiltModel.Node(), Ref(held), "Written", f.Shared, member: new PropertyResult(written, keeper, []));
         var store = new AssignmentExpression(HandBuiltModel.Node(), through, f.New(2), f.Shared);
-        var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), "Auto", f.New(5), f.Shared, member: new PropertyResult(automatic, f.Holder, []));
+        var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), "Auto", f.New(5), f.Shared, member: new PropertyResult(automatic, keeper, []));
 
         Assert.Equal(EndGuard.Null, EndedValues.Overwritten(through, null, _ => null));
         Assert.Equal(EndGuard.Null, EndedValues.Overwritten(new PropertyReferenceExpression(HandBuiltModel.Node(), automatic), Instance("Set"), _ => null));
         Assert.Equal(EndGuard.Null, EndedValues.Overwritten(new BackingFieldReferenceExpression(HandBuiltModel.Node(), written), null, _ => null));
         Assert.Null(EndedValues.Overwritten(setter, null, _ => null));
         Assert.True(EndedValues.EndsProperty(store, null));
-        Assert.Equal(EndGuard.Null, EndedValues.Entry(new NewExpression(HandBuiltModel.Node(), f.Holder, [], null, [entry], []), entry));
+        Assert.Equal(EndGuard.Null, EndedValues.Entry(new NewExpression(HandBuiltModel.Node(), keeper, [], null, [entry], []), entry));
+    }
+
+    [Fact]
+    public void AStructTypedAutomaticPropertyEndsAnOverwriteUnguardedAndNothingItsConstructorFirstStores()
+    {
+        var keeper = f.Relevant("Keeper");
+        var mark = f.RelevantStruct("Mark");
+        var automatic = Note(keeper, "Held", mark, new PropertyAccessor { IsAuto = true });
+        var written = Note(keeper, "Written", mark, new PropertyAccessor { Body = HandBuiltModel.Block() });
+        var through = new MemberAccessExpression(HandBuiltModel.Node(), Ref(new LocalVariable("k", keeper)), "Held", mark, member: new PropertyResult(automatic, keeper, []));
+        var own = new PropertyReferenceExpression(HandBuiltModel.Node(), automatic);
+        var first = new AssignmentExpression(HandBuiltModel.Node(), own, f.New(1, mark), mark);
+        var again = new AssignmentExpression(HandBuiltModel.Node(), new PropertyReferenceExpression(HandBuiltModel.Node(), automatic), f.New(2, mark), mark);
+        var constructor = new Constructor("Keeper", keeper, [], default) { DeclaringType = keeper, Body = HandBuiltModel.Block(Run(first), Run(again)) };
+        var backing = new AssignmentExpression(HandBuiltModel.Node(), new BackingFieldReferenceExpression(HandBuiltModel.Node(), written), f.New(3, mark), mark);
+        var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), "Held", f.New(5, mark), mark, member: new PropertyResult(automatic, keeper, []));
+
+        Assert.Equal(EndGuard.None, EndedValues.Overwritten(through, null, _ => null));
+        Assert.Null(EndedValues.Overwritten(own, constructor, _ => null, first));
+        Assert.Equal(EndGuard.None, EndedValues.Overwritten(again.Target, constructor, _ => null, again));
+        Assert.Equal(EndGuard.None, EndedValues.Overwritten(own, Instance("Set"), _ => null));
+        Assert.Null(EndedValues.Overwritten(backing.Target, null, _ => null, backing));
+        Assert.Same(written, EndedValues.UnendableSetterStore(backing));
+        Assert.Equal(EndGuard.None, EndedValues.Entry(new NewExpression(HandBuiltModel.Node(), keeper, [], constructor, [entry], []), entry));
+        Assert.Null(EndedValues.Entry(new NewExpression(HandBuiltModel.Node(), keeper, [], null, [entry], []), entry));
+    }
+
+    [Fact]
+    public void AnEntryOfAGenericClassIsGuardedByTheTypeItIsClosedOver()
+    {
+        var box = HandBuiltModel.Class("Box<>");
+        box.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        var item = DeclarationFragments.Parameter(box, box.Scope, "T");
+        item.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Relevant));
+        var value = new Property("V", item, default) { DeclaringType = box, Getter = new PropertyAccessor { IsAuto = true }, Setter = new PropertyAccessor { IsAuto = true } };
+        box.PropertiesList.Add(value);
+        var constructor = new Constructor("Box", box, [], default) { DeclaringType = box, Body = HandBuiltModel.Block() };
+        var mark = f.RelevantStruct("Mark");
+        var overStruct = f.Model.Interner.GetOrCreateConstructedType(box, [mark]);
+        var overClass = f.Model.Interner.GetOrCreateConstructedType(box, [f.Shared]);
+        var structEntry = new ObjectInitializerAssignment(HandBuiltModel.Node(), "V", f.New(5, mark), mark, member: new PropertyResult(value, overStruct, []));
+        var classEntry = new ObjectInitializerAssignment(HandBuiltModel.Node(), "V", f.New(5, f.Shared), f.Shared, member: new PropertyResult(value, overClass, []));
+
+        Assert.Equal(EndGuard.None, EndedValues.Entry(new NewExpression(HandBuiltModel.Node(), overStruct, [], constructor, [structEntry], []), structEntry));
+        Assert.Equal(EndGuard.Null, EndedValues.Entry(new NewExpression(HandBuiltModel.Node(), overClass, [], constructor, [classEntry], []), classEntry));
     }
 
     [Theory]
@@ -285,10 +332,10 @@ public sealed class EndedValueDecisionTests
         return new Method(name, f.Void, [], default) { DeclaringType = f.Holder, Body = HandBuiltModel.Block() };
     }
 
-    private Property Note(string name, PropertyAccessor setter)
+    private static Property Note(ClassType holder, string name, IMistType type, PropertyAccessor setter)
     {
-        var property = new Property(name, f.Shared, default) { DeclaringType = f.Holder, Getter = new PropertyAccessor { IsAuto = setter.IsAuto }, Setter = setter };
-        f.Holder.PropertiesList.Add(property);
+        var property = new Property(name, type, default) { DeclaringType = holder, Getter = new PropertyAccessor { IsAuto = setter.IsAuto }, Setter = setter };
+        holder.PropertiesList.Add(property);
         return property;
     }
 

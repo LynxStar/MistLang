@@ -58,6 +58,13 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
                                 new NameValue(OwnershipFlow.Spelled(assignment.Target) ?? "the property"), new EnumValue("a property's old value is ended only by an assignment that is a statement of its own"));
                         }
 
+                        if(EndedValues.UnendableSetterStore(assignment) is { } property)
+                        {
+                            context.Report(
+                                ProgramAnalysisDiagnostics.EndingUnsupported, assignment.Node, [assignment],
+                                new NameValue(property.Name), new EnumValue("a setter cannot tell a struct property's first store from an overwrite"));
+                        }
+
                         break;
 
                     case CompoundAssignmentExpression compound:
@@ -74,11 +81,11 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
 
             if(root.Member is Constructor constructor && ReferenceEquals(root.Root, constructor.Body))
             {
-                foreach(var (store, field) in EndedValues.Unendable(constructor))
+                foreach(var (store, name) in EndedValues.Unendable(constructor))
                 {
                     context.Report(
-                        ProgramAnalysisDiagnostics.EndingUnsupported, store.Node, [store], new NameValue(field.Name),
-                        new EnumValue("the constructor may or may not have stored this field before this point"));
+                        ProgramAnalysisDiagnostics.EndingUnsupported, store.Node, [store], new NameValue(name),
+                        new EnumValue("the constructor may or may not have stored it before this point"));
                 }
             }
         }

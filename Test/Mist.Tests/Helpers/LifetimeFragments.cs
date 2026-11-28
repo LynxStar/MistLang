@@ -244,6 +244,25 @@ internal sealed partial class LifetimeFragments
         return writer.ToString().Replace("\r\n", "\n", StringComparison.Ordinal).Trim();
     }
 
+    public ClassType Relevant(string name)
+    {
+        return Disciplined(name, SubstructuralDiscipline.Relevant);
+    }
+
+    public StructType RelevantStruct(string name)
+    {
+        var type = HandBuiltModel.Struct(name);
+        type.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        type.MethodsList.Add(new Method("Drop", Void, [], default) { DeclaringType = type });
+        type.ConstructorsList.Add(new Constructor(name, type, [new Parameter("id", Int32)], default) { DeclaringType = type });
+        return type;
+    }
+
+    public NewExpression New(int id, StructType type)
+    {
+        return new NewExpression(HandBuiltModel.Node(), type, [HandBuiltModel.Literal(Int32, id)], type.ConstructorsList[0], [], [Int32]);
+    }
+
     private ClassType Disciplined(string name, SubstructuralDiscipline discipline, bool withDrop = true)
     {
         var type = HandBuiltModel.Class(name);

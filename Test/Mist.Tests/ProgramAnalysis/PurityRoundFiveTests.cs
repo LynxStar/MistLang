@@ -335,9 +335,20 @@ public sealed class PurityRoundFiveTests
     }
 
     [Fact]
-    public void PureMemberTakingALinearThisOwnedReadsItsOwnFieldsWhateverItsDropOwes()
+    public void PureMemberTakingALinearThisOwnedReadsItsOwnFieldsAndIsRefusedOnlyForTheDropItRuns()
     {
-        Assert.DoesNotContain(new PurityFragments().RoundFive("pure-owned-this-member-of-a-linear-type-reading-its-own-field"), finding => finding.Number.Value == "MIST0138");
+        var found = Assert.Single(new PurityFragments().RoundFive("pure-owned-this-member-of-a-linear-type-reading-its-own-field"));
+
+        Assert.Equal("MIST0139", found.Number.Value);
+        Assert.Contains("drop 'this'", found.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("pure-owned-this-member-writing-its-own-field", "field 'Id'")]
+    [InlineData("pure-owned-this-member-writing-through-an-owned-field", "field 'N'")]
+    public void PureMemberTakingThisOwnedStillWritesNothingOfIt(string fragment, string named)
+    {
+        Refused(fragment, Writes, named);
     }
 
     private static void Refused(string fragment, string expected, string named)

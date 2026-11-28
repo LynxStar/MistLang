@@ -8,10 +8,11 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// One mistake, one diagnostic: each row of the declaration decision is run through every Stage 5 analyzer over a whole
-/// model, and the declaration is the only place it is reported, however the program goes on to use it.
+/// One mistake, one diagnostic, across the source to model to Stage 5 seam: each row of the declaration decision is parsed,
+/// built and run through every Stage 5 analyzer, and the declaration is the only place it is reported, however the program
+/// goes on to use it.
 /// </summary>
-[Trait("Tier", "3")]
+[Trait("Tier", "4")]
 public sealed class DeclarationTierCascadeTests : ProgramModelProbe
 {
     public DeclarationTierCascadeTests()

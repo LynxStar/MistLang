@@ -150,12 +150,19 @@ internal static class EndedValues
             FieldReferenceExpression { Field: { Modifiers.IsStatic: false } field } => OfThis(field, member, guard, store),
             MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult { Field: { Modifiers.IsStatic: false } field } } => OfThis(field, member, guard, store),
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } } => guard,
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } => Stored(property, guard),
-            PropertyReferenceExpression { Property: var property } => Stored(property, guard),
-            BackingFieldReferenceExpression { Property: var property } => property.Modifiers.IsStatic ? null : Held(property.Type, guard),
+            MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult { Property: var property } } => Stored(property, member, guard, store),
+            MemberAccessExpression { Member: PropertyResult { Property: var property } } => Stored(property, member: null, guard, store: null),
+            PropertyReferenceExpression { Property: var property } => Stored(property, member, guard, store),
+            BackingFieldReferenceExpression { Property: var property } => property.Modifiers.IsStatic || ThisTiers.IsValue(property.Type) ? null : guard,
             IndexExpression { Indexer: null } or ElementReadExpression => guard,
             _ => null,
         };
+    }
+
+    public static Property? UnendableSetterStore(AssignmentExpression store)
+    {
+        return OwnershipAnalyzer.Unwrapped(store.Target) is BackingFieldReferenceExpression { Property: { Modifiers.IsStatic: false } property }
+            && ThisTiers.IsValue(property.Type) && Exchanges.TakeOf(store) is null && EndsOnAssignment(property.Type) ? property : null;
     }
 
     public static bool EndsProperty(AssignmentExpression store, object? member)
@@ -164,14 +171,14 @@ internal static class EndedValues
             && Overwritten(store.Target, member, _ => null, store) is not null;
     }
 
-    public static IEnumerable<(AssignmentExpression Store, Field Field)> Unendable(Constructor constructor)
+    public static IEnumerable<(AssignmentExpression Store, string Name)> Unendable(Constructor constructor)
     {
         if(constructor is not { Body: { } body, DeclaringType: ConcreteType declaring })
         {
             yield break;
         }
 
-        var tracked = declaring.FieldsList.Where(field => Seeds(field, constructor) && EndsOnAssignment(field.Type)).ToList();
+        var tracked = InstanceStorage.Of(declaring).Where(slot => Seeds(slot, constructor) && EndsOnAssignment(slot.Type)).ToList();
         if(tracked.Count == 0)
         {
             yield break;
@@ -179,9 +186,9 @@ internal static class EndedValues
 
         foreach(var assignment in BodyWalker.DescendantsAndSelf(body).OfType<AssignmentExpression>().Where(assignment => !assignment.IsCoalescing))
         {
-            if(tracked.FirstOrDefault(field => Names(assignment.Target, field)) is { } field && StoreOf(constructor, assignment) is ConstructorStore.Unknown)
+            if(tracked.FirstOrDefault(slot => Names(assignment.Target, slot.Member)) is { } slot && StoreOf(constructor, assignment) is ConstructorStore.Unknown)
             {
-                yield return (assignment, field);
+                yield return (assignment, slot.Name);
             }
         }
     }
@@ -238,17 +245,19 @@ internal static class EndedValues
 
     public static EndGuard? Entry(NewExpression creation, ObjectInitializerAssignment entry)
     {
-        if(entry is { IsTargetFailed: false, Add: null, Member: PropertyResult { Property: var property } })
+        var declared = entry switch
         {
-            return EndsOnAssignment(property.Type) ? Stored(property, Unguarded(property.Type) ? EndGuard.None : EndGuard.Null) : null;
-        }
+            { IsTargetFailed: false, Add: null, Member: FieldResult { Field: { Modifiers.IsStatic: false } field } } => field.Type,
+            { IsTargetFailed: false, Add: null, Member: PropertyResult { Property: { Modifiers.IsStatic: false, Setter.IsAuto: true } property } } => property.Type,
+            _ => null,
+        };
 
-        if(entry is not { IsTargetFailed: false, Add: null, Member: FieldResult { Field: { Modifiers.IsStatic: false } field } } || !EndsOnAssignment(field.Type))
+        if(declared is null || TypeSubstitution.ForReceiver(creation.Type as ConstructedType).Apply(declared, interner: null) is not { } type || !EndsOnAssignment(type))
         {
             return null;
         }
 
-        return !Unguarded(field.Type) ? EndGuard.Null
+        return !Unguarded(type) ? EndGuard.Null
             : creation.Constructor is { Body: not null } ? EndGuard.None
             : null;
     }
@@ -267,7 +276,18 @@ internal static class EndedValues
             return null;
         }
 
-        if(member is Constructor constructor && Seeds(field, constructor))
+        return Seeded(field, member, guard, store);
+    }
+
+    private static EndGuard? Stored(Property property, object? member, EndGuard guard, AssignmentExpression? store)
+    {
+        return property is { Modifiers.IsStatic: false, Setter.IsAuto: true } ? Seeded(property, member, guard, store) : null;
+    }
+
+    private static EndGuard? Seeded(object storage, object? member, EndGuard guard, AssignmentExpression? store)
+    {
+        if(member is Constructor { DeclaringType: ConcreteType declaring } constructor
+            && InstanceStorage.Of(declaring).FirstOrDefault(slot => ReferenceEquals(slot.Member, storage)) is { } slot && Seeds(slot, constructor))
         {
             return store is not null && StoreOf(constructor, store) is ConstructorStore.Overwrite ? guard : null;
         }
@@ -275,30 +295,21 @@ internal static class EndedValues
         return guard;
     }
 
-    private static EndGuard? Stored(Property property, EndGuard guard)
+    private static bool Seeds(InstanceStorage slot, Constructor constructor)
     {
-        return property is { Modifiers.IsStatic: false, Setter.IsAuto: true } ? Held(property.Type, guard) : null;
+        return (ThisTiers.IsValue(slot.Type) || slot.Type is TypeParameter)
+            && constructor.ChainKind is not ConstructorChainKind.This && slot.Initializer is null
+            && (slot.Type is TypeParameter || !Defaultability.HasDefault(Requirement.Unrefined(slot.Type)));
     }
 
-    private static EndGuard? Held(IMistType type, EndGuard guard)
-    {
-        return ThisTiers.IsValue(type) ? null : guard;
-    }
-
-    private static bool Seeds(Field field, Constructor constructor)
-    {
-        return (ThisTiers.IsValue(field.Type) || field.Type is TypeParameter)
-            && constructor is { ChainKind: not ConstructorChainKind.This, DeclaringType: ConcreteType declaring }
-            && declaring.FieldsList.Contains(field) && field.Initializer is null
-            && (field.Type is TypeParameter || !Defaultability.HasDefault(Requirement.Unrefined(field.Type)));
-    }
-
-    public static bool Names(Expression target, Field field)
+    public static bool Names(Expression target, object storage)
     {
         return OwnershipAnalyzer.Unwrapped(target) switch
         {
-            FieldReferenceExpression reference => ReferenceEquals(reference.Field, field),
-            MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => ReferenceEquals(found.Field, field),
+            FieldReferenceExpression reference => ReferenceEquals(reference.Field, storage),
+            MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => ReferenceEquals(found.Field, storage),
+            PropertyReferenceExpression reference => ReferenceEquals(reference.Property, storage),
+            MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult found } => ReferenceEquals(found.Property, storage),
             _ => false,
         };
     }

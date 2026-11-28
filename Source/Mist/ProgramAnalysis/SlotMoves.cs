@@ -38,7 +38,7 @@ internal static class SlotMoves
         var judged = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
         var leases = Leases(nodes, locals, context.Model.Clones);
 
-        foreach(var use in OwningUses.Of(root, locals, new ThisTiers(), context.Model.Clones, context.Model.TypeInterner))
+        foreach(var use in OwningUses.Of(root, locals, new ThisTiers(), context.Model.Clones, context.Model.TypeInterner).Concat(Initialized(root, member, context)))
         {
             foreach(var leaf in locals.Selected(use.Value).Where(judged.Add))
             {
@@ -52,6 +52,30 @@ internal static class SlotMoves
         }
 
         return moves;
+    }
+
+    private static IEnumerable<OwningUse> Initialized(object root, object? member, AnalysisContext context)
+    {
+        if(root is not Expression value)
+        {
+            yield break;
+        }
+
+        if((member is Field field && ReferenceEquals(field.Initializer, value))
+            || (member is null && context.OwnerOf(value) is ConcreteType { DefaultBlock: { } block } && DefaultValues(block.Entries).Contains(value)))
+        {
+            yield return new OwningUse(value, UseKind.Store, "the field it initializes");
+        }
+    }
+
+    private static IEnumerable<Expression> DefaultValues(IReadOnlyList<DefaultEntry> entries)
+    {
+        return entries.SelectMany(entry => entry switch
+        {
+            DefaultValueEntry valued => [valued.Value],
+            DefaultBindingEntry binding => DefaultValues(binding.NestedEntries),
+            _ => [],
+        });
     }
 
     private static Expression Aliased(Expression leaf)

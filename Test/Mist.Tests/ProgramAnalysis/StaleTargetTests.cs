@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -157,23 +158,65 @@ public sealed class StaleTargetTests
     [Fact]
     public void AnAutomaticPropertyIsEndedOnlyByAnAssignmentThatIsAStatementOfItsOwn()
     {
-        var note = Class("Note", new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant });
-        note.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = note, Body = HandBuiltModel.Block() });
-        var held = new Property("Held", note, DeclarationFragments.Public) { DeclaringType = session, Getter = new PropertyAccessor { IsAuto = true }, Setter = new PropertyAccessor { IsAuto = true } };
-        session.PropertiesList.Add(held);
+        var keeper = Keeper();
+        var note = Note("Note", new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant });
+        var held = Automatic(keeper, "Held", note);
         AssignmentExpression store(int offset)
         {
-            var target = new MemberAccessExpression(HandBuiltModel.Node(), This(session), "Held", note, member: new PropertyResult(held, session, []));
+            var target = new MemberAccessExpression(HandBuiltModel.Node(), This(keeper), "Held", note, member: new PropertyResult(held, keeper, []));
             return new AssignmentExpression(HandBuiltModel.Node(offset), target, New(note), note);
         }
 
-        var nested = f.Body(session, "Nested", ThisTier.Borrowed, Declare(Local("n", note), store(37)));
-        var alone = f.Body(session, "Alone", ThisTier.Borrowed, Run(store(0)));
+        var nested = f.Body(keeper, "Nested", null, Declare(Local("n", note), store(37)));
+        var alone = f.Body(keeper, "Alone", null, Run(store(0)));
 
-        var refused = Assert.Single(f.Model.Analyze(new StaleTargetAnalyzer(), nested.Body, [.. f.Types, session, note], session, nested));
+        var refused = Assert.Single(f.Model.Analyze(new StaleTargetAnalyzer(), nested.Body, [.. f.Types, keeper, note], keeper, nested));
         Assert.Equal("MIST0586", refused.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
-        Assert.Empty(f.Model.Analyze(new StaleTargetAnalyzer(), alone.Body, [.. f.Types, session, note], session, alone));
+        Assert.Empty(f.Model.Analyze(new StaleTargetAnalyzer(), alone.Body, [.. f.Types, keeper, note], keeper, alone));
+    }
+
+    [Fact]
+    public void AStructTypedAutomaticPropertyStoredOnlyOnSomeConstructorPathsIsRefusedAndOneStoredOnEveryPathIsNot()
+    {
+        var keeper = Keeper();
+        var mark = Mark();
+        var held = Automatic(keeper, "Held", mark);
+        var go = Ref(Local("go", f.Int32));
+        Statement store()
+        {
+            return Run(Assign(new PropertyReferenceExpression(HandBuiltModel.Node(), held), New(mark)));
+        }
+
+        Constructor constructor(params Statement[] statements)
+        {
+            return new Constructor("Keeper", keeper, [], DeclarationFragments.Public) { DeclaringType = keeper, Body = HandBuiltModel.Block(statements), DeclarationNode = HandBuiltModel.Node() };
+        }
+
+        var partly = constructor(new IfStatement(go, HandBuiltModel.Block(store()), null), store());
+        var twice = constructor(store(), store());
+
+        var refused = Assert.Single(f.Model.Analyze(new StaleTargetAnalyzer(), partly.Body, [.. f.Types, keeper, mark], keeper, partly));
+        Assert.Equal("MIST0586", refused.Number.Value);
+        Assert.Contains("'Held'", refused.Message, StringComparison.Ordinal);
+        Assert.Empty(f.Model.Analyze(new StaleTargetAnalyzer(), twice.Body, [.. f.Types, keeper, mark], keeper, twice));
+    }
+
+    [Fact]
+    public void ASetterStoringAStructTypedPropertysBackingFieldIsRefusedAndAClassTypedOneIsNot()
+    {
+        var keeper = Keeper();
+        var mark = Mark();
+        var note = Note("Note", new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant });
+        var marked = Written(keeper, "Marked", mark);
+        var noted = Written(keeper, "Noted", note);
+        var valued = f.Body(keeper, "SetMarked", null, Run(Assign(new BackingFieldReferenceExpression(HandBuiltModel.Node(37), marked), New(mark))));
+        var referenced = f.Body(keeper, "SetNoted", null, Run(Assign(new BackingFieldReferenceExpression(HandBuiltModel.Node(), noted), New(note))));
+
+        var refused = Assert.Single(f.Model.Analyze(new StaleTargetAnalyzer(), valued.Body, [.. f.Types, keeper, mark], keeper, valued));
+        Assert.Equal("MIST0586", refused.Number.Value);
+        Assert.Contains("a setter cannot tell a struct property's first store from an overwrite", refused.Message, StringComparison.Ordinal);
+        Assert.Empty(f.Model.Analyze(new StaleTargetAnalyzer(), referenced.Body, [.. f.Types, keeper, note], keeper, referenced));
     }
 
     [Fact]
@@ -247,6 +290,49 @@ public sealed class StaleTargetTests
         var method = new Method(name, f.Int32, [], DeclarationFragments.Public) { DeclaringType = session, Body = HandBuiltModel.Block(statements) };
         session.MethodsList.Add(method);
         return method;
+    }
+
+    private ClassType Keeper()
+    {
+        var keeper = Note("Keeper", new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant });
+        keeper.ConstructorsList.Clear();
+        return keeper;
+    }
+
+    private ClassType Note(string name, MemberModifiers modifiers)
+    {
+        var note = Class(name, modifiers);
+        note.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = note, Body = HandBuiltModel.Block() });
+        return note;
+    }
+
+    private StructType Mark()
+    {
+        var mark = HandBuiltModel.Struct("Mark");
+        mark.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant, Accessibility = Accessibility.Public };
+        mark.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = mark, Body = HandBuiltModel.Block() });
+        mark.ConstructorsList.Add(new Constructor("Mark", mark, [Parameter("id", f.Int32, OwnershipKind.Unrestricted)], default) { DeclaringType = mark });
+        return mark;
+    }
+
+    private static Property Automatic(ClassType holder, string name, IMistType type)
+    {
+        var property = new Property(name, type, DeclarationFragments.Public) { DeclaringType = holder, Getter = new PropertyAccessor { IsAuto = true }, Setter = new PropertyAccessor { IsAuto = true } };
+        holder.PropertiesList.Add(property);
+        return property;
+    }
+
+    private static Property Written(ClassType holder, string name, IMistType type)
+    {
+        var property = new Property(name, type, DeclarationFragments.Public)
+        {
+            DeclaringType = holder,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { Body = HandBuiltModel.Block() },
+            UsesBackingField = true,
+        };
+        holder.PropertiesList.Add(property);
+        return property;
     }
 
     private StructType Linear()

@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
@@ -285,10 +286,38 @@ public sealed class SlotMoveSiteTests
         var install = new WithBlockStatement(Access(Ref(rig), f.First, 37), HandBuiltModel.Block(), Local("w", f.Engine, OwnershipKind.Owned));
         var member = f.Body(f.Rig, "M", ThisTier.Borrowed, Declare(rig, New(f.Rig)), install);
 
-        var refused = Assert.Single(Ownership(member), found => found.Number.Value == "MIST0584");
+        var refused = Assert.Single(Ownership(member));
 
+        Assert.Equal("MIST0584", refused.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
         Assert.StartsWith("Cannot install 'rig.First'", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFieldInitializerOrDefaultEntryTakingAFieldOfAFreshObjectIsOneMoveOutOfIt(bool entry)
+    {
+        var garage = Class("Garage", new MemberModifiers { IsOwned = true });
+        var kept = Hold(garage, "Kept", f.Engine);
+        var taken = Access(New(f.Rig), f.First, 37);
+        object? member = kept;
+        if(entry)
+        {
+            garage.DefaultBlock = new DefaultBlock([new DefaultValueEntry(kept.Name, taken)], new DefaultBlockDeclarationNode());
+            member = null;
+        }
+        else
+        {
+            kept.Initializer = taken;
+        }
+
+        IProgramAnalyzer[] analyzers = [new OwnershipAnalyzer(), new SlotMoveAnalyzer(), new TierAnalyzer(), new HandOutAnalyzer()];
+        var refused = Assert.Single(analyzers.SelectMany(analyzer => f.Model.Analyze(analyzer, taken, [.. f.Types, garage], garage, member)));
+
+        Assert.Equal("MIST0584", refused.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+        Assert.StartsWith("Cannot move out of 'First'", refused.Message, StringComparison.Ordinal);
     }
 
     private IReadOnlyList<Diagnostic> Ownership(Method member)

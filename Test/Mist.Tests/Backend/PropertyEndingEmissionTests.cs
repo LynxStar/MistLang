@@ -1,8 +1,10 @@
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -10,42 +12,70 @@ namespace Mist.Tests.Backend;
 
 /// <summary>
 /// A store that overwrites a relevant value ends the old one once (ownership-v3 Requirement 19.1) where the location is an
-/// automatic property's backing field, or the field of a generic class closed over the relevant type, as it does for a field.
+/// automatic property's backing field of a relevant holder, a struct's unguarded, or the field of a generic class closed over
+/// the relevant type, as it does for a field.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class PropertyEndingEmissionTests
 {
     private readonly LifetimeFragments f = new();
+    private readonly ClassType keeper;
+
+    public PropertyEndingEmissionTests()
+    {
+        keeper = f.Relevant("Keeper");
+    }
 
     [Fact]
     public void AStoreThroughAnAutomaticSetterEndsTheValueItReplaces()
     {
-        var note = Note();
-        var holder = new LocalVariable("h", f.Holder) { Ownership = OwnershipKind.Owned, Parameter = Tiered("h", f.Holder, OwnershipKind.Borrowed) };
-        var target = new MemberAccessExpression(HandBuiltModel.Node(), Ref(holder), "Note", f.Shared, member: new PropertyResult(note, f.Holder, []));
+        var note = Automatic("Note", f.Shared);
 
-        var emitted = Emitted(HandBuiltModel.Block(Run(new AssignmentExpression(HandBuiltModel.Node(), target, f.New(2, f.Shared), f.Shared))));
+        var emitted = Emitted(HandBuiltModel.Block(Run(new AssignmentExpression(HandBuiltModel.Node(), Through(note), f.New(2, f.Shared), f.Shared))));
 
         Assert.Contains("var __e1 = h.Note;", emitted, StringComparison.Ordinal);
         Assert.Contains("h.Note = __e2;", emitted, StringComparison.Ordinal);
+        Assert.Contains("if (__e1 is not null) { __e1.Drop(); }", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AStoreThroughAStructTypedAutomaticSetterEndsTheValueItReplacesUnguarded()
+    {
+        var mark = f.RelevantStruct("Mark");
+        var held = Automatic("Held", mark);
+
+        var emitted = Emitted(HandBuiltModel.Block(Run(new AssignmentExpression(HandBuiltModel.Node(), Through(held), f.New(2, mark), mark))));
+
+        Assert.Contains("var __e1 = h.Held;", emitted, StringComparison.Ordinal);
+        Assert.Contains("h.Held = __e2;", emitted, StringComparison.Ordinal);
         Assert.Contains("__e1.Drop();", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("is not null", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
     public void AnInitializerEntryOfAnAutomaticPropertyEndsWhatTheConstructorStored()
     {
-        var note = Note();
-        f.Holder.ConstructorsList.Clear();
-        var constructor = new Constructor("Holder", f.Holder, [], default) { DeclaringType = f.Holder, Body = HandBuiltModel.Block() };
-        f.Holder.ConstructorsList.Add(constructor);
-        var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), "Note", f.New(5, f.Shared), f.Shared, member: new PropertyResult(note, f.Holder, []));
-        var made = new LocalVariable("h", f.Holder) { Ownership = OwnershipKind.Owned };
+        var note = Automatic("Note", f.Shared);
 
-        var emitted = Emitted(HandBuiltModel.Block(Declare(made, new NewExpression(HandBuiltModel.Node(), f.Holder, [], constructor, [entry], []))));
+        var emitted = Emitted(HandBuiltModel.Block(Declare(Made(), Built(note, f.New(5, f.Shared)))));
 
-        Assert.Contains("MistOwnership.Initialized(new Holder(), new Shared(5), static (ref Holder", emitted, StringComparison.Ordinal);
+        Assert.Contains("MistOwnership.Initialized(new Keeper(), new Shared(5), static (ref Keeper", emitted, StringComparison.Ordinal);
         Assert.Contains(".Note = ", emitted, StringComparison.Ordinal);
         Assert.Contains(" is not null) { ", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnInitializerEntryOfAStructTypedAutomaticPropertyEndsWhatTheConstructorStoredUnguarded()
+    {
+        var mark = f.RelevantStruct("Mark");
+        var held = Automatic("Held", mark);
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(Made(), Built(held, f.New(5, mark)))));
+
+        Assert.Contains("MistOwnership.Initialized(new Keeper(), new Mark(5), static (ref Keeper", emitted, StringComparison.Ordinal);
+        Assert.Contains(".Held = ", emitted, StringComparison.Ordinal);
+        Assert.Contains(".Drop();", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("is not null", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -61,7 +91,7 @@ public sealed class PropertyEndingEmissionTests
         box.ConstructorsList.Add(constructor);
         var closed = f.Model.Interner.GetOrCreateConstructedType(box, [f.Shared]);
         var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), "V", f.New(5, f.Shared), f.Shared, member: new FieldResult(value, closed, []));
-        var made = new LocalVariable("b", closed) { Ownership = OwnershipKind.Owned };
+        var made = new LocalVariable("b", closed);
 
         var emitted = Emitted(HandBuiltModel.Block(Declare(made, new NewExpression(HandBuiltModel.Node(), closed, [], constructor, [entry], []))));
 
@@ -69,10 +99,29 @@ public sealed class PropertyEndingEmissionTests
         Assert.Contains("MistOwnership.Replaced(ref __e", emitted, StringComparison.Ordinal);
     }
 
-    private Property Note()
+    private Property Automatic(string name, IMistType type)
     {
-        var note = new Property("Note", f.Shared, default) { DeclaringType = f.Holder, Getter = new PropertyAccessor { IsAuto = true }, Setter = new PropertyAccessor { IsAuto = true } };
-        f.Holder.PropertiesList.Add(note);
-        return note;
+        var property = new Property(name, type, default) { DeclaringType = keeper, Getter = new PropertyAccessor { IsAuto = true }, Setter = new PropertyAccessor { IsAuto = true } };
+        keeper.PropertiesList.Add(property);
+        return property;
+    }
+
+    private MemberAccessExpression Through(Property property)
+    {
+        return new MemberAccessExpression(HandBuiltModel.Node(), Ref(Made()), property.Name, property.Type, member: new PropertyResult(property, keeper, []));
+    }
+
+    private LocalVariable Made()
+    {
+        return new LocalVariable("h", keeper);
+    }
+
+    private NewExpression Built(Property property, Expression value)
+    {
+        keeper.ConstructorsList.Clear();
+        var constructor = new Constructor("Keeper", keeper, [], default) { DeclaringType = keeper, Body = HandBuiltModel.Block() };
+        keeper.ConstructorsList.Add(constructor);
+        var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), property.Name, value, property.Type, member: new PropertyResult(property, keeper, []));
+        return new NewExpression(HandBuiltModel.Node(), keeper, [], constructor, [entry], []);
     }
 }

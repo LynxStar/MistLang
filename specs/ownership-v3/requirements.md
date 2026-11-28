@@ -719,9 +719,10 @@ rewritten or removed, so that `AllFeaturesV2` and the book state only what the l
    - `SubstructuralFieldDiscipline`
 
    It is also these 47 book snippets:
-   - the 22 under `advanced/ownership` (five more there, whose subject was a removed feature, were deleted:
-     `non-owned-readonly`, `jagged-ownership`, `owned-field-declaration`, `partial-move` and `field-restoration`;
-     `unrestricted` is now `shared-references`);
+   - the 22 under `advanced/ownership` (the folder's 23rd, `derived-subclass-clone`, uses none of them;
+     five more there, whose subject was a removed feature, were deleted: `non-owned-readonly`,
+     `jagged-ownership`, `owned-field-declaration`, `partial-move` and `field-restoration`; `unrestricted`
+     is now `shared-references`);
    - the 3 under `advanced/purity`;
    - the 8 under `advanced/drop-semantics`;
    - the one under `advanced/nested-scoping`;
@@ -737,7 +738,7 @@ rewritten or removed, so that `AllFeaturesV2` and the book state only what the l
 
    | Where | What changes |
    |---|---|
-   | `samples/Ownership/Program.mist` | Owned fields on ordinary types and binding-level ownership of ordinary types are gone; `PartialMoveDemo`, now in `ExchangeDemos.mist`, takes the field with `:=` (`owned var extracted := pair.Left;`) and refills it with `=:` in place of the partial move; `FieldLendingDemo`, `SlotBorrowDemo`, `ExchangeDemo` and `PatternDemo` are added (criterion 4) |
+   | `samples/Ownership/Program.mist` | Owned fields on ordinary types and binding-level ownership of ordinary types are gone; `PartialMoveDemo`, now in `ExchangeDemos.mist`, takes the field with `:=` (`owned var extracted := pair.Left;`) and refills it with `=:` in place of the partial move; `SlotBorrowDemo`, `ExchangeDemo` and `PatternDemo` are added (criterion 4), and `FieldLendingDemo` with the rewrite |
    | `samples/Ownership/StructCopyDemo.mist` | An owned field in an ordinary struct |
    | `samples/AutomaticClone` | Owned fields on ordinary types |
    | `samples/Purity/Program.mist` | `owned var` of `List`, `Counter` and `Dial` (in `Seeded`, `Counted`, `Run` and `Turned`), and the `frozen List<int>` input of `Size` |

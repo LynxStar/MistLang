@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -7,15 +8,15 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Flow;
 
 /// <summary>
-/// For each store a constructor makes into a field of its own type, whether the field is unstored on every path to it, stored
+/// For each store a constructor makes into a field or an automatic property of its own type, whether the field is unstored on every path to it, stored
 /// on every path, or neither. A store the flow does not reach directly, such as one in a lambda or a local function, has no
 /// entry, which <see cref="EndedValues.StoreOf"/> reads as unknown.
 /// </summary>
-internal sealed class ConstructorStores : IFlowLattice<(ImmutableHashSet<Field> May, ImmutableHashSet<Field> Must)>
+internal sealed class ConstructorStores : IFlowLattice<(ImmutableHashSet<object> May, ImmutableHashSet<object> Must)>
 {
     private static readonly ConditionalWeakTable<Constructor, IReadOnlyDictionary<AssignmentExpression, ConstructorStore>> Known = new();
 
-    private static readonly ImmutableHashSet<Field> None = ImmutableHashSet.Create<Field>(ReferenceEqualityComparer.Instance);
+    private static readonly ImmutableHashSet<object> None = ImmutableHashSet.Create<object>(ReferenceEqualityComparer.Instance);
 
     private readonly ConcreteType declaring;
 
@@ -29,17 +30,17 @@ internal sealed class ConstructorStores : IFlowLattice<(ImmutableHashSet<Field> 
         return Known.GetValue(constructor, Solve);
     }
 
-    public (ImmutableHashSet<Field> May, ImmutableHashSet<Field> Must) Join((ImmutableHashSet<Field> May, ImmutableHashSet<Field> Must) left, (ImmutableHashSet<Field> May, ImmutableHashSet<Field> Must) right)
+    public (ImmutableHashSet<object> May, ImmutableHashSet<object> Must) Join((ImmutableHashSet<object> May, ImmutableHashSet<object> Must) left, (ImmutableHashSet<object> May, ImmutableHashSet<object> Must) right)
     {
         return (left.May.Union(right.May), left.Must.Intersect(right.Must));
     }
 
-    public bool Same((ImmutableHashSet<Field> May, ImmutableHashSet<Field> Must) left, (ImmutableHashSet<Field> May, ImmutableHashSet<Field> Must) right)
+    public bool Same((ImmutableHashSet<object> May, ImmutableHashSet<object> Must) left, (ImmutableHashSet<object> May, ImmutableHashSet<object> Must) right)
     {
         return left.May.SetEquals(right.May) && left.Must.SetEquals(right.Must);
     }
 
-    public (ImmutableHashSet<Field> May, ImmutableHashSet<Field> Must) Transfer((ImmutableHashSet<Field> May, ImmutableHashSet<Field> Must) state, FlowStep step)
+    public (ImmutableHashSet<object> May, ImmutableHashSet<object> Must) Transfer((ImmutableHashSet<object> May, ImmutableHashSet<object> Must) state, FlowStep step)
     {
         if(step.Kind != FlowStepKind.Evaluate)
         {
@@ -63,7 +64,7 @@ internal sealed class ConstructorStores : IFlowLattice<(ImmutableHashSet<Field> 
         }
 
         var lattice = new ConstructorStores(declaring);
-        var solution = FlowSolution<(ImmutableHashSet<Field> May, ImmutableHashSet<Field> Must)>.Solve(FlowGraphs.Shared.GraphOf(body), lattice, (None, None));
+        var solution = FlowSolution<(ImmutableHashSet<object> May, ImmutableHashSet<object> Must)>.Solve(FlowGraphs.Shared.GraphOf(body), lattice, (None, None));
 
         solution.Replay((state, step) =>
         {
@@ -78,9 +79,9 @@ internal sealed class ConstructorStores : IFlowLattice<(ImmutableHashSet<Field> 
         return found;
     }
 
-    private IEnumerable<Field> Stored(object node)
+    private IEnumerable<object> Stored(object node)
     {
         IEnumerable<Expression> targets = node is AssignmentExpression { IsCoalescing: false } assignment ? [assignment.Target] : Exchanges.Written(node);
-        return targets.SelectMany(target => declaring.FieldsList.Where(field => EndedValues.Names(target, field)));
+        return targets.SelectMany(target => InstanceStorage.Of(declaring).Select(slot => slot.Member).Where(storage => EndedValues.Names(target, storage)));
     }
 }

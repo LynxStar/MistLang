@@ -37,6 +37,8 @@ internal sealed partial class PurityFragments
             "construction-whose-constructor-keeps-this-to-itself" => ConstructionHandingOutThis("keeps"),
             "pure-owned-this-member-reading-its-own-field" => OwnedThisReadingItsOwnField(linear: false),
             "pure-owned-this-member-of-a-linear-type-reading-its-own-field" => OwnedThisReadingItsOwnField(linear: true),
+            "pure-owned-this-member-writing-its-own-field" => OwnedThisWriting(throughOwnedField: false),
+            "pure-owned-this-member-writing-through-an-owned-field" => OwnedThisWriting(throughOwnedField: true),
             _ => RoundFiveSites(name),
         };
     }
@@ -108,10 +110,29 @@ internal sealed partial class PurityFragments
         var id = Field(ticket, "Id", integer);
         if(linear)
         {
-            _ = Method(ticket, "Drop", unit, Public, HandBuiltModel.Block(new ExpressionStatement(Call(Method(probe, "Log", unit, Public with { IsStatic = true }, HandBuiltModel.Block()), null, 0))));
+            _ = Method(ticket, "Drop", unit, Public, HandBuiltModel.Block(WriteStatic(ticks)));
         }
 
-        var close = Method(ticket, "Close", integer, Pure, Returning(Access(new ThisExpression(Node(37), ticket), id)));
+        var close = new Method("Close", integer, [], Pure)
+        {
+            DeclaringType = ticket,
+            DeclarationNode = Node(37),
+            DeclaredThisTier = ThisTier.Owned,
+            Body = Returning(Access(new ThisExpression(Node(), ticket), id)),
+        };
+        ticket.MethodsList.Add(close);
+        return Judge(new PurityAnalyzer(), close, ticket, clock);
+    }
+
+    private IReadOnlyList<Diagnostic> OwnedThisWriting(bool throughOwnedField)
+    {
+        var ticket = HandBuiltModel.Class("Ticket");
+        ticket.Modifiers = Public with { IsOwned = true };
+        var id = Field(ticket, "Id", integer);
+        var held = Field(ticket, "In", box, ownership: OwnershipKind.Owned);
+        var self = new ThisExpression(Node(), ticket);
+        var target = throughOwnedField ? Access(Access(self, held), n, 37) : Access(self, id, 37);
+        var close = Method(ticket, "Close", unit, Pure, HandBuiltModel.Block(new ExpressionStatement(Assign(target, Literal(integer, 9L)))));
         close.DeclaredThisTier = ThisTier.Owned;
         return Judge(new PurityAnalyzer(), close, ticket);
     }
@@ -121,8 +142,8 @@ internal sealed partial class PurityFragments
         var holder = HandBuiltModel.Class("Holder");
         var held = Field(holder, "Held", box, ownership: OwnershipKind.Owned);
         _ = PureConstructor(holder);
-        var ext = unmarked ? new LocalVariable("ext", box) { IsContextBound = true } : Input("ext", box, OwnershipKind.Borrowed);
-        var h = new LocalVariable("h", holder);
+        var ext = Input("ext", box, OwnershipKind.Borrowed);
+        var h = OwnedLocal("h", holder);
         var r = new LocalVariable("r", box) { IsRef = true };
 
         Statement[] write = [new LocalDeclarationStatement(r, Access(Ref(h), held)), new ExpressionStatement(Assign(Ref(r), Ref(ext, 37)))];
@@ -130,7 +151,7 @@ internal sealed partial class PurityFragments
         var hijack = Method(probe, "Hijack", integer, unmarked ? Static : PureStatic, HandBuiltModel.Block([
             new LocalDeclarationStatement(h, Fresh(holder)),
             .. write,
-            new ReturnStatement(Literal(integer, 0L), integer)]), unmarked ? [] : [ext]);
+            new ReturnStatement(Literal(integer, 0L), integer)]), ext);
         return unmarked ? Judge(new OwnershipAnalyzer(), hijack) : Judge(new PurityAnalyzer(), hijack);
     }
 

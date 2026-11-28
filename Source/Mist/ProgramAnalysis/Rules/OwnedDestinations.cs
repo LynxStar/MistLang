@@ -368,6 +368,16 @@ internal static class OwnedDestinations
             return;
         }
 
+        if(Unwrapped(value) switch
+        {
+            FieldReferenceExpression { Field: var field } => field,
+            MemberAccessExpression { Member: FieldResult { Field: var field } } => field,
+            _ => null,
+        } is { } read && DisciplineAnalyzer.StaticOwned(read, context.Model.Clones))
+        {
+            return;
+        }
+
         var locals = LocalOwnership.For(context.RootOf(value) ?? value);
         value = locals.Effective(value);
         var localSource = Unwrapped(value) as LocalReferenceExpression;

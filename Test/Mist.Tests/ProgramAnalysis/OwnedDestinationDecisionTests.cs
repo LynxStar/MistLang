@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -152,6 +153,44 @@ public sealed class OwnedDestinationDecisionTests
         Assert.StartsWith($"Cannot clone this '{named}': ", finding.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADefaultEntryReadingAStaticOfAnOwnedTypeIsLeftToTheRuleThatRefusesTheStatic(bool nested)
+    {
+        var store = HandBuiltModel.Class("Store");
+        var shared = Field(store, "Shared", box, OwnershipKind.Unrestricted, isStatic: true);
+        declared.Add(store);
+        DefaultEntry entry = new DefaultValueEntry("Inner", StaticRead(shared, 37));
+        if(nested)
+        {
+            var part = Owned("Part");
+            _ = Field(part, "Inner", box, OwnershipKind.Unrestricted);
+            entry = new DefaultBindingEntry(Field(holder, "Part", part, OwnershipKind.Unrestricted).Name, part, [entry], new DefaultTypeBindingDefaultFieldInitializerNode());
+        }
+        else
+        {
+            _ = Field(holder, "Inner", box, OwnershipKind.Unrestricted);
+        }
+
+        holder.DefaultBlock = new DefaultBlock([entry], new DefaultBlockDeclarationNode());
+
+        Assert.True(DisciplineAnalyzer.StaticOwned(shared, new CloneDerivation([])));
+        Assert.Empty(JudgeDefaults(holder));
+    }
+
+    [Fact]
+    public void AFieldInitializerReadingAStaticOfAnOwnedTypeIsLeftToTheRuleThatRefusesTheStatic()
+    {
+        var store = HandBuiltModel.Class("Store");
+        var shared = Field(store, "Shared", box, OwnershipKind.Unrestricted, isStatic: true);
+        declared.Add(store);
+        var inner = Field(holder, "Inner", box, OwnershipKind.Unrestricted);
+        inner.Initializer = StaticRead(shared, 37);
+
+        Assert.Empty(Judge(inner.Initializer, inner));
+    }
+
     private Method Store(string target, MemberModifiers modifiers)
     {
         var kept = Field(holder, "Kept", box, OwnershipKind.Owned);
@@ -201,6 +240,20 @@ public sealed class OwnedDestinationDecisionTests
         var context = model.Context(new OwnershipAnalyzer(), diagnostics, root, declared, holder, member);
         OwnedDestinations.Judge(context, context.Bodies.Single());
         return diagnostics.ToImmutableArray();
+    }
+
+    private IReadOnlyList<Diagnostic> JudgeDefaults(ConcreteType type)
+    {
+        var diagnostics = new DiagnosticBag();
+        OwnedDestinations.JudgeDefaults(model.Context(new OwnershipAnalyzer(), diagnostics, types: declared), type);
+        return diagnostics.ToImmutableArray();
+    }
+
+    private static MemberAccessExpression StaticRead(Field field, int offset)
+    {
+        var owner = field.DeclaringType!;
+        return new MemberAccessExpression(HandBuiltModel.Node(offset), new TypeReferenceExpression(HandBuiltModel.Node(), owner), field.Name, field.Type,
+            member: new FieldResult(field, owner, []));
     }
 
     private static void AssertRefused(Diagnostic finding, string destination, string reason, int column = 38)

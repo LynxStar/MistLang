@@ -6,7 +6,11 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Construction;
 
-[Trait("Tier", "3")]
+/// <summary>
+/// The AST to program model seam for the exchange operators: what the parser yields for each form binds to the swap, take
+/// or replace the model carries, with its operands as locations.
+/// </summary>
+[Trait("Tier", "4")]
 public sealed class ExchangeBindingTests : ProgramModelProbe
 {
     public ExchangeBindingTests()

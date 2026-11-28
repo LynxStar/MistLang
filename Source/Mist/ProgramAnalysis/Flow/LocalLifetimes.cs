@@ -443,7 +443,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
                 break;
 
-            case { Kind: FlowStepKind.Evaluate, Node: CastExpression or ImplicitConversionExpression }
+            case { Kind: FlowStepKind.Evaluate, Node: CastExpression or ImplicitConversionExpression or IndexExpression }
                 when CallArguments.Of(step.Node, OwnedSlots.Clones) is [{ Taken.Ownership: OwnershipKind.Owned, Argument: var converted }]:
                 foreach(var (source, at) in Moves(converted, state))
                 {

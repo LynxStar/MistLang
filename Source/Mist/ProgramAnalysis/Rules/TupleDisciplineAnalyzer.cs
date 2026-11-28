@@ -17,7 +17,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// that is not taken apart where it is written, and is held only by a declaration that writes the type, so those two
 /// are refused and every other holder -- an inferred local, a deconstruction target, a type parameter -- can only be
 /// given a value one of them already refused. A literal is not reported again only where its destination is a Mist
-/// declaration that writes the tuple type itself, which this rule or the declaration rules refuse.
+/// declaration that writes the tuple type itself, which this rule refuses in place of the declaration rules.
 /// </summary>
 internal sealed class TupleDisciplineAnalyzer : IProgramAnalyzer
 {

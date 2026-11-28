@@ -3,6 +3,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -26,7 +27,11 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
         var clones = context.Model.Clones;
         var tiers = new ThisTiers();
 
-        foreach(var obligation in ClrBoundary.Obligations(context.Nodes, clones))
+        var chains = context.Types.OfType<ConcreteType>().SelectMany(type => type.ConstructorsList)
+            .Where(constructor => constructor.DeclarationNode is { } declared && context.IsInSource(declared))
+            .SelectMany(constructor => ClrBoundary.ChainObligations(constructor, clones));
+
+        foreach(var obligation in ClrBoundary.Obligations(context.Nodes, clones).Concat(chains))
         {
             context.Report(
                 ProgramAnalysisDiagnostics.ObligationPassedToClr, obligation.Value.Node, [obligation.Value], new NameValue(Shown(obligation.Value)),
@@ -34,9 +39,11 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
                 new NameValue(obligation.Member));
         }
 
+        var captured = HandOuts.Captured(context.Nodes, context);
+
         foreach(var node in context.Nodes)
         {
-            Receiver(context, node, clones);
+            Receiver(context, node, clones, captured);
             Formatted(context, node, clones, tiers);
             Result(context, node, clones);
         }
@@ -47,7 +54,7 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void Receiver(AnalysisContext context, object node, CloneDerivation clones)
+    private static void Receiver(AnalysisContext context, object node, CloneDerivation clones, HashSet<Expression> captured)
     {
         var (member, receiver, at) = node switch
         {
@@ -59,14 +66,14 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
             _ => ((object?)null, (Expression?)null, (SyntaxNode?)null),
         };
 
-        if(member is null || at is null)
+        if(member is null || at is null || (receiver is not null && (captured.Contains(receiver) || OwnershipAnalyzer.Selected(receiver).Any(captured.Contains))))
         {
             return;
         }
 
         var type = receiver is null ? context.OwnerOf(node) : Source(receiver).Type;
 
-        if(type is not null && ClrBoundary.ReceiverRefused(member, type, clones))
+        if(type is not null && ClrBoundary.ReceiverRefused(member, type, clones) && !DeclarationTiers.InheritsThroughRefusedBase(type, member, clones))
         {
             context.Report(
                 ProgramAnalysisDiagnostics.ClrMemberOnOwnedValue, receiver?.Node ?? at, receiver is null ? [] : [receiver],
@@ -94,6 +101,19 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
 
             if(ClrBoundary.FormatRefused(type, interpolated, clones, tiers, context.Model.TypeInterner))
             {
+                if(ClrBoundary.MistFormatter(type, interpolated, clones, context.Model.TypeInterner) is var (formatter, owner))
+                {
+                    if(ClrBoundary.CallbackFault(formatter, owner, clones, tiers) is null)
+                    {
+                        context.Report(
+                            ProgramAnalysisDiagnostics.ThisTierMismatch, hole.Node, [hole], new EnumValue("call"), new NameValue(formatter.Name),
+                            new EnumValue(ThisTiers.Display(tiers.Required(formatter))), new NameValue(HandOuts.Spelled(hole) ?? "the formatted value"),
+                            new EnumValue(ThisTiers.Display(ThisTier.Frozen)));
+                    }
+
+                    continue;
+                }
+
                 context.Report(
                     ProgramAnalysisDiagnostics.ClrMemberOnOwnedValue, hole.Node, [hole],
                     new NameValue(interpolated && ClrCallbacks.Implements(OwnedTypes.Unwrapped(type), "System.ISpanFormattable") ? "TryFormat" : "ToString"),
@@ -134,8 +154,7 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
             }
         }
 
-        if(node is ForEachStatement { GetEnumerator: { } enumerator, Current: { } current } loop && ForeignMembers.Is(enumerator)
-            && !OwnedTypeArguments.RefusesWithin(loop.Collection.Type, clones) && ClrBoundary.ResultRefused(current, loop.Variable.Type, clones))
+        if(node is ForEachStatement { Current: { } current } loop && ClrBoundary.RefusedElement(loop, clones))
         {
             context.Report(ProgramAnalysisDiagnostics.ClrResultUnproven, loop.Collection.Node, [loop.Collection], new NameValue(current.Name), DiagnosticSnapshot.Type(loop.Variable.Type));
         }

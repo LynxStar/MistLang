@@ -35,12 +35,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic IncompatibleLend = new(
         DiagnosticNumber.Mint("MIST0230"),
         Title: "Incompatible lend",
-        Template: "Cannot pass {sourceKind} {source} to {targetKind} parameter '{parameter}': a {targetKind} parameter needs at least {targetKind} access.",
+        Template: "Cannot lend {sourceKind} {source} to {targetKind} {target} '{parameter}': a {targetKind} {target} needs at least {targetKind} access.",
         Description: "The argument is lent with less access than the parameter's discipline requires. Pass a binding that offers at least the parameter's access, or weaken the parameter's requirement.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("sourceKind", SlotKind.Enum), new Slot("source", SlotKind.Name), new Slot("targetKind", SlotKind.Enum), new Slot("parameter", SlotKind.Name)]);
+        Slots: [new Slot("sourceKind", SlotKind.Enum), new Slot("source", SlotKind.Name), new Slot("targetKind", SlotKind.Enum), new Slot("parameter", SlotKind.Name), new Slot("target", SlotKind.Enum)]);
 
     public static readonly MistDiagnostic ThisTierMismatch = new(
         DiagnosticNumber.Mint("MIST0231"),
@@ -548,12 +548,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic OwnedValueInOrdinaryType = new(
         DiagnosticNumber.Mint("MIST0531"),
         Title: "Owned value in ordinary type",
-        Template: "Field '{field}' of '{type}' has owned value type '{fieldType}', but '{type}' is not an owned type, and an ordinary type holds no owned value. Declare '{type}' 'owned', or change the field's type.",
+        Template: "Field '{field}' of '{type}' has owned value type '{fieldType}', but '{type}' is not an owned type, and an ordinary type holds no owned value. {remedy}",
         Description: "An owned field reached through a parent that is not itself owned can be aliased through that parent, so only an owned type may hold an owned value. Declare the holding type 'owned', 'linear' or 'affine', or give the field a type whose values are not owned.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("field", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("fieldType", SlotKind.Type)]);
+        Slots: [new Slot("field", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("fieldType", SlotKind.Type), new Slot("remedy", SlotKind.Text)]);
 
     public static readonly MistDiagnostic OwnedCompositeMember = new(
         DiagnosticNumber.Mint("MIST0532"),

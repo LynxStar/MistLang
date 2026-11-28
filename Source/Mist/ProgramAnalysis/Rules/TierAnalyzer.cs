@@ -65,7 +65,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
                         OwnershipKind.Frozen => ThisTier.Frozen,
                         _ => ThisTier.None,
                     };
-                    JudgeAccess(context, tiers, initializer, initializer, required, declaration.Local.Name);
+                    JudgeAccess(context, tiers, initializer, initializer, required, declaration.Local.Name, "local");
                     break;
 
                 case AssignmentExpression { IsCoalescing: true } coalescing:
@@ -333,7 +333,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
         return context.MemberOf(argument) is Constructor { ChainedConstructor: { } chained } ? chained : null;
     }
 
-    private static void JudgeAccess(AnalysisContext context, ThisTiers tiers, Expression call, Expression argument, ThisTier required, string target)
+    private static void JudgeAccess(AnalysisContext context, ThisTiers tiers, Expression call, Expression argument, ThisTier required, string target, string targetKind = "parameter")
     {
         var locals = LocalOwnership.For(context.RootOf(call) ?? call);
         if(required == ThisTier.None || !OwnedTypes.IsOwnedType(argument.Type, context.Model.Clones)
@@ -344,7 +344,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
         var given = argument is ThisExpression ? tiers.Provided(argument, context.MemberOf(call), context.RootOf(call)) : locals.Lends(argument);
 
-        if(given >= required)
+        if(given >= required || OwnershipAnalyzer.Selected(argument).Any(leaf => RefusedStatic(leaf, context.Model.Clones)))
         {
             return;
         }
@@ -360,7 +360,17 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
         var lender = OwnershipAnalyzer.Selected(argument).FirstOrDefault(leaf => locals.Lends(leaf) == given) ?? argument;
         context.Report(
             ProgramAnalysisDiagnostics.IncompatibleLend, argument.Node, [argument],
-            new EnumValue(ThisTiers.Display(given)), new NameValue(Lender(lender)), new EnumValue(ThisTiers.Display(required)), new NameValue(target));
+            new EnumValue(ThisTiers.Display(given)), new NameValue(Lender(lender)), new EnumValue(ThisTiers.Display(required)), new NameValue(target), new EnumValue(targetKind));
+    }
+
+    private static bool RefusedStatic(Expression leaf, CloneDerivation clones)
+    {
+        return OwnershipAnalyzer.Unwrapped(leaf) switch
+        {
+            MemberAccessExpression { Member: FieldResult { Field: { Modifiers.IsStatic: true } field } } => OwnedFieldTypes.RefusedAtDeclaration(field, clones),
+            FieldReferenceExpression { Field: { Modifiers.IsStatic: true } field } => OwnedFieldTypes.RefusedAtDeclaration(field, clones),
+            _ => false,
+        };
     }
 
     internal static bool BareRef(ParameterModifier parameter)

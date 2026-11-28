@@ -508,6 +508,12 @@ internal sealed class FlowGraphBuilder
         if(!assignment.IsCoalescing)
         {
             current = Expression(assignment.Value, current);
+
+            if(CallArguments.IsOperatorCall(assignment.Target))
+            {
+                current.Steps.Add(Evaluate(assignment.Target));
+            }
+
             current.Steps.Add(Evaluate(assignment));
             return current;
         }

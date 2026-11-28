@@ -195,6 +195,12 @@ internal static class HandOuts
 
         var to = target.Destination is Parameter declared && ValuePack.PackParameterOf(declared) is { } pack ? pack : target.To;
 
+        if(OwnedTypes.Unwrapped(from) is ConcreteType && OwnedTypes.Unwrapped(to) is AbstractType
+            && ConversionClassifier.Classify(from, to, context.Model.TypeInterner) == ConversionKind.None)
+        {
+            return null;
+        }
+
         return Refuses(from, to, clones, context.Model.TypeInterner)
             ? new HandOut(ProgramAnalysisDiagnostics.OwnedValueShared, target.Value, from, to, at, target.About)
             : null;
@@ -249,7 +255,7 @@ internal static class HandOuts
 
     private static IEnumerable<ValueTarget> Operands(object node)
     {
-        if(!CallArguments.IsOperatorCall(node) || (node is ImplicitConversionExpression { Operator: { } conversion } && OwnedProvenance.Yields(conversion))
+        if(!CallArguments.IsOperatorCall(node) || node is IndexExpression || (node is ImplicitConversionExpression { Operator: { } conversion } && OwnedProvenance.Yields(conversion))
             || (node is CastExpression { Operator: { } cast } && OwnedProvenance.Yields(cast)))
         {
             return [];

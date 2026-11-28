@@ -21,8 +21,8 @@ internal readonly record struct CallArgument(Expression Argument, Parameter Para
 /// <summary>
 /// Each argument of a call paired with the Mist or .NET parameter it fills, and the tier the argument is
 /// <see cref="CallArgument.Taken"/> at: the declared one, except that an owned value passed to a .NET parameter is
-/// moved into it (<see cref="ForeignMembers.Taken"/>). An operator or a user-declared cast is a call like a method's,
-/// so its tiered parameters move and lend what is passed, and a conversion into a clone newtype that copies an Owned_Value
+/// moved into it (<see cref="ForeignMembers.Taken"/>). An operator, a user-declared cast and a .NET indexer's get or set
+/// are calls like a method's, so their parameters move and lend what is passed, and a conversion into a clone newtype that copies an Owned_Value
 /// without cloning it takes its operand, which would otherwise be dropped beside its copy. A parameter whose declared tier
 /// <see cref="DeclarationTiers"/> refuses is left out, so the refusal at the declaration is the only one.
 /// </summary>
@@ -40,6 +40,7 @@ internal static class CallArguments
             CompoundAssignmentExpression { Operator: { } called } compound => Paired([compound.Target, compound.Value], called.ParametersList, called, called, clones),
             CastExpression { Operator: { } called } cast => Paired([cast.Operand], called.ParametersList, called, called, clones),
             ImplicitConversionExpression { Operator: { } called } conversion => Paired([conversion.Operand], called.ParametersList, called, called, clones),
+            IndexExpression { Indexer: { } indexer } index when ForeignMembers.Is(indexer) => Paired([index.Index], indexer.ParametersList, owner: null, indexer, clones),
             _ => null,
         };
     }
@@ -63,7 +64,8 @@ internal static class CallArguments
     public static bool IsOperatorCall(object node)
     {
         return node is BinaryExpression { Operator: not null } or UnaryExpression { Operator: not null } or CompoundAssignmentExpression { Operator: not null }
-            or CastExpression { Operator: not null } or ImplicitConversionExpression { Operator: not null };
+            or CastExpression { Operator: not null } or ImplicitConversionExpression { Operator: not null }
+            || (node is IndexExpression { Indexer: { } indexer } && ForeignMembers.Is(indexer));
     }
 
     public static Parameter? ParameterAt(IReadOnlyList<Parameter> parameters, int index)
@@ -71,14 +73,14 @@ internal static class CallArguments
         return index < parameters.Count ? parameters[index] : parameters is [.., { IsFlattened: true } last] ? last : null;
     }
 
-    private static bool Copies(Method? callee, Expression operand, CloneDerivation clones)
+    private static bool Copies(object? callee, Expression operand, CloneDerivation clones)
     {
         return callee is CastOperator { CopiesClone: true, ClonesThrough: null } conversion && OwnedTypes.IsOwnedValue(operand.Type, clones)
             && !(conversion.CopiesDerivedClone && ResultTransfers.Discipline(operand.Type) == SubstructuralDiscipline.None && clones.Judge(operand.Type).Kind == CloneKind.Derived);
     }
 
     private static List<CallArgument> Paired(
-        IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, Method? owner, Method? callee, CloneDerivation clones)
+        IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, Method? owner, object? callee, CloneDerivation clones)
     {
         var pairs = new List<CallArgument>();
 

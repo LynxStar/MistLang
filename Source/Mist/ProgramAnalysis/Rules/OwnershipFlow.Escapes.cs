@@ -213,7 +213,8 @@ internal sealed partial class OwnershipFlow
             node = parent;
         }
 
-        return owning is not null ? null : context.MemberOf(returned) is Method { Name: var name } ? $"from '{name}'" : "from this body";
+        return owning is not null || (context.MemberOf(returned) is Method refused && DeclarationTiers.GivesOwned(refused) && !OwnershipAnalyzer.ReturnsOwned(refused)) ? null
+            : context.MemberOf(returned) is Method { Name: var name } ? $"from '{name}'" : "from this body";
     }
 
     // A ref local stands for the storage its declaration names, so a store through it or of it is judged

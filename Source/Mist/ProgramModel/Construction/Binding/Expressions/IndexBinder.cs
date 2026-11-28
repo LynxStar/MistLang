@@ -110,8 +110,10 @@ internal static class IndexBinder
             }
         }
 
+        var converted = ImplicitConversions.AtParameters([index], method: null, parameterTypes, interner);
+
         return new IndexExpression(
-            node, receiver, ImplicitConversions.AtParameters([index], method: null, parameterTypes, interner)[0], type)
+            node, receiver, selected.Modifiers.IsIntrinsic ? converted[0] : OwnedProvenance.AtParameters(context.ProgramModel.Clones, converted, selected.ParametersList, selected)[0], type)
         {
             Indexer = selected.Modifiers.IsIntrinsic ? null : selected,
             ParameterType = parameterTypes is [var slot] && (!Indexability.IsIndex(index.Type) || (readsPosition && !takesPosition)) ? slot : null,

@@ -47,14 +47,15 @@ internal sealed class DelegateResolver
         where TNode : SyntaxNode, IFullDelegateNode
     {
         var baseDelegate = ResolveDelegate(node, scope, host, memberName);
-        var (contextBindings, thisTier) = ResolveWithClauses(node.WithClauses, scope);
+        var (contextBindings, thisTier) = ResolveWithClauses(node.WithClauses, scope, host);
 
         return new ResolvedFullDelegate(baseDelegate, contextBindings, thisTier);
     }
 
     private (List<ContextBinding> contextBindings, ThisTier? thisTier) ResolveWithClauses(
         ImmutableArray<WithClauseNode> withClauses,
-        Scope scope)
+        Scope scope,
+        IMethodHost host)
     {
         var contextBindings = new List<ContextBinding>();
         ThisTier? thisTier = null;
@@ -72,7 +73,9 @@ internal sealed class DelegateResolver
                     thisTier = MapOwnershipSpecifierToThisTier(tierClause.Tier);
                     if(thisTier is null)
                     {
-                        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.RefThisTier, tierClause, null);
+                        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.RefThisTier, tierClause, null, new TextValue(host is ConcreteType concrete && !OwnedDeclarations.IsOwned(concrete)
+                            ? "on an ordinary type remove the clause, or write 'with readonly ref' for a member that only reads 'this'"
+                            : "write 'with owned', 'with borrowed', 'with frozen' or 'with readonly ref', or remove the clause"));
                     }
 
                     break;

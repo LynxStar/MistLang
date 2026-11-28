@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -188,6 +189,85 @@ public sealed class ClrBoundaryDecisionTests
         var method = new Method("CompareTo", f.Int32, [.. parameters], default) { DeclaringType = f.Engine, DeclaredThisTier = tier };
 
         Assert.Equal(fault, ClrBoundary.CallbackFault(method, f.Engine, f.Clones(), new ThisTiers()) is not null);
+    }
+
+    [Theory]
+    [InlineData("a linear value", true)]
+    [InlineData("an owned value with no discipline", false)]
+    public void AValueUsedAsADotNetIndexIsMovedThereSoAnObligationCannotBe(string value, bool obligation)
+    {
+        var type = value == "a linear value" ? (IMistType)f.Ticket : f.Engine;
+        var indexer = new Indexer(f.Int32, [new Parameter("key", HandBuiltModel.Class("Object"))], new MemberModifiers { IsClrProjected = true })
+        {
+            DeclaringType = HandBuiltModel.Class("Hashtable"),
+        };
+        var index = new IndexExpression(HandBuiltModel.Node(), OwnedSlotFragments.Ref(OwnedSlotFragments.Local("h", HandBuiltModel.Class("Hashtable"))),
+            OwnedSlotFragments.Ref(OwnedSlotFragments.Local("t", type)), f.Int32)
+        { Indexer = indexer };
+
+        var found = ClrBoundary.Obligations([index], f.Clones()).ToList();
+
+        Assert.Equal(obligation, found.Count == 1);
+        Assert.All(found, refused => Assert.Equal(("key", "this[]"), (refused.Parameter, refused.Member)));
+    }
+
+    [Theory]
+    [InlineData("a linear value to a .NET base constructor", true)]
+    [InlineData("an affine value to a .NET base constructor", false)]
+    [InlineData("a linear value to a Mist base constructor", false)]
+    public void AnObligationPassedToADotNetBaseConstructorIsRefused(string chain, bool obligation)
+    {
+        var projected = chain.EndsWith(".NET base constructor", StringComparison.Ordinal);
+        var target = new Parameter("target", HandBuiltModel.Class("Object"));
+        var chained = new Constructor("WeakReference", HandBuiltModel.Class("WeakReference"), [target], new MemberModifiers { IsClrProjected = projected })
+        {
+            DeclaringType = HandBuiltModel.Class("WeakReference"),
+        };
+        var type = chain.StartsWith("a linear", StringComparison.Ordinal) ? (IMistType)f.Ticket : f.Pass;
+        var constructor = new Constructor("W", HandBuiltModel.Class("W"), [], default) { ChainedConstructor = chained };
+        constructor.ChainArgumentsList.Add(OwnedSlotFragments.Ref(OwnedSlotFragments.Local("t", type)));
+
+        var found = ClrBoundary.ChainObligations(constructor, f.Clones()).ToList();
+
+        Assert.Equal(obligation, found.Count == 1);
+        Assert.All(found, refused => Assert.Equal("target", refused.Parameter));
+    }
+
+    [Theory]
+    [InlineData("an IFormattable whose formatter borrows it", true)]
+    [InlineData("an optional of an IFormattable whose formatter borrows it", true)]
+    [InlineData("an owned value with no formatter of its own", false)]
+    public void AMistFormatterIsFoundBehindAnOptional(string hole, bool found)
+    {
+        var motor = OwnedSlotFragments.Class("Motor", new MemberModifiers { IsOwned = true });
+        _ = OwnedSlotFragments.Hold(motor, "Rpm", f.Int32);
+        var type = hole switch
+        {
+            "an IFormattable whose formatter borrows it" => Formattable(Formatted(motor, 2, ThisTier.Borrowed)),
+            "an optional of an IFormattable whose formatter borrows it" => f.Model.Interner.GetOrCreateUnionType([Formattable(Formatted(motor, 2, ThisTier.Borrowed)), f.Void]),
+            _ => f.Engine,
+        };
+
+        Assert.Equal(found, ClrBoundary.MistFormatter(type, interpolated: true, f.Clones(), f.Model.Interner) is { Formatter.Name: "ToString" });
+    }
+
+    [Theory]
+    [InlineData("a member the refused .NET base declares", true)]
+    [InlineData("a member System.Object declares", false)]
+    [InlineData("a member of a type whose base is owned", false)]
+    public void OnlyAMemberInheritedThroughARefusedBaseIsLeftToTheBaseRefusal(string member, bool inherited)
+    {
+        var collection = new ClassType("Collection", "System", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsClrProjected = true } };
+        var root = new ClassType("Object", "System", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsClrProjected = true } };
+        collection.BaseType = root;
+        var bag = OwnedSlotFragments.Class("Bag", new MemberModifiers { IsOwned = true });
+        bag.BaseType = member == "a member of a type whose base is owned" ? f.Engine : collection;
+        var count = new Property("Count", f.Int32, new MemberModifiers { IsClrProjected = true })
+        {
+            DeclaringType = member == "a member System.Object declares" ? root : member == "a member of a type whose base is owned" ? f.Engine : collection,
+        };
+
+        Assert.Equal(inherited, DeclarationTiers.InheritsThroughRefusedBase(bag, count, f.Clones()));
     }
 
     private static TypeParameter Constrained(TypeParameterConstraintKind kind)

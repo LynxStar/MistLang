@@ -91,30 +91,30 @@ public static class DeclarationModifierDiagnostics
     public static readonly MistDiagnostic SlotBorrowWrittenRefFirst = new(
         DiagnosticNumber.Mint("MIST0511"),
         Title: "Slot borrow written ref first",
-        Template: "Parameter '{parameter}' is written 'ref borrowed'; a slot borrow is written 'borrowed ref', in the order of 'readonly ref'. Write 'borrowed ref' for a callee that may leave a different value in the caller's location, or drop 'ref' to lend the object alone.",
+        Template: "Parameter '{parameter}' is written 'ref borrowed'; a slot borrow is written 'borrowed ref', in the order of 'readonly ref'. {remedy}",
         Description: "A parameter writes 'ref' ahead of 'borrowed'. The slot borrow, which lends the caller's storage location so the callee may change the value in place or leave another one there, is spelled 'borrowed ref', in the same order as 'readonly ref'; the other order is refused so that one spelling names it. Write 'borrowed ref', or write 'borrowed' alone to lend the object without its location.",
         Category: DiagnosticCategory.Dec,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("parameter", SlotKind.Name)]);
+        Slots: [new Slot("parameter", SlotKind.Name), new Slot("remedy", SlotKind.Text)]);
 
     public static readonly MistDiagnostic ReadonlySlotBorrow = new(
         DiagnosticNumber.Mint("MIST0559"),
         Title: "Readonly slot borrow",
-        Template: "Parameter '{parameter}' is written 'readonly borrowed ref'; a slot borrow lends a location the callee may write, so it cannot be readonly. Write 'borrowed ref' to lend the location, or 'readonly ref' to lend a view of it.",
+        Template: "Parameter '{parameter}' is written 'readonly borrowed ref'; a slot borrow lends a location the callee may write, so it cannot be readonly. {remedy}",
         Description: "A slot borrow, 'borrowed ref', lends the caller's storage location so that the callee may change the value in place or leave a different value there; that is a write by definition, so 'readonly' contradicts it. Write 'borrowed ref' for a callee that may write the location, 'borrowed' to lend the object alone, or 'readonly ref' for a read-only view.",
         Category: DiagnosticCategory.Dec,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("parameter", SlotKind.Name)]);
+        Slots: [new Slot("parameter", SlotKind.Name), new Slot("remedy", SlotKind.Text)]);
 
     public static readonly MistDiagnostic RefWithOwned = new(
         DiagnosticNumber.Mint("MIST0560"),
         Title: "Ref with owned",
-        Template: "Parameter '{parameter}' combines 'ref' with 'owned'; an owned parameter takes the value itself, so it has no caller location to alias. Write 'owned' to take the value, or 'borrowed ref' to lend the caller's location.",
+        Template: "Parameter '{parameter}' combines 'ref' with 'owned'; an owned parameter takes the value itself, so it has no caller location to alias. {remedy}",
         Description: "An 'owned' parameter consumes its argument: the callee becomes the value's one owner. A 'ref' parameter aliases the caller's storage location, which the caller still owns. The two cannot both hold, so the combination is refused. Write 'owned' for a callee that takes the value, or 'borrowed ref' for one that may leave a different value in the caller's location.",
         Category: DiagnosticCategory.Dec,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("parameter", SlotKind.Name)]);
+        Slots: [new Slot("parameter", SlotKind.Name), new Slot("remedy", SlotKind.Text)]);
 }

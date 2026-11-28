@@ -151,6 +151,50 @@ internal static class DeclarationTiers
             : null;
     }
 
+    public static bool Declarable(IMistType? type)
+    {
+        return (type is ConstructedType constructed ? constructed.Definition : type) is ConcreteType
+        {
+            IsIntrinsic: false, DeclarationNode: not null, CloneSource: null, Modifiers.IsClrProjected: false,
+        };
+    }
+
+    public static bool InheritsThroughRefusedBase(IMistType receiver, object member, CloneDerivation clones)
+    {
+        var declaring = member switch
+        {
+            Method method => method.DeclaringType,
+            Property property => property.DeclaringType,
+            Indexer indexer => indexer.DeclaringType,
+            _ => null,
+        };
+
+        if(declaring is null || string.Equals(declaring.FullyQualifiedName, "System.Object", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var refused = false;
+        var visited = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
+
+        for(var current = Definition(OwnedTypes.Unwrapped(receiver)) as ConcreteType; current is not null && visited.Add(current); current = Definition(current.BaseType) as ConcreteType)
+        {
+            if(refused && ReferenceEquals(current, Definition(declaring)))
+            {
+                return true;
+            }
+
+            refused = refused || OrdinaryBase(current, clones) is not null;
+        }
+
+        return false;
+    }
+
+    private static IMistType? Definition(IMistType? type)
+    {
+        return type is ConstructedType constructed ? constructed.Definition : type;
+    }
+
     public static string ValidTiers(SiteKind kind)
     {
         return kind == SiteKind.OperatorParameter

@@ -328,7 +328,8 @@ internal static class OwnedDestinations
     {
         return target switch
         {
-            FieldReferenceExpression { Field: var field } when OwnedSlots.IsOwned(field, field.DeclaringType) => $"owned field '{field.Name}'",
+            FieldReferenceExpression { Field: var field } when OwnedSlots.IsOwned(field, field.DeclaringType) && !OwnedFieldTypes.RefusedType(field, OwnedSlots.Clones)
+                => $"owned field '{field.Name}'",
             MemberAccessExpression { Member: var member, Receiver: var receiver } => Destination(member, receiver.Type),
             LocalReferenceExpression { Local: { IsRef: true } local } when origins.ReferentOf(local) is { } referent && IsOwningSlot(referent, origins) => $"the owned slot '{local.Name}' refers to",
             InvocationExpression { Signature: { Modifiers.IsRef: true } called } => $"the slot '{called.Name}' returns a reference to",
@@ -351,7 +352,7 @@ internal static class OwnedDestinations
     {
         return member switch
         {
-            FieldResult { Field: var field } when OwnedSlots.IsOwned(field, holder) => $"owned field '{field.Name}'",
+            FieldResult { Field: var field } when OwnedSlots.IsOwned(field, holder) && !OwnedFieldTypes.RefusedType(field, OwnedSlots.Clones) => $"owned field '{field.Name}'",
             _ => null,
         };
     }
@@ -381,7 +382,8 @@ internal static class OwnedDestinations
         var locals = LocalOwnership.For(context.RootOf(value) ?? value);
         value = locals.Effective(value);
         var localSource = Unwrapped(value) as LocalReferenceExpression;
-        if(localSource is { Local: var failed } && (locals.Failed(failed) || DeclarationTiers.RefusesParameter(failed, context.Model.Clones)))
+        if((localSource is { Local: var failed } && (locals.Failed(failed) || locals.RefusedSource(failed) || failed.IsContextBound || DeclarationTiers.RefusesParameter(failed, context.Model.Clones)))
+            || RefusedConversion(value))
         {
             return;
         }
@@ -408,6 +410,18 @@ internal static class OwnedDestinations
                 ProgramAnalysisDiagnostics.OwnedSourceNotOwned, value.Node, [value], new NameValue(destination),
                 new NameValue($"local '{local.Name}' is not an owned binding, so nothing stops it being used after the move"));
         }
+    }
+
+    private static bool RefusedConversion(Expression value)
+    {
+        var converted = Unwrapped(value) switch
+        {
+            ImplicitConversionExpression conversion => conversion.Operator,
+            CastExpression cast => cast.Operator,
+            _ => null,
+        };
+
+        return converted is not null && DeclarationTiers.GivesOwned(converted) && !OwnershipAnalyzer.ReturnsOwned(converted);
     }
 
     private static bool NeedsAnOwner(IMistType type)

@@ -99,7 +99,7 @@ internal static class OwnedProvenance
     }
 
     public static IReadOnlyList<Expression> AtParameters(
-        CloneDerivation clones, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, Method? callee)
+        CloneDerivation clones, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, object? callee)
     {
         if(parameters is null)
         {

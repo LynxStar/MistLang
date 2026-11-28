@@ -7,22 +7,22 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic OrdinaryBaseOfOwnedType = new(
         DiagnosticNumber.Mint("MIST0553"),
         Title: "Owned type with ordinary base",
-        Template: "Owned type '{type}' names the ordinary base class '{baseType}'. Inside the base's members 'this' would be a shared reference to an owned value. Declare '{baseType}' owned, or do not derive from it.",
+        Template: "Owned type '{type}' names the ordinary base class '{baseType}'. Inside the base's members 'this' would be a shared reference to an owned value. {remedy}",
         Description: "An owned type is owned from its creation, and every member it inherits runs with 'this' as that owned value. A base class that is not itself owned was written for shared references, so its members could hand 'this' out as one. Declare the base 'owned', 'linear' or 'affine', or remove it from the owned type's declaration.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("type", SlotKind.Type), new Slot("baseType", SlotKind.Type)]);
+        Slots: [new Slot("type", SlotKind.Type), new Slot("baseType", SlotKind.Type), new Slot("remedy", SlotKind.Text)]);
 
     public static readonly MistDiagnostic TierOnOrdinaryType = new(
         DiagnosticNumber.Mint("MIST0554"),
         Title: "Tier on ordinary type",
-        Template: "{kind} '{member}' is written '{tier}', but its type '{type}' is an ordinary type: only an owned type can be owned, borrowed or frozen. Remove '{tier}', or declare the type 'owned'.",
+        Template: "{kind} '{member}' is written '{tier}', but its type '{type}' is an ordinary type: only an owned type can be owned, borrowed or frozen. {remedy}",
         Description: "The tiers 'owned', 'borrowed', 'borrowed ref' and 'frozen' each promise something only an owner can prove, and an ordinary type has no owner: any number of shared references may reach its values. So no local, parameter, result, field or 'this' of an ordinary type carries one. Remove the tier, use 'readonly ref' or 'ref' for an alias of a storage location, or declare the type 'owned' when its values must have one owner.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("kind", SlotKind.Enum), new Slot("member", SlotKind.Name), new Slot("tier", SlotKind.Enum), new Slot("type", SlotKind.Type)]);
+        Slots: [new Slot("kind", SlotKind.Enum), new Slot("member", SlotKind.Name), new Slot("tier", SlotKind.Enum), new Slot("type", SlotKind.Type), new Slot("remedy", SlotKind.Text)]);
 
     public static readonly MistDiagnostic ParameterNeedsTier = new(
         DiagnosticNumber.Mint("MIST0555"),
@@ -37,12 +37,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic ResultNotOwned = new(
         DiagnosticNumber.Mint("MIST0556"),
         Title: "Owned value result not owned",
-        Template: "'{member}' returns the owned value type '{type}' without 'owned'. A result of an owned value type is handed to its caller as its one owner; write 'owned {type}'.",
+        Template: "'{member}' returns the owned value type '{type}' without 'owned'. A result of an owned value type is handed to its caller as its one owner; {remedy}.",
         Description: "A member that returns a value of an owned value type hands its caller the one owner of that value, so the result must be declared 'owned'. A result with no tier would be a shared reference to an owned value, and a 'borrowed' or 'frozen' result would lend a value nothing keeps. Declare the result 'owned'.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("member", SlotKind.Name), new Slot("type", SlotKind.Type)]);
+        Slots: [new Slot("member", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("remedy", SlotKind.Text)]);
 
     public static readonly MistDiagnostic NoTierPosition = new(
         DiagnosticNumber.Mint("MIST0557"),

@@ -34,6 +34,7 @@ public sealed class OwnedTypeJudgmentTests
     [InlineData("int")]
     [InlineData("string")]
     [InlineData("readonly-owned-struct")]
+    [InlineData("owned-struct-holding-a-copyable-struct")]
     public void AnUnchangeableOwnedTypeIsCopyableAndNoOwnedValue(string shape)
     {
         var type = Of(shape);
@@ -55,6 +56,8 @@ public sealed class OwnedTypeJudgmentTests
     [InlineData("linear-struct")]
     [InlineData("affine-struct")]
     [InlineData("dropping-struct")]
+    [InlineData("owned-struct-holding-a-dropping-struct")]
+    [InlineData("readonly-owned-class-holding-a-dropping-struct")]
     [InlineData("newtype")]
     [InlineData("newtype-clone")]
     [InlineData("alias")]
@@ -151,6 +154,9 @@ public sealed class OwnedTypeJudgmentTests
             "linear-struct" => Holding(Struct("Ticket", new MemberModifiers { Discipline = SubstructuralDiscipline.Linear }), int32),
             "affine-struct" => Holding(Struct("Ticket", new MemberModifiers { Discipline = SubstructuralDiscipline.Affine }), int32),
             "dropping-struct" => Dropping(Holding(Struct("Lease", new MemberModifiers { IsOwned = true, IsReadonly = true }), int32)),
+            "owned-struct-holding-a-copyable-struct" => Holding(Struct("Pair", new MemberModifiers { IsOwned = true }), Of("readonly-owned-struct")),
+            "owned-struct-holding-a-dropping-struct" => Holding(Struct("Wrap", new MemberModifiers { IsOwned = true }), Of("dropping-struct")),
+            "readonly-owned-class-holding-a-dropping-struct" => Holding(Class("Cache", new MemberModifiers { IsOwned = true, IsReadonly = true }), Of("dropping-struct")),
             "newtype" => Newtype("Motor", engine),
             "newtype-clone" => Clone("Motor", engine),
             "alias" => Alias("Motor", engine),

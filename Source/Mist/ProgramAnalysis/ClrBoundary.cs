@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis;
@@ -54,6 +55,21 @@ internal static class ClrBoundary
         return Formatter(formatted, interpolated, interner) is not { } formatter || ForeignMembers.Is(formatter) || tiers.Required(formatter) >= ThisTier.Borrowed;
     }
 
+    public static (Method Formatter, IMistType Owner)? MistFormatter(IMistType hole, bool interpolated, CloneDerivation clones, TypeInterner interner)
+    {
+        var formatted = OwnedTypes.Unwrapped(hole);
+
+        if(OptionalUnion.InnerType(formatted) is { } inner && formatted is UnionType)
+        {
+            return MistFormatter(inner, interpolated, clones, interner);
+        }
+
+        return OwnedTypes.IsOwnedValue(formatted, clones) && formatted is not (ITupleType or UnionType)
+            && Formatter(formatted, interpolated, interner) is { } formatter && !ForeignMembers.Is(formatter)
+            ? (formatter, formatted)
+            : null;
+    }
+
     public static Method? Formatter(IMistType formatted, bool interpolated, TypeInterner interner)
     {
         if(interpolated && ClrCallbacks.Implements(formatted, "System.ISpanFormattable"))
@@ -94,6 +110,12 @@ internal static class ClrBoundary
         };
 
         return member is not null && ResultRefused(member, OwnershipAnalyzer.Unwrapped(value).Type, clones);
+    }
+
+    public static bool RefusedElement(ForEachStatement loop, CloneDerivation clones)
+    {
+        return loop is { GetEnumerator: { } enumerator, Current: { } current } && ForeignMembers.Is(enumerator)
+            && !OwnedTypeArguments.RefusesWithin(loop.Collection.Type, clones) && ResultRefused(current, loop.Variable.Type, clones);
     }
 
     public static bool OwnsResult(object? member, IMistType result, CloneDerivation clones)
@@ -138,8 +160,8 @@ internal static class ClrBoundary
             {
                 if(pair.Taken != pair.Parameter.Modifier && !pair.Converted && Obligation(Source(pair.Argument).Type))
                 {
-                    var callee = CallArguments.Callee(node);
-                    yield return new Obligation(pair.Argument, Source(pair.Argument).Type, Discipline(pair.Argument), pair.Parameter.Name, callee?.Name ?? "a .NET member");
+                    var callee = CallArguments.Callee(node)?.Name ?? Name((node as IndexExpression)?.Indexer);
+                    yield return new Obligation(pair.Argument, Source(pair.Argument).Type, Discipline(pair.Argument), pair.Parameter.Name, callee);
                 }
             }
 
@@ -154,6 +176,25 @@ internal static class ClrBoundary
             if(stored is not null && OwnedTypes.IsOwnedValue(Source(stored).Type, clones) && Obligation(Source(stored).Type))
             {
                 yield return new Obligation(stored, Source(stored).Type, Discipline(stored), "value", Name(setter));
+            }
+        }
+    }
+
+    public static IEnumerable<Obligation> ChainObligations(Constructor constructor, CloneDerivation clones)
+    {
+        if(constructor.ChainedConstructor is not { } chained || !ForeignMembers.Is(chained))
+        {
+            yield break;
+        }
+
+        for(var i = 0; i < constructor.ChainArgumentsList.Count; i++)
+        {
+            var argument = constructor.ChainArgumentsList[i];
+
+            if(CallArguments.ParameterAt(chained.ParametersList, i) is { } parameter
+                && ForeignMembers.Taken(parameter, chained, argument, clones) != parameter.Modifier && Obligation(Source(argument).Type))
+            {
+                yield return new Obligation(argument, Source(argument).Type, Discipline(argument), parameter.Name, chained.Name);
             }
         }
     }

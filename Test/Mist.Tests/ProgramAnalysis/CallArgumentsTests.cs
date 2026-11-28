@@ -122,6 +122,30 @@ public sealed class CallArgumentsTests
         Assert.Equal(moved ? declared with { Ownership = OwnershipKind.Owned } : declared, taken);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADotNetIndexerIsACallThatTakesAnOwnedIndexAndAMistIndexerIsNot(bool projected)
+    {
+        var key = new Parameter("key", HandBuiltModel.Class("Object"));
+        var indexer = new Indexer(f.Int32, [key], DeclarationFragments.Public with { IsClrProjected = projected }) { DeclaringType = HandBuiltModel.Class("Table") };
+        var e = Value("e");
+        var index = new IndexExpression(HandBuiltModel.Node(), Value("h"), e, f.Int32) { Indexer = indexer };
+
+        Assert.Equal(projected, CallArguments.IsOperatorCall(index));
+
+        if(projected)
+        {
+            var pair = Assert.Single(CallArguments.Of(index, f.Clones)!);
+            Assert.Same(e, pair.Argument);
+            Assert.Equal(OwnershipKind.Owned, pair.Taken.Ownership);
+        }
+        else
+        {
+            Assert.Null(CallArguments.Of(index, f.Clones));
+        }
+    }
+
     private LocalReferenceExpression Value(string name)
     {
         return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable(name, f.Engine));

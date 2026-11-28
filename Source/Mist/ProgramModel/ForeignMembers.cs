@@ -50,7 +50,7 @@ internal static class ForeignMembers
             && TaskResult.Of(OwnedTypes.Unwrapped(result)) is { } produced && !HoldsOwnedValue(produced, clones);
     }
 
-    public static ParameterModifier Taken(Parameter declared, Method? callee, Expression argument, CloneDerivation clones)
+    public static ParameterModifier Taken(Parameter declared, object? callee, Expression argument, CloneDerivation clones)
     {
         var modifier = declared.Modifier;
 

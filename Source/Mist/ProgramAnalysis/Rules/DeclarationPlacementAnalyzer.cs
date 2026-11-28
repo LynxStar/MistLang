@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -60,9 +61,27 @@ internal sealed class DeclarationPlacementAnalyzer : IProgramAnalyzer
 
             if(refusal is not null)
             {
-                Report(context, parameter.DeclarationNode, refusal, new NameValue(parameter.Name));
+                Report(context, parameter.DeclarationNode, refusal, new NameValue(parameter.Name), new TextValue(Remedy(refusal, parameter, context.Model.Clones)));
             }
         }
+    }
+
+    internal static string Remedy(MistDiagnostic refusal, Parameter parameter, CloneDerivation clones)
+    {
+        if(!OwnedTypes.IsOwnedType(parameter.Type, clones))
+        {
+            var ordinary = $"'{TypeDisplay.Mist(parameter.Type)}' is an ordinary type, so write";
+            return ReferenceEquals(refusal, DeclarationModifierDiagnostics.ReadonlySlotBorrow)
+                ? $"{ordinary} 'readonly ref' to lend a view of the caller's location, or a bare 'ref' to alias it."
+                : $"{ordinary} a bare 'ref' to alias the caller's location, or no keyword to pass the object.";
+        }
+
+        return refusal switch
+        {
+            _ when ReferenceEquals(refusal, DeclarationModifierDiagnostics.ReadonlySlotBorrow) => "Write 'borrowed ref' to lend the location, or 'readonly ref' to lend a view of it.",
+            _ when ReferenceEquals(refusal, DeclarationModifierDiagnostics.RefWithOwned) => "Write 'owned' to take the value, or 'borrowed ref' to lend the caller's location.",
+            _ => "Write 'borrowed ref' for a callee that may leave a different value in the caller's location, or drop 'ref' to lend the object alone.",
+        };
     }
 
     public static bool WritesRefBorrowed(Parameter parameter)

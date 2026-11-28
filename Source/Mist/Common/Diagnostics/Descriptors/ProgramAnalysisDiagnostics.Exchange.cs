@@ -69,12 +69,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic MoveOutOfOwningSlot = new(
         DiagnosticNumber.Mint("MIST0584"),
         Title: "Move out of an owning slot",
-        Template: "Cannot {action} '{location}': a field or a 'borrowed ref' parameter is never left empty. Take its value with ':=', replace it with '=:', or copy it with 'Clone()'.",
+        Template: "Cannot {action} '{location}': a field or a 'borrowed ref' parameter is never left empty. {remedy}",
         Description: "An owned value leaves a field, or the location a 'borrowed ref' parameter lends, only by an exchange, which puts another value in its place in the same expression. A plain move would leave the location empty while its holder still names it. Take the value with ':=', which leaves the default behind, replace it with '=:', or pass a copy made with 'Clone()'. A type's own 'Drop()' consumes the whole object, so it may consume its fields.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("action", SlotKind.Enum), new Slot("location", SlotKind.Name)],
+        Slots: [new Slot("action", SlotKind.Enum), new Slot("location", SlotKind.Name), new Slot("remedy", SlotKind.Text)],
         Related: [DiagnosticNumber.Mint("MIST0227")]);
 
     public static readonly MistDiagnostic EndingUnsupported = new(

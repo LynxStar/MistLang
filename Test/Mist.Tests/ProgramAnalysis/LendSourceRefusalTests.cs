@@ -33,7 +33,7 @@ public sealed class LendSourceRefusalTests
 
         Assert.Equal("MIST0230", diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
-        Assert.Contains($"Cannot pass {source} to {tier} parameter", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Contains($"Cannot lend {source} to {tier} {(argument ? "parameter" : "local")}", diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -58,7 +58,7 @@ public sealed class LendSourceRefusalTests
         var diagnostic = Assert.Single(diagnostics);
         Assert.Equal("MIST0230", diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
-        Assert.Contains($"Cannot pass {refused} to borrowed parameter 'x'", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Contains($"Cannot lend {refused} to borrowed parameter 'x'", diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Theory]

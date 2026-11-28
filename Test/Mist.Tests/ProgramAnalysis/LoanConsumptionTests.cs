@@ -100,6 +100,6 @@ public sealed class LoanConsumptionTests
         var invalid = HandBuiltModel.Block(Run(Drop(lease)));
 
         Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), valid));
-        Assert.Equal("MIST0229", Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), invalid)).Number.Value);
+        Assert.Equal("MIST0231", Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), invalid)).Number.Value);
     }
 }

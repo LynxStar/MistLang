@@ -25,7 +25,11 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
         {
             if(DeclarationTiers.OrdinaryBase(type, clones) is { } ordinary && Declarations.NodeOf(type) is { } at && context.IsInSource(at))
             {
-                context.Report(ProgramAnalysisDiagnostics.OrdinaryBaseOfOwnedType, at, [], DiagnosticSnapshot.Type(type), DiagnosticSnapshot.Type(ordinary));
+                context.Report(
+                    ProgramAnalysisDiagnostics.OrdinaryBaseOfOwnedType, at, [], DiagnosticSnapshot.Type(type), DiagnosticSnapshot.Type(ordinary),
+                    new TextValue(DeclarationTiers.Declarable(ordinary)
+                        ? $"Declare '{TypeDisplay.Mist(ordinary)}' owned, or do not derive from it."
+                        : $"'{TypeDisplay.Mist(ordinary)}' cannot be declared owned, so do not derive from it."));
             }
         }
     }
@@ -45,7 +49,8 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
             case TierFault.TierOnOrdinaryType:
                 context.Report(
                     ProgramAnalysisDiagnostics.TierOnOrdinaryType, at, [],
-                    new EnumValue(Display(site.Kind)), new NameValue(site.Name), new EnumValue(site.Tier.Display), DiagnosticSnapshot.Type(site.Type));
+                    new EnumValue(Display(site.Kind)), new NameValue(site.Name), new EnumValue(site.Tier.Display), DiagnosticSnapshot.Type(site.Type),
+                    new TextValue(OrdinaryRemedy(site)));
                 break;
 
             case TierFault.ParameterNeedsTier:
@@ -60,9 +65,20 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
                 break;
 
             case TierFault.ResultNotOwned:
-                context.Report(ProgramAnalysisDiagnostics.ResultNotOwned, at, [], new NameValue(site.Name), DiagnosticSnapshot.Type(site.Type));
+                context.Report(
+                    ProgramAnalysisDiagnostics.ResultNotOwned, at, [], new NameValue(site.Name), DiagnosticSnapshot.Type(site.Type),
+                    new TextValue(site.Kind == SiteKind.CastResult
+                        ? "write 'owned' among its modifiers, before 'implicit' or 'explicit'"
+                        : $"write 'owned {TypeDisplay.Mist(site.Type)}'"));
                 break;
         }
+    }
+
+    internal static string OrdinaryRemedy(DeclarationSite site)
+    {
+        var remove = site.Tier.Tier == Tier.SlotBorrow ? "Write a bare 'ref' instead of 'borrowed ref'" : $"Remove '{site.Tier.Display}'";
+
+        return DeclarationTiers.Declarable(site.Type) ? $"{remove}, or declare '{TypeDisplay.Mist(site.Type)}' 'owned'." : $"{remove}.";
     }
 
     private static string Display(SiteKind kind)

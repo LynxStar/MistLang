@@ -23,8 +23,9 @@ internal sealed record SlotStep(Field Field, IMistType? Holder);
 /// <summary>
 /// Where a location lent as <c>borrowed ref</c> starts and which fields it passes through, read through <see cref="RefAliases"/>:
 /// a <c>ref</c> local is the location it aliases, and a <c>ref</c>-returning call each location its returns name. A location
-/// another rule refuses (not a location, readonly storage, a candidate inference failed, a field of <c>this</c> where the
-/// member's declared tier is the one at fault) is <see cref="Silent"/>, so it draws one complaint.
+/// another rule refuses (not a location, readonly storage, a candidate inference failed, a parameter whose tier the declaration
+/// rules refuse, a field of <c>this</c> where the member's declared tier is the one at fault) is <see cref="Silent"/>, so it
+/// draws one complaint.
 /// </summary>
 internal sealed record SlotRoot(
     SlotStart Start, string Location, RootTier? Tier, bool Copyable, IReadOnlyList<SlotStep> Steps, bool Silent = false)
@@ -118,7 +119,7 @@ internal sealed record SlotRoot(
 
         private SlotRoot Local(LocalVariable local, List<SlotStep> steps)
         {
-            return Locals.Failed(local)
+            return Locals.Failed(local) || DeclarationTiers.RefusesParameter(local, OwnedSlots.Clones)
                 ? new SlotRoot(SlotStart.Local, Spelled, null, Copyable: false, steps, Silent: true)
                 : new SlotRoot(SlotStart.Local, Spelled, RootTiers.Of(local, Locals, Tiers), Untiered(local), Held(steps, local.Type));
         }

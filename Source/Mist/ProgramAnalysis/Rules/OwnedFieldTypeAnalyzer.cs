@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 
@@ -22,7 +23,7 @@ internal sealed class OwnedFieldTypeAnalyzer : IProgramAnalyzer
                     {
                         context.Report(
                             ProgramAnalysisDiagnostics.OwnedValueInOrdinaryType, held, [],
-                            new NameValue(field.Name), DiagnosticSnapshot.Type(type), DiagnosticSnapshot.Type(field.Type));
+                            new NameValue(field.Name), DiagnosticSnapshot.Type(type), DiagnosticSnapshot.Type(field.Type), new TextValue(Remedy(type)));
                     }
                 }
 
@@ -41,5 +42,32 @@ internal sealed class OwnedFieldTypeAnalyzer : IProgramAnalyzer
                 }
             }
         }
+    }
+
+    internal static string Remedy(ConcreteType holder)
+    {
+        var bases = new List<IMistType>();
+        var visited = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+
+        for(var current = holder.BaseType; current is not null && visited.Add(current); current = (Definition(current) as ConcreteType)?.BaseType)
+        {
+            if(Definition(current) is MistType { FullyQualifiedName: "System.Object" })
+            {
+                break;
+            }
+
+            bases.Add(current);
+        }
+
+        var name = TypeDisplay.Mist(holder);
+
+        return bases.Find(ancestor => !DeclarationTiers.Declarable(ancestor)) is { } fixedBase
+            ? $"Change the field's type: '{name}' derives from '{TypeDisplay.Mist(fixedBase)}', which cannot be declared owned."
+            : bases.Count == 0 ? $"Declare '{name}' 'owned', or change the field's type." : $"Declare '{name}' and its base classes 'owned', or change the field's type.";
+    }
+
+    private static IMistType Definition(IMistType type)
+    {
+        return type is ConstructedType constructed ? constructed.Definition : type;
     }
 }

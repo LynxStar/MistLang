@@ -9,11 +9,11 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// The ownership-v3 glossary's Owned_Type, Copyable_Value and Owned_Value. Each reads only what the type's own
-/// declaration settled -- its modifiers and base chain, a union's or tuple's member list -- and never a field
-/// graph, so no judgment is recomputed from an owner (ownership-v3 Requirement 4.1). Copyable reads the
-/// field-aware <see cref="CloneDerivation"/>, not <c>Origins.IsUnchangeable</c>, whose struct arm counts every
-/// value type and stays purity's.
+/// The ownership-v3 glossary's Owned_Type, Copyable_Value and Owned_Value. Owned_Type reads only what the type's own
+/// declaration settled -- its modifiers and base chain, a union's or tuple's member list -- so no judgment is recomputed
+/// from an owner (ownership-v3 Requirement 4.1). Copyable reads the field-aware <see cref="CloneDerivation"/>, not
+/// <c>Origins.IsUnchangeable</c>, whose struct arm counts every value type and stays purity's, and it walks fields for
+/// drops, since a field whose type drops gives its holder a synthesized <c>Drop()</c> (drop-semantics Requirement 1).
 /// </summary>
 internal static class OwnedTypes
 {
@@ -40,21 +40,37 @@ internal static class OwnedTypes
 
     private static bool Restricted(IMistType type)
     {
+        return Restricted(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
+    }
+
+    private static bool Restricted(IMistType type, HashSet<IMistType> visiting)
+    {
         type = Unwrapped(type);
+
+        if(!visiting.Add(type))
+        {
+            return false;
+        }
 
         if(ResultTransfers.Payloads(type) is { Count: > 0 } payloads)
         {
-            return payloads.Any(Restricted);
+            return payloads.Any(payload => Restricted(payload, visiting));
         }
 
         return type switch
         {
-            UnionType union => union.Constituents.Any(Restricted),
-            ITupleType tuple => tuple.ElementTypes.Any(Restricted),
+            UnionType union => union.Constituents.Any(constituent => Restricted(constituent, visiting)),
+            ITupleType tuple => tuple.ElementTypes.Any(element => Restricted(element, visiting)),
             TypeParameter parameter => ConstrainedOwned(parameter),
             _ => Declarations(type).Any(declaration => Substructural(declaration) || DeclaresDrop(declaration))
-                || PurityJudge.Drops(type, awaitable: false).Any(),
+                || PurityJudge.Drops(type, awaitable: false).Any() || HoldsDroppable(type, visiting),
         };
+    }
+
+    private static bool HoldsDroppable(IMistType type, HashSet<IMistType> visiting)
+    {
+        return Declarations(type).Any(declaration => declaration.FieldsList.Exists(field => !field.Modifiers.IsStatic
+            && Restricted(type is not ConstructedType closing ? field.Type : TypeSubstitution.ForReceiver(closing).Apply(field.Type, interner: null), visiting)));
     }
 
     private static bool Substructural(ConcreteType declaration)

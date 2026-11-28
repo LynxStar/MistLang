@@ -89,6 +89,8 @@ internal sealed partial class OwnershipFlow
 
         foreach(var (target, value, operand) in stores)
         {
+            JudgeThroughAlias(state, call, target);
+
             if(operand is null && SelfMove(node, target, value) is { } self)
             {
                 context.Report(ProgramAnalysisDiagnostics.UseAfterMove, value.Node, [value], new NameValue(self.Display), new EnumValue("moved"));

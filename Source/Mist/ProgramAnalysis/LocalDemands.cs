@@ -16,6 +16,7 @@ internal sealed class LocalDemands
     private readonly Dictionary<LocalVariable, List<(ThisTier Tier, Expression Site)>> uses = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, List<Expression>> values = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> consumed = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, Expression> referents = new(ReferenceEqualityComparer.Instance);
 
     private LocalDemands(IReadOnlyList<object> nodes, ThisTiers tiers)
     {
@@ -23,6 +24,10 @@ internal sealed class LocalDemands
         {
             switch(node)
             {
+                case LocalDeclarationStatement { Local: { IsRef: true, IsReadonly: false, Parameter: null } alias, Initializer: { } referent }:
+                    referents[alias] = OwnershipAnalyzer.Unwrapped(referent);
+                    break;
+
                 case LocalDeclarationStatement { Local: var local } when LocalOwnership.IsCandidate(local):
                     Add(local);
                     if(node is LocalDeclarationStatement { Initializer: { } initializer })
@@ -166,6 +171,8 @@ internal sealed class LocalDemands
 
     private void Write(Expression target, Expression value)
     {
+        target = Referent(target);
+
         if(target is LocalReferenceExpression { Local: var local })
         {
             if(values.TryGetValue(local, out var known))
@@ -216,9 +223,15 @@ internal sealed class LocalDemands
             return;
         }
 
-        foreach(var leaf in OwnershipAnalyzer.Selected(expression))
+        foreach(var selected in OwnershipAnalyzer.Selected(expression))
         {
-            if(leaf is LocalReferenceExpression { Local: var local } && uses.TryGetValue(local, out var known))
+            var leaf = Referent(selected);
+
+            if(!ReferenceEquals(leaf, selected))
+            {
+                Demand(leaf, required, site);
+            }
+            else if(leaf is LocalReferenceExpression { Local: var local } && uses.TryGetValue(local, out var known))
             {
                 known.Add((required, site));
             }
@@ -235,11 +248,13 @@ internal sealed class LocalDemands
     /// </summary>
     private void Path(Expression leaf, ThisTier required, Expression site, bool writes = false)
     {
+        leaf = Referent(leaf);
+
         if(leaf is MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } && OwnedSlots.IsOwned(field, receiver.Type)
             && (writes || OwnedSlots.IsOwnedValue(leaf.Type)))
         {
             var reached = required < ThisTier.Borrowed ? required : ThisTier.Borrowed;
-            if(OwnershipAnalyzer.Unwrapped(receiver) is LocalReferenceExpression { Local: var root } && uses.TryGetValue(root, out var known))
+            if(Referent(receiver) is LocalReferenceExpression { Local: var root } && uses.TryGetValue(root, out var known))
             {
                 known.Add((reached, site));
             }
@@ -248,6 +263,19 @@ internal sealed class LocalDemands
                 Path(receiver, reached, site, writes);
             }
         }
+    }
+
+    private Expression Referent(Expression expression)
+    {
+        var current = OwnershipAnalyzer.Unwrapped(expression);
+        var seen = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+
+        while(current is LocalReferenceExpression { Local: var alias } && referents.TryGetValue(alias, out var referent) && seen.Add(alias))
+        {
+            current = referent;
+        }
+
+        return ReferenceEquals(current, OwnershipAnalyzer.Unwrapped(expression)) ? expression : current;
     }
 
     private static ThisTier Declared(LocalVariable local)

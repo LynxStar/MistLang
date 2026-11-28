@@ -319,6 +319,11 @@ internal static class StatementBinder
         if(ctx.Scope is BodyScope body)
         {
             OperandFacts.Declared(ctx, body, local, initializer);
+
+            if(local.IsRef && initializer is not null && ArgumentBinder.StorageRoot(initializer) is ({ } referent, var whole))
+            {
+                body.Alias(local, referent, whole);
+            }
         }
 
         return new LocalDeclarationStatement(local, initializer is null ? null : OwnedProvenance.At(context.ProgramModel.Clones, ownership, initializer, local.IsRef, local));

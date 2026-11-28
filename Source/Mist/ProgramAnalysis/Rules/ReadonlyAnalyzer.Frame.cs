@@ -88,17 +88,7 @@ internal sealed partial class ReadonlyAnalyzer
 
         public bool Constructs(Field field, Expression target)
         {
-            if(Member is not Constructor { DeclaringType: { } built } constructor || !ReferenceEquals(field.DeclaringType, built))
-            {
-                return false;
-            }
-
-            if(field.Modifiers.IsStatic)
-            {
-                return constructor.Modifiers.IsStatic;
-            }
-
-            return !constructor.Modifiers.IsStatic && target is FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression };
+            return ReadonlyStorage.Constructs(field, target, Member);
         }
 
         public bool MaySet(Property property, Expression target, PurityInference inference)

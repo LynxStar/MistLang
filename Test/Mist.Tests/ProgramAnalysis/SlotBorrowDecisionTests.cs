@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.OwnedSlotFragments;
@@ -36,6 +37,34 @@ public sealed class SlotBorrowDecisionTests
         Assert.True(SlotBorrowArguments.TypeDiffers(special, session));
         Assert.True(SlotBorrowArguments.TypeDiffers(f.Int32, session));
         Assert.False(SlotBorrowArguments.TypeDiffers(session, session));
+    }
+
+    [Fact]
+    public void AFieldOfAGenericHolderIsDeclaredWithItsSubstitutedType()
+    {
+        var box = Class("Box", new MemberModifiers { IsOwned = true });
+        var element = new TypeParameter("T", 0, box.Scope, box);
+        box.TypeParametersList.Add(element);
+        var value = Hold(box, "Value", element);
+        var held = Local("b", box, OwnershipKind.Owned);
+        var location = new MemberAccessExpression(HandBuiltModel.Node(), Ref(held), value.Name, session, member: new FieldResult(value, box, []));
+        var optional = new UnionType([session, f.Void]);
+
+        Assert.Same(session, SlotBorrowArguments.DeclaredType(location));
+        Assert.False(SlotBorrowArguments.TypeDiffers(SlotBorrowArguments.DeclaredType(location), session));
+        Assert.True(SlotBorrowArguments.TypeDiffers(SlotBorrowArguments.DeclaredType(location), optional));
+    }
+
+    [Fact]
+    public void ANarrowedLocalIsDeclaredWithItsDeclaredType()
+    {
+        var optional = new UnionType([session, f.Void]);
+        var n = Local("n", optional, OwnershipKind.Owned);
+        var narrowed = new LocalReferenceExpression(HandBuiltModel.Node(), n, session);
+
+        Assert.True(narrowed.IsNarrowed);
+        Assert.Same(optional, SlotBorrowArguments.DeclaredType(narrowed));
+        Assert.True(SlotBorrowArguments.TypeDiffers(SlotBorrowArguments.DeclaredType(narrowed), session));
     }
 
     [Theory]

@@ -156,6 +156,7 @@ internal sealed partial class OwnershipFlow
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression { Target: LocalReferenceExpression target } }
                 when PlaceOf(target) is { } read:
                 JudgeRead(state, target, read);
+                JudgeThroughAlias(state, CallScope(state), target);
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }:
@@ -316,7 +317,7 @@ internal sealed partial class OwnershipFlow
 
             if(taken is { } lending && RequiresLive(lending))
             {
-                call = JudgeSlotBorrow(state, call, argument);
+                call = JudgeSlotBorrow(state, call, argument, TakesContext(node));
                 continue;
             }
 

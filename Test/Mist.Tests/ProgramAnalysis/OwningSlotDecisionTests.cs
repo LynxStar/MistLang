@@ -143,7 +143,35 @@ public sealed class OwningSlotDecisionTests
     }
 
     [Fact]
-    public void AnArrayElementAndACallResultAreNoOwningSlots()
+    public void AnArrayElementOwnsNothing()
+    {
+        var counts = Local("counts", f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Array<,>"), [f.Int32, f.Model.Interner.GetOrCreateUnknownValue(f.Int32)]));
+        var element = new IndexExpression(HandBuiltModel.Node(), Ref(counts), HandBuiltModel.Literal(f.Int32, 0L), f.Int32);
+
+        Assert.Equal("an element of an array owns nothing", OwningSlots.Why(Of(element)));
+    }
+
+    [Fact]
+    public void AFieldOfThisUnderADeclaredTierBelowBorrowedIsLeftToTheDeclaration()
+    {
+        var frozen = new Method("Look", f.Void, [], DeclarationFragments.Public) { DeclaringType = session, DeclaredThisTier = ThisTier.Frozen };
+
+        Assert.Null(OwningSlots.Why(SlotRoot.Of(Access(This(session), next), LocalOwnership.Empty, tiers, frozen, root: null)));
+    }
+
+    [Fact]
+    public void AReadonlyFieldIsLeftToTheReadonlyRule()
+    {
+        var c = Bound(Parameter("c", session, OwnershipKind.Frozen));
+        var fixedNext = new Field("Fixed", session, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsReadonly = true }) { DeclaringType = session };
+        session.FieldsList.Add(fixedNext);
+
+        Assert.Null(OwningSlots.Why(Of(Access(Ref(c), fixedNext))));
+        Assert.NotNull(OwningSlots.Why(Of(Access(Ref(c), next))));
+    }
+
+    [Fact]
+    public void ACallResultAndAStaticFieldAreNoOwningSlots()
     {
         var make = Static("Make", session);
 

@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -20,13 +21,16 @@ internal sealed partial class OwnershipFlow
         return action == Action.SlotBorrow;
     }
 
-    private State JudgeSlotBorrow(State state, State call, Expression argument)
+    private State JudgeSlotBorrow(State state, State call, Expression argument, bool takesContext)
     {
         var places = PinnedPlaces(argument).Where(Stateful).ToList();
+        var spelled = PlaceOf(OwnershipAnalyzer.Unwrapped(SlotBorrowArguments.Location(argument)));
 
         foreach(var place in places)
         {
-            if(Lives(call, place, argument, inCall: true) && Lives(state, place, argument, inCall: false))
+            var lent = new SlotLending(argument, takesContext, place.Equals(spelled));
+
+            if(Lives(call, place, lent, inCall: true) && Lives(state, place, lent, inCall: false))
             {
                 continue;
             }
@@ -38,15 +42,37 @@ internal sealed partial class OwnershipFlow
         return places.Aggregate(call, (current, place) => Hold(current, place, argument, Action.SlotBorrow));
     }
 
-    private bool Lives(State state, Place place, Expression at, bool inCall)
+    private static bool TakesContext(object node)
     {
+        return node switch
+        {
+            InvocationExpression invocation => invocation.ContextTypes.Count > 0,
+            NewExpression creation => creation.ContextTypes.Count > 0,
+            _ => false,
+        };
+    }
+
+    private sealed record SlotLending(Expression At, bool TakesContext, bool Spelled);
+
+    private bool Lives(State state, Place place, SlotLending lent, bool inCall)
+    {
+        var at = lent.At;
+        var readJudged = lent.Spelled && !inCall;
+
         if(place.AncestorsAndSelf().FirstOrDefault(state.Moved.ContainsKey) is { } gone)
         {
-            context.Report(ProgramAnalysisDiagnostics.UseAfterMove, at.Node, [at], new NameValue(gone.Display), new EnumValue(state.Moved[gone].Dropped ? "dropped" : "moved"));
+            if(!readJudged || IsSelf(gone.Root))
+            {
+                context.Report(ProgramAnalysisDiagnostics.UseAfterMove, at.Node, [at], new NameValue(gone.Display), new EnumValue(state.Moved[gone].Dropped ? "dropped" : "moved"));
+            }
+
             return false;
         }
 
-        if(state.Values.Keys.Prepend(place).FirstOrDefault(held => (held.Equals(place) || place.IsAncestorOf(held)) && Installed(state, held)) is { } installed)
+        var installed = state.Values.Keys.Prepend(place).FirstOrDefault(held => (held.Equals(place) || place.IsAncestorOf(held)) && Installed(state, held))
+            ?? (lent.TakesContext ? place.AncestorsAndSelf().Skip(1).FirstOrDefault(holder => Installed(state, holder)) : null);
+
+        if(installed is not null)
         {
             RefuseInstalledConsumption(installed, at, Verb(Action.SlotBorrow));
             return false;
@@ -63,7 +89,11 @@ internal sealed partial class OwnershipFlow
 
             if((located.Equals(place) || located.IsAncestorOf(place)) && (inCall || kind != Lease.Ref))
             {
-                context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(located.Display), new EnumValue(Verb(Action.SlotBorrow)), new EnumValue(Display(kind)));
+                if(!(readJudged && kind == Lease.Borrowed && located.Equals(lender) && !IsSelf(lender.Root)))
+                {
+                    context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(located.Display), new EnumValue(Verb(Action.SlotBorrow)), new EnumValue(Display(kind)));
+                }
+
                 return false;
             }
 
@@ -102,18 +132,46 @@ internal sealed partial class OwnershipFlow
 
     private void JudgeHolderWrite(State state, State call, Expression argument)
     {
-        var location = OwnershipAnalyzer.Unwrapped(SlotBorrowArguments.Location(argument));
-        var holder = location switch
+        var location = SlotBorrowArguments.Location(argument);
+        var referent = Referent(location);
+        JudgeLocationHolder(state, call, referent, ReferenceEquals(referent, OwnershipAnalyzer.Unwrapped(location)) ? null : argument);
+    }
+
+    private void JudgeThroughAlias(State state, State call, Expression target)
+    {
+        if(target is LocalReferenceExpression { Local: { IsRef: true, Parameter: null } } && !MovedSources(target).Any(Stateful))
+        {
+            JudgeLocationHolder(state, call, Referent(target), target);
+        }
+    }
+
+    private void JudgeLocationHolder(State state, State call, Expression location, Expression? through)
+    {
+        var (written, spelled) = location switch
         {
             MemberAccessExpression { Receiver: var receiver } => (Place.Nearest(receiver, self), receiver),
             FieldReferenceExpression { Field.Modifiers.IsStatic: false } when self is not null => (Place.Of(self), location),
             _ => (null, location),
         };
 
-        if(holder is ({ } written, var at) && (Lent(call, written, Action.Write, evaluated: true) ?? Lent(state, written, Action.Write, evaluated: true)) is var (lent, kind))
+        if(written is not null && (Lent(call, written, Action.Write, evaluated: true) ?? Lent(state, written, Action.Write, evaluated: true)) is var (lent, kind))
         {
+            var at = through ?? spelled;
             context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(lent.Display), new EnumValue("mutate"), new EnumValue(Display(kind)));
         }
+    }
+
+    private Expression Referent(Expression location)
+    {
+        var current = OwnershipAnalyzer.Unwrapped(location);
+        var seen = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+
+        while(current is LocalReferenceExpression { Local: { IsRef: true, Parameter: null } alias } && seen.Add(alias) && Aliased(alias) is { } referent)
+        {
+            current = referent;
+        }
+
+        return current;
     }
 
     private State Refreshed(State state, object call)

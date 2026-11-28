@@ -98,4 +98,25 @@ public sealed class ReadonlyStorageTests
         Assert.Equal("MIST0207", hit?.Descriptor.Number.Value);
         Assert.Equal("receiver", hit?.Kind);
     }
+
+    [Fact]
+    public void AnIterationVariableIsAReadonlyLocalAndAFieldOfItsClassIsWritable()
+    {
+        var item = new LocalVariable("item", holder) { IsReadonly = true };
+
+        Assert.Equal("MIST0207", ReadonlyStorage.Of(Ref(item), member: null)?.Descriptor.Number.Value);
+        Assert.Null(ReadonlyStorage.Of(Access(Ref(item), live), member: null));
+    }
+
+    [Fact]
+    public void AFieldTwoStructsDeepUnderAReadonlyFieldIsReadonly()
+    {
+        var segment = new StructType("Segment", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsOwned = true } };
+        var inner = Hold(segment, "Inner", point);
+        var fixedSegment = new Field("Span", segment, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsReadonly = true }) { DeclaringType = holder };
+        holder.FieldsList.Add(fixedSegment);
+        var method = new Method("Set", f.Void, [], DeclarationFragments.Public) { DeclaringType = holder };
+
+        Assert.Equal("MIST0262", ReadonlyStorage.Of(Access(Access(Access(This(holder), fixedSegment), inner), x), method)?.Descriptor.Number.Value);
+    }
 }

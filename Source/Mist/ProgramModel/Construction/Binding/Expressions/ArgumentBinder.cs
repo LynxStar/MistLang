@@ -112,17 +112,38 @@ internal static class ArgumentBinder
 
     /// <summary>
     /// A local passed by <c>ref</c> is lent as the slot it was declared as, whatever a <c>??=</c> narrowed its reads to, and
-    /// the callee may leave any value of that type in it (ownership-v3 Requirement 7.3), so the narrowing ends here.
+    /// the callee may leave any value of that type in it (ownership-v3 Requirement 7.3), so the narrowing ends here, for
+    /// every name of that storage.
     /// </summary>
     private static Expression Lent(Expression argument, BindingContext ctx)
     {
-        if(argument is not LocalReferenceExpression { Local: var local } reference)
+        switch(argument)
         {
-            return argument;
+            case LocalReferenceExpression { Local: var local } reference:
+                BodyScope.Forget(ctx.Scope, local);
+                return reference.IsNarrowed ? new LocalReferenceExpression(reference.Node, local) : argument;
+
+            case MemberAccessExpression when StorageRoot(argument) is ({ } holder, _):
+                BodyScope.ForgetInside(ctx.Scope, holder);
+                return argument;
+
+            default:
+                return argument;
+        }
+    }
+
+    internal static (LocalVariable? Root, bool Whole) StorageRoot(Expression location)
+    {
+        var whole = true;
+        var current = location;
+
+        while(current is MemberAccessExpression { Member: FieldResult, Receiver: var receiver })
+        {
+            whole = false;
+            current = receiver;
         }
 
-        BodyScope.Forget(ctx.Scope, local);
-        return reference.IsNarrowed ? new LocalReferenceExpression(reference.Node, local) : argument;
+        return current is LocalReferenceExpression { Local: var root } ? (root, whole) : (null, whole);
     }
 
     /// <summary>

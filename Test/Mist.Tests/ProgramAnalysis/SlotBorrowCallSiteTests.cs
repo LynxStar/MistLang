@@ -17,7 +17,8 @@ namespace Mist.Tests.ProgramAnalysis;
 /// At the call site a slot borrow writes <c>ref</c> (ownership-v3 Requirement 7.6), names a location declared with exactly
 /// the parameter's type (7.3), which assignability then leaves alone, and names an Owning_Slot (7.4, 7.5); a constructor
 /// reads a field it lends before assigning it (7.3), directly or through a local function, and a member that lends a field
-/// of <c>this</c>, a copyable one or one reached through a local standing for <c>this</c>, needs borrowed access.
+/// of <c>this</c>, a copyable one or one reached through a <c>ref</c> local over a local standing for <c>this</c>, needs borrowed
+/// access.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class SlotBorrowCallSiteTests
@@ -51,12 +52,26 @@ public sealed class SlotBorrowCallSiteTests
     }
 
     [Fact]
-    public void ALocationOfAnotherDeclaredTypeIsRefusedOnceAndAssignabilityStaysSilent()
+    public void ALocationOfAnotherDeclaredTypeIsRefusedOnce()
     {
         var s = Local("s", special, OwnershipKind.Owned);
-        var block = HandBuiltModel.Block(Declare(s, New(special)), Run(Lend(rotate, written: true, Ref(s, 37))));
 
-        AssertAt37("MIST0577", [.. f.Model.Analyze(new SlotBorrowAnalyzer(), block), .. f.Model.Analyze(new AssignabilityAnalyzer(), block)]);
+        var optional = new UnionType([session, f.Void]);
+        var n = Local("n", optional, OwnershipKind.Owned);
+
+        AssertAt37("MIST0577", Sites(Declare(s, New(special)), Run(Lend(rotate, written: true, Ref(s, 37)))));
+        AssertAt37("MIST0577", Sites(Declare(n, New(session)), Run(Lend(rotate, written: true, new LocalReferenceExpression(HandBuiltModel.Node(37), n, session)))));
+    }
+
+    [Fact]
+    public void AssignabilityLeavesASlotBorrowPositionToTheSlotRule()
+    {
+        var n = Local("n", f.Int32);
+        var take = Static("Take", f.Void, Tiered("s", session, OwnershipKind.Unrestricted));
+        Statement declared = Declare(n, HandBuiltModel.Literal(f.Int32, 1));
+
+        Assert.Empty(f.Model.Analyze(new AssignabilityAnalyzer(), HandBuiltModel.Block(declared, Run(Lend(rotate, written: true, Ref(n, 37))))));
+        Assert.NotEmpty(f.Model.Analyze(new AssignabilityAnalyzer(), HandBuiltModel.Block(declared, Run(Lend(take, written: false, Ref(n, 37))))));
     }
 
     [Fact]
@@ -122,24 +137,47 @@ public sealed class SlotBorrowCallSiteTests
     }
 
     [Fact]
-    public void ARefLocalOverATupleAliasOfThisIsAFieldOfThis()
+    public void AWriteThroughARefLocalOverALocalStandingForThisIsAWriteOfThis()
     {
         var tiers = new Mist.ProgramAnalysis.ThisTiers();
-        var pairType = Tuple(session, f.Int32);
+        var look = Static("Look", f.Void, Tiered("n", f.Int32, OwnershipKind.Unrestricted));
 
-        Assert.Equal(ThisTier.Borrowed, tiers.Inferred(f.Body(session, "Write", null, AliasThroughTuple(pairType, writable: true))));
-        Assert.True(tiers.Inferred(f.Body(session, "Read", null, AliasThroughTuple(pairType, writable: false))) < ThisTier.Borrowed);
+        Assert.Equal(ThisTier.Borrowed, tiers.Inferred(f.Body(session, "Replace", null, ThroughAlias(r => Run(Assign(Access(Ref(r), next), New(session)))))));
+        Assert.Equal(ThisTier.Borrowed, tiers.Inferred(f.Body(session, "Set", null, ThroughAlias(r => Run(Assign(Access(Ref(r), count), HandBuiltModel.Literal(f.Int32, 8)))))));
+        Assert.Equal(ThisTier.Borrowed, tiers.Inferred(f.Body(session, "Spin", null, ThroughAlias(r => Run(Lend(rotate, written: true, Access(Ref(r), next)))))));
+        Assert.Equal(ThisTier.Borrowed, tiers.Inferred(f.Body(session, "Tick", null, ThroughAlias(r => Run(Lend(bump, written: true, Access(Ref(r), count)))))));
+        Assert.True(tiers.Inferred(f.Body(session, "Peek", null, ThroughAlias(r => Run(Lend(look, written: false, Access(Ref(r), count)))))) < ThisTier.Borrowed);
     }
 
-    private Statement[] AliasThroughTuple(TupleType pairType, bool writable)
+    [Fact]
+    public void ARefLocalOverAFieldOfThisLentByRefIsThatFieldOfThis()
+    {
+        var tiers = new Mist.ProgramAnalysis.ThisTiers();
+        var r = new LocalVariable("r", session) { IsRef = true, IsReadonly = true };
+        var member = f.Body(session, "Clear", null, Declare(r, Access(This(session), next)), Run(Lend(rotate, written: true, Ref(r, 37))));
+
+        Assert.Equal(ThisTier.Borrowed, tiers.Inferred(member));
+        Assert.Empty(f.Model.Analyze(new SlotBorrowAnalyzer(), member.Body!, member: member));
+    }
+
+    [Fact]
+    public void TierAnalysisLeavesAFieldLentBySlotBorrowToTheSlotRule()
+    {
+        var c = Bound(Tiered("c", session, OwnershipKind.Frozen));
+        var peek = Static("Peek", f.Void, Tiered("b", session, OwnershipKind.Borrowed));
+
+        Assert.Empty(f.Model.Analyze(new TierAnalyzer(), HandBuiltModel.Block(Run(Lend(rotate, written: true, Access(Ref(c), next, 37))))));
+        Assert.Contains(
+            f.Model.Analyze(new TierAnalyzer(), HandBuiltModel.Block(Run(Lend(peek, written: false, Access(Ref(c), next, 37))))),
+            found => Assert.IsType<SourceRange>(found.Location).Offset == 37);
+    }
+
+    private Statement[] ThroughAlias(Func<LocalVariable, Statement> use)
     {
         var t = Local("t", session, infers: true);
-        var a = Local("a", session, infers: true);
-        var b = Local("b", f.Int32);
-        var e = new LocalVariable("e", f.Int32) { IsRef = writable, IsReadonly = false };
-        var split = new TupleDeconstructionStatement([a, b], Literal(pairType, Ref(t), HandBuiltModel.Literal(f.Int32, 1)));
+        var r = new LocalVariable("r", session) { IsRef = true };
 
-        return [Declare(t, This(session)), split, Declare(e, Access(Ref(a), count)), Run(Assign(Ref(e), HandBuiltModel.Literal(f.Int32, 8)))];
+        return [Declare(t, This(session)), Declare(r, Ref(t)), use(r)];
     }
 
     private IReadOnlyList<Diagnostic> Constructed(params Statement[] statements)

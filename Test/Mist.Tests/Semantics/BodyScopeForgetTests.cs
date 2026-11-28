@@ -8,7 +8,9 @@ namespace Mist.Tests.Semantics;
 /// <summary>
 /// A local lent by <c>ref</c> forgets what a <c>??=</c> narrowed it to (ownership-v3 Requirement 7.3): at once in the scope the
 /// lend binds in, and in an enclosing scope only once the statement there that holds it is bound, so a sibling branch bound
-/// before then keeps the narrowing its own path has.
+/// before then keeps the narrowing its own path has. A <c>ref</c> local is another name of the storage it names, so ending
+/// a narrowing of either name ends both; one naming a field inside a local's storage ends with a lend of that field or of the
+/// whole, never the other way round.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class BodyScopeForgetTests
@@ -59,5 +61,60 @@ public sealed class BodyScopeForgetTests
         BodyScope.Forget(outer, ["n"]);
 
         Assert.Null(BodyScope.NarrowedIn(outer, n));
+    }
+
+    [Fact]
+    public void ARefLocalAndTheLocalItNamesForgetTogether()
+    {
+        var r = Declared("r");
+        outer.Alias(r, n, whole: true);
+        outer.Narrow(r, session);
+
+        BodyScope.Forget(outer, r);
+
+        Assert.Null(BodyScope.NarrowedIn(outer, n));
+        Assert.Null(BodyScope.NarrowedIn(outer, r));
+    }
+
+    [Fact]
+    public void AVoidWrittenThroughEitherNameEndsBothNarrowings()
+    {
+        var r = Declared("r");
+        outer.Alias(r, n, whole: true);
+        outer.Narrow(r, session);
+
+        outer.Narrow(n, null);
+
+        Assert.Null(BodyScope.NarrowedIn(outer, r));
+    }
+
+    [Fact]
+    public void ARefLocalOverAFieldEndsWithALendOfItsHolderButNotTheOtherWayRound()
+    {
+        var q = Declared("q");
+        outer.Alias(q, n, whole: false);
+        outer.Narrow(q, session);
+
+        BodyScope.Forget(outer, q);
+
+        Assert.Same(session, BodyScope.NarrowedIn(outer, n));
+
+        outer.Narrow(q, session);
+        BodyScope.ForgetInside(outer, n);
+
+        Assert.Null(BodyScope.NarrowedIn(outer, q));
+        Assert.Same(session, BodyScope.NarrowedIn(outer, n));
+
+        outer.Narrow(q, session);
+        BodyScope.Forget(outer, n);
+
+        Assert.Null(BodyScope.NarrowedIn(outer, q));
+    }
+
+    private LocalVariable Declared(string name)
+    {
+        var local = new LocalVariable(name, session) { IsRef = true };
+        outer.DeclareLocal(local, Helpers.HandBuiltModel.Node(), new Mist.Common.Diagnostics.DiagnosticBag());
+        return local;
     }
 }

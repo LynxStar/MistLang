@@ -82,7 +82,7 @@ internal static class ReadonlyStorage
         };
     }
 
-    private static bool Constructs(Field field, Expression target, object? member)
+    public static bool Constructs(Field field, Expression target, object? member)
     {
         if(member is not Constructor { DeclaringType: { } built } constructor || !ReferenceEquals(field.DeclaringType, built))
         {

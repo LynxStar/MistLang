@@ -129,20 +129,20 @@ public sealed class OwnedValueStoreTests
     }
 
     [Fact]
-    public void ARefLocalNamingAnUnqualifiedNonOwningFieldCannotReceiveAnOwnedBinding()
+    public void ARefLocalNamingAnUnqualifiedFieldOfAnOrdinaryTypeCannotReceiveAnOwnedBinding()
     {
-        var f = new Stores();
-        var value = new LocalVariable("value", f.Item) { Ownership = OwnershipKind.Owned };
+        var (f, engine) = Shared();
+        var value = new LocalVariable("value", engine) { Ownership = OwnershipKind.Owned, WrittenOwnership = OwnershipKind.Owned };
         var alias = new LocalVariable("slot", f.Item) { IsRef = true };
-        var body = HandBuiltModel.Block(new LocalDeclarationStatement(value, Stores.Fresh(f.Item)),
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(value, Stores.Fresh(engine)),
             new LocalDeclarationStatement(alias, new FieldReferenceExpression(HandBuiltModel.Node(), f.Field)),
-            Stores.Write(alias, new LocalReferenceExpression(HandBuiltModel.Node(37), value), coalescing: false));
+            Stores.Write(alias, Erased(f, new LocalReferenceExpression(HandBuiltModel.Node(), value)), coalescing: false));
 
-        var diagnostic = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body, owner: f.Holder));
+        var diagnostic = Assert.Single(HandOutRules(f.Model, body, f.Holder));
 
         Assert.Equal("MIST0486", diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
-        Assert.Contains("Cannot store owned value 'value' in non-owning field 'Value'", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Contains("Cannot hand 'value', an owned value of type 'Engine', to 'Object'", diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Theory]

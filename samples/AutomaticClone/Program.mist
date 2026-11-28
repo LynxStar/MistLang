@@ -202,9 +202,9 @@ public class Program
         Console.WriteLine("=== Automatic Clone ===");
 
         Console.WriteLine("--- 1. Implicit clones of a derived type ---");
-        var shared = new Point(1, "a");
-        shared.X = 99;
-        Console.WriteLine($"  borrowed parameter copy={FromBorrowed(shared)} shared={shared.X} label={shared.Label}");
+        var source = new Point(1, "a");
+        source.X = 99;
+        Console.WriteLine($"  borrowed parameter copy={FromBorrowed(source)} source={source.X} label={source.Label}");
 
         Console.WriteLine("--- 2. An owned graph copied whole ---");
         owned var original = new Page("sans");

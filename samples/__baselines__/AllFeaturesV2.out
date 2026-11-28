@@ -1623,32 +1623,32 @@ sizeCalls=2
 --- 2. Linear container holds affine field ---
   LinearHoldsAffine.Drop()
   AffineToken(2).Drop()
---- 3. Affine container holds affine field ---
+--- 5. Affine container holds affine field ---
   AffineHoldsAffine.Drop()
-  AffineToken(3).Drop()
---- 4. Relevant container holds relevant field ---
+  AffineToken(5).Drop()
+--- 7. Relevant container holds relevant field ---
   RelevantHoldsRelevant.Drop()
-  RelevantToken(4).Drop()
---- 5. Relevant container holds unrestricted field ---
+  RelevantToken(7).Drop()
+--- 8. Relevant container holds unrestricted field ---
   RelevantHoldsPlain.Drop()
---- 6. Generic linear box with linear type argument ---
+--- 9. Generic linear box with linear type argument ---
   LinearBox<T>.Drop()
-  LinearToken(6).Drop()
---- 7. Generic affine box with affine type argument ---
+  LinearToken(9).Drop()
+--- 10. Generic affine box with affine type argument ---
   AffineBox<T>.Drop()
-  AffineToken(7).Drop()
---- 8. Generic relevant box with relevant type argument ---
+  AffineToken(10).Drop()
+--- 11. Generic relevant box with relevant type argument ---
   RelevantBox<T>.Drop()
-  RelevantToken(8).Drop()
---- 9. Linear satisfies affine constraint ---
+  RelevantToken(11).Drop()
+--- 12. Linear satisfies affine constraint ---
   AffineBoxWithLinear.Drop()
   AffineBox<T>.Drop()
-  LinearToken(9).Drop()
---- 10. Task<T> stored in relevant container ---
+  LinearToken(12).Drop()
+--- 14. Task<T> stored in relevant container ---
   RelevantTaskHolder<T>.Resolve()
   result=42
   RelevantTaskHolder<T>.Drop()
---- 11. ValueTask<T> stored in linear container ---
+--- 16. ValueTask<T> stored in linear container ---
   LinearValueTaskHolder<T>.Resolve()
   result=7
   LinearValueTaskHolder<T>.Drop()
@@ -1882,13 +1882,13 @@ voidCall=Void voidBlock=Void
 [provenance] initial=Container(Inner=Engine(Rpm=1, Temp=10))
 [provenance] after replace=Container(Inner=Engine(Rpm=2, Temp=20))
 [provenance] c2=Container(Inner=Engine(Rpm=3, Temp=30))
-[iclonable] shared=Config(Timeout=30, Host=localhost)
+[iclonable] source=Config(Timeout=30, Host=localhost)
 [iclonable] cloned=Config(Timeout=30, Host=localhost)
-[iclonable] shared after modify=Config(Timeout=60, Host=localhost)
+[iclonable] source after modify=Config(Timeout=60, Host=localhost)
 [iclonable] clone unaffected=Config(Timeout=30, Host=localhost)
-[iclonable] shared after second modify=Config(Timeout=90, Host=localhost)
-[iclonable] vault from shared=Vault(Setting=Config(Timeout=90, Host=localhost))
-[iclonable] shared after host change=Config(Timeout=90, Host=remote)
+[iclonable] source after second modify=Config(Timeout=90, Host=localhost)
+[iclonable] vault from source=Vault(Setting=Config(Timeout=90, Host=localhost))
+[iclonable] source after host change=Config(Timeout=90, Host=remote)
 [iclonable] vault unaffected=Vault(Setting=Config(Timeout=90, Host=localhost))
 [iclonable] vault after replace=Vault(Setting=Config(Timeout=90, Host=remote))
 [clone-lent] from borrowed=Config(Timeout=15, Host=origin)
@@ -1964,6 +1964,7 @@ voidCall=Void voidBlock=Void
 [exchange] swapped left=Engine(Rpm=20, Temp=2) right=Engine(Rpm=10, Temp=1)
 [exchange] replace result used: Page(1) out, Page(2) in
 [page] Page(2) released
+[exchange] after the replace statement
 [exchange] replace result dropped: Page(3) in
 [page] Page(1) released
 [page] Page(3) released
@@ -2744,7 +2745,7 @@ code from join: OSL
 code from regex: SFO
 === Automatic Clone ===
 --- 1. Implicit clones of a derived type ---
-  borrowed parameter copy=2099 shared=99 label=a
+  borrowed parameter copy=2099 source=99 label=a
 --- 2. An owned graph copied whole ---
   original title=sans frame=2/1 edge=4/3 note=5 count=6 footer=7
   copy     title=serif frame=12/11 edge=14/13 note=15 count=16 footer=17

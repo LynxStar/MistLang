@@ -27,18 +27,19 @@ internal static class MethodEmitter
         }
 
         var fills = NativeSlotFills.Fills(method);
-        var celled = PendingTasks.CellsThis(method) && method.DeclaringType is not null;
+        var self = owner ?? method.DeclaringType;
+        var celled = PendingTasks.CellsThis(method) && self is not null;
         var modifiers = MemberModifierEmitter.Emit(method.Modifiers, emitReadonly, fills)
             + (!fills && HidesObjectToString(method) ? "new " : "")
             + (celled ? "static " : "")
             + (AsyncPromotion.EmitsAsync(method) ? "async " : "");
 
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
-        writer.WriteLine($"{modifiers}{EmitSignature(method, diagnostics)}");
+        writer.WriteLine($"{modifiers}{EmitSignature(method, diagnostics, emitting: owner)}");
         ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true, overriding: fills);
         using(writer.Block())
         {
-            using var cell = celled ? ReceiverSpelling.Enter(method.DeclaringType!, qualifiesEveryMember: true, $"{CellEmitter.Receiver}.Value") : null;
+            using var cell = celled ? ReceiverSpelling.Enter(self!, qualifiesEveryMember: true, $"{CellEmitter.Receiver}.Value") : null;
             if(method.Body is not null)
             {
                 BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner);
@@ -76,7 +77,7 @@ internal static class MethodEmitter
     /// interface member path in <see cref="TypeEmitter"/> so the two cannot disagree about
     /// what a method's signature contains.
     /// </summary>
-    internal static string EmitSignature(Method method, DiagnosticBag diagnostics, string? qualifiedName = null)
+    internal static string EmitSignature(Method method, DiagnosticBag diagnostics, string? qualifiedName = null, MemberType? emitting = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, method.DeclarationNode);
         var returnType = EmitReturnType(method);
@@ -111,7 +112,7 @@ internal static class MethodEmitter
         parts.AddRange(ConstructorWitnesses.Parameters(ConstructorWitnesses.Of(declared)));
         parts.AddRange(ContextKeyWitnesses.Parameters(method));
         var parameters = ParameterEmitter.Emit(method.ParametersList, diagnostics);
-        if(PendingTasks.CellsThis(method) && method.DeclaringType is { } self && method.DeclaringBlock is null)
+        if(PendingTasks.CellsThis(method) && (emitting ?? method.DeclaringType) is { } self && method.DeclaringBlock is null)
         {
             parts.Insert(0, $"{CellEmitter.Type(self.TypeParametersList.Count == 0 ? self : new ConstructedType(self, self.TypeParametersList))} {CellEmitter.Receiver}");
         }

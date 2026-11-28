@@ -1,13 +1,16 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis;
@@ -101,54 +104,86 @@ internal static class LentLocationDecision
         return (current as LocalReferenceExpression)?.Local;
     }
 
-    public static string? CelledReceiver(Method member, ThisTiers tiers)
+    public static string? Asynchronous(Parameter parameter, Method member, CloneDerivation clones)
     {
-        return Cells.HoldsThis(member, tiers) && FillsSlot(member)
-            ? "an async member that fills a slot cannot change its struct receiver, which the backend holds in a cell of a static member"
+        return member.Modifiers.IsAsync && parameter.Modifier.IsRef && !Cells.Holds(parameter, clones) && !Cells.ByValue(member, clones).Contains(parameter)
+            ? "an async member can take by reference only an owned value, which stays lent to it until its task completes"
             : null;
     }
 
-    public static string? CelledValue(Method member, ThisTiers tiers)
+    public static string? Receiver(Method member, ThisTiers tiers, CloneDerivation clones, IEnumerable<MistType> types, TypeInterner interner)
     {
-        return Cells.HoldsThis(member.SourceDeclaration ?? member, tiers)
+        if(!member.Modifiers.IsAsync || member.Body is not { } body)
+        {
+            return null;
+        }
+
+        if(Cells.HoldsThis(member, tiers, clones))
+        {
+            return FillsSlot(member, types, interner)
+                ? "an async member that fills a slot cannot change its struct receiver, which the backend holds in a cell of a static member"
+                : null;
+        }
+
+        return (StructReceivers.Changes(member, tiers) || ReplacesThis(body)) && Cells.ReceiverType(member) is { } receiver && ThisTiers.IsValue(Requirement.Unrefined(receiver))
+            && OwnedTypes.IsOwnedType(receiver, clones) && OwnedTypes.IsCopyable(receiver, clones)
+                ? "an async member cannot change the receiver of a copyable struct, since its task would change a copy that nothing keeps lent"
+                : null;
+    }
+
+    public static string? CelledValue(Method member, ThisTiers tiers, CloneDerivation clones)
+    {
+        return Cells.HoldsThis(member.SourceDeclaration ?? member, tiers, clones)
             ? "an async member that changes its struct receiver holds it in a cell, so it cannot be used as a value"
             : null;
     }
 
-    private static bool FillsSlot(Method member)
+    public static string? CellLend(Expression task, Expression location, IReadOnlyDictionary<object, object> parents)
     {
-        if(NativeSlotFills.Fills(member))
+        if(TaskHomes.Of(task, parents).Kind != TaskHomeKind.Now)
         {
-            return true;
+            return "the backend lends it to a cell written back when the task completes, so the call must be awaited where it is made";
         }
 
-        if(member.DeclaringType is not ConcreteType owner)
+        var root = CellRoot(location);
+        for(object current = task; parents.TryGetValue(current, out var parent); current = parent)
         {
-            return false;
-        }
-
-        var pending = new Stack<IMistType>(owner.BaseAbstractTypes.Concat(owner.ConformancesList.Select(conformance => conformance.AbstractType)));
-        var seen = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
-        while(pending.Count > 0)
-        {
-            var abstraction = Requirement.Unrefined(pending.Pop());
-            if((abstraction is ConstructedType { Definition: var definition } ? definition : abstraction) is not MemberType slot || !seen.Add(slot))
+            if(Captures.Of(parent) is var (own, _) && (root is null || !own.Contains(root)))
             {
-                continue;
-            }
-
-            if(slot.MethodsList.Exists(declared => declared.Name == member.Name))
-            {
-                return true;
-            }
-
-            foreach(var inherited in slot.BaseAbstractTypes)
-            {
-                pending.Push(inherited);
+                return "the backend lends it to a cell written back when the task completes, so a closure cannot lend what it does not declare";
             }
         }
 
-        return false;
+        return null;
+    }
+
+    private static LocalVariable? CellRoot(Expression location)
+    {
+        var current = OwnershipAnalyzer.Unwrapped(location);
+        while(current switch { MemberAccessExpression { Member: FieldResult } access => access.Receiver, IndexExpression element => element.Receiver, _ => null } is { } holder)
+        {
+            current = OwnershipAnalyzer.Unwrapped(holder);
+        }
+
+        return (current as LocalReferenceExpression)?.Local;
+    }
+
+    private static bool ReplacesThis(Block body)
+    {
+        return BodyWalker.DescendantsAndSelf(body).Any(node => node switch
+        {
+            AssignmentExpression assignment => Deconstructions.Pairs(assignment).Any(pair => OwnershipAnalyzer.Unwrapped(pair.Target) is ThisExpression),
+            SwapExpression or ReplaceExpression => Exchanges.Written(node).Any(written => OwnershipAnalyzer.Unwrapped(written) is ThisExpression),
+            _ => false,
+        });
+    }
+
+    private static bool FillsSlot(Method member, IEnumerable<MistType> types, TypeInterner interner)
+    {
+        var declaration = member.SourceDeclaration ?? member;
+        return NativeSlotFills.Fills(member) || NativeSlotFills.Fills(declaration)
+            || types.OfType<ConcreteType>().Any(type => ContextCalls.Answers(type, interner)
+                .Any(answer => ReferenceEquals(answer.Answer.Member, declaration) || ReferenceEquals(answer.Answer.Member.SourceDeclaration, declaration)));
     }
 
     public static string? Awaited(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, int index)

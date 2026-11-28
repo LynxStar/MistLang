@@ -72,9 +72,13 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
             foreach(var parameter in callable.ParametersList)
             {
                 ReportDeclared(context, parameter, LentLocationDecision.Declared(parameter, callable));
+                if(parameter.DeclarationNode is { } declared && LentLocationDecision.Asynchronous(parameter, callable, context.Model.Clones) is { } byReference)
+                {
+                    context.Report(ProgramAnalysisDiagnostics.LentLocationInAsync, declared, [], new NameValue(parameter.Name), new EnumValue(byReference));
+                }
             }
 
-            if(callable is { Body: not null, DeclarationNode: { } at } && LentLocationDecision.CelledReceiver(callable, tiers) is { } reason)
+            if(callable is { DeclarationNode: { } at } && LentLocationDecision.Receiver(callable, tiers, context.Model.Clones, context.Types, context.Model.TypeInterner) is { } reason)
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.LentLocationInAsync, at, [], new NameValue(callable.DeclaringBlock?.Receiver?.Name ?? "this"), new EnumValue(reason));
@@ -137,9 +141,15 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
     private static void JudgeLends(AnalysisContext context, HashSet<LocalVariable> refused, ThisTiers tiers)
     {
         var narrowed = ReceiverSites.PatternCopies(context.Nodes);
+        var cells = new CellLends(context, tiers);
 
         foreach(var node in context.Nodes)
         {
+            if(node is InvocationExpression celled)
+            {
+                cells.Judge(celled);
+            }
+
             if(node is InvocationExpression { Method: { } callee } changing && StructReceivers.Changed(changing, tiers) is { } receiver)
             {
                 JudgeReceiver(context, receiver, callee, narrowed);
@@ -160,9 +170,9 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
             }
 
             if(node is FunctionReferenceExpression { Method: { } referenced } reference && reference.Node is { } named
-                && LentLocationDecision.CelledValue(referenced, tiers) is { } celled)
+                && LentLocationDecision.CelledValue(referenced, tiers, context.Model.Clones) is { } celledValue)
             {
-                context.Report(ProgramAnalysisDiagnostics.LentLocationInAsync, named, [reference], new NameValue(referenced.Name), new EnumValue(celled));
+                context.Report(ProgramAnalysisDiagnostics.LentLocationInAsync, named, [reference], new NameValue(referenced.Name), new EnumValue(celledValue));
             }
 
             if(node is AsyncExpression { IsLift: true } or AsyncBlockExpression)

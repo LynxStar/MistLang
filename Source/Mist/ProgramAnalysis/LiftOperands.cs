@@ -135,7 +135,7 @@ internal static class LiftOperands
 
     private static string? Located(LocalVariable local, object? member, AnalysisContext context, ThisTiers tiers)
     {
-        if(StructReceivers.IsLocated(local, member) && !(member is Method method && Cells.HoldsThis(method, tiers)))
+        if(StructReceivers.IsLocated(local, member) && !(member is Method method && Cells.HoldsThis(method, tiers, OwnedSlots.Clones)))
         {
             return "the receiver is the caller's storage location";
         }
@@ -153,7 +153,7 @@ internal static class LiftOperands
         var callable = context.Nodes.OfType<LocalFunctionStatement>().Select(local => local.Function).FirstOrDefault(function => function.ParametersList.Contains(parameter))
             ?? context.Bodies.Select(root => root.Member).OfType<Method>().FirstOrDefault(method => method.ParametersList.Contains(parameter));
 
-        return callable is not null && (Cells.Of(callable).Contains(parameter) || Cells.ByValue(callable).Contains(parameter));
+        return callable is not null && (Cells.Of(callable, OwnedSlots.Clones).Contains(parameter) || Cells.ByValue(callable, OwnedSlots.Clones).Contains(parameter));
     }
 
     private static bool Changing(object? member, ThisTiers tiers)

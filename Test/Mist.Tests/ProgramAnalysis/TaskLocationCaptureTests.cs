@@ -72,11 +72,11 @@ public sealed class TaskLocationCaptureTests
     [InlineData(true, false, null)]
     public void AnAsyncMembersCellParameterIsNoLocationOfItsFrame(bool asynchronous, bool bare, string? refused)
     {
-        var twice = Static("Twice", f.Owned.Int32, Tiered("n", f.Owned.Int32, OwnershipKind.Unrestricted));
-        var p = Tiered("p", f.Owned.Int32, bare ? OwnershipKind.Unrestricted : OwnershipKind.Borrowed, isRef: true);
+        var look = Static("Look", f.Owned.Int32, Tiered("e", f.Owned.Engine, OwnershipKind.Frozen));
+        var p = Tiered("p", f.Owned.Engine, bare ? OwnershipKind.Unrestricted : OwnershipKind.Borrowed, isRef: true);
         var member = new Method("Go", f.Task, [p], new MemberModifiers { IsStatic = true, IsAsync = asynchronous })
         {
-            Body = HandBuiltModel.Block(Run(Lift(Call(twice, Ref(Bound(p), 37))))),
+            Body = HandBuiltModel.Block(Run(Lift(Call(look, Ref(Bound(p), 37))))),
         };
 
         AssertRefused(f.Owned.Model.Analyze(new SlotBorrowAnalyzer(), member.Body, member: member), refused);
@@ -120,8 +120,14 @@ public sealed class TaskLocationCaptureTests
 
         var found = f.Owned.Model.Analyze(new SlotBorrowAnalyzer(), go.Body, types: [f.Owned.Margin], owner: f.Owned.Margin, member: go);
 
-        Assert.Equal(number, found.SingleOrDefault()?.Number.Value);
-        Assert.True(found.Count <= 1);
+        if(number is null)
+        {
+            Assert.Empty(found);
+        }
+        else
+        {
+            Assert.Equal(number, Assert.Single(found).Number.Value);
+        }
     }
 
     private AsyncExpression Lift(Expression call)

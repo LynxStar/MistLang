@@ -78,7 +78,7 @@ public sealed class LiftEmissionTests
             _ => HandBuiltModel.Block(Declare(t, Lift(f.Call(f.Risky))), new IfStatement(f.Is(f.New(1), e), HandBuiltModel.Block(lends), null, conditionBinds: true), Run(f.Call(f.Risky))),
         };
 
-        using var pending = PendingTasks.Enter([], [(body, null)]);
+        using var pending = PendingTasks.Enter([], [(body, null)], new([]));
 
         Assert.Contains(" = (await MistTasks.SettleAsync(System.Threading.Tasks.Task.Run(() => Sink.Look(e))));", Emitted(body), StringComparison.Ordinal);
     }
@@ -95,7 +95,7 @@ public sealed class LiftEmissionTests
             ? HandBuiltModel.Block(Declare(t, null), HandBuiltModel.Block(Declare(e, f.New(1)), Run(Assign(t, lift)), Run(f.Call(f.Risky))), Run(f.Call(f.Risky)))
             : HandBuiltModel.Block(With(f.New(1), HandBuiltModel.Block(Declare(t, lift), Run(f.Call(f.Risky))), e), Run(f.Call(f.Risky)));
 
-        using var pending = PendingTasks.Enter([], [(body, null)]);
+        using var pending = PendingTasks.Enter([], [(body, null)], new([]));
         var emitted = Emitted(body);
 
         Assert.DoesNotContain("MistTasks.Settle", emitted, StringComparison.Ordinal);

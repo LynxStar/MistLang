@@ -21,7 +21,8 @@ namespace Mist.Tests.ProgramAnalysis;
 /// (ownership-v3 Requirement 7.2): an extension member over an owned struct, copyable or not, held at borrowed is refused on
 /// readonly storage and through a frozen lease; a change through a pattern variable of an owned struct or through a
 /// conditional access reaches a copy; a closure cannot hold a struct's <c>this</c> or a receiver held by location; an async
-/// member that fills a slot cannot change its struct receiver; and a receiver held by location is outside state to a pure or readonly scope.
+/// member that fills a slot cannot change its struct receiver, nor any async member the receiver of a copyable struct; and a
+/// receiver held by location is outside state to a pure or readonly scope.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class StructReceiverSiteTests
@@ -191,6 +192,28 @@ public sealed class StructReceiverSiteTests
         }
 
         var found = f.Model.Analyze(new SlotBorrowAnalyzer(), tick.Body, types: [gauge], member: tick);
+
+        Assert.Equal(expected, found.SingleOrDefault()?.Number.Value);
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+    }
+
+    [Theory]
+    [InlineData("a field", true, "MIST0581")]
+    [InlineData("the whole receiver", true, "MIST0581")]
+    [InlineData("the whole receiver", false, null)]
+    public void AnAsyncMemberCannotChangeTheReceiverOfACopyableStruct(string written, bool isAsync, string? expected)
+    {
+        var target = written == "a field" ? Access(This(pos), posX) : (Expression)This(pos);
+        Expression value = written == "a field" ? HandBuiltModel.Literal(f.Int32, 1L) : Ref(Local("other", pos));
+        var reset = new Method("Reset", f.Void, [], DeclarationFragments.Public with { IsAsync = isAsync })
+        {
+            DeclaringType = pos,
+            Body = HandBuiltModel.Block(Run(Assign(target, value))),
+            DeclarationNode = HandBuiltModel.Node(37),
+        };
+        pos.MethodsList.Add(reset);
+
+        var found = f.Model.Analyze(new SlotBorrowAnalyzer(), reset.Body, types: [pos], member: reset);
 
         Assert.Equal(expected, found.SingleOrDefault()?.Number.Value);
         Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));

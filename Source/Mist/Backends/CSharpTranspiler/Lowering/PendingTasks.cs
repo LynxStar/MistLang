@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -29,13 +30,13 @@ internal static class PendingTasks
 
     public static IDisposable Enter(ProgramModelClass model)
     {
-        return Enter(AsyncPromotion.Methods(model), SourceBodies.Of(model).Select(root => (root.Root, (IMistType?)root.Owner)));
+        return Enter(AsyncPromotion.Methods(model), SourceBodies.Of(model).Select(root => (root.Root, (IMistType?)root.Owner)), model.Clones);
     }
 
-    public static IDisposable Enter(IEnumerable<Method> methods, IEnumerable<(object Root, IMistType? Owner)> roots)
+    public static IDisposable Enter(IEnumerable<Method> methods, IEnumerable<(object Root, IMistType? Owner)> roots, CloneDerivation clones)
     {
         var previous = entered;
-        entered = Decide(methods, roots);
+        entered = Decide(methods, roots, clones);
         return new Scope(previous);
     }
 
@@ -81,7 +82,7 @@ internal static class PendingTasks
 
     private readonly record struct Declared(object Container, int Index);
 
-    private static Decisions Decide(IEnumerable<Method> methods, IEnumerable<(object Root, IMistType? Owner)> roots)
+    private static Decisions Decide(IEnumerable<Method> methods, IEnumerable<(object Root, IMistType? Owner)> roots, CloneDerivation clones)
     {
         var decided = new Decisions(new(ReferenceEqualityComparer.Instance), new(ReferenceEqualityComparer.Instance), new(ReferenceEqualityComparer.Instance),
             new(ReferenceEqualityComparer.Instance), new(ReferenceEqualityComparer.Instance), new(ReferenceEqualityComparer.Instance),
@@ -90,9 +91,9 @@ internal static class PendingTasks
 
         foreach(var method in methods.Where(method => method.Modifiers.IsAsync))
         {
-            Mark(decided.ByValue, Cells.ByValue(method));
-            Mark(decided.Celled, Cells.Of(method));
-            _ = Cells.HoldsThis(method, tiers) && decided.CellThis.Add(method.SourceDeclaration ?? method);
+            Mark(decided.ByValue, Cells.ByValue(method, clones));
+            Mark(decided.Celled, Cells.Of(method, clones));
+            _ = Cells.HoldsThis(method, tiers, clones) && decided.CellThis.Add(method.SourceDeclaration ?? method);
         }
 
         foreach(var (root, owner) in roots)

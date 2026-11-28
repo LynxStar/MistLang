@@ -58,7 +58,7 @@ public sealed class PendingTaskEmissionTests
         var parameter = new Parameter("e", engine, new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted, ByRefDirection.In));
         var method = new Method("Look", f.Task, [parameter], new MemberModifiers { IsStatic = true, IsAsync = isAsync });
 
-        using var pending = PendingTasks.Enter([method], []);
+        using var pending = PendingTasks.Enter([method], [], new([engine]));
 
         Assert.Equal(declared, ParameterEmitter.Emit([parameter], new DiagnosticBag()));
         Assert.Equal(passed, ArgumentKeywords.For(parameter));
@@ -75,7 +75,7 @@ public sealed class PendingTaskEmissionTests
         var produced = Invoke(lends ? work : idle, lends ? [Ref(e)] : []);
         var body = HandBuiltModel.Block(Declare(e, f.New(1)), Declare(t, produced));
 
-        using var pending = PendingTasks.Enter([], [(body, null)]);
+        using var pending = PendingTasks.Enter([], [(body, null)], new([]));
         var emitted = Emitted(body);
 
         Assert.Equal(settled is not null, PendingTasks.Settles(produced));
@@ -92,7 +92,7 @@ public sealed class PendingTaskEmissionTests
         var inner = HandBuiltModel.Block(Declare(e, f.New(1)), Run(Assign(t, Invoke(work, inAsync: true, Ref(e)))), Run(f.Call(f.Risky)));
         var body = HandBuiltModel.Block(Declare(t, Invoke(idle, inAsync: true)), inner, Run(f.Call(f.Risky)));
 
-        using var pending = PendingTasks.Enter([], [(body, null)]);
+        using var pending = PendingTasks.Enter([], [(body, null)], new([]));
 
         Assert.Equal([t], PendingTasks.HoldersOf(e));
         Assert.Matches(@"if \(__e\d+\) \{ await t; \} e\.Drop\(\);", Emitted(body));
@@ -117,7 +117,7 @@ public sealed class PendingTaskEmissionTests
         var inner = HandBuiltModel.Block([Declare(e, f.New(1)), .. lends, Run(f.Call(f.Risky))]);
         var body = HandBuiltModel.Block(Declare(t, reached == "no initializer" ? null : Invoke(idle, inAsync: true)), inner, Run(f.Call(f.Risky)));
 
-        using var pending = PendingTasks.Enter([], [(body, null)]);
+        using var pending = PendingTasks.Enter([], [(body, null)], new([]));
 
         Assert.Equal([t], PendingTasks.HoldersOf(e));
         Assert.Matches(@"(if \(__e\d+\) \{ )?await t;( \})? e\.Drop\(\);", Emitted(body));
@@ -145,7 +145,7 @@ public sealed class PendingTaskEmissionTests
             _ => HandBuiltModel.Block(Declare(x, f.New(1)), Declare(t, Invoke(idle, inAsync: true)), new IfStatement(moves, HandBuiltModel.Block(lends, Run(f.Call(f.Risky))), null, conditionBinds: true)),
         };
 
-        using var pending = PendingTasks.Enter([], [(body, null)]);
+        using var pending = PendingTasks.Enter([], [(body, null)], new([]));
 
         Assert.Equal([t], PendingTasks.HoldersOf(e));
         Assert.Matches(@"(if \(__e\d+\) \{ )?await t;( \})? e\.Drop\(\);", Emitted(body));
@@ -161,7 +161,7 @@ public sealed class PendingTaskEmissionTests
         var inner = HandBuiltModel.Block(Declare(x, f.New(1)), new IfStatement(f.Is(Ref(x), k), HandBuiltModel.Block(Run(Assign(t, Invoke(work, inAsync: true, Ref(k))))), null, conditionBinds: true));
         var body = HandBuiltModel.Block(Declare(t, Invoke(idle, inAsync: true)), inner, Run(f.Call(f.Risky)));
 
-        using var pending = PendingTasks.Enter([], [(body, null)]);
+        using var pending = PendingTasks.Enter([], [(body, null)], new([]));
 
         Assert.Equal([t], PendingTasks.HoldersOf(x));
         Assert.Matches(@"if \(__e\d+\) \{ await t; \} x\.Drop\(\);", Emitted(body));
@@ -185,7 +185,7 @@ public sealed class PendingTaskEmissionTests
             DeclarationNode = HandBuiltModel.Node(),
         };
 
-        using var pending = PendingTasks.Enter([method], [(method.Body!, null)]);
+        using var pending = PendingTasks.Enter([method], [(method.Body!, null)], new([]));
 
         Assert.Equal([t], PendingTasks.HoldersOf(lenderIsParameter ? lender : e));
         Assert.Matches(@"(if \(__e\d+\) \{ )?await t;( \})? e\.Drop\(\);", EmittedMethod(method));
@@ -205,7 +205,7 @@ public sealed class PendingTaskEmissionTests
             DeclarationNode = HandBuiltModel.Node(),
         };
 
-        using var pending = PendingTasks.Enter([method], [(body, null)]);
+        using var pending = PendingTasks.Enter([method], [(body, null)], new([]));
 
         Assert.True(TaskReleases.OwesAwait(body, method));
         Assert.Contains("MistTasks.Settle(Sink.Work(e))", EmittedMethod(method), StringComparison.Ordinal);

@@ -20,6 +20,25 @@ public sealed class PatternBindingDecisionTests
     private readonly OwnedSlotFragments f = new();
 
     [Fact]
+    public void OnlyTheElementAResultInspectionHandsOutIsItsPayload()
+    {
+        var results = new ResultModel();
+        var inspection = results.Inspection(f.Rig, results.Text);
+        var u = Local("u", inspection, OwnershipKind.Owned);
+        var whole = Local("whole", inspection);
+        var payload = Local("payload", f.Rig);
+        var member = Local("member", f.Engine);
+        var inner = new PropertyPattern(HandBuiltModel.Node(), f.Rig,
+            [new PropertySubpattern(HandBuiltModel.Node(), "First", new CatchAllPattern(HandBuiltModel.Node(), f.Engine, member), f.Engine, new FieldResult(f.First, f.Rig, []))], payload);
+        var tuple = new TuplePattern(HandBuiltModel.Node(), [results.Tag(true), inner], inspection, null, null);
+        var both = new ConjunctionPattern(HandBuiltModel.Node(), inspection, [new CatchAllPattern(HandBuiltModel.Node(), inspection, whole), tuple]);
+
+        var sites = PatternBindings.Sites([Test(Ref(u), both)]).ToDictionary(site => site.Binding.Name, site => site.Payload);
+
+        Assert.Equal(new Dictionary<string, bool> { ["whole"] = false, ["payload"] = true, ["member"] = false }, sites);
+    }
+
+    [Fact]
     public void ATopLevelTypeTestBindsTheWholeValueOfItsTest()
     {
         var x = Local("x", f.Engine, OwnershipKind.Owned);
@@ -143,6 +162,7 @@ public sealed class PatternBindingDecisionTests
     [InlineData("a refused declaration", "Unjudged")]
     [InlineData("a refused scrutinee", "Unjudged")]
     [InlineData("a refused move", "Unjudged")]
+    [InlineData("a payload binding", "Unjudged")]
     [InlineData("a copyable binding", "Copy")]
     [InlineData("a nested binding", "Member")]
     [InlineData("a nested moving binding", "Member")]
@@ -159,7 +179,10 @@ public sealed class PatternBindingDecisionTests
         };
         var held = Ref(Local("x", f.Engine, OwnershipKind.Owned));
         var site = new PatternSite(binding, new TypeTestPattern(HandBuiltModel.Node(), f.Engine, binding), held, held,
-            Nested: row.Contains("nested", StringComparison.Ordinal), Moves: row.Contains("moving", StringComparison.Ordinal));
+            Nested: row.Contains("nested", StringComparison.Ordinal), Moves: row.Contains("moving", StringComparison.Ordinal))
+        {
+            Payload = row == "a payload binding",
+        };
         var scrutiny = row switch
         {
             "a refused scrutinee" => new Scrutiny([], [], [], Whole: false, Refused: true),
@@ -184,6 +207,8 @@ public sealed class PatternBindingDecisionTests
     [InlineData("a clone no inference elides", "whole")]
     [InlineData("a call returning owned", "whole")]
     [InlineData("a selection of a construction and void", "whole")]
+    [InlineData("a copyable local", "neutral")]
+    [InlineData("a selection of a construction and a copyable local", "whole")]
     [InlineData("a field of a temporary", "carried")]
     [InlineData("a selection of a held value and a call", "mixed")]
     [InlineData("a property", "refused")]
@@ -193,6 +218,7 @@ public sealed class PatternBindingDecisionTests
         var x = Local("x", f.Engine, OwnershipKind.Owned);
         var y = Local("y", f.Engine, OwnershipKind.Owned);
         var rig = Local("rig", f.Rig, OwnershipKind.Owned);
+        var n = Local("n", f.Int32, OwnershipKind.Owned);
         var alias = new LocalVariable("alias", f.Engine) { IsRef = true };
         var open = new Method("Open", f.Engine, [], new MemberModifiers { IsStatic = true, IsOwned = true });
         var share = new Method("Share", f.Engine, [], new MemberModifiers { IsStatic = true });
@@ -211,6 +237,8 @@ public sealed class PatternBindingDecisionTests
             "a clone no inference elides" => new CloneExpression(HandBuiltModel.Node(), Ref(x)) { PendingFrom = x },
             "a call returning owned" => Call(open),
             "a selection of a construction and void" => Choice(New(f.Engine), new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, f.Void)),
+            "a copyable local" => Ref(n),
+            "a selection of a construction and a copyable local" => Choice(New(f.Engine), Ref(n)),
             "a field of a temporary" => Access(Call(make), f.First),
             "a selection of a held value and a call" => new CoalesceExpression(HandBuiltModel.Node(), Ref(x), Call(open), f.Engine),
             "a property" => new PropertyReferenceExpression(HandBuiltModel.Node(), shown, f.Engine),
@@ -246,11 +274,11 @@ public sealed class PatternBindingDecisionTests
     [InlineData("a temporary", null)]
     [InlineData("an owned local", null)]
     [InlineData("a candidate", null)]
-    [InlineData("a field its own Drop consumes", null)]
     [InlineData("a refused leaf", "a slot")]
-    [InlineData("a selection", "a selection that may name a value something else holds")]
-    [InlineData("this", "the receiver, which the caller still holds")]
-    [InlineData("the extension receiver", "the receiver, which the caller still holds")]
+    [InlineData("a selection", "a selection, which names one of several values")]
+    [InlineData("this", "the receiver")]
+    [InlineData("the extension receiver", "the receiver")]
+    [InlineData("a field its own Drop consumes", "a field; in its type's own 'Drop()', move it into an 'owned var' first")]
     [InlineData("a borrowed parameter", "a borrowed parameter")]
     [InlineData("a frozen local", "a frozen local")]
     [InlineData("a readonly ref parameter", "a readonly ref parameter")]

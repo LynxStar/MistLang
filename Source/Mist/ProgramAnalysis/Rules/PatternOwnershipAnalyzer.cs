@@ -46,12 +46,12 @@ internal sealed class PatternOwnershipAnalyzer : IProgramAnalyzer
                     case PatternRole.Member:
                         context.Report(
                             ProgramAnalysisDiagnostics.OwnedMemberBoundByPattern, site.Pattern.Node, [site.Scrutinee],
-                            new NameValue(site.Binding.Name), new NameValue(Spelled(site.Scrutinee)));
+                            new NameValue(site.Binding.Name), Spelled(site.Scrutinee));
                         break;
                     case PatternRole.Move when PatternBindings.MoveSource(site, scrutiny, rights) is { Slot: false } fault:
                         context.Report(
                             ProgramAnalysisDiagnostics.MovingPatternSourceNotOwner, site.Pattern.Node, [site.Scrutinee],
-                            new NameValue(Spelled(site.Scrutinee)), new EnumValue(fault.Kind));
+                            Spelled(fault.Source ?? site.Scrutinee), new EnumValue(fault.Kind));
                         break;
                 }
             }
@@ -67,15 +67,15 @@ internal sealed class PatternOwnershipAnalyzer : IProgramAnalyzer
 
         return new MoveRights(
             RefusedLeaves.For(root.Root, context),
-            local => !local.IsContextBound && (DeclarationTiers.Honoured(local, context.Model.Clones) == OwnershipKind.Owned
-                || LocalOwnership.IsCandidate(local, context.Model.Clones) || moving.Contains(local)),
+            local => !local.IsContextBound && (DeclarationTiers.Honoured(local, context.Model.Clones) == OwnershipKind.Owned || moving.Contains(local)
+                || (LocalOwnership.IsCandidate(local, context.Model.Clones) && (locals.Of(local) == ThisTier.Owned || locals.Failed(local)))),
             leaf => drop is not null && SlotMoves.Consumable(leaf, drop),
             lending.Contains,
             locals.IsReceiver);
     }
 
-    private static string Spelled(Expression scrutinee)
+    private static OptionalValue Spelled(Expression scrutinee)
     {
-        return OwnershipFlow.Spelled(scrutinee) ?? "the tested value";
+        return new OptionalValue(SlotKind.Name, OwnershipFlow.Spelled(scrutinee) is { } name ? new NameValue(name) : null);
     }
 }

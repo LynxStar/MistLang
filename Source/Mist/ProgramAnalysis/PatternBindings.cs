@@ -15,6 +15,8 @@ namespace Mist.ProgramAnalysis;
 internal sealed record PatternSite(LocalVariable Binding, Pattern Pattern, Expression Scrutinee, object Test, bool Nested, bool Moves)
 {
     public bool ThroughFields { get; init; } = true;
+
+    public bool Payload { get; init; }
 }
 
 internal enum PatternRole
@@ -27,7 +29,7 @@ internal enum PatternRole
     Lease,
 }
 
-internal sealed record MoveFault(bool Slot, string Kind);
+internal sealed record MoveFault(bool Slot, string Kind, Expression? Source = null);
 
 internal sealed record MoveRights(
     IReadOnlySet<Expression> Refused,
@@ -40,8 +42,10 @@ internal sealed record MoveRights(
 /// What a pattern over an owned value binds (ownership-v3 Requirement 10). <see cref="Sites"/> is the one enumeration of
 /// pattern variables that inference, lease views and the exchange rules read: a site is <c>Nested</c> under a property,
 /// tuple or list subpattern, and <c>ThroughFields</c> where every subpattern above it reads an instance field, so that a
-/// write through it reaches the scrutinee. A lease is capped at borrowed, and a struct's below that by the copy cap
-/// <see cref="LocalOwnership.Choose"/> applies to a struct local.
+/// write through it reaches the scrutinee. A <c>Payload</c> site is the element a Result inspection hands out, which the
+/// Result rules judge. A moving pattern takes no field, even in its type's own <c>Drop()</c>, since 10.3 lists all it may
+/// move. A lease is capped at borrowed, and a struct's below that by the copy cap <see cref="LocalOwnership.Choose"/>
+/// applies to a struct local.
 /// </summary>
 internal static class PatternBindings
 {
@@ -69,7 +73,7 @@ internal static class PatternBindings
         return sites;
     }
 
-    private static void Walk(List<PatternSite> sites, Pattern? pattern, Expression scrutinee, object test, bool nested, bool fields)
+    private static void Walk(List<PatternSite> sites, Pattern? pattern, Expression scrutinee, object test, bool nested, bool fields, bool payload = false)
     {
         if(pattern is null)
         {
@@ -81,13 +85,14 @@ internal static class PatternBindings
             sites.Add(new PatternSite(binding, pattern, scrutinee, test, nested, pattern is TypeTestPattern { MovesScrutinee: true } or TuplePattern { MovesScrutinee: true })
             {
                 ThroughFields = fields,
+                Payload = payload,
             });
         }
 
         switch(pattern)
         {
             case PropertyPattern property:
-                Walk(sites, property.TypeTest, scrutinee, test, nested, fields);
+                Walk(sites, property.TypeTest, scrutinee, test, nested, fields, payload);
                 foreach(var subpattern in property.Subpatterns)
                 {
                     Walk(sites, subpattern.Pattern, scrutinee, test, nested: true, fields && subpattern.Member is FieldResult { Field.Modifiers.IsStatic: false });
@@ -95,9 +100,10 @@ internal static class PatternBindings
 
                 break;
             case TuplePattern tuple:
-                foreach(var element in tuple.Elements)
+                var inspects = !nested && ResultTransfers.Inspection(scrutinee.Type) is not null;
+                for(var index = 0; index < tuple.Elements.Count; index++)
                 {
-                    Walk(sites, element, scrutinee, test, nested: true, fields: false);
+                    Walk(sites, tuple.Elements[index], scrutinee, test, nested: true, fields: false, payload: inspects && index > 0);
                 }
 
                 break;
@@ -111,7 +117,7 @@ internal static class PatternBindings
             case ConjunctionPattern conjunction:
                 foreach(var operand in conjunction.Operands)
                 {
-                    Walk(sites, operand, scrutinee, test, nested, fields);
+                    Walk(sites, operand, scrutinee, test, nested, fields, payload);
                 }
 
                 break;
@@ -130,13 +136,13 @@ internal static class PatternBindings
 
     public static bool Takes(PatternSite site)
     {
-        return site is { Moves: true, Nested: false, Binding.IsFailed: false } && site.Binding.Type is not ErrorType && !Inspects(site)
+        return site is { Moves: true, Nested: false, Payload: false, Binding.IsFailed: false } && site.Binding.Type is not ErrorType
             && OwnedSlots.IsOwnedValue(site.Binding.Type);
     }
 
     public static PatternRole Role(PatternSite site, Scrutiny scrutiny, bool declarationRefused, MoveFault? fault = null)
     {
-        if(site.Binding.IsFailed || site.Binding.Type is ErrorType || declarationRefused || scrutiny.Refused || Inspects(site) || fault is not null)
+        if(site.Binding.IsFailed || site.Binding.Type is ErrorType || declarationRefused || scrutiny.Refused || site.Payload || fault is not null)
         {
             return PatternRole.Unjudged;
         }
@@ -183,19 +189,22 @@ internal static class PatternBindings
 
         if(scrutiny.Held.Count + scrutiny.Carriers.Count + scrutiny.Neutral.Count > 1)
         {
-            return new MoveFault(Slot: false, "a selection that may name a value something else holds");
+            return new MoveFault(Slot: false, "a selection, which names one of several values");
         }
 
-        return OwnershipAnalyzer.Unwrapped(scrutiny.Held[0]) switch
+        var held = scrutiny.Held[0];
+        var kind = OwnershipAnalyzer.Unwrapped(held) switch
         {
-            ThisExpression => new MoveFault(Slot: false, "the receiver, which the caller still holds"),
-            LocalReferenceExpression { Local: var local } when rights.IsReceiver(local) => new MoveFault(Slot: false, "the receiver, which the caller still holds"),
+            ThisExpression => "the receiver",
+            LocalReferenceExpression { Local: var local } when rights.IsReceiver(local) => "the receiver",
             LocalReferenceExpression { Local: var local } when rights.Owns(local) => null,
-            LocalReferenceExpression { Local: var local } => new MoveFault(Slot: false, Described(local, rights)),
-            var field when rights.Consumable(field) => null,
-            FieldReferenceExpression or MemberAccessExpression { Member: FieldResult } => new MoveFault(Slot: false, "a field reached through a lease"),
-            _ => new MoveFault(Slot: false, "a value this body does not own"),
+            LocalReferenceExpression { Local: var local } => Described(local, rights),
+            var field when rights.Consumable(field) => "a field; in its type's own 'Drop()', move it into an 'owned var' first",
+            FieldReferenceExpression or MemberAccessExpression { Member: FieldResult } => "a field reached through a lease",
+            _ => "a value this body does not own",
         };
+
+        return kind is null ? null : new MoveFault(Slot: false, kind, held);
     }
 
     private static string Described(LocalVariable local, MoveRights rights)
@@ -320,10 +329,5 @@ internal static class PatternBindings
             MemberAccessExpression { Member: FieldResult, Receiver: var receiver } => RootOf(receiver),
             _ => null,
         };
-    }
-
-    private static bool Inspects(PatternSite site)
-    {
-        return ResultTransfers.Inspection(site.Scrutinee.Type) is not null;
     }
 }

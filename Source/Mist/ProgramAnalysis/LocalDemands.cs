@@ -188,7 +188,7 @@ internal sealed class LocalDemands
             case IsPatternExpression or SwitchExpression:
                 foreach(var site in PatternBindings.Sites([node]).Where(PatternBindings.Takes))
                 {
-                    if(OwnershipAnalyzer.Unwrapped(site.Scrutinee) is LocalReferenceExpression scrutinee)
+                    if(Tested(site.Scrutinee) is LocalReferenceExpression scrutinee)
                     {
                         Demand(scrutinee, ThisTier.Owned, scrutinee);
                     }
@@ -263,6 +263,16 @@ internal sealed class LocalDemands
                 Path(OwnershipAnalyzer.Unwrapped(value), ThisTier.Borrowed, value, writes: true);
             }
         }
+    }
+
+    private static Expression Tested(Expression scrutinee)
+    {
+        return OwnershipAnalyzer.Unwrapped(scrutinee) switch
+        {
+            AssignmentExpression { Target: var target } => Tested(target),
+            CompoundAssignmentExpression { Target: var target } => Tested(target),
+            var tested => tested,
+        };
     }
 
     private void Demand(Expression expression, ThisTier required, Expression site)

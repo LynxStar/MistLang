@@ -50,7 +50,7 @@ public sealed class PatternOwnershipRefusalTests
 
         Assert.Equal("MIST0591", refused.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
-        Assert.StartsWith("This pattern binds 'c', an owned value inside 'x'", refused.Message, StringComparison.Ordinal);
+        Assert.StartsWith("This pattern binds 'c', an owned value inside the tested value 'x'", refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -65,6 +65,27 @@ public sealed class PatternOwnershipRefusalTests
         var refused = Assert.Single(Ownership(body));
 
         Assert.Equal(("MIST0591", 37), (refused.Number.Value, Assert.IsType<SourceRange>(refused.Location).Offset));
+    }
+
+    [Theory]
+    [InlineData("the payload", null)]
+    [InlineData("a member inside the payload", "MIST0591")]
+    [InlineData("a move of a borrowed inspection", "MIST0592")]
+    public void AResultInspectionHandsOutItsPayloadAloneAndEveryOtherSiteIsJudged(string shape, string? expected)
+    {
+        var results = new ResultModel();
+        var inspection = results.Inspection(f.Rig, results.Text);
+        var u = Bound(Parameter("u", inspection, OwnershipKind.Owned));
+        var b = Bound(Parameter("b", inspection, OwnershipKind.Borrowed));
+        Pattern payload = shape == "the payload"
+            ? new TypeTestPattern(HandBuiltModel.Node(), f.Rig, Local("r", f.Rig))
+            : new PropertyPattern(HandBuiltModel.Node(), f.Rig,
+                [new PropertySubpattern(HandBuiltModel.Node(), "First", new CatchAllPattern(HandBuiltModel.Node(), f.Engine, Local("m", f.Engine)), f.Engine, new FieldResult(f.First, f.Rig, []))]);
+        var tested = shape == "a move of a borrowed inspection"
+            ? Test(Ref(b), new TypeTestPattern(HandBuiltModel.Node(), inspection, Local("t", inspection)) { MovesScrutinee = true })
+            : Test(Ref(u), new TuplePattern(HandBuiltModel.Node(), [results.Tag(true), payload], inspection, null, null));
+
+        Assert.Equal(expected, Ownership(HandBuiltModel.Block(Run(tested))).SingleOrDefault()?.Number.Value);
     }
 
     [Theory]
@@ -86,22 +107,34 @@ public sealed class PatternOwnershipRefusalTests
     }
 
     [Theory]
-    [InlineData("a borrowed parameter", "'b' is a borrowed parameter.")]
-    [InlineData("this", "'this' is the receiver, which the caller still holds.")]
-    [InlineData("a selection", "is a selection that may name a value something else holds.")]
+    [InlineData("a borrowed parameter", "the tested value 'b' is a borrowed parameter.")]
+    [InlineData("a borrowed parameter in a switch arm", "the tested value 'b' is a borrowed parameter.")]
+    [InlineData("this", "the tested value 'this' is the receiver.")]
+    [InlineData("a selection", "the tested value is a selection, which names one of several values.")]
+    [InlineData("a lending pattern variable", "the tested value 'e' is a pattern variable, which lends its value.")]
+    [InlineData("a field its own Drop consumes", "the tested value 'this.First' is a field; in its type's own 'Drop()', move it into an 'owned var' first.")]
     public void AMovingPatternOverAValueTheBodyDoesNotOwnIsRefusedOnce(string source, string ending)
     {
         var b = Bound(Parameter("b", f.Engine, OwnershipKind.Borrowed));
         var first = Local("first", f.Engine, OwnershipKind.Owned);
         var second = Local("second", f.Engine, OwnershipKind.Owned);
+        var lent = Local("e", f.Engine);
         var (scrutinee, type) = source switch
         {
-            "a borrowed parameter" => ((Expression)Ref(b), (ProgramModel.Contracts.Types.IMistType)f.Engine),
+            "a borrowed parameter" or "a borrowed parameter in a switch arm" => ((Expression)Ref(b), (ProgramModel.Contracts.Types.IMistType)f.Engine),
             "this" => (This(f.Rig), f.Rig),
+            "a lending pattern variable" => (Ref(lent), f.Engine),
+            "a field its own Drop consumes" => (Access(This(f.Rig), f.First), f.Engine),
             _ => (new CoalesceExpression(HandBuiltModel.Node(), Ref(first), Ref(second), f.Engine), f.Engine),
         };
         var moving = new TypeTestPattern(HandBuiltModel.Node(37), type, Local("t", type)) { MovesScrutinee = true };
-        var member = f.Body(f.Rig, "M", ThisTier.Owned, Declare(first, New(f.Engine)), Declare(second, New(f.Engine)), Run(Test(scrutinee, moving)));
+        Expression tested = source switch
+        {
+            "a borrowed parameter in a switch arm" => Arm(scrutinee, moving),
+            "a lending pattern variable" => And(Test(Ref(first), new TypeTestPattern(HandBuiltModel.Node(), f.Engine, lent)), Test(scrutinee, moving)),
+            _ => Test(scrutinee, moving),
+        };
+        var member = f.Body(f.Rig, source == "a field its own Drop consumes" ? "Drop" : "M", ThisTier.Owned, Declare(first, New(f.Engine)), Declare(second, New(f.Engine)), Run(tested));
 
         var refused = Assert.Single(Ownership(member.Body!, member));
 
@@ -111,13 +144,14 @@ public sealed class PatternOwnershipRefusalTests
 
     [Theory]
     [InlineData("a field of this", "this.First")]
+    [InlineData("a field of this in a switch arm", "this.First")]
     [InlineData("a field of a borrowed parameter", "p.First")]
     public void AMovingPatternOverAFieldIsOneMoveOutOfIt(string source, string location)
     {
         var p = Bound(Parameter("p", f.Rig, OwnershipKind.Borrowed));
-        var field = source == "a field of this" ? Access(This(f.Rig), f.First, 37) : Access(Ref(p), f.First, 37);
+        var field = source == "a field of a borrowed parameter" ? Access(Ref(p), f.First, 37) : Access(This(f.Rig), f.First, 37);
         var moving = new TypeTestPattern(HandBuiltModel.Node(), f.Engine, Local("e", f.Engine)) { MovesScrutinee = true };
-        var member = f.Body(f.Rig, "M", ThisTier.Borrowed, Run(Test(field, moving)));
+        var member = f.Body(f.Rig, "M", ThisTier.Borrowed, Run(source.EndsWith("a switch arm", StringComparison.Ordinal) ? Arm(field, moving) : Test(field, moving)));
 
         var refused = Assert.Single(Ownership(member.Body!, member));
 
@@ -129,20 +163,27 @@ public sealed class PatternOwnershipRefusalTests
     [InlineData("an owned local")]
     [InlineData("an owned parameter")]
     [InlineData("a temporary")]
-    [InlineData("a field in its type's own Drop")]
+    [InlineData("an owned local in a switch arm")]
+    [InlineData("an inferred candidate")]
+    [InlineData("a binding an earlier moving pattern made")]
     public void AMovingPatternOverWhatTheBodyOwnsIsAdmitted(string source)
     {
         var x = Local("x", f.Engine, OwnershipKind.Owned);
+        var candidate = Local("c", f.Engine, infers: true);
         var owned = Bound(Parameter("o", f.Engine, OwnershipKind.Owned));
-        var moving = new TypeTestPattern(HandBuiltModel.Node(), f.Engine, Local("e", f.Engine)) { MovesScrutinee = true };
+        var e = Local("e", f.Engine);
+        var moving = new TypeTestPattern(HandBuiltModel.Node(), f.Engine, e) { MovesScrutinee = true };
         Statement[] statements = source switch
         {
             "an owned local" => [Declare(x, New(f.Engine)), Run(Test(Ref(x), moving))],
             "an owned parameter" => [Run(Test(Ref(owned), moving))],
-            "a temporary" => [Run(Test(New(f.Engine), moving))],
-            _ => [Run(Test(Access(This(f.Rig), f.First), moving))],
+            "an owned local in a switch arm" => [Declare(x, New(f.Engine)), Run(Arm(Ref(x), moving))],
+            "an inferred candidate" => [Declare(candidate, New(f.Engine)), Run(Test(Ref(candidate), moving))],
+            "a binding an earlier moving pattern made" => [Declare(x, New(f.Engine)),
+                Run(And(Test(Ref(x), moving), Test(Ref(e), new TypeTestPattern(HandBuiltModel.Node(), f.Engine, Local("t", f.Engine)) { MovesScrutinee = true })))],
+            _ => [Run(Test(New(f.Engine), moving))],
         };
-        var member = f.Body(f.Rig, source == "a field in its type's own Drop" ? "Drop" : "M", null, statements);
+        var member = f.Body(f.Rig, "M", null, statements);
 
         Assert.Empty(Ownership(member.Body!, member));
     }
@@ -160,14 +201,36 @@ public sealed class PatternOwnershipRefusalTests
         Assert.Equal(("MIST0569", 37), (refused.Number.Value, Assert.IsType<SourceRange>(refused.Location).Offset));
     }
 
+    [Fact]
+    public void AMovingPatternOverAnAssignmentToALeaseValuedLocalIsOneFailedInference()
+    {
+        var b = Bound(Parameter("b", f.Ticket, OwnershipKind.Borrowed));
+        var c = Bound(Parameter("c", f.Ticket, OwnershipKind.Borrowed));
+        var y = Local("y", f.Ticket, infers: true);
+        var moving = new TypeTestPattern(HandBuiltModel.Node(), f.Ticket, Local("t", f.Ticket)) { MovesScrutinee = true };
+        var body = HandBuiltModel.Block(Declare(y, Ref(b)), Run(Test(Assign(Ref(y, 37), Ref(c)), moving)));
+
+        var refused = Assert.Single(Ownership(body));
+
+        Assert.Equal("MIST0569", refused.Number.Value);
+    }
+
     [Theory]
-    [InlineData(true, ThisTier.Owned)]
-    [InlineData(false, ThisTier.None)]
-    public void AMovingPatternAsksItsScrutineeLocalForOwnership(bool moves, ThisTier expected)
+    [InlineData("a plain test", ThisTier.None)]
+    [InlineData("a moving test", ThisTier.Owned)]
+    [InlineData("a moving test of an assignment to it", ThisTier.Owned)]
+    [InlineData("a moving switch arm", ThisTier.Owned)]
+    public void AMovingPatternAsksItsScrutineeLocalForOwnership(string shape, ThisTier expected)
     {
         var x = Local("x", f.Engine, infers: true);
-        var pattern = new TypeTestPattern(HandBuiltModel.Node(), f.Engine, Local("e", f.Engine)) { MovesScrutinee = moves };
-        var body = HandBuiltModel.Block(Declare(x, New(f.Engine)), Run(Test(Ref(x), pattern)));
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), f.Engine, Local("e", f.Engine)) { MovesScrutinee = shape != "a plain test" };
+        Expression tested = shape switch
+        {
+            "a moving test of an assignment to it" => Test(Assign(Ref(x), New(f.Engine)), pattern),
+            "a moving switch arm" => Arm(Ref(x), pattern),
+            _ => Test(Ref(x), pattern),
+        };
+        var body = HandBuiltModel.Block(Declare(x, New(f.Engine)), Run(tested));
 
         Assert.Equal(expected, LocalDemands.Of(body, new ThisTiers()).Required(x));
     }
@@ -182,6 +245,16 @@ public sealed class PatternOwnershipRefusalTests
         return new IsPatternExpression(HandBuiltModel.Node(), scrutinee, pattern, f.Model.Type("Boolean"));
     }
 
+    private SwitchExpression Arm(Expression scrutinee, Pattern pattern)
+    {
+        return new SwitchExpression(HandBuiltModel.Node(), scrutinee, [new SwitchArm(HandBuiltModel.Node(), pattern, null, Number(1))], f.Int32);
+    }
+
+    private BinaryExpression And(Expression left, Expression right)
+    {
+        return new BinaryExpression(HandBuiltModel.Node(), left, BinaryOperatorKind.LogicalAnd, right, f.Model.Type("Boolean"));
+    }
+
     private LiteralExpression Number(long value)
     {
         return HandBuiltModel.Literal(f.Int32, value);
@@ -189,7 +262,11 @@ public sealed class PatternOwnershipRefusalTests
 
     private IReadOnlyList<Diagnostic> Ownership(Block body, Method? member = null)
     {
-        IProgramAnalyzer[] analyzers = [new OwnershipAnalyzer(), new SlotMoveAnalyzer(), new HandOutAnalyzer(), new PatternOwnershipAnalyzer(), new TierInferenceAnalyzer()];
+        IProgramAnalyzer[] analyzers =
+        [
+            new OwnershipAnalyzer(), new SlotMoveAnalyzer(), new HandOutAnalyzer(), new PatternOwnershipAnalyzer(), new TierInferenceAnalyzer(),
+            new TierAnalyzer(), new ExchangeAnalyzer(), new DeclarationTierAnalyzer(),
+        ];
         return [.. analyzers.SelectMany(analyzer => f.Model.Analyze(analyzer, body, f.Types, member is null ? null : f.Rig, member))];
     }
 }

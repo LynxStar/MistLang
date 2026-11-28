@@ -64,21 +64,36 @@ public sealed class MovingTypePatternBindingTests
         Assert.True(test.IsFailed);
     }
 
-    [Fact]
-    public void AnOwnedNamedTuplePatternMovesItsScrutineeAndBindsEachElement()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ANamedTuplePatternMovesItsScrutineeOnlyWhenOwnedAndBindsEachElement(bool owned)
     {
         var f = Fixture();
-        var moving = At<MovingTypePatternPrimaryPatternNode>();
-        moving.Type = new TypeReferenceNode
+        var type = new TypeReferenceNode
         {
             First = new TupleSingleTypeRefSingleTypeRefNode { First = Element("a", "Int32"), Rest = Element("b", "String"), TupleTypeElements = [] },
         };
-        moving.Name = BindingFragments.Token("t");
+        PrimaryPatternNode primary;
+        if(owned)
+        {
+            var moving = At<MovingTypePatternPrimaryPatternNode>();
+            moving.Type = type;
+            moving.Name = BindingFragments.Token("t");
+            primary = moving;
+        }
+        else
+        {
+            var plain = At<TypePatternPrimaryPatternNode>();
+            plain.Type = type;
+            plain.Name = BindingFragments.Token("t");
+            primary = plain;
+        }
 
-        var tuple = Assert.IsType<TuplePattern>(PatternOf(Bind(f, "is", moving), "is"));
+        var tuple = Assert.IsType<TuplePattern>(PatternOf(Bind(f, "is", primary), "is"));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
-        Assert.True(tuple.MovesScrutinee);
+        Assert.Equal(owned, tuple.MovesScrutinee);
         Assert.Equal(["a", "b"], tuple.Elements.Select(element => element.Binding?.Name));
         Assert.Equal("t", tuple.Binding?.Name);
     }

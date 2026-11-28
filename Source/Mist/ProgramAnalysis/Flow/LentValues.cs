@@ -118,6 +118,11 @@ internal static class LentValues
         return Walked([.. Roots(statement), .. RepeatedRoots(statement)]);
     }
 
+    public static IEnumerable<object> RepeatedNodes(Statement statement)
+    {
+        return Walked(RepeatedRoots(statement));
+    }
+
     public static IEnumerable<object> Nodes(IReadOnlyList<Expression> roots)
     {
         return Walked(roots);

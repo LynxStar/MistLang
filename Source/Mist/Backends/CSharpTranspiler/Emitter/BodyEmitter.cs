@@ -1061,6 +1061,15 @@ internal static partial class BodyEmitter
                 return;
             }
 
+            if(expression is InvocationExpression { Receiver: MethodReferenceExpression, Method: { } drop } && ThisTiers.DropsReceiver(drop))
+            {
+                LifetimeLowering.Open(marks, writer);
+                writer.Append(ReceiverSpelling.This);
+                LifetimeLowering.Close(marks, writer);
+                writer.Append($".{IdentifierSpelling.Of(drop.Name)}()");
+                return;
+            }
+
             LifetimeLowering.Open(marks, writer);
             EmitUnmarked(expression, writer, diagnostics);
             LifetimeLowering.Close(marks, writer);

@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -8,7 +9,7 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class OwnershipFlow
 {
-    private void JudgeAction(State state, Place place, Expression at, Action action, bool evaluated = true)
+    private void JudgeAction(State state, Place place, Expression at, Action action, bool evaluated = true, bool stored = false)
     {
         if(action != Action.Move && JudgeReserved(state, place, at))
         {
@@ -33,7 +34,7 @@ internal sealed partial class OwnershipFlow
             return;
         }
 
-        if(Lent(state, place, action, evaluated) is var (lent, kind))
+        if(Lent(state, place, action, evaluated, stored) is var (lent, kind))
         {
             if(kind != Lease.Borrowed || !Complained(state, place))
             {
@@ -83,7 +84,11 @@ internal sealed partial class OwnershipFlow
         return true;
     }
 
-    private (Place Lent, Lease Kind)? Lent(State state, Place place, Action action, bool evaluated)
+    /// <summary>
+    /// The loan an action on a place meets. A <paramref name="stored"/> place is reached from its root through struct storage
+    /// alone (<see cref="StoredInPlace"/>), so every ancestor holds it in its own storage and a write of it is a write of each.
+    /// </summary>
+    private (Place Lent, Lease Kind)? Lent(State state, Place place, Action action, bool evaluated, bool stored = false)
     {
         foreach(var candidate in place.AncestorsAndSelf())
         {
@@ -92,7 +97,7 @@ internal sealed partial class OwnershipFlow
             foreach(var loan in LoansOutside(state, place.Via))
             {
                 if(loan.Lender.Equals(candidate) && (loan.Kind is Lease.ReadonlyRef or Lease.Ref || values.Contains(loan.Value))
-                    && Forbids(loan.Kind, action, self: candidate.Equals(place) && (!evaluated || loan is { Pending: true, Kind: Lease.Copied }), loan.Interior))
+                    && Forbids(loan.Kind, action, self: (stored || candidate.Equals(place)) && (!evaluated || loan is { Pending: true, Kind: Lease.Copied }), loan.Interior))
                 {
                     return (candidate, loan.Kind);
                 }
@@ -100,6 +105,11 @@ internal sealed partial class OwnershipFlow
         }
 
         return null;
+    }
+
+    private static bool StoredInPlace(Expression target)
+    {
+        return target is MemberAccessExpression && LocalStoragePath.Of(target) is { Receiver: not null };
     }
 
     internal static bool Forbids(Lease kind, Action action, bool self, bool interior = false)

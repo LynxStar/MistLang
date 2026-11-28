@@ -3,6 +3,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -39,6 +40,23 @@ public sealed class PatternOwnerEmissionTests
 
         Assert.Matches(
             @"var (?<to>__e\d+) = false;\s*Token (?<held>__e\d+) = default!;\s*try\s*\{\s*bool ok = \(x is Token t && MistOwnership\.Bound\(t, out \k<held>\) && MistOwnership\.Handing\(ref \k<to>, ref (?<from>__e\d+)\)\) && flag;[\s\S]*finally\s*\{\s*if \(\k<to>\)\s*\{\s*\k<to> = false; \k<held>\.Drop\(\);",
+            emitted);
+    }
+
+    [Theory]
+    [InlineData("while")]
+    [InlineData("for")]
+    public void ATestNoBranchGuardsInALoopConditionReleasesWhatItTookAtTheEndOfEachIteration(string loop)
+    {
+        var t = f.Local("t");
+        var test = f.Either(f.Moving(f.Call(f.Make), t), f.Condition());
+        var body = HandBuiltModel.Block(Run(f.Call(f.Risky)));
+        Statement repeated = loop == "while" ? new WhileStatement(test, body) : new ForStatement(null, test, null, body);
+
+        var emitted = Emitted(HandBuiltModel.Block(repeated));
+
+        Assert.Matches(
+            @"var (?<to>__e\d+) = false;\s*Token (?<held>__e\d+) = default!;[\s\S]*while \([\s\S]*MistOwnership\.Bound\(t, out \k<held>\) && MistOwnership\.Handing\(ref \k<to>, ref (?<from>__e\d+)\)[\s\S]*Sink\.Risky\(\);[\s\S]*?finally\s*\{[\s\S]*?if \(\k<to>\)\s*\{\s*\k<to> = false;\s*\k<held>\.Drop\(\);[\s\S]*?\}\s*\}\s*\}[\s\S]*finally[\s\S]*\k<held>\.Drop\(\);",
             emitted);
     }
 

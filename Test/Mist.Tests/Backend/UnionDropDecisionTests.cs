@@ -101,7 +101,7 @@ public sealed class UnionDropDecisionTests
         box.FieldsList.Add(item);
 
         Assert.Equal([item], DropInsertion.DroppableFields(box));
-        Assert.Equal("((dynamic?)this.Item)?.Drop();", DropInsertion.FieldDrop(item));
+        Assert.Equal("MistOwnership.Released(this.Item);", DropInsertion.FieldDrop(item));
     }
 
     [Fact]

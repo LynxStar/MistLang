@@ -293,13 +293,18 @@ internal sealed partial class OwnershipFlow
         var (written, at) = target is MemberAccessExpression { Receiver: var receiver } && Place.Nearest(receiver, self, Referred) is { } holder ? (holder, receiver)
             : implicitSelf is not null ? (implicitSelf, target) : (null, null);
 
+        var inPlace = StoredInPlace(target);
+
         if(PlaceOf(target) is { } slot)
         {
-            JudgeAction(state, slot, target, Action.Write, evaluated: false);
+            JudgeAction(state, slot, target, Action.Write, evaluated: false, inPlace);
         }
-        else if(written is not null && at is not null && Lent(state, written, Action.Write, evaluated: true) is var (lent, kind))
+        else if(written is not null && at is not null && Lent(state, written, Action.Write, evaluated: !inPlace, inPlace) is var (lent, kind))
         {
-            context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(lent.Display), new EnumValue("mutate"), new EnumValue(Display(kind)));
+            if(kind != Lease.Borrowed || !Complained(state, lent))
+            {
+                context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(lent.Display), new EnumValue("mutate"), new EnumValue(Display(kind)));
+            }
         }
         else
         {

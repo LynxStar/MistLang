@@ -144,7 +144,7 @@ internal sealed partial class ThisTiers
                 SwapExpression or ReplaceExpression when Exchanges.Written(node).Any(written => IsOwnedPath(written, receiver)) => ThisTier.Borrowed,
                 LocalDeclarationStatement declaration when RefBound(declaration) is { } bound && IsOwnedPath(bound, receiver) => ThisTier.Borrowed,
                 InvocationExpression { Method: { } callee } invocation when(invocation.Receiver is MemberAccessExpression { Receiver: var self } && IsSelf(self, receiver)) || IsImplicit(invocation)
-                    => Max(Required(callee), Lent(invocation, receiver)),
+                    => Max(DropsReceiver(callee) ? ThisTier.Owned : Required(callee), Lent(invocation, receiver)),
                 InvocationExpression { Method: { } callee } invocation when ReceiverOf(invocation) is { } path && IsOwnedPath(path, receiver)
                     && (OwnedSlots.IsOwnedValue(path.Type) || (IsValue(path.Type) && PathDemand(callee) >= ThisTier.Borrowed))
                     => Max(FromPath(Consumes(callee) ? ThisTier.Owned : PathDemand(callee)), Lent(invocation, receiver)),
@@ -476,6 +476,17 @@ internal sealed partial class ThisTiers
     private static ThisTier FromPath(ThisTier demand)
     {
         return demand < ThisTier.Borrowed ? demand : ThisTier.Borrowed;
+    }
+
+    /// <summary>
+    /// A <c>Drop()</c> called on its own receiver consumes it when the receiver's type is linear or affine, as a drop of any
+    /// other holder of it does; a plain owned type's <c>Drop()</c> stays an ordinary call (ownership-v3 Requirement 9.2).
+    /// </summary>
+    public static bool DropsReceiver(Method callee)
+    {
+        return callee is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false }
+            && (callee.DeclaringType ?? callee.DeclaringBlock?.ResolvedReceiverType) is { } type
+            && OwnershipAnalyzer.Substructural(type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine;
     }
 
     private static bool Consumes(Method callee)

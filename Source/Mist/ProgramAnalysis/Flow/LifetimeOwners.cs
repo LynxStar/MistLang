@@ -33,8 +33,6 @@ internal sealed class LifetimeOwners
 
     private readonly LocalOwnership locals;
 
-    private object? self;
-
     private IReadOnlyDictionary<object, object>? parents;
 
     private LifetimeOwners(object root)
@@ -47,6 +45,8 @@ internal sealed class LifetimeOwners
     public List<object> Entered { get; } = [];
 
     public int Count => homes.Count;
+
+    public object? Self { get; private set; }
 
     public IEnumerable<object> All => homes.Keys;
 
@@ -76,7 +76,7 @@ internal sealed class LifetimeOwners
 
             if(SpendsThis(method) && LocalLifetimes.IsHeld(method.DeclaringType!))
             {
-                owners.self = method;
+                owners.Self = method;
                 owners.Enter(method, root);
             }
 
@@ -190,7 +190,7 @@ internal sealed class LifetimeOwners
         expression = OwnershipAnalyzer.Resolved(expression);
         return expression switch
         {
-            ThisExpression when self is not null => self,
+            ThisExpression when Self is not null => Self,
             LocalReferenceExpression { Local: var local } when homes.ContainsKey(local) => local,
             LocalReferenceExpression { Local: var local } when aliases.TryGetValue(local, out var viewed) => viewed,
             LocalReferenceExpression { Local.Parameter: { } parameter } when homes.ContainsKey(parameter) => parameter,

@@ -1,10 +1,15 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -76,6 +81,80 @@ public sealed class OwnedThisReleaseTests
 
         Assert.Equal(drops, exits.Count);
         Assert.All(exits, exit => Assert.Same(spend.DeclarationNode, exit.At));
+    }
+
+    [Theory]
+    [InlineData("this.Drop()")]
+    [InlineData("Drop()")]
+    public void AMemberWithNoClauseThatDropsItsLinearReceiverSpendsItAndReleasesItOnlyWhereItDoesNotDrop(string call)
+    {
+        var finish = Dropping(f.Token, call, declared: null);
+        var plan = LocalLifetimes.Plan(finish.Body!, finish);
+        var emitted = EmittedMethod(finish, f.Token);
+
+        Assert.Equal(ThisTier.Owned, new ThisTiers().Required(finish));
+        Assert.True(LifetimeOwners.SpendsThis(finish));
+        Assert.Equal(LifetimeRelease.Guarded, DropInsertion.ReleasedThis(finish, finish.Body!, plan));
+        Assert.Equal(1, emitted.Split("MistOwnership.Handed(this, ref ").Length - 1);
+        Assert.Equal(1, emitted.Split("this.Drop();").Length - 1);
+    }
+
+    [Theory]
+    [InlineData("an affine type", ThisTier.Owned)]
+    [InlineData("a plain owned type", ThisTier.None)]
+    public void OnlyASubstructuralReceiversDropSpendsIt(string shape, ThisTier expected)
+    {
+        var type = HandBuiltModel.OwnedClass("Job");
+        type.Modifiers = type.Modifiers with { Discipline = shape == "an affine type" ? SubstructuralDiscipline.Affine : SubstructuralDiscipline.None };
+        type.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = type });
+
+        Assert.Equal(expected, new ThisTiers().Required(Dropping(type, "this.Drop()", declared: null)));
+    }
+
+    [Theory]
+    [InlineData(ThisTier.Borrowed, "MIST0232")]
+    [InlineData(ThisTier.Owned, null)]
+    public void AMemberDeclaredBelowOwnedThatDropsItsReceiverIsReportedOnceByItsClause(ThisTier declared, string? expected)
+    {
+        var finish = Dropping(f.Token, "this.Drop()", declared);
+
+        var found = new IProgramAnalyzer[] { new TierAnalyzer(), new OwnershipAnalyzer() }
+            .SelectMany(analyzer => f.Model.Analyze(analyzer, finish.Body!, owner: f.Token, member: finish)).Select(diagnostic => diagnostic.Number.Value);
+
+        Assert.Equal(expected is null ? [] : [expected], found);
+    }
+
+    [Theory]
+    [InlineData("this.Drop()")]
+    [InlineData("Drop()")]
+    public void AReadOfTheReceiverAfterItsDropIsAUseAfterDrop(string call)
+    {
+        var id = new Field("Id", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = f.Token };
+        f.Token.FieldsList.Add(id);
+        var read = new MemberAccessExpression(HandBuiltModel.Node(37), new ThisExpression(HandBuiltModel.Node(37), f.Token), id.Name, f.Int32, member: new FieldResult(id, f.Token, []));
+        var finish = Dropping(f.Token, call, declared: null, Run(read));
+
+        var used = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), finish.Body!, owner: f.Token, member: finish));
+
+        Assert.Equal("MIST0227", used.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(used.Location).Offset);
+    }
+
+    private Method Dropping(ClassType type, string call, ThisTier? declared, params Statement[] after)
+    {
+        var drop = type.MethodsList.Single(method => method.Name == "Drop");
+        Expression dropped = call == "Drop()"
+            ? new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), drop), [], drop.ReturnType, drop, [])
+            : DropOf(new ThisExpression(HandBuiltModel.Node(), type));
+        var finish = new Method("Finish", f.Void, [], default)
+        {
+            DeclaringType = type,
+            DeclaredThisTier = declared,
+            Body = HandBuiltModel.Block([f.If(HandBuiltModel.Block(Run(dropped))), .. after]),
+            DeclarationNode = DeclarationFragments.At<MethodDeclarationNode>(41),
+        };
+        type.MethodsList.Add(finish);
+        return finish;
     }
 
     private Method Spending(string shape)

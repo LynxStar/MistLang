@@ -96,7 +96,9 @@ internal static class LifetimeLowering
         var held = LentValues.Once(statement, Active.Ownership).Select(value => Hold(value, writer)).ToList();
         var repeated = LentValues.Repeated(statement).Select(value => Hold(value, writer)).ToList();
         Locate(LentValues.Located(statement), writer);
+        var retaken = Owners(LentValues.RepeatedNodes(statement), writer).ToList();
         held.AddRange(Owners(LentValues.Nodes(statement), writer));
+        repeated.AddRange(retaken);
 
         if(repeated.Count > 0)
         {
@@ -202,6 +204,12 @@ internal static class LifetimeLowering
     {
         used = true;
         return "MistOwnership.LendCopy(";
+    }
+
+    public static string Release(string value)
+    {
+        used = true;
+        return $"MistOwnership.Released({value})";
     }
 
     public static string? LocatedAt(Expression value)
@@ -461,6 +469,18 @@ internal static class LifetimeLowering
                 }
 
                 writer.WriteLine("return value;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static void Released<T>(T value)");
+            using(writer.Block())
+            {
+                writer.WriteLine("var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;");
+                writer.WriteLine("if (value is not null && value.GetType().GetMethod(\"Drop\", flags, System.Type.EmptyTypes) is { } drop)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("_ = drop.Invoke(value, System.Reflection.BindingFlags.DoNotWrapExceptions, null, null, null);");
+                }
             }
 
             writer.WriteBlankLine();

@@ -70,9 +70,7 @@ internal static class DropInsertion
 
     public static string EndChain(string value, IMistType type, bool blocking)
     {
-        return TaskResult.Awaits(type) ? TaskReleases.Completion(value, type, blocking)
-            : IsDroppableParameter(type) ? $"((dynamic?){value})?.Drop();"
-            : $"{ScopeExitChain(value, type)};";
+        return TaskResult.Awaits(type) ? TaskReleases.Completion(value, type, blocking) : $"{ScopeExitChain(value, type)};";
     }
 
     /// <summary>
@@ -90,6 +88,11 @@ internal static class DropInsertion
         if(ResultDropEmitter.Release(receiver, type) is { } structural)
         {
             return structural;
+        }
+
+        if(IsDroppableParameter(type))
+        {
+            return LifetimeLowering.Release(receiver);
         }
 
         if(Optional(type) is { } inner)
@@ -264,9 +267,9 @@ internal static class DropInsertion
     }
 
     /// <summary>
-    /// A generic field goes through <c>dynamic</c>, which is the cost of a discipline constraint
+    /// A generic field is released through the runtime, which is the cost of a discipline constraint
     /// carrying no member: nothing in the emitted C# says a T has a Drop, so nothing but the runtime
-    /// can find it.
+    /// can find it, and a linear type with nothing to release has none.
     /// </summary>
     public static string FieldDrop(Field field)
     {
@@ -280,11 +283,7 @@ internal static class DropInsertion
                 : TaskReleases.Completion(held, field.Type, blocking: true);
         }
 
-        // A held discipline-constrained value excludes absence without a corresponding C# generic constraint.
-        return !IsDroppableParameter(field.Type) ? $"{DropChain(held, field.Type)};"
-            : field.Type is TypeParameter ? $"((dynamic)this.{IdentifierSpelling.Of(field.Name)}!).Drop();"
-            : $"((dynamic?)this.{IdentifierSpelling.Of(field.Name)})?.Drop();"
-            ;
+        return $"{DropChain(held, field.Type)};";
     }
 
     /// <summary>
@@ -353,7 +352,7 @@ internal static class DropInsertion
             return lifetimes.ReleaseOf(declaration);
         }
 
-        return declaration.Initializer is not null && !remainder.Any(statement => Moves(statement, Same(declaration.Local)))
+        return declaration.Initializer is not null && !remainder.Any(statement => Moves(statement, Same(declaration.Local), IsDroppableParameter(declaration.Local.Type)))
             ? LifetimeRelease.AtExit
             : LifetimeRelease.None
             ;
@@ -366,7 +365,7 @@ internal static class DropInsertion
             return lifetimes.ReleaseOf(target);
         }
 
-        return Releases(target.Type) && !remainder.Any(statement => Moves(statement, Same(target)))
+        return Releases(target.Type) && !remainder.Any(statement => Moves(statement, Same(target), IsDroppableParameter(target.Type)))
             ? LifetimeRelease.AtExit
             : LifetimeRelease.None;
     }
@@ -379,7 +378,7 @@ internal static class DropInsertion
     /// </summary>
     public static bool Releases(IMistType type)
     {
-        return DropsAtScopeExit(type) && (TaskResult.Awaits(type) || ExitAction(type) is not null);
+        return DropsAtScopeExit(type) && (TaskResult.Awaits(type) || ExitAction(type) is not null || IsDroppableParameter(type));
     }
 
     /// <summary>
@@ -486,8 +485,8 @@ internal static class DropInsertion
             var release = LocalLifetimes.IsHeld(parameter.Type)
                 ? lifetimes.ReleaseOf(parameter)
                 : parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }
-                    && DropsAtScopeExit(parameter.Type) && ExitAction(parameter.Type) is not null
-                    && !body.Statements.Any(statement => Moves(statement, Passing(parameter)))
+                    && DropsAtScopeExit(parameter.Type) && (ExitAction(parameter.Type) is not null || IsDroppableParameter(parameter.Type))
+                    && !body.Statements.Any(statement => Moves(statement, Passing(parameter), IsDroppableParameter(parameter.Type)))
                     && !(method is Constructor chain && chain.ChainArgumentsList.Exists(argument => Passing(parameter)(argument)))
                     ? LifetimeRelease.AtExit
                     : LifetimeRelease.None;
@@ -550,7 +549,8 @@ internal static class DropInsertion
     {
         return UnionMembers.Of(type) is { } members
             ? members.Any(DropsAtScopeExit)
-            : ProgramAnalysis.Rules.OwnershipAnalyzer.Substructural(type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
+            : (type is TypeParameter ? OwnedTypes.DisciplineOf(type) : ProgramAnalysis.Rules.OwnershipAnalyzer.Substructural(type))
+                is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
     }
 
     /// <summary>
@@ -567,9 +567,10 @@ internal static class DropInsertion
     /// aside: an argument a call or construction takes by value, a returned value, or the receiver of the
     /// value's own Drop. Walked over every node rather than a list of shapes because the purity judge,
     /// which reads what the scope's exit drops call, counts a move wherever one is written, and the two
-    /// must agree on which drops run.
+    /// must agree on which drops run. A value of a type parameter is <paramref name="stored"/>: a store of it into a field hands
+    /// it to its holder, whose drop releases every field of a droppable type parameter (<see cref="FieldDrop"/>).
     /// </summary>
-    private static bool Moves(object root, Func<Expression, bool> isTarget)
+    private static bool Moves(object root, Func<Expression, bool> isTarget, bool stored = false)
     {
         var pending = new Stack<object>();
         pending.Push(root);
@@ -584,6 +585,7 @@ internal static class DropInsertion
                 InvocationExpression invocation => MovesThroughArguments(invocation, isTarget) || IsExplicitDrop(invocation, isTarget)
                     || (ThisTiers.ReceiverOf(invocation) is { } receiver && IsReference(receiver, isTarget) && LocalLifetimes.ConsumesReceiver(invocation)),
                 NewExpression creation => creation.Arguments.Any(argument => IsReference(argument, isTarget)),
+                AssignmentExpression { Target: not LocalReferenceExpression } assignment when stored => IsReference(assignment.Value, isTarget),
                 _ => false,
             };
 

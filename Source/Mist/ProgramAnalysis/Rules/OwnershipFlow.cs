@@ -20,7 +20,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// evaluation step, so its borrow is checked at the store; other actions report at the read.
 /// Borrowed, frozen and readonly ref parameters return the loan; an owned one, and every .NET-declared one an
 /// owned value is passed to (ownership-v3 Requirement 11.1), takes it. Joins remember either path's
-/// move; a reported use settles the place on that path. Linear and affine structs move like classes;
+/// move; a reported use settles the place on that path, so a join keeps it settled only where every path into
+/// it reported, a loop's back edge included. Linear and affine structs move like classes;
 /// structs holding owned objects move into owned destinations.
 /// Calls that do not move linear values and frozen lenders lent borrowed by call remain under
 /// MIST-122 and MIST-061 in Carbonek.
@@ -148,7 +149,7 @@ internal sealed partial class OwnershipFlow(
             }
         }
 
-        return new State(moved, JoinLeases(left.Leases, right.Leases), left.Complained.Union(right.Complained), MergeValues(left.Installed, right.Installed), JoinValues(left.Values, right.Values),
+        return new State(moved, JoinLeases(left.Leases, right.Leases), left.Complained.Intersect(right.Complained), MergeValues(left.Installed, right.Installed), JoinValues(left.Values, right.Values),
             JoinPins(left.Pinned, right.Pinned), JoinAwaiting(left.Awaiting, right.Awaiting))
         {
             Unentered = JoinUnentered(left.Unentered, right.Unentered),
@@ -179,7 +180,29 @@ internal sealed partial class OwnershipFlow(
             state = Settled(state, implicitSelf);
         }
 
-        return Pinning(Awaited(HandOffs(state, Transferred(state, step), step), step), step);
+        return Pinning(Awaited(HandOffs(state, Transferred(StoresSettled(state, step), step), step), step), step);
+    }
+
+    private State StoresSettled(State state, FlowStep step)
+    {
+        var targets = step switch
+        {
+            { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment } => Deconstructions.Pairs(assignment).Select(pair => pair.Target),
+            { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound } => [compound.Target],
+            _ => [],
+        };
+
+        foreach(var target in targets.Where(StoredInPlace))
+        {
+            var written = PlaceOf(target) ?? Place.Nearest(((MemberAccessExpression)target).Receiver, self, Referred);
+
+            foreach(var lender in written?.AncestorsAndSelf().Where(candidate => Has(state, candidate, Lease.Borrowed)) ?? [])
+            {
+                state = state with { Complained = state.Complained.Add(lender) };
+            }
+        }
+
+        return state;
     }
 
     private State Transferred(State state, FlowStep step)
@@ -528,8 +551,9 @@ internal sealed partial class OwnershipFlow(
 
     private static bool IsDrop(InvocationExpression invocation)
     {
-        return invocation.Method is { Name: "Drop", ParametersList.Count: 0 }
-            && ThisTiers.ReceiverOf(invocation) is { } receiver
-            && OwnershipAnalyzer.Substructural(receiver.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine;
+        return invocation.Method is { Name: "Drop", ParametersList.Count: 0 } method
+            && (ThisTiers.ReceiverOf(invocation) is { } receiver
+                ? OwnershipAnalyzer.Substructural(receiver.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine
+                : invocation.Receiver is MethodReferenceExpression && ThisTiers.DropsReceiver(method));
     }
 }

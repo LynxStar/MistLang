@@ -64,9 +64,11 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                 .Select(ResultTransfers.Discipline)) is SubstructuralDiscipline.Linear;
         }
 
-        return PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Linear }
-            && !TaskResult.IsTask(type)
-            && PurityJudge.Drops(type, awaitable: false).Any();
+        return type is TypeParameter
+            ? OwnedTypes.DisciplineOf(type) is SubstructuralDiscipline.Linear
+            : PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Linear }
+                && !TaskResult.IsTask(type)
+                && PurityJudge.Drops(type, awaitable: false).Any();
     }
 
     public static bool IsHeld(IMistType type)
@@ -433,6 +435,10 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                     && (invocation is { Method.Name: "Drop", Receiver: MemberAccessExpression } || ConsumesReceiver(invocation, tiers)))
                 {
                     yield return (dropped, false, receiver);
+                }
+                else if(invocation is { Receiver: MethodReferenceExpression, Method: { } callee } && ThisTiers.DropsReceiver(callee) && owners.Self is { } spent && state.ContainsKey(spent))
+                {
+                    yield return (spent, false, invocation);
                 }
 
                 break;

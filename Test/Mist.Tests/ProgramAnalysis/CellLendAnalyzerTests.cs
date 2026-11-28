@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -12,9 +11,8 @@ using static Mist.Tests.Helpers.OwnedSlotFragments;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// <see cref="SlotBorrowAnalyzer"/> judges each call that copies a caller's location into an async member's cell
-/// (<see cref="CellLends"/>): it is admitted only where the task completes at the call and the lender is the lending body's
-/// own; a cell the caller already holds and a value made for the lend copy nothing. It also refuses an async member's
+/// <see cref="SlotBorrowAnalyzer"/> admits a call that copies a caller's location into an async member's cell wherever its
+/// task completes, since the lender stays lent until then (<see cref="LeaseHoleFlowTests"/>). It refuses an async member's
 /// parameter taken by reference that no cell or copy may hold.
 /// </summary>
 [Trait("Tier", "2")]
@@ -25,14 +23,14 @@ public sealed class CellLendAnalyzerTests
     private readonly PendingTaskFragments f = new();
 
     [Theory]
-    [InlineData("awaited at the call", false)]
-    [InlineData("completed by a sync context", false)]
-    [InlineData("a value made for the lend", false)]
-    [InlineData("the caller's own cell", false)]
-    [InlineData("held in a local", true)]
-    [InlineData("discarded in async code", true)]
-    [InlineData("awaited inside an async block that does not declare it", true)]
-    public void ACellLendIsAdmittedOnlyWhereItsTaskCompletesAtTheCall(string site, bool refused)
+    [InlineData("awaited at the call")]
+    [InlineData("completed by a sync context")]
+    [InlineData("a value made for the lend")]
+    [InlineData("the caller's own cell")]
+    [InlineData("held in a local")]
+    [InlineData("discarded in async code")]
+    [InlineData("awaited inside an async block that does not declare it")]
+    public void ACellLendIsAdmittedWhereverItsTaskCompletes(string site)
     {
         var holder = HandBuiltModel.OwnedClass("Ops");
         var punch = new Method("Punch", f.Task, [PendingTaskFragments.Tiered("t", Ticket, OwnershipKind.Borrowed)], Asynchronous) { DeclaringType = holder };
@@ -56,18 +54,7 @@ public sealed class CellLendAnalyzerTests
         var go = new Method("Go", f.Task, [own], Asynchronous) { DeclaringType = holder, Body = HandBuiltModel.Block(Declare(t, New(Ticket)), use) };
         holder.MethodsList.AddRange([punch, go]);
 
-        var found = f.Owned.Model.Analyze(new SlotBorrowAnalyzer(), go.Body, types: [holder], member: go);
-
-        if(refused)
-        {
-            var diagnostic = Assert.Single(found);
-            Assert.Equal("MIST0581", diagnostic.Number.Value);
-            Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
-        }
-        else
-        {
-            Assert.Empty(found);
-        }
+        Assert.Empty(f.Owned.Model.Analyze(new SlotBorrowAnalyzer(), go.Body, types: [holder], member: go));
     }
 
     [Theory]

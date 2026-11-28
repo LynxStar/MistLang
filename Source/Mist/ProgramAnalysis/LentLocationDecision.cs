@@ -138,36 +138,6 @@ internal static class LentLocationDecision
             : null;
     }
 
-    public static string? CellLend(Expression task, Expression location, IReadOnlyDictionary<object, object> parents)
-    {
-        if(TaskHomes.Of(task, parents).Kind != TaskHomeKind.Now)
-        {
-            return "the backend lends it to a cell written back when the task completes, so the call must be awaited where it is made";
-        }
-
-        var root = CellRoot(location);
-        for(object current = task; parents.TryGetValue(current, out var parent); current = parent)
-        {
-            if(Captures.Of(parent) is var (own, _) && (root is null || !own.Contains(root)))
-            {
-                return "the backend lends it to a cell written back when the task completes, so a closure cannot lend what it does not declare";
-            }
-        }
-
-        return null;
-    }
-
-    private static LocalVariable? CellRoot(Expression location)
-    {
-        var current = OwnershipAnalyzer.Unwrapped(location);
-        while(current switch { MemberAccessExpression { Member: FieldResult } access => access.Receiver, IndexExpression element => element.Receiver, _ => null } is { } holder)
-        {
-            current = OwnershipAnalyzer.Unwrapped(holder);
-        }
-
-        return (current as LocalReferenceExpression)?.Local;
-    }
-
     private static bool ReplacesThis(Block body)
     {
         return BodyWalker.DescendantsAndSelf(body).Any(node => node switch

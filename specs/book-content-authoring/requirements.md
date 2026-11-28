@@ -2,6 +2,8 @@
 
 ## Introduction
 
+[Ownership-v3](../ownership-v3/requirements.md) revises this spec: only an owned type can be owned. Where the two conflict, ownership-v3 holds. Each revised passage carries a note saying what holds now.
+
 This specification defines the content requirements for "The Mist Programming Language" book. The book is an mdBook project with 7 parts and 37 sections, all currently containing only placeholder stubs. Each section must be filled with accurate, progressive documentation that teaches the Mist language through prose explanations and tabbed code examples showing both Mist source and the corresponding emitted C# output.
 
 ## Glossary
@@ -522,10 +524,13 @@ This specification defines the content requirements for "The Mist Programming La
 #### Acceptance Criteria
 
 1. THE Ownership Section SHALL explain the five ownership tiers in the following order: unrestricted (default, no annotation, standard reference semantics), owned (sole ownership, storable, full control), borrowed (exclusive mutable access, non-storable), frozen (immutable view that blocks owner mutation, non-storable), and readonly ref (live readonly view, non-storable).
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.4 and 3.1.** The tiers apply only to an owned type. An ordinary type carries none: its references are the unrestricted, shared ones. A local of an owned type written without a tier infers one and is never a shared reference (ownership-v3 Requirement 13).
 2. THE Ownership Section SHALL document the `owned` keyword for declaring owned variables and owned type declarations (`owned class`), explaining that owned bindings require a uniquely-owned value from a constructor call, an owned-returning function, or a move from an existing owned binding.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.3 and 1.4.** `owned` applies only to an owned type, and every value of an owned type is owned from its creation.
 3. THE Ownership Section SHALL document move semantics: assigning an owned value to another owned binding transfers ownership, the source variable enters a moved state and cannot be accessed afterward, and the compiler emits a diagnostic error on use-after-move.
 4. THE Ownership Section SHALL document the lending rules: owned variables can be lent as readonly ref (owner transitions to LentReadonly state), as frozen (owner transitions to LentFrozen state and cannot mutate), or as borrowed (owner transitions to LentRef state and cannot be accessed until the borrow ends), with only one mutable borrow permitted at a time.
 5. THE Ownership Section SHALL explain how value types (structs) satisfy all ownership tiers because they are copied rather than referenced.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.12, 3.1 and 7.1.** A struct takes a tier only when it is an owned type; an ordinary struct carries none, and a Copyable_Value needs none. A `borrowed` owned struct is passed as a copy, and a `linear` or `affine` struct is lent as its storage location.
 6. THE Ownership Section SHALL show at least one Tab_Block per ownership tier demonstrating the Mist syntax and the emitted C# output.
 
 ---
@@ -538,6 +543,7 @@ This specification defines the content requirements for "The Mist Programming La
 
 1. THE Ref_Parameters Section SHALL document `readonly ref` parameter syntax (the `readonly ref` specifier before the type in a parameter declaration) and its semantics: the callee receives a live readonly view that is non-storable and cannot be used to mutate the value.
 2. THE Ref_Parameters Section SHALL document `borrowed` parameter syntax (the `borrowed` specifier before the type in a parameter declaration) and its semantics: the callee receives exclusive mutable access for the duration of the call, the caller cannot access the lent variable until the borrow ends, and only one mutable borrow is permitted at a time.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 3.1 and 7.** `borrowed` applies only to an owned type. `borrowed ref` lends the storage location of an owned value; on an ordinary type a bare `ref` serves.
 3. THE Ref_Parameters Section SHALL document the `ref` parameter specifier and explain how it differs from `readonly ref` and `borrowed`.
 4. THE Ref_Parameters Section SHALL show at least one Tab_Block per ref parameter kind (`readonly ref`, `borrowed`, `ref`) demonstrating the Mist syntax and the emitted C# output.
 
@@ -550,6 +556,7 @@ This specification defines the content requirements for "The Mist Programming La
 #### Acceptance Criteria
 
 1. THE Readonly_Contexts Section SHALL document the `frozen` parameter modifier: its syntax (the `frozen` specifier before the type in a parameter declaration) and its semantics (the callee receives an immutable view that is non-storable).
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.1.** `frozen` applies only to an owned type; on an ordinary type it is a compile error.
 2. THE Readonly_Contexts Section SHALL explain that while a frozen borrow is active, the owner transitions to the LentFrozen state and cannot mutate, move, or lend the variable as borrowed until the frozen borrow ends.
 3. THE Readonly_Contexts Section SHALL document the `readonly` block statement syntax (`readonly { ... }`) and explain that all variables accessed within the block are treated as immutable for the duration of the block.
 4. THE Readonly_Contexts Section SHALL show at least one Tab_Block per construct (`frozen` parameter, `readonly` block) demonstrating the Mist syntax and the emitted C# output.

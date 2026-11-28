@@ -23,6 +23,7 @@ The implementation spans the full compiler pipeline:
 - **A clone, never a view**: Mist cannot change an object's type, so a newtype is not a lens over a source value the way a base type is. A Jaguar is built from Tiger's declaration and shares nothing with Tiger at runtime, which is why a conversion between them must copy.
 - **Intent at entry, freedom at exit**: What a newtype guards is a raw value entering its domain, so entry needs a cast, or a literal written where the slot's type is in sight. Leaving costs nothing where a copy cannot be told from the original, the way an enum reaches its backing value. A call argument is not a visible slot: the parameter's type sits in another declaration, and swapped literals are exactly the mistake a newtype exists to catch.
 - **A class copies by its own rules**: A mutable class has no copy Mist could define for it -- shallow or deep, private state, owned fields -- so it converts only when it implements `IClonable` of itself, and the conversion is its own `Clone`.
+  > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 1.6.** An ordinary class holds no owned field. Every field of an owned class is owned without the keyword (ownership-v3 Requirement 1.5).
 
 ## Architecture
 

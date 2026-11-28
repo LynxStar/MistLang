@@ -167,8 +167,8 @@ scrutinee's state, like any borrow, and at the tier through which the scrutinee 
 
 `is owned T x` exists for the case that needs an owned `T` rather than a `T?`, such as passing to an
 `owned T` parameter. The keyword keeps that proof visible at the pattern. The grammar's `TypePattern`
-alternative of `PrimaryPattern` has no position for an ownership specifier today, so this needs a
-grammar change.
+alternative of `PrimaryPattern` has no position for an ownership specifier, so the grammar gives the
+moving form an alternative of its own, `MovingTypePattern`.
 
 ## The .NET boundary
 
@@ -237,7 +237,8 @@ become a task it depends on.
 | 19 | Stage 5 lifetimes (`Flow/Lifetime*`, `DisciplineAnalyzer`), emitter drop insertion | A union-typed local, parameter or field is dropped by the member it holds; a move elides the drop |
 
 Diagnostic numbers are minted when each rule is implemented, from the next free number at that time.
-MIST0486 to MIST0504 belong to runtime-dependent-values.
+MIST0486 is the hand-out refusal of Requirement 2. MIST0487 to MIST0504 belong to
+runtime-dependent-values.
 
 ## Testing
 

@@ -2,6 +2,8 @@
 
 ## Introduction
 
+[Ownership-v3](../ownership-v3/requirements.md) revises this spec: only an owned type can be owned. Where the two conflict, ownership-v3 holds. Each revised passage carries a note saying what holds now.
+
 Top-level statements allow Mist developers to write executable code at file scope without wrapping it in a class and `static void Main` method. This feature reduces boilerplate for simple programs, scripts, and learning scenarios while maintaining strict entry point disambiguation rules that go beyond C#'s approach. Unlike C#, Mist treats any entry point ambiguity as a compile error unless the developer explicitly resolves it via the `entry_point` field in `mist.toml`.
 
 The `entry_point` field serves as a universal disambiguation mechanism for two cases:

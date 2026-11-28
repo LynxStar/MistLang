@@ -2,6 +2,8 @@
 
 ## Introduction
 
+[Ownership-v3](../ownership-v3/requirements.md) revises this spec: only an owned type can be owned. Where the two conflict, ownership-v3 holds. Each revised passage carries a note saying what holds now.
+
 This feature enables seamless interop between .NET's `System.IDisposable` pattern and Mist's drop semantics. CLR types that implement `IDisposable` are automatically recognized as droppable in the Mist semantic model, allowing them to participate in `with` blocks (both declaration and expression forms) without requiring Mist-side wrappers or explicit `with` declarations. The emitter maps the synthetic drop to a `Dispose()` call rather than `Drop()`.
 
 ## Glossary
@@ -69,6 +71,7 @@ This feature enables seamless interop between .NET's `System.IDisposable` patter
 1. WHEN the SyntheticDropInferenceEngine evaluates fields of a Mist-declared type, THE SyntheticDropInferenceEngine SHALL NOT consider a field's type as droppable solely because that field's type has `IsDisposableDrop = true`.
 2. WHEN a Mist-declared type has an IDisposable CLR field but no explicit `Drop()` method, THE SyntheticDropInferenceEngine SHALL NOT synthesize a `Drop()` method on the containing Mist type.
 3. WHEN a Mist-declared type has both an IDisposable CLR field AND a field with an explicit Mist `Drop()` method, THE SyntheticDropInferenceEngine SHALL synthesize `Drop()` only for the explicitly-droppable field (not the IDisposable field).
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 4.1 and 4.3.** An owned type, a linear or affine one included, holds an `IDisposable` .NET field only when the field's type is Unchangeable, and holds no `relevant` field. An ordinary type holds no linear or affine field.
 
 ### Requirement 6: No IAsyncDisposable Support
 

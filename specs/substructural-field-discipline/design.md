@@ -242,6 +242,8 @@ private static bool SatisfiesConstraint(SubstructuralDiscipline argument, Substr
 
 This runs at: `new` expressions, base class specifications, field type arguments, method call type arguments, variable declarations with explicit generic types.
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 5.2.** A linear argument does not satisfy a `relevant` constraint: a linear type is an owned type, and a parameter constrained only `relevant` is not constrained `owned`, `linear` or `affine`. The same holds in the lattice below and in Property 5.
+
 ### 7. MIST_TC_0110 (historical) Removal
 
 Delete from `TypeCheckerAnalyzer.cs`:

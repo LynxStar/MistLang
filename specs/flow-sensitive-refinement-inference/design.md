@@ -82,6 +82,8 @@ Member holders of owned and exclusively held objects are not fact-bearing, and
 `FieldEffects.MayWrite` answers for all mutable fields together where
 `ThisTiers.FieldUses` holds the per-field answer.
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 1.4.** `owned` applies only to an owned type, so `Box` in the example above is an owned class (`public owned class Box`); on an ordinary class `owned var b` is a compile error. A local of an owned type written without a tier infers one (ownership-v3 Requirement 13). Only an object of an owned type is owned, here and in the transfer rules below.
+
 A local, a parameter or a field of `this` passed by `ref` or `out` or named by a
 `ref` local keeps its facts until the write itself, as the rule above states.
 `BodyHolders` names which holders a `ref` local may reach, and `WriteReach` below

@@ -223,6 +223,8 @@ Subsumed by Requirement 8. Non-owned types with owned fields get the same proven
 
 #### Proof Code
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.4, 1.12 and 3.1.** This program is ownership-v2 code. Ownership-v3 refuses its `owned` bindings of the ordinary classes `Document`, `TwoFields` and `Account`, and the `with frozen` and `with owned` tiers on `Account`'s members. Every owned field it declares holds a `string` or an `int`, a Copyable_Value, so none of them shows ownership: for an Owned_Value, owned fields on ordinary types and partial moves are removed (ownership-v3 Requirements 1.6 and 9.1). `samples/Ownership/Program.mist` holds the v3 form of the demonstrations that remain, with `Account` declared `owned`.
+
 ```mist
 // ─── Owned fields on a NON-OWNED type (jagged ownership) ──────────────────────
 

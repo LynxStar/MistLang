@@ -2,6 +2,8 @@
 
 ## Introduction
 
+[Ownership-v3](../ownership-v3/requirements.md) revises this spec: only an owned type can be owned. Where the two conflict, ownership-v3 holds. Each revised passage carries a note saying what holds now.
+
 This document specifies the requirements for adding structured context to the Mist programming language. Structured context is a mechanism inspired by Racket's `parameterize` that allows a developer to declare a context value at one point in the call graph and consume it at a deeper point without explicitly threading the value through intermediate methods. Context values are keyed by exact type, form a stack (new pushes shadow previous ones), and are scoped to the declaring lexical block. A compile-time checker ensures that any method consuming a context is always called within a scope that provides one.
 
 The `with` keyword already exists in Mist for trait satisfaction blocks (`with TypeName : TraitName { mappings }`). This feature extends the keyword's usage to new syntactic positions for context declaration and consumption. The existing trait-with usage remains unchanged and the grammar must disambiguate between the two usages.
@@ -266,3 +268,5 @@ An owning context scope retains the installed linear or affine instance through 
 Method context bindings are non-owning access. Linear and affine bindings and their aliases permit non-consuming reads and legitimate borrowing, and refuse Drop, ownership transfer and escaping returns. Installing an explicit loan, ref or field view, including a method context binding, acquires no cleanup. Relevant and unrestricted access retains its ordinary rules; a relevant local still owes lexical cleanup after explicit in-body and context-exit drops.
 
 An installed linear or affine value cannot be passed to a plain by-value parameter: the parameter must explicitly take a borrowed, frozen or ref loan. A second owning installation of the same installed value is refused; an explicit lease supplies a non-owning nested context. Explicit linear and affine loans remain non-consuming in the callee as well: their bindings and aliases cannot drop, move, return by value or pass the loan to an owning/plain parameter. Explicit non-owning access does not acquire cleanup. This does not change the broader plain-parameter policy for an ordinary owner outside an active installation (MIST-122).
+
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.7 and 3.3.** Every parameter of an owned value type carries a tier, so no plain by-value parameter of one exists, inside an installation or outside it. A bare `ref` loan stays refused for an owned value.

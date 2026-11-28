@@ -2,6 +2,8 @@
 
 ## Introduction
 
+[Ownership-v3](../ownership-v3/requirements.md) revises this spec: only an owned type can be owned. Where the two conflict, ownership-v3 holds. Each revised passage carries a note saying what holds now.
+
 Newtypes introduce nominally distinct type cloning to the Mist programming language. Unlike type aliases (which create transparent synonyms), a newtype creates a distinct type that is a structural clone of its source type — equivalent to copy-pasting the source type's definition and renaming it. The syntax reuses the existing `type` keyword: `type Name = new SourceType;`. The clone includes all member categories: fields, properties, methods, constructors, operators, cast operators, and indexers. No filtering or transformation is performed — the newtype is a complete copy with a new identity.
 
 A newtype shares its source's implementation and none of its identity: `type Jaguar = new Tiger;` has Tiger's base, interfaces and members, and no nominal relationship to Tiger, so a Jaguar is never a Tiger. A value leaves a newtype for its source wherever a copy cannot be told from the original, and enters it only where the program states the intent -- a cast, or a literal written into a slot whose type is in sight.

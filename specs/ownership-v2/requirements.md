@@ -493,10 +493,9 @@ public class OwnedTypeBindingDemo
 
 public owned class Container
 {
-    Widget Inner;
+    Engine Inner;
 
-    // Constructor takes owned parameter — satisfies cooperation contract
-    public Container(owned Widget inner)
+    public Container(owned Engine inner)
     {
         this.Inner = inner;
     }
@@ -506,8 +505,7 @@ public owned class Container
         return $"Container(Inner={Inner.Describe()})";
     }
 
-    // Mutable method takes owned parameter — provenance satisfied
-    public void Replace(owned Widget replacement)
+    public void Replace(owned Engine replacement)
     {
         this.Inner = replacement;
     }
@@ -521,17 +519,14 @@ public class ProvenanceDemo
 {
     public static void Run()
     {
-        // Constructor call satisfies provenance for owned binding field assignment
-        owned var c = new Container(new Widget(1, "first"));
+        owned var c = new Container(new Engine(1, 10));
         Console.WriteLine($"[provenance] initial={c.Describe()}");
 
-        // Replace via method that takes owned parameter — provenance satisfied
-        owned var replacement = new Widget(2, "second");
+        owned var replacement = new Engine(2, 20);
         c.Replace(replacement);
         Console.WriteLine($"[provenance] after replace={c.Describe()}");
 
-        // Direct field assignment with fresh constructor call — provenance satisfied
-        owned var c2 = new Container(new Widget(3, "third"));
+        owned var c2 = new Container(new Engine(3, 30));
         Console.WriteLine($"[provenance] c2={c2.Describe()}");
     }
 }
@@ -539,15 +534,15 @@ public class ProvenanceDemo
 
 **Expected output:**
 ```
-[provenance] initial=Container(Inner=Widget(1, first))
-[provenance] after replace=Container(Inner=Widget(2, second))
-[provenance] c2=Container(Inner=Widget(3, third))
+[provenance] initial=Container(Inner=Engine(Rpm=1, Temp=10))
+[provenance] after replace=Container(Inner=Engine(Rpm=2, Temp=20))
+[provenance] c2=Container(Inner=Engine(Rpm=3, Temp=30))
 ```
 
 ```mist
 // ─── IClonable bridging ───────────────────────────────────────────────────────
 
-public class Config : IClonable<Config>
+public owned class Config : IClonable<Config>
 {
     public int Timeout;
     public string Host;
@@ -569,21 +564,16 @@ public class Config : IClonable<Config>
     }
 }
 
-// PROOF: IClonable bridges shared-to-owned
-// PROOF: Clone() produces a fresh owned value from a non-owned source
 // PROOF: After clone, original and clone are independent
-// PROOF: Implicit clone — assigning a non-owned source to an owned binding auto-inserts Clone()
-// PROOF: Implicit clone fires at owned-parameter boundary and owned-field assignment
-public owned class Vault
+public owned class ConfigVault
 {
     Config Setting;
 
-    public Vault(owned Config setting)
+    public ConfigVault(owned Config setting)
     {
         this.Setting = setting;
     }
 
-    // Mutable method taking an owned parameter — implicit clone fires at call site
     public void Replace(owned Config setting)
     {
         this.Setting = setting;
@@ -599,43 +589,27 @@ public class ClonableDemo
 {
     public static void Run()
     {
-        // Non-owned source
         var shared = new Config(30, "localhost");
         Console.WriteLine($"[iclonable] shared={shared.Describe()}");
 
-        // Explicit clone into an owned binding — IClonable bridge
         owned var myConfig = shared.Clone();
         Console.WriteLine($"[iclonable] cloned={myConfig.Describe()}");
 
-        // Modify the shared original — owned clone is unaffected
         shared.Timeout = 60;
         Console.WriteLine($"[iclonable] shared after modify={shared.Describe()}");
         Console.WriteLine($"[iclonable] clone unaffected={myConfig.Describe()}");
 
-        // IMPLICIT clone — assigning the non-owned `shared` directly to an owned binding.
-        // The compiler detects the source isn't owned, sees Config implements IClonable,
-        // and auto-inserts the .Clone() call. No manual .Clone() written here.
-        owned Config implicitClone = shared;
-        Console.WriteLine($"[iclonable] implicit clone={implicitClone.Describe()}");
-
-        // shared is still usable — the implicit clone produced an independent value
         shared.Timeout = 90;
         Console.WriteLine($"[iclonable] shared after second modify={shared.Describe()}");
-        Console.WriteLine($"[iclonable] implicit clone unaffected={implicitClone.Describe()}");
 
-        // IMPLICIT clone at the owned-PARAMETER boundary — `shared` is non-owned, but the
-        // Vault constructor takes `owned Config`. The compiler auto-inserts .Clone().
-        owned var vault = new Vault(shared);
+        owned var vault = new ConfigVault(shared.Clone());
         Console.WriteLine($"[iclonable] vault from shared={vault.Describe()}");
 
-        // shared still usable — vault holds an independent clone
         shared.Host = "remote";
         Console.WriteLine($"[iclonable] shared after host change={shared.Describe()}");
         Console.WriteLine($"[iclonable] vault unaffected={vault.Describe()}");
 
-        // IMPLICIT clone at the owned-FIELD assignment via owned-parameter method.
-        // Replace takes `owned Config`; passing non-owned `shared` auto-clones.
-        vault.Replace(shared);
+        vault.Replace(shared.Clone());
         Console.WriteLine($"[iclonable] vault after replace={vault.Describe()}");
     }
 }
@@ -647,9 +621,7 @@ public class ClonableDemo
 [iclonable] cloned=Config(Timeout=30, Host=localhost)
 [iclonable] shared after modify=Config(Timeout=60, Host=localhost)
 [iclonable] clone unaffected=Config(Timeout=30, Host=localhost)
-[iclonable] implicit clone=Config(Timeout=60, Host=localhost)
 [iclonable] shared after second modify=Config(Timeout=90, Host=localhost)
-[iclonable] implicit clone unaffected=Config(Timeout=60, Host=localhost)
 [iclonable] vault from shared=Vault(Setting=Config(Timeout=90, Host=localhost))
 [iclonable] shared after host change=Config(Timeout=90, Host=remote)
 [iclonable] vault unaffected=Vault(Setting=Config(Timeout=90, Host=localhost))
@@ -796,7 +768,7 @@ Linear and affine structs are the exception to copying across tiers: they obey [
 ```mist
 // ─── Value types satisfy all lending tiers ────────────────────────────────────
 
-public struct Vec2
+public owned struct Vec2
 {
     public int X;
     public int Y;
@@ -934,7 +906,7 @@ public class TruthTableDemo
 // ─── Move semantics ──────────────────────────────────────────────────────────
 
 // PROOF: Move from owned to owned makes source dead
-// PROOF: Move from owned to unrestricted makes source dead
+// PROOF: Move from owned into an untiered local makes source dead
 // PROOF: Move into function parameter makes caller binding dead
 public class MoveDemo
 {
@@ -952,10 +924,10 @@ public class MoveDemo
         // e1 is now dead
         Console.WriteLine($"[move] after owned-to-owned={e2.Describe()}");
 
-        // Move owned → unrestricted
+        // Move owned → an untiered local, which infers owned
         owned var e3 = new Engine(4000, 110);
         var e4 = e3;
-        // e3 is now dead, e4 holds value without ownership tracking
+        // e3 is now dead, e4 owns the value
         Console.WriteLine($"[move] after owned-to-unrestricted={e4.Describe()}");
 
         // Move into function parameter
@@ -1023,7 +995,6 @@ public class Program
     public static void RunDemo()
     {
         Console.WriteLine("--- Ownership ---");
-        NonOwnedBindingDemo.Run();
         OwnedTypeBindingDemo.Run();
         ProvenanceDemo.Run();
         ClonableDemo.Run();
@@ -1043,28 +1014,18 @@ public class Program
 **Expected output (full program):**
 ```
 --- Ownership V2 ---
-[non-owned-binding] readonly method=10
-[non-owned-binding] describe=Widget(10, alpha)
-[non-owned-binding] field from method=Widget(10, label-1)
-[non-owned-binding] field from move=Widget(10, label-2)
-[non-owned-binding] field from clone=Widget(10, shared-label)
-[non-owned-binding] shared still usable=shared-label
-[non-owned-binding] after move=Widget(10, shared-label)
-[non-owned-binding] unrestricted mutable call=Widget(99, shared)
 [owned-type-binding] initial=Engine(Rpm=1000, Temp=80)
 [owned-type-binding] after rev=Engine(Rpm=1500, Temp=130)
 [owned-type-binding] after second rev=Engine(Rpm=1700, Temp=150)
 [owned-type-binding] getRpm=1700
-[provenance] initial=Container(Inner=Widget(1, first))
-[provenance] after replace=Container(Inner=Widget(2, second))
-[provenance] c2=Container(Inner=Widget(3, third))
+[provenance] initial=Container(Inner=Engine(Rpm=1, Temp=10))
+[provenance] after replace=Container(Inner=Engine(Rpm=2, Temp=20))
+[provenance] c2=Container(Inner=Engine(Rpm=3, Temp=30))
 [iclonable] shared=Config(Timeout=30, Host=localhost)
 [iclonable] cloned=Config(Timeout=30, Host=localhost)
 [iclonable] shared after modify=Config(Timeout=60, Host=localhost)
 [iclonable] clone unaffected=Config(Timeout=30, Host=localhost)
-[iclonable] implicit clone=Config(Timeout=60, Host=localhost)
 [iclonable] shared after second modify=Config(Timeout=90, Host=localhost)
-[iclonable] implicit clone unaffected=Config(Timeout=60, Host=localhost)
 [iclonable] vault from shared=Vault(Setting=Config(Timeout=90, Host=localhost))
 [iclonable] shared after host change=Config(Timeout=90, Host=remote)
 [iclonable] vault unaffected=Vault(Setting=Config(Timeout=90, Host=localhost))

@@ -282,6 +282,8 @@ For a TLS file:
 
 Top-level statements participate in the ownership system the same way method body statements do. Owned variables declared at top level follow the same move/borrow/freeze rules. The synthetic scope for TLS acts like a method body scope for ownership tracking purposes.
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.4 and 13.** An owned variable has an owned type, at top level as in a method body. A local of an owned type written without a tier infers one, and a local of an ordinary type is a shared reference.
+
 ## Data Flow
 
 ```

@@ -2,6 +2,8 @@
 
 ## Introduction
 
+[Ownership-v3](../ownership-v3/requirements.md) revises this spec: only an owned type can be owned. Where the two conflict, ownership-v3 holds. Each revised passage carries a note saying what holds now.
+
 This document specifies the requirements for revising the ownership keyword system in the Mist programming language. The revision renames two ownership specifiers to free the `ref` keyword for future C#-style pass-by-reference semantics:
 
 - `frozen ref` becomes `frozen` (the `ref` is redundant since frozen is always a reference by definition)
@@ -114,6 +116,7 @@ After this revision, tiers 3, 4, and 5 each have a single dedicated keyword for 
 3. The sample SHALL continue to use `readonly ref` for readonly-ref specifiers.
 4. The sample SHALL continue to use `owned` for owned specifiers.
 5. The sample SHALL demonstrate all five tiers by declaring at least one parameter or local variable using each specifier: unrestricted (bare, no annotation), `readonly ref`, `frozen`, `borrowed`, `owned`.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.1.** Criteria 3 to 5 hold only for an owned type: `readonly ref` grants a tier only there, and `owned`, `borrowed` and `frozen` on an ordinary type are compile errors.
 6. WHEN the sample runs, THE System SHALL print at least one line of output per demonstrated tier, each prefixed with a bracket label identifying the tier (e.g., `[frozen]`, `[borrowed]`), so that a tester can verify each tier executed by inspecting stdout.
 7. `samples/AllFeatures/Program.mist` SHALL continue to call `OwnershipSystem.Program.RunDemo()`.
 8. WHEN the sample is compiled and executed, THE System SHALL exit with code 0 and produce zero compiler warnings.
@@ -129,6 +132,7 @@ After this revision, tiers 3, 4, and 5 each have a single dedicated keyword for 
 3. WHEN the `OwnershipStorabilityPropertyTests` generate Mist source via the `RefTierKeywords` array, THE array SHALL contain `"borrowed"`, `"readonly ref"`, and `"frozen"` instead of `"ref"`, `"readonly ref"`, and `"frozen ref"`.
 4. WHEN the `OwnershipSignaturePropertyTests` generate specifier/label pairs, THE pairs SHALL use `"borrowed "` with label `"borrowed"` and `"frozen "` with label `"frozen"` instead of `"ref "` with label `"ref"` and `"frozen ref "` with label `"frozen ref"`.
 5. THE `MistOwnershipGenerator.GenOwnershipSpecifier()` method SHALL emit `"borrowed "` and `"frozen "` instead of `"ref "` and `"frozen ref "` in its element set.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.6 and 3.1.** A generated program that puts a specifier from criteria 1 to 5 on an ordinary type, or `owned` on a field of one, is refused. The generators' specifiers belong on owned types.
 6. ALL test assertions that reference `OwnershipTier.FrozenRef` SHALL reference `OwnershipTier.Frozen` after the enum is renamed.
 7. ALL test assertions that reference `OwnershipTier.Ref` SHALL reference `OwnershipTier.Borrowed` after the enum is renamed.
 8. WHEN all keyword and enum updates are applied, THE full test suite SHALL compile with zero errors and all existing property-based tests SHALL pass with the same pass/fail semantics as before the keyword revision.

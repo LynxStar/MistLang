@@ -2,6 +2,8 @@
 
 ## Introduction
 
+[Ownership-v3](../ownership-v3/requirements.md) revises this spec: only an owned type can be owned. Where the two conflict, ownership-v3 holds. Each revised passage carries a note saying what holds now.
+
 This document specifies the requirements for adding `readonly` as a modifier on local variable declarations in the Mist programming language. Currently, `readonly` can be applied to fields, properties, methods, types, and blocks, but local variables have no immutability mechanism. This feature allows developers to declare local variables that cannot be reassigned after initialization, providing a lightweight way to express intent and catch accidental mutation at compile time.
 
 The syntax is `readonly var x = 7;` (inferred type) or `readonly int x = 7;` (explicit type). Once declared readonly, the variable cannot appear as the target of an assignment expression. This is a compile-time-only restriction with no runtime overhead.
@@ -28,6 +30,7 @@ The syntax is `readonly var x = 7;` (inferred type) or `readonly int x = 7;` (ex
 3. WHEN the `readonly` keyword precedes a tuple deconstruction declaration (e.g., `readonly var (a, b) = expr;`), THE Parser SHALL produce a VarTupleDeconstruction node with a Readonly modifier attached.
 4. WHEN the `readonly` keyword precedes a typed tuple deconstruction declaration (e.g., `readonly (int a, string b) = expr;`), THE Parser SHALL produce a TypedTupleDeconstruction node with a Readonly modifier attached.
 5. WHEN the `readonly` modifier is combined with an ownership specifier (e.g., `readonly owned var x = expr;`), THE Parser SHALL accept the combination with `readonly` appearing before the ownership specifier and attach both the Readonly modifier and the ownership specifier to the declaration node.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.4 and 3.1.** `owned`, `borrowed` and `frozen` apply only to a local of an owned type; on an ordinary type each is a compile error.
 6. IF a `readonly` local variable declaration omits the `=` initializer (e.g., `readonly var x;` or `readonly int x;`), THEN THE Parser SHALL report a syntax error indicating that readonly locals require an initializer expression.
 7. WHEN a `readonly` local variable declaration uses a discard name (e.g., `readonly var _ = expr;`), THE Parser SHALL produce an InferredVariableDeclaration node with a Readonly modifier attached and the discard token as the name.
 

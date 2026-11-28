@@ -383,7 +383,9 @@ the slot, so that I can tell from the signature whether I get the same object ba
    `ref borrowed`, the order the parameter grammar accepts today, SHALL be reported as a compile
    error naming `borrowed ref`. This revises ref-parameters Requirements 1.4 and 14.6, which warn that
    `ref` with `borrowed` is redundant because "ref already implies a borrow". That text predates
-   ownership-v2 Requirement 9.9. `ref` with `frozen` keeps its warning.
+   ownership-v2 Requirement 9.9. For `ref` with `frozen` no warning exists: a parameter written that
+   way is judged as criterion 1.7 and Requirement 3.1 judge any specifier, so on an Owned_Value it has
+   no Tier, and on an Ordinary_Type its `frozen` is refused.
 
 #### Example
 
@@ -537,7 +539,8 @@ it, so that testing never consumes by accident.
    its parent is out of scope.
 5. A tuple deconstruction declaration such as `var (a, b) = pair;` consumes the whole tuple and SHALL
    remain permitted.
-6. `switch` statement and `switch` expression patterns SHALL follow criteria 1 to 4.
+6. The patterns of a `switch` expression's arms SHALL follow criteria 1 to 4. Mist has no `switch`
+   statement.
 
 ### Requirement 11: The .NET Boundary
 
@@ -625,7 +628,12 @@ work that must restore it, so that the restoring work cannot land without it.
    - properties, indexers, local-function results and lambda parameters of an Owned_Value type
      (Requirement 1.11);
    - calling a .NET member on an Owned_Value, including `ToString` and interpolation
-     (Requirement 11.2).
+     (Requirement 11.2);
+   - a tuple that holds a linear, affine or `relevant` value, except a tuple literal that a
+     deconstruction splits at once (Requirement 19 with drop-semantics' disciplines: only a union
+     carries its members' disciplines, so no rule drops a tuple member by member);
+   - calling a member of an extension block whose receiver is `unknown`, or a type parameter not
+     constrained `owned`, `linear` or `affine`, on an Owned_Value (Requirements 2.2 and 5.2).
 
 ### Requirement 15: What Is Removed, and the Record for Owned Fields
 
@@ -666,11 +674,19 @@ that I know which statement holds.
    | ownership-v2 | 1, 2, 4 (provenance on bindings of ordinary types), 5.5, 6.2, 8.1 to 8.4, 8.10, 8.11, 9.5, 9.6 and 12 | Requirements 1 to 6 |
    | owned-fields | 1, 2, 4.2, 16, and 18.2, 18.4, 18.6, 18.7 and 18.10 | Requirements 4, 9, 13 and 15 |
    | purity | `frozen` inputs, `owned` parameters and `owned` returns of ordinary types; Requirement 6.3 and 6.4 and the input table | Requirement 3.5; Gap G1 |
-   | substructural-field-discipline | 1 (a linear container holds any discipline) and 9.2 (`Task<T>` in a linear container) | Requirement 4.3 |
+   | substructural-field-discipline | 1 (a linear container holds any discipline) and 9.2 (`Task<T>` in a linear container); 5.3, 5.5 and 6.3 (a linear argument satisfies `relevant`) | Requirements 4.3 and 5.2 |
    | drop-semantics | 11.3 (any type may contain relevant fields) | Requirement 4.3 |
    | first-class-functions | 17 (any ownership specifier on a `Func` variable) | Requirement 3.1 |
    | ref-parameters | 1.4 and 14.6 (`ref` with `borrowed` is redundant) | Requirement 7.8 |
    | exceptions | 2.6 (an owned payload) | Unmet until Gap G2 is restored |
+   | book-content-authoring | 35.1, 35.2 and 35.5 (tiers on any type; structs satisfy every tier), 36.2 and 37.1 | Requirements 1.4, 1.12, 3.1 and 7 |
+   | ownership-keyword-revision | 7.3 to 7.5 and 8.1 to 8.5, and design Property 1 (tiers on any type and field) | Requirements 1.6 and 3.1 |
+   | flow-sensitive-refinement-inference | design: the `owned var b = new Box()` example, and "an owned or exclusively held object" | Requirement 1.4 |
+   | newtypes | design: a mutable class with owned fields | Requirement 1.6 |
+   | structured-context | "Installed value access and cleanup", in the requirements and the design (the plain-parameter policy) | Requirements 1.7 and 3.3 |
+   | disposable-drop-interop | 5.3 (a type holding an `IDisposable` field and a droppable field) | Requirements 4.1 and 4.3 |
+   | readonly-locals | 1.5 (`readonly owned var x`) | Requirements 1.4 and 3.1 |
+   | top-level-statements | design: "Interaction with Ownership System" (owned variables at top level) | Requirements 1.4 and 13 |
 
 2. Each spec in criterion 1 SHALL be edited to point to this spec at every passage it lists. Any
    passage in those specs that grants ownership to an Ordinary_Type, puts a Tier or an owned value on
@@ -683,9 +699,12 @@ rewritten or removed, so that `AllFeaturesV2` and the book state only what the l
 
 #### Acceptance Criteria
 
-1. Every sample and book snippet that uses the ownership keywords SHALL be checked against this spec.
-   That is these samples:
+1. Every sample and book snippet that uses the ownership keywords (`owned`, `borrowed`, `frozen` and
+   `readonly ref`) or the `linear`, `affine` and `relevant` modifiers SHALL be checked against this
+   spec. That is these samples:
+   - `AsyncDropChaining`
    - `AutomaticClone`
+   - `ClrRefReadonly`
    - `DropSemantics`
    - `FullAccessibilityModel`
    - `NewtypeClones`
@@ -693,28 +712,32 @@ rewritten or removed, so that `AllFeaturesV2` and the book state only what the l
    - `Ownership` (including `StructCopyDemo.mist`)
    - `Purity`
    - `ReadonlyLocals`
+   - `RefParameters`
    - `ResourceTransfer`
    - `ResultFoundation`
    - `SubstructuralFieldDiscipline`
 
-   It is also the 36 book snippets under:
-   - `advanced/ownership`
-   - `advanced/purity`
-   - `advanced/drop-semantics`
-   - `advanced/nested-scoping`
-   - `advanced/readonly-contexts`
-   - `advanced/ref-parameters`
-   - `type-system/newtypes`
+   It is also these 49 book snippets:
+   - the 25 under `advanced/ownership`;
+   - the 3 under `advanced/purity`;
+   - the 8 under `advanced/drop-semantics`;
+   - the one under `advanced/nested-scoping`;
+   - the 2 under `advanced/readonly-contexts`;
+   - the 2 under `advanced/ref-parameters`;
+   - the 2 under `type-system/newtypes`;
+   - the 4 under `advanced/substructural-field-discipline`;
+   - `introduction/ticket-desk.mist`;
+   - `advanced/dotnet-interop/ref-readonly-results.mist`.
 
    Each use this spec refuses SHALL be rewritten, or its demonstration removed.
 2. The changes already known are these:
 
    | Where | What changes |
    |---|---|
-   | `samples/Ownership/Program.mist` | Owned fields on ordinary types; the partial move at line 638; binding-level ownership of ordinary types |
+   | `samples/Ownership/Program.mist` | Owned fields on ordinary types; the partial move in `PartialMoveDemo` (`owned var extracted = pair.Left;`); binding-level ownership of ordinary types |
    | `samples/Ownership/StructCopyDemo.mist` | An owned field in an ordinary struct |
    | `samples/AutomaticClone` | Owned fields on ordinary types |
-   | `samples/Purity/Program.mist` | `owned var` of `List`, `Counter` and `Dial`, and the `frozen List<int>` input (lines 47, 54, 61, 70 and 197) |
+   | `samples/Purity/Program.mist` | `owned var` of `List`, `Counter` and `Dial` (in `Seeded`, `Counted`, `Run` and `Turned`), and the `frozen List<int>` input of `Size` |
    | `samples/NewtypeClones` and `samples/OpenUnions` | `owned T Clone()` on ordinary classes, which becomes a Fresh `T Clone()` |
    | `samples/DropSemantics` and `samples/ResourceTransfer` | Linear parameters and returns with no Tier (Requirements 1.7 and 1.8) |
    | `samples/SubstructuralFieldDiscipline` | `LinearHoldsPlain`, `AffineHoldsPlain`, `LinearHoldsRelevant`, `LinearTaskHolder<T>`, and `LinearValueTaskHolder<T>`'s awaited field (Requirement 9.5) |

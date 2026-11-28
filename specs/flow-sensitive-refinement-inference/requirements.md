@@ -2,6 +2,8 @@
 
 ## Status and scope
 
+[Ownership-v3](../ownership-v3/requirements.md) revises this spec: only an owned type can be owned. Where the two conflict, ownership-v3 holds. Each revised passage carries a note saying what holds now.
+
 Requirements settled with the owner on 2026-11-07 and 2026-11-08, developed
 from [proposal.md](proposal.md). The design and tasks follow. This is a language
 contract, not a claim that the current compiler implements it. Requirement 8

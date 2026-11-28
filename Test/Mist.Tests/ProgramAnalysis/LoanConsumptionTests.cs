@@ -100,6 +100,8 @@ public sealed class LoanConsumptionTests
         var invalid = HandBuiltModel.Block(Run(Drop(lease)));
 
         Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), valid));
-        Assert.Equal("MIST0231", Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), invalid)).Number.Value);
+        var refused = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), invalid));
+        Assert.Equal("MIST0231", refused.Number.Value);
+        Assert.EndsWith("which requires owned access to 'this': the receiver 'lease' provides borrowed access.", refused.Message, StringComparison.Ordinal);
     }
 }

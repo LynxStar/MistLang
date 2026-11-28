@@ -36,7 +36,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0230"),
         Title: "Incompatible lend",
         Template: "Cannot lend {sourceKind} {source} to {targetKind} {target} '{parameter}': a {targetKind} {target} needs at least {targetKind} access.",
-        Description: "The argument is lent with less access than the parameter's discipline requires. Pass a binding that offers at least the parameter's access, or weaken the parameter's requirement.",
+        Description: "A value is lent, as an argument to a parameter or as the initializer of a declared lease local, with less access than that parameter or local requires. Lend a binding that offers at least that access, or weaken the requirement.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -45,12 +45,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic ThisTierMismatch = new(
         DiagnosticNumber.Mint("MIST0231"),
         Title: "Insufficient this access for call",
-        Template: "Cannot {action} '{member}', which requires {required} access to 'this': the receiver '{receiver}' provides {available} access.",
-        Description: "The method requires a certain access tier to 'this', and the receiver binding offers a lower one. Call it through a receiver with sufficient access, or lower the method's declared tier if its body permits.",
+        Template: "Cannot {action} '{member}', which requires {required} access to 'this': {receiver} provides {available} access.",
+        Description: "The method requires a certain access tier to 'this', and its receiver offers a lower one: the tier of the receiver's binding, or frozen where an interpolation lends the value to .NET formatting, which only reads it. Call it through a receiver with sufficient access, or lower the method's declared tier if its body permits; a formatter that an interpolation calls must not need more than frozen.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("action", SlotKind.Enum), new Slot("member", SlotKind.Name), new Slot("required", SlotKind.Enum), new Slot("receiver", SlotKind.Name), new Slot("available", SlotKind.Enum)]);
+        Slots: [new Slot("action", SlotKind.Enum), new Slot("member", SlotKind.Name), new Slot("required", SlotKind.Enum), new Slot("receiver", SlotKind.Text), new Slot("available", SlotKind.Enum)]);
 
     public static readonly MistDiagnostic ThisTierInsufficient = new(
         DiagnosticNumber.Mint("MIST0232"),
@@ -549,7 +549,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0531"),
         Title: "Owned value in ordinary type",
         Template: "Field '{field}' of '{type}' has owned value type '{fieldType}', but '{type}' is not an owned type, and an ordinary type holds no owned value. {remedy}",
-        Description: "An owned field reached through a parent that is not itself owned can be aliased through that parent, so only an owned type may hold an owned value. Declare the holding type 'owned', 'linear' or 'affine', or give the field a type whose values are not owned.",
+        Description: "An owned field reached through a parent that is not itself owned can be aliased through that parent, so only an owned type may hold an owned value. Where the holding type and its base classes are Mist classes or structs that are not relevant, declare them 'owned', 'linear' or 'affine'; otherwise give the field a type whose values are not owned.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

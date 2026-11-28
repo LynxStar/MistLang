@@ -19,19 +19,27 @@ internal sealed class SlotMoveAnalyzer : IProgramAnalyzer
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.MoveOutOfOwningSlot, move.Leaf.Node, [move.Leaf], new EnumValue(move.Action), new NameValue(move.Location),
-                    new TextValue(Remedy(move.Leaf.Type, context.Model.Clones)));
+                    new TextValue(Remedy(move.Leaf.Type, context.Model.Clones, ReadonlyStorage.Of(move.Leaf, context.MemberOf(move.Leaf)))));
             }
         }
     }
 
-    public static string Remedy(IMistType type, CloneDerivation clones)
+    public static string Remedy(IMistType type, CloneDerivation clones, ReadonlyHit? fixedAt = null)
     {
+        var clonable = clones.Judge(type).Kind == CloneKind.Declared
+            || (clones.Judge(type).Kind == CloneKind.Derived && OwnedTypes.DisciplineOf(type) == SubstructuralDiscipline.None);
+
+        if(fixedAt is not null)
+        {
+            return clonable ? "It cannot be exchanged where it is read-only, so copy it with 'Clone()'."
+                : fixedAt.Field is { } field ? $"It cannot be exchanged where it is read-only: remove 'readonly' from field '{field.Name}' and replace it with '=:'."
+                : "It cannot be exchanged where it is read-only, so it cannot leave its location here.";
+        }
+
         var take = TaskResult.IsTask(type) ? "Declare it optional and take its value with ':='"
             : Defaultability.HasDefault(type) ? "Take its value with ':='"
             : OwnedTypes.Unwrapped(type) is TypeParameter ? null
             : "Make it optional and take its value with ':='";
-        var clonable = clones.Judge(type).Kind == CloneKind.Declared
-            || (clones.Judge(type).Kind == CloneKind.Derived && OwnedTypes.DisciplineOf(type) == SubstructuralDiscipline.None);
 
         return (take, clonable) switch
         {

@@ -382,7 +382,7 @@ internal static class OwnedDestinations
         var locals = LocalOwnership.For(context.RootOf(value) ?? value);
         value = locals.Effective(value);
         var localSource = Unwrapped(value) as LocalReferenceExpression;
-        if((localSource is { Local: var failed } && (locals.Failed(failed) || locals.RefusedSource(failed) || failed.IsContextBound || DeclarationTiers.RefusesParameter(failed, context.Model.Clones)))
+        if((localSource is { Local: var failed } && (locals.Failed(failed) || locals.RefusedSource(failed) || InstalledContext(failed) || DeclarationTiers.RefusesParameter(failed, context.Model.Clones)))
             || RefusedConversion(value))
         {
             return;
@@ -410,6 +410,13 @@ internal static class OwnedDestinations
                 ProgramAnalysisDiagnostics.OwnedSourceNotOwned, value.Node, [value], new NameValue(destination),
                 new NameValue($"local '{local.Name}' is not an owned binding, so nothing stops it being used after the move"));
         }
+    }
+
+    // The flow's MIST0479 refuses the move of a linear or affine context binding (OwnershipFlow.Installed); any other
+    // context binding is judged here like a local that is not owned.
+    internal static bool InstalledContext(LocalVariable local)
+    {
+        return local.IsContextBound && OwnershipAnalyzer.Substructural(local.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine;
     }
 
     private static bool RefusedConversion(Expression value)

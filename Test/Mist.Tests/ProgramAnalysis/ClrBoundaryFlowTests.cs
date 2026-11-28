@@ -173,6 +173,32 @@ public sealed class ClrBoundaryFlowTests
         Assert.Equal(37, Assert.IsType<SourceRange>(Assert.Single(found).Location).Offset);
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void ALinearValuePassedToADotNetBaseConstructorIsAnObligationRefused(bool projected, bool refused)
+    {
+        var weak = new ClassType("WeakReference", "System", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsClrProjected = projected } };
+        var chained = new Constructor("WeakReference", weak, [new Parameter("target", HandBuiltModel.Class("Object"))], new MemberModifiers { IsClrProjected = projected })
+        {
+            DeclaringType = weak,
+        };
+        var holder = Class("Holder", default);
+        holder.BaseType = weak;
+        var t = Bound(new Parameter("t", f.Ticket, new ParameterModifier(false, false, OwnershipKind.Owned)));
+        var constructor = new Constructor("Holder", holder, [t.Parameter!], DeclarationFragments.Public)
+        {
+            DeclaringType = holder,
+            DeclarationNode = HandBuiltModel.Node(30),
+            ChainedConstructor = chained,
+            Body = HandBuiltModel.Block(),
+        };
+        constructor.ChainArgumentsList.Add(Ref(t, 37));
+        holder.ConstructorsList.Add(constructor);
+
+        Assert.Equal(refused, f.Model.Analyze(new ClrBoundaryAnalyzer(), types: [holder]).Any(found => found.Number.Value == "MIST0598"));
+    }
+
     private static (Parameter, Statement[]) Leased(IMistType type, OwnershipKind tier, bool isRef, Func<LocalVariable, Statement> use)
     {
         var parameter = new Parameter("b", type, new ParameterModifier(false, isRef, tier)) { DeclarationNode = DeclarationFragments.At<Generated.ParameterNode>(0) };

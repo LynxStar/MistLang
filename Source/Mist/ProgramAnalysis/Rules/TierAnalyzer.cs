@@ -215,7 +215,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
         {
             context.Report(
                 ProgramAnalysisDiagnostics.ThisTierMismatch, at.Node, receiver is null ? [at] : [at, receiver],
-                new EnumValue(action), new NameValue(member), new EnumValue(ThisTiers.Display(required)), new NameValue(receiver is null ? "this" : Display(receiver)), new EnumValue(ThisTiers.Display(provided)));
+                new EnumValue(action), new NameValue(member), new EnumValue(ThisTiers.Display(required)), new TextValue($"the receiver '{(receiver is null ? "this" : Display(receiver))}'"), new EnumValue(ThisTiers.Display(provided)));
         }
     }
 
@@ -342,9 +342,17 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
             return;
         }
 
-        var given = argument is ThisExpression ? tiers.Provided(argument, context.MemberOf(call), context.RootOf(call)) : locals.Lends(argument);
+        var leaves = OwnershipAnalyzer.Selected(argument).ToList();
+        var judged = leaves.Where(leaf => !RefusedStatic(leaf, context.Model.Clones)).ToList();
+        if(judged.Count == 0)
+        {
+            return;
+        }
 
-        if(given >= required || OwnershipAnalyzer.Selected(argument).Any(leaf => RefusedStatic(leaf, context.Model.Clones)))
+        var given = argument is ThisExpression ? tiers.Provided(argument, context.MemberOf(call), context.RootOf(call))
+            : judged.Count == leaves.Count ? locals.Lends(argument) : judged.Min(locals.Lends);
+
+        if(given >= required)
         {
             return;
         }
@@ -357,7 +365,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
             return;
         }
 
-        var lender = OwnershipAnalyzer.Selected(argument).FirstOrDefault(leaf => locals.Lends(leaf) == given) ?? argument;
+        var lender = judged.FirstOrDefault(leaf => locals.Lends(leaf) == given) ?? argument;
         context.Report(
             ProgramAnalysisDiagnostics.IncompatibleLend, argument.Node, [argument],
             new EnumValue(ThisTiers.Display(given)), new NameValue(Lender(lender)), new EnumValue(ThisTiers.Display(required)), new NameValue(target), new EnumValue(targetKind));

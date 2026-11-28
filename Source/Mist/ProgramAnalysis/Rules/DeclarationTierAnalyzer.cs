@@ -1,5 +1,7 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -23,13 +25,11 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
 
         foreach(var type in context.Types.OfType<ConcreteType>().Where(type => type is { CloneSource: null, Modifiers.IsClrProjected: false }))
         {
-            if(DeclarationTiers.OrdinaryBase(type, clones) is { } ordinary && Declarations.NodeOf(type) is { } at && context.IsInSource(at))
+            if(DeclarationTiers.OrdinaryBase(type, clones) is { } ordinary && !DropObligationDiffers(type, ordinary) && Declarations.NodeOf(type) is { } at && context.IsInSource(at))
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.OrdinaryBaseOfOwnedType, at, [], DiagnosticSnapshot.Type(type), DiagnosticSnapshot.Type(ordinary),
-                    new TextValue(DeclarationTiers.Declarable(ordinary)
-                        ? $"Declare '{TypeDisplay.Mist(ordinary)}' owned, or do not derive from it."
-                        : $"'{TypeDisplay.Mist(ordinary)}' cannot be declared owned, so do not derive from it."));
+                    new TextValue(DeclarationTiers.OrdinaryBaseRemedy(ordinary)));
             }
         }
     }
@@ -67,11 +67,21 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
             case TierFault.ResultNotOwned:
                 context.Report(
                     ProgramAnalysisDiagnostics.ResultNotOwned, at, [], new NameValue(site.Name), DiagnosticSnapshot.Type(site.Type),
-                    new TextValue(site.Kind == SiteKind.CastResult
-                        ? "write 'owned' among its modifiers, before 'implicit' or 'explicit'"
-                        : $"write 'owned {TypeDisplay.Mist(site.Type)}'"));
+                    new TextValue(ResultRemedy(site)));
                 break;
         }
+    }
+
+    // A relevant base of an owned class that is not itself linear or relevant is MIST0573's (DisciplineAnalyzer).
+    private static bool DropObligationDiffers(ConcreteType type, IMistType ordinary)
+    {
+        return type is ClassType && ((ordinary as ConstructedType)?.Definition ?? ordinary) is ClassType { Discipline: SubstructuralDiscipline.Relevant, IsIntrinsic: false, Modifiers.IsClrProjected: false }
+            && type.Discipline is not (SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant);
+    }
+
+    internal static string ResultRemedy(DeclarationSite site)
+    {
+        return site.Kind == SiteKind.CastResult ? "write 'owned' among its modifiers, before 'implicit' or 'explicit'" : $"write 'owned {TypeDisplay.Mist(site.Type)}'";
     }
 
     internal static string OrdinaryRemedy(DeclarationSite site)

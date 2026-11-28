@@ -18,6 +18,8 @@ internal sealed class Parameter(
 
     internal bool IsFailed { get; set; }
 
+    public bool OfIndexer { get; internal set; }
+
     public ParameterNode? DeclarationNode { get; init; }
 
     public bool RefPrecedesOwnership { get; init; }

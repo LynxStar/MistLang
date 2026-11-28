@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -73,9 +74,7 @@ internal sealed class DelegateResolver
                     thisTier = MapOwnershipSpecifierToThisTier(tierClause.Tier);
                     if(thisTier is null)
                     {
-                        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.RefThisTier, tierClause, null, new TextValue(host is ConcreteType concrete && !OwnedDeclarations.IsOwned(concrete)
-                            ? "on an ordinary type remove the clause, or write 'with readonly ref' for a member that only reads 'this'"
-                            : "write 'with owned', 'with borrowed', 'with frozen' or 'with readonly ref', or remove the clause"));
+                        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.RefThisTier, tierClause, null, new TextValue(RefThisTierRemedy(host)));
                     }
 
                     break;
@@ -91,6 +90,15 @@ internal sealed class DelegateResolver
         }
 
         return (contextBindings, thisTier);
+    }
+
+    internal static string RefThisTierRemedy(IMethodHost host)
+    {
+        var receiver = host is ExtensionBlock block ? block.ResolvedReceiverType : host as IMistType;
+
+        return ((receiver as ConstructedType)?.Definition ?? receiver) is ConcreteType concrete && OwnedDeclarations.IsOwned(concrete)
+            ? "write 'with owned', 'with borrowed', 'with frozen' or 'with readonly ref', or remove the clause"
+            : "on a type that is not owned remove the clause, or write 'with readonly ref' for a member that only reads 'this'";
     }
 
     private static ThisTier? MapOwnershipSpecifierToThisTier(OwnershipSpecifierNode specifier)

@@ -224,7 +224,7 @@ internal sealed class CloneDerivation
                 {
                     if(Meets(substitution.Apply(slot.Type, interner: null), IsOwned(slot, current)) is { } why)
                     {
-                        return new CloneRefusal($"{Slot(slot, current)} {why}", Remedied: true);
+                        return new CloneRefusal($"{Slot(slot, current)} {why.Why}", why.Remedied);
                     }
                 }
 
@@ -281,7 +281,7 @@ internal sealed class CloneDerivation
                     {
                         if(Meets(substitution.Apply(slot.Type, interner: null), IsOwned(slot, subclass)) is { } why)
                         {
-                            return new CloneRefusal($"its subclass '{name}' cannot be copied, because {Slot(slot, subclass)} {why}", Remedied: true);
+                            return new CloneRefusal($"its subclass '{name}' cannot be copied, because {Slot(slot, subclass)} {why.Why}", why.Remedied);
                         }
                     }
                 }
@@ -324,7 +324,9 @@ internal sealed class CloneDerivation
             return substitution;
         }
 
-        private string? Meets(IMistType type, bool owned)
+        // Remedied is true only where declaring the field's type and its holder owned is the fix: an owned field already is,
+        // and a type parameter is fixed by its constraint.
+        private CloneRefusal? Meets(IMistType type, bool owned)
         {
             type = Unwrapped(type);
 
@@ -350,7 +352,7 @@ internal sealed class CloneDerivation
                 case TypeParameter parameter:
                     return Assumed(parameter) || (owned && GuaranteesClonable(parameter))
                         ? null
-                        : $"holds type parameter '{parameter.Name}', which is not constrained so that every argument can be copied";
+                        : new CloneRefusal($"holds type parameter '{parameter.Name}', which is not constrained so that every argument can be copied", Remedied: false);
             }
 
             depth++;
@@ -370,8 +372,8 @@ internal sealed class CloneDerivation
             var held = TypeDisplay.Mist(type);
 
             return owned
-                ? $"is owned but holds '{held}', which cannot be cloned{(depth == 0 && verdict?.Refusal is { } nested ? $" ({nested.Why})" : "")}"
-                : $"is not owned and holds '{held}', which can change";
+                ? new CloneRefusal($"is owned but holds '{held}', which cannot be cloned{(depth == 0 && verdict?.Refusal is { } nested ? $" ({nested.Why})" : "")}", Remedied: false)
+                : new CloneRefusal($"is not owned and holds '{held}', which can change", Remedied: true);
         }
 
         private bool Assumed(TypeParameter parameter)

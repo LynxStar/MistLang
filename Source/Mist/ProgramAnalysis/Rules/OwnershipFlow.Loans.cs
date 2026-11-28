@@ -97,7 +97,7 @@ internal sealed partial class OwnershipFlow
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.ThisTierMismatch, at.Node, [at], new EnumValue("call"), new NameValue("Drop"), new EnumValue("owned"),
-                    new NameValue(place.Display), new EnumValue(kind));
+                    new TextValue($"the receiver '{place.Display}'"), new EnumValue(kind));
             }
 
             if(action != "install")

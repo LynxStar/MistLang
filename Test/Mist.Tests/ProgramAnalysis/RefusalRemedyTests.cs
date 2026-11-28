@@ -2,6 +2,9 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Members;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -13,7 +16,8 @@ namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
 /// The advice an ownership refusal gives is one the compiler then accepts for that program: no tier or 'owned' on a type
-/// that cannot be declared owned, no 'Clone()' where there is none, and no plain ':=' where the slot has no default.
+/// that cannot be declared owned, no 'Clone()' where there is none, and no ':=' where the slot has no default or cannot be
+/// written.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class RefusalRemedyTests
@@ -28,12 +32,20 @@ public sealed class RefusalRemedyTests
     [InlineData("type-parameter", false)]
     [InlineData(".NET class", false)]
     [InlineData("newtype", false)]
+    [InlineData("relevant class", false)]
+    [InlineData("class derived from a .NET class", false)]
+    [InlineData("class derived from a relevant class", false)]
+    [InlineData("class derived from a Mist class", true)]
     public void OnlyAMistClassOrStructCanBeDeclaredOwned(string shape, bool declarable)
     {
         var type = shape switch
         {
-            ".NET class" => new ClassType("List", "System", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsClrProjected = true } },
+            ".NET class" => DotNet("List"),
             "newtype" => new Newtype("Meters", "Probe", new Scope(null), null, DeclarationFragments.At<Generated.NewtypeDeclarationNode>()) { SourceType = f.Counter },
+            "relevant class" => Relevant("Lease"),
+            "class derived from a .NET class" => Derived("Bag", DotNet("ArrayList")),
+            "class derived from a relevant class" => Derived("Bag", Relevant("Lease")),
+            "class derived from a Mist class" => Derived("Bag", Declared("Base", default)),
             _ => f.Of(shape),
         };
 
@@ -46,9 +58,65 @@ public sealed class RefusalRemedyTests
     [InlineData("array", "Borrowed", "Remove 'borrowed'.")]
     [InlineData("class", "SlotBorrow", "Write a bare 'ref' instead of 'borrowed ref', or declare 'Counter' 'owned'.")]
     [InlineData("interface", "SlotBorrow", "Write a bare 'ref' instead of 'borrowed ref'.")]
+    [InlineData("relevant class", "Frozen", "Remove 'frozen'.")]
+    [InlineData("class derived from a .NET class", "Frozen", "Remove 'frozen'.")]
     public void ATierOnAnOrdinaryTypeAdvisesDeclaringItOwnedOnlyWhereThatCanBeDone(string shape, string tier, string remedy)
     {
-        Assert.Equal(remedy, DeclarationTierAnalyzer.OrdinaryRemedy(Site(SiteKind.Parameter, f.Of(shape), Enum.Parse<Tier>(tier))));
+        var type = shape switch
+        {
+            "relevant class" => Relevant("Lease"),
+            "class derived from a .NET class" => Derived("Bag", DotNet("ArrayList")),
+            _ => f.Of(shape),
+        };
+
+        Assert.Equal(remedy, DeclarationTierAnalyzer.OrdinaryRemedy(Site(SiteKind.Parameter, type, Enum.Parse<Tier>(tier))));
+    }
+
+    [Theory]
+    [InlineData("a .NET class", "'ArrayList' cannot be declared owned, so do not derive from it.")]
+    [InlineData("a relevant class", "'Lease' cannot be declared owned, so do not derive from it.")]
+    [InlineData("a Mist class derived from a .NET class", "'Mid' derives from 'ArrayList', which cannot be declared owned, so do not derive from 'Mid'.")]
+    [InlineData("a Mist class", "Declare 'Mid' owned, or do not derive from it.")]
+    [InlineData("a Mist class derived from a Mist class", "Declare 'Mid' and its base classes owned, or do not derive from it.")]
+    public void AnOrdinaryBaseOfAnOwnedTypeIsAdvisedOwnedOnlyWhereItsWholeChainCanBe(string ordinary, string remedy)
+    {
+        var type = ordinary switch
+        {
+            "a .NET class" => DotNet("ArrayList"),
+            "a relevant class" => Relevant("Lease"),
+            "a Mist class derived from a .NET class" => Derived("Mid", DotNet("ArrayList")),
+            "a Mist class derived from a Mist class" => Derived("Mid", Declared("Low", default)),
+            _ => Declared("Mid", default),
+        };
+
+        Assert.Equal(remedy, DeclarationTiers.OrdinaryBaseRemedy(type));
+    }
+
+    [Theory]
+    [InlineData("a cast result", "write 'owned' among its modifiers, before 'implicit' or 'explicit'")]
+    [InlineData("a method result", "write 'owned Engine'")]
+    public void AnUntieredOwnedValueResultAdvisesWhereItsDeclarationWritesOwned(string result, string remedy)
+    {
+        Assert.Equal(remedy, DeclarationTierAnalyzer.ResultRemedy(Site(result == "a cast result" ? SiteKind.CastResult : SiteKind.Return, f.Engine, Tier.None)));
+    }
+
+    [Theory]
+    [InlineData("an owned class", "write 'with owned', 'with borrowed', 'with frozen' or 'with readonly ref', or remove the clause")]
+    [InlineData("an ordinary class", "on a type that is not owned remove the clause, or write 'with readonly ref' for a member that only reads 'this'")]
+    [InlineData("an abstract type", "on a type that is not owned remove the clause, or write 'with readonly ref' for a member that only reads 'this'")]
+    [InlineData("an extension of an owned class", "write 'with owned', 'with borrowed', 'with frozen' or 'with readonly ref', or remove the clause")]
+    [InlineData("an extension of an ordinary class", "on a type that is not owned remove the clause, or write 'with readonly ref' for a member that only reads 'this'")]
+    public void AWithRefClauseAdvisesOnlyTheTiersItsReceiverTypeTakes(string host, string remedy)
+    {
+        IMethodHost resolved = host switch
+        {
+            "an owned class" => f.Engine,
+            "an ordinary class" => f.Counter,
+            "an abstract type" => f.Reader,
+            _ => new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = host == "an extension of an owned class" ? f.Engine : f.Counter },
+        };
+
+        Assert.Equal(remedy, DelegateResolver.RefThisTierRemedy(resolved));
     }
 
     [Theory]
@@ -56,6 +124,8 @@ public sealed class RefusalRemedyTests
     [InlineData("a linear class", "Take its value with ':=', or replace it with '=:'.")]
     [InlineData("a type parameter constrained owned", "Replace it with '=:'.")]
     [InlineData("an optional owned class", "Take its value with ':=', replace it with '=:', or copy it with 'Clone()'.")]
+    [InlineData("a task", "Declare it optional and take its value with ':=', or replace it with '=:'.")]
+    [InlineData("a refinement with no default", "Make it optional and take its value with ':=', replace it with '=:', or copy it with 'Clone()'.")]
     public void AMoveOutOfAnOwningSlotAdvisesOnlyTheExchangesAndCopyThatExist(string slot, string remedy)
     {
         var engine = f.Engine;
@@ -64,6 +134,8 @@ public sealed class RefusalRemedyTests
             "a linear class" => f.Token,
             "a type parameter constrained owned" => f.Constrained,
             "an optional owned class" => f.Model.Interner.GetOrCreateUnionType([engine, f.Void]),
+            "a task" => Task(engine),
+            "a refinement with no default" => HandBuiltModel.Refined(engine),
             _ => engine,
         };
 
@@ -71,16 +143,35 @@ public sealed class RefusalRemedyTests
     }
 
     [Theory]
+    [InlineData("an owned class with a derived Clone", true, "It cannot be exchanged where it is read-only, so copy it with 'Clone()'.")]
+    [InlineData("a linear class", true, "It cannot be exchanged where it is read-only: remove 'readonly' from field 'Main' and replace it with '=:'.")]
+    [InlineData("a linear class", false, "It cannot be exchanged where it is read-only, so it cannot leave its location here.")]
+    public void AMoveOutOfAReadonlyLocationAdvisesNoExchange(string slot, bool field, string remedy)
+    {
+        var type = slot == "a linear class" ? f.Token : f.Engine;
+        var main = Hold(f.Engine, "Main", type);
+        var at = HandBuiltModel.Literal(type);
+        var hit = field
+            ? new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, at, main.Name, null, main)
+            : new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyVariableReassigned, at, "this", "receiver");
+
+        Assert.Equal(remedy, SlotMoveAnalyzer.Remedy(type, new CloneDerivation([f.Engine, f.Token, f.Counter]), hit));
+    }
+
+    [Theory]
     [InlineData("no base", "Declare 'Garage' 'owned', or change the field's type.")]
     [InlineData("a Mist base", "Declare 'Garage' and its base classes 'owned', or change the field's type.")]
     [InlineData("a .NET base", "Change the field's type: 'Garage' derives from 'Collection', which cannot be declared owned.")]
+    [InlineData("a relevant base", "Change the field's type: 'Garage' derives from 'Lease', which cannot be declared owned.")]
+    [InlineData("a relevant holder", "Change the field's type: 'Garage' cannot be declared owned.")]
     public void AnOwnedValueInAnOrdinaryTypeAdvisesDeclaringItsWholeChainOwnedOnlyWhereThatCanBeDone(string chain, string remedy)
     {
-        var garage = Declared("Garage", default);
+        var garage = chain == "a relevant holder" ? Relevant("Garage") : Declared("Garage", default);
         garage.BaseType = chain switch
         {
             "a Mist base" => Declared("Base", default),
-            "a .NET base" => new ClassType("Collection", "System.Collections.ObjectModel", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsClrProjected = true } },
+            "a .NET base" => DotNet("Collection"),
+            "a relevant base" => Relevant("Lease"),
             _ => null,
         };
 
@@ -97,5 +188,59 @@ public sealed class RefusalRemedyTests
         var refusal = isReadonly ? DeclarationModifierDiagnostics.ReadonlySlotBorrow : DeclarationModifierDiagnostics.RefWithOwned;
 
         Assert.Equal(remedy, DeclarationPlacementAnalyzer.Remedy(refusal, parameter, f.Clones));
+    }
+
+    [Theory]
+    [InlineData("owned", "Write 'borrowed ref' for a callee that may leave a different value in the caller's location, or drop 'ref' to lend the object alone.")]
+    [InlineData("ordinary", "'Counter' is an ordinary type, so write a bare 'ref' to alias the caller's location, or no keyword to pass the object.")]
+    public void ASlotBorrowWrittenRefFirstAdvisesASpellingItsTypeAccepts(string type, string remedy)
+    {
+        var parameter = Parameter("x", type == "owned" ? f.Engine : f.Counter, false, true, OwnershipKind.Borrowed, refFirst: true);
+
+        Assert.Equal(remedy, DeclarationPlacementAnalyzer.Remedy(DeclarationModifierDiagnostics.SlotBorrowWrittenRefFirst, parameter, f.Clones));
+    }
+
+    [Theory]
+    [InlineData("a type parameter with no constraint", false)]
+    [InlineData("an ordinary type that can change", true)]
+    public void ACloneRefusalAdvisesDeclaringTheFieldOwnedOnlyWhereThatIsTheFix(string held, bool advised)
+    {
+        var box = Declared("Box<>", held == "an ordinary type that can change" ? default : new MemberModifiers { IsOwned = true });
+        var item = DeclarationFragments.Parameter(box, box.Scope, "T");
+        _ = Hold(box, "Value", held == "an ordinary type that can change" ? f.Counter : item);
+        var clones = new CloneDerivation([box, f.Counter]);
+
+        var refusal = clones.Judge(box).Refusal;
+
+        Assert.NotNull(refusal);
+        Assert.Equal(advised, CloneDerivation.Describe(box, refusal).Contains("declare the field's type owned", StringComparison.Ordinal));
+    }
+
+    private static ClassType DotNet(string name)
+    {
+        return new ClassType(name, "System.Collections", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsClrProjected = true } };
+    }
+
+    private static ClassType Relevant(string name)
+    {
+        return Declared(name, new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant });
+    }
+
+    private static ClassType Derived(string name, MistType baseType)
+    {
+        var type = Declared(name, default);
+        type.BaseType = baseType;
+        return type;
+    }
+
+    private IMistType Task(IMistType produced)
+    {
+        var task = f.Model.Type("ValueTask<>");
+        if(task.TypeParametersList.Count == 0)
+        {
+            _ = DeclarationFragments.Parameter(task, task.Scope, "T");
+        }
+
+        return f.Model.Interner.GetOrCreateConstructedType(task, [produced]);
     }
 }

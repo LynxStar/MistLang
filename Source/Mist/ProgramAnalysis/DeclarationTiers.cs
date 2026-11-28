@@ -101,7 +101,8 @@ internal static class DeclarationTiers
     public static bool Refuses(Parameter parameter, Method? owner, CloneDerivation clones)
     {
         return parameter.DeclarationNode is not null
-            && (WrittenTiers.Of(parameter, owner).Tier == Tier.Malformed || Judge(DeclarationSites.Site(parameter, owner), clones) is not null);
+            && (WrittenTiers.Of(parameter, owner).Tier == Tier.Malformed
+                || Judge(DeclarationSites.Site(parameter, owner, parameter.OfIndexer ? SiteKind.IndexerParameter : null), clones) is not null);
     }
 
     public static bool Refuses(Method method, CloneDerivation clones)
@@ -153,10 +154,52 @@ internal static class DeclarationTiers
 
     public static bool Declarable(IMistType? type)
     {
-        return (type is ConstructedType constructed ? constructed.Definition : type) is ConcreteType
+        return DeclarableAlone(type) && UndeclarableBase(type) is null;
+    }
+
+    public static bool DeclarableAlone(IMistType? type)
+    {
+        return Definition(type) is ConcreteType
         {
-            IsIntrinsic: false, DeclarationNode: not null, CloneSource: null, Modifiers.IsClrProjected: false,
+            IsIntrinsic: false, DeclarationNode: not null, CloneSource: null, Modifiers.IsClrProjected: false, Discipline: not SubstructuralDiscipline.Relevant,
         };
+    }
+
+    public static IMistType? UndeclarableBase(IMistType? type)
+    {
+        return Bases(type).FirstOrDefault(ancestor => !DeclarableAlone(ancestor));
+    }
+
+    public static IReadOnlyList<IMistType> Bases(IMistType? type)
+    {
+        var bases = new List<IMistType>();
+        var visited = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+
+        for(var current = (Definition(type) as ConcreteType)?.BaseType; current is not null && visited.Add(current); current = (Definition(current) as ConcreteType)?.BaseType)
+        {
+            if(string.Equals(Definition(current)!.FullyQualifiedName, "System.Object", StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            bases.Add(current);
+        }
+
+        return bases;
+    }
+
+    public static string OrdinaryBaseRemedy(IMistType ordinary)
+    {
+        var name = TypeDisplay.Mist(ordinary);
+
+        if(!DeclarableAlone(ordinary))
+        {
+            return $"'{name}' cannot be declared owned, so do not derive from it.";
+        }
+
+        return UndeclarableBase(ordinary) is { } blocker
+            ? $"'{name}' derives from '{TypeDisplay.Mist(blocker)}', which cannot be declared owned, so do not derive from '{name}'."
+            : Bases(ordinary).Count == 0 ? $"Declare '{name}' owned, or do not derive from it." : $"Declare '{name}' and its base classes owned, or do not derive from it.";
     }
 
     public static bool InheritsThroughRefusedBase(IMistType receiver, object member, CloneDerivation clones)

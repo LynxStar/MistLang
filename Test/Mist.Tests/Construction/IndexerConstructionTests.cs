@@ -55,6 +55,14 @@ public sealed class IndexerConstructionTests
     }
 
     [Fact]
+    public void AnIndexersParametersKnowTheyAreAnIndexersSoTheirTierIsJudgedAsOne()
+    {
+        var indexer = Build(Class(), [], BlockGet(40));
+
+        Assert.True(Assert.Single(indexer.ParametersList).OfIndexer);
+    }
+
+    [Fact]
     public void AnIndexerWhoseOnlyAccessorIsInitAlsoHasAnEmptyAccessorList()
     {
         var indexer = Build(Class(), [], Init("block", 50));

@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -193,22 +194,42 @@ public sealed class ClrBoundaryDecisionTests
 
     [Theory]
     [InlineData("a linear value", true)]
+    [InlineData("a temporary linear value", true)]
     [InlineData("an owned value with no discipline", false)]
     public void AValueUsedAsADotNetIndexIsMovedThereSoAnObligationCannotBe(string value, bool obligation)
     {
-        var type = value == "a linear value" ? (IMistType)f.Ticket : f.Engine;
+        var type = value is "a linear value" or "a temporary linear value" ? (IMistType)f.Ticket : f.Engine;
         var indexer = new Indexer(f.Int32, [new Parameter("key", HandBuiltModel.Class("Object"))], new MemberModifiers { IsClrProjected = true })
         {
             DeclaringType = HandBuiltModel.Class("Hashtable"),
         };
         var index = new IndexExpression(HandBuiltModel.Node(), OwnedSlotFragments.Ref(OwnedSlotFragments.Local("h", HandBuiltModel.Class("Hashtable"))),
-            OwnedSlotFragments.Ref(OwnedSlotFragments.Local("t", type)), f.Int32)
+            value == "a temporary linear value" ? OwnedSlotFragments.New(type) : OwnedSlotFragments.Ref(OwnedSlotFragments.Local("t", type)), f.Int32)
         { Indexer = indexer };
 
         var found = ClrBoundary.Obligations([index], f.Clones()).ToList();
 
         Assert.Equal(obligation, found.Count == 1);
         Assert.All(found, refused => Assert.Equal(("key", "this[]"), (refused.Parameter, refused.Member)));
+    }
+
+    [Theory]
+    [InlineData("a frozen lease at a .NET indexer", true)]
+    [InlineData("a frozen lease at a Mist indexer", false)]
+    [InlineData("a copyable index at a .NET indexer", false)]
+    public void ALeaseUsedAsADotNetIndexIsCloned(string use, bool cloned)
+    {
+        var key = use == "a copyable index at a .NET indexer" ? (IMistType)f.Int32 : f.Engine;
+        var indexer = new Indexer(f.Int32, [new Parameter("key", HandBuiltModel.Class("Object"))], new MemberModifiers { IsClrProjected = use != "a frozen lease at a Mist indexer" })
+        {
+            DeclaringType = HandBuiltModel.Class("Hashtable"),
+        };
+        f.Engine.MethodsList.Add(new Method("Clone", f.Engine, [], DeclarationFragments.Public) { DeclaringType = f.Engine, ReturnOwnership = OwnershipKind.Owned });
+        var lease = OwnedSlotFragments.Ref(OwnedSlotFragments.Local("g", key, OwnershipKind.Frozen));
+
+        var given = Assert.Single(OwnedProvenance.AtParameters(f.Clones(), [lease], indexer.ParametersList, indexer));
+
+        Assert.Equal(cloned, given is CloneExpression { Source: var source } && ReferenceEquals(source, lease));
     }
 
     [Theory]

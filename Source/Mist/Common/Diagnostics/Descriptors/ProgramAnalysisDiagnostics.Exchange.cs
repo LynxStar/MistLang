@@ -70,7 +70,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0584"),
         Title: "Move out of an owning slot",
         Template: "Cannot {action} '{location}': a field or a 'borrowed ref' parameter is never left empty. {remedy}",
-        Description: "An owned value leaves a field, or the location a 'borrowed ref' parameter lends, only by an exchange, which puts another value in its place in the same expression. A plain move would leave the location empty while its holder still names it. Take the value with ':=', which leaves the default behind, replace it with '=:', or pass a copy made with 'Clone()'. A type's own 'Drop()' consumes the whole object, so it may consume its fields.",
+        Description: "An owned value leaves a field, or the location a 'borrowed ref' parameter lends, only by an exchange, which puts another value in its place in the same expression. A plain move would leave the location empty while its holder still names it. Where the location can be written, take the value with ':=', which leaves the type's default behind (an optional type has one), or replace it with '=:'; where the type has a 'Clone()', pass a copy. A readonly location is never exchanged, so its value can only be copied. A type's own 'Drop()' consumes the whole object, so it may consume its fields.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

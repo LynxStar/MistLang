@@ -84,6 +84,11 @@ internal sealed class IndexerBuilder
             }
         }
 
+        foreach(var parameter in parameters)
+        {
+            parameter.OfIndexer = true;
+        }
+
         var indexer = new Indexer(type, parameters, modifiers)
         {
             DeclaringType = memberType,

@@ -107,7 +107,8 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
                     {
                         context.Report(
                             ProgramAnalysisDiagnostics.ThisTierMismatch, hole.Node, [hole], new EnumValue("call"), new NameValue(formatter.Name),
-                            new EnumValue(ThisTiers.Display(tiers.Required(formatter))), new NameValue(HandOuts.Spelled(hole) ?? "the formatted value"),
+                            new EnumValue(ThisTiers.Display(tiers.Required(formatter))),
+                            new TextValue($"an interpolation, which lends {(HandOuts.Spelled(hole) is { } spelled ? $"'{spelled}'" : "the formatted value")} to .NET formatting,"),
                             new EnumValue(ThisTiers.Display(ThisTier.Frozen)));
                     }
 

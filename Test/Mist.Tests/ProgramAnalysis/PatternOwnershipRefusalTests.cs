@@ -56,6 +56,24 @@ public sealed class PatternOwnershipRefusalTests
         Assert.StartsWith("This pattern binds 'c', an owned value inside the tested value 'x'", refused.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("a member of an owned value", "MIST0591")]
+    [InlineData("a frozen lease itself", "MIST0231")]
+    public void AUseOfAMemberBindingThePatternRefusesIsSilent(string bound, string number)
+    {
+        var member = bound == "a member of an owned value";
+        var x = member ? Local("x", f.Dog, OwnershipKind.Owned) : Bound(Parameter("x", f.Dog, OwnershipKind.Frozen));
+        var c = Local("c", member ? f.Engine : f.Dog);
+        var use = member ? f.Rev : f.Method(f.Dog, "Wag", ThisTier.Borrowed);
+        Pattern pattern = member
+            ? new PropertyPattern(HandBuiltModel.Node(), f.Dog, [Collar(new CatchAllPattern(HandBuiltModel.Node(37), f.Engine, c))])
+            : new TypeTestPattern(HandBuiltModel.Node(), f.Dog, c);
+        Statement test = new IfStatement(Test(Ref(x), pattern), HandBuiltModel.Block(Run(CallOn(Ref(c), use, 37))), null);
+        var body = member ? HandBuiltModel.Block(Declare(x, New(f.Dog)), test) : HandBuiltModel.Block(test);
+
+        Assert.Equal(number, Assert.Single(Ownership(body)).Number.Value);
+    }
+
     [Fact]
     public void AMovingNamedTupleIsRefusedOnceForItsOwnedElementAlone()
     {

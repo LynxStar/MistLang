@@ -19,9 +19,15 @@ internal static partial class BodyEmitter
 
         var handing = new CSharpWriter();
         LifetimeLowering.Open(marks, handing);
-        handing.Append(ReceiverSpelling.This);
+        handing.Append(CellEmitter.ExtensionReceiver is { } receiver && !ReceiverSpelling.Carries ? CellEmitter.Read(receiver) : ReceiverSpelling.This);
         LifetimeLowering.Close(marks, handing);
         var handed = handing.ToString();
+
+        if(IsBlockSibling(invocation))
+        {
+            EmitSiblingCall(invocation, writer, diagnostics, handed);
+            return true;
+        }
 
         if(ThisTiers.DropsReceiver(callee))
         {

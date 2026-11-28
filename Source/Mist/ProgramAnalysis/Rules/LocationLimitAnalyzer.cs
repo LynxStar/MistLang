@@ -18,7 +18,7 @@ internal sealed class LocationLimitAnalyzer : IProgramAnalyzer
     {
         foreach(var node in context.Nodes)
         {
-            if(node is WithBlockStatement scope && LentLocationDecision.Installed(scope) is { } reason && scope.Value.Node is { } at)
+            if(node is WithBlockStatement scope && LentLocationDecision.Installed(scope, context.Model.Clones) is { } reason && scope.Value.Node is { } at)
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.LentLocationUnsupported, at, [scope.Value],
@@ -39,7 +39,7 @@ internal sealed class LocationLimitAnalyzer : IProgramAnalyzer
         {
             foreach(var binding in method.ContextBindingsList)
             {
-                if(LentLocationDecision.Bound(binding) is { } unsupported && (binding.Node ?? method.DeclarationNode) is { } at)
+                if(LentLocationDecision.Bound(binding, context.Model.Clones) is { } unsupported && (binding.Node ?? method.DeclarationNode) is { } at)
                 {
                     context.Report(ProgramAnalysisDiagnostics.LentLocationUnsupported, at, [], new NameValue(binding.Identifier), new EnumValue(unsupported));
                 }
@@ -74,7 +74,7 @@ internal sealed class LocationLimitAnalyzer : IProgramAnalyzer
         {
             for(var i = 0; i < block.Statements.Count; i++)
             {
-                if(LentLocationDecision.AsyncRegion(block.Statements, i) is (_, { } reason) && block.Statements[i] is LocalDeclarationStatement { Local: var local } declaration
+                if(LentLocationDecision.AcrossAwait(block.Statements, i) is { } reason && block.Statements[i] is LocalDeclarationStatement { Local: var local } declaration
                     && (local.DeclarationNode ?? declaration.Initializer?.Node) is { } at)
                 {
                     context.Report(ProgramAnalysisDiagnostics.LentLocationInAsync, at, [], new NameValue(local.Name), new EnumValue(reason));

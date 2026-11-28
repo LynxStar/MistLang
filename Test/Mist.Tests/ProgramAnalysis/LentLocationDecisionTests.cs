@@ -1,9 +1,12 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -160,104 +163,123 @@ public sealed class LentLocationDecisionTests
     [InlineData("linear struct", true)]
     [InlineData("affine struct", true)]
     [InlineData("refined linear struct", true)]
+    [InlineData("owned struct holding an owned class", true)]
     [InlineData("owned struct", false)]
+    [InlineData("owned class", false)]
     [InlineData("linear class", false)]
     [InlineData("linear type parameter", false)]
     [InlineData("linear ref struct", false)]
-    public void OnlyALinearOrAffineStructTheBackendCanBoxIsAContextValueHeldByLocation(string type, bool expected)
+    [InlineData("owned ref struct holding an owned class", false)]
+    public void OnlyAStructThatIsNotCopyableAndCanBeBoxedIsAContextValueHeldByLocation(string type, bool expected)
     {
-        Assert.Equal(expected, LentLocationDecision.InstalledByLocation(Shape(type)));
+        Assert.Equal(expected, LentLocationDecision.InstalledByLocation(Shape(type), Clones));
     }
 
     [Theory]
     [InlineData("construction", "linear struct", null)]
     [InlineData("construction", "affine struct", null)]
-    [InlineData("local", "linear struct", "a with scope installs a 'linear' or 'affine' struct by location, and the backend can install only a value made for the scope or a context binding it already holds there")]
+    [InlineData("local", "linear struct", "a with scope installs a struct that is not copyable by location, and the backend can install only a value made for the scope or a context binding it already holds there")]
     [InlineData("context binding", "linear struct", null)]
     [InlineData("local", "owned struct", null)]
     [InlineData("local", "linear class", null)]
     [InlineData("local", "linear type parameter", null)]
-    [InlineData("construction", "linear ref struct", "a with scope installs a 'linear' or 'affine' struct by location, and the backend cannot install a ref struct")]
-    public void AWithInstallsALinearOrAffineStructOnlyFromAValueMadeForTheScopeOrABoxItHolds(string value, string type, string? expected)
+    [InlineData("construction", "linear ref struct", "a with scope installs a struct that is not copyable by location, and the backend cannot install a ref struct")]
+    [InlineData("construction", "owned struct holding an owned class", null)]
+    [InlineData("local", "owned struct holding an owned class", "a with scope installs a struct that is not copyable by location, and the backend can install only a value made for the scope or a context binding it already holds there")]
+    [InlineData("context binding", "owned struct holding an owned class", null)]
+    [InlineData("construction", "owned ref struct holding an owned class", "a with scope installs a struct that is not copyable by location, and the backend cannot install a ref struct")]
+    public void AWithInstallsAStructThatIsNotCopyableOnlyFromAValueMadeForTheScopeOrABoxItHolds(string value, string type, string? expected)
     {
         var installed = Shape(type);
         Expression made = value == "construction"
             ? new NewExpression(HandBuiltModel.Node(), installed, [], constructor: null, initializer: [], parameterTypes: null)
             : new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("q", installed) { IsContextBound = value == "context binding" });
 
-        Assert.Equal(expected, LentLocationDecision.Installed(new WithBlockStatement(made, HandBuiltModel.Block())));
+        Assert.Equal(expected, LentLocationDecision.Installed(new WithBlockStatement(made, HandBuiltModel.Block()), Clones));
     }
 
     [Theory]
-    [InlineData("linear ref struct", "a context clause reads a 'linear' or 'affine' struct by location, and the backend cannot read a ref struct from the context")]
+    [InlineData("linear ref struct", "a context clause reads a struct that is not copyable by location, and the backend cannot read a ref struct from the context")]
+    [InlineData("owned ref struct holding an owned class", "a context clause reads a struct that is not copyable by location, and the backend cannot read a ref struct from the context")]
+    [InlineData("owned struct holding an owned class", null)]
+    [InlineData("owned struct", null)]
     [InlineData("linear type parameter", "a context clause reads a 'linear' or 'affine' value by location, and the backend cannot read a value of a type parameter that is not a class from the context in place")]
     [InlineData("linear class type parameter", null)]
     [InlineData("linear struct", null)]
     public void AContextClauseCannotReadALinearRefStructOrAnOpenValueInPlace(string type, string? expected)
     {
-        Assert.Equal(expected, LentLocationDecision.Bound(new ContextBinding(Shape(type), "g")));
+        Assert.Equal(expected, LentLocationDecision.Bound(new ContextBinding(Shape(type), "g"), Clones));
     }
 
     [Theory]
-    [InlineData("used before the first await", 1, null)]
-    [InlineData("never used", 0, null)]
-    [InlineData("used after an await", 3, "used after an await")]
-    [InlineData("used where it awaits", 1, "used in a statement that awaits")]
-    [InlineData("used after a task it holds is made", 2, null)]
-    [InlineData("used before a held task completes at the end of its block", 2, null)]
-    [InlineData("used after a return in a block that declares a value", 3, "would skip the release")]
-    [InlineData("used after a return in a block that declares nothing", 2, null)]
-    public void ARefStructLocalInAsyncCodeIsReleasedAfterItsLastUseBeforeTheFirstAwait(string shape, int end, string? refusal)
+    [InlineData("an await after it", true)]
+    [InlineData("an await in a nested block after it", true)]
+    [InlineData("a task it holds, which completes at the end of its block", true)]
+    [InlineData("a task it discards, which completes at the end of its block", true)]
+    [InlineData("a task slot it replaces", true)]
+    [InlineData("nothing that awaits", false)]
+    [InlineData("an await inside a lambda", false)]
+    [InlineData("an await before it", false)]
+    public void ARefStructLocalInAsyncCodeIsRefusedWhereItsScopeReachesAnAwait(string shape, bool refused)
     {
         var lease = Shape("linear ref struct");
         var l = new LocalVariable("l", lease);
-        var statements = new List<Statement> { new LocalDeclarationStatement(l, new NewExpression(HandBuiltModel.Node(), lease, [], constructor: null, initializer: [], parameterTypes: null)) };
-        statements.AddRange(shape switch
+        var t = new LocalVariable("t", Tasks.Task);
+        var declared = new LocalDeclarationStatement(l, new NewExpression(HandBuiltModel.Node(), lease, [], constructor: null, initializer: [], parameterTypes: null));
+        List<Statement> statements = shape switch
         {
-            "used before the first await" => [Use(l), Awaiting(), Plain()],
-            "never used" => [Awaiting(), Plain()],
-            "used after an await" => [Plain(), Awaiting(), Use(l)],
-            "used where it awaits" => [Use(l, awaits: true)],
-            "used after a task it holds is made" => [Holding(), Use(l), Awaiting()],
-            "used before a held task completes at the end of its block" => [Holding(), Use(l)],
-            "used after a return in a block that declares a value" => [Holding(), Returning(), Use(l), Awaiting()],
-            _ => [Returning(), Use(l), Awaiting()],
-        });
+            "an await after it" => [declared, Use(l), Awaiting()],
+            "an await in a nested block after it" => [declared, new IfStatement(new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("c", Ticket)), HandBuiltModel.Block(Awaiting()), null)],
+            "a task it holds, which completes at the end of its block" => [declared, Holding(), Use(l)],
+            "a task it discards, which completes at the end of its block" => [declared, new ExpressionStatement(Produced())],
+            "a task slot it replaces" => [declared, new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), t), Produced(), Tasks.Task))],
+            "nothing that awaits" => [declared, Use(l), Plain()],
+            "an await inside a lambda" => [declared, new ExpressionStatement(new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(Awaiting()), false, lease))],
+            _ => [Awaiting(), declared, Use(l)],
+        };
 
-        var region = LentLocationDecision.AsyncRegion(statements, 0);
+        var refusal = LentLocationDecision.AcrossAwait(statements, statements.IndexOf(declared));
 
-        Assert.Equal(end, region?.End);
-        if(refusal is null)
+        Assert.Equal(refused, refusal is not null);
+        if(refused)
         {
-            Assert.Null(region?.Refusal);
-        }
-        else
-        {
-            Assert.Contains(refusal, region?.Refusal, StringComparison.Ordinal);
+            Assert.Contains("enclosing the local in a block", refusal, StringComparison.Ordinal);
         }
     }
 
     [Theory]
-    [InlineData("a statement list with no await", "linear ref struct")]
-    [InlineData("an await inside a lambda", "linear ref struct")]
-    [InlineData("a linear class", "linear class")]
-    [InlineData("a linear struct", "linear struct")]
-    public void OnlyARefStructLocalWithAnAwaitLaterInItsBlockIsJudged(string shape, string type)
+    [InlineData("a linear class")]
+    [InlineData("a linear struct")]
+    [InlineData("an owned ref struct")]
+    public void OnlyALinearOrAffineRefStructLocalIsJudged(string type)
     {
-        var held = Shape(type);
-        var l = new LocalVariable("l", held);
-        Statement later = shape switch
+        var held = type switch
         {
-            "a statement list with no await" => Plain(),
-            "an await inside a lambda" => new ExpressionStatement(new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(Awaiting()), false, held)),
-            _ => Awaiting(),
+            "a linear class" => Shape("linear class"),
+            "a linear struct" => Shape("linear struct"),
+            _ => Shape("owned ref struct holding an owned class"),
         };
+        var l = new LocalVariable("l", held);
 
-        Assert.Null(LentLocationDecision.AsyncRegion([new LocalDeclarationStatement(l, null), later, Use(l)], 0));
+        Assert.Null(LentLocationDecision.AcrossAwait([new LocalDeclarationStatement(l, null), Awaiting(), Use(l)], 0));
     }
+
+    private static readonly CloneDerivation Clones = new([]);
 
     private static IMistType Shape(string type)
     {
+        if(type.EndsWith(" holding an owned class", StringComparison.Ordinal))
+        {
+            var holder = new StructType("Car", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
+            {
+                Modifiers = DeclarationFragments.Public with { IsOwned = true, IsRef = type.StartsWith("owned ref", StringComparison.Ordinal) },
+            };
+            var engine = OwnedSlotFragments.Class("Engine", new MemberModifiers { IsOwned = true });
+            _ = OwnedSlotFragments.Hold(engine, "Rpm", HandBuiltModel.Struct("Int32"));
+            _ = OwnedSlotFragments.Hold(holder, "E", engine);
+            return holder;
+        }
+
         if(type == "linear class type parameter")
         {
             var open = (TypeParameter)LendingConventionTests.Type("linear type parameter");
@@ -275,12 +297,11 @@ public sealed class LentLocationDecisionTests
         return lease;
     }
 
-    private static ExpressionStatement Use(LocalVariable local, bool awaits = false)
+    private static ExpressionStatement Use(LocalVariable local)
     {
-        var take = new Method("Take", awaits ? Tasks.Task : Ticket, [new Parameter("l", local.Type)], DeclarationFragments.Public with { IsStatic = true, IsAsync = awaits });
-        var call = new InvocationExpression(
-            HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), take), [new LocalReferenceExpression(HandBuiltModel.Node(), local)], take.ReturnType, take, [local.Type]);
-        return new ExpressionStatement(awaits ? Awaited(call) : call);
+        var take = new Method("Take", Ticket, [new Parameter("l", local.Type)], DeclarationFragments.Public with { IsStatic = true });
+        return new ExpressionStatement(new InvocationExpression(
+            HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), take), [new LocalReferenceExpression(HandBuiltModel.Node(), local)], take.ReturnType, take, [local.Type]));
     }
 
     private static ExpressionStatement Awaiting()
@@ -291,11 +312,6 @@ public sealed class LentLocationDecisionTests
     private static LocalDeclarationStatement Holding()
     {
         return new LocalDeclarationStatement(new LocalVariable("t", Tasks.Task), Produced());
-    }
-
-    private static IfStatement Returning()
-    {
-        return new IfStatement(new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("c", Ticket)), HandBuiltModel.Block(new ReturnStatement(null, null)), null);
     }
 
     private static InvocationExpression Produced()

@@ -163,7 +163,7 @@ internal static partial class BodyEmitter
                 ? $"MistContext.Peek({held})"
                 : $"MistContext.Peek<{TypeNameEmitter.EmitContextKey(binding.ContextType)}>()";
 
-            writer.WriteLine(LentLocationDecision.InstalledByLocation(binding.ContextType)
+            writer.WriteLine(CellEmitter.InPlace(binding.ContextType)
                 ? $"var {IdentifierSpelling.Of(binding.Identifier)} = {peek};"
                 : $"var {IdentifierSpelling.Of(binding.Identifier)} = ({type}){peek};");
         }
@@ -259,8 +259,6 @@ internal static partial class BodyEmitter
     {
         for(var i = index; i < statements.Count; i++)
         {
-            EmitReleasePoint(statements, i, writer);
-
             if(LifetimeLowering.Lend(statements[i], writer) is { Count: > 0 } lent)
             {
                 List<(string?, string)> held = [.. lent.Select(value => ((string?)value.Flag, $"{value.Flag} = false; {DropInsertion.EndChain(value.Temp, value.Type, blockingAwaits)}"))];
@@ -324,8 +322,6 @@ internal static partial class BodyEmitter
             EmitStatement(statements[i], writer, diagnostics);
             EndOwnStatement(statements[i], writer);
         }
-
-        EmitReleasePoint(statements, statements.Count, writer);
     }
 
     /// <summary>
@@ -388,7 +384,7 @@ internal static partial class BodyEmitter
         {
             case ExpressionStatement { Expression: InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional }
                 when CompletesPromoted(conditional):
-                ConditionalAsyncCalls.Emit(conditional, blockingAwaits, statement: true, writer, diagnostics, EmitDirect);
+                ConditionalAsyncCalls.Emit(conditional, CompletesInPlace, statement: true, writer, diagnostics, EmitDirect);
                 break;
 
             case ExpressionStatement { Expression: InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } drop }
@@ -738,10 +734,16 @@ internal static partial class BodyEmitter
         var keyed = ContextKeyWitnesses.Held(withBlock.KeyType);
         var type = keyed ?? TypeNameEmitter.EmitContextKey(withBlock.KeyType);
 
-        var located = LentLocationDecision.InstalledByLocation(withBlock.KeyType);
-        if(LentLocationDecision.Reinstalled(withBlock) is { } box)
+        var located = CellEmitter.InPlace(withBlock.KeyType);
+        var entered = !located && keyed is null && UnionMembers.Of(withBlock.KeyType) is not null ? withBlock.KeyType : null;
+        var installed = entered ?? withBlock.Value.Type;
+        if(CellEmitter.Reinstalled(withBlock) is { } box)
         {
             writer.WriteLine($"object {bound} = {LocalNames.Of(box)};");
+        }
+        else if(entered is not null)
+        {
+            EmitSequenced(withBlock.Value, $"{TypeNameEmitter.Emit(entered)} {bound} = ", writer, diagnostics, slot: entered);
         }
         else
         {
@@ -775,12 +777,12 @@ internal static partial class BodyEmitter
             {
                 if(plan.ReleaseOf(owning) is not LifetimeRelease.None)
                 {
-                    EmitGuarded(flag, $"{DropInsertion.DropChain(held, withBlock.Value.Type)};", writer);
+                    EmitGuarded(flag, $"{DropInsertion.DropChain(held, installed)};", writer);
                 }
             }
             else if(!(plan.Ownership?.IsView(withBlock.Value) ?? LifetimeOwners.IsView(withBlock.Value)) && DropInsertion.ReleasesInstalled(withBlock.Value.Type))
             {
-                writer.WriteLine($"{DropInsertion.DropChain(held, withBlock.Value.Type)};");
+                writer.WriteLine($"{DropInsertion.DropChain(held, installed)};");
             }
         }
     }
@@ -1115,9 +1117,9 @@ internal static partial class BodyEmitter
         }
         else if(expression is InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional)
         {
-            ConditionalAsyncCalls.Emit(conditional, blockingAwaits, statement: false, writer, diagnostics, EmitDirect);
+            ConditionalAsyncCalls.Emit(conditional, CompletesInPlace, statement: false, writer, diagnostics, EmitDirect);
         }
-        else if(blockingAwaits)
+        else if(CompletesInPlace)
         {
             EmitDirect(expression, writer, diagnostics);
             writer.Append(".GetAwaiter().GetResult()");
@@ -1222,6 +1224,10 @@ internal static partial class BodyEmitter
             case InvocationExpression { Method: { Modifiers.IsIntrinsic: true } unsupplied } missing
                 when !IntrinsicSupply.Supplies(unsupplied):
                 ReportMissingIntrinsic(DiagnosticSnapshot.Symbol(unsupplied, IntrinsicSupply.Describe(unsupplied)), missing.Node, writer, diagnostics);
+                break;
+
+            case InvocationExpression sibling when IsBlockSibling(sibling):
+                EmitSiblingCall(sibling, writer, diagnostics);
                 break;
 
             case InvocationExpression { Receiver: MemberAccessExpression { IsConditional: false } extended } extension
@@ -3201,7 +3207,7 @@ internal static partial class BodyEmitter
             ResultIdentityExpression identity => GetPrecedence(identity.Operand),
             LiteralExpression negative when EmitLiteral(negative).StartsWith('-') => PrefixPrecedence,
             InvocationExpression drop when TaskResult.Dropped(drop) is not null => PrefixPrecedence,
-            InvocationExpression or IndexExpression when CompletesPromoted(expression) && !blockingAwaits => PrefixPrecedence,
+            InvocationExpression or IndexExpression when CompletesPromoted(expression) && !CompletesInPlace => PrefixPrecedence,
             IsPatternExpression => RelationalPrecedence,
             AsExpression { Kind: AsConversionKind.Identity } identity => GetPrecedence(identity.Operand),
             SwitchExpression => SwitchPrecedence,

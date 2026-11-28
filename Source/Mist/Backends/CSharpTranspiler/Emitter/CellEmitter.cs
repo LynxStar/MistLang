@@ -2,11 +2,13 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -30,6 +32,8 @@ internal static class CellEmitter
 
     [ThreadStatic]
     private static HashSet<LocalVariable>? references;
+
+    private static CloneDerivation Clones => CloneDemand.Clones ?? OwnedSlots.Clones;
 
     public static void Reset()
     {
@@ -61,7 +65,7 @@ internal static class CellEmitter
     public static string Read(LocalVariable local)
     {
         return Holds(local) ? $"{LocalNames.Of(local)}.Value"
-            : local.IsContextBound && LentLocationDecision.InstalledByLocation(local.Type) ? Installed(local.Type, LocalNames.Of(local))
+            : local.IsContextBound && InPlace(local.Type) ? Installed(local.Type, LocalNames.Of(local))
             : LocalNames.Of(local);
     }
 
@@ -72,6 +76,16 @@ internal static class CellEmitter
     public static string Installed(IMistType type, string box)
     {
         return $"System.Runtime.CompilerServices.Unsafe.Unbox<{TypeNameEmitter.Emit(type)}>({box})";
+    }
+
+    public static bool InPlace(IMistType key)
+    {
+        return LentLocationDecision.InstalledByLocation(key, Clones);
+    }
+
+    public static LocalVariable? Reinstalled(WithBlockStatement scope)
+    {
+        return LentLocationDecision.Reinstalled(scope, Clones);
     }
 
     public static LocalVariable? ExtensionReceiver => extensionReceiver?.Local;

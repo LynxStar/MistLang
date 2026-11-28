@@ -107,7 +107,7 @@ internal static partial class BodyEmitter
                 if(step.Expression is InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional
                     && CompletesPromoted(conditional))
                 {
-                    ConditionalAsyncCalls.Emit(conditional, blockingAwaits, statement: true, writer, diagnostics, EmitDirect);
+                    ConditionalAsyncCalls.Emit(conditional, CompletesInPlace, statement: true, writer, diagnostics, EmitDirect);
                 }
                 else
                 {

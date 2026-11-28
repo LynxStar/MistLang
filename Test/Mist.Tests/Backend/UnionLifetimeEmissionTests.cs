@@ -123,7 +123,7 @@ public sealed class UnionLifetimeEmissionTests
         Assert.Equal(
             """
             {
-                var a = Sink.OpenOnce();
+                Union_Once_String a = Sink.OpenOnce();
                 var __e1 = true;
                 MistContext.Push<Union_Once_String>(a);
                 try

@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -32,9 +33,10 @@ public sealed class LocationLimitAnalyzerTests
     [InlineData("an async local function in a synchronous member", new[] { "MIST0581" })]
     [InlineData("a synchronous local function in an async member", new string[0])]
     [InlineData("an async block in a synchronous member", new[] { "MIST0581" })]
-    [InlineData("an async member releasing it before the await", new string[0])]
-    [InlineData("an async member holding a task it awaits after the last use", new string[0])]
-    public void ARefStructLocalUsedAfterAnAwaitIsRefusedInAsyncCode(string site, string[] expected)
+    [InlineData("an async member using it only before the await", new[] { "MIST0581" })]
+    [InlineData("an async member holding a task it awaits after the last use", new[] { "MIST0581" })]
+    [InlineData("an async member enclosing it in a block that ends before the await", new string[0])]
+    public void ARefStructLocalWhoseScopeReachesAnAwaitIsRefusedInAsyncCode(string site, string[] expected)
     {
         var lease = Disciplined(HandBuiltModel.Struct("Lease"), isRef: true);
         var l = Local("l", lease);
@@ -42,7 +44,8 @@ public sealed class LocationLimitAnalyzerTests
         var t = Local("t", Tasks.Task);
         Statement[] held = site switch
         {
-            "an async member releasing it before the await" => [Declare(l, New(lease)), Run(Call(look, Ref(l))), Run(Awaited(Produced()))],
+            "an async member using it only before the await" => [Declare(l, New(lease)), Run(Call(look, Ref(l))), Run(Awaited(Produced()))],
+            "an async member enclosing it in a block that ends before the await" => [HandBuiltModel.Block(Declare(l, New(lease)), Run(Call(look, Ref(l)))), Run(Awaited(Produced()))],
             "an async member holding a task it awaits after the last use" => [Declare(l, New(lease)), Declare(t, Produced()), Run(Call(look, Ref(l))), Run(Awaited(Ref(t)))],
             _ => [Declare(l, New(lease)), Run(Awaited(Produced())), Run(Call(look, Ref(l)))],
         };
@@ -86,6 +89,8 @@ public sealed class LocationLimitAnalyzerTests
     [InlineData("a construction", "linear struct", new string[0])]
     [InlineData("a local", "linear struct", new[] { "MIST0582" })]
     [InlineData("a local", "owned struct", new string[0])]
+    [InlineData("a local", "owned struct holding an owned class", new[] { "MIST0582" })]
+    [InlineData("a construction", "owned struct holding an owned class", new string[0])]
     [InlineData("a construction", "linear ref struct", new[] { "MIST0582" })]
     public void AWithIsRefusedWhereTheBackendCannotInstallItsValueByLocation(string value, string type, string[] expected)
     {
@@ -93,6 +98,10 @@ public sealed class LocationLimitAnalyzerTests
         {
             "linear struct" => Disciplined(HandBuiltModel.Struct("Grip"), isRef: false),
             "linear ref struct" => Disciplined(HandBuiltModel.Struct("Lease"), isRef: true),
+            "owned struct holding an owned class" => Holding(new StructType("Car", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
+            {
+                Modifiers = DeclarationFragments.Public with { IsOwned = true },
+            }),
             _ => HandBuiltModel.OwnedStruct("Gauge"),
         };
         var q = Local("q", installed);
@@ -146,6 +155,14 @@ public sealed class LocationLimitAnalyzerTests
     {
         var drop = ((ClassType)((ConstructedType)task.Type).Definition).MethodsList.Single(method => method.Name == "Drop");
         return new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), task, "Drop", drop.ReturnType), [], drop.ReturnType, drop, []);
+    }
+
+    private static StructType Holding(StructType holder)
+    {
+        var engine = Class("Engine", new MemberModifiers { IsOwned = true });
+        _ = Hold(engine, "Rpm", Void);
+        _ = Hold(holder, "E", engine);
+        return holder;
     }
 
     private static StructType Disciplined(StructType type, bool isRef)

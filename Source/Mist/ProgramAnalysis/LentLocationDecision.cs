@@ -77,42 +77,52 @@ internal static partial class LentLocationDecision
             : null;
     }
 
-    public static bool InstalledByLocation(IMistType key)
+    public static bool InstalledByLocation(IMistType key, CloneDerivation clones)
     {
-        return LendingConvention.Located(key) && Requirement.Unrefined(key) is not TypeParameter && !RefStructs.Is(key);
+        return HeldInPlace(key, clones) && Requirement.Unrefined(key) is not TypeParameter && !RefStructs.Is(key);
     }
 
-    public static string? Installed(WithBlockStatement scope)
+    public static string? Installed(WithBlockStatement scope, CloneDerivation clones)
     {
-        if(!LendingConvention.Located(scope.KeyType) || Requirement.Unrefined(scope.KeyType) is TypeParameter)
+        if(!HeldInPlace(scope.KeyType, clones) || Requirement.Unrefined(scope.KeyType) is TypeParameter)
         {
             return null;
         }
 
-        return RefStructs.Is(scope.KeyType) ? "a with scope installs a 'linear' or 'affine' struct by location, and the backend cannot install a ref struct"
-            : FreshLeaves.All(scope.Value) || Reinstalled(scope) is not null ? null
-            : "a with scope installs a 'linear' or 'affine' struct by location, and the backend can install only a value made for the scope or a context binding it already holds there";
+        return RefStructs.Is(scope.KeyType) ? "a with scope installs a struct that is not copyable by location, and the backend cannot install a ref struct"
+            : FreshLeaves.All(scope.Value) || Reinstalled(scope, clones) is not null ? null
+            : "a with scope installs a struct that is not copyable by location, and the backend can install only a value made for the scope or a context binding it already holds there";
     }
 
-    public static LocalVariable? Reinstalled(WithBlockStatement scope)
+    public static LocalVariable? Reinstalled(WithBlockStatement scope, CloneDerivation clones)
     {
-        return scope.Value is LocalReferenceExpression { Local: { IsContextBound: true } bound } && InstalledByLocation(scope.KeyType) && InstalledByLocation(bound.Type)
+        return scope.Value is LocalReferenceExpression { Local: { IsContextBound: true } bound } && InstalledByLocation(scope.KeyType, clones) && InstalledByLocation(bound.Type, clones)
             ? bound
             : null;
     }
 
-    public static string? Bound(ContextBinding binding)
+    public static string? Bound(ContextBinding binding, CloneDerivation clones)
     {
-        if(!LendingConvention.Located(binding.ContextType))
+        if(!HeldInPlace(binding.ContextType, clones))
         {
             return null;
         }
 
-        return RefStructs.Is(binding.ContextType) ? "a context clause reads a 'linear' or 'affine' struct by location, and the backend cannot read a ref struct from the context"
+        return RefStructs.Is(binding.ContextType) ? "a context clause reads a struct that is not copyable by location, and the backend cannot read a ref struct from the context"
             : Requirement.Unrefined(binding.ContextType) is TypeParameter open
                 && !open.ConstraintsList.OfType<KeywordConstraint>().Any(constraint => constraint.Kind == TypeParameterConstraintKind.Class)
                 ? "a context clause reads a 'linear' or 'affine' value by location, and the backend cannot read a value of a type parameter that is not a class from the context in place"
             : null;
+    }
+
+    /// <summary>
+    /// A context value one holder changes for every other: a <c>linear</c> or <c>affine</c> struct, which a copy would give a
+    /// second holder, and any other struct that is an Owned_Value, whose copy would take a change made through one binding
+    /// away from the value the scope installed and releases. A Copyable_Value stays a copy, a change to it reaching no one else.
+    /// </summary>
+    private static bool HeldInPlace(IMistType key, CloneDerivation clones)
+    {
+        return LendingConvention.Located(key) || (ThisTiers.IsValue(Requirement.Unrefined(key)) && OwnedTypes.IsOwnedValue(key, clones));
     }
 
     public static string? Assigned(Expression target, Expression? value)

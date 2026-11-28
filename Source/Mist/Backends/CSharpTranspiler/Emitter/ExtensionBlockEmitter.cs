@@ -131,6 +131,7 @@ internal static class ExtensionBlockEmitter
 
         using(writer.Block())
         {
+            using var held = CellEmitter.Receiving(property.Modifiers.IsStatic ? null : block.Receiver, located: false, celled: false);
             if(getter.Body is { } body)
             {
                 BodyEmitter.EmitBlock(body, writer, diagnostics);
@@ -165,7 +166,7 @@ internal static class ExtensionBlockEmitter
         return string.Join(", ", parts);
     }
 
-    private static List<TypeParameter> CarrierTypeParameters(Method? method, ExtensionBlock block)
+    internal static List<TypeParameter> CarrierTypeParameters(Method? method, ExtensionBlock block)
     {
         return [.. block.TypeParametersList, .. method?.TypeParametersList ?? []];
     }

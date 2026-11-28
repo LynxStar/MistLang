@@ -116,7 +116,6 @@ internal static class MethodEmitter
         }
         else if(UnionSpecialization.CurrentMethod() is { } instance && ReferenceEquals(instance.Method, method))
         {
-            declared = [];
             name = UnionSpecialization.Name(method.Name, instance.Arguments);
         }
         else if(UnionSpecialization.Current() is { } enclosing && UnionSpecialization.CollidingName(method, enclosing) is { } renamed)
@@ -157,6 +156,7 @@ internal static class MethodEmitter
     {
         return Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList)
             ? [.. monomorph.Parameters(method.TypeParametersList)]
+            : UnionSpecialization.CurrentMethod() is { } instance && ReferenceEquals(instance.Method, method) ? []
             : method.TypeParametersList;
     }
 

@@ -102,7 +102,7 @@ internal sealed partial class Origins
         return expression switch
         {
             _ when TaskSources.Fresh(expression) || TaskSources.Consumed(expression) => Origin.Own,
-            NewExpression allocation when IsView(allocation.Type) => Origin.External,
+            NewExpression allocation when IsView(allocation.Type) && !OwnedSlots.IsOwnedValue(allocation.Type) => Origin.External,
             NewExpression allocation => ThisTiers.IsValue(allocation.Type) || !LocalOwnership.Retains(allocation) ? Origin.Own : Origin.External,
             CloneExpression clone => OfClone(clone),
             ArrayCreationExpression or ArrayLiteralExpression or TupleLiteralExpression

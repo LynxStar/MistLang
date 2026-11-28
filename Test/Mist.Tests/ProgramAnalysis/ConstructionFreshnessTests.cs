@@ -1,0 +1,80 @@
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.OwnedSlotFragments;
+
+namespace Mist.Tests.ProgramAnalysis;
+
+/// <summary>
+/// ownership-v3 Requirement 1.3: a construction of an owned value is owned from its creation, so it is fresh wherever its
+/// constructor keeps <c>this</c> private (<see cref="ThisEscapes"/>), and a construction of a ref struct of an owned type is
+/// no view of another value (<see cref="Origins"/>).
+/// </summary>
+[Trait("Tier", "2")]
+public sealed class ConstructionFreshnessTests
+{
+    private static readonly IMistType Void = HandBuiltModel.Struct("Void");
+
+    [Theory]
+    [InlineData("stores a construction into this whole", false)]
+    [InlineData("stores into this what a member with no body returns for it", true)]
+    [InlineData("moves this into an owned parameter inside a local function it calls", false)]
+    [InlineData("runs a member with no body on this inside a local function it calls", true)]
+    public void AConstructionIsFreshWhereItsConstructorKeepsThisPrivate(string constructor, bool retains)
+    {
+        var grip = Linear(HandBuiltModel.Struct("Grip"));
+        var peek = new Method("Peek", grip, [], DeclarationFragments.Public) { DeclaringType = grip };
+        var take = Static("Take", Void, Parameter("g", grip, OwnershipKind.Owned));
+        var plain = new Constructor("Grip", grip, [], DeclarationFragments.Public) { DeclaringType = grip, Body = HandBuiltModel.Block() };
+        var statements = constructor switch
+        {
+            "stores a construction into this whole" => [Run(Assign(This(grip), new NewExpression(HandBuiltModel.Node(), grip, [], plain, [], [])))],
+            "stores into this what a member with no body returns for it" => [Run(Assign(This(grip), CallOn(This(grip), peek)))],
+            "moves this into an owned parameter inside a local function it calls" => Local(Pass(take, This(grip))),
+            _ => Local(CallOn(This(grip), peek)),
+        };
+        var make = new Constructor("Grip", grip, [new Parameter("b", Void)], DeclarationFragments.Public) { DeclaringType = grip, Body = HandBuiltModel.Block(statements) };
+        grip.ConstructorsList.AddRange([plain, make]);
+        grip.MethodsList.Add(peek);
+
+        Assert.Equal(retains, LocalOwnership.Retains(new NewExpression(HandBuiltModel.Node(), grip, [], make, [], [])));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AConstructionOfARefStructIsOwnedOnlyWhereItsTypeIsOwned(bool linear)
+    {
+        var lease = HandBuiltModel.Struct("Lease");
+        lease.Modifiers = new MemberModifiers { IsRef = true, Discipline = linear ? SubstructuralDiscipline.Linear : SubstructuralDiscipline.None };
+        var made = new NewExpression(HandBuiltModel.Node(), lease, [], null, [], []);
+        var body = HandBuiltModel.Block(Run(made));
+
+        Assert.Equal(linear ? Origin.Own : Origin.External, new Origins(body, member: null, ScopeKind.Readonly).Of(made));
+    }
+
+    private static StructType Linear(StructType type)
+    {
+        type.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        return type;
+    }
+
+    private static Statement[] Local(Expression use)
+    {
+        var function = new Method("K", Void, [], default) { Body = HandBuiltModel.Block(Run(use)) };
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), function), [], Void, function, []);
+        return [new LocalFunctionStatement(function, []), Run(call)];
+    }
+
+    private static InvocationExpression Pass(Method method, params Expression[] arguments)
+    {
+        return new InvocationExpression(
+            HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method), arguments, method.ReturnType, method,
+            [.. method.ParametersList.Select(parameter => parameter.Type)]);
+    }
+}

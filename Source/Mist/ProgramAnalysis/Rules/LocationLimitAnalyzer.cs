@@ -1,0 +1,75 @@
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.ProgramAnalysis.Rules;
+
+/// <summary>
+/// The C# backend's stand-ins for a value it must hold by location where it cannot (<see cref="LentLocationDecision"/>):
+/// a context value installed or read by location, and a ref struct local async code would hold across an await.
+/// </summary>
+internal sealed class LocationLimitAnalyzer : IProgramAnalyzer
+{
+    public string Id => "ownership-borrow-checking";
+
+    public void Analyze(AnalysisContext context)
+    {
+        foreach(var node in context.Nodes)
+        {
+            if(node is WithBlockStatement scope && LentLocationDecision.Installed(scope) is { } reason && scope.Value.Node is { } at)
+            {
+                context.Report(
+                    ProgramAnalysisDiagnostics.LentLocationUnsupported, at, [scope.Value],
+                    new NameValue(scope.Binding?.Name ?? OwnershipFlow.Spelled(scope.Value) ?? scope.KeyType.Name), new EnumValue(reason));
+            }
+        }
+
+        foreach(var root in context.Bodies)
+        {
+            JudgeAsync(context, root.Root, root.Member is Method { Modifiers.IsAsync: true });
+        }
+
+        var methods = context.Types.OfType<MemberType>().SelectMany(type => type.EnumerateDelegates())
+            .Concat(context.Extensions.SelectMany(block => block.MethodsList))
+            .Concat(context.Nodes.OfType<LocalFunctionStatement>().Select(local => local.Function));
+
+        foreach(var method in methods)
+        {
+            foreach(var binding in method.ContextBindingsList)
+            {
+                if(LentLocationDecision.Bound(binding) is { } unsupported && (binding.Node ?? method.DeclarationNode) is { } at)
+                {
+                    context.Report(ProgramAnalysisDiagnostics.LentLocationUnsupported, at, [], new NameValue(binding.Identifier), new EnumValue(unsupported));
+                }
+            }
+        }
+    }
+
+    private static void JudgeAsync(AnalysisContext context, object node, bool asynchronous)
+    {
+        if(asynchronous && node is Block block)
+        {
+            for(var i = 0; i < block.Statements.Count; i++)
+            {
+                if(LentLocationDecision.AsyncRegion(block.Statements, i) is (_, { } reason) && block.Statements[i] is LocalDeclarationStatement { Local: var local } declaration
+                    && (local.DeclarationNode ?? declaration.Initializer?.Node) is { } at)
+                {
+                    context.Report(ProgramAnalysisDiagnostics.LentLocationInAsync, at, [], new NameValue(local.Name), new EnumValue(reason));
+                }
+            }
+        }
+
+        foreach(var child in BodyWalker.ChildrenOf(node))
+        {
+            JudgeAsync(context, child, child switch
+            {
+                LocalFunctionStatement local => local.Function.Modifiers.IsAsync,
+                LambdaExpression lambda => lambda.IsAsync,
+                AsyncBlockExpression => true,
+                _ => asynchronous,
+            });
+        }
+    }
+}

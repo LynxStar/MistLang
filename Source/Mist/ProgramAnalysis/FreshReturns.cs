@@ -205,7 +205,7 @@ internal sealed class FreshReturns(CloneDerivation clones)
 
             return value switch
             {
-                NewExpression allocation => !Origins.IsView(allocation.Type) && (ThisTiers.IsValue(allocation.Type) || !ThisEscapes.Of(allocation)),
+                NewExpression allocation => (!Origins.IsView(allocation.Type) || OwnedTypes.IsOwnedValue(allocation.Type, summaries.clones)) && (ThisTiers.IsValue(allocation.Type) || !ThisEscapes.Of(allocation)),
                 DefaultExpression or ArrayCreationExpression or ArrayLiteralExpression or LiteralExpression or VoidLiteralExpression
                     or InterpolatedStringExpression or AnonymousObjectExpression => true,
                 TupleLiteralExpression tuple => tuple.Elements.All(Fresh),

@@ -110,7 +110,7 @@ internal sealed partial class OwnershipFlow
 
     private void JudgeExchanged(State state, Expression location)
     {
-        if(PlaceOf(location) is not { } place || !Stateful(place) || ThroughRefusedLease(place))
+        if(OwnershipAnalyzer.Unwrapped(location) is LocalReferenceExpression { Local.IsContextBound: true } || PlaceOf(location) is not { } place || !Stateful(place) || ThroughRefusedLease(place))
         {
             return;
         }

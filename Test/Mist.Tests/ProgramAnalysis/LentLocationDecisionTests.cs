@@ -4,6 +4,8 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -150,6 +152,119 @@ public sealed class LentLocationDecisionTests
         var slot = LendingConventionTests.Declared(LendingConventionTests.Type("owned class"), "borrowed ref");
 
         Assert.Null(LentLocationDecision.Awaited([Argument("local"), later], [slot, LendingConventionTests.Declared(Ticket, "frozen")], 0));
+    }
+
+    [Theory]
+    [InlineData("linear struct", true)]
+    [InlineData("affine struct", true)]
+    [InlineData("refined linear struct", true)]
+    [InlineData("owned struct", false)]
+    [InlineData("linear class", false)]
+    [InlineData("linear type parameter", false)]
+    [InlineData("linear ref struct", false)]
+    public void OnlyALinearOrAffineStructTheBackendCanBoxIsAContextValueHeldByLocation(string type, bool expected)
+    {
+        Assert.Equal(expected, LentLocationDecision.InstalledByLocation(Shape(type)));
+    }
+
+    [Theory]
+    [InlineData("construction", "linear struct", null)]
+    [InlineData("construction", "affine struct", null)]
+    [InlineData("local", "linear struct", "a with scope installs a 'linear' or 'affine' struct by location, and the backend can install only a value made for the scope")]
+    [InlineData("local", "owned struct", null)]
+    [InlineData("local", "linear class", null)]
+    [InlineData("local", "linear type parameter", null)]
+    [InlineData("construction", "linear ref struct", "a with scope installs a 'linear' or 'affine' struct by location, and the backend cannot install a ref struct")]
+    public void AWithInstallsALinearOrAffineStructOnlyFromAValueMadeForTheScope(string value, string type, string? expected)
+    {
+        var installed = Shape(type);
+        Expression made = value == "construction"
+            ? new NewExpression(HandBuiltModel.Node(), installed, [], constructor: null, initializer: [], parameterTypes: null)
+            : new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("q", installed));
+
+        Assert.Equal(expected, LentLocationDecision.Installed(new WithBlockStatement(made, HandBuiltModel.Block())));
+    }
+
+    [Theory]
+    [InlineData("linear ref struct", "a context clause reads a 'linear' or 'affine' struct by location, and the backend cannot read a ref struct from the context")]
+    [InlineData("linear struct", null)]
+    public void AContextClauseCannotReadALinearRefStruct(string type, string? expected)
+    {
+        Assert.Equal(expected, LentLocationDecision.Bound(new ContextBinding(Shape(type), "g")));
+    }
+
+    [Theory]
+    [InlineData("used before the first await", 1, false)]
+    [InlineData("never used", 0, false)]
+    [InlineData("used after an await", 3, true)]
+    [InlineData("used where it awaits", 1, true)]
+    public void ARefStructLocalInAsyncCodeIsReleasedAfterItsLastUseBeforeTheFirstAwait(string shape, int end, bool refused)
+    {
+        var lease = Shape("linear ref struct");
+        var l = new LocalVariable("l", lease);
+        var statements = new List<Statement> { new LocalDeclarationStatement(l, new NewExpression(HandBuiltModel.Node(), lease, [], constructor: null, initializer: [], parameterTypes: null)) };
+        statements.AddRange(shape switch
+        {
+            "used before the first await" => [Use(l), Awaiting(), Plain()],
+            "never used" => [Awaiting(), Plain()],
+            "used after an await" => [Plain(), Awaiting(), Use(l)],
+            _ => [Use(l, awaits: true)],
+        });
+
+        var region = LentLocationDecision.AsyncRegion(statements, 0);
+
+        Assert.Equal(end, region?.End);
+        Assert.Equal(refused, region?.Refusal is not null);
+    }
+
+    [Theory]
+    [InlineData("a statement list with no await", "linear ref struct")]
+    [InlineData("an await inside a lambda", "linear ref struct")]
+    [InlineData("a linear class", "linear class")]
+    [InlineData("a linear struct", "linear struct")]
+    public void OnlyARefStructLocalWithAnAwaitLaterInItsBlockIsJudged(string shape, string type)
+    {
+        var held = Shape(type);
+        var l = new LocalVariable("l", held);
+        Statement later = shape switch
+        {
+            "a statement list with no await" => Plain(),
+            "an await inside a lambda" => new ExpressionStatement(new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(Awaiting()), false, held)),
+            _ => Awaiting(),
+        };
+
+        Assert.Null(LentLocationDecision.AsyncRegion([new LocalDeclarationStatement(l, null), later, Use(l)], 0));
+    }
+
+    private static IMistType Shape(string type)
+    {
+        if(type != "linear ref struct")
+        {
+            return LendingConventionTests.Type(type);
+        }
+
+        var lease = (StructType)LendingConventionTests.Type("linear struct");
+        lease.Modifiers = lease.Modifiers with { IsRef = true };
+        return lease;
+    }
+
+    private static ExpressionStatement Use(LocalVariable local, bool awaits = false)
+    {
+        var take = new Method("Take", Ticket, [new Parameter("l", local.Type)], DeclarationFragments.Public with { IsStatic = true, IsAsync = awaits });
+        return new ExpressionStatement(new InvocationExpression(
+            HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), take), [new LocalReferenceExpression(HandBuiltModel.Node(), local)], Ticket, take, [local.Type]));
+    }
+
+    private static ExpressionStatement Awaiting()
+    {
+        var work = new Method("Work", Ticket, [], DeclarationFragments.Public with { IsStatic = true, IsAsync = true });
+        return new ExpressionStatement(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), work), [], Ticket, work, []));
+    }
+
+    private static ExpressionStatement Plain()
+    {
+        var log = new Method("Log", Ticket, [], DeclarationFragments.Public with { IsStatic = true });
+        return new ExpressionStatement(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), log), [], Ticket, log, []));
     }
 
     private static Expression Argument(string shape)

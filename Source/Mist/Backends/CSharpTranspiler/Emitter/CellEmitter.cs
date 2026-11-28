@@ -60,7 +60,18 @@ internal static class CellEmitter
 
     public static string Read(LocalVariable local)
     {
-        return Holds(local) ? $"{LocalNames.Of(local)}.Value" : LocalNames.Of(local);
+        return Holds(local) ? $"{LocalNames.Of(local)}.Value"
+            : local.IsContextBound && LentLocationDecision.InstalledByLocation(local.Type) ? Installed(local.Type, LocalNames.Of(local))
+            : LocalNames.Of(local);
+    }
+
+    /// <summary>
+    /// A context value held by location (<see cref="LentLocationDecision.InstalledByLocation"/>) is read in the box the
+    /// context holds it in, so a change made through any of its bindings reaches the one value the <c>with</c> scope releases.
+    /// </summary>
+    public static string Installed(IMistType type, string box)
+    {
+        return $"System.Runtime.CompilerServices.Unsafe.Unbox<{TypeNameEmitter.Emit(type)}>({box})";
     }
 
     public static LocalVariable? ExtensionReceiver => extensionReceiver?.Local;

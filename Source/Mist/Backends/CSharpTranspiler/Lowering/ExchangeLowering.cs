@@ -52,7 +52,7 @@ internal static class ExchangeLowering
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("public static T Replace<T>(T value, ref T slot) where T : allows ref struct");
+            writer.WriteLine("public static T Replace<T>(T value, scoped ref T slot) where T : allows ref struct");
             using(writer.Block())
             {
                 writer.WriteLine("var old = slot;");

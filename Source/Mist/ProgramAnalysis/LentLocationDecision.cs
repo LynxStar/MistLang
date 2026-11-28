@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -75,6 +76,102 @@ internal static class LentLocationDecision
             && SlotBorrowArguments.DeclaredType(location) is var declared && declared is not ErrorType && SlotBorrowArguments.TypeDiffers(declared, type))
             ? "its declared type is not the parameter's"
             : null;
+    }
+
+    public static bool InstalledByLocation(IMistType key)
+    {
+        return LendingConvention.Located(key) && Requirement.Unrefined(key) is not TypeParameter && !RefStructs.Is(key);
+    }
+
+    public static string? Installed(WithBlockStatement scope)
+    {
+        if(!LendingConvention.Located(scope.KeyType) || Requirement.Unrefined(scope.KeyType) is TypeParameter)
+        {
+            return null;
+        }
+
+        return RefStructs.Is(scope.KeyType) ? "a with scope installs a 'linear' or 'affine' struct by location, and the backend cannot install a ref struct"
+            : FreshLeaves.All(scope.Value) ? null
+            : "a with scope installs a 'linear' or 'affine' struct by location, and the backend can install only a value made for the scope";
+    }
+
+    public static string? Bound(ContextBinding binding)
+    {
+        return LendingConvention.Located(binding.ContextType) && RefStructs.Is(binding.ContextType)
+            ? "a context clause reads a 'linear' or 'affine' struct by location, and the backend cannot read a ref struct from the context"
+            : null;
+    }
+
+    /// <summary>
+    /// A <c>linear</c> or <c>affine</c> ref struct local declared at <paramref name="index"/> in async code, when a later statement
+    /// of its block may suspend: the last statement before that one that uses it, which its release follows, or the reason it
+    /// cannot be released before the first suspension. C# holds no ref struct across an await, and a release at the end of the
+    /// scope would hold it across every await that comes before.
+    /// </summary>
+    public static (int End, string? Refusal)? AsyncRegion(IReadOnlyList<Statement> statements, int index)
+    {
+        if(statements[index] is not LocalDeclarationStatement { Local: var local } || !RefStructs.Is(local.Type)
+            || OwnedTypes.DisciplineOf(local.Type) == SubstructuralDiscipline.None)
+        {
+            return null;
+        }
+
+        var suspending = index + 1;
+        while(suspending < statements.Count && !Suspends(statements[suspending]))
+        {
+            suspending++;
+        }
+
+        if(suspending == statements.Count)
+        {
+            return null;
+        }
+
+        for(var at = suspending; at < statements.Count; at++)
+        {
+            if(Uses(statements[at], local))
+            {
+                return (at, "a 'linear' or 'affine' ref struct local is used after an await, so it cannot be released before it");
+            }
+        }
+
+        var end = index;
+        for(var at = index + 1; at < suspending; at++)
+        {
+            if(Uses(statements[at], local))
+            {
+                end = at;
+            }
+        }
+
+        return (end, null);
+    }
+
+    private static bool Uses(Statement statement, LocalVariable local)
+    {
+        return BodyWalker.DescendantsAndSelf(statement).OfType<LocalReferenceExpression>().Any(read => ReferenceEquals(read.Local, local));
+    }
+
+    private static bool Suspends(Statement statement)
+    {
+        var pending = new Stack<object>([statement]);
+        while(pending.TryPop(out var node))
+        {
+            if(node is Expression expression && (TaskResult.Awaits(expression.Type) || expression is InvocationExpression { Method.Modifiers.IsAsync: true }))
+            {
+                return true;
+            }
+
+            if(node is not (LambdaExpression or LocalFunctionStatement or AsyncBlockExpression))
+            {
+                foreach(var child in BodyWalker.ChildrenOf(node))
+                {
+                    pending.Push(child);
+                }
+            }
+        }
+
+        return false;
     }
 
     public static string? Assigned(Expression target, Expression? value)

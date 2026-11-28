@@ -207,6 +207,13 @@ internal static class ThisEscapes
                 case FunctionReferenceExpression { Method.Modifiers.IsStatic: false, Receiver: var receiver } when receiver is null || IsThisOrAlias(receiver):
                     return true;
 
+                case AssignmentExpression { Target: ThisExpression } store:
+                    return Leaks(store.Value, store);
+
+                // A local function's body is walked where it is declared, by this walker, so its uses of this are judged as this member's.
+                case InvocationExpression { Receiver: MethodReferenceExpression, Method: { DeclaringType: null, DeclaringBlock: null, Body: not null } }:
+                    break;
+
                 case InvocationExpression { Method: { Modifiers.IsStatic: false } method } call when ThisTiers.ReceiverOf(call) is not { } receiver || IsThisOrAlias(receiver):
                     pending.Push((method, null));
                     break;

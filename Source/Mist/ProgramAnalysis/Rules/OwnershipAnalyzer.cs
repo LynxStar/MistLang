@@ -97,21 +97,33 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
 
     internal static bool Refused(AnalysisContext context, Expression value)
     {
-        return Unrefused(context, value) is [];
+        return Unrefused(context, value, consumed: false) is [];
     }
 
-    internal static IReadOnlyList<Expression> Unrefused(AnalysisContext context, Expression value)
+    /// <summary>
+    /// A consumed value also leaves out a context binding of a <c>linear</c> or <c>affine</c> type: its <c>with</c> scope keeps the
+    /// value, so the ownership flow refuses every use that would consume it (MIST0479).
+    /// </summary>
+    internal static IReadOnlyList<Expression> Unrefused(AnalysisContext context, Expression value, bool consumed = true)
     {
         var root = context.RootOf(value) ?? value;
         var refused = RefusedLeaves.For(root, context);
 
-        if(refused.Contains(Unwrapped(value)))
+        if(refused.Contains(Unwrapped(value)) || (consumed && IsInstalledContext(value)))
         {
             return [];
         }
 
         var leaves = LocalOwnership.For(root).Selected(value).ToList();
-        return leaves.Exists(refused.Contains) ? [.. leaves.Where(leaf => !refused.Contains(leaf))] : [value];
+        return leaves.Exists(leaf => refused.Contains(leaf) || (consumed && IsInstalledContext(leaf)))
+            ? [.. leaves.Where(leaf => !refused.Contains(leaf) && !(consumed && IsInstalledContext(leaf)))]
+            : [value];
+    }
+
+    private static bool IsInstalledContext(Expression value)
+    {
+        return Unwrapped(value) is LocalReferenceExpression { Local: { IsContextBound: true } bound }
+            && Substructural(bound.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine;
     }
 
     internal static bool YieldsOwned(Expression value, Method? method, Origins origins)

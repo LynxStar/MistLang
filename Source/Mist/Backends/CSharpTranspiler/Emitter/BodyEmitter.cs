@@ -163,7 +163,9 @@ internal static partial class BodyEmitter
                 ? $"MistContext.Peek({held})"
                 : $"MistContext.Peek<{TypeNameEmitter.EmitContextKey(binding.ContextType)}>()";
 
-            writer.WriteLine($"var {IdentifierSpelling.Of(binding.Identifier)} = ({type}){peek};");
+            writer.WriteLine(LentLocationDecision.InstalledByLocation(binding.ContextType)
+                ? $"var {IdentifierSpelling.Of(binding.Identifier)} = {peek};"
+                : $"var {IdentifierSpelling.Of(binding.Identifier)} = ({type}){peek};");
         }
     }
 
@@ -280,6 +282,12 @@ internal static partial class BodyEmitter
                 var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics);
                 EndOwnStatement(declaration, writer);
                 var released = CompletedFirst(declaration.Local) + Released(LocalNames.Of(declaration.Local), declaration.Local.Type);
+                if(!blockingAwaits && RefStructs.Is(declaration.Local.Type))
+                {
+                    EmitHeldRefStruct(statements, i, [(guard, released)], writer, diagnostics);
+                    return;
+                }
+
                 EmitWrapped([(guard, released)], 0, () => EmitStatements(statements, i + 1, writer, diagnostics), writer);
                 return;
             }
@@ -726,7 +734,9 @@ internal static partial class BodyEmitter
         var keyed = ContextKeyWitnesses.Held(withBlock.KeyType);
         var type = keyed ?? TypeNameEmitter.EmitContextKey(withBlock.KeyType);
 
-        EmitSequenced(withBlock.Value, $"var {bound} = ", writer, diagnostics);
+        var located = LentLocationDecision.InstalledByLocation(withBlock.KeyType);
+        EmitSequenced(withBlock.Value, located ? $"object {bound} = " : $"var {bound} = ", writer, diagnostics);
+        var held = located ? CellEmitter.Installed(withBlock.KeyType, bound) : bound;
         var plan = LifetimeLowering.Active;
         var owning = binding is not null && plan.Covers(binding) ? binding : null;
         var flag = owning is null ? null : LifetimeLowering.Flag(owning, owned: true, writer);
@@ -745,20 +755,20 @@ internal static partial class BodyEmitter
         {
             writer.WriteLine(keyed is null ? $"MistContext.Pop<{type}>();" : $"MistContext.Pop({type});");
 
-            if(plan.ReleaseAt(withBlock) is var (held, release))
+            if(plan.ReleaseAt(withBlock) is var (holder, release))
             {
-                EmitScopeRelease(held, release, withBlock.Value, writer, full: true);
+                EmitScopeRelease(holder, release, withBlock.Value, writer, full: true);
             }
             else if(owning is not null)
             {
                 if(plan.ReleaseOf(owning) is not LifetimeRelease.None)
                 {
-                    EmitGuarded(flag, $"{DropInsertion.DropChain(bound, withBlock.Value.Type)};", writer);
+                    EmitGuarded(flag, $"{DropInsertion.DropChain(held, withBlock.Value.Type)};", writer);
                 }
             }
             else if(!(plan.Ownership?.IsView(withBlock.Value) ?? LifetimeOwners.IsView(withBlock.Value)) && DropInsertion.ReleasesInstalled(withBlock.Value.Type))
             {
-                writer.WriteLine($"{DropInsertion.DropChain(bound, withBlock.Value.Type)};");
+                writer.WriteLine($"{DropInsertion.DropChain(held, withBlock.Value.Type)};");
             }
         }
     }

@@ -36,9 +36,15 @@ internal static class OwnedProvenance
             return source;
         }
 
+        if(target == OwnershipKind.Owned && source is SwitchExpression or CoalesceExpression
+            && OwnershipAnalyzer.Selected(source).Any(Owns) && !OwnershipAnalyzer.Selected(source).All(Owns))
+        {
+            return Leafwise(clones, source, into, lifted: false);
+        }
+
         if(!Clonable(clones, source.Type))
         {
-            return target == OwnershipKind.Owned && !Selects(source, Owns)
+            return target == OwnershipKind.Owned && !Selects(Unwrapped(source), Owns)
                 && ResultTransfers.Discipline(source.Type) == SubstructuralDiscipline.None
                 && OwnedStructCopies.Of(source.Type, clones).Required
                     ? Pending(new CloneExpression(source.Node, source, copiesOwnedFields: true), into, clones)
@@ -49,6 +55,37 @@ internal static class OwnedProvenance
             ? Pending(new CloneExpression(source.Node, source), into, clones)
             : source
             ;
+    }
+
+    /// <summary>
+    /// A selection that may yield a value it owns moves that value, so each leaf gets its own treatment: a lease is cloned
+    /// where it is selected, and a leaf on the left of <c>??</c> is cloned lifted, only when it holds a value.
+    /// </summary>
+    private static Expression Leafwise(CloneDerivation clones, Expression value, LocalVariable? into, bool lifted)
+    {
+        switch(value)
+        {
+            case SwitchExpression choice:
+                return new SwitchExpression(choice.Node, choice.Scrutinee,
+                    [.. choice.Arms.Select(arm => new SwitchArm(arm.Node, arm.Pattern, arm.Guard, Leafwise(clones, arm.Result, into, lifted)))], choice.Type);
+
+            case CoalesceExpression coalesce:
+                return new CoalesceExpression(coalesce.Node, Leafwise(clones, coalesce.Left, into, lifted: true), Leafwise(clones, coalesce.Right, into, lifted), coalesce.Type);
+        }
+
+        if(Owns(value))
+        {
+            return value;
+        }
+
+        if(!lifted || OptionalUnion.InnerType(value.Type) is not { } inner)
+        {
+            return At(clones, OwnershipKind.Owned, value, into: into);
+        }
+
+        return OwnedTypes.IsCopyable(inner, clones) || !Clonable(clones, inner) || (into is null && ReadsSlot(value) && !ThisTiers.IsValue(inner))
+            ? value
+            : Pending(new CloneExpression(value.Node, value), into, clones);
     }
 
     private static CloneExpression Pending(CloneExpression clone, LocalVariable? into, CloneDerivation clones)
@@ -194,7 +231,7 @@ internal static class OwnedProvenance
     {
         return source switch
         {
-            NewExpression or CloneExpression or ArrayCreationExpression or ReplaceExpression or TupleLiteralExpression => true,
+            NewExpression or CloneExpression or ArrayCreationExpression or ReplaceExpression or TupleLiteralExpression or VoidLiteralExpression or DefaultExpression => true,
 
             // An EXPLICIT clone is owned provenance, so a written `x.Clone()` assigned to an owned
             // binding is not copied a second time.

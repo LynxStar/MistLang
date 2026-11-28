@@ -111,7 +111,7 @@ public sealed class OwnedProvenanceTests
 
         var bound = OwnedProvenance.At(NoClones, OwnershipKind.Owned, slots.Value(source));
 
-        Assert.Equal(cloned, bound is CloneExpression);
+        Assert.Equal(cloned, Clones(bound));
     }
 
     [Theory]
@@ -127,7 +127,7 @@ public sealed class OwnedProvenanceTests
 
         var bound = OwnedProvenance.At(NoClones, OwnershipKind.Owned, slots.Value(source));
 
-        Assert.Equal(cloned, bound is CloneExpression);
+        Assert.Equal(cloned, Clones(bound));
     }
 
     [Theory]
@@ -187,7 +187,28 @@ public sealed class OwnedProvenanceTests
 
         var bound = OwnedProvenance.At(NoClones, OwnershipKind.Owned, slots.Choice(source));
 
-        Assert.Equal(cloned, bound is CloneExpression);
+        Assert.Equal(cloned, Clones(bound));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("an optional lease and a construction", "lifted fresh")]
+    [InlineData("a lease and a construction", "clone fresh")]
+    [InlineData("an owned local and a lease", "owned clone")]
+    [InlineData("a nested selection", "clone fresh fresh")]
+    [InlineData("a chain of optional leases and a construction", "lifted lifted fresh")]
+    [InlineData("a field and a construction", "slot fresh")]
+    [InlineData("an optional lease of a type with no Clone and a construction", "lease fresh")]
+    [InlineData("two leases", "whole")]
+    [InlineData("two constructions", "fresh fresh")]
+    public void ASelectionThatMayYieldAnOwnedValueClonesOnlyItsLeaseLeaves(string source, string leaves)
+    {
+        var slots = new Selections();
+        var value = slots.Mixed(source);
+
+        var bound = OwnedProvenance.At(NoClones, OwnershipKind.Owned, value);
+
+        Assert.Equal(leaves, Leaves(bound));
     }
 
     [Fact]
@@ -424,6 +445,53 @@ public sealed class OwnedProvenanceTests
         Assert.Equal(OwnershipKind.Owned, OwnedProvenance.OwnershipOf(target, f.Clones()));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("an absent optional struct", false)]
+    [InlineData("a default optional struct", false)]
+    [InlineData("a default class", false)]
+    [InlineData("a frozen optional struct", true)]
+    [InlineData("a frozen class", true)]
+    public void AnAbsentOrDefaultValueIsFreshAndIsNeitherCopiedNorClonedAtAnOwnedDestination(string source, bool copied)
+    {
+        var gear = HandBuiltModel.OwnedClass("Gear");
+        gear.MethodsList.Add(new Method("Clone", gear, [], new MemberModifiers { IsOwned = true }) { DeclaringType = gear });
+        var pack = MistStruct("Pack");
+        pack.FieldsList.Add(new Field("Part", gear, OwnershipKind.Unrestricted, default) { DeclaringType = pack });
+        var optional = new UnionType([pack, new ClassType("Void", "Standard", new Scope(null), null, null)]);
+        Expression value = source switch
+        {
+            "an absent optional struct" => new ImplicitConversionExpression(HandBuiltModel.Node(), new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, optional), optional, []),
+            "a default optional struct" => new DefaultExpression(HandBuiltModel.Node(), optional),
+            "a default class" => new DefaultExpression(HandBuiltModel.Node(), gear),
+            "a frozen optional struct" => new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("p", optional) { Ownership = OwnershipKind.Frozen }),
+            _ => new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("p", gear) { Ownership = OwnershipKind.Frozen }),
+        };
+
+        var bound = OwnedProvenance.At(NoClones, OwnershipKind.Owned, value);
+
+        Assert.Equal(copied, bound is CloneExpression);
+        Assert.Equal(!copied, ReferenceEquals(bound, value));
+    }
+
+    private static bool Clones(Expression bound)
+    {
+        return bound is CloneExpression || OwnershipAnalyzer.Selected(bound).Any(leaf => leaf is CloneExpression);
+    }
+
+    private static string Leaves(Expression bound)
+    {
+        return bound is CloneExpression ? "whole" : string.Join(" ", OwnershipAnalyzer.Selected(bound).Select(leaf => leaf switch
+        {
+            CloneExpression { IsLifted: true } => "lifted",
+            CloneExpression => "clone",
+            NewExpression => "fresh",
+            LocalReferenceExpression { Local.Ownership: OwnershipKind.Owned } => "owned",
+            MemberAccessExpression => "slot",
+            _ => "lease",
+        }));
+    }
+
     private static StructType MistStruct(string name)
     {
         return new StructType(name, "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()) { Modifiers = new MemberModifiers { IsOwned = true } };
@@ -469,6 +537,44 @@ public sealed class OwnedProvenanceTests
         }
 
         public ClassType Gear { get; } = HandBuiltModel.OwnedClass("Gear");
+
+        public Expression Mixed(string source)
+        {
+            var bare = HandBuiltModel.OwnedClass("Bare");
+            return source switch
+            {
+                "an optional lease and a construction" => Coalesce(Lease(Optional(Gear)), Fresh()),
+                "a lease and a construction" => Switch(Lease(Gear), Fresh()),
+                "an owned local and a lease" => Switch(new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("o", Gear) { Ownership = OwnershipKind.Owned }), Lease(Gear)),
+                "a nested selection" => Switch(Switch(Lease(Gear), Fresh()), Fresh()),
+                "a chain of optional leases and a construction" => Coalesce(new CoalesceExpression(HandBuiltModel.Node(), Lease(Optional(Gear)), Lease(Optional(Gear)), Optional(Gear)), Fresh()),
+                "a field and a construction" => Coalesce(Field(new ThisExpression(HandBuiltModel.Node(), holder)), Fresh()),
+                "an optional lease of a type with no Clone and a construction" => new CoalesceExpression(HandBuiltModel.Node(), Lease(Optional(bare)), new NewExpression(HandBuiltModel.Node(), bare, [], null, [], []), bare),
+                "two leases" => Switch(Lease(Gear), Lease(Gear)),
+                _ => Switch(Fresh(), Fresh()),
+            };
+        }
+
+        private static UnionType Optional(IMistType member)
+        {
+            return new UnionType([member, new ClassType("Void", "Standard", new Scope(null), null, null)]);
+        }
+
+        private static LocalReferenceExpression Lease(IMistType type)
+        {
+            return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("p", type)
+            {
+                Ownership = OwnershipKind.Frozen,
+                Parameter = new Parameter("p", type, new ParameterModifier(false, false, OwnershipKind.Frozen)),
+            });
+        }
+
+        private SwitchExpression Switch(Expression first, Expression second)
+        {
+            return new SwitchExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(Gear, 0),
+                [new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), Gear, null), null, first),
+                    new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), Gear, null), null, second)], Gear);
+        }
 
         public Expression Choice(Expression leaf)
         {

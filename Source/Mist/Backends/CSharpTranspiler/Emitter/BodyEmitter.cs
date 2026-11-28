@@ -1181,6 +1181,10 @@ internal static partial class BodyEmitter
                 StructCopyEmitter.EmitExpression(copy, writer, diagnostics);
                 break;
 
+            case CloneExpression lifted when lifted.IsLifted:
+                writer.Append(LiftedCloneEmitter.Render(lifted, diagnostics));
+                break;
+
             case CloneExpression clone when IntrinsicCalls.ClonesAsItself(clone.Source.Type):
                 EmitExpression(clone.Source, writer, diagnostics);
                 break;

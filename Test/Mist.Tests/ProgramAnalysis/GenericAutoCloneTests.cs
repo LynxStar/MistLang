@@ -61,6 +61,18 @@ public sealed class GenericAutoCloneTests
     }
 
     [Theory]
+    [InlineData("an optional", true)]
+    [InlineData("a wider union", false)]
+    public void TheCloneOfAnOptionalIsTheCloneOfTheValueItMayHold(string shape, bool slot)
+    {
+        var t = Parameter("owned, IClonable<T>");
+        var none = f.Model.Type("Void");
+        var held = shape == "an optional" ? new UnionType([t, none]) : new UnionType([t, CloneFragments.Class("Other", owned: true), none]);
+
+        Assert.Equal(slot ? f.Slot : null, PurityJudge.CloneOf(held));
+    }
+
+    [Theory]
     [InlineData(ThisTier.Borrowed, ThisTier.Borrowed)]
     [InlineData(ThisTier.Frozen, ThisTier.Frozen)]
     [InlineData(ThisTier.Owned, ThisTier.None)]

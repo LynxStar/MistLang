@@ -70,6 +70,22 @@ public sealed class CloneSynthesisTests
     }
 
     [Fact]
+    public void EachClassOfADerivingHierarchyGetsACloneReturningItsOwnClass()
+    {
+        var engine = Class("Engine");
+        engine.Modifiers = DeclarationFragments.Public with { IsOwned = true };
+        Hold(engine, "Rpm", int32);
+        var turbo = Class("Turbo");
+        turbo.BaseType = engine;
+        Hold(turbo, "Boost", int32);
+
+        Synthesize();
+
+        Assert.Same(engine, engine.DerivedClone?.ReturnType);
+        Assert.Same(turbo, turbo.DerivedClone?.ReturnType);
+    }
+
+    [Fact]
     public void AGenericDefinitionReturnsItselfOverItsOwnParameters()
     {
         var box = Class("Box");

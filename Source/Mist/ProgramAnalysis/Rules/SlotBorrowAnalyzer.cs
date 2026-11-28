@@ -71,14 +71,13 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
         {
             foreach(var parameter in callable.ParametersList)
             {
-                ReportDeclared(context, parameter, LentLocationDecision.Declared(parameter, callable), callable.Modifiers.IsAsync);
+                ReportDeclared(context, parameter, LentLocationDecision.Declared(parameter, callable));
             }
 
-            if(callable is { Modifiers.IsAsync: true, Body: not null, DeclarationNode: { } at } && StructReceivers.Changes(callable, tiers))
+            if(callable is { Body: not null, DeclarationNode: { } at } && LentLocationDecision.CelledReceiver(callable, tiers) is { } reason)
             {
                 context.Report(
-                    ProgramAnalysisDiagnostics.LentLocationInAsync, at, [], new NameValue(callable.DeclaringBlock?.Receiver?.Name ?? "this"),
-                    new EnumValue("an async member cannot change its struct receiver, which is the caller's location"));
+                    ProgramAnalysisDiagnostics.LentLocationInAsync, at, [], new NameValue(callable.DeclaringBlock?.Receiver?.Name ?? "this"), new EnumValue(reason));
             }
         }
 
@@ -86,7 +85,7 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
         {
             foreach(var parameter in indexer.ParametersList)
             {
-                ReportDeclared(context, parameter, LentLocationDecision.Declared(parameter, indexer), asynchronous: false);
+                ReportDeclared(context, parameter, LentLocationDecision.Declared(parameter, indexer));
             }
         }
 
@@ -127,20 +126,11 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void ReportDeclared(AnalysisContext context, Parameter parameter, string? unsupported, bool asynchronous)
+    private static void ReportDeclared(AnalysisContext context, Parameter parameter, string? unsupported)
     {
-        if(parameter.DeclarationNode is not { } at)
-        {
-            return;
-        }
-
-        if(unsupported is not null)
+        if(parameter.DeclarationNode is { } at && unsupported is not null)
         {
             context.Report(ProgramAnalysisDiagnostics.LentLocationUnsupported, at, [], new NameValue(parameter.Name), new EnumValue(unsupported));
-        }
-        else if(asynchronous && LentLocationDecision.Asynchronous(parameter) is { } reason)
-        {
-            context.Report(ProgramAnalysisDiagnostics.LentLocationInAsync, at, [], new NameValue(parameter.Name), new EnumValue(reason));
         }
     }
 
@@ -167,6 +157,12 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
                 context.Report(
                     asynchronous ? ProgramAnalysisDiagnostics.LentLocationInAsync : ProgramAnalysisDiagnostics.LentLocationUnsupported, at, [],
                     new NameValue(subject), new EnumValue(reason));
+            }
+
+            if(node is FunctionReferenceExpression { Method: { } referenced } reference && reference.Node is { } named
+                && LentLocationDecision.CelledValue(referenced, tiers) is { } celled)
+            {
+                context.Report(ProgramAnalysisDiagnostics.LentLocationInAsync, named, [reference], new NameValue(referenced.Name), new EnumValue(celled));
             }
 
             if(node is AsyncExpression { IsLift: true } or AsyncBlockExpression)

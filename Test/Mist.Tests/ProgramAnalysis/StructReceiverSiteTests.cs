@@ -21,7 +21,7 @@ namespace Mist.Tests.ProgramAnalysis;
 /// (ownership-v3 Requirement 7.2): an extension member over an owned struct, copyable or not, held at borrowed is refused on
 /// readonly storage and through a frozen lease; a change through a pattern variable of an owned struct or through a
 /// conditional access reaches a copy; a closure cannot hold a struct's <c>this</c> or a receiver held by location; an async
-/// member cannot change its struct receiver; and a receiver held by location is outside state to a pure or readonly scope.
+/// member that fills a slot cannot change its struct receiver; and a receiver held by location is outside state to a pure or readonly scope.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class StructReceiverSiteTests
@@ -169,10 +169,11 @@ public sealed class StructReceiverSiteTests
     }
 
     [Theory]
-    [InlineData(true, true, "MIST0581")]
-    [InlineData(true, false, null)]
-    [InlineData(false, true, null)]
-    public void AnAsyncMemberCannotChangeItsStructReceiver(bool isAsync, bool changes, string? expected)
+    [InlineData(true, true, false, null)]
+    [InlineData(true, true, true, "MIST0581")]
+    [InlineData(true, false, true, null)]
+    [InlineData(false, true, true, null)]
+    public void AnAsyncMemberChangesItsStructReceiverThroughACellUnlessItFillsASlot(bool isAsync, bool changes, bool fillsSlot, string? expected)
     {
         Statement statement = changes ? Run(Assign(Access(This(gauge), gaugeCount), HandBuiltModel.Literal(f.Int32, 1L))) : Declare(Local("n", f.Int32), Access(This(gauge), gaugeCount));
         var tick = new Method("Tick", f.Void, [], DeclarationFragments.Public with { IsAsync = isAsync })
@@ -182,8 +183,34 @@ public sealed class StructReceiverSiteTests
             DeclarationNode = HandBuiltModel.Node(37),
         };
         gauge.MethodsList.Add(tick);
+        if(fillsSlot)
+        {
+            var slot = new AbstractType("ITick", "Probe", new Scope(null), null, null);
+            slot.MethodsList.Add(new Method("Tick", f.Void, [], DeclarationFragments.Public with { IsAsync = true }) { DeclaringType = slot });
+            gauge.BaseAbstractTypes.Add(slot);
+        }
 
         var found = f.Model.Analyze(new SlotBorrowAnalyzer(), tick.Body, types: [gauge], member: tick);
+
+        Assert.Equal(expected, found.SingleOrDefault()?.Number.Value);
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+    }
+
+    [Theory]
+    [InlineData(true, "MIST0581")]
+    [InlineData(false, null)]
+    public void AnAsyncMemberHoldingItsStructReceiverInACellIsNoValue(bool isAsync, string? expected)
+    {
+        var tick = new Method("Tick", f.Void, [], DeclarationFragments.Public with { IsAsync = isAsync })
+        {
+            DeclaringType = gauge,
+            DeclaredThisTier = ThisTier.Borrowed,
+            Body = HandBuiltModel.Block(Run(Assign(Access(This(gauge), gaugeCount), HandBuiltModel.Literal(f.Int32, 1L)))),
+        };
+        gauge.MethodsList.Add(tick);
+        var bound = new FunctionReferenceExpression(HandBuiltModel.Node(37), Ref(Local("g", gauge)), tick, f.Model.Interner.GetOrCreateFunctionType([], f.Void));
+
+        var found = f.Model.Analyze(new SlotBorrowAnalyzer(), HandBuiltModel.Block(Run(bound)), types: [gauge]);
 
         Assert.Equal(expected, found.SingleOrDefault()?.Number.Value);
         Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));

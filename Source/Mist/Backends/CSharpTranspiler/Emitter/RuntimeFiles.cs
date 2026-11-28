@@ -16,6 +16,7 @@ internal static class RuntimeFiles
         Write(TaskCombinators.Used(), "__Tasks.g.cs", TaskCombinators.Emit, outputDir, emittedFiles);
         Write(InvariantCulture.Used(), "__Invariant.g.cs", InvariantCulture.Emit, outputDir, emittedFiles);
         Write(ExchangeLowering.Used(), "__Exchange.g.cs", ExchangeLowering.Emit, outputDir, emittedFiles);
+        Write(CellEmitter.Used(), "__Cells.g.cs", CellEmitter.Emit, outputDir, emittedFiles);
 
         using(TypeNameEmitter.Oblivious())
         {

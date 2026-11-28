@@ -20,9 +20,14 @@ internal static class ReceiverSpelling
     [ThreadStatic]
     private static bool qualifiesEveryMember;
 
-    public static string This => carried is null ? "this" : Carrier;
+    [ThreadStatic]
+    private static string? spelling;
+
+    public static string This => carried is null ? "this" : spelling ?? Carrier;
 
     public static bool Carries => carried is not null;
+
+    public static bool Celled => carried is not null && spelling is not null;
 
     public static string Qualifier(MemberType? declaringType, bool isStatic)
     {
@@ -31,23 +36,25 @@ internal static class ReceiverSpelling
             return "";
         }
 
-        return (isStatic ? TypeNameEmitter.Emit(UnsafeReach.Closed(declaringType)) : Carrier) + ".";
+        return (isStatic ? TypeNameEmitter.Emit(UnsafeReach.Closed(declaringType)) : This) + ".";
     }
 
-    public static IDisposable Enter(IMistType type, bool qualifiesEveryMember = false)
+    public static IDisposable Enter(IMistType type, bool qualifiesEveryMember = false, string? spelled = null)
     {
-        var scope = new Scope(carried, ReceiverSpelling.qualifiesEveryMember);
+        var scope = new Scope(carried, ReceiverSpelling.qualifiesEveryMember, spelling);
         carried = type;
         ReceiverSpelling.qualifiesEveryMember = qualifiesEveryMember;
+        spelling = spelled;
         return scope;
     }
 
-    private sealed class Scope(IMistType? outer, bool outerQualifies) : IDisposable
+    private sealed class Scope(IMistType? outer, bool outerQualifies, string? outerSpelling) : IDisposable
     {
         public void Dispose()
         {
             carried = outer;
             qualifiesEveryMember = outerQualifies;
+            spelling = outerSpelling;
         }
     }
 }

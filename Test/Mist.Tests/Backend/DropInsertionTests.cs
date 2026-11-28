@@ -150,6 +150,30 @@ public sealed class DropInsertionTests
             DropInsertion.ReleasedParameters(method, method.Body!, plan));
     }
 
+    [Theory]
+    [InlineData(OwnershipKind.Owned, true)]
+    [InlineData(OwnershipKind.Borrowed, false)]
+    [InlineData(OwnershipKind.Frozen, false)]
+    public void OnlyAParameterItsMemberOwnsIsReleasedByIt(OwnershipKind tier, bool released)
+    {
+        var s = Tiered("s", f.Shared, tier);
+        var method = f.Function("Use", HandBuiltModel.Block(), s);
+
+        Assert.Equal(released, DropInsertion.ReleasedParameters(method, method.Body!, LifetimePlan.Empty).Exists(release => ReferenceEquals(release.Parameter, s)));
+    }
+
+    [Theory]
+    [InlineData(OwnershipKind.Borrowed, true)]
+    [InlineData(OwnershipKind.Frozen, true)]
+    [InlineData(OwnershipKind.Owned, false)]
+    public void AValueLentToABorrowedOrFrozenParameterIsStillReleasedByItsHolder(OwnershipKind tier, bool released)
+    {
+        var s = f.Local("s", f.Shared);
+        var look = new Method("Look", f.Void, [Tiered("s", f.Shared, tier)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+
+        Assert.Equal(released ? LifetimeRelease.AtExit : LifetimeRelease.None, DropInsertion.ReleaseOf(Declare(s, f.New(1, f.Shared)), [Run(f.Call(look, Ref(s)))], LifetimePlan.Empty));
+    }
+
     [Fact]
     public void AFieldIsReleasedAsItsPlanSaysOrElseAsItsDropReads()
     {

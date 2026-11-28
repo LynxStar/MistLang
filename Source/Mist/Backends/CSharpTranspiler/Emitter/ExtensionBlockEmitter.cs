@@ -86,13 +86,16 @@ internal static class ExtensionBlockEmitter
         parameters.AddRange(ContextKeyWitnesses.Parameters(method));
         parameters.Add(ParameterEmitter.Emit(method.ParametersList, diagnostics));
 
+        var located = StructReceivers.ByLocation(method);
+        var celled = PendingTasks.CellsThis(method);
         writer.WriteLine(
             $"public static {asyncModifier}{returnType} {name}{TypeParameters(typeParameters)}"
-            + $"({Parameters(parameters, method.Modifiers.IsStatic, block, receiver, StructReceivers.ByLocation(method))})");
+            + $"({Parameters(parameters, method.Modifiers.IsStatic, block, receiver, located, celled)})");
         ConstraintEmitter.Emit(typeParameters, writer);
 
         using(writer.Block())
         {
+            using var held = CellEmitter.Receiving(block.Receiver, located, celled);
             if(method.Body is not null)
             {
                 BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics,
@@ -148,13 +151,15 @@ internal static class ExtensionBlockEmitter
         bool isStatic,
         ExtensionBlock block,
         IMistType receiver,
-        bool located = false)
+        bool located = false,
+        bool celled = false)
     {
         var parts = declared.Where(part => part.Length > 0).ToList();
 
         if(!isStatic)
         {
-            parts.Insert(0, $"this {(located ? "ref " : "")}{TypeNameEmitter.Emit(receiver)} {IdentifierSpelling.Of(block.ReceiverParameterName)}");
+            var type = celled ? CellEmitter.Type(receiver) : $"{(located ? "ref " : "")}{TypeNameEmitter.Emit(receiver)}";
+            parts.Insert(0, $"this {type} {IdentifierSpelling.Of(block.ReceiverParameterName)}");
         }
 
         return string.Join(", ", parts);

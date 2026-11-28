@@ -417,7 +417,8 @@ internal static class DropInsertion
         {
             var release = LocalLifetimes.IsHeld(parameter.Type)
                 ? lifetimes.ReleaseOf(parameter)
-                : !parameter.Modifier.IsRef && DropsAtScopeExit(parameter.Type) && ExitAction(parameter.Type) is not null
+                : parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }
+                    && DropsAtScopeExit(parameter.Type) && ExitAction(parameter.Type) is not null
                     && !body.Statements.Any(statement => Moves(statement, Passing(parameter)))
                     && !(method is Constructor chain && chain.ChainArgumentsList.Exists(argument => Passing(parameter)(argument)))
                     ? LifetimeRelease.AtExit
@@ -538,8 +539,8 @@ internal static class DropInsertion
     }
 
     /// <summary>
-    /// A BY-REFERENCE parameter does not take the value: lending is a loan and the caller still owns
-    /// what it lent, so the drop stays with it.
+    /// A BY-REFERENCE, <c>borrowed</c> or <c>frozen</c> parameter does not take the value: lending is a loan and the caller
+    /// still owns what it lent, so the drop stays with it.
     /// </summary>
     private static bool MovesThroughArguments(InvocationExpression invocation, Func<Expression, bool> isTarget)
     {
@@ -552,7 +553,8 @@ internal static class DropInsertion
                 continue;
             }
 
-            if(parameters is null || i >= parameters.Count || !ForeignMembers.Taken(parameters[i], invocation.Method, invocation.Arguments[i], OwnedSlots.Clones).IsRef)
+            if(parameters is null || i >= parameters.Count
+                || ForeignMembers.Taken(parameters[i], invocation.Method, invocation.Arguments[i], OwnedSlots.Clones) is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) })
             {
                 return true;
             }

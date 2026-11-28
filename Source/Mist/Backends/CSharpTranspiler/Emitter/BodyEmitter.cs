@@ -589,7 +589,7 @@ internal static partial class BodyEmitter
         Expression argument, Parameter? parameter, IMistType? closedTarget,
         CSharpWriter writer, DiagnosticBag diagnostics, Method? callee)
     {
-        if(EmitLocated(argument, parameter, writer, diagnostics) || EmitLentCopy(argument, parameter, writer, diagnostics))
+        if(EmitCell(argument, parameter, writer, diagnostics) || EmitLocated(argument, parameter, writer, diagnostics) || EmitLentCopy(argument, parameter, writer, diagnostics))
         {
             return;
         }
@@ -642,6 +642,10 @@ internal static partial class BodyEmitter
         var refKeyword = lease ?? RefKeywords.For(local.IsRef, local.IsReadonly);
 
         var typeName = $"{refKeyword}{TypeNameEmitter.EmitInferable(local.Type)}";
+        if(refKeyword.Length > 0)
+        {
+            CellEmitter.ByReference(local);
+        }
 
         writer.Write($"{typeName} {LocalNames.Of(local)}");
         if(localDecl.Initializer is not null)
@@ -1155,6 +1159,10 @@ internal static partial class BodyEmitter
                 writer.Append(".Clone()");
                 break;
 
+            case InvocationExpression celled when LendsCells(celled):
+                EmitCelled(celled, writer, diagnostics);
+                break;
+
             case InvocationExpression drop when TaskResult.Dropped(drop) is { } task:
                 EmitTaskDrop(drop, task, writer, diagnostics);
                 break;
@@ -1566,7 +1574,7 @@ internal static partial class BodyEmitter
                 break;
 
             case LocalReferenceExpression localRef:
-                writer.Append(OwnerSpelling(localRef, localRef.Local) ?? LocalNames.Of(localRef.Local));
+                writer.Append(OwnerSpelling(localRef, localRef.Local) ?? CellEmitter.Read(localRef.Local));
 
                 if(localRef.IsNarrowed
                     && OptionalUnion.IsOptional(TypeNameEmitter.Closed(localRef.Local.Type))

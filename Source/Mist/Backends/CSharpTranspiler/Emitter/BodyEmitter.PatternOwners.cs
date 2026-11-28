@@ -109,7 +109,7 @@ internal static partial class BodyEmitter
 
     internal static string Spelled(LocalReferenceExpression reference)
     {
-        return OwnerSpelling(reference, reference.Local) ?? LocalNames.Of(reference.Local);
+        return OwnerSpelling(reference, reference.Local) ?? CellEmitter.Read(reference.Local);
     }
 
     private static string? OwnerSpelling(Expression reference, LocalVariable local)

@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
@@ -29,6 +30,9 @@ internal sealed class AsyncPromotion
 {
     [ThreadStatic]
     private static AsyncPromotion? inScope;
+
+    [ThreadStatic]
+    private static HashSet<Method>? receiving;
 
     private readonly IReadOnlySet<Method> promoted;
     private readonly ProgramModelClass programModel;
@@ -78,8 +82,29 @@ internal sealed class AsyncPromotion
 
     public static IDisposable Enter(ProgramModelClass programModel)
     {
+        receiving = Receiving(programModel);
         inScope = new AsyncPromotion(Compute(programModel.TaskDrops, programModel), programModel);
         return new Scope();
+    }
+
+    public static bool TakesReceiver(Method function)
+    {
+        return receiving is { } functions && functions.Contains(function);
+    }
+
+    private static HashSet<Method> Receiving(ProgramModelClass programModel)
+    {
+        var found = new HashSet<Method>(ReferenceEqualityComparer.Instance);
+        var types = programModel.Assemblies.SelectMany(assembly => assembly.CompilationUnits).SelectMany(unit => unit.Types).OfType<StructType>();
+        foreach(var type in types)
+        {
+            foreach(var function in type.MethodsList.SelectMany(LocalFunctionsOf).Where(function => LocalFunctionEmitter.Receiver(function, type) is not null))
+            {
+                _ = found.Add(function);
+            }
+        }
+
+        return found;
     }
 
     /// <summary>
@@ -187,6 +212,7 @@ internal sealed class AsyncPromotion
         public void Dispose()
         {
             inScope = null;
+            receiving = null;
         }
     }
 }

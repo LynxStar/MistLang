@@ -101,11 +101,54 @@ internal static class LentLocationDecision
         return (current as LocalReferenceExpression)?.Local;
     }
 
-    public static string? Asynchronous(Parameter parameter)
+    public static string? CelledReceiver(Method member, ThisTiers tiers)
     {
-        return parameter.Modifier is { IsRef: true, IsReadonly: false, Ownership: OwnershipKind.Borrowed } || LendingConvention.ByLocation(parameter)
-            ? "an async member cannot take a parameter by location"
+        return Cells.HoldsThis(member, tiers) && FillsSlot(member)
+            ? "an async member that fills a slot cannot change its struct receiver, which the backend holds in a cell of a static member"
             : null;
+    }
+
+    public static string? CelledValue(Method member, ThisTiers tiers)
+    {
+        return Cells.HoldsThis(member.SourceDeclaration ?? member, tiers)
+            ? "an async member that changes its struct receiver holds it in a cell, so it cannot be used as a value"
+            : null;
+    }
+
+    private static bool FillsSlot(Method member)
+    {
+        if(NativeSlotFills.Fills(member))
+        {
+            return true;
+        }
+
+        if(member.DeclaringType is not ConcreteType owner)
+        {
+            return false;
+        }
+
+        var pending = new Stack<IMistType>(owner.BaseAbstractTypes.Concat(owner.ConformancesList.Select(conformance => conformance.AbstractType)));
+        var seen = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+        while(pending.Count > 0)
+        {
+            var abstraction = Requirement.Unrefined(pending.Pop());
+            if((abstraction is ConstructedType { Definition: var definition } ? definition : abstraction) is not MemberType slot || !seen.Add(slot))
+            {
+                continue;
+            }
+
+            if(slot.MethodsList.Exists(declared => declared.Name == member.Name))
+            {
+                return true;
+            }
+
+            foreach(var inherited in slot.BaseAbstractTypes)
+            {
+                pending.Push(inherited);
+            }
+        }
+
+        return false;
     }
 
     public static string? Awaited(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, int index)

@@ -32,7 +32,7 @@ internal static class ArgumentKeywords
     {
         return parameter.Modifier.Direction switch
         {
-            _ when PendingTasks.ByValue(parameter) => "",
+            _ when PendingTasks.ByValue(parameter) || PendingTasks.InCell(parameter) => "",
             ByRefDirection.Ref => "ref ",
             ByRefDirection.In => "in ",
             ByRefDirection.Out => "out ",

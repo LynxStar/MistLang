@@ -125,6 +125,7 @@ internal sealed class CSharpEmitterV2
         TaskCombinators.Reset();
         InvariantCulture.Reset();
         ExchangeLowering.Reset();
+        CellEmitter.Reset();
         BodyEmitter.ResetTemporaries();
         var closures = ConstraintClosureMap.Build((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var pending = PendingTasks.Enter((ProgramModel.Model.ProgramModel)programModel);

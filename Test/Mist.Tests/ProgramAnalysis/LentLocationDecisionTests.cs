@@ -130,15 +130,6 @@ public sealed class LentLocationDecisionTests
     }
 
     [Theory]
-    [InlineData("borrowed", true)]
-    [InlineData("borrowed ref", true)]
-    [InlineData("frozen", false)]
-    public void AnAsyncMemberCannotTakeALocation(string tier, bool refused)
-    {
-        Assert.Equal(refused, LentLocationDecision.Asynchronous(LendingConventionTests.Declared(Ticket, tier)) is not null);
-    }
-
-    [Theory]
     [InlineData("construction", true, true)]
     [InlineData("construction", false, false)]
     [InlineData("local", true, false)]

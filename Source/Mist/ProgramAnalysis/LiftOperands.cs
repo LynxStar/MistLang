@@ -66,7 +66,7 @@ internal static class LiftOperands
 
         foreach(var reference in held.OfType<LocalReferenceExpression>().Where(reference => !own.Contains(reference.Local)).DistinctBy(reference => reference.Local))
         {
-            if(Located(reference.Local, member, context) is { } reason && (admitted.Contains(reference) || !EscapeAnalyzer.Refused(reference.Local, every: false)))
+            if(Located(reference.Local, member, context, tiers) is { } reason && (admitted.Contains(reference) || !EscapeAnalyzer.Refused(reference.Local, every: false)))
             {
                 yield return new UncapturedUse(reference, reference.Local.Name, reason);
             }
@@ -133,27 +133,27 @@ internal static class LiftOperands
         }
     }
 
-    private static string? Located(LocalVariable local, object? member, AnalysisContext context)
+    private static string? Located(LocalVariable local, object? member, AnalysisContext context, ThisTiers tiers)
     {
-        if(StructReceivers.IsLocated(local, member))
+        if(StructReceivers.IsLocated(local, member) && !(member is Method method && Cells.HoldsThis(method, tiers)))
         {
             return "the receiver is the caller's storage location";
         }
 
         if(local.Parameter is { } parameter)
         {
-            return LendingConvention.PassesLocation(parameter) && !ByValue(parameter, context) ? "a parameter passed by location is the caller's storage location" : null;
+            return LendingConvention.PassesLocation(parameter) && !Unlocated(parameter, context) ? "a parameter passed by location is the caller's storage location" : null;
         }
 
         return local.IsRef ? "a ref local is the storage location it names" : null;
     }
 
-    private static bool ByValue(Parameter parameter, AnalysisContext context)
+    private static bool Unlocated(Parameter parameter, AnalysisContext context)
     {
         var callable = context.Nodes.OfType<LocalFunctionStatement>().Select(local => local.Function).FirstOrDefault(function => function.ParametersList.Contains(parameter))
             ?? context.Bodies.Select(root => root.Member).OfType<Method>().FirstOrDefault(method => method.ParametersList.Contains(parameter));
 
-        return callable is { Modifiers.IsAsync: true } && parameter.Modifier is { IsRef: true, IsReadonly: true } && OwnedTypes.IsOwnedValue(parameter.Type, OwnedSlots.Clones);
+        return callable is not null && (Cells.Of(callable).Contains(parameter) || Cells.ByValue(callable).Contains(parameter));
     }
 
     private static bool Changing(object? member, ThisTiers tiers)

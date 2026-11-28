@@ -1,7 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
-using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -19,9 +18,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// release cannot complete it -- a <c>with</c> block's binding, a lender or holder declared where no scope here places it, or
 /// a holder declared without a value that nothing guards, which C# cannot read where the lender is released -- the producer
 /// is settled where it stands instead.
-/// A <c>readonly ref</c> owned value an async member takes is passed by value: C# gives an async method no
-/// by-reference parameter, and the lender stays copied until the task completes, so the value cannot change under it.
-/// Decided once per compile from the finished model, because a parameter carries no owner and a call no enclosing body.
+/// C# gives an async method no by-reference parameter, so what an async member takes by reference it takes through a cell or
+/// by value, as <see cref="Cells"/> decides. Decided once per compile from the finished model, because a parameter carries
+/// no owner and a call no enclosing body.
 /// </summary>
 internal static class PendingTasks
 {
@@ -30,13 +29,13 @@ internal static class PendingTasks
 
     public static IDisposable Enter(ProgramModelClass model)
     {
-        return Enter(AsyncPromotion.Methods(model), SourceBodies.Of(model).Select(root => (root.Root, (IMistType?)root.Owner)), model.Clones);
+        return Enter(AsyncPromotion.Methods(model), SourceBodies.Of(model).Select(root => (root.Root, (IMistType?)root.Owner)));
     }
 
-    public static IDisposable Enter(IEnumerable<Method> methods, IEnumerable<(object Root, IMistType? Owner)> roots, CloneDerivation clones)
+    public static IDisposable Enter(IEnumerable<Method> methods, IEnumerable<(object Root, IMistType? Owner)> roots)
     {
         var previous = entered;
-        entered = Decide(methods, roots, clones);
+        entered = Decide(methods, roots);
         return new Scope(previous);
     }
 
@@ -56,6 +55,16 @@ internal static class PendingTasks
         return entered is { } decided && (decided.ByValue.Contains(parameter) || (parameter.DeclarationNode is { } node && decided.ByValue.Contains(node)));
     }
 
+    public static bool InCell(Parameter parameter)
+    {
+        return entered is { } decided && (decided.Celled.Contains(parameter) || (parameter.DeclarationNode is { } node && decided.Celled.Contains(node)));
+    }
+
+    public static bool CellsThis(Method method)
+    {
+        return entered is { } decided && decided.CellThis.Contains(method.SourceDeclaration ?? method);
+    }
+
     public static IReadOnlyList<LocalVariable> HoldersOf(object lender)
     {
         return entered is { } decided && decided.Holders.TryGetValue(lender, out var holders) ? holders : [];
@@ -68,23 +77,22 @@ internal static class PendingTasks
 
     private sealed record Decisions(
         HashSet<object> Settled, HashSet<object> ByValue, Dictionary<object, List<LocalVariable>> Holders, HashSet<LocalVariable> Assigned,
-        Dictionary<Expression, List<LocalVariable>> Unguarded);
+        Dictionary<Expression, List<LocalVariable>> Unguarded, HashSet<object> Celled, HashSet<Method> CellThis);
 
     private readonly record struct Declared(object Container, int Index);
 
-    private static Decisions Decide(IEnumerable<Method> methods, IEnumerable<(object Root, IMistType? Owner)> roots, CloneDerivation clones)
+    private static Decisions Decide(IEnumerable<Method> methods, IEnumerable<(object Root, IMistType? Owner)> roots)
     {
         var decided = new Decisions(new(ReferenceEqualityComparer.Instance), new(ReferenceEqualityComparer.Instance), new(ReferenceEqualityComparer.Instance),
-            new(ReferenceEqualityComparer.Instance), new(ReferenceEqualityComparer.Instance));
+            new(ReferenceEqualityComparer.Instance), new(ReferenceEqualityComparer.Instance), new(ReferenceEqualityComparer.Instance),
+            new(ReferenceEqualityComparer.Instance));
         var tiers = new ThisTiers();
 
         foreach(var method in methods.Where(method => method.Modifiers.IsAsync))
         {
-            foreach(var parameter in method.ParametersList.Where(parameter => parameter.Modifier is { IsRef: true, IsReadonly: true } && OwnedTypes.IsOwnedValue(parameter.Type, clones)))
-            {
-                _ = decided.ByValue.Add(parameter);
-                _ = parameter.DeclarationNode is { } node && decided.ByValue.Add(node);
-            }
+            Mark(decided.ByValue, Cells.ByValue(method));
+            Mark(decided.Celled, Cells.Of(method));
+            _ = Cells.HoldsThis(method, tiers) && decided.CellThis.Add(method.SourceDeclaration ?? method);
         }
 
         foreach(var (root, owner) in roots)
@@ -125,6 +133,15 @@ internal static class PendingTasks
         }
 
         return decided;
+    }
+
+    private static void Mark(HashSet<object> set, IEnumerable<Parameter> parameters)
+    {
+        foreach(var parameter in parameters)
+        {
+            _ = set.Add(parameter);
+            _ = parameter.DeclarationNode is { } node && set.Add(node);
+        }
     }
 
     private static void Hold(Decisions decided, Expression producer, LocalVariable holder, IReadOnlyList<PendingOperand> lent, Dictionary<LocalVariable, Declared> scopes,

@@ -27,8 +27,10 @@ internal static class MethodEmitter
         }
 
         var fills = NativeSlotFills.Fills(method);
+        var celled = PendingTasks.CellsThis(method) && method.DeclaringType is not null;
         var modifiers = MemberModifierEmitter.Emit(method.Modifiers, emitReadonly, fills)
             + (!fills && HidesObjectToString(method) ? "new " : "")
+            + (celled ? "static " : "")
             + (AsyncPromotion.EmitsAsync(method) ? "async " : "");
 
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
@@ -36,6 +38,7 @@ internal static class MethodEmitter
         ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true, overriding: fills);
         using(writer.Block())
         {
+            using var cell = celled ? ReceiverSpelling.Enter(method.DeclaringType!, qualifiesEveryMember: true, $"{CellEmitter.Receiver}.Value") : null;
             if(method.Body is not null)
             {
                 BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner);
@@ -108,6 +111,10 @@ internal static class MethodEmitter
         parts.AddRange(ConstructorWitnesses.Parameters(ConstructorWitnesses.Of(declared)));
         parts.AddRange(ContextKeyWitnesses.Parameters(method));
         var parameters = ParameterEmitter.Emit(method.ParametersList, diagnostics);
+        if(PendingTasks.CellsThis(method) && method.DeclaringType is { } self && method.DeclaringBlock is null)
+        {
+            parts.Insert(0, $"{CellEmitter.Type(self.TypeParametersList.Count == 0 ? self : new ConstructedType(self, self.TypeParametersList))} {CellEmitter.Receiver}");
+        }
 
         if(parameters.Length > 0)
         {

@@ -76,16 +76,14 @@ public sealed class LentLocationAnalyzerTests
     }
 
     [Fact]
-    public void AnAsyncMemberTakingALocationIsReportedAtTheParameter()
+    public void AnAsyncMemberTakingALocationHoldsItInACell()
     {
         var holder = HandBuiltModel.OwnedClass("Ops");
         var parameter = Tiered("t", Ticket, OwnershipKind.Borrowed);
         var method = new Method("Punch", Ticket, [parameter], DeclarationFragments.Public with { IsStatic = true, IsAsync = true }) { DeclaringType = holder };
         holder.MethodsList.Add(method);
 
-        var found = Assert.Single(model.Analyze(new SlotBorrowAnalyzer(), HandBuiltModel.Block(), types: [holder]));
-        Assert.Equal("MIST0581", found.Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(found.Location).Offset);
+        Assert.Empty(model.Analyze(new SlotBorrowAnalyzer(), HandBuiltModel.Block(), types: [holder]));
     }
 
     [Fact]

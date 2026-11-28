@@ -67,6 +67,22 @@ public sealed class TaskLocationCaptureTests
     }
 
     [Theory]
+    [InlineData(true, true, null)]
+    [InlineData(false, true, "p")]
+    [InlineData(true, false, null)]
+    public void AnAsyncMembersCellParameterIsNoLocationOfItsFrame(bool asynchronous, bool bare, string? refused)
+    {
+        var twice = Static("Twice", f.Owned.Int32, Tiered("n", f.Owned.Int32, OwnershipKind.Unrestricted));
+        var p = Tiered("p", f.Owned.Int32, bare ? OwnershipKind.Unrestricted : OwnershipKind.Borrowed, isRef: true);
+        var member = new Method("Go", f.Task, [p], new MemberModifiers { IsStatic = true, IsAsync = asynchronous })
+        {
+            Body = HandBuiltModel.Block(Run(Lift(Call(twice, Ref(Bound(p), 37))))),
+        };
+
+        AssertRefused(f.Owned.Model.Analyze(new SlotBorrowAnalyzer(), member.Body, member: member), refused);
+    }
+
+    [Theory]
     [InlineData("a lift of a bare call", "this")]
     [InlineData("an async block reading a field", "this")]
     [InlineData("a lift of a static call", null)]
@@ -88,9 +104,9 @@ public sealed class TaskLocationCaptureTests
     }
 
     [Theory]
-    [InlineData(ThisTier.Borrowed, "MIST0581")]
+    [InlineData(ThisTier.Borrowed, null)]
     [InlineData(ThisTier.ReadonlyRef, "MIST0603")]
-    public void AnAsyncMemberThatChangesItsStructReceiverIsRefusedOnceForALiftOfThis(ThisTier tier, string number)
+    public void ALiftOfThisIsHeldByTheCellOfAnAsyncMemberThatChangesItsStructReceiver(ThisTier tier, string? number)
     {
         var bump = f.Owned.Method(f.Owned.Margin, "Bump", ThisTier.Borrowed);
         var go = new Method("Go", f.Owned.Void, [], DeclarationFragments.Public with { IsAsync = true })
@@ -104,7 +120,8 @@ public sealed class TaskLocationCaptureTests
 
         var found = f.Owned.Model.Analyze(new SlotBorrowAnalyzer(), go.Body, types: [f.Owned.Margin], owner: f.Owned.Margin, member: go);
 
-        Assert.Equal(number, Assert.Single(found).Number.Value);
+        Assert.Equal(number, found.SingleOrDefault()?.Number.Value);
+        Assert.True(found.Count <= 1);
     }
 
     private AsyncExpression Lift(Expression call)

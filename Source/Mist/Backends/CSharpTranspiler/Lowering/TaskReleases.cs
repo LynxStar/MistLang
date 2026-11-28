@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -14,8 +15,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// How a holder completes the task it holds (ownership-v3 Requirement 19.1): an await where the C# body is async,
 /// a blocking completion where C# forbids one, which is a constructor, an operator, a conversion, a <c>Drop()</c>,
-/// a member with a by-reference parameter (CS1988) and a struct's instance member, whose async copy of <c>this</c>
-/// would lose its writes.
+/// a member with a by-reference parameter or receiver (CS1988) and a struct's instance member, whose async copy of
+/// <c>this</c> would lose its writes.
 /// </summary>
 internal static class TaskReleases
 {
@@ -26,6 +27,7 @@ internal static class TaskReleases
             && declaration is not { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false }
             && declaration.DeclaringType is not AbstractType
             && !declaration.ParametersList.Exists(parameter => parameter.Modifier.IsRef || LendingConvention.ByLocation(parameter))
+            && !StructReceivers.ByLocation(declaration) && !AsyncPromotion.TakesReceiver(declaration)
             && !(declaration.DeclaringType is StructType && !declaration.Modifiers.IsStatic)
             && !(declaration.Body is { } body && StructLeases.Holds(body));
     }

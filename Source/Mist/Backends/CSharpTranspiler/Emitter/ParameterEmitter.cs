@@ -25,11 +25,18 @@ internal static class ParameterEmitter
         var parts = new List<string>(parameters.Count);
         foreach(var parameter in parameters)
         {
+            var name = spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name);
+            if(PendingTasks.InCell(parameter))
+            {
+                parts.Add(AttributeEmitter.Inline(parameter.DeclaredAttributesList, diagnostics) + $"{CellEmitter.Type(parameter.Type)} {name}");
+                continue;
+            }
+
             parts.Add(
                 AttributeEmitter.Inline(parameter.DeclaredAttributesList, diagnostics)
                 + (LendingConvention.ByLocation(parameter) ? "scoped ref " : PendingTasks.ByValue(parameter) ? "" : RefKeywords.For(parameter.Modifier.IsRef, parameter.Modifier.IsReadonly))
                 + Collects(parameter)
-                + $"{SpelledType(parameter, NativeSlotNullability.Declares(parameter))} {spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name)}");
+                + $"{SpelledType(parameter, NativeSlotNullability.Declares(parameter))} {name}");
         }
 
         return string.Join(", ", parts);

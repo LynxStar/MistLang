@@ -206,8 +206,8 @@ public sealed class UnionLifetimeEmissionTests
             Union_Shared_String r = new Shared(1);
             try
             {
-                var __e1 = r;
                 Union_Shared_String __e2 = new Shared(2);
+                var __e1 = r;
                 r = __e2;
                 __e1.Drop();
             }
@@ -251,8 +251,8 @@ public sealed class UnionLifetimeEmissionTests
             try
             {
                 Union_String_Token u = new Token(1);
-                var __e2 = u;
                 Union_String_Token __e3 = MistOwnership.Handed(o, ref __e1);
+                var __e2 = u;
                 u = __e3;
                 __e2.Drop();
                 Sink.TakeUnion(u);
@@ -284,8 +284,8 @@ public sealed class UnionLifetimeEmissionTests
                 {
                     Sink.TakeUnion(MistOwnership.Handed(u, ref __e1));
                 }
-                var __e2 = u;
                 Union_String_Token __e3 = new Token(2);
+                var __e2 = u;
                 var __e4 = __e1;
                 u = __e3;
                 __e1 = true;

@@ -182,7 +182,7 @@ public sealed class TaskReleaseEmissionTests
 
         var emitted = EmittedMethod(writer, keeper);
 
-        Assert.Matches(@"var __e1 = (this\.)?Job;\n.*\n(this\.)?Job = __e2;\nif \(__e1 is \{ \} __e3\) \{ " + Regex.Escape(completion) + " }", emitted);
+        Assert.Matches(@".*__e2 = .*\nvar __e1 = (this\.)?Job;\n(this\.)?Job = __e2;\nif \(__e1 is \{ \} __e3\) \{ " + Regex.Escape(completion) + " }", emitted);
         Assert.True(TaskReleases.OwesAwait(body, writer));
     }
 
@@ -195,7 +195,7 @@ public sealed class TaskReleaseEmissionTests
 
         var emitted = Emitted(body);
 
-        Assert.Matches(@"var __e2 = t;\s+System\.Threading\.Tasks\.Task<int> __e3 = Sink\.Produce\(\);\s+var __e4 = __e1;\s+t = __e3;\s+__e1 = true;\s+if \(__e4\)\s+\{\s+await __e2;", emitted);
+        Assert.Matches(@"System\.Threading\.Tasks\.Task<int> __e3 = Sink\.Produce\(\);\s+var __e2 = t;\s+var __e4 = __e1;\s+t = __e3;\s+__e1 = true;\s+if \(__e4\)\s+\{\s+await __e2;", emitted);
     }
 
     [Fact]

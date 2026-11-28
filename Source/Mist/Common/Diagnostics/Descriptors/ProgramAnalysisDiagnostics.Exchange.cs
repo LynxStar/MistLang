@@ -81,12 +81,11 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0586"),
         Title: "Ending unsupported by backend",
         Template: "Cannot end the old value of '{subject}' here: {reason}. This is a limit of the C# backend, not a rule of Mist.",
-        Description: "A value an operator or an assignment ends is released where it ends, once. The C# backend cannot yet release it in two places: an unused replace result lent by location, since C# takes no reference to the temporary that holds it, and a struct field its constructor stores more than once, since the constructor cannot know whether the field yet holds a value. Assign the replaced value to a local first, or store the field once.",
+        Description: "A value an operator or an assignment ends is released where it ends, once. The C# backend cannot yet release it in two places: an unused replace result used inside a for-loop iterator, which has no statement of its own to end it at, and a store into a struct or type-parameter field its constructor reaches on one path with the field stored and on another without, since the constructor cannot tell whether the field yet holds a value. Assign the replaced value to a local first, or store the field exactly once on every path.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("subject", SlotKind.Name), new Slot("reason", SlotKind.Enum)],
-        Related: [DiagnosticNumber.Mint("MIST0582")]);
+        Slots: [new Slot("subject", SlotKind.Name), new Slot("reason", SlotKind.Enum)]);
 
     public static readonly MistDiagnostic StaleTarget = new(
         DiagnosticNumber.Mint("MIST0587"),

@@ -73,9 +73,9 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// The holder's flag is read after the stored value is made, since making it may have moved the old
-    /// value away, and the old value is released after the store, so a release that throws leaves the
-    /// holder owning only the new one. A take ends its receiver's old value before its store (ownership-v3
+    /// The old value and the holder's flag are read after the stored value is made, since making it may have
+    /// moved the old value away or replaced it, and the old value is released after the store, so a release
+    /// that throws leaves the holder owning only the new one. A take ends its receiver's old value before its store (ownership-v3
     /// Requirement 8.4), and a location no flag guards ends only what it held, so a field's first store ends nothing.
     /// </summary>
     private static bool EmitReplacing(Statement statement, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -109,8 +109,8 @@ internal static partial class BodyEmitter
         var made = TemporaryName();
         var flag = LifetimeLowering.Replacing(owner);
 
-        writer.WriteLine($"var {old} = {target};");
         EmitSequenced(assignment.Value, $"{TypeNameEmitter.Emit(assignment.Target.Type)} {made} = ", writer, diagnostics, slot: assignment.Target.Type);
+        writer.WriteLine($"var {old} = {target};");
 
         var held = release is LifetimeRelease.Guarded || flag is not null ? TemporaryName() : null;
         if(held is not null)

@@ -111,7 +111,7 @@ public sealed class AsyncCompletionTests
             isAsync: true,
             extra: "public class Holder { public Task<int> Pending; }");
 
-        var replaced = Regex.Match(emitted, @"var (?<old>__e\d+) = h\.Pending;\n.*\nh\.Pending = (?<made>__e\d+);\nif \(\k<old> is \{ \} (?<present>__e\d+)\) \{ await \k<present>; \}");
+        var replaced = Regex.Match(emitted, @"(?<made>__e\d+) = .*\nvar (?<old>__e\d+) = h\.Pending;\nh\.Pending = \k<made>;\nif \(\k<old> is \{ \} (?<present>__e\d+)\) \{ await \k<present>; \}");
         Assert.True(replaced.Success, emitted);
         _ = Assert.Single(Regex.Matches(emitted, "await "));
     }

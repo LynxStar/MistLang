@@ -22,14 +22,22 @@ internal enum EndGuard
 
 internal sealed record EndedSite(object At, Expression Ended, IMistType Type, EndGuard Guard);
 
+internal enum ConstructorStore
+{
+    First,
+    Overwrite,
+    Unknown,
+}
+
 /// <summary>
 /// The values an operator or an assignment ends where no binding holds them (ownership-v3 Requirements 8.5, 8.6 and 19.1):
-/// an unused replace result, ended at the end of its own statement, and the old value an assignment, a take or an
-/// initializer entry overwrites in a location that is no home of the lifetime plan (a field, an element, the location a
-/// <c>borrowed ref</c> parameter lends), ended once the store is made. A home is the plan's to end, under its flag; a
-/// field is null before its first store, which the <see cref="EndGuard.Null"/> guard covers, but a struct field its own
-/// constructor has not yet assigned holds a default the store must not end. A discarded task is the statement's own to
-/// complete, as other discarded tasks are, and a tested scrutinee is held by <see cref="LentValues.TestedTemporary"/>.
+/// an unused replace result, ended at the end of its own statement (a for-loop iterator's in place), and the old value an
+/// assignment, a take or an initializer entry overwrites in a location that is no home of the lifetime plan (a field, an
+/// element, the location a <c>borrowed ref</c> parameter lends), ended once the store is made. A home is the plan's to
+/// end, under its flag; a field is null before its first store, which the <see cref="EndGuard.Null"/> guard covers, but a
+/// struct or type-parameter field its own constructor has not yet assigned holds a default the store must not end, so
+/// such a store ends the old value only where the constructor's flow has stored the field on every path to it. A tested
+/// scrutinee is held by <see cref="LentValues.TestedTemporary"/>.
 /// </summary>
 internal static class EndedValues
 {
@@ -54,7 +62,7 @@ internal static class EndedValues
 
     public static bool EndsOnAssignment(IMistType type)
     {
-        return LocalLifetimes.IsTracked(type) || Constrained(type, TypeParameterConstraintKind.Linear);
+        return LocalLifetimes.IsTracked(type) || EndsAtScopeExit(type);
     }
 
     public static bool Ends(IMistType type)
@@ -64,9 +72,19 @@ internal static class EndedValues
 
     public static bool Unowned(ReplaceExpression replace, IReadOnlyDictionary<object, object> parents)
     {
+        return Position(replace, parents) is not null;
+    }
+
+    public static bool EndsInPlace(ReplaceExpression replace, IReadOnlyDictionary<object, object> parents)
+    {
+        return Position(replace, parents) is ForStatement;
+    }
+
+    private static object? Position(ReplaceExpression replace, IReadOnlyDictionary<object, object> parents)
+    {
         if(replace.IsTake || !Ends(replace.Type))
         {
-            return false;
+            return null;
         }
 
         object current = replace;
@@ -85,29 +103,29 @@ internal static class EndedValues
                     continue;
 
                 case ExpressionStatement:
-                    return !IsDiscardedTask(replace);
+                    return parent;
 
                 case ForStatement loop:
-                    return ReferenceEquals(loop.Iterator, current);
+                    return ReferenceEquals(loop.Iterator, current) ? loop : null;
 
                 case MemberAccessExpression access when ReferenceEquals(access.Receiver, current):
-                    return !(parents.TryGetValue(access, out var called) && called is InvocationExpression invocation
-                        && ReferenceEquals(invocation.Receiver, access) && Consumes(invocation));
+                    return parents.TryGetValue(access, out var called) && called is InvocationExpression invocation
+                        && ReferenceEquals(invocation.Receiver, access) && Consumes(invocation) ? null : access;
 
                 case InterpolatedStringHole:
-                    return true;
+                    return parent;
 
                 case InvocationExpression or NewExpression or BinaryExpression or UnaryExpression or CastExpression or ImplicitConversionExpression:
-                    return CallArguments.Of(parent, OwnedSlots.Clones) is { } pairs
+                    return (CallArguments.Of(parent, OwnedSlots.Clones) is { } pairs
                         ? pairs.Any(pair => ReferenceEquals(pair.Argument, current) && pair.Taken is { IsRef: false, Ownership: OwnershipKind.Borrowed or OwnershipKind.Frozen })
-                        : parent is BinaryExpression or UnaryExpression;
+                        : parent is BinaryExpression or UnaryExpression) ? parent : null;
 
                 default:
-                    return false;
+                    return null;
             }
         }
 
-        return false;
+        return null;
     }
 
     public static bool IsDiscardedTask(ReplaceExpression replace)
@@ -115,31 +133,53 @@ internal static class EndedValues
         return !replace.IsTake && TaskResult.Awaits(replace.Type);
     }
 
-    public static EndGuard? Overwritten(Expression target, object? member, Func<LocalVariable, Expression?> referent)
+    public static EndGuard? Overwritten(Expression target, object? member, Func<LocalVariable, Expression?> referent, AssignmentExpression? store = null)
     {
-        if(!EndsOnAssignment(target.Type))
+        var ends = store is not null && Exchanges.TakeOf(store) is not null ? Ends(target.Type) : EndsOnAssignment(target.Type) || TaskResult.Awaits(target.Type);
+        if(!ends)
         {
             return null;
         }
 
-        var guard = Unguarded(target.Type) ? EndGuard.None : EndGuard.Null;
+        var guard = Unguarded(target.Type) || TaskResult.Awaits(target.Type) ? EndGuard.None : EndGuard.Null;
 
         return OwnershipAnalyzer.Unwrapped(target) switch
         {
-            LocalReferenceExpression { Local: { IsRef: true, Parameter: null } alias } => referent(alias) is { } storage ? Overwritten(storage, member, referent) : null,
-            LocalReferenceExpression { Local.Parameter.Modifier: { IsRef: true, Ownership: OwnershipKind.Borrowed } } => guard,
-            FieldReferenceExpression { Field: { Modifiers.IsStatic: false } field } => OfThis(field, member, guard),
-            MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult { Field: { Modifiers.IsStatic: false } field } } => OfThis(field, member, guard),
+            LocalReferenceExpression { Local: { IsRef: true, Parameter: null } alias } => referent(alias) is { } storage ? Overwritten(storage, member, referent, store) : null,
+            LocalReferenceExpression { Local.Parameter.Modifier: { IsRef: true, IsReadonly: false } } => guard,
+            FieldReferenceExpression { Field: { Modifiers.IsStatic: false } field } => OfThis(field, member, guard, store),
+            MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult { Field: { Modifiers.IsStatic: false } field } } => OfThis(field, member, guard, store),
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } } => guard,
             IndexExpression { Indexer: null } or ElementReadExpression => guard,
             _ => null,
         };
     }
 
-    public static bool Restores(Constructor constructor, Field field)
+    public static IEnumerable<(AssignmentExpression Store, Field Field)> Unendable(Constructor constructor)
     {
-        return constructor.Body is { } body && ThisTiers.IsValue(field.Type) && EndsOnAssignment(field.Type) && Unseeded(constructor, field)
-            && BodyWalker.DescendantsAndSelf(body).OfType<AssignmentExpression>().Count(assignment => !assignment.IsCoalescing && Names(assignment.Target, field)) > 1;
+        if(constructor is not { Body: { } body, DeclaringType: ConcreteType declaring })
+        {
+            yield break;
+        }
+
+        var tracked = declaring.FieldsList.Where(field => Seeds(field, constructor) && EndsOnAssignment(field.Type)).ToList();
+        if(tracked.Count == 0)
+        {
+            yield break;
+        }
+
+        foreach(var assignment in BodyWalker.DescendantsAndSelf(body).OfType<AssignmentExpression>().Where(assignment => !assignment.IsCoalescing))
+        {
+            if(tracked.FirstOrDefault(field => Names(assignment.Target, field)) is { } field && StoreOf(constructor, assignment) is ConstructorStore.Unknown)
+            {
+                yield return (assignment, field);
+            }
+        }
+    }
+
+    public static ConstructorStore StoreOf(Constructor constructor, AssignmentExpression store)
+    {
+        return ConstructorStores.Of(constructor).GetValueOrDefault(store, ConstructorStore.Unknown);
     }
 
     public static IReadOnlyList<EndedSite> Sites(object root, object? member)
@@ -162,11 +202,17 @@ internal static class EndedValues
             return Referent(local, root);
         }
 
+        var parents = OwnershipAnalyzer.Parents(root);
+
         foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {
-            if(node is AssignmentExpression { IsCoalescing: false } assignment && Overwritten(assignment.Target, member, referent) is { } guard)
+            if(node is AssignmentExpression { IsCoalescing: false } assignment && Overwritten(assignment.Target, member, referent, assignment) is { } guard)
             {
                 yield return new EndedSite(assignment, assignment.Target, assignment.Target.Type, guard);
+            }
+            else if(node is ReplaceExpression replace && EndsInPlace(replace, parents))
+            {
+                yield return new EndedSite(replace, replace, replace.Type, EndGuard.None);
             }
             else if(node is NewExpression creation)
             {
@@ -199,7 +245,7 @@ internal static class EndedValues
             .FirstOrDefault(declaration => ReferenceEquals(declaration.Local, local))?.Initializer;
     }
 
-    private static EndGuard? OfThis(Field field, object? member, EndGuard guard)
+    private static EndGuard? OfThis(Field field, object? member, EndGuard guard, AssignmentExpression? store)
     {
         if(member is Method { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: ConcreteType holder }
             && holder.FieldsList.Contains(field) && LocalLifetimes.IsHeld(field.Type))
@@ -207,16 +253,23 @@ internal static class EndedValues
             return null;
         }
 
-        return member is Constructor constructor && ThisTiers.IsValue(field.Type) && Unseeded(constructor, field) ? null : guard;
+        if(member is Constructor constructor && Seeds(field, constructor))
+        {
+            return store is not null && StoreOf(constructor, store) is ConstructorStore.Overwrite ? guard : null;
+        }
+
+        return guard;
     }
 
-    private static bool Unseeded(Constructor constructor, Field field)
+    private static bool Seeds(Field field, Constructor constructor)
     {
-        return constructor is { ChainKind: not ConstructorChainKind.This, DeclaringType: ConcreteType declaring }
-            && declaring.FieldsList.Contains(field) && field.Initializer is null && !Defaultability.HasDefault(Requirement.Unrefined(field.Type));
+        return (ThisTiers.IsValue(field.Type) || field.Type is TypeParameter)
+            && constructor is { ChainKind: not ConstructorChainKind.This, DeclaringType: ConcreteType declaring }
+            && declaring.FieldsList.Contains(field) && field.Initializer is null
+            && (field.Type is TypeParameter || !Defaultability.HasDefault(Requirement.Unrefined(field.Type)));
     }
 
-    private static bool Names(Expression target, Field field)
+    public static bool Names(Expression target, Field field)
     {
         return OwnershipAnalyzer.Unwrapped(target) switch
         {

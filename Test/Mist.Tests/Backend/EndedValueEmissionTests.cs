@@ -15,12 +15,12 @@ namespace Mist.Tests.Backend;
 /// ends what it held once the store is made, a take ends its receiver's old value before its store, an initializer entry
 /// ends what the constructor stored, and a subclass drops through its base's drop.
 /// </summary>
-[Trait("Tier", "2")]
 public sealed class EndedValueEmissionTests
 {
     private readonly LifetimeFragments f = new();
 
     [Fact]
+    [Trait("Tier", "2")]
     public void AnUnusedReplaceEndsItsOldValueAtTheEndOfItsOwnStatement()
     {
         var c = f.Local("c");
@@ -33,6 +33,7 @@ public sealed class EndedValueEmissionTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void AReplaceLentByADeclarationEndsBeforeTheNextStatement()
     {
         var c = f.Local("c");
@@ -47,16 +48,18 @@ public sealed class EndedValueEmissionTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void AFieldStoreOutsideItsTypesDropEndsWhatTheFieldHeldOnceTheStoreIsMade()
     {
         var set = Instance("Set", Run(Store(f.First, f.New(2))));
 
         Assert.Matches(
-            @"var (?<old>__e\d+) = this\.First;\s*Token (?<made>__e\d+) = new Token\(2\);\s*this\.First = \k<made>;\s*if \(\k<old> is not null\) \{ \k<old>\.Drop\(\); \}",
+            @"Token (?<made>__e\d+) = new Token\(2\);\s*var (?<old>__e\d+) = this\.First;\s*this\.First = \k<made>;\s*if \(\k<old> is not null\) \{ \k<old>\.Drop\(\); \}",
             EmittedMethod(set, f.Holder));
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void AStoreInALentSlotEndsTheCallersOldValue()
     {
         var slot = new Parameter("s", f.Token, new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Borrowed));
@@ -66,6 +69,7 @@ public sealed class EndedValueEmissionTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void AStoreInsideAnExpressionEndsTheOldValueWithoutAFlagWhenTheLocationIsNoHome()
     {
         var set = Instance("Set", Run(f.Call(f.Peek, Store(f.First, f.New(2)))));
@@ -76,6 +80,7 @@ public sealed class EndedValueEmissionTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void ATakeEndsItsReceiversOldValueBeforeItsStore()
     {
         var a = f.Local("a", f.Optional(f.Token));
@@ -88,6 +93,7 @@ public sealed class EndedValueEmissionTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void AnInitializerEntryEndsWhatTheConstructorStoredInTheField()
     {
         var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), "First", f.New(5), f.Token, member: new FieldResult(f.First, f.Holder, []));
@@ -99,6 +105,7 @@ public sealed class EndedValueEmissionTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void ASubclassWithNoDroppableFieldsOfItsOwnDropsThroughItsBase()
     {
         var sub = HandBuiltModel.Class("Sub", f.Holder);
@@ -114,10 +121,11 @@ public sealed class EndedValueEmissionTests
         Assert.Equal("Drop", DropInsertion.ExitAction(sub));
         Assert.Same(f.Holder, DropInsertion.InheritedDrop(sub));
         Assert.False(DropInsertion.SynthesizesDrop(sub));
-        Assert.Matches(@"public new void Drop\(\)\s*\{\s*this\.Extra\.Drop\(\);\s*base\.Drop\(\);\s*\}", writer.ToString());
+        Assert.Matches(@"void Drop\(\)\s*\{\s*this\.Extra\.Drop\(\);\s*base\.Drop\(\);\s*\}", writer.ToString());
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void AStatementThatDiscardsAReplacedTaskCompletesIt()
     {
         var pending = f.Local("pending", f.ValueTask);
@@ -127,6 +135,43 @@ public sealed class EndedValueEmissionTests
         Assert.True(DropInsertion.IsDiscardedTask(replace));
         Assert.False(DropInsertion.IsDiscardedTask(swap));
         Assert.Equal("MistTasks.Complete(old);", DropInsertion.EndChain("old", f.ValueTask, blocking: true));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnUnusedReplaceOfATaskIsCompletedAtTheEndOfItsOwnStatement()
+    {
+        var pending = f.Local("pending", f.ValueTask);
+        var produce = f.Producing(f.ValueTask);
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(pending, f.Call(produce)), Run(Replace(Ref(pending), f.Call(produce))), Run(f.Call(f.Peek, f.New(1)))));
+
+        Assert.Matches(
+            @"MistOwnership\.Taken\((?<t>__e\d+) = .*MistExchange\.Replace<.*?>\(Sink\.Produce\(\), ref pending\).*, ref (?<f>__e\d+)\);\s*\}\s*finally\s*\{\s*if \(\k<f>\)\s*\{\s*await \k<t>;\s*\}\s*\}\s*Token __e\d+ = default!;[\s\S]*Sink\.Peek",
+            emitted);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnUnusedReplaceThatIsAForLoopIteratorEndsItsOldValueInPlace()
+    {
+        var c = f.Local("c");
+        var loop = new ProgramModel.Model.Statements.ForStatement(null, f.Condition(), Replace(Ref(c), f.New(7)), HandBuiltModel.Block());
+
+        Assert.Matches(
+            @"for \(; flag; .*MistOwnership\.Ended\(MistExchange\.Replace<Token>\(new Token\(7\), ref c\), static (?<old>__e\d+) => \{ \k<old>\.Drop\(\); \}\).*\)\s*\{\s*\}",
+            Emitted(HandBuiltModel.Block(Declare(c, f.New(4)), loop)));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AStoreReadsTheOldValueOnlyOnceItsValueHasRun()
+    {
+        var set = Instance("Set", Run(Store(f.First, Replace(Ref(f.First), f.New(9)))));
+
+        Assert.Matches(
+            @"Token (?<made>__e\d+) = MistExchange\.Replace<Token>\(new Token\(9\), ref this\.First\);\s*var (?<old>__e\d+) = this\.First;\s*this\.First = \k<made>;",
+            EmittedMethod(set, f.Holder));
     }
 
     private static ReplaceExpression Replace(Expression slot, Expression value)

@@ -13,12 +13,12 @@ namespace Mist.Tests.ProgramAnalysis;
 /// records an overwritten location that is no home and leaves a home to its flow, exit analysis sees the drop each ending
 /// runs, and a fact about a field is forgotten across a store whose ended value's <c>Drop</c> may write.
 /// </summary>
-[Trait("Tier", "2")]
 public sealed class EndedValueLifetimeTests
 {
     private readonly LifetimeFragments f = new();
 
     [Fact]
+    [Trait("Tier", "2")]
     public void AStatementHoldsAnUnusedReplaceResultAndATestedOne()
     {
         var c = f.Local("c");
@@ -32,6 +32,7 @@ public sealed class EndedValueLifetimeTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void ThePlanEndsAnOverwrittenFieldWithoutAFlagAndLeavesAHomeToItsFlow()
     {
         var store = Store(f.First, f.New(2));
@@ -47,6 +48,7 @@ public sealed class EndedValueLifetimeTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void ExitAnalysisSeesTheDropEachEndingRuns()
     {
         var c = f.Local("c");
@@ -59,6 +61,7 @@ public sealed class EndedValueLifetimeTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void AStoreForgetsFieldFactsOnlyWhenTheValueItEndsMayWrite()
     {
         var keeping = HandBuiltModel.Class("Keeping");

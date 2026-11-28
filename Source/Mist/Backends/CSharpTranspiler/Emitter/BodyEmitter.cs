@@ -258,7 +258,7 @@ internal static partial class BodyEmitter
                 List<(string?, string)> held = [.. lent.Select(value => ((string?)value.Flag, DropInsertion.EndChain(value.Temp, value.Type, blockingAwaits)))];
 
                 if(statements[i] is ReturnStatement or IfStatement or WhileStatement or ForStatement or ForEachStatement
-                    || (statements[i] is ExpressionStatement evaluated && !DropInsertion.IsDiscardedTask(evaluated.Expression)))
+                    || (statements[i] is ExpressionStatement evaluated && (!DropInsertion.IsDiscardedTask(evaluated.Expression) || evaluated.Expression is ReplaceExpression)))
                 {
                     EmitWrapped(held, 0, () => EmitStatements([statements[i]], 0, writer, diagnostics), writer);
                     continue;
@@ -301,7 +301,7 @@ internal static partial class BodyEmitter
             }
 
             if(statements[i] is ExpressionStatement discarded
-                && DropInsertion.IsDiscardedTask(discarded.Expression))
+                && DropInsertion.IsDiscardedTask(discarded.Expression) && LifetimeLowering.LentAt(discarded.Expression) is null)
             {
                 EmitDiscardedTask(discarded, statements, i, writer, diagnostics);
                 return;

@@ -35,20 +35,24 @@ public sealed class EndedValueDecisionTests
     }
 
     [Fact]
-    public void AnAssignmentEndsALinearValueOrALinearParameterButNotARelevantOne()
+    public void AnAssignmentEndsWhatAScopeExitWouldDropButNotAnAffineOrPlainValue()
     {
         Assert.True(EndedValues.EndsOnAssignment(f.Token));
         Assert.True(EndedValues.EndsOnAssignment(f.Optional(f.Token)));
         Assert.True(EndedValues.EndsOnAssignment(Parameter(TypeParameterConstraintKind.Linear)));
-        Assert.False(EndedValues.EndsOnAssignment(Parameter(TypeParameterConstraintKind.Relevant)));
-        Assert.False(EndedValues.EndsOnAssignment(f.Shared));
+        Assert.True(EndedValues.EndsOnAssignment(Parameter(TypeParameterConstraintKind.Relevant)));
+        Assert.True(EndedValues.EndsOnAssignment(f.Shared));
         Assert.False(EndedValues.EndsOnAssignment(f.Once));
+        Assert.False(EndedValues.EndsOnAssignment(f.Plain));
     }
 
     [Theory]
     [InlineData("discarded", true)]
     [InlineData("lent to a frozen parameter", true)]
     [InlineData("read in place", true)]
+    [InlineData("interpolated", true)]
+    [InlineData("the receiver of a member that does not consume it", true)]
+    [InlineData("a for-loop iterator", true)]
     [InlineData("declared", false)]
     [InlineData("assigned", false)]
     [InlineData("taken by an owned parameter", false)]
@@ -60,11 +64,16 @@ public sealed class EndedValueDecisionTests
         var replace = Replace(Ref(c), f.New(7));
         var kept = f.Local("kept");
         var flag = f.Local("same", f.Boolean);
+        var read = new Method("Read", f.Int32, [], default) { DeclaringType = f.Token };
         Statement statement = position switch
         {
             "discarded" => Run(replace),
             "lent to a frozen parameter" => Run(f.Call(f.Peek, replace)),
             "read in place" => Declare(flag, new BinaryExpression(HandBuiltModel.Node(), replace, BinaryOperatorKind.Equal, Ref(c), f.Boolean)),
+            "interpolated" => Run(new InterpolatedStringExpression(HandBuiltModel.Node(), [new InterpolatedStringHole(replace)], f.Plain)),
+            "the receiver of a member that does not consume it" => Run(new InvocationExpression(
+                HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), replace, "Read", f.Int32), [], f.Int32, read, [])),
+            "a for-loop iterator" => new ForStatement(null, null, replace, HandBuiltModel.Block()),
             "declared" => Declare(kept, replace),
             "assigned" => Run(Assign(kept, replace)),
             "taken by an owned parameter" => Run(f.Call(f.Take, replace)),
@@ -72,11 +81,14 @@ public sealed class EndedValueDecisionTests
             _ => Return(replace),
         };
 
-        Assert.Equal(unowned, EndedValues.Unowned(replace, OwnershipAnalyzer.Parents(HandBuiltModel.Block(statement))));
+        var parents = OwnershipAnalyzer.Parents(HandBuiltModel.Block(statement));
+
+        Assert.Equal(unowned, EndedValues.Unowned(replace, parents));
+        Assert.Equal(position == "a for-loop iterator", EndedValues.EndsInPlace(replace, parents));
     }
 
     [Fact]
-    public void AReplaceOfADiscardedTaskIsTheStatementsToCompleteAndAnAffineOneEndsNothing()
+    public void AReplaceOfADiscardedTaskEndsAtItsOwnStatementAndAnAffineOneEndsNothing()
     {
         var pending = f.Local("pending", f.ValueTask);
         var task = Replace(Ref(pending), f.Call(f.Producing(f.ValueTask)));
@@ -84,7 +96,7 @@ public sealed class EndedValueDecisionTests
         var affine = Replace(Ref(once), new NewExpression(HandBuiltModel.Node(), f.Once, [HandBuiltModel.Literal(f.Int32, 1)], f.Once.ConstructorsList[0], [], [f.Int32]));
 
         Assert.True(EndedValues.IsDiscardedTask(task));
-        Assert.False(EndedValues.Unowned(task, OwnershipAnalyzer.Parents(HandBuiltModel.Block(Run(task)))));
+        Assert.True(EndedValues.Unowned(task, OwnershipAnalyzer.Parents(HandBuiltModel.Block(Run(task)))));
         Assert.False(EndedValues.Unowned(affine, OwnershipAnalyzer.Parents(HandBuiltModel.Block(Run(affine)))));
     }
 
@@ -96,11 +108,18 @@ public sealed class EndedValueDecisionTests
         var constructor = new Constructor("Holder", f.Holder, [], default) { DeclaringType = f.Holder };
         var slot = Owned("s", f.Token, OwnershipKind.Borrowed);
         var lent = new Parameter("s", f.Token, new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Borrowed));
+        var bare = new Parameter("s", f.Shared, new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Unrestricted));
+        var car = Owned("c", f.Holder, OwnershipKind.Borrowed);
+        var tokens = f.Local("tokens", f.Plain);
+        var element = new IndexExpression(HandBuiltModel.Node(), Ref(tokens), HandBuiltModel.Literal(f.Int32, 0), f.Token);
         var local = f.Local("t");
 
         Assert.Equal(EndGuard.Null, EndedValues.Overwritten(Ref(f.First), set, _ => null));
         Assert.Equal(EndGuard.Null, EndedValues.Overwritten(Ref(f.First), constructor, _ => null));
         Assert.Equal(EndGuard.Null, EndedValues.Overwritten(Ref(lent), null, _ => null));
+        Assert.Equal(EndGuard.Null, EndedValues.Overwritten(Ref(bare), null, _ => null));
+        Assert.Equal(EndGuard.Null, EndedValues.Overwritten(Access(Ref(car), f.First), null, _ => null));
+        Assert.Equal(EndGuard.Null, EndedValues.Overwritten(element, null, _ => null));
         Assert.Null(EndedValues.Overwritten(Ref(f.First), drop, _ => null));
         Assert.Null(EndedValues.Overwritten(Ref(slot), null, _ => null));
         Assert.Null(EndedValues.Overwritten(Ref(local), null, _ => null));
@@ -128,7 +147,27 @@ public sealed class EndedValueDecisionTests
     }
 
     [Fact]
-    public void AStructFieldItsOwnConstructorHasNotAssignedEndsNothingAndOneStoredTwiceCannotBeEnded()
+    public void ARelevantFieldEndsItsOldValueOnAStoreAndOnATake()
+    {
+        var shared = new Field("Note", f.Shared, OwnershipKind.Unrestricted, default) { DeclaringType = f.Holder };
+        var other = f.Local("other", f.Optional(f.Shared));
+        var take = new ReplaceExpression(HandBuiltModel.Node(), Ref(other), new DefaultExpression(HandBuiltModel.Node(), other.Type), other.Type, isTake: true);
+        var maybe = new Field("Maybe", other.Type, OwnershipKind.Unrestricted, default) { DeclaringType = f.Holder };
+
+        Assert.Equal(EndGuard.Null, EndedValues.Overwritten(Ref(shared), Instance("Set"), _ => null));
+        Assert.Equal(EndGuard.None, EndedValues.Overwritten(Ref(maybe), Instance("Set"), _ => null, new AssignmentExpression(HandBuiltModel.Node(), Ref(maybe), take, maybe.Type)));
+    }
+
+    [Fact]
+    public void AnOverwrittenTaskIsCompletedWithoutANullGuard()
+    {
+        var lent = new Parameter("t", f.ValueTask, new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Borrowed));
+
+        Assert.Equal(EndGuard.None, EndedValues.Overwritten(Ref(lent), null, _ => null));
+    }
+
+    [Fact]
+    public void AStructFieldItsOwnConstructorHasNotAssignedEndsNothingWithoutAFlowToReadAStoreFrom()
     {
         var ticket = HandBuiltModel.Struct("Ticket");
         ticket.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
@@ -138,15 +177,11 @@ public sealed class EndedValueDecisionTests
         f.Holder.FieldsList.Add(held);
         var made = new NewExpression(HandBuiltModel.Node(), ticket, [], null, [], []);
         var once = new Constructor("Holder", f.Holder, [], default) { DeclaringType = f.Holder, Body = HandBuiltModel.Block(Run(Store(held, made))) };
-        var twice = new Constructor("Holder", f.Holder, [], default) { DeclaringType = f.Holder, Body = HandBuiltModel.Block(Run(Store(held, made)), Run(Store(held, made))) };
         var chained = new Constructor("Holder", f.Holder, [], default) { DeclaringType = f.Holder, ChainKind = ConstructorChainKind.This, Body = HandBuiltModel.Block(Run(Store(held, made))) };
 
         Assert.Null(EndedValues.Overwritten(Ref(held), once, _ => null));
         Assert.Equal(EndGuard.None, EndedValues.Overwritten(Ref(held), chained, _ => null));
         Assert.Equal(EndGuard.None, EndedValues.Overwritten(Ref(held), Instance("Set"), _ => null));
-        Assert.False(EndedValues.Restores(once, held));
-        Assert.True(EndedValues.Restores(twice, held));
-        Assert.False(EndedValues.Restores(chained, held));
     }
 
     [Fact]
@@ -162,6 +197,7 @@ public sealed class EndedValueDecisionTests
     [InlineData("a member writing the holder", true)]
     [InlineData("an exchange of the holder", true)]
     [InlineData("an object borrow of this", true)]
+    [InlineData("a member writing below the holder", false)]
     [InlineData("an exchange of the target itself", false)]
     [InlineData("an object borrow of the holder", false)]
     public void ATargetGoesStaleWhenTheValueReplacesAnOwnedValueItIsReachedThrough(string writer, bool stale)
@@ -173,6 +209,7 @@ public sealed class EndedValueDecisionTests
         WrittenPath write = writer switch
         {
             "a member writing the holder" => new(null, f.First, Inclusive: true, "'Refresh'"),
+            "a member writing below the holder" => new(null, f.First, Inclusive: false, "'Tick'"),
             "an exchange of the holder" => new(Access(This(), f.First), null, Inclusive: true, "the exchange"),
             "an object borrow of this" => new(This(), null, Inclusive: false, "the call"),
             "an exchange of the target itself" => new(Access(Access(This(), f.First), id), null, Inclusive: true, "the exchange"),
@@ -186,6 +223,18 @@ public sealed class EndedValueDecisionTests
         {
             Assert.Same(holder, read);
         }
+    }
+
+    [Fact]
+    public void ATargetReachedThroughARefLocalGoesStaleWhenTheLocationItNamesIsReplaced()
+    {
+        var id = new Field("Id", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = f.Token };
+        var alias = new LocalVariable("a", f.Token) { IsRef = true };
+        var holder = Access(This(), f.First);
+
+        var found = ExchangeDecision.Stale(Access(Ref(alias), id), [new WrittenPath(null, f.First, Inclusive: true, "'Refresh'")], local => ReferenceEquals(local, alias) ? holder : null);
+
+        Assert.Same(holder, Assert.NotNull(found).Read);
     }
 
     [Fact]

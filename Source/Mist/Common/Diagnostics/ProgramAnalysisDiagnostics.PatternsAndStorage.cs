@@ -291,7 +291,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0222"),
         Title: "Field read before assignment",
         Template: "Field '{field}' is read before being definitely assigned in constructor '{constructor}'.",
-        Description: "The constructor reads a field on a path where it has not yet been assigned. Assign the field earlier in the constructor, or give it an initializer.",
+        Description: "The constructor reads a field on a path where it has not yet been assigned. An exchange of the field reads it, and so does a store that ends the value the field held: for a linear struct field that is a call to a member of this that stores into it, or handing this to other code, before the constructor's own first store. Assign the field earlier in the constructor, or give it an initializer.",
         Category: DiagnosticCategory.Flw,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

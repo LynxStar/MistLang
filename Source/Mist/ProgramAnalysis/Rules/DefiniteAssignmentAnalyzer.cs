@@ -168,7 +168,7 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
             if(constructor is not null)
             {
-                foreach(var exchanged in Exchanges.Written(step.Node))
+                foreach(var exchanged in Exchanges.Written(step.Node).OfType<FieldReferenceExpression>())
                 {
                     if(Storage(exchanged) is { } field && storage.Contains(field) && !state.Contains(field))
                     {

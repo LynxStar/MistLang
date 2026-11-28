@@ -1,13 +1,11 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -15,10 +13,11 @@ namespace Mist.ProgramAnalysis.Rules;
 /// An assignment finds its location before it evaluates its value (ownership-v3 Requirement 8.5 keeps <c>=</c> target
 /// first), so a value that replaces an owned value the target is reached through leaves the store going into an ended
 /// object (<see cref="ExchangeDecision.Stale"/>). What the value writes is read from the value itself and from each callee's
-/// declared field uses, never from a callee's callees, as no rule walks a call graph: a receiver writes the fields its
-/// member writes, an argument lent by location may be replaced whole, an object borrow may have anything below it
-/// replaced, and a local function writes what its own body writes. This analyzer also reports the endings the backend
-/// cannot yet perform (<see cref="EndedValues"/>).
+/// declared field uses, never from a callee's callees, as no rule walks a call graph: a receiver has the fields its member
+/// writes replaced, or only what lies below one its member's own body never stores whole, an extension receiver taken at
+/// borrowed is an object borrow, an argument lent by location may be replaced whole, an object borrow may have anything
+/// below it replaced, and a local function writes what its own body writes. This analyzer also reports the endings the
+/// backend cannot yet perform (<see cref="EndedValues"/>).
 /// </summary>
 internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
 {
@@ -58,21 +57,21 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
                         Judge(context, compound, compound.Target, Writes(compound.Value, tiers, []), referent);
                         break;
 
-                    case ReplaceExpression replace when EndedValues.Unowned(replace, parents) && LentByLocation(replace, parents):
+                    case ReplaceExpression replace when EndedValues.Unowned(replace, parents) && !EndedValues.EndsInPlace(replace, parents) && InIterator(replace, parents):
                         context.Report(
                             ProgramAnalysisDiagnostics.EndingUnsupported, replace.Node, [replace],
-                            new NameValue(OwnershipFlow.Spelled(replace.Slot) ?? "the slot"), new EnumValue("its unused result is lent by location"));
+                            new NameValue(OwnershipFlow.Spelled(replace.Slot) ?? "the slot"), new EnumValue("its unused result is used inside a for-loop iterator"));
                         break;
                 }
             }
 
-            if(root.Member is Constructor { DeclaringType: ConcreteType declaring } constructor)
+            if(root.Member is Constructor constructor && ReferenceEquals(root.Root, constructor.Body))
             {
-                foreach(var field in declaring.FieldsList.Where(field => EndedValues.Restores(constructor, field)))
+                foreach(var (store, field) in EndedValues.Unendable(constructor))
                 {
                     context.Report(
-                        ProgramAnalysisDiagnostics.EndingUnsupported, constructor.DeclarationNode!, [], new NameValue(field.Name),
-                        new EnumValue("the constructor stores this struct field more than once"));
+                        ProgramAnalysisDiagnostics.EndingUnsupported, store.Node, [store], new NameValue(field.Name),
+                        new EnumValue("the constructor may or may not have stored this field before this point"));
                 }
             }
         }
@@ -118,6 +117,14 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
 
                     break;
 
+                case InvocationExpression { Method: { Modifiers.IsStatic: false, Body: not null } callee } invocation when ThisTiers.ExtensionReceiver(callee) is not null:
+                    if(ThisTiers.ReceiverOf(invocation) is { } extended && tiers.Required(callee) >= ThisTier.Borrowed)
+                    {
+                        writes.Add(new WrittenPath(extended, null, Inclusive: tiers.Required(callee) == ThisTier.Owned, $"'{callee.Name}'"));
+                    }
+
+                    break;
+
                 case InvocationExpression { Method: { Modifiers.IsStatic: false, DeclaringType: not null, Body: not null } callee } invocation:
                     var receiver = ThisTiers.ReceiverOf(invocation);
                     if(Consumers.Receiver(invocation, tiers, OwnedSlots.Clones) is not null)
@@ -127,7 +134,7 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
                     else
                     {
                         writes.AddRange(tiers.FieldUses(callee).Where(use => use.Value.HasFlag(FieldUse.Writes))
-                            .Select(use => new WrittenPath(receiver, use.Key, Inclusive: true, $"'{callee.Name}'")));
+                            .Select(use => new WrittenPath(receiver, use.Key, Inclusive: Replaces(callee.Body, use.Key, tiers), $"'{callee.Name}'")));
                     }
 
                     break;
@@ -164,18 +171,62 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
                 .Select(use => new WrittenPath(receiver, use.Key, Inclusive: true, $"the setter of '{property.Name}'"));
     }
 
-    private static bool LentByLocation(ReplaceExpression replace, IReadOnlyDictionary<object, object> parents)
+    private static bool Replaces(object body, Field field, ThisTiers tiers)
     {
-        Expression current = replace;
-
-        while(parents.TryGetValue(current, out var parent) && parent is ImplicitConversionExpression { Operator: null } or CastExpression { Operator: null })
+        foreach(var node in BodyWalker.DescendantsAndSelf(body))
         {
-            current = (Expression)parent;
+            IEnumerable<Expression> stored = node switch
+            {
+                AssignmentExpression assignment => [.. Deconstructions.Pairs(assignment).Select(pair => pair.Target), .. Exchanges.Written(node)],
+                CompoundAssignmentExpression compound => [compound.Target],
+                LocalDeclarationStatement { Local.IsRef: true, Initializer: { } bound } => [bound],
+                _ => Exchanges.Written(node),
+            };
+
+            if(stored.Any(target => EndedValues.Names(OwnershipAnalyzer.Unwrapped(target), field))
+                || (node is LocalDeclarationStatement { Initializer: { } initializer } && OwnershipAnalyzer.Unwrapped(initializer) is ThisExpression)
+                || (node is AssignmentExpression { Target: var set } && Set(set) is { } property && tiers.SetterUses(property).ContainsKey(field))
+                || (node is InvocationExpression { Method.Modifiers.IsStatic: false } invocation && ThisTiers.ReceiverOf(invocation) is null or ThisExpression)
+                || (CallArguments.Of(node, OwnedSlots.Clones) ?? []).Any(pair => OwnershipAnalyzer.Unwrapped(pair.Argument) is var argument
+                    && ((argument is ThisExpression && (pair.Taken.IsRef || pair.Taken.Ownership is OwnershipKind.Owned or OwnershipKind.Borrowed))
+                        || (EndedValues.Names(argument, field) && (pair.Taken is { IsRef: true, IsReadonly: false } || pair.Taken.Ownership is OwnershipKind.Owned)))))
+            {
+                return true;
+            }
         }
 
-        return parents.TryGetValue(current, out var call)
-            && ((CallArguments.Of(call, OwnedSlots.Clones) ?? []).Any(pair => ReferenceEquals(pair.Argument, current) && LendingConvention.ByLocation(pair.Parameter))
-                || (call is MemberAccessExpression access && ReferenceEquals(access.Receiver, current) && parents.TryGetValue(access, out var invoked)
-                    && invoked is InvocationExpression { Method: { } method } && StructReceivers.ByLocation(method)));
+        return false;
+    }
+
+    private static Property? Set(Expression target)
+    {
+        return target switch
+        {
+            MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult { Property: var property } } => property,
+            PropertyReferenceExpression { Property: var property } => property,
+            _ => null,
+        };
+    }
+
+    private static bool InIterator(Expression replace, IReadOnlyDictionary<object, object> parents)
+    {
+        object current = replace;
+
+        while(parents.TryGetValue(current, out var parent))
+        {
+            if(parent is ForStatement loop)
+            {
+                return ReferenceEquals(loop.Iterator, current);
+            }
+
+            if(parent is Statement)
+            {
+                return false;
+            }
+
+            current = parent;
+        }
+
+        return false;
     }
 }

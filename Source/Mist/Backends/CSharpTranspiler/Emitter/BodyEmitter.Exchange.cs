@@ -25,7 +25,17 @@ internal static partial class BodyEmitter
         }
 
         var slotType = AnonymousReach.Mentions(replace.Slot.Type) ? null : TypeNameEmitter.Emit(replace.Slot.Type);
-        writer.Append(ExchangeLowering.Replace(slot, value.ToString(), slotType));
+        var replaced = ExchangeLowering.Replace(slot, value.ToString(), slotType);
+
+        if(LifetimeLowering.Active.Overwrite(replace) is null)
+        {
+            writer.Append(replaced);
+            return;
+        }
+
+        _ = LifetimeLowering.Replacing(null);
+        var old = TemporaryName();
+        writer.Append($"MistOwnership.Ended({replaced}, static {old} => {{ {DropInsertion.EndChain(old, replace.Type, blocking: true)} }})");
     }
 
     private static string RenderLocation(Expression location, DiagnosticBag diagnostics)

@@ -14,15 +14,15 @@ namespace Mist.ProgramAnalysis.Rules;
 /// shape alone, a ref local read as the location it was bound to: an index is compared only when both are one
 /// literal or one local. One operand holds another when the other is reached through a field or an element of it.
 /// </summary>
-internal readonly record struct WrittenPath(Expression? Holder, Field? Field, bool Inclusive, string Writer);
-
 internal static class ExchangeDecision
 {
     public static (Expression Read, string Writer)? Stale(Expression target, IEnumerable<WrittenPath> writes, Func<LocalVariable, Expression?>? referent = null)
     {
         var written = writes.ToList();
+        var resolve = referent ?? (_ => null);
 
-        for(var read = Receiver(Normalized(target, referent ?? (_ => null))); read is not null; read = Receiver(read))
+        for(var read = Receiver(Normalized(target, resolve)) is { } first ? Normalized(first, resolve) : null; read is not null;
+            read = Receiver(read) is { } next ? Normalized(next, resolve) : null)
         {
             if(read is ThisExpression || !OwnedSlots.IsOwnedValue(read.Type))
             {
@@ -48,6 +48,11 @@ internal static class ExchangeDecision
 
         for(var current = (Expression?)read; current is not null; current = Receiver(current))
         {
+            if(!write.Inclusive && ReferenceEquals(current, read))
+            {
+                continue;
+            }
+
             var named = current switch
             {
                 MemberAccessExpression { Member: FieldResult found, Receiver: var holder } when ReferenceEquals(found.Field, write.Field)
@@ -194,3 +199,5 @@ internal static class ExchangeDecision
         };
     }
 }
+
+internal readonly record struct WrittenPath(Expression? Holder, Field? Field, bool Inclusive, string Writer);

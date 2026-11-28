@@ -1,8 +1,11 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -69,16 +72,101 @@ public sealed class StaleTargetTests
     }
 
     [Fact]
-    public void AStructFieldItsConstructorStoresTwiceCannotBeEnded()
+    public void AValueThatWritesOnlyBelowAFieldOfTheHolderIsAdmitted()
+    {
+        var tick = Returning("Tick", Run(Assign(Access(Access(This(session), next), count), HandBuiltModel.Literal(f.Int32, 1))));
+        var member = f.Body(session, "M3", null, Run(new CompoundAssignmentExpression(
+            HandBuiltModel.Node(), Access(Access(This(session), next), count), BinaryOperatorKind.Add, CallOn(This(session), tick), f.Int32, null, IncrementForm.None)));
+
+        Assert.Empty(Stale(member));
+    }
+
+    [Fact]
+    public void ACompoundAssignmentASetterOrARefLocalStillFindsTheReplacedHolder()
+    {
+        var property = new Property("Head", session, DeclarationFragments.Public)
+        {
+            DeclaringType = session,
+            Setter = new PropertyAccessor { Body = HandBuiltModel.Block(Run(Assign(Access(This(session), next), New(session)))) },
+        };
+        session.PropertiesList.Add(property);
+        var setting = new MemberAccessExpression(HandBuiltModel.Node(), This(session), "Head", session, member: new PropertyResult(property, session, []));
+        var alias = new LocalVariable("a", session) { IsRef = true };
+        var compound = f.Body(session, "Compound", null, Run(new CompoundAssignmentExpression(
+            HandBuiltModel.Node(), Access(Access(This(session), next), count), BinaryOperatorKind.Add, CallOn(This(session), refresh), f.Int32, null, IncrementForm.None)));
+        var set = f.Body(session, "Set", null, Run(Assign(Access(Access(This(session), next), count), Count(Assign(setting, New(session))))));
+        var aliased = f.Body(session, "Aliased", null, Declare(alias, Access(This(session), next)), Run(Assign(Access(Ref(alias), count), CallOn(This(session), refresh))));
+
+        Assert.Equal("MIST0587", Assert.Single(Stale(compound)).Number.Value);
+        Assert.Equal("MIST0587", Assert.Single(Stale(set)).Number.Value);
+        Assert.Equal("MIST0587", Assert.Single(Stale(aliased)).Number.Value);
+    }
+
+    [Fact]
+    public void AnExtensionMemberTakingItsReceiverAtBorrowedMayReplaceAnythingBelowIt()
+    {
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = session, Receiver = new LocalVariable("self", session) { IsReceiver = true } };
+        var renew = new Method("Renew", f.Int32, [], DeclarationFragments.Public)
+        {
+            DeclaringBlock = block,
+            Body = HandBuiltModel.Block(Run(Assign(Access(Ref(block.Receiver!), next), New(session))), new ReturnStatement(HandBuiltModel.Literal(f.Int32, 1), f.Int32)),
+        };
+        block.MethodsList.Add(renew);
+        var member = f.Body(session, "ViaExtension", null, Run(Assign(Access(Access(This(session), next), count), CallOn(This(session), renew))));
+
+        Assert.Equal("MIST0587", Assert.Single(Stale(member)).Number.Value);
+    }
+
+    [Fact]
+    public void AStructFieldIsEndedOnlyWhereTheConstructorStoredItOnEveryPathAndRefusedWhereOnlySome()
     {
         var ticket = Linear();
         var held = Hold(session, "Held", ticket);
-        var twice = Constructor(Run(Assign(Read(held), New(ticket))), Run(Assign(Read(held), New(ticket))));
+        var go = Ref(Local("go", f.Int32));
+        Statement store()
+        {
+            return Run(Assign(Read(held), New(ticket)));
+        }
 
-        var refused = Assert.Single(f.Model.Analyze(new StaleTargetAnalyzer(), twice.Body, [.. f.Types, session, ticket], session, twice));
+        var looped = Constructor(new WhileStatement(go, HandBuiltModel.Block(store())));
+        var branched = Constructor(new IfStatement(go, HandBuiltModel.Block(store()), HandBuiltModel.Block(store())));
+        var twice = Constructor(store(), store());
+        var partly = Constructor(new IfStatement(go, HandBuiltModel.Block(store()), null), store());
 
-        Assert.Equal("MIST0586", refused.Number.Value);
-        Assert.Empty(f.Model.Analyze(new StaleTargetAnalyzer(), Constructor(Run(Assign(Read(held), New(ticket)))).Body, [.. f.Types, session, ticket], session, Constructor()));
+        Assert.Equal("MIST0586", Assert.Single(Ended(looped)).Number.Value);
+        Assert.Equal("MIST0586", Assert.Single(Ended(partly)).Number.Value);
+        Assert.Empty(Ended(branched));
+        Assert.Empty(Ended(twice));
+        Assert.Equal(ConstructorStore.First, EndedValues.StoreOf(twice, (AssignmentExpression)((ExpressionStatement)twice.Body!.Statements[0]).Expression));
+        Assert.Equal(ConstructorStore.Overwrite, EndedValues.StoreOf(twice, (AssignmentExpression)((ExpressionStatement)twice.Body.Statements[1]).Expression));
+    }
+
+    [Fact]
+    public void ATypeParameterFieldsFirstStoreInItsConstructorEndsNothing()
+    {
+        var item = new TypeParameter("T", 0, new Scope(null), null);
+        item.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
+        var held = Hold(session, "Item", item);
+        var store = Assign(Read(held), Ref(Local("v", item)));
+        var constructor = Constructor(Run(store));
+
+        Assert.Null(EndedValues.Overwritten(store.Target, constructor, _ => null, store));
+        Assert.Equal(EndGuard.Null, EndedValues.Overwritten(store.Target, f.Body(session, "Put", null), _ => null, store));
+    }
+
+    [Fact]
+    public void AnUnusedReplaceInsideAForLoopIteratorCannotBeEndedButOneThatIsTheIteratorIs()
+    {
+        var ticket = Linear();
+        var slot = Local("t", ticket);
+        var direct = new ReplaceExpression(HandBuiltModel.Node(), Ref(slot), New(ticket), ticket);
+        var nested = new ReplaceExpression(HandBuiltModel.Node(), Ref(slot), New(ticket), ticket);
+        var peek = Static("Peek", f.Int32, Parameter("t", ticket, OwnershipKind.Frozen));
+        var loop = f.Body(session, "Loop", null, new ForStatement(null, null, direct, HandBuiltModel.Block()));
+        var lent = f.Body(session, "Lent", null, new ForStatement(null, null, Call(peek, nested), HandBuiltModel.Block()));
+
+        Assert.Empty(f.Model.Analyze(new StaleTargetAnalyzer(), loop.Body, [.. f.Types, session, ticket], session, loop));
+        Assert.Equal("MIST0586", Assert.Single(f.Model.Analyze(new StaleTargetAnalyzer(), lent.Body, [.. f.Types, session, ticket], session, lent)).Number.Value);
     }
 
     [Fact]
@@ -108,6 +196,17 @@ public sealed class StaleTargetTests
     private IReadOnlyList<Diagnostic> Stale(Method member)
     {
         return f.Model.Analyze(new StaleTargetAnalyzer(), member.Body, [.. f.Types, session], session, member);
+    }
+
+    private IReadOnlyList<Diagnostic> Ended(Constructor constructor)
+    {
+        return f.Model.Analyze(new StaleTargetAnalyzer(), constructor.Body, [.. f.Types, session], session, constructor);
+    }
+
+    private static InvocationExpression Count(Expression value)
+    {
+        var count = Static("Count", new OwnedSlotFragments().Int32, Parameter("s", value.Type, OwnershipKind.Frozen));
+        return Call(count, value);
     }
 
     private IReadOnlyList<Diagnostic> Constructed(params Statement[] statements)

@@ -392,6 +392,14 @@ internal static class LifetimeLowering
             }
 
             writer.WriteBlankLine();
+            writer.WriteLine("public static T Ended<T>(T value, System.Action<T> release)");
+            using(writer.Block())
+            {
+                writer.WriteLine("release(value);");
+                writer.WriteLine("return value;");
+            }
+
+            writer.WriteBlankLine();
             writer.WriteLine("public delegate void Entry<TTarget, TValue>(ref TTarget target, TValue value);");
             writer.WriteBlankLine();
             writer.WriteLine("public static TTarget Initialized<TTarget, TValue>(TTarget target, TValue value, Entry<TTarget, TValue> entry)");

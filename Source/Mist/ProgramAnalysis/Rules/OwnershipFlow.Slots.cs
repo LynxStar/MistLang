@@ -18,7 +18,7 @@ internal sealed partial class OwnershipFlow
 
     internal static bool RequiresLive(Action action)
     {
-        return action == Action.SlotBorrow;
+        return action is Action.SlotBorrow or Action.Exchange;
     }
 
     private State JudgeSlotBorrow(State state, State call, Expression argument, bool takesContext)

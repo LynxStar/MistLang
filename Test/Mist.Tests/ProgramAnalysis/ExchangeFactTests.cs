@@ -23,6 +23,8 @@ public sealed class ExchangeFactTests
     [Theory]
     [InlineData("taken-from")]
     [InlineData("replaced")]
+    [InlineData("swapped")]
+    [InlineData("swapped from the right")]
     public void AnExchangeForgetsWhatWasKnownOfTheLocationItWrites(string form)
     {
         Assert.Empty(Analyze(Guarded(Need())));
@@ -47,6 +49,7 @@ public sealed class ExchangeFactTests
         {
             "taken-from" => HandBuiltRefinements.Assign(HandBuiltRefinements.Read(b), new ReplaceExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(a), new DefaultExpression(HandBuiltModel.Node(), h.Int), h.Int, isTake: true)),
             "replaced" => new ReplaceExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(a), HandBuiltRefinements.Read(b), h.Int),
+            "swapped from the right" => new SwapExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(b), HandBuiltRefinements.Read(a), h.Built.Type("Void")),
             _ => new SwapExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(a), HandBuiltRefinements.Read(b), h.Built.Type("Void")),
         };
         return HandBuiltRefinements.Evaluate(written);

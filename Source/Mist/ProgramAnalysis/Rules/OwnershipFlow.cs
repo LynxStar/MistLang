@@ -83,11 +83,15 @@ internal sealed partial class OwnershipFlow(
         Borrow,
         Move,
         SlotBorrow,
+        Exchange,
     }
 
     internal sealed record Moved(object Node, bool Dropped);
 
-    internal sealed record Loan(Place Lender, Lease Kind, object Value);
+    internal sealed record Loan(Place Lender, Lease Kind, object Value)
+    {
+        public bool Interior { get; init; }
+    }
 
     internal sealed record State(
         ImmutableDictionary<Place, Moved> Moved,
@@ -199,6 +203,11 @@ internal sealed partial class OwnershipFlow(
                 var sources = MovedSources(initializer).ToList();
                 if(LeaseOf(declaration.Local) is { } lease)
                 {
+                    if(declaration.Local.IsRef)
+                    {
+                        return state with { Leases = state.Leases.SetItem(declaration.Local, RefLoansOf(state, initializer, lease)) };
+                    }
+
                     var loans = sources.SelectMany(source => ValuesOf(state.Values, source).Select(value => new Loan(source, lease, value))).ToImmutableHashSet();
                     return state with { Leases = state.Leases.SetItem(declaration.Local, loans) };
                 }
@@ -350,17 +359,28 @@ internal sealed partial class OwnershipFlow(
 
     private IEnumerable<Place> MovedSources(Expression value)
     {
-        return MovedSources(value, refused, locals, self);
+        return MovedSources(value, refused, locals, self, Referred);
     }
 
     internal static IEnumerable<Place> MovedSources(Expression value, IReadOnlySet<Expression> refused, LocalOwnership? locals = null, LocalVariable? self = null)
     {
-        return (locals ?? LocalOwnership.Empty).Selected(value).Where(leaf => !refused.Contains(leaf)).SelectMany(leaf => LocalOwnership.Sources(leaf, self)).Distinct();
+        return MovedSources(value, refused, locals, self, referent: null);
+    }
+
+    private static IEnumerable<Place> MovedSources(
+        Expression value, IReadOnlySet<Expression> refused, LocalOwnership? locals, LocalVariable? self, Func<LocalVariable, Expression?>? referent)
+    {
+        return (locals ?? LocalOwnership.Empty).Selected(value).Where(leaf => !refused.Contains(leaf)).SelectMany(leaf => LocalOwnership.Sources(leaf, self, referent)).Distinct();
     }
 
     private Place? PlaceOf(Expression expression)
     {
-        return Place.Of(expression, self);
+        return Place.Of(expression, self, Referred);
+    }
+
+    private Expression? Referred(LocalVariable local)
+    {
+        return local.IsRef ? Aliased(local) : locals.AliasOf(local);
     }
 
     private bool IsSelf(LocalVariable local)

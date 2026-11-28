@@ -196,7 +196,7 @@ internal sealed class LocalDemands
                 {
                     if(target is LocalReferenceExpression { Local: var local } && values.TryGetValue(local, out var known))
                     {
-                        known.Add(value);
+                        known.Add(node is SwapExpression swap ? swap : value);
                     }
                     else if(ThisTiers.OwnedSlot(target) is not null)
                     {

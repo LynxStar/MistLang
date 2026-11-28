@@ -47,10 +47,24 @@ public sealed class ConsumedConversionFlowTests
         var lent = Bound(Parameter("lent", f.Ticket, OwnershipKind.Borrowed));
         var body = HandBuiltModel.Block(Declare(Local("p", pass, OwnershipKind.Owned), Converted(Ref(lent, 37))));
 
-        var refused = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body), found => found.Number.Value == "MIST0264");
+        var refused = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body));
 
+        Assert.Equal("MIST0264", refused.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
         Assert.Contains("the copy its conversion makes", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ALeaseMovedIntoAnOwnedParameterIsRefusedOnceAsAnUnownedValue()
+    {
+        var lent = Bound(Parameter("lent", f.Ticket, OwnershipKind.Borrowed));
+        var burn = Static("Burn", f.Void, Parameter("t", f.Ticket, OwnershipKind.Owned));
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), burn), [Ref(lent, 37)], f.Void, burn, [f.Ticket]);
+
+        var refused = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), HandBuiltModel.Block(Run(call))));
+
+        Assert.Equal("MIST0264", refused.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
     }
 
     [Fact]

@@ -15,14 +15,19 @@ namespace Mist.ProgramAnalysis.Rules;
 /// </summary>
 internal sealed class Place : IEquatable<Place>
 {
-    private Place(LocalVariable root, ImmutableArray<Field> path, IMistType? type = null)
+    private static readonly ImmutableHashSet<LocalVariable> Direct = ImmutableHashSet.Create<LocalVariable>(ReferenceEqualityComparer.Instance);
+
+    private Place(LocalVariable root, ImmutableArray<Field> path, IMistType? type = null, ImmutableHashSet<LocalVariable>? via = null)
     {
         Root = root;
         Path = path;
         Type = type ?? (path.IsEmpty ? root.Type : path[^1].Type);
+        Via = via ?? Direct;
     }
 
     public LocalVariable Root { get; }
+
+    public ImmutableHashSet<LocalVariable> Via { get; }
 
     public ImmutableArray<Field> Path { get; }
 
@@ -62,19 +67,37 @@ internal sealed class Place : IEquatable<Place>
         {
             ResultIdentityExpression identity => Of(identity.Operand, self, referent),
             ThisExpression when self is not null => Of(self),
-            LocalReferenceExpression { Local: { IsRef: true, Parameter: null } alias } when referent?.Invoke(alias) is { } aliased => Of(aliased, self, referent),
+            LocalReferenceExpression { Local: { IsRef: true, Parameter: null } alias } when referent?.Invoke(alias) is { } aliased => Of(aliased, self, referent)?.Through(alias),
             LocalReferenceExpression { Local: var local } => Of(local),
             FieldReferenceExpression { Field: { Modifiers.IsStatic: false } field, Type: var type } when self is not null && Holds(field, field.DeclaringType)
                 => Of(self).Child(field, type),
             MemberAccessExpression { Receiver: var receiver, Member: FieldResult { Field: var field }, Type: var type }
-                when Holds(field, receiver.Type) && Of(receiver, self, referent) is { } holder && Rooted(holder.Root, self) => holder.Child(field, type),
+                when Holds(field, receiver.Type) && Holder(receiver, self, referent) is { } holder && Rooted(holder.Root, self) => holder.Child(field, type),
             _ => null,
         };
     }
 
-    public static Place? Nearest(Expression expression, LocalVariable? self)
+    public static Place? Nearest(Expression expression, LocalVariable? self, Func<LocalVariable, Expression?>? referent = null)
     {
-        return Of(expression, self) ?? (expression is MemberAccessExpression access ? Nearest(access.Receiver, self) : null);
+        return Of(expression, self, referent) ?? (expression is MemberAccessExpression access ? Nearest(access.Receiver, self, referent) : null);
+    }
+
+    /// <summary>
+    /// A field's holder. A local that is not <c>ref</c> but for which <paramref name="referent"/> names a root is a copy of
+    /// that root's reference (<see cref="LocalOwnership.AliasOf"/>), so the fields it reaches are the root's fields, while the
+    /// copy itself stays its own place, the one its loan is taken by. A place reached through a copy or a <c>ref</c> local keeps
+    /// it in <see cref="Via"/>, so an act through an alias does not meet the alias's own loan.
+    /// </summary>
+    private static Place? Holder(Expression receiver, LocalVariable? self, Func<LocalVariable, Expression?>? referent)
+    {
+        return OwnershipAnalyzer.Resolved(receiver) is LocalReferenceExpression { Local: { IsRef: false } copy } && referent?.Invoke(copy) is { } aliased
+            ? Of(aliased, self, referent)?.Through(copy)
+            : Of(receiver, self, referent);
+    }
+
+    private Place Through(LocalVariable alias)
+    {
+        return new Place(Root, Path, Type, Via.Add(alias));
     }
 
     private static bool Rooted(LocalVariable root, LocalVariable? self)
@@ -118,7 +141,7 @@ internal sealed class Place : IEquatable<Place>
 
     private Place Child(Field field, IMistType type)
     {
-        return new Place(Root, Path.Add(field), type);
+        return new Place(Root, Path.Add(field), type, Via);
     }
 
     public bool IsAncestorOf(Place other)
@@ -132,7 +155,7 @@ internal sealed class Place : IEquatable<Place>
     {
         for(var length = Path.Length; length >= 0; length--)
         {
-            yield return length == Path.Length ? this : new Place(Root, Path.RemoveRange(length, Path.Length - length));
+            yield return length == Path.Length ? this : new Place(Root, Path.RemoveRange(length, Path.Length - length), via: Via);
         }
     }
 

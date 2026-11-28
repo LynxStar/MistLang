@@ -494,11 +494,22 @@ internal sealed partial class OwnershipFlow
     {
         foreach(var candidate in place.AncestorsAndSelf())
         {
-            foreach(var (lender, kind, _) in Loans(state, candidate))
+            var values = ValuesOf(state.Values, candidate);
+
+            foreach(var (recipient, loans) in state.Leases)
             {
-                if(lender.Equals(candidate) && Forbids(kind, action, self: candidate.Equals(place) && !evaluated))
+                if(place.Via.Contains(recipient))
                 {
-                    return (candidate, kind);
+                    continue;
+                }
+
+                foreach(var loan in loans)
+                {
+                    if(loan.Lender.Equals(candidate) && (loan.Kind is Lease.ReadonlyRef or Lease.Ref || values.Contains(loan.Value))
+                        && Forbids(loan.Kind, action, self: candidate.Equals(place) && !evaluated, loan.Interior))
+                    {
+                        return (candidate, loan.Kind);
+                    }
                 }
             }
         }
@@ -506,13 +517,14 @@ internal sealed partial class OwnershipFlow
         return null;
     }
 
-    internal static bool Forbids(Lease kind, Action action, bool self)
+    internal static bool Forbids(Lease kind, Action action, bool self, bool interior = false)
     {
         return kind switch
         {
             Lease.Slot => action != Action.Read,
             Lease.Ref when action == Action.SlotBorrow => false,
-            _ when action == Action.SlotBorrow => true,
+            _ when RequiresLive(action) => true,
+            _ when interior && self && action == Action.Write => true,
             Lease.Frozen => action is Action.Write or Action.Borrow or Action.Move,
             Lease.ReadonlyRef or Lease.Ref => action is Action.Borrow or Action.Move,
             Lease.Copied => action is Action.Borrow or Action.Move || (self && action == Action.Write),
@@ -552,15 +564,14 @@ internal sealed partial class OwnershipFlow
         return (child, held);
     }
 
-    private static bool Blocks(Held held, Action action)
+    internal static bool Blocks(Held held, Action action)
     {
         return held switch
         {
-            _ when action == Action.SlotBorrow => held != Held.Live,
+            _ when RequiresLive(action) => held != Held.Live,
             Held.Moved => action != Action.Write,
             Held.Borrowed => true,
-            Held.Frozen or Held.Copied => action is Action.Write or Action.Borrow or Action.Move,
-            Held.ReadonlyRef => action is Action.Borrow or Action.Move,
+            Held.Frozen or Held.Copied or Held.ReadonlyRef => action is Action.Write or Action.Borrow or Action.Move,
             _ => false,
         };
     }
@@ -649,6 +660,7 @@ internal sealed partial class OwnershipFlow
             Action.Freeze => "freeze",
             Action.Borrow => "borrow",
             Action.SlotBorrow => "lend the slot of",
+            Action.Exchange => "exchange",
             _ => "move",
         };
     }

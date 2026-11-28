@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis;
@@ -11,7 +12,7 @@ internal sealed partial class ThisTiers
     private ThisTier LeaseDemand(LocalDemands locals, object body, LocalVariable? receiver, bool ownDrop)
     {
         var needed = ThisTier.None;
-        foreach(var local in locals.Candidates.Where(local => locals.ValuesOf(local).Any(value => NamesOwnedPath(value, receiver))))
+        foreach(var local in locals.Candidates.Where(local => locals.ValuesOf(local).Any(value => NamesOwnedPath(value, receiver) || NamesPathOfCopy(locals, value, receiver))))
         {
             needed = Max(needed, Reach(locals, local, ownDrop, []));
         }
@@ -40,6 +41,34 @@ internal sealed partial class ThisTiers
     private static bool NamesOwnedPath(Expression value, LocalVariable? receiver)
     {
         return Leaves(value).Any(leaf => IsOwnedPath(leaf, receiver) && OwnedSlots.IsOwnedValue(leaf.Type));
+    }
+
+    // A field reached through a local that only ever copies this is a field of this (LocalOwnership.AliasOf).
+    private static bool NamesPathOfCopy(LocalDemands locals, Expression value, LocalVariable? receiver)
+    {
+        return Leaves(value).Any(leaf => OwnedSlots.IsOwnedValue(leaf.Type) && CopiesThis(locals, HolderRoot(leaf), receiver, []));
+    }
+
+    private static LocalVariable? HolderRoot(Expression leaf)
+    {
+        var current = leaf;
+        while(current is MemberAccessExpression { Receiver: var holder, Member: FieldResult { Field: var field } } && OwnedSlots.IsOwned(field, holder.Type))
+        {
+            current = OwnershipAnalyzer.Unwrapped(holder);
+            if(current is LocalReferenceExpression { Local: var root })
+            {
+                return root;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool CopiesThis(LocalDemands locals, LocalVariable? local, LocalVariable? receiver, HashSet<LocalVariable> visiting)
+    {
+        return local is not null && locals.Candidates.Contains(local) && visiting.Add(local) && locals.ValuesOf(local).Count > 0
+            && locals.ValuesOf(local).SelectMany(Leaves).All(leaf => IsSelf(leaf, receiver)
+                || (leaf is LocalReferenceExpression { Local: var source } && CopiesThis(locals, source, receiver, visiting)));
     }
 
     /// <summary>

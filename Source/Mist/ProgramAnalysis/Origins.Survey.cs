@@ -67,7 +67,7 @@ internal sealed partial class Origins
                 case SwapExpression or ReplaceExpression:
                     foreach(var (target, value) in Exchanges.Stores(node))
                     {
-                        Assign(target, value, values);
+                        Assign(target, node is SwapExpression swap && OwnedSlots.IsOwnedValue(swap.Left.Type) ? swap : value, values);
                     }
 
                     break;

@@ -11,8 +11,8 @@ internal sealed partial class LocalOwnership
     /// <summary>
     /// A field lease (ownership-v3 Requirement 10.1's rule for a field): an owned field reached through <c>this</c>, the
     /// extension receiver or a declared lease, whose state the flow holds, is granted at the tier it is reached through,
-    /// capped at borrowed, and the holder keeps it. A field of a candidate is still anchored through <see cref="Anchored"/>,
-    /// since the flow does not connect a loan of an alias's field to the place the alias names.
+    /// capped at borrowed, and the holder keeps it, as is one reached through a lease copy of such a root. A field of any other
+    /// candidate is anchored through <see cref="Anchored"/>.
     /// </summary>
     private bool Leased(Expression leaf)
     {
@@ -29,7 +29,62 @@ internal sealed partial class LocalOwnership
     private bool LeaseRoot(LocalVariable root)
     {
         return ReferenceEquals(root, selfRoot) || IsReceiver(root)
-            || (!IsCandidate(root) && !OwnershipAnalyzer.Tracked(root) && ThisTiers.Declared(root) is > ThisTier.None and < ThisTier.Owned);
+            || (!IsCandidate(root) && !OwnershipAnalyzer.Tracked(root) && ThisTiers.Declared(root) is > ThisTier.None and < ThisTier.Owned)
+            || (IsCandidate(root) && Alias(root, settled: false, new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance)) is not null);
+    }
+
+    /// <summary>
+    /// The root a lease copy stands for: a candidate inferred a lease whose every value is one root, <c>this</c>, the
+    /// extension receiver, a declared lease or a local the flow tracks, directly or through other such copies. Its fields are
+    /// that root's fields (<see cref="Place.Of(Expression, LocalVariable?, Func{LocalVariable, Expression?}?)"/>). Before the
+    /// tiers settle only the roots that are leases themselves count, since a copy of an owned local may yet take it.
+    /// </summary>
+    public Expression? AliasOf(LocalVariable local)
+    {
+        return IsLoan(local) ? Alias(local, settled: true, new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance)) : null;
+    }
+
+    private Expression? Alias(LocalVariable local, bool settled, HashSet<LocalVariable> visiting)
+    {
+        if(demands is null || !IsCandidate(local) || !visiting.Add(local))
+        {
+            return null;
+        }
+
+        Expression? named = null;
+
+        foreach(var leaf in demands.ValuesOf(local).SelectMany(value => Leaves(value, local)).Select(OwnershipAnalyzer.Unwrapped))
+        {
+            var root = leaf switch
+            {
+                ThisExpression when selfRoot is not null => leaf,
+                LocalReferenceExpression { Local: var source } when IsReceiver(source) => leaf,
+                LocalReferenceExpression { Local: var source } when IsCandidate(source) => settled && !IsLoan(source) ? leaf : Alias(source, settled, visiting),
+                LocalReferenceExpression { Local: var source } when !source.IsRef && (LeaseRoot(source) || (settled && OwnershipAnalyzer.Tracked(source))) => leaf,
+                _ => null,
+            };
+
+            if(root is null || (named is not null && !SameRoot(named, root)))
+            {
+                named = null;
+                break;
+            }
+
+            named = root;
+        }
+
+        _ = visiting.Remove(local);
+        return named;
+    }
+
+    private static bool SameRoot(Expression left, Expression right)
+    {
+        return (left, right) switch
+        {
+            (ThisExpression, ThisExpression) => true,
+            (LocalReferenceExpression a, LocalReferenceExpression b) => ReferenceEquals(a.Local, b.Local),
+            _ => false,
+        };
     }
 
     private static ThisTier Capped(ThisTier tier)

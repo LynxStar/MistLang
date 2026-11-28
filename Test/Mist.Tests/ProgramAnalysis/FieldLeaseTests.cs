@@ -284,11 +284,11 @@ public sealed class FieldLeaseTests
     }
 
     [Theory]
-    [InlineData("a borrowed holder", false)]
-    [InlineData("an owned local", false)]
-    [InlineData("an alias of this", true)]
-    [InlineData("this", false)]
-    public void AFieldLeaseIsRefusedAtItsInitializerOnlyThroughAnAliasOfThis(string holder, bool refused)
+    [InlineData("a borrowed holder")]
+    [InlineData("an owned local")]
+    [InlineData("an alias of this")]
+    [InlineData("this")]
+    public void AFieldLeaseIsGrantedThroughThisAnAliasOfThisAnOwnedLocalOrABorrowedHolder(string holder)
     {
         var f = g.F;
         var dog = holder switch
@@ -311,16 +311,7 @@ public sealed class FieldLeaseTests
         f.Model.Model.AddSelfAssembly("Probe", isLibrary: true).CompilationUnits.Add(unit);
         using var entered = Mist.ProgramAnalysis.Flow.FlowGraphs.Enter(f.Model.Model);
 
-        var refusals = f.Model.Analyze(new TierInferenceAnalyzer(), member.Body!, member: member);
-        Assert.Equal(refused ? ["MIST0569"] : [], refusals.Select(diagnostic => diagnostic.Number.Value));
-        if(refused)
-        {
-            Assert.Contains("':='", refusals[0].Message, StringComparison.Ordinal);
-            Assert.Equal(37, Assert.IsType<SourceRange>(refusals[0].Location).Offset);
-        }
-        else
-        {
-            Assert.Empty(g.Diagnose(member.Body!, member));
-        }
+        Assert.Empty(f.Model.Analyze(new TierInferenceAnalyzer(), member.Body!, member: member));
+        Assert.Empty(g.Diagnose(member.Body!, member));
     }
 }

@@ -67,7 +67,7 @@ internal sealed partial class OwnershipFlow
                 }
             }
 
-            foreach(var loan in state.Leases.Values.SelectMany(loans => loans))
+            foreach(var loan in state.Leases.Where(pair => !place.Via.Contains(pair.Key)).SelectMany(pair => pair.Value))
             {
                 if(loan.Kind == Lease.Borrowed && loan.Lender.Equals(candidate))
                 {
@@ -88,8 +88,15 @@ internal sealed partial class OwnershipFlow
         return null;
     }
 
+    // A declared lease moved whole into an owning destination is that destination's refusal (OwnedDestinations), not a loan's.
     private void RefuseLoanConsumption(Place place, Expression at, string action, string kind)
     {
+        if(action is not ("drop" or "install") && place is { IsRoot: true, Via.IsEmpty: true } && !IsSelf(place.Root) && !locals.IsLoan(place.Root)
+            && NonOwningKind(place.Root) == kind)
+        {
+            return;
+        }
+
         context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(place.Display), new EnumValue(action), new EnumValue(kind));
     }
 }

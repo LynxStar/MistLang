@@ -32,7 +32,13 @@ internal sealed partial class OwnershipFlow
             return state;
         }
 
-        var pins = PinnedPlaces(operand).Where(Stateful)
+        var places = PinnedPlaces(operand).ToList();
+        if(places.Count == 0 && site.Operand.Action is Action.Write or Action.View or Action.SlotBorrow)
+        {
+            places = [.. RefLoans.Of(operand, self, Referred).Select(loan => loan.Place)];
+        }
+
+        var pins = places.Where(Stateful)
             .Select(place => new Pin(place, site.Operand.Action, site.Operand.Copied, site.Operand.ByLocation, site.Call)).ToImmutableHashSet();
 
         return pins.IsEmpty ? state : state with
@@ -43,7 +49,7 @@ internal sealed partial class OwnershipFlow
 
     private IEnumerable<Place> PinnedPlaces(Expression operand)
     {
-        return locals.Selected(operand).Where(leaf => !refused.Contains(leaf)).SelectMany(leaf => LocalOwnership.Sources(leaf, self, Aliased)).Distinct();
+        return locals.Selected(operand).Where(leaf => !refused.Contains(leaf)).SelectMany(leaf => LocalOwnership.Sources(leaf, self, Referred)).Distinct();
     }
 
     private Dictionary<Expression, (object Call, CallOperand Operand)> PinSites()
@@ -104,7 +110,7 @@ internal sealed partial class OwnershipFlow
 
     internal static bool Changes(Pin pin, Place place, Action action, bool byLocation)
     {
-        var ending = action is Action.Move or Action.Write or Action.SlotBorrow;
+        var ending = action is Action.Move or Action.Write || RequiresLive(action);
 
         if(ending && (place.Equals(pin.Place) || place.IsAncestorOf(pin.Place)))
         {

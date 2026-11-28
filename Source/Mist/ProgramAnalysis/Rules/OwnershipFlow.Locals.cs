@@ -7,19 +7,23 @@ using Mist.ProgramModel.Model.Expressions;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// A statement's stores, whether an assignment's, a deconstruction's or an exchange's, are made in two steps: every
+/// A statement's stores, whether an assignment's or a deconstruction's, are made in two steps: every
 /// move is made against the state before the statement, and then each local takes what its new value held before the
 /// statement, so that <c>(a, b) = (b, a)</c> leaves both live. A tuple the statement takes apart is consumed once, as a
 /// whole, and its elements move nothing of their own. A lease target moves nothing and replaces its loans. Writing a
 /// local writes its own place, which a frozen or borrowed loan of it refuses, and so does a copied loan whose holder is
 /// read again after the write; a ref local stands for what it refers to. A store whose value moves its own target is
-/// two moves of one place in one step. What an exchange means for an owned value beyond that is ownership-v3
-/// Requirements 8.6, 8.7 and 9.
+/// two moves of one place in one step. An exchange's stores are <see cref="Exchanged"/>.
 /// </summary>
 internal sealed partial class OwnershipFlow
 {
     private State Written(State state, object node, IReadOnlyList<(Expression Target, Expression Value, Expression? Operand)> stores, bool coalescing)
     {
+        if(node is SwapExpression or ReplaceExpression)
+        {
+            return Exchanged(state, node);
+        }
+
         var before = state;
 
         foreach(var operand in Operands(stores))
@@ -75,6 +79,12 @@ internal sealed partial class OwnershipFlow
 
     private void JudgeStores(FlowGraph graph, State state, object node, IReadOnlyList<(Expression Target, Expression Value, Expression? Operand)> stores)
     {
+        if(node is SwapExpression or ReplaceExpression)
+        {
+            JudgeExchange(graph, state, node);
+            return;
+        }
+
         if(Overlaps(node))
         {
             return;
@@ -192,10 +202,6 @@ internal sealed partial class OwnershipFlow
             if(!RefusedInCall(call, moved, value, Action.Move))
             {
                 JudgeAction(state, moved, value, Action.Move);
-
-                if(into is not null)
-                {
-                }
             }
 
             call = Hold(call, moved, value, Action.Move);

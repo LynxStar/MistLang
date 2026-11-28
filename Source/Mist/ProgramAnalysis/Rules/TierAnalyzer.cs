@@ -159,10 +159,6 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
         }
     }
 
-    /// <summary>
-    /// A setter is a member of its receiver like a method is, at the tier a setter's body has (<see cref="ThisTiers.Source"/>),
-    /// so a write through a property or an indexer is judged as a call of a borrowed member on its holder.
-    /// </summary>
     private static void JudgeSetter(AnalysisContext context, ThisTiers tiers, Expression target)
     {
         var (receiver, member, name, declaring) = target switch

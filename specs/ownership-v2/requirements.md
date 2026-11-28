@@ -327,6 +327,10 @@ The following truth table defines the permitted actions for each variable owners
 
 #### Proof Code
 
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 17.** The program is the sample as it stands,
+> `samples/Ownership/Program.mist` and `samples/Ownership/ExchangeDemos.mist`, and its expected output is the sample's
+> section of `samples/__baselines__/AllFeaturesV2.out`.
+
 ```mist
 using Standard;
 
@@ -411,84 +415,7 @@ public class OwnedTypeBindingDemo
         Console.WriteLine($"[owned-type-binding] getRpm={rpm}");
     }
 }
-```
 
-**Expected output:**
-```
-[owned-type-binding] initial=Engine(Rpm=1000, Temp=80)
-[owned-type-binding] after rev=Engine(Rpm=1500, Temp=130)
-[owned-type-binding] after second rev=Engine(Rpm=1700, Temp=150)
-[owned-type-binding] getRpm=1700
-```
-
-```mist
-// ─── Owned binding of an OWNED type (full mutable access) ─────────────────────
-
-// Owned type — opts into cooperation contract
-public owned class Engine
-{
-    int Rpm;
-    int Temperature;
-
-    public Engine(int rpm, int temperature)
-    {
-        this.Rpm = rpm;
-        this.Temperature = temperature;
-    }
-
-    public int GetRpm()
-    {
-        return Rpm;
-    }
-
-    public string Describe()
-    {
-        return $"Engine(Rpm={Rpm}, Temp={Temperature})";
-    }
-
-    // Mutable method — callable because Engine is an owned type
-    // Cooperation contract: field assignment from parameter is safe (value type int)
-    public void Rev(int amount)
-    {
-        this.Rpm = Rpm + amount;
-        this.Temperature = Temperature + amount / 10;
-    }
-}
-
-// PROOF: Owned type in owned binding has full mutable method access
-// PROOF: Mutable methods ARE callable (unlike non-owned types)
-// PROOF: Cooperation contract enables full access without restriction
-public class OwnedTypeBindingDemo
-{
-    public static void Run()
-    {
-        owned var engine = new Engine(1000, 80);
-        Console.WriteLine($"[owned-type-binding] initial={engine.Describe()}");
-
-        // Mutable method callable — Engine opts into cooperation contract
-        engine.Rev(500);
-        Console.WriteLine($"[owned-type-binding] after rev={engine.Describe()}");
-
-        // Another mutable call
-        engine.Rev(200);
-        Console.WriteLine($"[owned-type-binding] after second rev={engine.Describe()}");
-
-        // Readonly method also callable
-        var rpm = engine.GetRpm();
-        Console.WriteLine($"[owned-type-binding] getRpm={rpm}");
-    }
-}
-```
-
-**Expected output:**
-```
-[owned-type-binding] initial=Engine(Rpm=1000, Temp=80)
-[owned-type-binding] after rev=Engine(Rpm=1500, Temp=130)
-[owned-type-binding] after second rev=Engine(Rpm=1700, Temp=150)
-[owned-type-binding] getRpm=1700
-```
-
-```mist
 // ─── Field assignment provenance ──────────────────────────────────────────────
 
 public owned class Container
@@ -530,16 +457,7 @@ public class ProvenanceDemo
         Console.WriteLine($"[provenance] c2={c2.Describe()}");
     }
 }
-```
 
-**Expected output:**
-```
-[provenance] initial=Container(Inner=Engine(Rpm=1, Temp=10))
-[provenance] after replace=Container(Inner=Engine(Rpm=2, Temp=20))
-[provenance] c2=Container(Inner=Engine(Rpm=3, Temp=30))
-```
-
-```mist
 // ─── IClonable bridging ───────────────────────────────────────────────────────
 
 public owned class Config : IClonable<Config>
@@ -589,46 +507,31 @@ public class ClonableDemo
 {
     public static void Run()
     {
-        var shared = new Config(30, "localhost");
-        Console.WriteLine($"[iclonable] shared={shared.Describe()}");
+        var source = new Config(30, "localhost");
+        Console.WriteLine($"[iclonable] source={source.Describe()}");
 
-        owned var myConfig = shared.Clone();
+        owned var myConfig = source.Clone();
         Console.WriteLine($"[iclonable] cloned={myConfig.Describe()}");
 
-        shared.Timeout = 60;
-        Console.WriteLine($"[iclonable] shared after modify={shared.Describe()}");
+        source.Timeout = 60;
+        Console.WriteLine($"[iclonable] source after modify={source.Describe()}");
         Console.WriteLine($"[iclonable] clone unaffected={myConfig.Describe()}");
 
-        shared.Timeout = 90;
-        Console.WriteLine($"[iclonable] shared after second modify={shared.Describe()}");
+        source.Timeout = 90;
+        Console.WriteLine($"[iclonable] source after second modify={source.Describe()}");
 
-        owned var vault = new ConfigVault(shared.Clone());
-        Console.WriteLine($"[iclonable] vault from shared={vault.Describe()}");
+        owned var vault = new ConfigVault(source.Clone());
+        Console.WriteLine($"[iclonable] vault from source={vault.Describe()}");
 
-        shared.Host = "remote";
-        Console.WriteLine($"[iclonable] shared after host change={shared.Describe()}");
+        source.Host = "remote";
+        Console.WriteLine($"[iclonable] source after host change={source.Describe()}");
         Console.WriteLine($"[iclonable] vault unaffected={vault.Describe()}");
 
-        vault.Replace(shared.Clone());
+        vault.Replace(source.Clone());
         Console.WriteLine($"[iclonable] vault after replace={vault.Describe()}");
     }
 }
-```
 
-**Expected output:**
-```
-[iclonable] shared=Config(Timeout=30, Host=localhost)
-[iclonable] cloned=Config(Timeout=30, Host=localhost)
-[iclonable] shared after modify=Config(Timeout=60, Host=localhost)
-[iclonable] clone unaffected=Config(Timeout=30, Host=localhost)
-[iclonable] shared after second modify=Config(Timeout=90, Host=localhost)
-[iclonable] vault from shared=Vault(Setting=Config(Timeout=90, Host=localhost))
-[iclonable] shared after host change=Config(Timeout=90, Host=remote)
-[iclonable] vault unaffected=Vault(Setting=Config(Timeout=90, Host=localhost))
-[iclonable] vault after replace=Vault(Setting=Config(Timeout=90, Host=remote))
-```
-
-```mist
 // ─── Implicit clone from lent tiers (borrowed / frozen / readonly ref) ────────
 
 // PROOF: A borrowed, frozen, or readonly ref parameter can be lifted to an owned
@@ -638,24 +541,21 @@ public class ClonableDemo
 //        the lender retains its value after the borrow/freeze/readonly-ref returns.
 public class CloneFromLentDemo
 {
-    // Receives a borrowed Config, clones it into an owned binding
     public static void FromBorrowed(borrowed Config c)
     {
-        owned Config mine = c;  // implicit clone — c is borrowed, not owned
+        owned Config mine = c;
         Console.WriteLine($"[clone-lent] from borrowed={mine.Describe()}");
     }
 
-    // Receives a frozen Config, clones it into an owned binding
     public static void FromFrozen(frozen Config c)
     {
-        owned Config mine = c;  // implicit clone — c is frozen, not owned
+        owned Config mine = c;
         Console.WriteLine($"[clone-lent] from frozen={mine.Describe()}");
     }
 
-    // Receives a readonly ref Config, clones it into an owned binding
     public static void FromReadonlyRef(readonly ref Config c)
     {
-        owned Config mine = c;  // implicit clone — c is a readonly ref, not owned
+        owned Config mine = c;
         Console.WriteLine($"[clone-lent] from readonly ref={mine.Describe()}");
     }
 
@@ -663,28 +563,14 @@ public class CloneFromLentDemo
     {
         owned var original = new Config(15, "origin");
 
-        // Lend as borrowed — the callee clones it into an owned value
         FromBorrowed(original);
-        // Lend as frozen
         FromFrozen(original);
-        // Lend as readonly ref
         FromReadonlyRef(original);
 
-        // The original is untouched — clones were independent copies
         Console.WriteLine($"[clone-lent] original intact={original.Describe()}");
     }
 }
-```
 
-**Expected output:**
-```
-[clone-lent] from borrowed=Config(Timeout=15, Host=origin)
-[clone-lent] from frozen=Config(Timeout=15, Host=origin)
-[clone-lent] from readonly ref=Config(Timeout=15, Host=origin)
-[clone-lent] original intact=Config(Timeout=15, Host=origin)
-```
-
-```mist
 // ─── Lending tiers from owned bindings ────────────────────────────────────────
 
 // PROOF: Owned bindings participate in all lending tiers (borrowed, frozen, readonly ref)
@@ -711,33 +597,18 @@ public class LendingDemo
     {
         owned var e = new Engine(2000, 90);
 
-        // Lend as readonly ref — owner enters LentReadonly, regains Live after
         AcceptReadonly(e);
         Console.WriteLine($"[lending] after readonly={e.Describe()}");
 
-        // Lend as frozen — owner enters LentFrozen, regains Live after
         AcceptFrozen(e);
         e.Rev(50);
         Console.WriteLine($"[lending] after frozen+rev={e.Describe()}");
 
-        // Lend as borrowed — owner enters LentRef, regains Live after
         AcceptBorrowed(e);
         Console.WriteLine($"[lending] after borrowed={e.Describe()}");
     }
 }
-```
 
-**Expected output:**
-```
-[lending] readonly ref=Engine(Rpm=2000, Temp=90)
-[lending] after readonly=Engine(Rpm=2000, Temp=90)
-[lending] frozen=Engine(Rpm=2000, Temp=90)
-[lending] after frozen+rev=Engine(Rpm=2050, Temp=95)
-[lending] borrowed mutated=Engine(Rpm=2150, Temp=105)
-[lending] after borrowed=Engine(Rpm=2150, Temp=105)
-```
-
-```mist
 // ─── Unrestricted aliasing ────────────────────────────────────────────────────
 
 // PROOF: Unrestricted bindings alias the same object — mutation through one is
@@ -747,25 +618,14 @@ public class AliasingDemo
     public static void Run()
     {
         var a = new Widget(1, "aliased");
-        var b = a;            // unrestricted — a and b reference the same object
-        b.SetValue(42);       // mutate through b
-        Console.WriteLine($"[aliasing] a={a.Describe()}");   // change visible through a
+        var b = a;
+        b.SetValue(42);
+        Console.WriteLine($"[aliasing] a={a.Describe()}");
         Console.WriteLine($"[aliasing] b={b.Describe()}");
         Console.WriteLine($"[aliasing] same object={a.GetValue() == b.GetValue()}");
     }
 }
-```
 
-**Expected output:**
-```
-[aliasing] a=Widget(42, aliased)
-[aliasing] b=Widget(42, aliased)
-[aliasing] same object=True
-```
-
-Linear and affine structs are the exception to copying across tiers: they obey [drop-semantics Requirement 1.8](../drop-semantics/requirements.md#requirement-1-substructural-type-modifiers).
-
-```mist
 // ─── Value types satisfy all lending tiers ────────────────────────────────────
 
 public owned struct Vec2
@@ -801,22 +661,10 @@ public class ValueTypeTiersDemo
         AcceptFrozen(v);
         AcceptBorrowed(v);
         AcceptOwned(v);
-        // Original unaffected — value types are copied across every tier
         Console.WriteLine($"[value-tiers] original intact={v.Describe()}");
     }
 }
-```
 
-**Expected output:**
-```
-[value-tiers] readonly ref=Vec2(3, 4)
-[value-tiers] frozen=Vec2(3, 4)
-[value-tiers] borrowed=Vec2(3, 4)
-[value-tiers] owned=Vec2(3, 4)
-[value-tiers] original intact=Vec2(3, 4)
-```
-
-```mist
 // ─── Borrowed recipient can read, write, and re-lend ──────────────────────────
 
 // PROOF: A borrowed recipient has exclusive access — it can read, write, and
@@ -833,12 +681,9 @@ public class BorrowedRecipientDemo
 
     public static void UseBorrowed(borrowed Engine e)
     {
-        // Read
         Console.WriteLine($"[borrowed-recipient] read={e.GetRpm()}");
-        // Write
         e.Rev(100);
         Console.WriteLine($"[borrowed-recipient] write={e.Describe()}");
-        // Re-lend further
         Observe(e);
         Freeze(e);
         ReBorrow(e);
@@ -848,23 +693,10 @@ public class BorrowedRecipientDemo
     {
         owned var engine = new Engine(700, 70);
         UseBorrowed(engine);
-        // Owner regains access after the borrow returns
         Console.WriteLine($"[borrowed-recipient] owner after return={engine.Describe()}");
     }
 }
-```
 
-**Expected output:**
-```
-[borrowed-recipient] read=700
-[borrowed-recipient] write=Engine(Rpm=800, Temp=80)
-[borrowed-recipient] re-lent readonly=Engine(Rpm=800, Temp=80)
-[borrowed-recipient] re-lent frozen=Engine(Rpm=800, Temp=80)
-[borrowed-recipient] re-lent borrowed mutated=Engine(Rpm=810, Temp=81)
-[borrowed-recipient] owner after return=Engine(Rpm=810, Temp=81)
-```
-
-```mist
 // ─── Truth-table state demonstrations ─────────────────────────────────────────
 
 // PROOF: Live state permits read, write, live view (readonly ref), freeze, borrow, move.
@@ -878,35 +710,22 @@ public class TruthTableDemo
 
     public static void Run()
     {
-        // Live: all actions permitted
         owned var e = new Engine(1000, 100);
-        Console.WriteLine($"[truth-table] live read={e.GetRpm()}");  // read
-        e.Rev(100);                                                  // write
+        Console.WriteLine($"[truth-table] live read={e.GetRpm()}");
+        e.Rev(100);
         Console.WriteLine($"[truth-table] live write={e.Describe()}");
-        View(e);                                                     // live view (readonly ref)
-        Freeze(e);                                                   // freeze
+        View(e);
+        Freeze(e);
 
-        // After the frozen lease returns, the owner is Live again and may write.
         e.Rev(50);
         Console.WriteLine($"[truth-table] after frozen returns, write={e.Describe()}");
     }
 }
-```
 
-**Expected output:**
-```
-[truth-table] live read=1000
-[truth-table] live write=Engine(Rpm=1100, Temp=110)
-[truth-table] view=1100
-[truth-table] freeze=1100
-[truth-table] after frozen returns, write=Engine(Rpm=1150, Temp=115)
-```
-
-```mist
 // ─── Move semantics ──────────────────────────────────────────────────────────
 
 // PROOF: Move from owned to owned makes source dead
-// PROOF: Move from owned into an untiered local makes source dead
+// PROOF: Move from owned into an inferred local makes source dead
 // PROOF: Move into function parameter makes caller binding dead
 public class MoveDemo
 {
@@ -918,36 +737,20 @@ public class MoveDemo
 
     public static void Run()
     {
-        // Move owned → owned
         owned var e1 = new Engine(3000, 100);
         owned var e2 = e1;
-        // e1 is now dead
         Console.WriteLine($"[move] after owned-to-owned={e2.Describe()}");
 
-        // Move owned → an untiered local, which infers owned
         owned var e3 = new Engine(4000, 110);
         var e4 = e3;
-        // e3 is now dead, e4 owns the value
-        Console.WriteLine($"[move] after owned-to-unrestricted={e4.Describe()}");
+        Console.WriteLine($"[move] after owned-to-inferred={e4.Describe()}");
 
-        // Move into function parameter
         owned var e5 = new Engine(5000, 120);
         ConsumeEngine(e5);
-        // e5 is now dead
         Console.WriteLine($"[move] transfer complete");
     }
 }
-```
 
-**Expected output:**
-```
-[move] after owned-to-owned=Engine(Rpm=3000, Temp=100)
-[move] after owned-to-unrestricted=Engine(Rpm=4000, Temp=110)
-[move] consumed=Engine(Rpm=6000, Temp=220)
-[move] transfer complete
-```
-
-```mist
 // ─── default as an owned source ───────────────────────────────────────────────
 
 // PROOF: default(T) produces a fresh unique graph — valid owned source
@@ -957,32 +760,154 @@ public class DefaultDemo
 {
     public static void Run()
     {
-        // Explicit default(T) into an owned binding
         owned var e1 = default(Engine);
         Console.WriteLine($"[default] explicit default(T)={e1.Describe()}");
 
-        // Bare default with explicitly-typed owned LHS
         owned Engine e2 = default;
         Console.WriteLine($"[default] bare default={e2.Describe()}");
 
-        // default produces a fresh graph — e1 and e2 are independent.
-        // Mutating e1 does not affect e2 (proves no shared default instance).
         e1.Rev(100);
         Console.WriteLine($"[default] e1 after rev={e1.Describe()}");
         Console.WriteLine($"[default] e2 unaffected={e2.Describe()}");
     }
 }
-```
 
-**Expected output:**
-```
-[default] explicit default(T)=Engine(Rpm=0, Temp=0)
-[default] bare default=Engine(Rpm=0, Temp=0)
-[default] e1 after rev=Engine(Rpm=100, Temp=10)
-[default] e2 unaffected=Engine(Rpm=0, Temp=0)
-```
+// ─── Owned type with field-type restriction ───────────────────────────────────
 
-```mist
+public owned class Vault
+{
+    public owned string Secret;
+
+    public int AccessCount;
+
+    public Vault(owned string secret)
+    {
+        this.Secret = secret;
+        this.AccessCount = 0;
+    }
+
+    public void RotateSecret(owned string newSecret)
+    {
+        this.Secret = newSecret;
+        this.AccessCount = this.AccessCount + 1;
+    }
+
+    public string Describe()
+    {
+        return $"Vault(accesses={AccessCount}, secret={Secret})";
+    }
+}
+
+// PROOF: owned type satisfies field-type restriction (String is IClonable, int is value type)
+// PROOF: owned type methods require owned binding at call site (all fields implicitly owned)
+// PROOF: owned type cooperation contract still enforced
+public class OwnedTypeFieldRestrictionDemo
+{
+    public static void Run()
+    {
+        owned var vault = new Vault("top-secret-123");
+        Console.WriteLine($"[owned-type-restrict] initial={vault.Describe()}");
+
+        vault.RotateSecret("new-secret-456");
+        Console.WriteLine($"[owned-type-restrict] rotated={vault.Describe()}");
+
+        vault.Secret = "replaced-789";
+        Console.WriteLine($"[owned-type-restrict] replaced={vault.Describe()}");
+    }
+}
+
+// ─── This-tier inference and explicit annotation ──────────────────────────────
+
+public owned class Account
+{
+    public owned string Name;
+    public owned int Balance;
+
+    public Account(owned string name, owned int balance)
+    {
+        this.Name = name;
+        this.Balance = balance;
+    }
+
+    public void Deposit(owned int amount)
+    {
+        this.Balance = this.Balance + amount;
+    }
+
+    public string Summary()
+    {
+        return $"Account({Name}, balance={Balance})";
+    }
+
+    public string PeekName() with frozen
+    {
+        return this.Name;
+    }
+
+    public string Close() with owned
+    {
+        return $"Closed account: {Name} with balance {Balance}";
+    }
+}
+
+// PROOF: Method with inferred this-tier=borrowed requires owned/borrowed binding at call site
+// PROOF: Method with inferred this-tier=readonly ref is callable from any binding
+// PROOF: Explicit 'with frozen' annotation works at call site
+// PROOF: 'with owned' consumes the receiver (caller's binding is dead after call)
+public class ThisTierDemo
+{
+    public static void Run()
+    {
+        owned var acct = new Account("Alice", 100);
+
+        Console.WriteLine($"[this-tier] summary={acct.Summary()}");
+
+        acct.Deposit(50);
+        Console.WriteLine($"[this-tier] after deposit={acct.Summary()}");
+
+        Console.WriteLine($"[this-tier] peek={acct.PeekName()}");
+
+        var inferred = new Account("Bob", 200);
+        Console.WriteLine($"[this-tier] inferred summary={inferred.Summary()}");
+
+        owned var closing = new Account("Charlie", 300);
+        var result = closing.Close();
+        Console.WriteLine($"[this-tier] closed={result}");
+        // WOULD FAIL: closing.Summary(); // use-after-move — closing was consumed by Close()
+    }
+}
+
+// ─── Ownership inference on local bindings ────────────────────────────────────
+
+public class OwnershipInferenceDemo
+{
+    public static void Inspect(borrowed Account value)
+    {
+        value.Deposit(1);
+        Console.WriteLine($"[inference] copy={value.Summary()}");
+    }
+
+    public static void Run()
+    {
+        var inferred = new Account("Inferred", 50);
+        inferred.Deposit(25);
+        Console.WriteLine($"[inference] inferred owned={inferred.Summary()}");
+
+        // The inferred loan aliases the account; its mutation survives the inner scope.
+        owned var original = new Account("Original", 100);
+        {
+            var copy = original;
+            Inspect(copy);
+        }
+        Console.WriteLine($"[inference] original still live={original.Summary()}");
+
+        var simple = "just a string";
+        var alias = simple;
+        Console.WriteLine($"[inference] simple={simple}");
+        Console.WriteLine($"[inference] alias={alias}");
+    }
+}
+
 // ─── Main orchestrator ────────────────────────────────────────────────────────
 
 public class Program
@@ -1007,9 +932,295 @@ public class Program
         MoveDemo.Run();
         DefaultDemo.Run();
         OwnedTypeFieldRestrictionDemo.Run();
+        PartialMoveDemo.Run();
+        FieldLendingDemo.Run();
         ThisTierDemo.Run();
         OwnershipInferenceDemo.Run();
+        SlotBorrowDemo.Run();
+        ExchangeDemo.Run();
+        PatternDemo.Run();
         Console.WriteLine("--- Ownership Done ---");
+    }
+}
+```
+
+```mist
+using Standard;
+
+namespace Ownership;
+
+public owned class TwoFields
+{
+    public Engine Left;
+    public Engine Right;
+
+    public TwoFields(owned Engine left, owned Engine right)
+    {
+        this.Left = left;
+        this.Right = right;
+    }
+}
+
+public class PartialMoveDemo
+{
+    public static void Run()
+    {
+        owned var pair = new TwoFields(new Engine(100, 10), new Engine(200, 20));
+
+        owned var extracted := pair.Left;
+        Console.WriteLine($"[partial-move] taken={extracted.Describe()}");
+        Console.WriteLine($"[partial-move] left holds its default={pair.Left.Describe()}");
+        Console.WriteLine($"[partial-move] right still live={pair.Right.Describe()}");
+
+        owned var cloned = pair.Right.Clone();
+        cloned.Rev(1000);
+        Console.WriteLine($"[partial-move] clone of right changed={cloned.Describe()}");
+        Console.WriteLine($"[partial-move] right after clone={pair.Right.Describe()}");
+
+        extracted.Rev(5);
+        owned var vacated = pair.Left =: extracted;
+        Console.WriteLine($"[partial-move] left restored={pair.Left.Describe()}");
+        Console.WriteLine($"[partial-move] replaced default={vacated.Describe()}");
+    }
+}
+
+public class FieldLendingDemo
+{
+    public static void Run()
+    {
+        owned var pair = new TwoFields(new Engine(300, 30), new Engine(400, 40));
+        {
+            frozen var frozenLeft = pair.Left;
+            Console.WriteLine($"[field-lending] frozen left={frozenLeft.Describe()}");
+            Console.WriteLine($"[field-lending] right during freeze={pair.Right.Describe()}");
+
+            pair.Right = new Engine(450, 45);
+            Console.WriteLine($"[field-lending] right after write={pair.Right.Describe()}");
+            Console.WriteLine($"[field-lending] frozen left unchanged={frozenLeft.Describe()}");
+        }
+
+        pair.Left.Rev(1);
+        Console.WriteLine($"[field-lending] left written after freeze ends={pair.Left.Describe()}");
+    }
+}
+
+public owned class Session
+{
+    int Id;
+    public Session(int id) { this.Id = id; }
+
+    public int GetId()
+    {
+        return Id;
+    }
+}
+
+public owned class Desk
+{
+    Session current;
+
+    public Desk(owned Session first)
+    {
+        this.current = first;
+    }
+
+    public void Cycle()
+    {
+        SlotBorrowDemo.Rotate(ref this.current);
+    }
+
+    public int CurrentId()
+    {
+        return this.current.GetId();
+    }
+}
+
+public class SlotBorrowDemo
+{
+    public static void Rotate(borrowed ref Session s)
+    {
+        owned Session old = s =: new Session(2);
+        Console.WriteLine($"[slot-borrow] rotated out Session({old.GetId()})");
+    }
+
+    public static void Clear(borrowed ref Session? s)
+    {
+        owned Session? old = s =: void;
+        if (old is Session gone)
+        {
+            Console.WriteLine($"[slot-borrow] cleared Session({gone.GetId()})");
+        }
+    }
+
+    public static void Run()
+    {
+        owned var session = new Session(1);
+        Rotate(ref session);
+        Console.WriteLine($"[slot-borrow] caller's local now holds Session({session.GetId()})");
+
+        owned var desk = new Desk(new Session(1));
+        desk.Cycle();
+        Console.WriteLine($"[slot-borrow] desk's field now holds Session({desk.CurrentId()})");
+
+        owned Session? slot = void;
+        slot ??= new Session(3);
+        Console.WriteLine($"[slot-borrow] narrowed to Session({slot.GetId()})");
+        Clear(ref slot);
+        if (slot is Session still)
+        {
+            Console.WriteLine($"[slot-borrow] still Session({still.GetId()})");
+        }
+        else
+        {
+            Console.WriteLine("[slot-borrow] tested again after the call: empty");
+        }
+    }
+}
+
+public owned class Node
+{
+    public int Value;
+    public Node? Next;
+
+    public Node(int value, owned Node? next)
+    {
+        this.Value = value;
+        this.Next = next;
+    }
+}
+
+public owned class Stack
+{
+    Node? head;
+
+    public void Push(int value)
+    {
+        owned Node? rest := this.head;
+        this.head = new Node(value, rest);
+    }
+
+    public int? Pop()
+    {
+        owned Node? top := this.head;
+        if (top is Node node)
+        {
+            this.head :=: node.Next;
+            return node.Value;
+        }
+
+        return void;
+    }
+}
+
+public linear class Page
+{
+    public int Number;
+
+    public Page(int number)
+    {
+        this.Number = number;
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine($"[page] Page({Number}) released");
+    }
+}
+
+public linear class Logger
+{
+    Page current;
+    int next;
+
+    public Logger()
+    {
+        this.current = new Page(1);
+        this.next = 2;
+    }
+
+    public owned Page Rotate()
+    {
+        var number = this.next;
+        this.next = number + 1;
+        return this.current =: new Page(number);
+    }
+
+    public void Turn()
+    {
+        var number = this.next;
+        this.next = number + 1;
+        this.current =: new Page(number);
+        Console.WriteLine("[exchange] after the replace statement");
+    }
+
+    public int CurrentNumber()
+    {
+        return this.current.Number;
+    }
+}
+
+public class ExchangeDemo
+{
+    public static void Run()
+    {
+        owned var stack = new Stack();
+        stack.Push(1);
+        stack.Push(2);
+        stack.Push(3);
+        var first = stack.Pop();
+        var second = stack.Pop();
+        var third = stack.Pop();
+        var fourth = stack.Pop();
+        Console.WriteLine($"[exchange] popped {first}, {second}, {third}; empty after={fourth is void}");
+
+        owned var left = new Engine(10, 1);
+        owned var right = new Engine(20, 2);
+        left :=: right;
+        Console.WriteLine($"[exchange] swapped left={left.Describe()} right={right.Describe()}");
+
+        {
+            owned var log = new Logger();
+            owned var rotated = log.Rotate();
+            Console.WriteLine($"[exchange] replace result used: Page({rotated.Number}) out, Page({log.CurrentNumber()}) in");
+            log.Turn();
+            Console.WriteLine($"[exchange] replace result dropped: Page({log.CurrentNumber()}) in");
+        }
+        Console.WriteLine("[exchange] logger scope ended");
+    }
+}
+
+public class PatternDemo
+{
+    public static void Consume(owned Page p)
+    {
+        Console.WriteLine($"[pattern] consumed Page({p.Number})");
+    }
+
+    public static void Run()
+    {
+        owned Page? kept = new Page(7);
+        if (kept is Page seen)
+        {
+            Console.WriteLine($"[pattern] leased Page({seen.Number})");
+        }
+
+        if (kept is Page again)
+        {
+            Console.WriteLine($"[pattern] lender still holds Page({again.Number})");
+        }
+
+        if (kept is owned Page mine)
+        {
+            Consume(mine);
+        }
+        Console.WriteLine("[pattern] after the moving pattern");
+
+        owned Page? other = new Page(8);
+        if (other is owned Page held)
+        {
+            Console.WriteLine($"[pattern] moved Page({held.Number}) into the branch");
+        }
+        Console.WriteLine("[pattern] after the branch");
     }
 }
 ```
@@ -1024,13 +1235,13 @@ public class Program
 [provenance] initial=Container(Inner=Engine(Rpm=1, Temp=10))
 [provenance] after replace=Container(Inner=Engine(Rpm=2, Temp=20))
 [provenance] c2=Container(Inner=Engine(Rpm=3, Temp=30))
-[iclonable] shared=Config(Timeout=30, Host=localhost)
+[iclonable] source=Config(Timeout=30, Host=localhost)
 [iclonable] cloned=Config(Timeout=30, Host=localhost)
-[iclonable] shared after modify=Config(Timeout=60, Host=localhost)
+[iclonable] source after modify=Config(Timeout=60, Host=localhost)
 [iclonable] clone unaffected=Config(Timeout=30, Host=localhost)
-[iclonable] shared after second modify=Config(Timeout=90, Host=localhost)
-[iclonable] vault from shared=Vault(Setting=Config(Timeout=90, Host=localhost))
-[iclonable] shared after host change=Config(Timeout=90, Host=remote)
+[iclonable] source after second modify=Config(Timeout=90, Host=localhost)
+[iclonable] vault from source=Vault(Setting=Config(Timeout=90, Host=localhost))
+[iclonable] source after host change=Config(Timeout=90, Host=remote)
 [iclonable] vault unaffected=Vault(Setting=Config(Timeout=90, Host=localhost))
 [iclonable] vault after replace=Vault(Setting=Config(Timeout=90, Host=remote))
 [clone-lent] from borrowed=Config(Timeout=15, Host=origin)
@@ -1063,7 +1274,7 @@ public class Program
 [truth-table] freeze=1100
 [truth-table] after frozen returns, write=Engine(Rpm=1150, Temp=115)
 [move] after owned-to-owned=Engine(Rpm=3000, Temp=100)
-[move] after owned-to-unrestricted=Engine(Rpm=4000, Temp=110)
+[move] after owned-to-inferred=Engine(Rpm=4000, Temp=110)
 [move] consumed=Engine(Rpm=6000, Temp=220)
 [move] transfer complete
 [default] explicit default(T)=Engine(Rpm=0, Temp=0)
@@ -1073,16 +1284,52 @@ public class Program
 [owned-type-restrict] initial=Vault(accesses=0, secret=top-secret-123)
 [owned-type-restrict] rotated=Vault(accesses=1, secret=new-secret-456)
 [owned-type-restrict] replaced=Vault(accesses=1, secret=replaced-789)
+[partial-move] taken=Engine(Rpm=100, Temp=10)
+[partial-move] left holds its default=Engine(Rpm=0, Temp=0)
+[partial-move] right still live=Engine(Rpm=200, Temp=20)
+[partial-move] clone of right changed=Engine(Rpm=1200, Temp=120)
+[partial-move] right after clone=Engine(Rpm=200, Temp=20)
+[partial-move] left restored=Engine(Rpm=105, Temp=10)
+[partial-move] replaced default=Engine(Rpm=0, Temp=0)
+[field-lending] frozen left=Engine(Rpm=300, Temp=30)
+[field-lending] right during freeze=Engine(Rpm=400, Temp=40)
+[field-lending] right after write=Engine(Rpm=450, Temp=45)
+[field-lending] frozen left unchanged=Engine(Rpm=300, Temp=30)
+[field-lending] left written after freeze ends=Engine(Rpm=301, Temp=30)
 [this-tier] summary=Account(Alice, balance=100)
 [this-tier] after deposit=Account(Alice, balance=150)
 [this-tier] peek=Alice
-[this-tier] shared summary=Account(Bob, balance=200)
+[this-tier] inferred summary=Account(Bob, balance=200)
 [this-tier] closed=Closed account: Charlie with balance 300
 [inference] inferred owned=Account(Inferred, balance=75)
 [inference] copy=Account(Original, balance=101)
 [inference] original still live=Account(Original, balance=101)
 [inference] simple=just a string
 [inference] alias=just a string
+[slot-borrow] rotated out Session(1)
+[slot-borrow] caller's local now holds Session(2)
+[slot-borrow] rotated out Session(1)
+[slot-borrow] desk's field now holds Session(2)
+[slot-borrow] narrowed to Session(3)
+[slot-borrow] cleared Session(3)
+[slot-borrow] tested again after the call: empty
+[exchange] popped 3, 2, 1; empty after=True
+[exchange] swapped left=Engine(Rpm=20, Temp=2) right=Engine(Rpm=10, Temp=1)
+[exchange] replace result used: Page(1) out, Page(2) in
+[page] Page(2) released
+[exchange] after the replace statement
+[exchange] replace result dropped: Page(3) in
+[page] Page(1) released
+[page] Page(3) released
+[exchange] logger scope ended
+[pattern] leased Page(7)
+[pattern] lender still holds Page(7)
+[pattern] consumed Page(7)
+[page] Page(7) released
+[pattern] after the moving pattern
+[pattern] moved Page(8) into the branch
+[page] Page(8) released
+[pattern] after the branch
 --- Ownership Done ---
 ```
 

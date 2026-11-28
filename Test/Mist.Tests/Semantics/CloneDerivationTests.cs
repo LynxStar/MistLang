@@ -132,7 +132,7 @@ public sealed class CloneDerivationTests
 
         Assert.Equal(CloneKind.Refused, verdict.Kind);
         Assert.Equal(
-            "'Person' cannot be cloned: field 'Home' of 'Person' is not owned and holds 'Style', which can change; make that field 'owned' or give the type a 'Clone()' of its own",
+            "'Person' cannot be cloned: field 'Home' of 'Person' is not owned and holds 'Style', which can change; declare the field's type owned, and the type that holds it, or give the type a 'Clone()' of its own",
             CloneDerivation.Describe(person, verdict.Refusal!));
         Assert.False(Clones().Derives(person));
     }
@@ -208,7 +208,7 @@ public sealed class CloneDerivationTests
         Hold(cat, "Friend", animal);
 
         Assert.Equal(
-            "'Animal' cannot be cloned: its subclass 'Cat' cannot be copied, because field 'Friend' of 'Cat' is not owned and holds 'Animal', which can change; make that field 'owned' or give the type a 'Clone()' of its own",
+            "'Animal' cannot be cloned: its subclass 'Cat' cannot be copied, because field 'Friend' of 'Cat' is not owned and holds 'Animal', which can change; declare the field's type owned, and the type that holds it, or give the type a 'Clone()' of its own",
             CloneDerivation.Describe(animal, Judge(animal).Refusal!));
         Assert.Equal(CloneKind.Derived, Judge(dog).Kind);
     }

@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -68,6 +69,28 @@ public sealed class CellLendAnalyzerTests
         {
             Assert.Empty(found);
         }
+    }
+
+    [Theory]
+    [InlineData("returned")]
+    [InlineData("held and returned")]
+    public void ACellLendWhoseTaskLeavesItsScopeIsRefusedOnceAsTheEscape(string shape)
+    {
+        var holder = HandBuiltModel.OwnedClass("Ops");
+        var punch = new Method("Punch", f.Task, [PendingTaskFragments.Tiered("t", Ticket, OwnershipKind.Borrowed)], Asynchronous) { DeclaringType = holder };
+        var own = PendingTaskFragments.Tiered("p", Ticket, OwnershipKind.Borrowed, isRef: true);
+        var lift = new AsyncExpression(HandBuiltModel.Node(), PendingTaskFragments.Invoke(punch, false, Ref(Bound(own))), f.Task, isLift: false);
+        var j = Local("j", f.Task);
+        Statement[] body = shape == "returned"
+            ? [new ReturnStatement(lift, f.Task)]
+            : [Declare(j, lift), new ReturnStatement(Ref(j), f.Task)];
+        var go = new Method("Go", f.Task, [own], Asynchronous with { IsAsync = false }) { DeclaringType = holder, Body = HandBuiltModel.Block(body) };
+        holder.MethodsList.AddRange([punch, go]);
+
+        IProgramAnalyzer[] analyzers = [new SlotBorrowAnalyzer(), new OwnershipAnalyzer()];
+        var found = Assert.Single(analyzers.SelectMany(analyzer => f.Owned.Model.Analyze(analyzer, go.Body, types: [holder], member: go)));
+
+        Assert.Equal("MIST0601", found.Number.Value);
     }
 
     [Theory]

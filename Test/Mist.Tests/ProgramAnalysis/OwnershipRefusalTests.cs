@@ -224,6 +224,7 @@ public sealed class OwnershipRefusalTests
     [InlineData("move-while-frozen", "MIST0229")]
     [InlineData("move-while-readonly-ref-outstanding", "MIST0229")]
     [InlineData("moved-inside-loop", "MIST0228")]
+    [InlineData("moved-inside-loop-through-a-pending-clone", "MIST0228")]
     [InlineData("mutation-while-frozen", "MIST0229")]
     [InlineData("owned-abstract", "MIST0236")]
     [InlineData("owned-field-borrowed-then-read", "MIST0229")]

@@ -309,11 +309,6 @@ internal static class LifetimeLowering
         return flags?.GetValueOrDefault(owner);
     }
 
-    /// <summary>
-    /// A droppable local the plan does not track is released at its scope's end unless it is moved
-    /// anywhere in that scope, so every value it holds is its own to end, and an assignment ends the one
-    /// it replaces.
-    /// </summary>
     public static void ReleasedAtExit(LocalDeclarationStatement declaration, LifetimeRelease release)
     {
         if(released is not null && release is LifetimeRelease.AtExit && !Active.Covers(declaration))

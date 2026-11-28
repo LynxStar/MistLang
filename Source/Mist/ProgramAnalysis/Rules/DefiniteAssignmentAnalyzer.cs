@@ -217,10 +217,6 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
             }
         }
 
-        /// <summary>
-        /// A slot borrow hands the callee the field's current value to read (ownership-v3 Requirement 7.3), so a bare field
-        /// lent that way is read-checked as <c>this.f</c> is, and a local function's lends are judged at each call of it.
-        /// </summary>
         private void JudgeLentFields(ImmutableHashSet<object> state, Expression call)
         {
             foreach(var site in SlotBorrowArguments.Of(call, context.Model.Clones))

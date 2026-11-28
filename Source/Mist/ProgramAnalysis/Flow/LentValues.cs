@@ -33,11 +33,6 @@ internal static class LentValues
         }
     }
 
-    /// <summary>
-    /// The receiver a call of a member that does not consume it lends for the call, when the receiver is a value made for
-    /// it: the caller holds it as it holds a fresh argument (ownership-v3 Requirement 7.2), so a change the member makes
-    /// stays on the value the caller releases.
-    /// </summary>
     public static Expression? Receiver(object node)
     {
         return node is InvocationExpression { Method: { Modifiers.IsStatic: false } callee, Receiver: MemberAccessExpression { IsConditional: false, Receiver: var receiver } } invocation
@@ -47,10 +42,6 @@ internal static class LentValues
                 : null;
     }
 
-    /// <summary>
-    /// A fresh value lent by location that no release follows, because its type is never dropped by a statement's end: the
-    /// caller still holds it in a temporary, since a location is what the parameter takes.
-    /// </summary>
     public static List<Expression> Located(Statement statement)
     {
         return Located(statement switch
@@ -172,11 +163,6 @@ internal static class LentValues
                 ? carrier : null;
     }
 
-    /// <summary>
-    /// The temporaries a statement holds for an expression that only reads them: a tested temporary until a binding takes it
-    /// (<see cref="LifetimeOwners.Bind"/>), and the value under a field read, which the read leaves whole. Each is released once,
-    /// when the statement ends.
-    /// </summary>
     public static IEnumerable<Expression> CarriersOf(object node)
     {
         if(ResultCarrierOf(node) is { } result)

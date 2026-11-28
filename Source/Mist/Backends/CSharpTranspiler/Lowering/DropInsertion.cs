@@ -51,10 +51,6 @@ internal static class DropInsertion
         return Declares(type) || SynthesizesDrop(type) || InheritedDrop(type) is not null ? "Drop" : null;
     }
 
-    /// <summary>
-    /// The nearest base whose own <c>Drop</c>, declared or synthesized, a value of this type also owes: the drop the base
-    /// releases its fields with, which a subclass with no droppable fields of its own inherits as its own.
-    /// </summary>
     public static ConcreteType? InheritedDrop(IMistType type)
     {
         for(var current = (Definition(type) as ConcreteType)?.BaseType; current is not null; current = (Definition(current) as ConcreteType)?.BaseType)
@@ -114,10 +110,6 @@ internal static class DropInsertion
             ;
     }
 
-    /// <summary>
-    /// The release a scope's end owes, which differs from <see cref="DropChain"/> only for a union holding
-    /// both a member that must drop there and one that need not.
-    /// </summary>
     public static string ScopeExitChain(string receiver, IMistType type)
     {
         return UnionDropEmitter.Carrier(type) is { } union && UnionDropEmitter.NarrowsAtScopeExit(union)

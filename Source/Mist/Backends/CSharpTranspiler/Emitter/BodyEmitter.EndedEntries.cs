@@ -1,5 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -18,7 +20,7 @@ internal static partial class BodyEmitter
     {
         return creation.Initializer.Any(entry => LifetimeLowering.Active.Overwrite(entry) is not null)
             && creation.Initializer.All(entry => entry is { Add: null, IsTargetFailed: false, MemberName: not null, Member: FieldResult or PropertyResult })
-            && creation.Type is not ConstructedType && !AnonymousReach.Mentions(creation.Type);
+            && !AnonymousReach.Mentions(creation.Type);
     }
 
     private static void OpenEndedEntries(NewExpression creation, CSharpWriter writer)
@@ -37,7 +39,7 @@ internal static partial class BodyEmitter
 
         foreach(var entry in creation.Initializer)
         {
-            var type = EntryType(entry);
+            var type = TypeSubstitution.ForReceiver(creation.Type as ConstructedType).Apply(EntryType(entry), interner: null);
             var target = TemporaryName();
             var value = TemporaryName();
             var member = $"{target}.{IdentifierSpelling.Of(entry.MemberName!)}";
@@ -46,7 +48,13 @@ internal static partial class BodyEmitter
             EmitExpression(entry.Value, writer, diagnostics);
             writer.Append($", static (ref {made} {target}, {TypeNameEmitter.Emit(type)} {value}) => ");
 
-            if(LifetimeLowering.Active.Overwrite(entry) is not null)
+            if(LifetimeLowering.Active.Overwrite(entry) is { } guard && entry.Member is PropertyResult)
+            {
+                var old = TemporaryName();
+                var ending = DropInsertion.EndChain(old, type, blocking: true);
+                writer.Append($"{{ var {old} = {member}; {member} = {value}; {(guard is EndGuard.Null ? $"if ({old} is not null) {{ {ending} }}" : ending)} }})");
+            }
+            else if(LifetimeLowering.Active.Overwrite(entry) is not null)
             {
                 var old = TemporaryName();
                 writer.Append($"MistOwnership.Replaced(ref {member}, {value}, static {old} => {{ {DropInsertion.EndChain(old, type, blocking: true)} }}))");

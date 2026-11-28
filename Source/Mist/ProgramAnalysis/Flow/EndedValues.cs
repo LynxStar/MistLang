@@ -150,9 +150,18 @@ internal static class EndedValues
             FieldReferenceExpression { Field: { Modifiers.IsStatic: false } field } => OfThis(field, member, guard, store),
             MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult { Field: { Modifiers.IsStatic: false } field } } => OfThis(field, member, guard, store),
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } } => guard,
+            MemberAccessExpression { Member: PropertyResult { Property: var property } } => Stored(property, guard),
+            PropertyReferenceExpression { Property: var property } => Stored(property, guard),
+            BackingFieldReferenceExpression { Property: var property } => property.Modifiers.IsStatic ? null : Held(property.Type, guard),
             IndexExpression { Indexer: null } or ElementReadExpression => guard,
             _ => null,
         };
+    }
+
+    public static bool EndsProperty(AssignmentExpression store, object? member)
+    {
+        return OwnershipAnalyzer.Unwrapped(store.Target) is MemberAccessExpression { Member: PropertyResult } or PropertyReferenceExpression
+            && Overwritten(store.Target, member, _ => null, store) is not null;
     }
 
     public static IEnumerable<(AssignmentExpression Store, Field Field)> Unendable(Constructor constructor)
@@ -229,6 +238,11 @@ internal static class EndedValues
 
     public static EndGuard? Entry(NewExpression creation, ObjectInitializerAssignment entry)
     {
+        if(entry is { IsTargetFailed: false, Add: null, Member: PropertyResult { Property: var property } })
+        {
+            return EndsOnAssignment(property.Type) ? Stored(property, Unguarded(property.Type) ? EndGuard.None : EndGuard.Null) : null;
+        }
+
         if(entry is not { IsTargetFailed: false, Add: null, Member: FieldResult { Field: { Modifiers.IsStatic: false } field } } || !EndsOnAssignment(field.Type))
         {
             return null;
@@ -259,6 +273,16 @@ internal static class EndedValues
         }
 
         return guard;
+    }
+
+    private static EndGuard? Stored(Property property, EndGuard guard)
+    {
+        return property is { Modifiers.IsStatic: false, Setter.IsAuto: true } ? Held(property.Type, guard) : null;
+    }
+
+    private static EndGuard? Held(IMistType type, EndGuard guard)
+    {
+        return ThisTiers.IsValue(type) ? null : guard;
     }
 
     private static bool Seeds(Field field, Constructor constructor)

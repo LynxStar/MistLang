@@ -28,7 +28,7 @@ internal sealed partial class ThisTiers
     {
         return tier switch
         {
-            ThisTier.None => "unrestricted",
+            ThisTier.None => "shared reference",
             ThisTier.ReadonlyRef => "readonly ref",
             ThisTier.Frozen => "frozen",
             ThisTier.Borrowed => "borrowed",
@@ -60,11 +60,6 @@ internal sealed partial class ThisTiers
         return needed;
     }
 
-    /// <summary>
-    /// In a member of an extension block over an owned value type the block's receiver stands where <c>this</c> stands
-    /// in a member of the type, at the member's own tier; an owned struct's receiver at borrowed is the caller's location
-    /// (<see cref="StructReceivers.ByLocation"/>).
-    /// </summary>
     public static LocalVariable? ExtensionReceiver(object? member)
     {
         var block = member switch
@@ -89,11 +84,6 @@ internal sealed partial class ThisTiers
         return block?.Receiver is { } receiver && IsValue(Requirement.Unrefined(receiver.Type)) && OwnedTypes.IsOwnedType(receiver.Type, OwnedSlots.Clones) ? receiver : null;
     }
 
-    /// <summary>
-    /// A member of an ordinary struct has no tier, yet one that writes its <c>this</c> changes the storage it is called on, so
-    /// a call of it on a path of an owned receiver changes that receiver as a borrowed member's call does. A .NET member whose
-    /// body Mist cannot read changes it unless it or its struct is declared readonly; an intrinsic is left to the target.
-    /// </summary>
     public bool ChangesOrdinary(Method callee)
     {
         var declaration = callee.SourceDeclaration ?? callee;
@@ -104,9 +94,6 @@ internal sealed partial class ThisTiers
                 : !(readonlyInference ??= new ReadonlyInference(shared: this)).IsReadonly(declaration));
     }
 
-    /// <summary>
-    /// The holder a read of a property or an indexer changes: an ordinary struct whose getter writes its receiver.
-    /// </summary>
     public Expression? GetterHolder(object node)
     {
         return node switch
@@ -478,10 +465,6 @@ internal sealed partial class ThisTiers
         return demand < ThisTier.Borrowed ? demand : ThisTier.Borrowed;
     }
 
-    /// <summary>
-    /// A <c>Drop()</c> called on its own receiver consumes it when the receiver's type is linear or affine, as a drop of any
-    /// other holder of it does; a plain owned type's <c>Drop()</c> stays an ordinary call.
-    /// </summary>
     public static bool DropsReceiver(Method callee)
     {
         return callee is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false }
@@ -539,11 +522,6 @@ internal sealed partial class ThisTiers
         };
     }
 
-    /// <summary>
-    /// What <c>this</c> provides inside a body (ownership-v3 Requirement 13 with owned-fields Requirement 17): the member's
-    /// own tier, at least readonly ref; borrowed while the object is being built or set, or in its own <c>Drop()</c>, where
-    /// only its owned paths are owned (Requirement 9.2); readonly ref in a getter. A body whose member is unknown keeps owned.
-    /// </summary>
     public static ThisTier Source(object? member, object? root, ThisTiers tiers)
     {
         return member switch

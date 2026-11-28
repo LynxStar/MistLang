@@ -113,7 +113,7 @@ internal sealed partial class OwnershipFlow
 
         foreach(var source in MovedSources(scope.Value).Where(Stateful))
         {
-            JudgeAction(state, source, scope.Value, Lending(lease));
+            JudgeLending(state, binding, source, scope.Value, Lending(lease));
         }
     }
 

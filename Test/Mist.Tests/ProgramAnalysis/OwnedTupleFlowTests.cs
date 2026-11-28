@@ -189,7 +189,7 @@ public sealed class OwnedTupleFlowTests
     [InlineData("an argument to a .NET parameter of the tuple type", true)]
     [InlineData("an argument to a generic parameter", true)]
     [InlineData("a lambda's return", true)]
-    [InlineData("a return in a local function the declaration rules refuse", false)]
+    [InlineData("a return in a local function with no tier position", true)]
     public void ATupleHoldingALinearValueIsRefusedWhereItWouldExist(string site, bool reported)
     {
         var ticketed = Tuple(f.Int32, f.Ticket);
@@ -198,7 +198,13 @@ public sealed class OwnedTupleFlowTests
         var found = f.Model.Analyze(new TupleDisciplineAnalyzer(), HandBuiltModel.Block(Holding(site, ticketed, literal)));
 
         Assert.Equal(reported ? ["MIST0567"] : [], found.Select(diagnostic => diagnostic.Number.Value));
-        Assert.True(!reported || found[0].Message.Contains(site == "a typed local" ? "local 't'" : "a tuple literal", StringComparison.Ordinal));
+        var holder = site switch
+        {
+            "a typed local" => "local 't'",
+            "a return in a local function with no tier position" => "the result of 'Make'",
+            _ => "a tuple literal",
+        };
+        Assert.True(!reported || found[0].Message.Contains(holder, StringComparison.Ordinal));
     }
 
     [Theory]
@@ -219,11 +225,11 @@ public sealed class OwnedTupleFlowTests
     }
 
     [Theory]
-    [InlineData("parameter", "parameter 't'", true)]
-    [InlineData("result", "the result of 'Make'", true)]
-    [InlineData("cast result", "the result of 'explicit operator", true)]
-    [InlineData("result the declaration rules refuse", "", false)]
-    public void ADeclarationWritingATupleWithALinearMemberIsRefused(string site, string holder, bool reported)
+    [InlineData("parameter", "parameter 't'")]
+    [InlineData("result", "the result of 'Make'")]
+    [InlineData("cast result", "the result of 'explicit operator")]
+    [InlineData("unmarked result", "the result of 'Make'")]
+    public void ADeclarationWritingATupleWithALinearMemberIsRefusedOnceForTheTuple(string site, string holder)
     {
         var ticketed = Tuple(f.Int32, f.Ticket);
         var at = HandBuiltModel.Node(37);
@@ -247,10 +253,10 @@ public sealed class OwnedTupleFlowTests
             f.Engine.MethodsList.Add(declared);
         }
 
-        var found = f.Model.Analyze(new TupleDisciplineAnalyzer(), types: [f.Engine]);
+        var found = Assert.Single([.. f.Model.Analyze(new TupleDisciplineAnalyzer(), types: [f.Engine]), .. f.Model.Analyze(new DeclarationTierAnalyzer(), types: [f.Engine])]);
 
-        Assert.Equal(reported ? ["MIST0567"] : [], found.Select(diagnostic => diagnostic.Number.Value));
-        Assert.True(!reported || found[0].Message.Contains($"whose discipline is linear in {holder}", StringComparison.Ordinal));
+        Assert.Equal("MIST0567", found.Number.Value);
+        Assert.Contains($"whose discipline is linear in {holder}", found.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -290,7 +296,7 @@ public sealed class OwnedTupleFlowTests
                 return Run(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), identity), [literal], f.Void, identity, [tuple]));
             case "a lambda's return":
                 return Run(new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(new ReturnStatement(literal, tuple)), false, function));
-            case "a local function's return" or "a return in a local function the declaration rules refuse":
+            case "a local function's return" or "a return in a local function with no tier position":
                 return new LocalFunctionStatement(new Method("Make", tuple, [], DeclarationFragments.Public)
                 {
                     Body = HandBuiltModel.Block(new ReturnStatement(literal, tuple)),

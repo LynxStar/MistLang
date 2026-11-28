@@ -356,7 +356,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.OwnedAbstract"] = "The 'owned' modifier cannot be applied to abstract type 'arg0'.",
         ["ProgramAnalysisDiagnostics.OwnedFieldType"] = "arg0 'arg1' of owned type 'arg2' has type 'arg3', arg4. Every field of an owned type must be an owned type, an unchangeable type, or a type parameter constrained 'owned', 'linear' or 'affine', so that the owned type owns its whole graph.",
         ["ProgramAnalysisDiagnostics.ConflictingDiscipline"] = "'arg0' cannot be both arg1 and 'owned': arg2.",
-        ["ProgramAnalysisDiagnostics.FieldDisciplineContainment"] = "arg0 type 'arg1' cannot contain arg2 field 'arg3': arg4.",
+        ["ProgramAnalysisDiagnostics.FieldDisciplineContainment"] = "Type 'arg1' (arg0) cannot contain arg2 field 'arg3': arg4.",
         ["ProgramAnalysisDiagnostics.FieldTypeParameterUnconstrained"] = "arg0 type 'arg1' contains field 'arg2' of unconstrained type parameter 'arg3'. Add a substructural constraint, such as 'where arg3 : arg4'.",
         ["ProgramAnalysisDiagnostics.ArrayElementDiscipline"] = "An array cannot hold arg0 elements of type 'arg1': an array has no substructural discipline and cannot guarantee its elements' drops.",
         ["ProgramAnalysisDiagnostics.RefOnClass"] = "The 'ref' modifier is only valid on struct declarations; 'arg0' is a class.",

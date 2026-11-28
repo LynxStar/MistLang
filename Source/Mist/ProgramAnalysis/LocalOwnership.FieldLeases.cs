@@ -8,12 +8,6 @@ namespace Mist.ProgramAnalysis;
 
 internal sealed partial class LocalOwnership
 {
-    /// <summary>
-    /// A field lease (ownership-v3 Requirement 10.1's rule for a field): an owned field reached through <c>this</c>, the
-    /// extension receiver or a declared lease, whose state the flow holds, is granted at the tier it is reached through,
-    /// capped at borrowed, and the holder keeps it, as is one reached through a lease copy of such a root. A field of any other
-    /// candidate is anchored through <see cref="Anchored"/>.
-    /// </summary>
     private bool Leased(Expression leaf)
     {
         var read = OwnershipAnalyzer.Unwrapped(leaf);

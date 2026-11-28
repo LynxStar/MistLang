@@ -278,6 +278,19 @@ public sealed class SlotMoveSiteTests
         Assert.StartsWith($"Cannot {action} 'this.{field.Name}'", refused.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AnOwnedValueInstalledOutOfAFieldOfAnOwnedLocalIsOneMoveOutOfIt()
+    {
+        var rig = Local("rig", f.Rig, OwnershipKind.Owned);
+        var install = new WithBlockStatement(Access(Ref(rig), f.First, 37), HandBuiltModel.Block(), Local("w", f.Engine, OwnershipKind.Owned));
+        var member = f.Body(f.Rig, "M", ThisTier.Borrowed, Declare(rig, New(f.Rig)), install);
+
+        var refused = Assert.Single(Ownership(member), found => found.Number.Value == "MIST0584");
+
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+        Assert.StartsWith("Cannot install 'rig.First'", refused.Message, StringComparison.Ordinal);
+    }
+
     private IReadOnlyList<Diagnostic> Ownership(Method member)
     {
         IProgramAnalyzer[] analyzers = [new ExchangeAnalyzer(), new OwnershipAnalyzer(), new SlotMoveAnalyzer(), new TierAnalyzer(), new HandOutAnalyzer()];

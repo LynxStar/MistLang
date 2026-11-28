@@ -193,6 +193,25 @@ public sealed class EndedValueDecisionTests
         Assert.Equal(EndGuard.Null, EndedValues.Entry(creation, entry));
     }
 
+    [Fact]
+    public void AStoreThroughAnAutomaticSetterOrIntoABackingFieldEndsTheOldValueOnce()
+    {
+        var automatic = Note("Auto", new PropertyAccessor { IsAuto = true });
+        var written = Note("Written", new PropertyAccessor { Body = HandBuiltModel.Block() });
+        var car = Owned("c", f.Holder, OwnershipKind.Borrowed);
+        var through = new MemberAccessExpression(HandBuiltModel.Node(), Ref(car), "Auto", f.Shared, member: new PropertyResult(automatic, f.Holder, []));
+        var setter = new MemberAccessExpression(HandBuiltModel.Node(), Ref(car), "Written", f.Shared, member: new PropertyResult(written, f.Holder, []));
+        var store = new AssignmentExpression(HandBuiltModel.Node(), through, f.New(2), f.Shared);
+        var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), "Auto", f.New(5), f.Shared, member: new PropertyResult(automatic, f.Holder, []));
+
+        Assert.Equal(EndGuard.Null, EndedValues.Overwritten(through, null, _ => null));
+        Assert.Equal(EndGuard.Null, EndedValues.Overwritten(new PropertyReferenceExpression(HandBuiltModel.Node(), automatic), Instance("Set"), _ => null));
+        Assert.Equal(EndGuard.Null, EndedValues.Overwritten(new BackingFieldReferenceExpression(HandBuiltModel.Node(), written), null, _ => null));
+        Assert.Null(EndedValues.Overwritten(setter, null, _ => null));
+        Assert.True(EndedValues.EndsProperty(store, null));
+        Assert.Equal(EndGuard.Null, EndedValues.Entry(new NewExpression(HandBuiltModel.Node(), f.Holder, [], null, [entry], []), entry));
+    }
+
     [Theory]
     [InlineData("a member writing the holder", true)]
     [InlineData("an exchange of the holder", true)]
@@ -264,6 +283,13 @@ public sealed class EndedValueDecisionTests
     private Method Instance(string name)
     {
         return new Method(name, f.Void, [], default) { DeclaringType = f.Holder, Body = HandBuiltModel.Block() };
+    }
+
+    private Property Note(string name, PropertyAccessor setter)
+    {
+        var property = new Property(name, f.Shared, default) { DeclaringType = f.Holder, Getter = new PropertyAccessor { IsAuto = setter.IsAuto }, Setter = setter };
+        f.Holder.PropertiesList.Add(property);
+        return property;
     }
 
     private static TypeParameter Parameter(TypeParameterConstraintKind kind)

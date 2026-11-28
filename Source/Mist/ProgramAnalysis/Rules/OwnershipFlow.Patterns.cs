@@ -233,7 +233,7 @@ internal sealed partial class OwnershipFlow
         {
             foreach(var source in Anchors(scrutinee))
             {
-                JudgeAction(state, source, scrutinee, Lending(lease));
+                JudgeLending(state, bound, source, scrutinee, Lending(lease));
             }
         }
     }

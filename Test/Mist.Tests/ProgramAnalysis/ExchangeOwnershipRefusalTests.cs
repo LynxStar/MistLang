@@ -247,6 +247,19 @@ public sealed class ExchangeOwnershipRefusalTests
     }
 
     [Fact]
+    public void AnOwnedBindingOfAReplaceThroughAReadonlyRefParameterIsTheReadonlyRulesOneRefusal()
+    {
+        var s = Bound(new Parameter("s", node, new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted)));
+        var replace = new ReplaceExpression(HandBuiltModel.Node(), Access(Ref(s), next), New(node), optional);
+        var member = f.Body(f.Rig, "M", ThisTier.Borrowed, Declare(Local("o", optional, OwnershipKind.Owned), replace));
+        IProgramAnalyzer[] analyzers = [new ExchangeAnalyzer(), new ReadonlyAnalyzer(), new OwnershipAnalyzer()];
+
+        var refused = Assert.Single(analyzers.SelectMany(analyzer => f.Model.Analyze(analyzer, member.Body!, [.. f.Types, node], f.Rig, member)));
+
+        Assert.Equal("MIST0252", refused.Number.Value);
+    }
+
+    [Fact]
     public void ATaskTakenFromAFieldIsAnOwnedValue()
     {
         var task = f.Model.Type("ValueTask<>");

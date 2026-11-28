@@ -99,7 +99,7 @@ internal static class ClosedContainment
                     {
                         context.Report(
                             ProgramAnalysisDiagnostics.FieldDisciplineContainment, node, [],
-                            new EnumValue(DisciplineAnalyzer.Capitalised(container.Discipline)), DiagnosticSnapshot.Type(closed), new EnumValue(DisciplineAnalyzer.Display(held)), new NameValue(field.Name), new NameValue(reason + route));
+                            new EnumValue(DisciplineAnalyzer.Display(container.Discipline)), DiagnosticSnapshot.Type(closed), new EnumValue(DisciplineAnalyzer.Display(held)), new NameValue(field.Name), new NameValue(reason + route));
                     }
 
                     break;

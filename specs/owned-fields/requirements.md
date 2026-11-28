@@ -509,10 +509,8 @@ public class ThisTierDemo
         // PeekName() declared 'with frozen' → owned satisfies frozen
         Console.WriteLine($"[this-tier] peek={acct.PeekName()}");
 
-        // Shared binding — can call Summary() (readonly ref) but NOT Deposit() (borrowed)
-        var shared = new Account("Bob", 200);
-        Console.WriteLine($"[this-tier] shared summary={shared.Summary()}");
-        // WOULD FAIL: shared.Deposit(10); // this-tier mismatch: shared cannot satisfy borrowed
+        var inferred = new Account("Bob", 200);
+        Console.WriteLine($"[this-tier] inferred summary={inferred.Summary()}");
 
         // 'with owned' — consumes the receiver
         owned var closing = new Account("Charlie", 300);
@@ -580,7 +578,7 @@ public class OwnershipInferenceDemo
 [this-tier] summary=Account(Alice, balance=100)
 [this-tier] after deposit=Account(Alice, balance=150)
 [this-tier] peek=Alice
-[this-tier] shared summary=Account(Bob, balance=200)
+[this-tier] inferred summary=Account(Bob, balance=200)
 [this-tier] closed=Closed account: Charlie with balance 300
 [inference] inferred owned=Account(Inferred, balance=75)
 [inference] original still live=Account(Original, balance=100)

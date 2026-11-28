@@ -163,6 +163,21 @@ public sealed class FieldLeaseRefusalTests
         Assert.Equal(37, Assert.IsType<SourceRange>(found[0].Location).Offset);
     }
 
+    [Fact]
+    public void AStoreThroughACopyOfThisWhoseLendingMetTheFieldLeaseIsRefusedOnceAtTheCopy()
+    {
+        var s = Local("s", g.F.Engine, infers: true);
+        var me = Local("me", g.Car, infers: true);
+        var member = g.F.Body(
+            g.Car, "M", ThisTier.Borrowed, Declare(s, Into(s, Access(This(g.Car), g.Spare))), Declare(me, new ThisExpression(HandBuiltModel.Node(37), g.Car)),
+            Run(Assign(Access(Ref(me), g.Spare), New(g.F.Engine))), Run(Pass(g.Look, Ref(s))));
+        using var entered = g.Entered();
+
+        var found = Assert.Single(g.Diagnose(member.Body!, member));
+        Assert.Equal("MIST0234", found.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(found.Location).Offset);
+    }
+
     private static List<Diagnostic> Leases(IEnumerable<Diagnostic> found, string change)
     {
         return [.. found.Where(diagnostic => change != "swaps the field" || diagnostic.Number.Value != "MIST0264")];

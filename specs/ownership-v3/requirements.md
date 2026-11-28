@@ -718,13 +718,15 @@ rewritten or removed, so that `AllFeaturesV2` and the book state only what the l
    - `ResultFoundation`
    - `SubstructuralFieldDiscipline`
 
-   It is also these 49 book snippets:
-   - the 25 under `advanced/ownership`;
+   It is also these 47 book snippets:
+   - the 22 under `advanced/ownership` (five more there, whose subject was a removed feature, were deleted:
+     `non-owned-readonly`, `jagged-ownership`, `owned-field-declaration`, `partial-move` and `field-restoration`;
+     `unrestricted` is now `shared-references`);
    - the 3 under `advanced/purity`;
    - the 8 under `advanced/drop-semantics`;
    - the one under `advanced/nested-scoping`;
    - the 2 under `advanced/readonly-contexts`;
-   - the 2 under `advanced/ref-parameters`;
+   - the 3 under `advanced/ref-parameters`;
    - the 2 under `type-system/newtypes`;
    - the 4 under `advanced/substructural-field-discipline`;
    - `introduction/ticket-desk.mist`;
@@ -735,7 +737,7 @@ rewritten or removed, so that `AllFeaturesV2` and the book state only what the l
 
    | Where | What changes |
    |---|---|
-   | `samples/Ownership/Program.mist` | Owned fields on ordinary types; the partial move in `PartialMoveDemo` (`owned var extracted = pair.Left;`); binding-level ownership of ordinary types |
+   | `samples/Ownership/Program.mist` | Owned fields on ordinary types and binding-level ownership of ordinary types are gone; `PartialMoveDemo`, now in `ExchangeDemos.mist`, takes the field with `:=` (`owned var extracted := pair.Left;`) and refills it with `=:` in place of the partial move; `FieldLendingDemo`, `SlotBorrowDemo`, `ExchangeDemo` and `PatternDemo` are added (criterion 4) |
    | `samples/Ownership/StructCopyDemo.mist` | An owned field in an ordinary struct |
    | `samples/AutomaticClone` | Owned fields on ordinary types |
    | `samples/Purity/Program.mist` | `owned var` of `List`, `Counter` and `Dial` (in `Seeded`, `Counted`, `Run` and `Turned`), and the `frozen List<int>` input of `Size` |

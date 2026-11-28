@@ -81,7 +81,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0586"),
         Title: "Ending unsupported by backend",
         Template: "Cannot end the old value of '{subject}' here: {reason}. This is a limit of the C# backend, not a rule of Mist.",
-        Description: "A value an operator or an assignment ends is released where it ends, once. The C# backend cannot yet release it in two places: an unused replace result used inside a for-loop iterator, which has no statement of its own to end it at, and a store into a struct or type-parameter field its constructor reaches on one path with the field stored and on another without, since the constructor cannot tell whether the field yet holds a value. Assign the replaced value to a local first, or store the field exactly once on every path.",
+        Description: "A value an operator or an assignment ends is released where it ends, once. The C# backend cannot yet release it in three places: an unused replace result used inside a for-loop iterator, which has no statement of its own to end it at; a store into a struct or type-parameter field its constructor reaches on one path with the field stored and on another without, since the constructor cannot tell whether the field yet holds a value; and an assignment to an automatic property that is not a statement of its own, since a property cannot be lent by reference. Assign the replaced value to a local first, store the field exactly once on every path, or make the property's assignment a statement.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

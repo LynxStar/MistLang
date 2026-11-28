@@ -34,7 +34,7 @@ public sealed class CloneRefusalSiteTests
         Assert.Equal(1, diagnostic.Position().Start.Line);
         Assert.Equal(25, diagnostic.Position().Start.Column);
         Assert.Equal(
-            "Cannot move this value into owned binding 'mine': parameter 'a' is not owned, so the caller may still hold its value; 'Animal' cannot be cloned: its subclass 'Cat' cannot be copied, because field 'Friend' of 'Cat' is not owned and holds 'Animal', which can change; make that field 'owned' or give the type a 'Clone()' of its own. An owned destination takes only what nothing else holds: a construction, a clone, a call returning owned, a move from an owned binding, or a value of a type that cannot change.",
+            "Cannot move this value into owned binding 'mine': parameter 'a' is not owned, so the caller may still hold its value; 'Animal' cannot be cloned: its subclass 'Cat' cannot be copied, because field 'Friend' of 'Cat' is not owned and holds 'Animal', which can change; declare the field's type owned, and the type that holds it, or give the type a 'Clone()' of its own. An owned destination takes only what nothing else holds: a construction, a clone, a call returning owned, a move from an owned binding, or a value of a type that cannot change.",
             diagnostic.Message);
     }
 
@@ -72,7 +72,7 @@ public sealed class CloneRefusalSiteTests
         Assert.Equal("MIST0506", diagnostic.Number.Value);
         Assert.Equal(41, diagnostic.Position().Start.Column);
         Assert.Equal(
-            "Cannot clone this 'Box<Style>': 'Box<Style>' cannot be cloned: field 'Value' of 'Box' is not owned and holds 'Style', which can change; make that field 'owned' or give the type a 'Clone()' of its own.",
+            "Cannot clone this 'Box<Style>': 'Box<Style>' cannot be cloned: field 'Value' of 'Box' is not owned and holds 'Style', which can change; declare the field's type owned, and the type that holds it, or give the type a 'Clone()' of its own.",
             diagnostic.Message);
     }
 

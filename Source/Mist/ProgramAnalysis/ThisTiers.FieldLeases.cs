@@ -43,7 +43,6 @@ internal sealed partial class ThisTiers
         return Leaves(value).Any(leaf => IsOwnedPath(leaf, receiver) && OwnedSlots.IsOwnedValue(leaf.Type));
     }
 
-    // A field reached through a local that only ever copies this is a field of this (LocalOwnership.AliasOf).
     private static bool NamesPathOfCopy(LocalDemands locals, Expression value, LocalVariable? receiver)
     {
         return Leaves(value).Any(leaf => OwnedSlots.IsOwnedValue(leaf.Type) && CopiesThis(locals, HolderRoot(leaf), receiver, []));

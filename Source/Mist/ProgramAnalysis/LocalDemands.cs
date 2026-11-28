@@ -78,11 +78,6 @@ internal sealed class LocalDemands
         }
     }
 
-    /// <summary>
-    /// A pattern variable that lends its scrutinee (ownership-v3 Requirement 10.1) is a candidate valued at what it tests, so its
-    /// tier is a demand on the root it leases. A moving, nested or payload binding, and one whose scrutinee only a temporary
-    /// holds, owns or is refused instead, and a pending clone in the scrutinee is read through, since no tier is settled yet.
-    /// </summary>
     private bool Leases(PatternSite site)
     {
         return site is { Moves: false, Nested: false, Payload: false, Binding.IsFailed: false } && LocalOwnership.IsCandidate(site.Binding)
@@ -122,11 +117,6 @@ internal sealed class LocalDemands
         return UsesOf(local).Select(use => use.Tier).DefaultIfEmpty(ThisTier.None).Max();
     }
 
-    /// <summary>
-    /// What a local's own uses ask of it, raised by what every local copied from it asks: a copy of a lease is a lease of the
-    /// same lender, so <c>var a = t; a.Gear = 8;</c> asks <c>t</c> for borrowed. An owned demand a pending clone into the copy
-    /// answers asks nothing of the source.
-    /// </summary>
     public ThisTier Reached(LocalVariable local)
     {
         return Reached(local, new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance));
@@ -290,9 +280,19 @@ internal sealed class LocalDemands
         {
             Changed(set, target);
         }
+        else if(target is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var stored }
+            && ThisTiers.IsValueHolder(stored.Type) && Storage(stored) is MemberAccessExpression storage)
+        {
+            Path(storage, ThisTier.Borrowed, target, writes: true);
+        }
     }
 
     private void Changed(Expression changed, Expression site)
+    {
+        Path(Storage(changed), ThisTier.Borrowed, site, writes: true);
+    }
+
+    private static Expression Storage(Expression changed)
     {
         var current = OwnershipAnalyzer.Unwrapped(changed);
         while(current is MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var holder }
@@ -301,7 +301,7 @@ internal sealed class LocalDemands
             current = OwnershipAnalyzer.Unwrapped(holder);
         }
 
-        Path(current, ThisTier.Borrowed, site, writes: true);
+        return current;
     }
 
     private void Arguments(object call)
@@ -362,10 +362,6 @@ internal sealed class LocalDemands
         }
     }
 
-    /// <summary>
-    /// A field path asks its root for borrowed at most (ownership-v3 Requirement 7.5). Reading a copyable field asks nothing,
-    /// but writing one, by a store, a writable <c>ref</c> or a slot borrow, changes its holder all the same.
-    /// </summary>
     private void Path(Expression leaf, ThisTier required, Expression site, bool writes = false)
     {
         leaf = Referent(leaf);

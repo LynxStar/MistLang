@@ -224,11 +224,6 @@ internal sealed partial class LocalOwnership
         return ThisTiers.Declared(local);
     }
 
-    /// <summary>
-    /// A pending clone is made only where the local it fills is owned and its source is a lease; otherwise it is its
-    /// bare source, so the value moves (ownership-v3 Requirements 6.5 and 13.1). A clone of <c>this</c> or of the extension
-    /// receiver is left out only where the member is written <c>with owned</c>, the one tier a hand-off of <c>this</c> is judged at.
-    /// </summary>
     public bool Applies(CloneExpression clone)
     {
         if(!clone.IsPending)
@@ -525,11 +520,6 @@ internal sealed partial class LocalOwnership
         return Patterned(local, chosen) ?? (ThisTiers.IsValue(local.Type) ? StructLease(local, chosen, copy, values, home, uses.MutatingOverlap.Contains(local)) : chosen);
     }
 
-    /// <summary>
-    /// Owned by clone (ownership-v3 Requirement 6.5) only where the unmet demand is a use that needs ownership. A lease that
-    /// serves every other use lends, and one that cannot serve a use is refused there (13.2), never cloned, since a clone would
-    /// move that use's write off the lender.
-    /// </summary>
     private bool ByClone(LocalVariable local, ThisTier required)
     {
         if(required < ThisTier.Owned)
@@ -559,10 +549,6 @@ internal sealed partial class LocalOwnership
             => ThisTiers.IsSelf(leaf, receiver) || (leaf is LocalReferenceExpression { Local: var source } && IsCandidate(source) && StandsForThis(source, visiting)));
     }
 
-    /// <summary>
-    /// A value with no provable owner is a shared reference, which ownership-v3 Requirement 13.1 never infers for an owned
-    /// value, so its local is refused unless the source is itself refused, which already says the one thing wrong.
-    /// </summary>
     private (Expression Value, Expression Leaf)? Unowned(LocalVariable local)
     {
         foreach(var value in demands!.ValuesOf(local))

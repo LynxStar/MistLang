@@ -21,26 +21,21 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class OwnedDestinationDecisionTests
 {
     private const string ParameterNotOwned = "parameter 'ext' is not owned, so the caller may still hold its value";
-    private const string SharedStatic = "field 'Shared' is storage other references reach";
 
     private static readonly MemberModifiers Public = new() { Accessibility = Accessibility.Public };
 
     private readonly HandBuiltModel model = new();
     private readonly ClassType unit;
-    private readonly ClassType integer;
     private readonly ClassType box = Owned("Box");
     private readonly Constructor fresh;
     private readonly ClassType holder = Owned("Holder");
-    private readonly Field shared;
     private readonly List<MistType> declared = [];
 
     public OwnedDestinationDecisionTests()
     {
         unit = model.Type("Void");
-        integer = model.Type("Int32");
         fresh = new Constructor(box.Name, box, [], Public) { DeclaringType = box, Body = HandBuiltModel.Block() };
         box.ConstructorsList.Add(fresh);
-        shared = Field(holder, "Shared", box, OwnershipKind.Unrestricted, isStatic: true);
         declared.AddRange([box, holder]);
     }
 
@@ -157,55 +152,6 @@ public sealed class OwnedDestinationDecisionTests
         Assert.StartsWith($"Cannot clone this '{named}': ", finding.Message, StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData(true, true)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public void ANestedDefaultEntryIsJudgedAgainstTheFieldsOfTheTypeItBinds(bool bound, bool owned)
-    {
-        var part = owned ? Owned("Part") : HandBuiltModel.Class("Part");
-        _ = Field(part, "Inner", owned ? box : integer, OwnershipKind.Unrestricted);
-        var partSlot = Field(holder, "Part", part, OwnershipKind.Unrestricted);
-        holder.DefaultBlock = new DefaultBlock(
-            [new DefaultBindingEntry(partSlot.Name, bound ? part : null, [new DefaultValueEntry("Inner", StaticRead(shared, 37))], new DefaultTypeBindingDefaultFieldInitializerNode())],
-            new DefaultBlockDeclarationNode());
-
-        var findings = JudgeDefaults(holder);
-
-        if(owned)
-        {
-            AssertRefused(Assert.Single(findings), "owned field 'Inner'", SharedStatic);
-        }
-        else
-        {
-            Assert.Empty(findings);
-        }
-    }
-
-    [Fact]
-    public void ANestedDefaultEntryUnderAnInterfaceFieldIsJudgedAgainstTheBoundType()
-    {
-        var contract = new AbstractType("IPart", "Probe", new Scope(null), null, null);
-        var part = Owned("Part");
-        part.BaseAbstractTypes.Add(contract);
-        _ = Field(part, "Inner", box, OwnershipKind.Owned);
-        var partSlot = Field(holder, "Part", contract, OwnershipKind.Unrestricted);
-        holder.DefaultBlock = new DefaultBlock(
-            [new DefaultBindingEntry(partSlot.Name, part, [new DefaultValueEntry("Inner", StaticRead(shared, 37))], new DefaultTypeBindingDefaultFieldInitializerNode())],
-            new DefaultBlockDeclarationNode());
-
-        AssertRefused(Assert.Single(JudgeDefaults(holder)), "owned field 'Inner'", SharedStatic);
-    }
-
-    [Fact]
-    public void ATopLevelDefaultEntryNamesTheOwnedFieldItFills()
-    {
-        _ = Field(holder, "Inner", box, OwnershipKind.Owned);
-        holder.DefaultBlock = new DefaultBlock([new DefaultValueEntry("Inner", StaticRead(shared, 37))], new DefaultBlockDeclarationNode());
-
-        AssertRefused(Assert.Single(JudgeDefaults(holder)), "owned field 'Inner'", SharedStatic);
-    }
-
     private Method Store(string target, MemberModifiers modifiers)
     {
         var kept = Field(holder, "Kept", box, OwnershipKind.Owned);
@@ -257,13 +203,6 @@ public sealed class OwnedDestinationDecisionTests
         return diagnostics.ToImmutableArray();
     }
 
-    private IReadOnlyList<Diagnostic> JudgeDefaults(ConcreteType type)
-    {
-        var diagnostics = new DiagnosticBag();
-        OwnedDestinations.JudgeDefaults(model.Context(new OwnershipAnalyzer(), diagnostics, types: declared), type);
-        return diagnostics.ToImmutableArray();
-    }
-
     private static void AssertRefused(Diagnostic finding, string destination, string reason, int column = 38)
     {
         Assert.Equal("MIST0264", finding.Number.Value);
@@ -291,13 +230,6 @@ public sealed class OwnedDestinationDecisionTests
     private static LocalReferenceExpression Ref(LocalVariable local, int offset = 0)
     {
         return new LocalReferenceExpression(HandBuiltModel.Node(offset), local);
-    }
-
-    private static MemberAccessExpression StaticRead(Field field, int offset)
-    {
-        var owner = field.DeclaringType!;
-        return new MemberAccessExpression(HandBuiltModel.Node(offset), new TypeReferenceExpression(HandBuiltModel.Node(), owner), field.Name, field.Type,
-            member: new FieldResult(field, owner, []));
     }
 
     private static AssignmentExpression Assign(Expression target, Expression value)

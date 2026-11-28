@@ -15,7 +15,7 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
 
         foreach(var site in DeclarationSites.Of(context))
         {
-            if(site.At is { } at && context.IsInSource(at) && DeclarationTiers.Judge(site, clones) is { } fault)
+            if(site.At is { } at && context.IsInSource(at) && !TupleDisciplineAnalyzer.Refuses(site) && DeclarationTiers.Judge(site, clones) is { } fault)
             {
                 Report(context, site, at, fault);
             }

@@ -250,10 +250,6 @@ internal sealed class LifetimeOwners
         };
     }
 
-    /// <summary>
-    /// A member that takes <c>this</c> owned is its holder from entry, as an owned parameter is, so <c>this</c> ends in
-    /// it on every path that does not move it on; the method stands for <c>this</c> as the plan's key.
-    /// </summary>
     public static bool SpendsThis(Method method)
     {
         return method is { Modifiers.IsStatic: false, DeclaringType: not null, Body: not null } and not Constructor

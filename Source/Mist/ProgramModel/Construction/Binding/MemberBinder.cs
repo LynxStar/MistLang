@@ -1,7 +1,5 @@
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
-using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
@@ -98,8 +96,7 @@ internal static class MemberBinder
         {
             foreach(var field in concreteType.FieldsList)
             {
-                field.Initializer = AtSlot(
-                    OwnedProvenance.IsOwnedSlot(field, concreteType, context.ProgramModel.Clones), BodyBinder.BindInitializer(field.Initializer, field.Type, memberType.Scope, context), context);
+                field.Initializer = BodyBinder.BindInitializer(field.Initializer, field.Type, memberType.Scope, context);
                 context.StorageWrites.MarkComplete(field);
             }
 
@@ -108,14 +105,8 @@ internal static class MemberBinder
 
         foreach(var property in memberType.PropertiesList)
         {
-            property.Initializer = AtSlot(
-                owned: false, BodyBinder.BindInitializer(property.Initializer, property.Type, memberType.Scope, context), context);
+            property.Initializer = BodyBinder.BindInitializer(property.Initializer, property.Type, memberType.Scope, context);
         }
-    }
-
-    private static Expression? AtSlot(bool owned, Expression? bound, BuilderContext context)
-    {
-        return bound is null ? null : OwnedProvenance.At(context.ProgramModel.Clones, owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted, bound);
     }
 
     /// <summary>
@@ -158,7 +149,7 @@ internal static class MemberBinder
     {
         if(declaring.FieldsList.Find(f => f.Name == entry.FieldName) is { } field)
         {
-            entry.Value = AtSlot(OwnedProvenance.IsOwnedSlot(field, declaring, context.ProgramModel.Clones), BodyBinder.BindInitializer(entry.Value, field.Type, enclosing.Scope, context), context)!;
+            entry.Value = BodyBinder.BindInitializer(entry.Value, field.Type, enclosing.Scope, context)!;
         }
     }
 

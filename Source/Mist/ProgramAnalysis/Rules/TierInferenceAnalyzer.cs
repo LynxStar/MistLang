@@ -7,9 +7,6 @@ using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramAnalysis.Rules;
 
-/// <summary>
-/// Reports what <see cref="LocalOwnership"/> could not infer (ownership-v3 Requirement 13.2), once per local.
-/// </summary>
 internal sealed class TierInferenceAnalyzer : IProgramAnalyzer
 {
     public string Id => "ownership-borrow-checking";

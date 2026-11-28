@@ -471,7 +471,7 @@ internal sealed partial class Origins
 
         return (Kind, Member) switch
         {
-            (ScopeKind.Pure, Constructor or ConcreteType) => Origin.Own,
+            (ScopeKind.Pure, Constructor or ConcreteType or Method { DeclaredThisTier: ThisTier.Owned }) => Origin.Own,
             (ScopeKind.Pure, Method { DeclaredThisTier: ThisTier.Frozen }) => Origin.Frozen,
             _ => Origin.External,
         };

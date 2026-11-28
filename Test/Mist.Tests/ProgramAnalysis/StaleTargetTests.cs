@@ -155,6 +155,28 @@ public sealed class StaleTargetTests
     }
 
     [Fact]
+    public void AnAutomaticPropertyIsEndedOnlyByAnAssignmentThatIsAStatementOfItsOwn()
+    {
+        var note = Class("Note", new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant });
+        note.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = note, Body = HandBuiltModel.Block() });
+        var held = new Property("Held", note, DeclarationFragments.Public) { DeclaringType = session, Getter = new PropertyAccessor { IsAuto = true }, Setter = new PropertyAccessor { IsAuto = true } };
+        session.PropertiesList.Add(held);
+        AssignmentExpression store(int offset)
+        {
+            var target = new MemberAccessExpression(HandBuiltModel.Node(), This(session), "Held", note, member: new PropertyResult(held, session, []));
+            return new AssignmentExpression(HandBuiltModel.Node(offset), target, New(note), note);
+        }
+
+        var nested = f.Body(session, "Nested", ThisTier.Borrowed, Declare(Local("n", note), store(37)));
+        var alone = f.Body(session, "Alone", ThisTier.Borrowed, Run(store(0)));
+
+        var refused = Assert.Single(f.Model.Analyze(new StaleTargetAnalyzer(), nested.Body, [.. f.Types, session, note], session, nested));
+        Assert.Equal("MIST0586", refused.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+        Assert.Empty(f.Model.Analyze(new StaleTargetAnalyzer(), alone.Body, [.. f.Types, session, note], session, alone));
+    }
+
+    [Fact]
     public void AnUnusedReplaceInsideAForLoopIteratorCannotBeEndedButOneThatIsTheIteratorIs()
     {
         var ticket = Linear();

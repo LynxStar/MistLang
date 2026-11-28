@@ -51,6 +51,13 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
                             Judge(context, assignment, target, writes, referent);
                         }
 
+                        if(EndedValues.EndsProperty(assignment, root.Member) && !(parents.TryGetValue(assignment, out var statement) && statement is ExpressionStatement))
+                        {
+                            context.Report(
+                                ProgramAnalysisDiagnostics.EndingUnsupported, assignment.Node, [assignment],
+                                new NameValue(OwnershipFlow.Spelled(assignment.Target) ?? "the property"), new EnumValue("a property's old value is ended only by an assignment that is a statement of its own"));
+                        }
+
                         break;
 
                     case CompoundAssignmentExpression compound:

@@ -124,10 +124,6 @@ internal static class OwnedTypes
         };
     }
 
-    /// <summary>
-    /// The lifetimes drop a union by the member it holds (Requirement 19) but have no member-wise drop for a tuple,
-    /// so a tuple whose members carry a discipline would lose that discipline's drop wherever it is held.
-    /// </summary>
     public static bool UndroppedTuple(IMistType type)
     {
         return Unwrapped(type) switch
@@ -138,11 +134,6 @@ internal static class OwnedTypes
         };
     }
 
-    /// <summary>
-    /// Requirement 4.1's field judgment. A placeholder of an alias or a newtype is judged again wherever the
-    /// declaration is used, so it holds here. An owned union or tuple holds as the Owned_Type it is; its other
-    /// members are Requirement 4.4's, judged where it is written.
-    /// </summary>
     public static bool Holdable(IMistType type, CloneDerivation clones)
     {
         return Unwrapped(type) switch

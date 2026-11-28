@@ -9,29 +9,54 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class OwnershipFlow
 {
+    private readonly HashSet<LocalVariable> refusedLeases = new(ReferenceEqualityComparer.Instance);
+
     private void JudgeAction(State state, Place place, Expression at, Action action, bool evaluated = true, bool stored = false)
     {
+        _ = Refuses(state, place, at, action, evaluated, stored);
+    }
+
+    private void JudgeLending(State state, LocalVariable lease, Place source, Expression at, Action action)
+    {
+        if(Refuses(state, source, at, action))
+        {
+            _ = refusedLeases.Add(lease);
+        }
+    }
+
+    private bool ThroughRefusedLease(Place place)
+    {
+        return place.Via.Any(refusedLeases.Contains) || refusedLeases.Contains(place.Root);
+    }
+
+    private bool Refuses(State state, Place place, Expression at, Action action, bool evaluated = true, bool stored = false)
+    {
+        if(action != Action.Move && ThroughRefusedLease(place))
+        {
+            return false;
+        }
+
         if(action != Action.Move && JudgeReserved(state, place, at))
         {
-            return;
+            return true;
         }
 
         if(action == Action.Move && place.AncestorsAndSelf().FirstOrDefault(state.Moved.ContainsKey) is { } gone && !ReferenceEquals(state.Moved[gone].Node, at))
         {
             context.Report(ProgramAnalysisDiagnostics.UseAfterMove, at.Node, [at], new NameValue(gone.Display), new EnumValue(state.Moved[gone].Dropped ? "dropped" : "moved"));
-            return;
+            return true;
         }
 
         if(action == Action.Move && InstalledHit(state, place) is { } installed)
         {
             RefuseInstalledConsumption(installed, at, "move");
-            return;
+            return true;
         }
 
         if(action == Action.Move && LoanAccess(state, place) is { } loanKind)
         {
             RefuseLoanConsumption(place, at, "move", loanKind);
-            return;
+            return true;
         }
 
         if(Lent(state, place, action, evaluated, stored) is var (lent, kind))
@@ -41,13 +66,10 @@ internal sealed partial class OwnershipFlow
                 context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(lent.Display), new EnumValue(Verb(action)), new EnumValue(Display(kind)));
             }
 
-            return;
+            return true;
         }
 
-        if(!Composite(state, place, at, action))
-        {
-            _ = JudgeGuardEnds(place, at, action);
-        }
+        return Composite(state, place, at, action) || JudgeGuardEnds(place, at, action);
     }
 
     private void RefuseInstalledConsumption(Place installed, Expression at, string action)
@@ -244,6 +266,11 @@ internal sealed partial class OwnershipFlow
     private static bool IsReceiverOf(object move, Expression read)
     {
         return move is InvocationExpression invocation && ReferenceEquals(ThisTiers.ReceiverOf(invocation), read);
+    }
+
+    private static bool IsPendingCloneOf(object move, Expression read)
+    {
+        return move is CloneExpression { IsPending: true } clone && ReferenceEquals(clone.Source, read);
     }
 
     private static string Verb(Action action)

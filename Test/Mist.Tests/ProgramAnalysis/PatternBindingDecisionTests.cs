@@ -324,37 +324,6 @@ public sealed class PatternBindingDecisionTests
     }
 
     [Theory]
-    [InlineData("an owned local", ThisTier.Owned)]
-    [InlineData("a borrowed parameter", ThisTier.Borrowed)]
-    [InlineData("a frozen parameter and a construction", ThisTier.Frozen)]
-    [InlineData("a carrier", ThisTier.Owned)]
-    [InlineData("nothing owned", ThisTier.None)]
-    public void ALeaseIsReachedAtTheLeastTierOfWhatHoldsIt(string held, ThisTier expected)
-    {
-        var owned = Ref(Local("owned", f.Engine, OwnershipKind.Owned));
-        var borrowed = Ref(Bound(Parameter("b", f.Engine, OwnershipKind.Borrowed)));
-        var frozen = Ref(Bound(Parameter("z", f.Engine, OwnershipKind.Frozen)));
-        var scrutiny = held switch
-        {
-            "an owned local" => new Scrutiny([owned], [], [], Whole: false, Refused: false),
-            "a borrowed parameter" => new Scrutiny([borrowed], [], [], Whole: false, Refused: false),
-            "a frozen parameter and a construction" => new Scrutiny([frozen], [New(f.Engine)], [], Whole: false, Refused: false),
-            "a carrier" => new Scrutiny([], [New(f.Engine)], [], Whole: true, Refused: false),
-            _ => new Scrutiny([], [], [Number(1)], Whole: false, Refused: false),
-        };
-
-        Assert.Equal(expected, PatternBindings.Reach(scrutiny, LocalOwnership.Empty, new ThisTiers()));
-    }
-
-    [Fact]
-    public void ALeaseOfARootWithNoTierIsLeftToTheRuleThatRefusedIt()
-    {
-        var shared = Ref(Local("shared", f.Engine));
-
-        Assert.Null(PatternBindings.Reach(new Scrutiny([shared], [], [], Whole: false, Refused: false), LocalOwnership.Empty, new ThisTiers()));
-    }
-
-    [Theory]
     [InlineData(ThisTier.Owned, ThisTier.Borrowed)]
     [InlineData(ThisTier.Borrowed, ThisTier.Borrowed)]
     [InlineData(ThisTier.Frozen, ThisTier.Frozen)]
@@ -440,50 +409,6 @@ public sealed class PatternBindingDecisionTests
         var site = Assert.Single(PatternBindings.Sites(BodyWalker.DescendantsAndSelf(root)));
 
         Assert.Equal((arm, arm, arm), (PatternBindings.Guarded(site, parents), PatternBindings.ScopeEnd(site, parents), PatternBindings.EnterAt(site, parents)));
-    }
-
-    [Theory]
-    [InlineData("a lease", "Held")]
-    [InlineData("a field of a lease", "Held.First")]
-    [InlineData("an owner", "temporary")]
-    [InlineData("a mover", "temporary")]
-    [InlineData("another value", "other")]
-    public void AnArmResultRootedAtItsOwnBindingStandsForWhatTheBindingNames(string result, string expected)
-    {
-        var x = Local("Held", f.Rig, OwnershipKind.Owned);
-        var other = Local("other", f.Rig, OwnershipKind.Owned);
-        var t = Local("t", f.Rig);
-        var arm = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Rig, t), null, Ref(t));
-        var sites = PatternBindings.Sites([new SwitchExpression(HandBuiltModel.Node(), Ref(x), [arm], f.Rig)]);
-        Expression leaf = result switch
-        {
-            "a field of a lease" => Access(Ref(t), f.First),
-            "another value" => Ref(other),
-            _ => Ref(t),
-        };
-        var role = result switch
-        {
-            "an owner" => PatternRole.Owner,
-            "a mover" => PatternRole.Move,
-            _ => PatternRole.Lease,
-        };
-
-        var source = Assert.Single(ArmResults.Sources(arm, leaf, sites, new Scrutiny([Ref(x)], [], [], Whole: false, Refused: false), _ => role));
-
-        Assert.Equal(expected, source.Temporary ? "temporary" : ReferenceEquals(source.Leaf, leaf) ? "other" : source.Place?.Display);
-    }
-
-    [Fact]
-    public void AnArmResultOfALeaseOverACarrierIsThatTemporary()
-    {
-        var t = Local("t", f.Rig);
-        var made = New(f.Rig);
-        var arm = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Rig, t), null, Ref(t));
-        var sites = PatternBindings.Sites([new SwitchExpression(HandBuiltModel.Node(), made, [arm], f.Rig)]);
-
-        var source = Assert.Single(ArmResults.Sources(arm, Ref(t), sites, new Scrutiny([], [made], [], Whole: true, Refused: false), _ => PatternRole.Lease));
-
-        Assert.Equal((made, true), (source.Leaf, source.Temporary));
     }
 
     [Theory]

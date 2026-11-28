@@ -283,28 +283,6 @@ internal static class PatternBindings
         return local.Parameter is null ? "local" : "parameter";
     }
 
-    public static ThisTier? Reach(Scrutiny scrutiny, LocalOwnership locals, ThisTiers tiers)
-    {
-        var reached = ThisTier.Owned;
-        if(scrutiny.Held.Count == 0)
-        {
-            return scrutiny.Carriers.Count == 0 ? ThisTier.None : ThisTier.Owned;
-        }
-
-        foreach(var leaf in scrutiny.Held)
-        {
-            if(RootOf(leaf) is { } root && !locals.IsReceiver(root) && RootTiers.Of(root, locals, tiers) is null)
-            {
-                return null;
-            }
-
-            var tier = locals.Source(leaf);
-            reached = tier < reached ? tier : reached;
-        }
-
-        return reached;
-    }
-
     public static ThisTier Cap(ThisTier reach)
     {
         return reach > ThisTier.Borrowed ? ThisTier.Borrowed : reach;
@@ -394,15 +372,5 @@ internal static class PatternBindings
     public static object EnterAt(PatternSite site, IReadOnlyDictionary<object, object> parents)
     {
         return Guarded(site, parents) ?? site.Test;
-    }
-
-    private static LocalVariable? RootOf(Expression leaf)
-    {
-        return OwnershipAnalyzer.Unwrapped(leaf) switch
-        {
-            LocalReferenceExpression { Local: var local } => local,
-            MemberAccessExpression { Member: FieldResult, Receiver: var receiver } => RootOf(receiver),
-            _ => null,
-        };
     }
 }

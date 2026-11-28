@@ -74,7 +74,7 @@ internal sealed class CloneDerivation
         var name = TypeDisplay.Mist(type);
 
         return refusal.Remedied
-            ? $"'{name}' cannot be cloned: {refusal.Why}; make that field 'owned' or give the type a 'Clone()' of its own"
+            ? $"'{name}' cannot be cloned: {refusal.Why}; declare the field's type owned, and the type that holds it, or give the type a 'Clone()' of its own"
             : $"'{name}' cannot be cloned: {refusal.Why}";
     }
 

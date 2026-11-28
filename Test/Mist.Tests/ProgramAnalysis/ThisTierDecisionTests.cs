@@ -16,7 +16,7 @@ public sealed class ThisTierDecisionTests
     private readonly ClassType cell = HandBuiltModel.Class("Cell");
 
     [Theory]
-    [InlineData(ThisTier.None, "unrestricted")]
+    [InlineData(ThisTier.None, "shared reference")]
     [InlineData(ThisTier.ReadonlyRef, "readonly ref")]
     [InlineData(ThisTier.Frozen, "frozen")]
     [InlineData(ThisTier.Borrowed, "borrowed")]

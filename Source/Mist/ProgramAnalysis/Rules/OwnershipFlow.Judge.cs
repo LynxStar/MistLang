@@ -124,7 +124,7 @@ internal sealed partial class OwnershipFlow
                 {
                     if(LeaseOf(declaration.Local) is { } lease)
                     {
-                        JudgeAction(state, source, initializer, Lending(lease));
+                        JudgeLending(state, declaration.Local, source, initializer, Lending(lease));
                     }
                     else if(declaration.Local.IsRef)
                     {
@@ -236,7 +236,7 @@ internal sealed partial class OwnershipFlow
     {
         if(state.Moved.TryGetValue(place, out var move))
         {
-            if(!ReferenceEquals(move.Node, read) && !IsReceiverOf(move.Node, read))
+            if(!ReferenceEquals(move.Node, read) && !IsReceiverOf(move.Node, read) && !IsPendingCloneOf(move.Node, read))
             {
                 context.Report(ProgramAnalysisDiagnostics.UseAfterMove, read.Node, [read], new NameValue(place.Display), new EnumValue(move.Dropped ? "dropped" : "moved"));
             }
@@ -301,7 +301,7 @@ internal sealed partial class OwnershipFlow
         }
         else if(written is not null && at is not null && Lent(state, written, Action.Write, evaluated: !inPlace, inPlace) is var (lent, kind))
         {
-            if(kind != Lease.Borrowed || !Complained(state, lent))
+            if((kind != Lease.Borrowed || !Complained(state, lent)) && !ThroughRefusedLease(written))
             {
                 context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(lent.Display), new EnumValue("mutate"), new EnumValue(Display(kind)));
             }

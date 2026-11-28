@@ -44,8 +44,9 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
     /// <summary>
     /// A closure is a second holder of everything it captures, so it never holds an owned value or a lease of one,
     /// whatever tier the local has (ownership-v3 Requirements 2.5 and 12.3), nor <c>this</c> of an owned value; a
-    /// local function may read <c>this</c> (local-functions Requirement 3.4). A task body may use what its task lends
-    /// (<see cref="AsyncUses"/>). One capture is one mistake, so each captured local is reported once per closure.
+    /// local function may read <c>this</c> (local-functions Requirement 3.4) but not consume it, since its call would spend it
+    /// where the member that holds it cannot see it. A task body may use what its task lends (<see cref="AsyncUses"/>). One
+    /// capture is one mistake, so each captured local is reported once per closure.
     /// </summary>
     private static void JudgeCaptures(
         AnalysisContext context, Expression? closure, string kind, HashSet<LocalVariable> own, IReadOnlyList<object> inside, bool every,
@@ -68,10 +69,6 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
         }
     }
 
-    /// <summary>
-    /// A local function may read <c>this</c> but not consume it: the member is the holder of an owned <c>this</c>, and the
-    /// function's call would spend it where the member cannot see it, which would leave the member releasing it again.
-    /// </summary>
     private static void JudgeSpentThis(AnalysisContext context, LocalFunctionStatement function, ThisTiers tiers)
     {
         if(context.OwnerOf(function) is not { } owner || !OwnedTypes.IsOwnedValue(owner, context.Model.Clones))

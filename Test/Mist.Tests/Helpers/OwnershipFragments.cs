@@ -108,6 +108,9 @@ internal sealed class OwnershipFragments
             case "moved-inside-loop":
                 move = new ExpressionStatement(Call(consume, null, name == "moved-inside-loop" ? 37 : 0, Ref(lender, name == "moved-inside-loop" ? 37 : 0)));
                 break;
+            case "moved-inside-loop-through-a-pending-clone":
+                move = new ExpressionStatement(Call(consume, null, 37, new CloneExpression(HandBuiltModel.Node(37), Ref(lender, 37)) { PendingFrom = lender }));
+                break;
             case "use-after-move-into-owned-constructor-parameter":
                 var constructor = new Constructor("Holder", engine, [new Parameter("inner", localType, new ParameterModifier(false, false, OwnershipKind.Owned))], default);
                 move = new ExpressionStatement(new NewExpression(HandBuiltModel.Node(), engine, [Ref(lender)], constructor, [], [localType]));
@@ -155,7 +158,7 @@ internal sealed class OwnershipFragments
         {
             statements.Add(new IfStatement(Condition(), HandBuiltModel.Block(), HandBuiltModel.Block(move)));
         }
-        else if(name == "moved-inside-loop")
+        else if(name.StartsWith("moved-inside-loop", StringComparison.Ordinal))
         {
             statements.Add(new WhileStatement(Condition(), HandBuiltModel.Block(move)));
             return model.Analyze(new OwnershipAnalyzer(), HandBuiltModel.Block([.. statements]));

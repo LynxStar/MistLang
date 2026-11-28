@@ -159,7 +159,7 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
         {
             context.Report(
                 ProgramAnalysisDiagnostics.FieldDisciplineContainment, at, [],
-                new EnumValue(Capitalised(container.Discipline)), DiagnosticSnapshot.Type(container, container.Name), new EnumValue(Display(held)), new NameValue(field), new NameValue(reason));
+                new EnumValue(Display(container.Discipline)), DiagnosticSnapshot.Type(container, container.Name), new EnumValue(Display(held)), new NameValue(field), new NameValue(reason));
         }
     }
 
@@ -193,7 +193,7 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
             SubstructuralDiscipline.Linear => "linear",
             SubstructuralDiscipline.Affine => "affine",
             SubstructuralDiscipline.Relevant => "relevant",
-            _ => "unrestricted",
+            _ => "no discipline",
         };
     }
 

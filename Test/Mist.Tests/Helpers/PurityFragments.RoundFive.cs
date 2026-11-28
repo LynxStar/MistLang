@@ -35,6 +35,8 @@ internal sealed partial class PurityFragments
             "construction-whose-constructor-hands-out-this" => ConstructionHandingOutThis("moves"),
             "construction-whose-constructor-runs-a-bodiless-member-on-this" => ConstructionHandingOutThis("runs"),
             "construction-whose-constructor-keeps-this-to-itself" => ConstructionHandingOutThis("keeps"),
+            "pure-owned-this-member-reading-its-own-field" => OwnedThisReadingItsOwnField(linear: false),
+            "pure-owned-this-member-of-a-linear-type-reading-its-own-field" => OwnedThisReadingItsOwnField(linear: true),
             _ => RoundFiveSites(name),
         };
     }
@@ -97,6 +99,21 @@ internal sealed partial class PurityFragments
             new LocalDeclarationStatement(new LocalVariable("f", step), lambda),
             .. alias]));
         return Judge(new PurityAnalyzer(), main);
+    }
+
+    private IReadOnlyList<Diagnostic> OwnedThisReadingItsOwnField(bool linear)
+    {
+        var ticket = HandBuiltModel.Class("Ticket");
+        ticket.Modifiers = linear ? Public with { Discipline = SubstructuralDiscipline.Linear } : Public with { IsOwned = true };
+        var id = Field(ticket, "Id", integer);
+        if(linear)
+        {
+            _ = Method(ticket, "Drop", unit, Public, HandBuiltModel.Block(new ExpressionStatement(Call(Method(probe, "Log", unit, Public with { IsStatic = true }, HandBuiltModel.Block()), null, 0))));
+        }
+
+        var close = Method(ticket, "Close", integer, Pure, Returning(Access(new ThisExpression(Node(37), ticket), id)));
+        close.DeclaredThisTier = ThisTier.Owned;
+        return Judge(new PurityAnalyzer(), close, ticket);
     }
 
     private IReadOnlyList<Diagnostic> WriteThroughARefIntoAnOwnedSlot(bool unmarked = false)

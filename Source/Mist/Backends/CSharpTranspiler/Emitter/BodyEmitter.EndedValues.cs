@@ -130,7 +130,7 @@ internal static partial class BodyEmitter
 
     private static string SpilledTarget(Expression target, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(target is MemberAccessExpression { Member: FieldResult, Receiver: var receiver } access && !Named(receiver) && !ThisTiers.IsValue(receiver.Type))
+        if(target is MemberAccessExpression { Member: FieldResult or PropertyResult, Receiver: var receiver } access && !Named(receiver) && !ThisTiers.IsValue(receiver.Type))
         {
             var holder = TemporaryName();
             writer.WriteLine($"var {holder} = {Render(receiver, diagnostics)};");

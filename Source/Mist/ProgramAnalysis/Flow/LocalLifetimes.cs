@@ -544,10 +544,6 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         return taken is { IsRef: true } or { Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed };
     }
 
-    /// <summary>
-    /// A value that selects among holders moves only the one its taken arm reads, so each such holder may
-    /// still own its value afterwards, and its flag is cleared where that arm is evaluated.
-    /// </summary>
     private IEnumerable<(object Owner, Expression At)> Moves(Expression value, Holdings state)
     {
         if(Source(value, state) is { } whole)

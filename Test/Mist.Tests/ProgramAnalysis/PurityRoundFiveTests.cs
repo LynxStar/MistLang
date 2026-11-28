@@ -328,6 +328,18 @@ public sealed class PurityRoundFiveTests
         Admitted("local-struct-member-assigning-this");
     }
 
+    [Fact]
+    public void PureMemberTakingThisOwnedReadsItsOwnFields()
+    {
+        Admitted("pure-owned-this-member-reading-its-own-field");
+    }
+
+    [Fact]
+    public void PureMemberTakingALinearThisOwnedReadsItsOwnFieldsWhateverItsDropOwes()
+    {
+        Assert.DoesNotContain(new PurityFragments().RoundFive("pure-owned-this-member-of-a-linear-type-reading-its-own-field"), finding => finding.Number.Value == "MIST0138");
+    }
+
     private static void Refused(string fragment, string expected, string named)
     {
         var finding = Assert.Single(new PurityFragments().RoundFive(fragment));

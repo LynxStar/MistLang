@@ -65,6 +65,23 @@ public sealed class PatternLeaseFlowTests
         Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
     }
 
+    [Theory]
+    [InlineData("a nested pattern lease")]
+    [InlineData("a declared copy of the pattern lease")]
+    public void MovingTheLenderWhileALeaseOfItsPatternLeaseIsLiveIsRefusedOnceAtTheMove(string shape)
+    {
+        var x = Local("x", f.Engine, OwnershipKind.Owned);
+        var a = Local("a", f.Engine, infers: true);
+        var b = Local("b", f.Engine, infers: true);
+        Statement[] inner = [Run(Pass(take, Ref(x, 37))), Run(CallOn(Ref(b), look))];
+        var outer = shape == "a nested pattern lease" ? Test(Ref(x), a, Test(Ref(a), b, inner)) : Test(Ref(x), a, [Declare(b, Ref(a)), .. inner]);
+
+        var refused = Assert.Single(Everything(Declare(x, New(f.Engine)), outer));
+
+        Assert.Equal("MIST0229", refused.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+    }
+
     [Fact]
     public void ABindingOnlyOnePathMadeLendsNothingAfterTheJoin()
     {
@@ -219,6 +236,20 @@ public sealed class PatternLeaseFlowTests
         var refused = Assert.Single(Everything(Declare(b, New(f.Rig)), Test(Ref(b), c, Test(Access(Ref(c), f.First), t, changed, Run(CallOn(Ref(t), look))))));
 
         Assert.Equal(expected, refused.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+    }
+
+    [Fact]
+    public void AnExchangeThroughAPatternLeaseWhoseGrantWasRefusedIsNotRefusedAgain()
+    {
+        var b = Local("b", f.Rig, OwnershipKind.Owned);
+        var c = Local("c", f.Rig, infers: true);
+        var t = Local("t", f.Engine, infers: true);
+        var exchange = Declare(Local("old", f.Engine, OwnershipKind.Owned), new ReplaceExpression(HandBuiltModel.Node(), Access(Ref(c), f.First), New(f.Engine), f.Engine));
+
+        var refused = Assert.Single(Everything(Declare(b, New(f.Rig)), Test(Access(Ref(b), f.First), t, Test(Ref(b, 37), c, exchange), Run(CallOn(Ref(t), look)))));
+
+        Assert.Equal("MIST0234", refused.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
     }
 

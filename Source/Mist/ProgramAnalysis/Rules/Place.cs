@@ -54,13 +54,6 @@ internal sealed class Place : IEquatable<Place>
         };
     }
 
-    /// <summary>
-    /// The place an expression names in a body whose <c>this</c>, or extension receiver, is <paramref name="self"/>
-    /// (<see cref="Flow.ThisPlaces"/>): <c>this</c>, a bare field and <c>this.f</c> are rooted at it, a field is a child of
-    /// any root that holds state (a lease's included, by declared shape, since this overload cannot read inference), and a
-    /// non-parameter <c>ref</c> local is the place its <paramref name="referent"/> names. The self-less overload stays the
-    /// narrower reading that <see cref="LocalOwnership"/> anchors its inference on.
-    /// </summary>
     public static Place? Of(Expression expression, LocalVariable? self, Func<LocalVariable, Expression?>? referent = null)
     {
         return OwnershipAnalyzer.Resolved(expression) switch

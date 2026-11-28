@@ -29,7 +29,7 @@ internal sealed class TupleDisciplineAnalyzer : IProgramAnalyzer
 
         foreach(var site in DeclarationSites.Of(context))
         {
-            if(site is { At: { } at } && Judged(site.Kind) && context.IsInSource(at) && OwnedTypes.UndroppedTuple(site.Type) && DeclarationTiers.Judge(site, clones) is null)
+            if(site is { At: { } at } && Refuses(site) && context.IsInSource(at))
             {
                 Report(context, at, Holder(site), site.Type);
             }
@@ -55,6 +55,11 @@ internal sealed class TupleDisciplineAnalyzer : IProgramAnalyzer
                 }
             }
         }
+    }
+
+    public static bool Refuses(DeclarationSite site)
+    {
+        return Judged(site.Kind) && OwnedTypes.UndroppedTuple(site.Type);
     }
 
     private static bool Judged(SiteKind kind)

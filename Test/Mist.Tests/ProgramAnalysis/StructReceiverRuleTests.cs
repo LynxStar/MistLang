@@ -140,6 +140,7 @@ public sealed class StructReceiverRuleTests
     [InlineData("an ordinary struct field's indexer setter used", ThisTier.Borrowed)]
     [InlineData("an ordinary struct field changed through a copy of this", ThisTier.Borrowed)]
     [InlineData("an ordinary struct field set through a copy of this", ThisTier.Borrowed)]
+    [InlineData("a field of an ordinary struct field written through a copy of this", ThisTier.Borrowed)]
     [InlineData("an ordinary struct field changed through a pattern variable of this", ThisTier.Borrowed)]
     [InlineData("an ordinary struct field changed through a with view of this", ThisTier.Borrowed)]
     [InlineData("an ordinary struct field's reading member called", ThisTier.ReadonlyRef)]
@@ -165,6 +166,7 @@ public sealed class StructReceiverRuleTests
             "an ordinary struct field's indexer setter used" => Run(Assign(Slot(Access(self, q)), HandBuiltModel.Literal(f.Int32, 2L))),
             "an ordinary struct field changed through a copy of this" => HandBuiltModel.Block(Declare(me, self), Run(CallOn(Access(Ref(me), q), bump))),
             "an ordinary struct field set through a copy of this" => HandBuiltModel.Block(Declare(me, self), Run(Assign(Level(Access(Ref(me), q)), HandBuiltModel.Literal(f.Int32, 2L)))),
+            "a field of an ordinary struct field written through a copy of this" => HandBuiltModel.Block(Declare(me, self), Run(Assign(Access(Access(Ref(me), q), qx), HandBuiltModel.Literal(f.Int32, 1L)))),
             "an ordinary struct field changed through a pattern variable of this" => new IfStatement(
                 new IsPatternExpression(HandBuiltModel.Node(), self, new TypeTestPattern(HandBuiltModel.Node(), car, k), f.Int32),
                 HandBuiltModel.Block(Run(CallOn(Access(Ref(k), q), bump))), null),

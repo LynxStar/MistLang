@@ -46,6 +46,7 @@ internal static class ProgramAnalysisRunner
         new OwnershipAnalyzer(),
         new SlotMoveAnalyzer(),
         new HandOutAnalyzer(),
+        new PatternOwnershipAnalyzer(),
         new ClrBoundaryAnalyzer(),
         new TierInferenceAnalyzer(),
         new TupleDisciplineAnalyzer(),

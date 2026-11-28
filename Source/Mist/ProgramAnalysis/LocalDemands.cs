@@ -185,6 +185,16 @@ internal sealed class LocalDemands
             case CompoundAssignmentExpression compound:
                 Write(compound.Target, compound);
                 break;
+            case IsPatternExpression or SwitchExpression:
+                foreach(var site in PatternBindings.Sites([node]).Where(PatternBindings.Takes))
+                {
+                    if(OwnershipAnalyzer.Unwrapped(site.Scrutinee) is LocalReferenceExpression scrutinee)
+                    {
+                        Demand(scrutinee, ThisTier.Owned, scrutinee);
+                    }
+                }
+
+                break;
             case SwapExpression or ReplaceExpression:
                 foreach(var written in Exchanges.Written(node))
                 {

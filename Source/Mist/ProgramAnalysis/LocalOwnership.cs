@@ -284,6 +284,11 @@ internal sealed partial class LocalOwnership
         return Held(expression, lending: true);
     }
 
+    public ThisTier Source(Expression expression)
+    {
+        return SourceOf(expression);
+    }
+
     private ThisTier SourceOf(Expression expression)
     {
         return Held(expression, lending: false);
@@ -595,27 +600,7 @@ internal sealed partial class LocalOwnership
 
     public static IEnumerable<(LocalVariable Binding, Expression Scrutinee)> Narrowings(IEnumerable<object> nodes)
     {
-        return nodes.SelectMany(Tests).SelectMany(test => TopBindings(test.Pattern).Select(binding => (binding, test.Scrutinee)));
-    }
-
-    private static IEnumerable<(Expression Scrutinee, Pattern Pattern)> Tests(object node)
-    {
-        return node switch
-        {
-            IsPatternExpression test => [(test.Scrutinee, test.Pattern)],
-            SwitchExpression choice => choice.Arms.Select(arm => (choice.Scrutinee, arm.Pattern)),
-            _ => [],
-        };
-    }
-
-    private static IEnumerable<LocalVariable> TopBindings(Pattern pattern)
-    {
-        return pattern switch
-        {
-            TypeTestPattern { Binding: { } binding } => [binding],
-            ConjunctionPattern conjunction => conjunction.Operands.SelectMany(TopBindings),
-            _ => [],
-        };
+        return PatternBindings.Sites(nodes).Where(site => site is { Nested: false, Pattern: TypeTestPattern }).Select(site => (site.Binding, site.Scrutinee));
     }
 
     private static bool Undeclarable(Field field)

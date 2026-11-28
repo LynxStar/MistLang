@@ -64,6 +64,33 @@ public sealed class MovingTypePatternBindingTests
         Assert.True(test.IsFailed);
     }
 
+    [Fact]
+    public void AnOwnedNamedTuplePatternMovesItsScrutineeAndBindsEachElement()
+    {
+        var f = Fixture();
+        var moving = At<MovingTypePatternPrimaryPatternNode>();
+        moving.Type = new TypeReferenceNode
+        {
+            First = new TupleSingleTypeRefSingleTypeRefNode { First = Element("a", "Int32"), Rest = Element("b", "String"), TupleTypeElements = [] },
+        };
+        moving.Name = BindingFragments.Token("t");
+
+        var tuple = Assert.IsType<TuplePattern>(PatternOf(Bind(f, "is", moving), "is"));
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.True(tuple.MovesScrutinee);
+        Assert.Equal(["a", "b"], tuple.Elements.Select(element => element.Binding?.Name));
+        Assert.Equal("t", tuple.Binding?.Name);
+    }
+
+    private static TupleTypeElementNode Element(string name, string type)
+    {
+        var element = At<TupleTypeElementNode>();
+        element.Type = BindingFragments.TypeName(type);
+        element.Name = BindingFragments.Token(name);
+        return element;
+    }
+
     private static BindingFragments Fixture()
     {
         var f = new BindingFragments();

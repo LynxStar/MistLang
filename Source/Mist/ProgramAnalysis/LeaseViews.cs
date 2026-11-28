@@ -20,24 +20,18 @@ internal sealed class LeaseViews
 
     public LeaseViews(IEnumerable<object> nodes, Func<Expression, bool>? installs = null)
     {
-        foreach(var node in nodes)
+        var all = nodes.ToList();
+        foreach(var scope in all.OfType<WithBlockStatement>())
         {
-            switch(node)
+            if(scope is { Binding: { } binding, Value: var installed } && (installs?.Invoke(installed) ?? true))
             {
-                case WithBlockStatement { Binding: { } binding, Value: var installed } when installs?.Invoke(installed) ?? true:
-                    Add(binding, installed);
-                    break;
-                case IsPatternExpression test:
-                    Bind(test.Scrutinee, test.Pattern);
-                    break;
-                case SwitchExpression choice:
-                    foreach(var arm in choice.Arms)
-                    {
-                        Bind(choice.Scrutinee, arm.Pattern);
-                    }
-
-                    break;
+                Add(binding, installed);
             }
+        }
+
+        foreach(var site in PatternBindings.Sites(all).Where(site => site is { Moves: false, ThroughFields: true, Pattern: TypeTestPattern or CatchAllPattern or PropertyPattern }))
+        {
+            Add(site.Binding, site.Scrutinee);
         }
     }
 
@@ -82,38 +76,6 @@ internal sealed class LeaseViews
 
                     yield break;
             }
-        }
-    }
-
-    private void Bind(Expression scrutinee, Pattern pattern)
-    {
-        switch(pattern)
-        {
-            case TypeTestPattern { MovesScrutinee: true }:
-                break;
-            case TypeTestPattern or CatchAllPattern:
-                Add(pattern.Binding, scrutinee);
-                break;
-            case PropertyPattern property:
-                Add(property.Binding, scrutinee);
-                if(property.TypeTest is { } typeTest)
-                {
-                    Bind(scrutinee, typeTest);
-                }
-
-                foreach(var subpattern in property.Subpatterns.Where(subpattern => subpattern.Member is FieldResult { Field.Modifiers.IsStatic: false }))
-                {
-                    Bind(scrutinee, subpattern.Pattern);
-                }
-
-                break;
-            case ConjunctionPattern conjunction:
-                foreach(var operand in conjunction.Operands)
-                {
-                    Bind(scrutinee, operand);
-                }
-
-                break;
         }
     }
 

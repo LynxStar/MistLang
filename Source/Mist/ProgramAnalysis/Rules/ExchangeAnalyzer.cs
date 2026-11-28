@@ -24,11 +24,10 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
             .Where(declaration => declaration.Local is { IsRef: true, Parameter: null } && declaration.Initializer is not null)
             .DistinctBy(declaration => declaration.Local)
             .ToDictionary(declaration => declaration.Local, declaration => declaration.Initializer!);
-        var patterned = new HashSet<LocalVariable>(
-            context.Nodes.OfType<Pattern>().Where(pattern => pattern is not TypeTestPattern { MovesScrutinee: true }).Select(pattern => pattern.Binding).OfType<LocalVariable>(),
-            ReferenceEqualityComparer.Instance);
-        var scrutinees = LocalOwnership.Narrowings(context.Nodes).Where(narrowing => patterned.Contains(narrowing.Binding))
-            .DistinctBy(narrowing => narrowing.Binding).ToDictionary(narrowing => narrowing.Binding, narrowing => narrowing.Scrutinee);
+        var sites = PatternBindings.Sites(context.Nodes).Where(site => !site.Moves).ToList();
+        var patterned = new HashSet<LocalVariable>(sites.Select(site => site.Binding), ReferenceEqualityComparer.Instance);
+        var scrutinees = sites.Where(site => site is { Nested: false, Pattern: TypeTestPattern })
+            .DistinctBy(site => site.Binding).ToDictionary(site => site.Binding, site => site.Scrutinee);
         Expression? referent(LocalVariable local)
         {
             return referents.GetValueOrDefault(local);

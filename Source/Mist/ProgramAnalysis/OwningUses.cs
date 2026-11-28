@@ -20,6 +20,7 @@ internal enum UseKind
     Element,
     Split,
     Install,
+    Pattern,
 }
 
 internal sealed record OwningUse(Expression Value, UseKind Kind, string Destination);
@@ -28,7 +29,7 @@ internal sealed record OwningUse(Expression Value, UseKind Kind, string Destinat
 /// Each place in a body where a value is taken to be owned, so that what it names moves into its destination
 /// (ownership-v3 Requirements 2, 8.7 and 9): a binding, slot or replace that owns what it is given, an argument an
 /// <c>owned</c> or .NET parameter takes, a receiver <see cref="Consumers"/> consumes, a return, an element of an owned
-/// tuple, a tuple a deconstruction or spread takes apart, and a value a <c>with</c> binding takes. Locals whose tier is inferred count once inference has made them owned.
+/// tuple, a tuple a deconstruction or spread takes apart, a value a <c>with</c> binding takes, and a scrutinee <c>is owned</c> moves. Locals whose tier is inferred count once inference has made them owned.
 /// </summary>
 internal static class OwningUses
 {
@@ -78,6 +79,11 @@ internal static class OwningUses
                 case WithBlockStatement { Binding: { IsRef: false } binding, Value: var installed } scope when OwnedTypes.IsOwnedValue(binding.Type, clones)
                     && binding.Ownership is not (OwnershipKind.Borrowed or OwnershipKind.Frozen) && !locals.IsView(scope.Value):
                     uses.Add(new OwningUse(installed, UseKind.Install, $"the 'with' binding '{binding.Name}'"));
+                    break;
+
+                case IsPatternExpression or SwitchExpression:
+                    uses.AddRange(PatternBindings.Sites([node]).Where(PatternBindings.Takes)
+                        .Select(site => new OwningUse(site.Scrutinee, UseKind.Pattern, $"the pattern variable '{site.Binding.Name}'")));
                     break;
 
                 case InvocationExpression invocation when Consumers.Receiver(invocation, tiers, clones) is { } receiver:

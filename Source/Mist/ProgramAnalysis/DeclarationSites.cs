@@ -194,10 +194,22 @@ internal static class DeclarationSites
                 yield return Site(local, local.DeclarationNode);
                 break;
 
-            case TypeTestPattern { MovesScrutinee: true, Binding: { } binding } pattern:
-                yield return new DeclarationSite(SiteKind.Local, binding.Name, pattern.NarrowedType, new WrittenTier(Tier.Owned, WritesKeyword: true), pattern.Node);
+            case Pattern pattern when MovingPattern(pattern) is { } moving:
+                yield return moving;
                 break;
         }
+    }
+
+    public static DeclarationSite? MovingPattern(Pattern pattern)
+    {
+        var binding = pattern switch
+        {
+            TypeTestPattern { MovesScrutinee: true } => pattern.Binding,
+            TuplePattern { MovesScrutinee: true } => pattern.Binding,
+            _ => null,
+        };
+
+        return binding is null ? null : new DeclarationSite(SiteKind.Local, binding.Name, pattern.NarrowedType, new WrittenTier(Tier.Owned, WritesKeyword: true), pattern.Node);
     }
 
     public static string Display(Method method)

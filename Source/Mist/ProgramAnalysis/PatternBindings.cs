@@ -1,0 +1,329 @@
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.ProgramAnalysis;
+
+internal sealed record PatternSite(LocalVariable Binding, Pattern Pattern, Expression Scrutinee, object Test, bool Nested, bool Moves)
+{
+    public bool ThroughFields { get; init; } = true;
+}
+
+internal enum PatternRole
+{
+    Unjudged,
+    Copy,
+    Member,
+    Move,
+    Owner,
+    Lease,
+}
+
+internal sealed record MoveFault(bool Slot, string Kind);
+
+internal sealed record MoveRights(
+    IReadOnlySet<Expression> Refused,
+    Func<LocalVariable, bool> Owns,
+    Func<Expression, bool> Consumable,
+    Func<LocalVariable, bool> Lends,
+    Func<LocalVariable, bool> IsReceiver);
+
+/// <summary>
+/// What a pattern over an owned value binds (ownership-v3 Requirement 10). <see cref="Sites"/> is the one enumeration of
+/// pattern variables that inference, lease views and the exchange rules read: a site is <c>Nested</c> under a property,
+/// tuple or list subpattern, and <c>ThroughFields</c> where every subpattern above it reads an instance field, so that a
+/// write through it reaches the scrutinee. A lease is capped at borrowed, and a struct's below that by the copy cap
+/// <see cref="LocalOwnership.Choose"/> applies to a struct local.
+/// </summary>
+internal static class PatternBindings
+{
+    public static IReadOnlyList<PatternSite> Sites(IEnumerable<object> nodes)
+    {
+        var sites = new List<PatternSite>();
+
+        foreach(var node in nodes)
+        {
+            switch(node)
+            {
+                case IsPatternExpression test:
+                    Walk(sites, test.Pattern, test.Scrutinee, test, nested: false, fields: true);
+                    break;
+                case SwitchExpression choice:
+                    foreach(var arm in choice.Arms)
+                    {
+                        Walk(sites, arm.Pattern, choice.Scrutinee, arm, nested: false, fields: true);
+                    }
+
+                    break;
+            }
+        }
+
+        return sites;
+    }
+
+    private static void Walk(List<PatternSite> sites, Pattern? pattern, Expression scrutinee, object test, bool nested, bool fields)
+    {
+        if(pattern is null)
+        {
+            return;
+        }
+
+        if(pattern.Binding is { } binding)
+        {
+            sites.Add(new PatternSite(binding, pattern, scrutinee, test, nested, pattern is TypeTestPattern { MovesScrutinee: true } or TuplePattern { MovesScrutinee: true })
+            {
+                ThroughFields = fields,
+            });
+        }
+
+        switch(pattern)
+        {
+            case PropertyPattern property:
+                Walk(sites, property.TypeTest, scrutinee, test, nested, fields);
+                foreach(var subpattern in property.Subpatterns)
+                {
+                    Walk(sites, subpattern.Pattern, scrutinee, test, nested: true, fields && subpattern.Member is FieldResult { Field.Modifiers.IsStatic: false });
+                }
+
+                break;
+            case TuplePattern tuple:
+                foreach(var element in tuple.Elements)
+                {
+                    Walk(sites, element, scrutinee, test, nested: true, fields: false);
+                }
+
+                break;
+            case ListPattern list:
+                foreach(var element in list.Elements)
+                {
+                    Walk(sites, element.Subpattern, scrutinee, test, nested: true, fields: false);
+                }
+
+                break;
+            case ConjunctionPattern conjunction:
+                foreach(var operand in conjunction.Operands)
+                {
+                    Walk(sites, operand, scrutinee, test, nested, fields);
+                }
+
+                break;
+            case DisjunctionPattern disjunction:
+                foreach(var operand in disjunction.Operands)
+                {
+                    Walk(sites, operand, scrutinee, test, nested, fields: false);
+                }
+
+                break;
+            case NegatedPattern negated:
+                Walk(sites, negated.Operand, scrutinee, test, nested, fields: false);
+                break;
+        }
+    }
+
+    public static bool Takes(PatternSite site)
+    {
+        return site is { Moves: true, Nested: false, Binding.IsFailed: false } && site.Binding.Type is not ErrorType && !Inspects(site)
+            && OwnedSlots.IsOwnedValue(site.Binding.Type);
+    }
+
+    public static PatternRole Role(PatternSite site, Scrutiny scrutiny, bool declarationRefused, MoveFault? fault = null)
+    {
+        if(site.Binding.IsFailed || site.Binding.Type is ErrorType || declarationRefused || scrutiny.Refused || Inspects(site) || fault is not null)
+        {
+            return PatternRole.Unjudged;
+        }
+
+        if(!OwnedSlots.IsOwnedValue(site.Binding.Type))
+        {
+            return PatternRole.Copy;
+        }
+
+        if(site.Nested)
+        {
+            return PatternRole.Member;
+        }
+
+        if(site.Moves)
+        {
+            return PatternRole.Move;
+        }
+
+        return scrutiny.Whole ? PatternRole.Owner : PatternRole.Lease;
+    }
+
+    public static bool DeclarationRefused(PatternSite site)
+    {
+        return DeclarationSites.MovingPattern(site.Pattern) is { } declared && DeclarationTiers.Judge(declared, OwnedSlots.Clones) is not null;
+    }
+
+    public static MoveFault? MoveSource(PatternSite site, Scrutiny scrutiny, MoveRights rights)
+    {
+        if(scrutiny.Whole)
+        {
+            return null;
+        }
+
+        if(OwnershipAnalyzer.Selected(site.Scrutinee).Any(rights.Refused.Contains) || rights.Refused.Contains(OwnershipAnalyzer.Unwrapped(site.Scrutinee)))
+        {
+            return new MoveFault(Slot: true, "a slot");
+        }
+
+        if(scrutiny.Held.Count == 0)
+        {
+            return null;
+        }
+
+        if(scrutiny.Held.Count + scrutiny.Carriers.Count + scrutiny.Neutral.Count > 1)
+        {
+            return new MoveFault(Slot: false, "a selection that may name a value something else holds");
+        }
+
+        return OwnershipAnalyzer.Unwrapped(scrutiny.Held[0]) switch
+        {
+            ThisExpression => new MoveFault(Slot: false, "the receiver, which the caller still holds"),
+            LocalReferenceExpression { Local: var local } when rights.IsReceiver(local) => new MoveFault(Slot: false, "the receiver, which the caller still holds"),
+            LocalReferenceExpression { Local: var local } when rights.Owns(local) => null,
+            LocalReferenceExpression { Local: var local } => new MoveFault(Slot: false, Described(local, rights)),
+            var field when rights.Consumable(field) => null,
+            FieldReferenceExpression or MemberAccessExpression { Member: FieldResult } => new MoveFault(Slot: false, "a field reached through a lease"),
+            _ => new MoveFault(Slot: false, "a value this body does not own"),
+        };
+    }
+
+    private static string Described(LocalVariable local, MoveRights rights)
+    {
+        return local switch
+        {
+            { IsContextBound: true } => "a context binding",
+            { Parameter.Modifier: { IsRef: true, IsReadonly: true } } or { IsRef: true, IsReadonly: true } => $"a readonly ref {Kind(local)}",
+            { Ownership: OwnershipKind.Borrowed } => $"a borrowed {Kind(local)}",
+            { Ownership: OwnershipKind.Frozen } => $"a frozen {Kind(local)}",
+            _ when rights.Lends(local) => "a pattern variable, which lends its value",
+            _ => $"a {Kind(local)} it does not own",
+        };
+    }
+
+    private static string Kind(LocalVariable local)
+    {
+        return local.Parameter is null ? "local" : "parameter";
+    }
+
+    public static ThisTier? Reach(Scrutiny scrutiny, LocalOwnership locals, ThisTiers tiers)
+    {
+        var reached = ThisTier.Owned;
+        if(scrutiny.Held.Count == 0)
+        {
+            return scrutiny.Carriers.Count == 0 ? ThisTier.None : ThisTier.Owned;
+        }
+
+        foreach(var leaf in scrutiny.Held)
+        {
+            if(RootOf(leaf) is { } root && !locals.IsReceiver(root) && RootTiers.Of(root, locals, tiers) is null)
+            {
+                return null;
+            }
+
+            var tier = locals.Source(leaf);
+            reached = tier < reached ? tier : reached;
+        }
+
+        return reached;
+    }
+
+    public static ThisTier Cap(ThisTier reach, IMistType type)
+    {
+        return LocalOwnership.Choose(reach, forwards: true, later: true, overlapping: false, copied: ThisTiers.IsValue(type));
+    }
+
+    public static object? Guarded(PatternSite site, IReadOnlyDictionary<object, object> parents)
+    {
+        if(site.Test is SwitchArm arm)
+        {
+            return arm;
+        }
+
+        var current = site.Test;
+        while(parents.TryGetValue(current, out var parent))
+        {
+            switch(parent)
+            {
+                case ImplicitConversionExpression { Operator: null } or CastExpression { Operator: null }:
+                case BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd, Operator: null }:
+                    current = parent;
+                    continue;
+                case IfStatement branch when ReferenceEquals(branch.Condition, current):
+                    return branch.ThenBranch;
+                case WhileStatement loop when ReferenceEquals(loop.Condition, current):
+                    return loop.Body;
+                case ForStatement loop when ReferenceEquals(loop.Condition, current):
+                    return loop.Body;
+                case SwitchArm guarded when ReferenceEquals(guarded.Guard, current):
+                    return guarded;
+                default:
+                    return null;
+            }
+        }
+
+        return null;
+    }
+
+    public static object ScopeEnd(PatternSite site, IReadOnlyDictionary<object, object> parents)
+    {
+        if(site.Test is SwitchArm arm)
+        {
+            return arm;
+        }
+
+        var current = site.Test;
+        while(parents.TryGetValue(current, out var parent))
+        {
+            switch(parent)
+            {
+                case IfStatement branch when ReferenceEquals(branch.Condition, current):
+                    return branch.Condition;
+                case WhileStatement loop when ReferenceEquals(loop.Condition, current):
+                    return loop.Condition;
+                case ForStatement loop when ReferenceEquals(loop.Condition, current) || ReferenceEquals(loop.Iterator, current):
+                    return (object?)loop.Condition ?? loop.Iterator!;
+                case SwitchArm enclosing:
+                    return enclosing;
+                case LambdaExpression { Result: { } result } when ReferenceEquals(result, current):
+                    return result;
+                case Block block:
+                    return block;
+            }
+
+            current = parent;
+        }
+
+        return current;
+    }
+
+    public static object EnterAt(PatternSite site, IReadOnlyDictionary<object, object> parents)
+    {
+        return Guarded(site, parents) ?? site.Test;
+    }
+
+    private static LocalVariable? RootOf(Expression leaf)
+    {
+        return OwnershipAnalyzer.Unwrapped(leaf) switch
+        {
+            LocalReferenceExpression { Local: var local } => local,
+            MemberAccessExpression { Member: FieldResult, Receiver: var receiver } => RootOf(receiver),
+            _ => null,
+        };
+    }
+
+    private static bool Inspects(PatternSite site)
+    {
+        return ResultTransfers.Inspection(site.Scrutinee.Type) is not null;
+    }
+}

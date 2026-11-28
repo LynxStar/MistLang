@@ -39,6 +39,8 @@ internal sealed class TuplePattern(
 
     public IMistType? Constituent { get; init; }
 
+    public bool MovesScrutinee { get; init; }
+
     public override IMistType NarrowedType { get; } = narrowedType;
 
     public override LocalVariable? Binding { get; } = binding;

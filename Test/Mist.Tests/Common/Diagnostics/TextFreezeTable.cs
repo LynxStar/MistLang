@@ -206,6 +206,8 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.NativeSlotNotFilled"] = "'arg0' does not fill slot 'arg1' of 'arg2': the CLR declares it abstract and no member of 'arg0' or a base answers it.",
         ["ProgramAnalysisDiagnostics.NativeSlotSealed"] = "'arg0.arg1' cannot fill slot 'arg2' of 'arg3': the CLR declares it sealed.",
         ["ProgramAnalysisDiagnostics.NativeSlotShape"] = "'arg0.arg1' fills slot 'arg2' of 'arg3' but differs in arg4: the slot declares arg5.",
+        ["ProgramAnalysisDiagnostics.OwnedMemberBoundByPattern"] = "This pattern binds 'arg0', an owned value inside 'arg1'; a pattern lends only the whole value. Take the member with ':=' or '=:'.",
+        ["ProgramAnalysisDiagnostics.MovingPatternSourceNotOwner"] = "'is owned' moves only an owned local, an owned parameter or a temporary; 'arg0' is arg1.",
         ["ProgramAnalysisDiagnostics.FieldInComputedProperty"] = "'field' cannot be used in computed property 'arg0': a property whose only accessor is a get with a body has no backing field.",
         ["ProgramAnalysisDiagnostics.PureScopeWrites"] = "Cannot write arg0 from arg1: arg2.",
         ["ProgramAnalysisDiagnostics.PureScopeReadsMutable"] = "Cannot read arg0 from arg1: arg2.",

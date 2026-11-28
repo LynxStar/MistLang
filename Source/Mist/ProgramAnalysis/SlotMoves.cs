@@ -136,6 +136,7 @@ internal static class SlotMoves
             UseKind.Element => "put in a tuple",
             UseKind.Split => "take apart",
             UseKind.Install => "install",
+            UseKind.Pattern => "move into a pattern",
             _ => "move out of",
         };
     }

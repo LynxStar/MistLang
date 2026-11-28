@@ -280,7 +280,7 @@ internal static partial class PatternBinder
 
         if(tested is NamedTupleType namedTuple && name is { } tupleName)
         {
-            return BindNamedTupleDeconstruction(node, type, namedTuple, tupleName, scrutineeType, bindingsPermitted, ctx, context, failed);
+            return BindNamedTupleDeconstruction(node, type, namedTuple, tupleName, scrutineeType, bindingsPermitted, ctx, context, failed, movesScrutinee);
         }
 
         var binding = name is { } written ? Declare(node, written, tested, bindingsPermitted, ctx, context, failed, NarrowedPack(scrutineeType, tested)) : null;
@@ -545,7 +545,7 @@ internal static partial class PatternBinder
         IMistType scrutineeType,
         bool bindingsPermitted,
         BindingContext ctx,
-        BuilderContext context, bool scrutineeFailed)
+        BuilderContext context, bool scrutineeFailed, bool movesScrutinee)
     {
         var elementTypes = namedTuple.Underlying.ElementTypes;
         var elements = new List<Pattern>(elementTypes.Count);
@@ -576,7 +576,7 @@ internal static partial class PatternBinder
             namedTuple.Underlying,
             matched is ITupleType ? null : namedTuple.Underlying,
             Declare(node, name, namedTuple.Underlying, bindingsPermitted, ctx, context, scrutineeFailed))
-        { IsFailed = scrutineeFailed };
+        { IsFailed = scrutineeFailed, MovesScrutinee = movesScrutinee };
     }
 
     private static IReadOnlyList<ListPatternElementNode> Elements(ListPatternElementListNode? list)

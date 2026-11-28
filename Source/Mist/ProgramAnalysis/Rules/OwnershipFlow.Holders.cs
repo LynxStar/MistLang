@@ -51,6 +51,12 @@ internal sealed partial class OwnershipFlow
             return;
         }
 
+        if(InstalledUnder(state, holder, itself: false, tiers.SetterUses(setter)) is { } installed)
+        {
+            RefuseInstalledConsumption(installed, at, "change");
+            return;
+        }
+
         foreach(var (field, use) in tiers.SetterUses(setter))
         {
             if(!use.HasFlag(FieldUse.Writes) || !Place.Holds(field, holder.Type))

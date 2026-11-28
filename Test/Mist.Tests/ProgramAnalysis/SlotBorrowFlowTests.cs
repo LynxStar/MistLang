@@ -84,6 +84,24 @@ public sealed class SlotBorrowFlowTests
         AssertAt37("MIST0229", Flow(Declare(s, New(session)), Run(Lend(mix, Ref(s), Ref(s, 37)))));
     }
 
+    [Theory]
+    [InlineData("the lent slot", "MIST0229")]
+    [InlineData("another value", "MIST0227")]
+    public void AMoveTheCallsOwnSlotLendRefusesMovesNothing(string moved, string expected)
+    {
+        var s = Owned("s");
+        var t = Owned("t");
+        var two = Static("Two", f.Void, Slot("a", session), Tiered("b", session, OwnershipKind.Owned));
+        var mover = moved == "the lent slot" ? s : t;
+        var at = moved == "the lent slot" ? 37 : 0;
+        var read = Run(Lend(Static("Look", f.Void, Tiered("l", session, OwnershipKind.Frozen)), Ref(mover, 37 - at)));
+
+        var refused = Assert.Single(Flow(Declare(s, New(session)), Declare(t, New(session)), Run(Lend(two, Ref(s), Ref(mover, at))), read));
+
+        Assert.Equal(expected, refused.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+    }
+
     [Fact]
     public void AHolderOfALentFieldIsNotLentByANestedCall()
     {

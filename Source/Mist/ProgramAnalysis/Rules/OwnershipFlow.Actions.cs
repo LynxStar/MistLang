@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -53,6 +54,12 @@ internal sealed partial class OwnershipFlow
             return true;
         }
 
+        if(action is Action.Write or Action.Borrow && InstalledUnder(state, place, itself: action == Action.Write && !place.IsRoot) is { } held)
+        {
+            RefuseInstalledConsumption(held, at, action == Action.Borrow ? "borrow" : held.Equals(place) ? "assign" : "replace");
+            return true;
+        }
+
         if(action == Action.Move && LoanAccess(state, place) is { } loanKind)
         {
             RefuseLoanConsumption(place, at, "move", loanKind);
@@ -74,12 +81,23 @@ internal sealed partial class OwnershipFlow
 
     private void RefuseInstalledConsumption(Place installed, Expression at, string action)
     {
-        context.Report(ProgramAnalysisDiagnostics.InstalledValueConsumed, at.Node, [at], new EnumValue(action), new NameValue(installed.Display));
+        var holding = PlaceOf(at) is { } acted && acted.IsAncestorOf(installed);
+        context.Report(ProgramAnalysisDiagnostics.InstalledValueConsumed, at.Node, [at], new EnumValue(holding ? $"{action} the holder of" : action), new NameValue(installed.Display));
     }
 
+    // A holder of an installed field is lent to the with scope too: consuming, replacing or borrowing the holder could
+    // end the installed value while the scope still reads it. A field a lease binding holds is left to that lease's rules.
     private Place? InstalledHit(State state, Place place)
     {
-        return place.AncestorsAndSelf().FirstOrDefault(candidate => Installed(state, candidate));
+        return place.AncestorsAndSelf().FirstOrDefault(candidate => Installed(state, candidate)) ?? InstalledUnder(state, place, itself: false);
+    }
+
+    private Place? InstalledUnder(State state, Place place, bool itself, IReadOnlyDictionary<Field, FieldUse>? writes = null)
+    {
+        return state.Values.Keys.Where(held => (itself && held.Equals(place)) || place.IsAncestorOf(held))
+            .Where(held => writes is null || (writes.TryGetValue(held.Path[place.Path.Length], out var use) && use.HasFlag(FieldUse.Writes)))
+            .OrderBy(held => held.Path.Length).ThenBy(held => held.Display, StringComparer.Ordinal)
+            .FirstOrDefault(held => Installed(state, held) && !state.Leases.Values.Any(loans => loans.Any(loan => loan.Lender.Equals(held) || loan.Lender.IsAncestorOf(held) || held.IsAncestorOf(loan.Lender))));
     }
 
     private bool Installed(State state, Place candidate)
@@ -249,6 +267,9 @@ internal sealed partial class OwnershipFlow
             LocalDeclarationStatement declaration => ReferenceEquals(declaration.Initializer, read),
             AssignmentExpression assignment => ReferenceEquals(assignment.Value, read)
                 && (assignment.Target is LocalReferenceExpression || ThisTiers.OwnedSlot(assignment.Target) is not null),
+            CloneExpression clone => !ReferenceEquals(locals.Effective(clone), clone) && Consumed(clone),
+            SwapExpression => OwnedSlots.IsOwnedValue(read.Type),
+            ReplaceExpression replace => ReferenceEquals(replace.Slot, read) && OwnedSlots.IsOwnedValue(read.Type),
             var call => TakesOwned(call, read),
         };
     }

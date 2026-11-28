@@ -49,6 +49,27 @@ public sealed class ExchangeLoanFlowTests
         AssertAt37("MIST0227", Flow(Declare(a, New(session)), Declare(b, New(session)), Run(Pass(keep, Ref(a))), Run(Swap(Ref(a, 37), Ref(b)))));
     }
 
+    [Theory]
+    [InlineData("swapped")]
+    [InlineData("replaced")]
+    [InlineData("moved through a pending clone")]
+    public void AHolderTakenWholeWhileItsFieldIsLentIsRefusedOnce(string exchange)
+    {
+        var a = exchange == "moved through a pending clone" ? Local("a", session, infers: true) : Owned("a");
+        var b = Owned("b");
+        var m = Local("m", session, OwnershipKind.Borrowed);
+        Statement exchanged = exchange switch
+        {
+            "swapped" => Run(Swap(Ref(a, 37), Ref(b))),
+            "replaced" => Declare(Local("old", session, OwnershipKind.Owned), Replace(Ref(a, 37), New(session))),
+            _ => Declare(b, new CloneExpression(HandBuiltModel.Node(37), Ref(a, 37)) { PendingInto = b, PendingFrom = a }),
+        };
+
+        Statement made = exchange == "moved through a pending clone" ? Run(New(session)) : Declare(b, New(session));
+
+        AssertAt37("MIST0234", Flow(Declare(a, New(session)), made, Declare(m, Access(Ref(a), next)), exchanged, Run(Pass(look, Ref(m)))));
+    }
+
     [Fact]
     public void ASwapMovesNeitherOperand()
     {

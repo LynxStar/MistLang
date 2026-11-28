@@ -124,13 +124,20 @@ internal sealed partial class OwnershipFlow
 
         var live = Live(state, graph, node);
 
-        foreach(var (target, _, _) in stores)
+        foreach(var (target, value, operand) in stores)
         {
-            if(target is LocalReferenceExpression { Local: var local } && WrittenPlace(local) is { } place && OwnedSlots.IsOwnedValue(place.Type))
+            if(target is LocalReferenceExpression { Local: var local } && WrittenPlace(local) is { } place && OwnedSlots.IsOwnedValue(place.Type)
+                && !(operand is null && StoresItsOwnLease(state, target, place, value)))
             {
                 JudgeAction(live, place, target, Action.Write, evaluated: false);
             }
         }
+    }
+
+    private bool StoresItsOwnLease(State state, Expression target, Place slot, Expression value)
+    {
+        return OwnedBinding(target) && OwnershipAnalyzer.Unwrapped(value) is LocalReferenceExpression { Local: var lease }
+            && state.Leases.TryGetValue(lease, out var loans) && loans.Any(loan => loan.Lender.Equals(slot) || slot.IsAncestorOf(loan.Lender));
     }
 
     private bool Overlaps(object node)

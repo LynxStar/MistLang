@@ -28,8 +28,9 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
         foreach(var root in context.Bodies)
         {
             var graph = context.GraphOf(root);
-            var flow = new OwnershipFlow(context, tiers, DeclaringBlocks(root.Root), WithScopes.Of(root.Root), Parents(root.Root), OwningMethod(root, context.Model.Clones), LocalOwnership.For(root.Root),
-                self: ThisPlaces.Root(root.Member, root.Root), handOuts: RefusedLeaves.For(root.Root, context), moving: PatternOwnershipAnalyzer.Moving(context, root));
+            var self = ThisPlaces.Root(root.Member, root.Root);
+            var flow = new OwnershipFlow(context, tiers, DeclaringBlocks(root.Root), WithScopes.Of(root.Root, self), Parents(root.Root), OwningMethod(root, context.Model.Clones), LocalOwnership.For(root.Root),
+                self: self, handOuts: RefusedLeaves.For(root.Root, context), moving: PatternOwnershipAnalyzer.Moving(context, root));
             flow.Judge(graph, flow.Entry(root));
 
             foreach(var (returned, method) in UnownedReturns(context, root))

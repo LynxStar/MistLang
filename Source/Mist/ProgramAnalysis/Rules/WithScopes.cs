@@ -11,7 +11,7 @@ internal sealed class WithScopes
     private readonly Dictionary<object, WithBlockStatement> enters = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Block, WithBlockStatement> leaves = new(ReferenceEqualityComparer.Instance);
 
-    public static WithScopes Of(object root)
+    public static WithScopes Of(object root, LocalVariable? self = null)
     {
         var scopes = new WithScopes();
 
@@ -30,7 +30,7 @@ internal sealed class WithScopes
                 scopes.enters[scope.Value] = scope;
                 scopes.leaves[scope.Body] = scope;
             }
-            else if(leaves.Any(leaf => Place.Of(leaf) is { } place && OwnedSlots.IsOwnedValue(place.Root.Type)))
+            else if(leaves.Any(leaf => Place.Of(leaf, self) is { } place && OwnedSlots.IsOwnedValue(place.Root.Type)))
             {
                 foreach(var leaf in leaves)
                 {

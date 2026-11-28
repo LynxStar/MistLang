@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -13,7 +14,9 @@ namespace Mist.ProgramAnalysis.Rules;
 /// Enforces <see cref="ProgramAnalysisDiagnostics.LentReferenceEscapes"/> (ownership-system Requirements 4.4, 5.2,
 /// 6.2, 11 and 12.2 to 12.4); a closure capture and a local that outlives the binding keep it too. A bare <c>ref</c>
 /// parameter carries no ownership, so neither its value nor a pass to one is judged here. Nothing is lent to a .NET
-/// parameter: an owned value passed there is moved, so a lease is cloned or refused as for an owned parameter.
+/// parameter: an owned value passed there is moved, so a lease is cloned or refused as for an owned parameter. A swap stores
+/// no lease: each operand is an Owning_Slot whose own value moves (<see cref="ExchangeAnalyzer"/> refuses any other operand).
+/// A lease stored in an owned local is the owned destination's refusal (<see cref="OwnedDestinations"/>), not an escape.
 /// </summary>
 internal sealed partial class OwnershipFlow
 {
@@ -26,9 +29,14 @@ internal sealed partial class OwnershipFlow
 
         switch(step.Node)
         {
-            case AssignmentExpression or SwapExpression or ReplaceExpression:
+            case AssignmentExpression or ReplaceExpression:
                 foreach(var (target, value) in step.Node is AssignmentExpression assignment ? Deconstructions.Pairs(assignment) : Exchanges.Stores(step.Node))
                 {
+                    if(OwnedBinding(target))
+                    {
+                        continue;
+                    }
+
                     if(StoredIn(target, Aliased) is { } destination)
                     {
                         Escape(state, value, "store", destination);
@@ -90,6 +98,12 @@ internal sealed partial class OwnershipFlow
                     new EnumValue(action), new EnumValue(tier), new NameValue(lent.Name), new NameValue(reached));
             }
         }
+    }
+
+    private bool OwnedBinding(Expression target)
+    {
+        return OwnershipAnalyzer.Unwrapped(target) is LocalReferenceExpression { Local: { IsRef: false, Parameter: null } local }
+            && (Honoured(local) == OwnershipKind.Owned || (LocalOwnership.IsCandidate(local) && locals.Of(local) == ThisTier.Owned && !locals.Failed(local)));
     }
 
     private LocalVariable? Written(Expression target)

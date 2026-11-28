@@ -129,7 +129,7 @@ internal sealed partial class OwnershipFlow
             return state;
         }
 
-        var place = enterNode is Expression expression ? Place.Of(expression) : scope.Binding is { } binding ? Place.Of(binding) : null;
+        var place = enterNode is Expression expression ? PlaceOf(expression) : scope.Binding is { } binding ? Place.Of(binding) : null;
         if(place is null)
         {
             return state;

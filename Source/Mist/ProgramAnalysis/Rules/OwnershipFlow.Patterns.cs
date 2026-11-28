@@ -15,6 +15,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// lends nothing. Those loans lie on what the variable leases, not on the variable, so a lend of it or a call that changes it
 /// is judged at those places too (<see cref="Lenders"/>). A moving binding reserves its holder where it binds, reading it as
 /// moved until <see cref="LifetimeOwners.Bind"/>'s hand-off makes the move final or a scope left unentered gives it back.
+/// A move its holder's loans or installation refuse moves nothing and gives the binding a value of its own, so the binding's
+/// later uses are not a second report of it.
 /// </summary>
 internal sealed partial class OwnershipFlow
 {
@@ -60,6 +62,11 @@ internal sealed partial class OwnershipFlow
 
         var site = SiteOf(bound);
         var holders = Moves(bound) && site is not null ? MovedSources(site.Scrutinee).Where(Tracked).ToImmutableHashSet() : [];
+        if(holders.Any(holder => InstalledHit(state, holder) is not null || LoanAccess(state, holder) is not null || Lent(state, holder, Action.Move, evaluated: true) is not null))
+        {
+            return BindValue(state, bound, null, pattern);
+        }
+
         state = BindValue(state, bound, holders.IsEmpty ? null : site!.Scrutinee, pattern);
         if(holders.IsEmpty)
         {

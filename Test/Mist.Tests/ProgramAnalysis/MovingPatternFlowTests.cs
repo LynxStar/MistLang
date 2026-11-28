@@ -86,6 +86,28 @@ public sealed class MovingPatternFlowTests
         AssertOnly("MIST0229", f.AnalyzeMoves(body));
     }
 
+    [Fact]
+    public void ABindingWhoseMoveWasRefusedHoldsNoLoanOfItsHolder()
+    {
+        var x = f.Local("x", f.Token, OwnershipKind.Owned);
+        var lent = f.Local("lent", f.Token, OwnershipKind.Frozen);
+        var t = f.Local("t");
+        var body = HandBuiltModel.Block(
+            Declare(x, f.New(1)), Declare(lent, Ref(x)), When(f.Moving(Ref(x), t), HandBuiltModel.Block(Run(f.Call(f.Take, Ref(t))))), Run(f.Call(f.Peek, Ref(lent))));
+
+        AssertOnly("MIST0229", f.AnalyzeMoves(body));
+    }
+
+    [Fact]
+    public void ALeaseOfAHolderAlreadyMovedLendsNothingTheMoveTook()
+    {
+        var x = f.Local("x", f.Token, OwnershipKind.Owned);
+        var t = f.Local("t");
+        var condition = f.Both(f.Moving(Ref(x), t), f.Lending(Ref(x), f.Local("w")));
+
+        AssertOnly("MIST0227", f.AnalyzeMoves(HandBuiltModel.Block(Declare(x, f.New(1)), When(condition, HandBuiltModel.Block(Run(f.Call(f.Take, Ref(t))))))));
+    }
+
     [Theory]
     [InlineData("the arm's binding", "MIST0593")]
     [InlineData("the tested value", "MIST0593")]

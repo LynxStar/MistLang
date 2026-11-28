@@ -16,7 +16,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// the block that awaits a discarded task. When the lender leaves scope first the task is completed there, which a linear
 /// task cannot survive (<see cref="ProgramAnalysisDiagnostics.LinearTaskOutlivesLender"/>). A task still holding loans that
 /// goes anywhere the body cannot follow is <see cref="ProgramAnalysisDiagnostics.PendingTaskEscapes"/>, and that use
-/// changes nothing here.
+/// releases its loans, so a later use of the lender is not a second report of the same mistake.
 /// </summary>
 internal sealed partial class OwnershipFlow
 {
@@ -53,6 +53,7 @@ internal sealed partial class OwnershipFlow
             { Kind: FlowStepKind.Evaluate, Node: Expression produced } when Producers.Is(produced) => Followed(state, produced, Lent(state, produced)),
             { Kind: FlowStepKind.Evaluate, Node: LocalReferenceExpression read } when Moving(state, read) is { } loans
                 && Home(read) is { Kind: not TaskHomeKind.Escapes } home && !ReferenceEquals(home.Holder, read.Local) => Followed(Without(state, read.Local), read, loans),
+            { Kind: FlowStepKind.Evaluate, Node: LocalReferenceExpression read } when Moving(state, read) is not null && Home(read) is { Kind: TaskHomeKind.Escapes } => Without(state, read.Local),
             { Kind: FlowStepKind.Evaluate, Node: InvocationExpression awaited } when state.Awaiting.ContainsKey(awaited) => state with { Awaiting = state.Awaiting.Remove(awaited) },
             { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement declaration } => Rehomed(state, declaration, declaration.Local),
             { Kind: FlowStepKind.Bind, Node: var pattern, Variable: { } bound } => Rehomed(state, pattern, bound),

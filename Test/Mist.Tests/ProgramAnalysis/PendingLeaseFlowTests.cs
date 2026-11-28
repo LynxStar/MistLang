@@ -159,6 +159,19 @@ public sealed class PendingLeaseFlowTests
         AssertEscapeAt37(Flow(Declare(e, New(f.Engine)), Declare(t, Pass(work, Ref(e))), Run(Await(Pass(keep, Ref(t, 37))))), "pass");
     }
 
+    [Theory]
+    [InlineData("passed on", "MIST0601")]
+    [InlineData("awaited", null)]
+    public void TheLenderOfATaskThatLeavesIsNotReportedAgain(string fate, string? expected)
+    {
+        var t = Local("t", task);
+        Statement leaves = fate == "passed on" ? Run(Await(Pass(keep, Ref(t)))) : Run(Await(Ref(t)));
+
+        var found = Flow(Declare(e, New(f.Engine)), Declare(t, Pass(work, Ref(e))), leaves, Run(CallOn(Ref(e), f.Rev)));
+
+        Assert.Equal(expected, found.SingleOrDefault()?.Number.Value);
+    }
+
     [Fact]
     public void ATaskStillHoldingALeaseCannotBeReturned()
     {

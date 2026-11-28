@@ -368,12 +368,18 @@ internal sealed partial class OwnershipFlow(
     private State MoveArguments(State state, object call)
     {
         var pairs = CallArguments.Of(call, OwnedSlots.Clones) ?? [];
+        var lent = new List<Place>();
 
         foreach(var (argument, _, taken) in pairs)
         {
             if(ConsumesResultArgument(argument, taken))
             {
-                state = MovedSources(argument).Where(source => InstalledHit(state, source) is null).Aggregate(state, (current, source) => Move(current, source, argument));
+                state = MovedSources(argument).Where(source => InstalledHit(state, source) is null && !lent.Any(held => held.Equals(source) || held.IsAncestorOf(source) || source.IsAncestorOf(held)))
+                    .Aggregate(state, (current, source) => Move(current, source, argument));
+            }
+            else if(CallAction(argument, taken) is Action.Borrow or Action.Freeze or Action.View or Action.Write or Action.SlotBorrow)
+            {
+                lent.AddRange(PinnedPlaces(argument));
             }
         }
 
@@ -439,9 +445,9 @@ internal sealed partial class OwnershipFlow(
 
     private State Settled(State state, Place place)
     {
-        if(state.Moved.ContainsKey(place))
+        if(state.Moved.TryGetValue(place, out var moved))
         {
-            return state with { Moved = state.Moved.Remove(place) };
+            return state with { Moved = state.Moved.Remove(place), Values = state.Values.SetItem(place, [new Refresh(moved, place)]) };
         }
 
         return Has(state, place, Lease.Borrowed) ? state with { Complained = state.Complained.Add(place) } : state;

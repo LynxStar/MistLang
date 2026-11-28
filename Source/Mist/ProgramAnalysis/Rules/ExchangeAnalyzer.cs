@@ -21,15 +21,43 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
     public static bool Refuses(AnalysisContext context, Expression exchange, Expression location)
     {
         var referents = Referents(context);
-        return new Slots(context, new ThisTiers(), local => referents.GetValueOrDefault(local)).Why(exchange, location) is not null;
+        Expression? referent(LocalVariable local)
+        {
+            return referents.GetValueOrDefault(local);
+        }
+
+        if(exchange is SwapExpression swap && OwnedSlots.IsOwnedValue(swap.Left.Type) && ExchangeDecision.NotAnOperand(swap.Left) is null && ExchangeDecision.NotAnOperand(swap.Right) is null)
+        {
+            var scrutinees = Scrutinees(context);
+            Expression? holder(LocalVariable local)
+            {
+                return referents.GetValueOrDefault(local) ?? scrutinees.GetValueOrDefault(local);
+            }
+
+            if(Overlaps(swap, referent, holder))
+            {
+                return true;
+            }
+        }
+
+        return new Slots(context, new ThisTiers(), referent).Why(exchange, location) is not null;
+    }
+
+    private static Dictionary<LocalVariable, Expression> Scrutinees(AnalysisContext context)
+    {
+        return PatternBindings.Sites(context.Nodes).Where(site => site is { Moves: false, Nested: false, Pattern: TypeTestPattern })
+            .DistinctBy(site => site.Binding).ToDictionary(site => site.Binding, site => site.Scrutinee);
+    }
+
+    private static bool Overlaps(SwapExpression swap, Func<LocalVariable, Expression?> referent, Func<LocalVariable, Expression?> holder)
+    {
+        return ExchangeDecision.SameLocation(swap.Left, swap.Right, referent) || ExchangeDecision.Holds(swap.Left, swap.Right, holder) || ExchangeDecision.Holds(swap.Right, swap.Left, holder);
     }
 
     public void Analyze(AnalysisContext context)
     {
         var referents = Referents(context);
-        var sites = PatternBindings.Sites(context.Nodes).Where(site => !site.Moves).ToList();
-        var scrutinees = sites.Where(site => site is { Nested: false, Pattern: TypeTestPattern })
-            .DistinctBy(site => site.Binding).ToDictionary(site => site.Binding, site => site.Scrutinee);
+        var scrutinees = Scrutinees(context);
         Expression? referent(LocalVariable local)
         {
             return referents.GetValueOrDefault(local);
@@ -49,16 +77,14 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
                 case SwapExpression swap:
                     var left = Judge(context, swap.Left, "swap", ":=:");
                     var right = Judge(context, swap.Right, "swap", ":=:");
-                    if(left && right && OwnedSlots.IsOwnedValue(swap.Left.Type)
-                        && (ExchangeDecision.SameLocation(swap.Left, swap.Right, referent)
-                            || ExchangeDecision.Holds(swap.Left, swap.Right, holder) || ExchangeDecision.Holds(swap.Right, swap.Left, holder)))
+                    if(left && right && OwnedSlots.IsOwnedValue(swap.Left.Type) && Overlaps(swap, referent, holder))
                     {
                         Overlap(context, swap, "swap", swap.Left, swap.Right);
                     }
                     else
                     {
-                        slots.Judge(swap, swap.Left, "swap");
-                        slots.Judge(swap, swap.Right, "swap");
+                        var refused = slots.Judge(swap, swap.Left, "swap");
+                        _ = slots.Judge(swap, swap.Right, "swap", refused);
                     }
 
                     break;
@@ -66,7 +92,7 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
                 case ReplaceExpression replace:
                     if(Judge(context, replace.Slot, replace.IsTake ? "take from" : "replace", replace.IsTake ? ":=" : "=:"))
                     {
-                        slots.Judge(replace, replace.Slot, replace.IsTake ? "take from" : "replace");
+                        _ = slots.Judge(replace, replace.Slot, replace.IsTake ? "take from" : "replace");
                     }
 
                     break;
@@ -87,7 +113,7 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
                     }
                     else
                     {
-                        slots.Judge(assignment, assignment.Target, "take into");
+                        _ = slots.Judge(assignment, assignment.Target, "take into");
                     }
 
                     break;
@@ -134,14 +160,22 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
 
     private sealed class Slots(AnalysisContext context, ThisTiers tiers, Func<LocalVariable, Expression?> referent)
     {
-        public void Judge(Expression exchange, Expression location, string operation)
+        public (LocalVariable Root, string Reason)? Judge(Expression exchange, Expression location, string operation, (LocalVariable Root, string Reason)? reported = null)
         {
-            if(Why(exchange, location) is var (slot, reason))
+            if(Why(exchange, location) is not var (slot, reason))
+            {
+                return null;
+            }
+
+            var refused = Root(location) is var (root, _) ? (root, reason) : ((LocalVariable, string)?)null;
+            if(refused is null || refused != reported)
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.NotAnOwningSlot, location.Node, [location],
                     new EnumValue(operation), new NameValue(slot.Location), new EnumValue(reason));
             }
+
+            return refused;
         }
 
         public (SlotRoot Slot, string Reason)? Why(Expression exchange, Expression location)

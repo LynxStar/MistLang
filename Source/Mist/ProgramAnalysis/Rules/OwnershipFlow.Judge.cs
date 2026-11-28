@@ -23,13 +23,14 @@ internal sealed partial class OwnershipFlow
                 continue;
             }
 
-            var inside = BodyWalker.DescendantsAndSelf(loop.Body).ToHashSet(ReferenceEqualityComparer.Instance);
-            var rebound = parents.GetValueOrDefault(loop.Body) switch
+            IReadOnlyList<Expression> repeated = parents.GetValueOrDefault(loop.Body) switch
             {
-                WhileStatement repeated => repeated.Condition,
-                ForStatement counted => (object?)counted.Condition ?? counted.Iterator,
-                _ => null,
+                WhileStatement guarded => [guarded.Condition],
+                ForStatement counted => [.. new[] { counted.Condition, counted.Iterator }.OfType<Expression>()],
+                _ => [],
             };
+            var inside = repeated.Prepend<object>(loop.Body).SelectMany(BodyWalker.DescendantsAndSelf).ToHashSet(ReferenceEqualityComparer.Instance);
+            var rebound = repeated.FirstOrDefault();
             var state = loop.Latch.Steps.Aggregate(solution.At(loop.Latch), Transfer);
 
             foreach(var (place, move) in state.Moved)
@@ -368,6 +369,12 @@ internal sealed partial class OwnershipFlow
                     continue;
                 }
 
+                if(taken is Action.Borrow && InstalledUnder(state, place, itself: false) is { } installedBelow)
+                {
+                    RefuseInstalledConsumption(installedBelow, argument, "lend");
+                    continue;
+                }
+
                 if(!Tracked(place))
                 {
                     continue;
@@ -412,6 +419,12 @@ internal sealed partial class OwnershipFlow
         if(IsDrop(invocation) && LoanAccess(state, held) is { } loanKind)
         {
             RefuseLoanConsumption(held, receiver, "drop", loanKind);
+            return;
+        }
+
+        if(tiers.Required(method) >= ThisTier.Borrowed && !Consumes(invocation) && InstalledUnder(state, held, itself: false, tiers.FieldUses(method)) is { } written)
+        {
+            RefuseInstalledConsumption(written, receiver, "change");
             return;
         }
 

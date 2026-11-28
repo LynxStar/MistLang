@@ -422,7 +422,7 @@ public sealed class ClonableNewtypeConversionDecisionTests(ClonableConversionPro
         jaguar.CloneSourceType = tiger;
         foreach(var (owner, source, target) in new[] { (jaguar, tiger, jaguar), (tiger, jaguar, tiger) })
         {
-            var clone = new Method("Clone", owner, [], DeclarationFragments.Public with { IsOwned = true }) { DeclaringType = owner };
+            var clone = new Method("Clone", owner, [], DeclarationFragments.Public) { DeclaringType = owner };
             owner.MethodsList.Add(clone);
             jaguar.CastOperatorsList.Add(new CastOperator(target, new Parameter("value", source), false, DeclarationFragments.Public)
             { DeclaringType = jaguar, ClonesThrough = clone });

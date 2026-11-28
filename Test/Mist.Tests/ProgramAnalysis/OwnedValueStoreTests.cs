@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -128,21 +129,27 @@ public sealed class OwnedValueStoreTests
         Assert.Contains("'this'", diagnostic.Message);
     }
 
-    [Fact]
-    public void ARefLocalNamingAnUnqualifiedFieldOfAnOrdinaryTypeCannotReceiveAnOwnedBinding()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ARefLocalNamingAnUnqualifiedOwningFieldIsThatField(bool isRef)
     {
-        var (f, engine) = Shared();
-        var value = new LocalVariable("value", engine) { Ownership = OwnershipKind.Owned, WrittenOwnership = OwnershipKind.Owned };
-        var alias = new LocalVariable("slot", f.Item) { IsRef = true };
-        var body = HandBuiltModel.Block(new LocalDeclarationStatement(value, Stores.Fresh(engine)),
+        var f = new Stores(owning: true, type: Stores.OwnedClass("Item"), ownedHolder: true);
+        var value = new LocalVariable("value", f.Item) { Ownership = OwnershipKind.Owned, WrittenOwnership = OwnershipKind.Owned };
+        var alias = new LocalVariable("slot", f.Item) { IsRef = isRef };
+        var taken = new LocalVariable("taken", f.Item) { Ownership = OwnershipKind.Owned, WrittenOwnership = OwnershipKind.Owned };
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(value, Stores.Fresh(f.Item)),
             new LocalDeclarationStatement(alias, new FieldReferenceExpression(HandBuiltModel.Node(), f.Field)),
-            Stores.Write(alias, Erased(f, new LocalReferenceExpression(HandBuiltModel.Node(), value)), coalescing: false));
+            Stores.Write(alias, new LocalReferenceExpression(HandBuiltModel.Node(), value), coalescing: false),
+            new LocalDeclarationStatement(taken, new LocalReferenceExpression(HandBuiltModel.Node(37), alias)),
+            new ExpressionStatement(new LocalReferenceExpression(HandBuiltModel.Node(73), value)));
 
-        var diagnostic = Assert.Single(HandOutRules(f.Model, body, f.Holder));
+        IProgramAnalyzer[] analyzers = [new OwnershipAnalyzer(), new SlotMoveAnalyzer(), new HandOutAnalyzer()];
+        var member = f.Method(ThisTier.Borrowed);
+        var diagnostics = analyzers.SelectMany(analyzer => f.Model.Analyze(analyzer, body, owner: f.Holder, member: member)).ToList();
 
-        Assert.Equal("MIST0486", diagnostic.Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
-        Assert.Contains("Cannot hand 'value', an owned value of type 'Engine', to 'Object'", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Equal(["MIST0227@73", isRef ? "MIST0584@37" : "MIST0264@37"], diagnostics.Select(d => $"{d.Number.Value}@{Assert.IsType<SourceRange>(d.Location).Offset}").Order(StringComparer.Ordinal));
+        Assert.StartsWith(isRef ? "Cannot move out of 'Value'" : "Cannot move this value into owned binding 'taken': local 'slot'", diagnostics.Single(d => d.Number.Value != "MIST0227").Message, StringComparison.Ordinal);
     }
 
     [Theory]

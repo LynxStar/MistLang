@@ -46,13 +46,15 @@ public sealed class SlotMoveDecisionTests
         Assert.Equal(("s", "move out of"), (move?.Location, move?.Action));
     }
 
-    [Fact]
-    public void ARefLocalIsTheLocationItAliases()
+    [Theory]
+    [InlineData(true, "this.First")]
+    [InlineData(false, "First")]
+    public void ARefLocalIsTheLocationItAliases(bool qualified, string location)
     {
         var alias = new LocalVariable("alias", f.Engine) { IsRef = true };
-        var body = HandBuiltModel.Block(Declare(alias, Access(This(f.Rig), f.First)));
+        var body = HandBuiltModel.Block(Declare(alias, qualified ? Access(This(f.Rig), f.First) : Read(f.First)));
 
-        Assert.Equal("this.First", SlotMoves.Refusal(Ref(alias), UseKind.Return, body, f.Clones())?.Location);
+        Assert.Equal(location, SlotMoves.Refusal(Ref(alias), UseKind.Return, body, f.Clones())?.Location);
     }
 
     [Theory]

@@ -391,7 +391,7 @@ public sealed class ResourceTransferPlanTests
         var box = new LocalVariable("box", f.Box);
         var token = f.Local("token");
         var optional = f.Model.Interner.GetOrCreateUnionType([f.Token, f.Void]);
-        var use = new Method("UseOptional", f.Void, [new Parameter("value", optional)], default) { DeclaringType = f.Box };
+        var use = new Method("UseOptional", f.Void, [Tiered("value", optional)], default) { DeclaringType = f.Box };
         var absent = new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, optional);
         var withoutTransfer = createCall(absent);
         var withTransfer = createCall(Ref(token));

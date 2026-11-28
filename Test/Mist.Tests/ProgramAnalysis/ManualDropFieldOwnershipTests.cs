@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -9,7 +10,7 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class ManualDropFieldOwnershipTests
 {
     [Fact]
-    public void AManualDropOwnsOnlyTheLinearInstanceField()
+    public void AManualDropOwnsOnlyTheHeldInstanceField()
     {
         var fragments = new LifetimeFragments();
         var holder = HandBuiltModel.Class("Holder");
@@ -19,10 +20,12 @@ public sealed class ManualDropFieldOwnershipTests
             DeclaringType = holder,
             Initializer = fragments.New(1),
         };
-        var staticResource = new Field("StaticResource", fragments.Token, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true })
+        var task = fragments.Model.Type("Task<>");
+        task.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant, IsIntrinsic = true };
+        task.TypeParametersList.Add(new TypeParameter("TResult", 0, task.Scope, task));
+        var staticResource = new Field("StaticResource", new ConstructedType(task, [fragments.Int32]), OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true })
         {
             DeclaringType = holder,
-            Initializer = fragments.New(2),
         };
         var count = new Field("Count", fragments.Int32, OwnershipKind.Unrestricted, default)
         {

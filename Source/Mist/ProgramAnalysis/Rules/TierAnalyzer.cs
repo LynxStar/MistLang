@@ -234,8 +234,10 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
     private static bool ReportedAsThisTierInsufficient(AnalysisContext context, ThisTiers tiers, Expression at, Expression? receiver)
     {
-        return (receiver is null || ThisTiers.IsSelf(receiver, ThisTiers.ExtensionReceiver(context.MemberOf(at))))
-            && context.MemberOf(at) is Method { DeclaredThisTier: { } declared } method && tiers.Inferred(method) > declared;
+        var self = ThisTiers.ExtensionReceiver(context.MemberOf(at));
+        return context.MemberOf(at) is Method { DeclaredThisTier: { } declared } method && tiers.Inferred(method) > declared
+            && (receiver is null || ThisTiers.IsSelf(receiver, self)
+                || (context.RootOf(at) is { } root && ThisTiers.ReachesSelf(receiver, self, new LeaseViews(BodyWalker.DescendantsAndSelf(root), LocalOwnership.For(root).IsView))));
     }
 
     private static IMistType? OwningType(AnalysisContext context, InvocationExpression invocation)

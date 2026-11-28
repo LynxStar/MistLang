@@ -360,6 +360,12 @@ internal static class TypeEmitter
                 DerivedCloneEmitter.EmitSlotCopier(classType, writer);
             }
 
+            if(concrete is not null && DropInsertion.UnsharedDrop(concrete) is { } unshared && concrete.DeclarationNode is { } dropNode)
+            {
+                diagnostics.ReportAtNodeTyped(
+                    BackendDiagnostics.UnsharedDrop, dropNode, null, DiagnosticSnapshot.Type(concrete, concrete.Name), DiagnosticSnapshot.Type(unshared, unshared.Name));
+            }
+
             if(concrete is not null && DropInsertion.SynthesizesDrop(concrete))
             {
                 DropEmitter.Emit(concrete, writer, ref anyEmitted);

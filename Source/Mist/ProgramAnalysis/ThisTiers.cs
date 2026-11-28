@@ -166,12 +166,16 @@ internal sealed partial class ThisTiers
     {
         return target switch
         {
-            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false, Setter: not null } }, Receiver: var holder }
-                => IsSelf(holder, receiver) || (IsOwnedPath(holder, receiver) && OwnedSlots.IsOwnedValue(holder.Type)),
+            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false, Setter: not null } }, Receiver: var holder } => IsSelf(holder, receiver) || SetsPath(holder, receiver),
             PropertyReferenceExpression { Property: { Modifiers.IsStatic: false, Setter: not null } } => receiver is null,
-            IndexExpression { Indexer.Setter: not null, Receiver: var holder } => IsSelf(holder, receiver) || (IsOwnedPath(holder, receiver) && OwnedSlots.IsOwnedValue(holder.Type)),
+            IndexExpression { Indexer.Setter: not null, Receiver: var holder } => IsSelf(holder, receiver) || SetsPath(holder, receiver),
             _ => false,
         };
+    }
+
+    private static bool SetsPath(Expression holder, LocalVariable? receiver)
+    {
+        return IsOwnedPath(holder, receiver) && (OwnedSlots.IsOwnedValue(holder.Type) || IsValue(Requirement.Unrefined(holder.Type)));
     }
 
     public static bool IsSelf(Expression expression, LocalVariable? receiver)

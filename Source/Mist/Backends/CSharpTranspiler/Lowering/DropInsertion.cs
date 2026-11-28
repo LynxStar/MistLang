@@ -165,10 +165,78 @@ internal static class DropInsertion
     public static bool SynthesizesDrop(IMistType type)
     {
         return !Declares(type)
-            && DropsAtScopeExit(type)
             && Definition(type) is ConcreteType concrete
-            && DroppableFields(concrete).Count > 0
+            && ((DropsAtScopeExit(type) && DroppableFields(concrete).Count > 0)
+                || (concrete is ClassType { IsSealed: false } && InheritedDrop(concrete) is null && Extended(concrete)))
             ;
+    }
+
+    /// <summary>
+    /// The modifier of a class's own <c>Drop</c>. Every other member of a class hierarchy dispatches on the declared type
+    /// (class-inheritance Requirement 6), but a value held in a slot typed as its base must still release every droppable
+    /// field of its runtime type exactly once, so the drops of a hierarchy that has more than one dispatch on the receiver:
+    /// the topmost is virtual (an empty one where only a subclass has fields to release, see <see cref="SynthesizesDrop"/>),
+    /// and each below it overrides and ends with its base's.
+    /// </summary>
+    public static string DropModifier(ConcreteType type)
+    {
+        if(type is not ClassType)
+        {
+            return InheritedDrop(type) is not null ? "new " : "";
+        }
+
+        if(InheritedDrop(type) is { } inherited)
+        {
+            return Extended(inherited) ? "override " : "new ";
+        }
+
+        return !type.IsSealed && Extended(type) ? "virtual " : "";
+    }
+
+    public static ConcreteType? UnsharedDrop(ConcreteType type)
+    {
+        return type is ClassType && OwnsDrop(type) && InheritedDrop(type) is { } inherited && (ReturnsValue(type) || ReturnsValue(inherited)) ? inherited : null;
+    }
+
+    public static bool ChainsBaseDrop(Method method)
+    {
+        return method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: ClassType declaring } && InheritedDrop(declaring) is not null;
+    }
+
+    private static bool Extended(ConcreteType type)
+    {
+        var seen = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
+        var pending = new Stack<ConcreteType>(CloneDemand.SubclassesOf(type));
+
+        while(pending.TryPop(out var subclass))
+        {
+            if(!seen.Add(subclass))
+            {
+                continue;
+            }
+
+            if(OwnsDrop(subclass))
+            {
+                return true;
+            }
+
+            foreach(var deeper in CloneDemand.SubclassesOf(subclass))
+            {
+                pending.Push(deeper);
+            }
+        }
+
+        return false;
+    }
+
+    private static bool OwnsDrop(ConcreteType type)
+    {
+        return Declares(type) || (DropsAtScopeExit(type) && DroppableFields(type).Count > 0);
+    }
+
+    private static bool ReturnsValue(ConcreteType type)
+    {
+        return type.MethodsList.Find(method => method.Name == "Drop" && method.ParametersList.Count == 0) is { } drop && !OptionalUnion.IsVoid(drop.ReturnType);
     }
 
     /// <summary>

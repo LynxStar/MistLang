@@ -130,6 +130,25 @@ public sealed class ExchangeLoanFlowTests
         AssertAt37("MIST0229", Everything(member));
     }
 
+    [Theory]
+    [InlineData(false, true, "MIST0569")]
+    [InlineData(false, false, null)]
+    [InlineData(true, true, "MIST0229")]
+    public void ACopyableWriteThroughALeaseCopyMeetsALoanTakenThroughThatCopy(bool frozen, bool usedAfter, string? expected)
+    {
+        var c = Bound(Tiered("c", session, OwnershipKind.Borrowed));
+        var d = Local("d", session, infers: true);
+        var s = frozen ? Local("s", session, OwnershipKind.Frozen) : Local("s", session, infers: true);
+        var freeze = Static("Freeze", f.Void, Tiered("s", session, OwnershipKind.Frozen));
+        Statement[] used = usedAfter ? [Run(Pass(freeze, Ref(s)))] : [];
+
+        var found = Everything(Member("F", null, [c.Parameter!],
+            [Declare(d, Ref(c)), Declare(s, Access(Ref(d), next)), Run(Assign(Access(Access(Ref(d), next), count), HandBuiltModel.Literal(f.Int32, 3))), .. used]));
+
+        Assert.Equal(expected, found.SingleOrDefault()?.Number.Value);
+        Assert.True(found.Count <= 1);
+    }
+
     [Fact]
     public void ACopyableWriteThroughARefLocalIsJudgedAtTheFieldOfTheLocationItNames()
     {

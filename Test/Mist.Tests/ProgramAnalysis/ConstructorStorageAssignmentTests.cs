@@ -128,6 +128,37 @@ public sealed class ConstructorStorageAssignmentTests
         AssertAssignment(owner, target, assignment, refused);
     }
 
+    [Theory]
+    [InlineData("none", true)]
+    [InlineData("one-branch", true)]
+    [InlineData("every-branch", false)]
+    public void AssigningThisWhole_AssignsEveryFieldOfAStruct(string assignment, bool refused)
+    {
+        var owner = HandBuiltModel.Struct("Holder");
+        owner.FieldsList.Add(new Field("Item", NonDefaultable(), OwnershipKind.Unrestricted, Public) { DeclaringType = owner });
+
+        AssertAssignment(owner, new ThisExpression(HandBuiltModel.Node(20), owner), assignment, refused);
+    }
+
+    [Fact]
+    public void AssigningThisWhole_LetsTheConstructorReadEveryFieldAfterIt()
+    {
+        var owner = HandBuiltModel.Struct("Holder");
+        var need = NonDefaultable();
+        var field = new Field("Item", need, OwnershipKind.Unrestricted, Public) { DeclaringType = owner };
+        var other = new Field("Other", need, OwnershipKind.Unrestricted, Public) { DeclaringType = owner };
+        owner.FieldsList.AddRange([field, other]);
+        ExpressionStatement read(Field field)
+        {
+            return new ExpressionStatement(new MemberAccessExpression(HandBuiltModel.Node(20), new ThisExpression(HandBuiltModel.Node(), owner), field.Name, need, member: new FieldResult(field, owner, [])));
+        }
+
+        var body = HandBuiltModel.Block(Write(new ThisExpression(HandBuiltModel.Node(), owner)), read(field), read(other));
+        var constructor = Declare(owner, body);
+
+        Assert.Empty(model.Analyze(new DefiniteAssignmentAnalyzer(), body, [owner], owner, constructor));
+    }
+
     [Fact]
     public void DefaultBlockEntry_DoesNotAllowReadingTheFieldBeforeConstructorAssignment()
     {

@@ -303,6 +303,11 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                 return slots.Written(path);
             }
 
+            if(OwnershipAnalyzer.Unwrapped(target) is ThisExpression)
+            {
+                return storage;
+            }
+
             var member = target switch
             {
                 FieldReferenceExpression field => field.Field,

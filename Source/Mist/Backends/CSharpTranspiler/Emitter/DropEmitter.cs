@@ -19,7 +19,7 @@ internal static class DropEmitter
         anyEmitted = true;
 
         var inherited = DropInsertion.InheritedDrop(type) is not null;
-        writer.WriteLine(inherited ? "public new void Drop()" : "public void Drop()");
+        writer.WriteLine($"public {DropInsertion.DropModifier(type)}void Drop()");
 
         using(writer.Block())
         {

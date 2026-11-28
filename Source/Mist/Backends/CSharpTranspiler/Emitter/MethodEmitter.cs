@@ -29,8 +29,10 @@ internal static class MethodEmitter
         var fills = NativeSlotFills.Fills(method);
         var self = owner ?? method.DeclaringType;
         var celled = PendingTasks.CellsThis(method) && self is not null;
+        var drop = OwnDrop(method, owner);
         var modifiers = MemberModifierEmitter.Emit(method.Modifiers, emitReadonly, fills)
             + (!fills && HidesObjectToString(method) ? "new " : "")
+            + (drop is not null ? DropInsertion.DropModifier(drop) : "")
             + (celled ? "static " : "")
             + (AsyncPromotion.EmitsAsync(method) ? "async " : "");
 
@@ -40,11 +42,32 @@ internal static class MethodEmitter
         using(writer.Block())
         {
             using var cell = celled ? ReceiverSpelling.Enter(self!, qualifiesEveryMember: true, $"{CellEmitter.Receiver}.Value") : null;
-            if(method.Body is not null)
+            if(method.Body is not null && drop is not null && DropInsertion.ChainsBaseDrop(method))
+            {
+                writer.WriteLine("try");
+                using(writer.Block())
+                {
+                    BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner);
+                }
+
+                writer.WriteLine("finally");
+                using(writer.Block())
+                {
+                    writer.WriteLine("base.Drop();");
+                }
+            }
+            else if(method.Body is not null)
             {
                 BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner);
             }
         }
+    }
+
+    private static ClassType? OwnDrop(Method method, MemberType? owner)
+    {
+        return method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: ClassType declaring } && (owner is null || ReferenceEquals(owner, declaring))
+            ? declaring
+            : null;
     }
 
     private static bool HidesObjectToString(Method method)

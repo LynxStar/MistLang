@@ -33,6 +33,9 @@ public sealed class StructReceiverRuleTests
     private readonly Field count;
     private readonly Method widen;
     private readonly Method bump;
+    private readonly Method look;
+    private readonly Property level;
+    private readonly Indexer slot;
     private readonly StructType gauge;
     private readonly Field gaugeCount;
     private readonly ExtensionBlock block;
@@ -48,6 +51,26 @@ public sealed class StructReceiverRuleTests
             Body = HandBuiltModel.Block(Run(Assign(Access(This(point), qx), HandBuiltModel.Literal(f.Int32, 1L)))),
         };
         point.MethodsList.Add(bump);
+        look = new Method("Look", f.Int32, [], DeclarationFragments.Public)
+        {
+            DeclaringType = point,
+            Body = HandBuiltModel.Block(new ReturnStatement(Access(This(point), qx), f.Int32)),
+        };
+        point.MethodsList.Add(look);
+        PropertyAccessor writes()
+        {
+            return new PropertyAccessor { Body = HandBuiltModel.Block(Run(Assign(Access(This(point), qx), HandBuiltModel.Literal(f.Int32, 1L)))) };
+        }
+
+        PropertyAccessor reads()
+        {
+            return new PropertyAccessor { Body = HandBuiltModel.Block(new ReturnStatement(Access(This(point), qx), f.Int32)) };
+        }
+
+        level = new Property("Level", f.Int32, DeclarationFragments.Public) { DeclaringType = point, Getter = reads(), Setter = writes() };
+        point.PropertiesList.Add(level);
+        slot = new Indexer(f.Int32, [new Parameter("i", f.Int32)], DeclarationFragments.Public) { DeclaringType = point, Getter = reads(), Setter = writes() };
+        point.IndexersList.Add(slot);
         car = Class("Car", new MemberModifiers { IsOwned = true });
         v = Hold(car, "V", f.Vec2);
         q = Hold(car, "Q", point);
@@ -96,20 +119,79 @@ public sealed class StructReceiverRuleTests
     [InlineData("a field of an ordinary struct field written", ThisTier.Borrowed)]
     [InlineData("an ordinary struct field changed in place", ThisTier.Borrowed)]
     [InlineData("a copyable struct field read", ThisTier.ReadonlyRef)]
+    [InlineData("an ordinary struct field's setter used", ThisTier.Borrowed)]
+    [InlineData("an ordinary struct field's indexer setter used", ThisTier.Borrowed)]
+    [InlineData("an ordinary struct field changed through a copy of this", ThisTier.Borrowed)]
+    [InlineData("an ordinary struct field set through a copy of this", ThisTier.Borrowed)]
+    [InlineData("an ordinary struct field changed through a pattern variable of this", ThisTier.Borrowed)]
+    [InlineData("an ordinary struct field changed through a with view of this", ThisTier.Borrowed)]
+    [InlineData("an ordinary struct field's reading member called", ThisTier.ReadonlyRef)]
+    [InlineData("an ordinary struct field's getter read", ThisTier.ReadonlyRef)]
+    [InlineData("an ordinary struct field's reading member called through a copy of this", ThisTier.ReadonlyRef)]
     public void AMemberChangingAStructFieldInPlaceNeedsBorrowed(string shape, ThisTier expected)
     {
         var get = f.Method(f.Vec2, "Get", ThisTier.ReadonlyRef);
         var self = This(car);
+        var me = Local("me", car, infers: true);
+        var k = Local("k", car);
         Statement statement = shape switch
         {
             "a copyable struct field changed in place" => Run(CallOn(Access(self, v), widen)),
             "a field of an ordinary struct field written" => Run(Assign(Access(Access(self, q), qx), HandBuiltModel.Literal(f.Int32, 1L))),
             "an ordinary struct field changed in place" => Run(CallOn(Access(self, q), bump)),
+            "an ordinary struct field's setter used" => Run(Assign(Level(Access(self, q)), HandBuiltModel.Literal(f.Int32, 2L))),
+            "an ordinary struct field's indexer setter used" => Run(Assign(Slot(Access(self, q)), HandBuiltModel.Literal(f.Int32, 2L))),
+            "an ordinary struct field changed through a copy of this" => HandBuiltModel.Block(Declare(me, self), Run(CallOn(Access(Ref(me), q), bump))),
+            "an ordinary struct field set through a copy of this" => HandBuiltModel.Block(Declare(me, self), Run(Assign(Level(Access(Ref(me), q)), HandBuiltModel.Literal(f.Int32, 2L)))),
+            "an ordinary struct field changed through a pattern variable of this" => new IfStatement(
+                new IsPatternExpression(HandBuiltModel.Node(), self, new TypeTestPattern(HandBuiltModel.Node(), car, k), f.Int32),
+                HandBuiltModel.Block(Run(CallOn(Access(Ref(k), q), bump))), null),
+            "an ordinary struct field changed through a with view of this" => new WithBlockStatement(self, HandBuiltModel.Block(Run(CallOn(Access(Ref(k), q), bump))), k),
+            "an ordinary struct field's reading member called" => Run(CallOn(Access(self, q), look)),
+            "an ordinary struct field's getter read" => Declare(Local("n", f.Int32), Level(Access(self, q))),
+            "an ordinary struct field's reading member called through a copy of this" => HandBuiltModel.Block(Declare(me, self), Run(CallOn(Access(Ref(me), q), look))),
             _ => Run(CallOn(Access(self, v), get)),
         };
         var member = f.Body(car, "Grow", null, statement);
 
         Assert.Equal(expected, ThisTiers.Source(member, member.Body, new ThisTiers()));
+    }
+
+    [Theory]
+    [InlineData("call", ThisTier.Frozen, "MIST0232")]
+    [InlineData("setter", ThisTier.ReadonlyRef, "MIST0232")]
+    [InlineData("indexer setter", ThisTier.Frozen, "MIST0232")]
+    [InlineData("call through a with view", ThisTier.Frozen, "MIST0232")]
+    [InlineData("owned field call", ThisTier.Frozen, "MIST0232")]
+    [InlineData("call", ThisTier.Borrowed, null)]
+    [InlineData("reading call", ThisTier.Frozen, null)]
+    public void AMemberDeclaredBelowWhatItsStructFieldChangesNeedIsReportedOnceByItsClause(string shape, ThisTier declared, string? expected)
+    {
+        var self = This(car);
+        var k = Local("k", car);
+        var engine = Hold(car, "Main", f.Engine);
+        var rev = f.Method(f.Engine, "Rev", ThisTier.Borrowed);
+        Statement statement = shape switch
+        {
+            "setter" => Run(Assign(Level(Access(self, q)), HandBuiltModel.Literal(f.Int32, 2L))),
+            "indexer setter" => Run(Assign(Slot(Access(self, q)), HandBuiltModel.Literal(f.Int32, 2L))),
+            "call through a with view" => new WithBlockStatement(self, HandBuiltModel.Block(Run(CallOn(Access(Ref(k), q), bump))), k),
+            "owned field call" => Run(CallOn(Access(self, engine), rev)),
+            "reading call" => Run(CallOn(Access(self, q), look)),
+            _ => Run(CallOn(Access(self, q), bump)),
+        };
+        var member = new Method("Peek", f.Void, [], DeclarationFragments.Public)
+        {
+            DeclaringType = car,
+            DeclaredThisTier = declared,
+            Body = HandBuiltModel.Block(statement),
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        car.MethodsList.Add(member);
+
+        var found = f.Model.Analyze(new TierAnalyzer(), member.Body!, member: member);
+
+        Assert.Equal(expected, found.SingleOrDefault()?.Number.Value);
     }
 
     [Theory]
@@ -280,6 +362,16 @@ public sealed class StructReceiverRuleTests
         outer.MethodsList.Add(run);
 
         Assert.Equal(readonlyInferred, new ReadonlyInference().IsReadonly(run));
+    }
+
+    private MemberAccessExpression Level(Expression receiver)
+    {
+        return new MemberAccessExpression(HandBuiltModel.Node(), receiver, level.Name, level.Type, member: new PropertyResult(level, receiver.Type, []));
+    }
+
+    private IndexExpression Slot(Expression receiver)
+    {
+        return new IndexExpression(HandBuiltModel.Node(), receiver, HandBuiltModel.Literal(f.Int32, 0L), f.Int32) { Indexer = slot };
     }
 
     private Method Member(string name, params Statement[] statements)

@@ -209,6 +209,11 @@ internal sealed class CloneDemand
         return Definition(type.BaseType) is ConcreteType { DerivedClone: not null } baseType && Emits(baseType);
     }
 
+    public static IReadOnlyList<ConcreteType> SubclassesOf(ConcreteType type)
+    {
+        return active?.subclasses.GetValueOrDefault(type) ?? [];
+    }
+
     public static bool IsOverridden(ConcreteType type)
     {
         return active?.subclasses.GetValueOrDefault(type)?.Exists(Emits) == true;

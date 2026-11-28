@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -180,6 +181,10 @@ internal sealed class LocalDemands
                 if(ThisTiers.ReceiverOf(call) is { } receiver && call.Method is { } method)
                 {
                     Demand(receiver, method.Name == "Drop" && method.ParametersList.Count == 0 && Exclusive(receiver) ? ThisTier.Owned : tiers.Required(method), call);
+                    if(ThisTiers.IsValue(Requirement.Unrefined(receiver.Type)) && tiers.ChangesOrdinary(method))
+                    {
+                        Changed(receiver, call);
+                    }
                 }
 
                 Arguments(call);
@@ -272,6 +277,28 @@ internal sealed class LocalDemands
             Demand(value, ThisTier.Owned, value);
             Path(target, ThisTier.Borrowed, target, writes: true);
         }
+
+        if(target switch
+        {
+            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false, Setter: not null } }, Receiver: var holder } => holder,
+            IndexExpression { Indexer.Setter: not null, Receiver: var holder } => holder,
+            _ => null,
+        } is { } set && ThisTiers.IsValue(Requirement.Unrefined(set.Type)))
+        {
+            Changed(set, target);
+        }
+    }
+
+    private void Changed(Expression changed, Expression site)
+    {
+        var current = OwnershipAnalyzer.Unwrapped(changed);
+        while(current is MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var holder }
+            && ThisTiers.IsValue(Requirement.Unrefined(holder.Type)) && !OwnedSlots.IsOwned(field, holder.Type))
+        {
+            current = OwnershipAnalyzer.Unwrapped(holder);
+        }
+
+        Path(current, ThisTier.Borrowed, site, writes: true);
     }
 
     private void Arguments(object call)

@@ -54,14 +54,14 @@ public sealed class UnionLifetimeTests
         var body = HandBuiltModel.Block(Declare(u, f.New(1)), When(f.Moving(Ref(u), t), then));
         var plan = LocalLifetimes.Plan(body);
 
-        Assert.Same(t, plan.Bound[then]);
+        Assert.Same(t, Assert.Single(plan.Bound[then]));
         Assert.Same(u, plan.Taken[t].Holder);
-        Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(t));
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(t));
         Assert.Equal(LifetimeRelease.Guarded, Release(body, u));
     }
 
     [Fact]
-    public void AMovingPatternWhosePayloadIsMovedOnClearsItsVariablesFlag()
+    public void AMovingPatternWhosePayloadIsMovedOnOwesNothingAtItsEnd()
     {
         var u = f.Local("u", f.TokenOrText);
         var t = f.Local("t");
@@ -69,8 +69,8 @@ public sealed class UnionLifetimeTests
         var then = HandBuiltModel.Block(Run(f.Call(f.Take, passed)));
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(u, f.New(1)), When(f.Moving(Ref(u), t), then)));
 
-        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(t));
-        Assert.Equal([new LifetimeMark(t, Owned: false)], plan.MarksAfter(passed));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(t));
+        Assert.Empty(plan.MarksAfter(passed));
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public sealed class UnionLifetimeTests
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(u, f.New(1)), When(f.Moving(Ref(u), t), HandBuiltModel.Block(Run(refill)))));
 
         Assert.Null(plan.Replaced(refill));
-        Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(t));
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(t));
     }
 
     [Fact]
@@ -93,30 +93,33 @@ public sealed class UnionLifetimeTests
         var then = HandBuiltModel.Block();
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(u, f.New(1)), When(f.Both(f.Condition(), f.Moving(Ref(u), t)), then)));
 
-        Assert.Same(t, plan.Bound[then]);
-        Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(t));
+        Assert.Same(t, Assert.Single(plan.Bound[then]));
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(t));
     }
 
     /// <summary>
-    /// A match that a later test can still turn away enters no branch the variable's scope ends with,
-    /// so the variable stays a view and the holder releases the payload at its own end.
+    /// A match that a later test can still turn away takes the payload only where the branch is entered, so the holder
+    /// keeps its release under its flag; a test no branch guards takes it as it matches.
     /// </summary>
     [Theory]
     [InlineData("first of a conjunction")]
     [InlineData("in a disjunction")]
-    public void AMovingPatternThatMayMatchWithoutEnteringTheBranchLeavesTheHolderOwning(string position)
+    public void AMovingPatternThatMayMatchWithoutEnteringTheBranchTakesThePayloadWhereItIsEntered(string position)
     {
         var u = f.Local("u", f.TokenOrText);
         var t = f.Local("t");
-        var condition = position == "in a disjunction" ? f.Either(f.Condition(), f.Moving(Ref(u), t)) : f.Both(f.Moving(Ref(u), t), f.Condition());
-        var body = HandBuiltModel.Block(Declare(u, f.New(1)), When(condition, HandBuiltModel.Block()));
+        var moving = f.Moving(Ref(u), t);
+        var then = HandBuiltModel.Block();
+        var condition = position == "in a disjunction" ? f.Either(f.Condition(), moving) : f.Both(moving, f.Condition());
+        var body = HandBuiltModel.Block(Declare(u, f.New(1)), When(condition, then));
+        var plan = LocalLifetimes.Plan(body);
 
-        Assert.Empty(LocalLifetimes.Plan(body).Bound);
-        Assert.Equal(LifetimeRelease.AtExit, Release(body, u));
+        Assert.Same(t, Assert.Single(plan.Bound[position == "in a disjunction" ? moving : then]));
+        Assert.Equal(LifetimeRelease.Guarded, Release(body, u));
     }
 
     [Fact]
-    public void AMovingPatternInASwitchArmLeavesTheHolderOwning()
+    public void AMovingPatternInASwitchArmTakesThePayloadInItsArm()
     {
         var u = f.Local("u", f.TokenOrText);
         var t = f.Local("t");
@@ -124,9 +127,11 @@ public sealed class UnionLifetimeTests
         var taking = new SwitchArm(HandBuiltModel.Node(), f.Moving(Ref(u), t).Pattern, null, HandBuiltModel.Literal(f.Int32, 1));
         var otherwise = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Int32, null), null, HandBuiltModel.Literal(f.Int32, 0));
         var body = HandBuiltModel.Block(Declare(u, f.New(1)), Declare(q, new SwitchExpression(HandBuiltModel.Node(), Ref(u), [taking, otherwise], f.Int32)));
+        var plan = LocalLifetimes.Plan(body);
 
-        Assert.Empty(LocalLifetimes.Plan(body).Bound);
-        Assert.Equal(LifetimeRelease.AtExit, Release(body, u));
+        Assert.Same(t, Assert.Single(plan.Bound[taking]));
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(t));
+        Assert.Equal(LifetimeRelease.Guarded, Release(body, u));
     }
 
     [Fact]
@@ -142,7 +147,7 @@ public sealed class UnionLifetimeTests
     }
 
     [Fact]
-    public void ATemporaryScrutineeIsHeldByItsStatementAndItsVariableViewsIt()
+    public void ATemporaryScrutineeIsHeldByItsStatementUntilItsVariableTakesIt()
     {
         var t = f.Local("t");
         var kept = f.Local("kept");
@@ -156,8 +161,10 @@ public sealed class UnionLifetimeTests
 
         Assert.Equal([lent], LentValues.Once(lending));
         Assert.Equal([moved], LentValues.Once(moving));
-        Assert.Empty(plan.Bound);
-        Assert.Equal([new LifetimeMark(moved, Owned: false)], plan.MarksAfter(passed));
+        Assert.Same(kept, Assert.Single(plan.Bound[moving.ThenBranch]));
+        Assert.Same(moved, plan.Taken[kept].Holder);
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(kept));
+        Assert.Empty(plan.MarksAfter(passed));
     }
 
     [Fact]

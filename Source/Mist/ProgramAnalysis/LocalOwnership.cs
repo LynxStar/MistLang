@@ -59,6 +59,8 @@ internal sealed partial class LocalOwnership
             narrowed[binding] = scrutinee;
         }
 
+        Own(nodes);
+
         var tiers = new ThisTiers();
         var member = FlowGraphs.Shared.MemberOf(root);
         self = ThisTiers.Source(member, root, tiers);
@@ -199,7 +201,7 @@ internal sealed partial class LocalOwnership
             return self;
         }
 
-        if(refusedLambdaParameters.Contains(local))
+        if(refusedLambdaParameters.Contains(local) || roleOwners.Contains(local))
         {
             return ThisTier.Owned;
         }

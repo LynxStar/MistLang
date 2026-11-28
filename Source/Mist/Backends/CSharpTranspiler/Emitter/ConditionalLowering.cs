@@ -140,7 +140,7 @@ internal static class ConditionalLowering
 
                 using(writer.Block())
                 {
-                    BodyEmitter.EmitSequenced(arm.Result, Assigning(result) ?? Discarding(arm.Result), writer, diagnostics, slot: switchExpression.Type);
+                    BodyEmitter.EmitLoweredArm(arm, () => BodyEmitter.EmitSequenced(arm.Result, Assigning(result) ?? Discarding(arm.Result), writer, diagnostics, slot: switchExpression.Type), writer);
                     writer.WriteLine("break;");
                 }
             }

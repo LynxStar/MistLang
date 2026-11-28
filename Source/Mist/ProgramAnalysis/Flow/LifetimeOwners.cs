@@ -6,7 +6,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -16,7 +15,7 @@ namespace Mist.ProgramAnalysis.Flow;
 /// <summary>
 /// Holder keys follow references: locals key themselves, parameters use <see cref="Parameter"/> across
 /// body-local wrappers, and Drop fields use <see cref="Field"/>. Each holder has an ending Leave node.
-/// Pattern and with views alias their holder; leases and foreach elements own nothing.
+/// A with view, and a pattern variable of a value that is not owned, alias their holder; leases and foreach elements own nothing.
 /// </summary>
 internal sealed class LifetimeOwners
 {
@@ -25,13 +24,15 @@ internal sealed class LifetimeOwners
     private readonly Dictionary<LocalVariable, Expression> references = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> elements = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, (Statement Scope, Block Body, object Owner)> scopes = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<Block, LocalVariable> bound = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, List<LocalVariable>> bound = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, (object Holder, Expression Scrutinee)> taken = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, object> installs = new(ReferenceEqualityComparer.Instance);
 
     private readonly LocalOwnership locals;
 
     private object? self;
+
+    private IReadOnlyDictionary<object, object>? parents;
 
     private LifetimeOwners(object root)
     {
@@ -48,7 +49,7 @@ internal sealed class LifetimeOwners
 
     public IEnumerable<(Statement Scope, Block Body, object Owner)> Scopes => scopes.Values;
 
-    public IReadOnlyDictionary<Block, LocalVariable> Bound => bound;
+    public IReadOnlyDictionary<object, List<LocalVariable>> Bound => bound;
 
     public IReadOnlyDictionary<LocalVariable, (object Holder, Expression Scrutinee)> Taken => taken;
 
@@ -80,7 +81,7 @@ internal sealed class LifetimeOwners
 
         foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {
-            if((LentValues.ResultCarrierOf(node) ?? LentValues.TestedTemporary(node)) is { } carrier)
+            foreach(var carrier in LentValues.CarriersOf(node))
             {
                 owners.homes[carrier] = root;
             }
@@ -94,20 +95,8 @@ internal sealed class LifetimeOwners
                     owners.Scope(scope);
                     break;
 
-                case IfStatement branch:
-                    owners.Consume(branch);
-                    break;
-
-                case IsPatternExpression test when owners.OwnerOf(test.Scrutinee) is { } tested:
-                    owners.Alias(test.Pattern, tested);
-                    break;
-
-                case SwitchExpression choice when owners.OwnerOf(choice.Scrutinee) is { } chosen:
-                    foreach(var arm in choice.Arms)
-                    {
-                        owners.Alias(arm.Pattern, chosen);
-                    }
-
+                case IsPatternExpression or SwitchExpression:
+                    owners.Bind(node, root);
                     break;
 
                 case LocalFunctionStatement function:
@@ -368,69 +357,37 @@ internal sealed class LifetimeOwners
     }
 
     /// <summary>
-    /// A moving pattern that is the last test of an if's condition matches exactly when the branch is
-    /// entered, so its variable takes the payload from the scrutinee's holder there and owns it until the
-    /// branch ends. Anywhere else a match need not enter a branch the variable's scope ends with, so the
-    /// variable stays a view of the holder, which releases the payload once on every path.
+    /// A binding that owns by its role (ownership-v3 Requirements 10.2 and 10.3) takes its value from the scrutinee's holder
+    /// where its region is entered (<see cref="PatternBindings.EnterAt"/>) and owns it to the end of its scope; until then it
+    /// names the holder's value, so a move of it before entry is a move of the holder. A binding of a value that is not owned
+    /// (a task) only ever names its holder's.
     /// </summary>
-    private void Consume(IfStatement branch)
+    private void Bind(object test, object root)
     {
-        if(Conjuncts(branch.Condition).LastOrDefault() is IsPatternExpression { Pattern: TypeTestPattern { MovesScrutinee: true, Binding: { } binding } } test
-            && LocalLifetimes.IsHeld(binding.Type) && OwnerOf(test.Scrutinee) is (LocalVariable or Parameter) and var owner)
+        parents ??= OwnershipAnalyzer.Parents(root);
+        foreach(var site in PatternBindings.Sites([test]))
         {
-            homes[binding] = branch.ThenBranch;
-            bound[branch.ThenBranch] = binding;
-            taken[binding] = (owner, test.Scrutinee);
-        }
-    }
+            if(!LocalLifetimes.IsHeld(site.Binding.Type) || site.Nested || OwnerOf(site.Scrutinee) is not { } holder)
+            {
+                continue;
+            }
 
-    private static IEnumerable<Expression> Conjuncts(Expression condition)
-    {
-        return condition is BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd } both
-            ? [.. Conjuncts(both.Left), .. Conjuncts(both.Right)]
-            : [condition];
-    }
-
-    private void Alias(Pattern pattern, object owner)
-    {
-        if(pattern.Binding is { } binding && LocalLifetimes.IsHeld(binding.Type))
-        {
-            aliases[binding] = owner;
-        }
-
-        switch(pattern)
-        {
-            case TypeTestPattern { Refinement: { } refinement }:
-                Alias(refinement, owner);
-                break;
-
-            case TuplePattern tuple:
-                foreach(var element in tuple.Elements)
+            if(!OwnedSlots.IsOwnedValue(site.Binding.Type))
+            {
+                aliases[site.Binding] = holder;
+            }
+            else if(locals.OwnsByRole(site.Binding))
+            {
+                homes[site.Binding] = PatternBindings.ScopeEnd(site, parents);
+                taken[site.Binding] = (holder, site.Scrutinee);
+                var at = PatternBindings.EnterAt(site, parents);
+                if(!bound.TryGetValue(at, out var entering))
                 {
-                    Alias(element, owner);
+                    bound[at] = entering = [];
                 }
 
-                break;
-
-            case NegatedPattern negated:
-                Alias(negated.Operand, owner);
-                break;
-
-            case ConjunctionPattern conjunction:
-                foreach(var operand in conjunction.Operands)
-                {
-                    Alias(operand, owner);
-                }
-
-                break;
-
-            case DisjunctionPattern disjunction:
-                foreach(var operand in disjunction.Operands)
-                {
-                    Alias(operand, owner);
-                }
-
-                break;
+                entering.Add(site.Binding);
+            }
         }
     }
 

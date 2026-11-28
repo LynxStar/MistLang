@@ -21,6 +21,8 @@ internal sealed class FlowGraphBuilder
     private readonly Stack<object> scopes = new();
     private readonly FlowBlock exit;
 
+    private Dictionary<object, List<LocalVariable>> entries = new(ReferenceEqualityComparer.Instance);
+
     private readonly Func<object, object?, IReadOnlyList<LocalVariable>, FlowGraph> nestedBuilder;
 
     private FlowGraphBuilder(Func<object, object?, IReadOnlyList<LocalVariable>, FlowGraph>? nestedBuilder)
@@ -36,7 +38,7 @@ internal sealed class FlowGraphBuilder
 
     internal static FlowGraph Build(object root, object? introducer, IReadOnlyList<LocalVariable> introduced, Func<object, object?, IReadOnlyList<LocalVariable>, FlowGraph>? nestedBuilder)
     {
-        var builder = new FlowGraphBuilder(nestedBuilder);
+        var builder = new FlowGraphBuilder(nestedBuilder) { entries = PatternBindings.Entries(root) };
         var entry = builder.NewBlock();
 
         foreach(var variable in introduced)
@@ -115,7 +117,7 @@ internal sealed class FlowGraphBuilder
                 {
                     var (then, otherwise) = Condition(ifStatement.Condition, current);
                     var key = Binds(ifStatement.Condition) ? ifStatement.Condition : null;
-                    then = Within(key, () => Statement(ifStatement.ThenBranch, then));
+                    then = Within(key, () => Statement(ifStatement.ThenBranch, Entered(ifStatement.ThenBranch, then)));
                     Left(otherwise, key);
 
                     if(ifStatement.ElseBranch is { } elseBranch)
@@ -211,7 +213,7 @@ internal sealed class FlowGraphBuilder
         breakTargets.Push((loopExit, scopes.Count));
         var bodyEnd = Within(key, () =>
         {
-            var end = Statement(body, bodyEntry);
+            var end = Statement(body, Entered(body, bodyEntry));
             _ = breakTargets.Pop();
             return iterator is { } step ? Expression(step, end) : end;
         });
@@ -250,7 +252,8 @@ internal sealed class FlowGraphBuilder
                 {
                     current = Expression(test.Scrutinee, current);
                     var (matched, unmatched) = Pattern(test.Pattern, current);
-                    return Assumed(test, Evaluated(test, matched, unmatched));
+                    var exits = Assumed(test, Evaluated(test, matched, unmatched));
+                    return (Entered(test, exits.Item1), exits.Item2);
                 }
 
             case LiteralExpression { Value: bool constant }:
@@ -435,7 +438,7 @@ internal sealed class FlowGraphBuilder
                                 unmatched = Join(unmatched, failed);
                             }
 
-                            return Expression(arm.Result, matched);
+                            return Expression(arm.Result, Entered(arm, matched));
                         }));
                         Left(unmatched, key);
                         current = unmatched;
@@ -546,6 +549,19 @@ internal sealed class FlowGraphBuilder
         _ = scopes.Pop();
         Left(end, key);
         return end;
+    }
+
+    private FlowBlock Entered(object region, FlowBlock current)
+    {
+        if(entries.TryGetValue(region, out var bound))
+        {
+            foreach(var binding in bound)
+            {
+                current.Steps.Add(new FlowStep(FlowStepKind.Enter, region, binding));
+            }
+        }
+
+        return current;
     }
 
     private static void Left(FlowBlock block, object? key)

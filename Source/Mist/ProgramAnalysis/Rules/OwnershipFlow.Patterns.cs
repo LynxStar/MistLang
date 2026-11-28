@@ -11,10 +11,173 @@ namespace Mist.ProgramAnalysis.Rules;
 /// scrutinee's state as a borrow is: each place the scrutinee names is judged for the lease's action and holds the loan until
 /// the pattern's scope is left. Its loans survive a join only where both paths bound it, since a path that never bound it
 /// lends nothing. Those loans lie on what the variable leases, not on the variable, so a lend of it or a call that changes it
-/// is judged at those places too (<see cref="Lenders"/>).
+/// is judged at those places too (<see cref="Lenders"/>). A moving binding (10.3) reserves its holder where it binds: the
+/// holder reads as moved from there, and becomes the binding's for good where the binding's region is entered or the binding
+/// is first handed off, while a scope left unentered gives it back.
 /// </summary>
 internal sealed partial class OwnershipFlow
 {
+    private readonly IReadOnlySet<LocalVariable>? movers = moving;
+
+    private Dictionary<LocalVariable, PatternSite>? sitesOf;
+
+    private PatternSite? SiteOf(LocalVariable binding)
+    {
+        if(sitesOf is null)
+        {
+            sitesOf = new Dictionary<LocalVariable, PatternSite>(ReferenceEqualityComparer.Instance);
+            foreach(var site in PatternBindings.Sites(parents.Keys))
+            {
+                _ = sitesOf.TryAdd(site.Binding, site);
+            }
+        }
+
+        return sitesOf.GetValueOrDefault(binding);
+    }
+
+    private bool Moves(LocalVariable bound)
+    {
+        return movers?.Contains(bound) ?? SiteOf(bound) is { Moves: true, Nested: false, Payload: false };
+    }
+
+    private bool OwnsByRole(LocalVariable bound)
+    {
+        return locals.OwnsByRole(bound) || SiteOf(bound) is { Moves: true, Nested: false, Payload: false };
+    }
+
+    private Expression? ScrutineeOf(LocalVariable bound)
+    {
+        return SiteOf(bound) is { Nested: false } site ? site.Scrutinee : null;
+    }
+
+    private State Bound(State state, LocalVariable bound, object pattern)
+    {
+        if(!OwnsByRole(bound))
+        {
+            return Granted(BindValue(state, bound, ScrutineeOf(bound), pattern), bound);
+        }
+
+        var site = SiteOf(bound);
+        var holders = Moves(bound) && site is not null ? MovedSources(site.Scrutinee).Where(Tracked).ToImmutableHashSet() : [];
+        state = BindValue(state, bound, holders.IsEmpty ? null : site!.Scrutinee, pattern);
+        if(holders.IsEmpty)
+        {
+            return state;
+        }
+
+        return state with
+        {
+            Moved = holders.Aggregate(state.Moved, (moved, holder) => moved.SetItem(holder, new Moved(site!.Pattern, Dropped: false))),
+            Unentered = state.Unentered.SetItem(bound, holders),
+        };
+    }
+
+    private State Unreserved(State state, object key)
+    {
+        foreach(var (binding, holders) in state.Unentered)
+        {
+            if(!declaringBlocks.TryGetValue(binding, out var home) || !ReferenceEquals(home, key))
+            {
+                continue;
+            }
+
+            var pattern = SiteOf(binding)?.Pattern;
+            state = state with
+            {
+                Moved = state.Moved.RemoveRange(holders.Where(holder => state.Moved.TryGetValue(holder, out var moved) && ReferenceEquals(moved.Node, pattern))),
+                Unentered = state.Unentered.Remove(binding),
+            };
+        }
+
+        return state;
+    }
+
+    private State HandOffs(State before, State after, FlowStep step)
+    {
+        foreach(var binding in before.Unentered.Keys)
+        {
+            if(after.Unentered.ContainsKey(binding) && HandsOff(before, after, step, binding) && !InEndingGuard(step.Node, binding))
+            {
+                after = after with { Unentered = after.Unentered.Remove(binding) };
+            }
+        }
+
+        return after;
+    }
+
+    private static bool HandsOff(State before, State after, FlowStep step, LocalVariable binding)
+    {
+        return after.Moved.Keys.Any(place => ReferenceEquals(place.Root, binding) && !before.Moved.ContainsKey(place))
+            || after.Values.Keys.Concat(before.Values.Keys).Distinct().Any(place => ReferenceEquals(place.Root, binding)
+                && !(before.Values.TryGetValue(place, out var was) && after.Values.TryGetValue(place, out var now) && was.SetEquals(now)))
+            || (step is { Kind: FlowStepKind.Evaluate, Node: var call } && (CallArguments.Of(call, OwnedSlots.Clones) ?? []).Any(pair =>
+                OwnershipAnalyzer.Unwrapped(pair.Argument) is LocalReferenceExpression { Local: var lent } && ReferenceEquals(lent, binding)
+                && CallAction(pair.Argument, pair.Taken) is { } action && PatternBindings.HandsOff(action, binding.Type)));
+    }
+
+    private bool InEndingGuard(object node, LocalVariable binding)
+    {
+        return SwitchTests.GuardOf(node, parents) is var (choice, arm) && SwitchTests.TestedAfter(choice, arm) && SiteOf(binding) is { Test: SwitchArm tested }
+            && choice.Arms.Contains(tested);
+    }
+
+    private bool EndsTested(Place place, Expression at, Action action)
+    {
+        return SwitchTests.GuardOf(at, parents) is var (choice, arm) && SwitchTests.Ends(choice, arm, PatternBindings.HandsOff(action, at.Type), Tests(choice, place));
+    }
+
+    private bool Tests(SwitchExpression choice, Place place)
+    {
+        return MovedSources(choice.Scrutinee).Any(tested => tested.Equals(place) || place.IsAncestorOf(tested))
+            || (SiteOf(place.Root) is { Test: SwitchArm arm } && choice.Arms.Contains(arm) && OwnsByRole(place.Root));
+    }
+
+    private bool JudgeReserved(State state, Place place, Expression at)
+    {
+        foreach(var holders in state.Unentered.Values)
+        {
+            foreach(var holder in holders)
+            {
+                if((holder.Equals(place) || holder.IsAncestorOf(place) || place.IsAncestorOf(holder)) && state.Moved.ContainsKey(holder))
+                {
+                    context.Report(ProgramAnalysisDiagnostics.UseAfterMove, at.Node, [at], new NameValue(holder.Display), new EnumValue("moved"));
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private void JudgeGuardEnds(Place place, Expression at, Action action)
+    {
+        if(EndsTested(place, at, action))
+        {
+            context.Report(ProgramAnalysisDiagnostics.GuardEndsTestedValue, at.Node, [at], new EnumValue(Verb(action)), new NameValue(place.Display));
+        }
+    }
+
+    private void JudgeBind(State state, FlowStep step)
+    {
+        if(step is { Kind: FlowStepKind.Bind, Variable: { } bound } && Moves(bound) && SiteOf(bound) is { } site)
+        {
+            foreach(var holder in MovedSources(site.Scrutinee).Where(Tracked))
+            {
+                JudgeAction(state, holder, site.Scrutinee, Action.Move);
+            }
+        }
+    }
+
+    private static ImmutableDictionary<LocalVariable, ImmutableHashSet<Place>> JoinUnentered(
+        ImmutableDictionary<LocalVariable, ImmutableHashSet<Place>> left, ImmutableDictionary<LocalVariable, ImmutableHashSet<Place>> right)
+    {
+        foreach(var (binding, holders) in right)
+        {
+            left = left.SetItem(binding, left.TryGetValue(binding, out var prior) ? prior.Union(holders) : holders);
+        }
+
+        return left;
+    }
     private (Expression Scrutinee, Lease Kind)? Grant(LocalVariable bound)
     {
         return locals.PatternOf(bound) is { Scrutinee: var scrutinee } && !locals.Failed(bound) && LeaseOf(bound) is { } lease ? (scrutinee, lease) : null;

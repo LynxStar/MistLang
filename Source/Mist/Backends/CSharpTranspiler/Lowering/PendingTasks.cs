@@ -6,7 +6,6 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
@@ -240,7 +239,7 @@ internal static class PendingTasks
 
             if(node is IfStatement { Condition: var condition, ThenBranch: var then })
             {
-                foreach(var binding in BodyWalker.DescendantsAndSelf(condition).OfType<TypeTestPattern>().Where(pattern => pattern.MovesScrutinee).Select(pattern => pattern.Binding).OfType<LocalVariable>())
+                foreach(var binding in PatternBindings.Sites(BodyWalker.DescendantsAndSelf(condition)).Where(site => site.Moves).Select(site => site.Binding))
                 {
                     found[binding] = new Declared(then, -1);
                 }

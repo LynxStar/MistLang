@@ -66,7 +66,7 @@ internal static partial class PatternBinder
 
         var local = new LocalVariable(name, type)
         {
-            Ownership = ctx.PatternOwnsPayload ? OwnershipKind.Owned : OwnershipKind.Unrestricted,
+            Ownership = moves || ctx.PatternOwnsPayload ? OwnershipKind.Owned : OwnershipKind.Unrestricted,
             InfersOwnership = !moves && !ctx.PatternOwnsPayload,
             IsKnownResultError = ctx.IsErrorPattern,
             IsFailed = scrutineeFailed,

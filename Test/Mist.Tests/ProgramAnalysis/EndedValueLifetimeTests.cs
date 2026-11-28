@@ -27,7 +27,7 @@ public sealed class EndedValueLifetimeTests
         var test = f.Is(tested, f.Local("t"));
 
         Assert.Contains(discarded, LentValues.Once(Run(discarded)));
-        Assert.Same(tested, LentValues.TestedTemporary(test));
+        Assert.Same(tested, Assert.Single(LentValues.CarriersOf(test)));
         Assert.DoesNotContain(tested, LentValues.Once(Run(f.Call(f.Take, tested))));
     }
 

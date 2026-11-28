@@ -30,7 +30,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
             var graph = context.GraphOf(root);
             var owning = OwningMethod(root, context.Model.Clones);
             var flow = new OwnershipFlow(context, tiers, DeclaringBlocks(root.Root), WithScopes.Of(root.Root), Parents(root.Root), owning, LocalOwnership.For(root.Root),
-                self: ThisPlaces.Root(root.Member, root.Root), handOuts: RefusedLeaves.For(root.Root, context));
+                self: ThisPlaces.Root(root.Member, root.Root), handOuts: RefusedLeaves.For(root.Root, context), moving: PatternOwnershipAnalyzer.Moving(context, root));
             flow.Judge(graph, flow.Entry(root));
 
             if(owning is { Body: { } body })

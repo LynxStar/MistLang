@@ -33,7 +33,7 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
 
     public LocalOwnership? Ownership { get; init; }
 
-    public IReadOnlyDictionary<Block, LocalVariable> Bound { get; init; } = new Dictionary<Block, LocalVariable>();
+    public IReadOnlyDictionary<object, List<LocalVariable>> Bound { get; init; } = new Dictionary<object, List<LocalVariable>>();
 
     public IReadOnlyDictionary<LocalVariable, (object Holder, Expression Scrutinee)> Taken { get; init; } = new Dictionary<LocalVariable, (object, Expression)>();
 

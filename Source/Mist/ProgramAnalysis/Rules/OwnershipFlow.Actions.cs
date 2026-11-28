@@ -10,6 +10,11 @@ internal sealed partial class OwnershipFlow
 {
     private void JudgeAction(State state, Place place, Expression at, Action action, bool evaluated = true)
     {
+        if(action != Action.Move && JudgeReserved(state, place, at))
+        {
+            return;
+        }
+
         if(action == Action.Move && place.AncestorsAndSelf().FirstOrDefault(state.Moved.ContainsKey) is { } gone && !ReferenceEquals(state.Moved[gone].Node, at))
         {
             context.Report(ProgramAnalysisDiagnostics.UseAfterMove, at.Node, [at], new NameValue(gone.Display), new EnumValue(state.Moved[gone].Dropped ? "dropped" : "moved"));
@@ -38,7 +43,10 @@ internal sealed partial class OwnershipFlow
             return;
         }
 
-        JudgeComposite(state, place, at, action);
+        if(!Composite(state, place, at, action))
+        {
+            JudgeGuardEnds(place, at, action);
+        }
     }
 
     private void RefuseInstalledConsumption(Place installed, Expression at, string action)
@@ -61,10 +69,18 @@ internal sealed partial class OwnershipFlow
 
     private void JudgeComposite(State state, Place place, Expression at, Action action)
     {
-        if(Blocking(state, place, action) is var (child, held))
+        _ = Composite(state, place, at, action);
+    }
+
+    private bool Composite(State state, Place place, Expression at, Action action)
+    {
+        if(Blocking(state, place, action) is not var (child, held))
         {
-            context.Report(ProgramAnalysisDiagnostics.CompositeState, at.Node, [at], new EnumValue(Verb(action)), new NameValue(place.Display), new NameValue(child.RelativeTo(place)), new EnumValue(Describe(held)));
+            return false;
         }
+
+        context.Report(ProgramAnalysisDiagnostics.CompositeState, at.Node, [at], new EnumValue(Verb(action)), new NameValue(place.Display), new NameValue(child.RelativeTo(place)), new EnumValue(Describe(held)));
+        return true;
     }
 
     private (Place Lent, Lease Kind)? Lent(State state, Place place, Action action, bool evaluated)

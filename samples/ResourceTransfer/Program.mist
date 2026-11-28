@@ -169,6 +169,16 @@ public class Program
         LeaseWhen(18, false);
         LeaseWhen(19, true);
 
+        Console.WriteLine("--- 8. A pattern binding hands on what it views ---");
+        {
+            var k = new Token(20);
+            if (k is owned Token viewed)
+            {
+                Consume(viewed);
+            }
+            Console.WriteLine("  after the pattern");
+        }
+
         Console.WriteLine("--- 9. A deconstructed element is owned by its target ---");
         {
             var (token, label) = (new Token(21), "twenty-one");
@@ -280,6 +290,11 @@ public class Program
             lease.Drop();
         }
         Console.WriteLine($"  LeaseWhen(early={early}) leaving");
+    }
+
+    public static void Consume(owned Token t)
+    {
+        Console.WriteLine($"  Consume took Token({t.Id})");
     }
 
     public static void Look(frozen Token t)

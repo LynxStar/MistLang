@@ -256,62 +256,51 @@ public sealed class ResourceTransferPlanTests
     }
 
     [Fact]
-    public void HandingOnAPatternBindingHandsOnTheHolderItViews()
+    public void HandingOnAMovingBindingLeavesTheHolderGuardedAndTheBindingOwingNothing()
     {
         var k = f.Local("k");
         var t = f.Local("t");
         var passed = Ref(t);
-        var plan = Plan(Declare(k, f.New(1)), new IfStatement(f.Is(Ref(k), t), HandBuiltModel.Block(Run(f.Call(f.Take, passed))), null));
+        var plan = Plan(Declare(k, f.New(1)), new IfStatement(f.Moving(Ref(k), t), HandBuiltModel.Block(Run(f.Call(f.Take, passed))), null));
 
-        Assert.False(plan.Covers(t));
+        Assert.True(plan.Covers(t));
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(k));
-        Assert.Equal([new LifetimeMark(k, Owned: false)], plan.MarksAfter(passed));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(t));
+        Assert.Empty(plan.MarksAfter(passed));
     }
 
     [Fact]
-    public void HandingOnASwitchArmBindingHandsOnTheHolderItViews()
+    public void HandingOnAMovingSwitchArmBindingLeavesTheHolderGuarded()
     {
         var k = f.Local("k");
         var t = f.Local("t");
         var passed = Ref(t);
         var arms = new[]
         {
-            new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Token, t), null, f.Call(f.Take, passed)),
+            new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Token, t) { MovesScrutinee = true }, null, f.Call(f.Take, passed)),
             new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, null), null, f.Call(f.Risky)),
         };
         var plan = Plan(Declare(k, f.New(1)), Run(new SwitchExpression(HandBuiltModel.Node(), Ref(k), arms, f.Void)));
 
-        Assert.False(plan.Covers(t));
+        Assert.Same(t, Assert.Single(plan.Bound[arms[0]]));
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(k));
-        Assert.Equal([new LifetimeMark(k, Owned: false)], plan.MarksAfter(passed));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(t));
     }
 
-    [Theory]
-    [InlineData("refinement")]
-    [InlineData("and")]
-    [InlineData("or")]
-    [InlineData("not")]
-    public void HandingOnABindingNestedInACompoundPatternHandsOnTheHolderItViews(string shape)
+    [Fact]
+    public void HandingOnAMovingBindingInAConjunctionPatternLeavesTheHolderGuarded()
     {
         var k = f.Local("k");
         var t = f.Local("t");
         var passed = Ref(t);
-        var bound = new TypeTestPattern(HandBuiltModel.Node(), f.Token, t);
-        var other = new CatchAllPattern(HandBuiltModel.Node(), f.Token, null);
-        Pattern pattern = shape switch
-        {
-            "refinement" => new TypeTestPattern(HandBuiltModel.Node(), f.Token, null, refinement: bound),
-            "and" => new ConjunctionPattern(HandBuiltModel.Node(), f.Token, [bound, other]),
-            "or" => new DisjunctionPattern(HandBuiltModel.Node(), f.Token, [bound, other]),
-            _ => new NegatedPattern(HandBuiltModel.Node(), f.Token, bound),
-        };
-        var handOn = HandBuiltModel.Block(Run(f.Call(f.Take, passed)));
+        var pattern = new ConjunctionPattern(HandBuiltModel.Node(), f.Token, [new TypeTestPattern(HandBuiltModel.Node(), f.Token, t) { MovesScrutinee = true }, new CatchAllPattern(HandBuiltModel.Node(), f.Token, null)]);
         var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(k), pattern, f.Boolean);
-        var plan = Plan(Declare(k, f.New(1)), shape == "not" ? new IfStatement(test, HandBuiltModel.Block(), handOn) : new IfStatement(test, handOn, null));
+        var handOn = HandBuiltModel.Block(Run(f.Call(f.Take, passed)));
+        var plan = Plan(Declare(k, f.New(1)), new IfStatement(test, handOn, null));
 
-        Assert.False(plan.Covers(t));
+        Assert.Same(t, Assert.Single(plan.Bound[handOn]));
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(k));
-        Assert.Equal([new LifetimeMark(k, Owned: false)], plan.MarksAfter(passed));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(t));
     }
 
     [Theory]

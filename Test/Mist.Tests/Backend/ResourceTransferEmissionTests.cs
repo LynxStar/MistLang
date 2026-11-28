@@ -220,7 +220,7 @@ public sealed class ResourceTransferEmissionTests
             {
                 if (__e2)
                 {
-                    __e1.Drop();
+                    __e2 = false; __e1.Drop();
                 }
             }
             Sink.Risky();
@@ -252,7 +252,7 @@ public sealed class ResourceTransferEmissionTests
             {
                 if (__e2)
                 {
-                    __e1.Drop();
+                    __e2 = false; __e1.Drop();
                 }
             }
             """.ReplaceLineEndings("\n"),

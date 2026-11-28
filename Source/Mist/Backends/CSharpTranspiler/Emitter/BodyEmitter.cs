@@ -255,7 +255,7 @@ internal static partial class BodyEmitter
         {
             if(LifetimeLowering.Lend(statements[i], writer) is { Count: > 0 } lent)
             {
-                List<(string?, string)> held = [.. lent.Select(value => ((string?)value.Flag, DropInsertion.EndChain(value.Temp, value.Type, blockingAwaits)))];
+                List<(string?, string)> held = [.. lent.Select(value => ((string?)value.Flag, $"{value.Flag} = false; {DropInsertion.EndChain(value.Temp, value.Type, blockingAwaits)}"))];
 
                 if(statements[i] is ReturnStatement or IfStatement or WhileStatement or ForStatement or ForEachStatement
                     || (statements[i] is ExpressionStatement evaluated && (!DropInsertion.IsDiscardedTask(evaluated.Expression) || evaluated.Expression is ReplaceExpression)))
@@ -1846,11 +1846,12 @@ internal static partial class BodyEmitter
         }
 
         var (patternText, hoisted) = RenderPattern(isPattern.Pattern, diagnostics);
+        var entering = EnteringTests(isPattern);
 
         // Parenthesized only when there are hoisted tests to need it, so an `is` without them keeps the
         // shape and the precedence the surrounding expression was emitted against. With them the whole
         // thing binds as a conjunction, which C# ranks BELOW the equality an `is` may sit under.
-        if(hoisted.Count > 0)
+        if(hoisted.Count > 0 || entering.Length > 0)
         {
             writer.Append("(");
         }
@@ -1861,7 +1862,11 @@ internal static partial class BodyEmitter
         if(hoisted.Count > 0)
         {
             EmitHoistedTests(hoisted, " && ", writer, diagnostics);
-            writer.Append(")");
+        }
+
+        if(hoisted.Count > 0 || entering.Length > 0)
+        {
+            writer.Append($"{entering})");
         }
     }
 
@@ -1990,7 +1995,7 @@ internal static partial class BodyEmitter
         {
             EmitArmHead(arm, narrowed, writer, diagnostics);
             writer.Append(" => ");
-            EmitEntering(arm.Result, switchExpression.Type, writer, diagnostics);
+            EmitEndingArm(arm, switchExpression.Type, () => EmitEntering(arm.Result, switchExpression.Type, writer, diagnostics), writer);
         });
 
         writer.Append(" }");
@@ -2036,6 +2041,11 @@ internal static partial class BodyEmitter
         {
             writer.Append(hoisted.Count > 0 ? " && " : " when ");
             EmitSubExpression(guard, GetPrecedence(BinaryOperatorKind.LogicalAnd), writer, diagnostics);
+        }
+
+        if(EnteringTests(arm) is { Length: > 0 } entering)
+        {
+            writer.Append(hoisted.Count > 0 || arm.Guard is not null ? entering : $" when true{entering}");
         }
     }
 

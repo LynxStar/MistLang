@@ -277,7 +277,7 @@ public sealed class PatternBindingDecisionTests
     [InlineData("a selection", "a selection, which names one of several values")]
     [InlineData("this", "the receiver")]
     [InlineData("the extension receiver", "the receiver")]
-    [InlineData("a field its own Drop consumes", "a field; in its type's own 'Drop()', move it into an 'owned var' first")]
+    [InlineData("a field its own Drop consumes", null)]
     [InlineData("a borrowed parameter", "a borrowed parameter")]
     [InlineData("a frozen local", "a frozen local")]
     [InlineData("a readonly ref parameter", "a readonly ref parameter")]

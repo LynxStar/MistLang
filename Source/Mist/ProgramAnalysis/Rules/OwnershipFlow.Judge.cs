@@ -41,6 +41,7 @@ internal sealed partial class OwnershipFlow
     {
         JudgeEscapes(state, step);
         JudgeGrant(state, step);
+        JudgeBind(state, step);
         JudgeSteps(graph, state, step);
         JudgePins(state, step);
         JudgeTasks(state, step);
@@ -220,7 +221,7 @@ internal sealed partial class OwnershipFlow
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: LambdaExpression or AsyncBlockExpression or LocalFunctionStatement } when graph.Nested.TryGetValue(step.Node, out var nested):
-                new OwnershipFlow(context, tiers, declaringBlocks, scopes, parents, owning: null, locals, self, Captures.Of(step.Node)?.Own ?? own, refused).Judge(nested, state);
+                new OwnershipFlow(context, tiers, declaringBlocks, scopes, parents, owning: null, locals, self, Captures.Of(step.Node)?.Own ?? own, refused, movers).Judge(nested, state);
                 break;
         }
     }

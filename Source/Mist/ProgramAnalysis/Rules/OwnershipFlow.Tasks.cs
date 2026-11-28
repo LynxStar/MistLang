@@ -55,6 +55,7 @@ internal sealed partial class OwnershipFlow
                 && Home(read) is { Kind: not TaskHomeKind.Escapes } home && !ReferenceEquals(home.Holder, read.Local) => Followed(Without(state, read.Local), read, loans),
             { Kind: FlowStepKind.Evaluate, Node: InvocationExpression awaited } when state.Awaiting.ContainsKey(awaited) => state with { Awaiting = state.Awaiting.Remove(awaited) },
             { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement declaration } => Rehomed(state, declaration, declaration.Local),
+            { Kind: FlowStepKind.Bind, Node: var pattern, Variable: { } bound } => Rehomed(state, pattern, bound),
             { Kind: FlowStepKind.Introduce, Node: TupleDeconstructionStatement split, Variable: { } target } => Rehomed(state, new TaskSplit(split, IndexOf(split, target)), target),
             { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { Target: LocalReferenceExpression { Local: var written } } assignment }
                 when TaskResult.Awaits(written.Type) => Rehomed(state, assignment, written),

@@ -2,10 +2,10 @@ using System.Collections.Immutable;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -158,8 +158,11 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement declaration } when owners.Owns(declaration.Local):
                 return state.SetItem(declaration.Local, declaration.Initializer is null ? Holding.Unowned : Holding.Owned);
 
-            case { Kind: FlowStepKind.Introduce or FlowStepKind.Bind, Variable: { } variable } when owners.Introduced(variable) is { } introduced:
+            case { Kind: FlowStepKind.Introduce or FlowStepKind.Bind, Variable: { } variable } when !owners.Taken.ContainsKey(variable) && owners.Introduced(variable) is { } introduced:
                 return state.SetItem(introduced, Holding.Owned);
+
+            case { Kind: FlowStepKind.Enter, Variable: { } entered } when owners.Taken.TryGetValue(entered, out var taken):
+                return state.TryGetValue(taken.Holder, out var handed) ? state.SetItem(entered, handed).SetItem(taken.Holder, Holding.Unowned) : state.SetItem(entered, Holding.Unowned);
 
             case { Kind: FlowStepKind.Leave, Node: var scope }:
                 if(owners.ScopeEndingAt(scope) is { Owner: var released } && state.ContainsKey(released))
@@ -219,14 +222,14 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         var call = CallOf(step);
         var entry = call is null ? CallEntry.Certain : CallEntries.Of(call, receiver => owners.OwnerOf(receiver) is not null);
 
+        if(step is { Kind: FlowStepKind.Enter, Variable: { } entered } && owners.Taken.TryGetValue(entered, out var taken))
+        {
+            plan.Take(entered);
+            plan.Take(taken.Holder);
+        }
+
         foreach(var (owner, owned, at) in Changes(state, step))
         {
-            if(step.Kind == FlowStepKind.Bind)
-            {
-                plan.Take(owner);
-                continue;
-            }
-
             var passed = !owned && entry is not CallEntry.Certain && !(call?.Receiver is MemberAccessExpression { Receiver: var receiver } && ReferenceEquals(receiver, at));
             plan.Mark(at, owner, owned, passed && entry is CallEntry.Absentable ? call : null);
 
@@ -339,11 +342,6 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             case { Kind: FlowStepKind.Introduce, Variable: { } introduced }
                 when owners.ElementOf(introduced) is { } element && Source(element, state) is { } source:
                 yield return (source, false, element);
-                break;
-
-            case { Kind: FlowStepKind.Bind, Node: TypeTestPattern, Variable: { } binding }
-                when owners.Taken.TryGetValue(binding, out var taken) && state.ContainsKey(taken.Holder):
-                yield return (taken.Holder, false, taken.Scrutinee);
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { IsCoalescing: false } assignment }:
@@ -553,7 +551,12 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
     private object? Source(Expression expression, Holdings state)
     {
-        return owners.OwnerOf(expression) is { } owner && state.ContainsKey(owner) ? owner : null;
+        return owners.OwnerOf(expression) switch
+        {
+            { } owner when state.ContainsKey(owner) => owner,
+            LocalVariable binding when owners.Taken.TryGetValue(binding, out var taken) && state.ContainsKey(taken.Holder) => taken.Holder,
+            _ => null,
+        };
     }
 
     private bool MayThrow(FlowStep step)

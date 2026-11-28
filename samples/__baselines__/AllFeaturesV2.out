@@ -2345,6 +2345,10 @@ eight levels: 8
   Lease(18) released
   Lease(19) released
   LeaseWhen(early=True) leaving
+--- 8. A pattern binding hands on what it views ---
+  Consume took Token(20)
+  Token(20) released
+  after the pattern
 --- 9. A deconstructed element is owned by its target ---
   deconstructed twenty-one into Token(21)
   Token(21) released

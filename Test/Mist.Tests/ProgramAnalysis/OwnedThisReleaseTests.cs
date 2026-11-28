@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -61,6 +62,20 @@ public sealed class OwnedThisReleaseTests
 
         Assert.Equal(drops, emitted.Split("this.Drop();").Length - 1);
         Assert.Equal(handed, emitted.Split("MistOwnership.Handed(this, ref ").Length - 1);
+    }
+
+    [Theory]
+    [InlineData("keeps", 1)]
+    [InlineData("moves on one branch", 1)]
+    [InlineData("moves", 0)]
+    public void PurityJudgesTheDropOfThisWhereTheMemberStillHoldsIt(string shape, int drops)
+    {
+        var spend = Spending(shape);
+
+        var exits = PurityJudge.ExitDrops(spend.Body!, spend).Where(exit => exit.Name == "this").ToList();
+
+        Assert.Equal(drops, exits.Count);
+        Assert.All(exits, exit => Assert.Same(spend.DeclarationNode, exit.At));
     }
 
     private Method Spending(string shape)

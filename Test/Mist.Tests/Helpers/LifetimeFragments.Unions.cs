@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -26,7 +27,9 @@ internal sealed partial class LifetimeFragments
 
     public Method Making(string name, IMistType type)
     {
-        return Static(name, type);
+        var method = new Method(name, type, [], new MemberModifiers { IsStatic = true }) { DeclaringType = Sink, ReturnOwnership = OwnershipKind.Owned };
+        Sink.MethodsList.Add(method);
+        return method;
     }
 
     public IsPatternExpression Moving(Expression scrutinee, LocalVariable binding)

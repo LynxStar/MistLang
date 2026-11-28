@@ -45,6 +45,9 @@ internal static class LifetimeLowering
     [ThreadStatic]
     private static HashSet<LocalVariable>? released;
 
+    [ThreadStatic]
+    private static Dictionary<LocalVariable, string>? bindings;
+
     public static LifetimePlan Active => active ?? LifetimePlan.Empty;
 
     public static void Reset()
@@ -73,6 +76,7 @@ internal static class LifetimeLowering
         ending = new HashSet<Statement>(ReferenceEqualityComparer.Instance);
         receivers = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
         released = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+        bindings = new Dictionary<LocalVariable, string>(ReferenceEqualityComparer.Instance);
         return new Body();
     }
 
@@ -91,6 +95,7 @@ internal static class LifetimeLowering
         var held = LentValues.Once(statement, Active.Ownership).Select(value => Hold(value, writer)).ToList();
         var repeated = LentValues.Repeated(statement).Select(value => Hold(value, writer)).ToList();
         Locate(LentValues.Located(statement), writer);
+        held.AddRange(Owners(LentValues.Nodes(statement), writer));
 
         if(repeated.Count > 0)
         {
@@ -112,7 +117,59 @@ internal static class LifetimeLowering
         }
 
         Locate(LentValues.Located([root]), writer);
-        return [.. LentValues.Within(root).Select(value => Hold(value, writer))];
+        List<(string Temp, string Flag, IMistType Type)> held = [.. LentValues.Within(root).Select(value => Hold(value, writer))];
+        held.AddRange(Owners(LentValues.Nodes([root]), writer));
+        return held;
+    }
+
+    /// <summary>
+    /// The flags of the pattern variables a statement's expressions hand a value to (<see cref="LifetimePlan.Bound"/>): an
+    /// arm's, declared ahead of the statement so the arm can take the value and release it, and one a test takes as it
+    /// matches, whose value the statement holds in a temporary and releases as its own, since the C# pattern variable is out
+    /// of reach there.
+    /// </summary>
+    private static IEnumerable<(string Temp, string Flag, IMistType Type)> Owners(IEnumerable<object> nodes, CSharpWriter writer)
+    {
+        foreach(var region in nodes.Where(node => node is SwitchArm or IsPatternExpression))
+        {
+            if(!Active.Bound.TryGetValue(region, out var entering))
+            {
+                continue;
+            }
+
+            foreach(var binding in entering.Where(binding => flags?.ContainsKey(binding) == false))
+            {
+                used = true;
+                var flag = BodyEmitter.TemporaryName();
+                writer.WriteLine($"var {flag} = false;");
+                flags![binding] = flag;
+
+                if(region is IsPatternExpression)
+                {
+                    var temp = BodyEmitter.TemporaryName();
+                    writer.WriteLine($"{TypeNameEmitter.EmitInferable(binding.Type)} {temp} = default!;");
+                    bindings![binding] = temp;
+                    yield return (temp, flag, binding.Type);
+                }
+            }
+        }
+    }
+
+    public static string? HeldAs(LocalVariable binding)
+    {
+        return bindings?.GetValueOrDefault(binding);
+    }
+
+    public static string Handing(string? to, string? from)
+    {
+        used = true;
+        return (to, from) switch
+        {
+            ({ } owner, { } holder) => $"MistOwnership.Handing(ref {owner}, ref {holder})",
+            ({ } owner, null) => $"MistOwnership.Taken(true, ref {owner})",
+            (null, { } holder) => $"MistOwnership.Handed(true, ref {holder})",
+            _ => "true",
+        };
     }
 
     private static void Locate(IEnumerable<Expression> values, CSharpWriter writer)
@@ -441,6 +498,39 @@ internal static class LifetimeLowering
             }
 
             writer.WriteBlankLine();
+            writer.WriteLine("public static bool Handing(scoped ref bool to, scoped ref bool from)");
+            using(writer.Block())
+            {
+                writer.WriteLine("to |= from;");
+                writer.WriteLine("from = false;");
+                writer.WriteLine("return true;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static bool Bound<T>(T value, out T slot)");
+            using(writer.Block())
+            {
+                writer.WriteLine("slot = value;");
+                writer.WriteLine("return true;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public delegate void Release<TValue>(TValue value) where TValue : allows ref struct;");
+            writer.WriteBlankLine();
+            writer.WriteLine("public static TResult Ending<TResult, TValue>(TResult result, TValue value, ref bool owned, Release<TValue> release) where TResult : allows ref struct where TValue : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("if (owned)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("owned = false;");
+                    writer.WriteLine("release(value);");
+                }
+
+                writer.WriteLine("return result;");
+            }
+
+            writer.WriteBlankLine();
             writer.WriteLine("public static T Present<T>(T value, out T present)");
             using(writer.Block())
             {
@@ -463,6 +553,7 @@ internal static class LifetimeLowering
             ending = null;
             receivers = null;
             released = null;
+            bindings = null;
         }
     }
 

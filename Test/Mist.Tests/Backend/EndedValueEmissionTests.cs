@@ -28,7 +28,7 @@ public sealed class EndedValueEmissionTests
         var emitted = Emitted(HandBuiltModel.Block(Declare(c, f.New(4)), Run(Replace(Ref(c), f.New(7))), Run(f.Call(f.Peek, Ref(c)))));
 
         Assert.Matches(
-            @"Token (?<t>__e\d+) = default!;\s*var (?<f>__e\d+) = false;\s*try\s*\{\s*MistOwnership\.Taken\(\k<t> = .*MistExchange\.Replace<Token>\(new Token\(7\), ref c\).*, ref \k<f>\);\s*\}\s*finally\s*\{\s*if \(\k<f>\)\s*\{\s*\k<t>\.Drop\(\);\s*\}\s*\}\s*Sink\.Peek\(c\);",
+            @"Token (?<t>__e\d+) = default!;\s*var (?<f>__e\d+) = false;\s*try\s*\{\s*MistOwnership\.Taken\(\k<t> = .*MistExchange\.Replace<Token>\(new Token\(7\), ref c\).*, ref \k<f>\);\s*\}\s*finally\s*\{\s*if \(\k<f>\)\s*\{\s*\k<f> = false; \k<t>\.Drop\(\);\s*\}\s*\}\s*Sink\.Peek\(c\);",
             emitted);
     }
 
@@ -147,7 +147,7 @@ public sealed class EndedValueEmissionTests
         var emitted = Emitted(HandBuiltModel.Block(Declare(pending, f.Call(produce)), Run(Replace(Ref(pending), f.Call(produce))), Run(f.Call(f.Peek, f.New(1)))));
 
         Assert.Matches(
-            @"MistOwnership\.Taken\((?<t>__e\d+) = .*MistExchange\.Replace<.*?>\(Sink\.Produce\(\), ref pending\).*, ref (?<f>__e\d+)\);\s*\}\s*finally\s*\{\s*if \(\k<f>\)\s*\{\s*await \k<t>;\s*\}\s*\}\s*Token __e\d+ = default!;[\s\S]*Sink\.Peek",
+            @"MistOwnership\.Taken\((?<t>__e\d+) = .*MistExchange\.Replace<.*?>\(Sink\.Produce\(\), ref pending\).*, ref (?<f>__e\d+)\);\s*\}\s*finally\s*\{\s*if \(\k<f>\)\s*\{\s*\k<f> = false; await \k<t>;\s*\}\s*\}\s*Token __e\d+ = default!;[\s\S]*Sink\.Peek",
             emitted);
     }
 

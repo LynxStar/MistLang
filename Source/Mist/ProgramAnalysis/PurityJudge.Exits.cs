@@ -123,18 +123,21 @@ internal static partial class PurityJudge
                 }
             }
 
-            foreach(var (branch, binding) in planned().Bound.Where(bound => planned().ReleaseOf(bound.Value) != LifetimeRelease.None))
+            foreach(var (region, bindings) in planned().Bound.Select(pair => (pair.Key, pair.Value)))
             {
-                foreach(var (drop, isAwait) in Drops(binding.Type, awaitable: false, []))
+                foreach(var binding in bindings.Where(binding => planned().ReleaseOf(binding) != LifetimeRelease.None))
                 {
-                    yield return new ExitDrop(binding.Name, drop, branch.Node, isAwait);
+                    foreach(var (drop, isAwait) in Drops(binding.Type, awaitable: false, []))
+                    {
+                        yield return new ExitDrop(binding.Name, drop, NodeOf(region) ?? binding.DeclarationNode!, isAwait);
+                    }
                 }
             }
         }
 
         foreach(var node in nodes)
         {
-            if(LentValues.TestedTemporary(node) is { } tested)
+            foreach(var tested in LentValues.CarriersOf(node).Where(carrier => LentValues.ResultCarrierOf(node) is null))
             {
                 foreach(var (drop, isAwait) in Drops(tested.Type, awaitable: false, []))
                 {
@@ -192,6 +195,15 @@ internal static partial class PurityJudge
             }
         }
 
+        if(owning is { DeclaringType: { } spent, DeclarationNode: { } spentAt } spender && LifetimeOwners.SpendsThis(spender)
+            && planned().ReleaseOf(spender) != LifetimeRelease.None)
+        {
+            foreach(var (drop, isAwait) in Drops(spent, awaitable: false, []))
+            {
+                yield return new ExitDrop("this", drop, spentAt, isAwait);
+            }
+        }
+
         var (parameters, at) = ParametersOf(root, member);
 
         if(at is null)
@@ -214,6 +226,17 @@ internal static partial class PurityJudge
                 }
             }
         }
+    }
+
+    private static SyntaxNode? NodeOf(object region)
+    {
+        return region switch
+        {
+            Expression expression => expression.Node,
+            SwitchArm arm => arm.Node,
+            Block block => block.Node,
+            _ => null,
+        };
     }
 
     private static object? StartOf(object root)

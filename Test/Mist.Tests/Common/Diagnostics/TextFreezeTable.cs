@@ -216,6 +216,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.OwnedMemberBoundByPattern|absent:scrutinee"] = "This pattern binds 'arg0', an owned value inside the tested value; a pattern lends only the whole value. Take the member with ':=' or '=:'.",
         ["ProgramAnalysisDiagnostics.MovingPatternSourceNotOwner"] = "'is owned' moves only an owned local, an owned parameter or a temporary; the tested value 'arg0' is arg1.",
         ["ProgramAnalysisDiagnostics.MovingPatternSourceNotOwner|absent:scrutinee"] = "'is owned' moves only an owned local, an owned parameter or a temporary; the tested value is arg1.",
+        ["ProgramAnalysisDiagnostics.GuardEndsTestedValue"] = "This guard would arg0 'arg1' while a later arm still tests it, so that arm would bind a value that has ended. Make the change outside the switch.",
         ["ProgramAnalysisDiagnostics.FieldInComputedProperty"] = "'field' cannot be used in computed property 'arg0': a property whose only accessor is a get with a body has no backing field.",
         ["ProgramAnalysisDiagnostics.PureScopeWrites"] = "Cannot write arg0 from arg1: arg2.",
         ["ProgramAnalysisDiagnostics.PureScopeReadsMutable"] = "Cannot read arg0 from arg1: arg2.",

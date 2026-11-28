@@ -61,9 +61,15 @@ internal sealed partial class LifetimeFragments
     {
         var diagnostics = new DiagnosticBag();
         var context = Model.Context(new OwnershipAnalyzer(), diagnostics, body);
-        var declarations = BodyWalker.DescendantsAndSelf(body).OfType<Block>()
-            .SelectMany(block => block.Statements.OfType<LocalDeclarationStatement>().Select(declaration => (declaration.Local, Block: block)))
-            .ToDictionary(pair => pair.Local, object (pair) => pair.Block);
+        var declarations = PatternBindings.Homes(body);
+        foreach(var block in BodyWalker.DescendantsAndSelf(body).OfType<Block>())
+        {
+            foreach(var declaration in block.Statements.OfType<LocalDeclarationStatement>())
+            {
+                declarations[declaration.Local] = block;
+            }
+        }
+
         var parents = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
         foreach(var parent in BodyWalker.DescendantsAndSelf(body))
         {

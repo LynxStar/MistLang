@@ -69,7 +69,7 @@ public sealed class LentLocationBodyEmissionTests
         var member = g.F.Body(g.Car, "M", ThisTier.Borrowed, Run(Pass(stamp, New(ticket))));
 
         var held = dropped
-            ? @"^Ticket (__e\d+) = default!;\nvar (__e\d+) = false;\ntry\n\{\n    Stamp\(ref MistOwnership\.Lent\(ref \1, new Ticket\(\), ref \2\)\);\n\}\nfinally\n\{\n    if \(\2\)\n    \{\n        \1\.Drop\(\);\n    \}\n\}\n$"
+            ? @"^Ticket (__e\d+) = default!;\nvar (__e\d+) = false;\ntry\n\{\n    Stamp\(ref MistOwnership\.Lent\(ref \1, new Ticket\(\), ref \2\)\);\n\}\nfinally\n\{\n    if \(\2\)\n    \{\n        \2 = false; \1\.Drop\(\);\n    \}\n\}\n$"
             : @"^Ticket (__e\d+) = default!;\nStamp\(ref MistOwnership\.Lent\(ref \1, new Ticket\(\)\)\);\n$";
         Assert.Matches(held, Emit(member));
     }

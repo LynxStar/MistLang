@@ -45,9 +45,9 @@ public sealed class UnionExitDropTests
         var t = f.Local("t");
         var tested = f.Call(f.Making("Open", f.TokenOrText));
 
-        var exit = Assert.Single(PurityJudge.ExitDrops(HandBuiltModel.Block(When(f.Lending(tested, t), HandBuiltModel.Block())), member: null));
+        var exit = Assert.Single(PurityJudge.ExitDrops(HandBuiltModel.Block(When(f.Lending(tested, t), HandBuiltModel.Block())), member: null),
+            exit => exit.Name == "tested value");
 
-        Assert.Equal("tested value", exit.Name);
         Assert.Same(tested.Node, exit.At);
         Assert.Same(TokenDrop, exit.Drop);
     }

@@ -51,13 +51,17 @@ public sealed class UnionLifetimeEmissionTests
             {
                 if (u.AsTokenOrNull is Token t)
                 {
-                    __e1 = false;
+                    var __e2 = false;
+                    MistOwnership.Handing(ref __e2, ref __e1);
                     try
                     {
                     }
                     finally
                     {
-                        t.Drop();
+                        if (__e2)
+                        {
+                            __e2 = false; t.Drop();
+                        }
                     }
                 }
             }
@@ -86,13 +90,25 @@ public sealed class UnionLifetimeEmissionTests
             {
                 if (MistOwnership.Taken(__e1 = Sink.Open(), ref __e2).AsTokenOrNull is Token t)
                 {
+                    var __e3 = false;
+                    MistOwnership.Handing(ref __e3, ref __e2);
+                    try
+                    {
+                    }
+                    finally
+                    {
+                        if (__e3)
+                        {
+                            __e3 = false; t.Drop();
+                        }
+                    }
                 }
             }
             finally
             {
                 if (__e2)
                 {
-                    __e1.Drop();
+                    __e2 = false; __e1.Drop();
                 }
             }
             """.ReplaceLineEndings("\n"),

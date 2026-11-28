@@ -49,27 +49,8 @@ internal static partial class BodyEmitter
 
     private static void EmitScoped(Block block, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var plan = LifetimeLowering.Active;
-
-        if(!plan.Bound.TryGetValue(block, out var binding))
-        {
-            EmitStatements(block.Statements, 0, writer, diagnostics);
-            return;
-        }
-
-        if(plan.Taken.TryGetValue(binding, out var taken) && LifetimeLowering.FlagOf(taken.Holder) is { } handed)
-        {
-            writer.WriteLine($"{handed} = false;");
-        }
-
-        if(plan.ReleaseOf(binding) is LifetimeRelease.None)
-        {
-            EmitStatements(block.Statements, 0, writer, diagnostics);
-            return;
-        }
-
-        var flag = plan.ReleaseOf(binding) is LifetimeRelease.Guarded ? LifetimeLowering.Flag(binding, owned: true, writer) : null;
-        EmitWrapped([(flag, CompletedFirst(binding) + Released(LocalNames.Of(binding), binding.Type))], 0, () => EmitStatements(block.Statements, 0, writer, diagnostics), writer);
+        var held = EnteredOwners(block, writer);
+        EmitWrapped(held, 0, () => EmitStatements(block.Statements, 0, writer, diagnostics), writer);
     }
 
     /// <summary>

@@ -204,7 +204,7 @@ public sealed class TaskReleaseLifetimeTests
         var body = HandBuiltModel.Block(Declare(p, f.Call(f.Producing(f.ValueTask))), When(f.Moving(Ref(p), v), HandBuiltModel.Block()));
         var plan = LocalLifetimes.Plan(body);
 
-        Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(v));
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(v));
         Assert.Same(p, plan.Taken[v].Holder);
         Assert.Equal(LifetimeRelease.Guarded, Release(body, p));
     }

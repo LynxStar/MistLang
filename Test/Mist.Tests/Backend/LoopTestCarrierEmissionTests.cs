@@ -27,7 +27,19 @@ public sealed class LoopTestCarrierEmissionTests
                 {
                     try
                     {
-                        t.Use();
+                        var __e3 = false;
+                        MistOwnership.Handing(ref __e3, ref __e2);
+                        try
+                        {
+                            t.Use();
+                        }
+                        finally
+                        {
+                            if (__e3)
+                            {
+                                __e3 = false; t.Drop();
+                            }
+                        }
                     }
                     finally
                     {
@@ -43,7 +55,7 @@ public sealed class LoopTestCarrierEmissionTests
             {
                 if (__e2)
                 {
-                    __e1.Drop();
+                    __e2 = false; __e1.Drop();
                 }
             }
             """.ReplaceLineEndings("\n"),
@@ -71,10 +83,22 @@ public sealed class LoopTestCarrierEmissionTests
 
                         try
                         {
+                            var __e3 = false;
+                            MistOwnership.Handing(ref __e3, ref __e2);
+                            try
                             {
+                                {
+                                    t.Use();
+                                }
                                 t.Use();
                             }
-                            t.Use();
+                            finally
+                            {
+                                if (__e3)
+                                {
+                                    __e3 = false; t.Drop();
+                                }
+                            }
                         }
                         finally
                         {
@@ -91,7 +115,7 @@ public sealed class LoopTestCarrierEmissionTests
             {
                 if (__e2)
                 {
-                    __e1.Drop();
+                    __e2 = false; __e1.Drop();
                 }
             }
             """.ReplaceLineEndings("\n"),
@@ -120,7 +144,7 @@ public sealed class LoopTestCarrierEmissionTests
             {
                 if (__e2)
                 {
-                    __e1.Drop();
+                    __e2 = false; __e1.Drop();
                 }
             }
             """.ReplaceLineEndings("\n"),

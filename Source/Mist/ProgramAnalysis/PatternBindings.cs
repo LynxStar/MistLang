@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -42,8 +43,8 @@ internal sealed record MoveRights(
 /// pattern variables that inference, lease views and the exchange rules read: a site is <c>Nested</c> under a property,
 /// tuple or list subpattern, and <c>ThroughFields</c> where every subpattern above it reads an instance field, so that a
 /// write through it reaches the scrutinee. A <c>Payload</c> site is the element a Result inspection hands out, which the
-/// Result rules judge. A moving pattern takes no field, even in its type's own <c>Drop()</c>, since 10.3 lists all it may
-/// move. A lease is capped at borrowed, a struct's too: a change through one reaches only its C# copy, which
+/// Result rules judge. A moving pattern takes a field only in its type's own <c>Drop()</c>, which consumes the whole object
+/// (9.2). A lease is capped at borrowed, a struct's too: a change through one reaches only its C# copy, which
 /// <see cref="ReceiverSites"/> refuses.
 /// </summary>
 internal static class PatternBindings
@@ -139,6 +140,64 @@ internal static class PatternBindings
             && OwnedSlots.IsOwnedValue(site.Binding.Type);
     }
 
+    public static bool OwnedByRole(PatternSite site, Func<LocalVariable, Expression?> referent)
+    {
+        return site is { Nested: false, Payload: false, Binding.IsFailed: false } && site.Binding.Type is not ErrorType && OwnedSlots.IsOwnedValue(site.Binding.Type)
+            && (site.Moves || Temporaries.Of(site.Scrutinee, referent) is { Whole: true, Refused: false });
+    }
+
+    public static Dictionary<object, List<LocalVariable>> Entries(object root)
+    {
+        var entries = new Dictionary<object, List<LocalVariable>>(ReferenceEqualityComparer.Instance);
+        var sites = Sites(BodyWalker.DescendantsAndSelf(root).ToList());
+        if(sites.Count == 0)
+        {
+            return entries;
+        }
+
+        var parents = OwnershipAnalyzer.Parents(root);
+        foreach(var site in sites.Where(site => OwnedByRole(site, static _ => null)))
+        {
+            var at = EnterAt(site, parents);
+            if(!entries.TryGetValue(at, out var bound))
+            {
+                entries[at] = bound = [];
+            }
+
+            bound.Add(site.Binding);
+        }
+
+        return entries;
+    }
+
+    public static bool HandsOff(OwnershipFlow.Action action, IMistType type)
+    {
+        return action is OwnershipFlow.Action.Move or OwnershipFlow.Action.Write or OwnershipFlow.Action.Exchange or OwnershipFlow.Action.SlotBorrow
+            || (action == OwnershipFlow.Action.Borrow && ThisTiers.IsValue(type) && OwnedSlots.IsOwnedValue(type));
+    }
+
+    public static bool Entered(PatternSite site, object use, IReadOnlyDictionary<object, object> parents)
+    {
+        var region = EnterAt(site, parents) switch
+        {
+            SwitchArm arm => arm.Result,
+            var entered => entered,
+        };
+
+        var current = use;
+        while(!ReferenceEquals(current, region))
+        {
+            if(!parents.TryGetValue(current, out var parent))
+            {
+                return false;
+            }
+
+            current = parent;
+        }
+
+        return true;
+    }
+
     public static PatternRole Role(PatternSite site, Scrutiny scrutiny, bool declarationRefused, MoveFault? fault = null)
     {
         if(site.Binding.IsFailed || site.Binding.Type is ErrorType || declarationRefused || scrutiny.Refused || site.Payload || fault is not null)
@@ -198,7 +257,7 @@ internal static class PatternBindings
             LocalReferenceExpression { Local: var local } when rights.IsReceiver(local) => "the receiver",
             LocalReferenceExpression { Local: var local } when rights.Owns(local) => null,
             LocalReferenceExpression { Local: var local } => Described(local, rights),
-            var field when rights.Consumable(field) => "a field; in its type's own 'Drop()', move it into an 'owned var' first",
+            var field when rights.Consumable(field) => null,
             FieldReferenceExpression or MemberAccessExpression { Member: FieldResult } => "a field reached through a lease",
             _ => "a value this body does not own",
         };

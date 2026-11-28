@@ -2,7 +2,6 @@ using System.Collections.Immutable;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -121,30 +120,6 @@ internal sealed partial class OwnershipFlow
         }
 
         return Forget(state, storage.Root) with { Values = state.Values.SetItem(storage, values) };
-    }
-
-    private Expression? PatternSource(object pattern)
-    {
-        while(parents.TryGetValue(pattern, out var parent))
-        {
-            switch(parent)
-            {
-                case IsPatternExpression test:
-                    return test.Scrutinee;
-                case SwitchExpression choice:
-                    return choice.Scrutinee;
-                case PropertyPattern property when ReferenceEquals(property.TypeTest, pattern):
-                    pattern = parent;
-                    break;
-                case TypeTestPattern or NegatedPattern or ConjunctionPattern or DisjunctionPattern or SwitchArm:
-                    pattern = parent;
-                    break;
-                default:
-                    return null;
-            }
-        }
-
-        return null;
     }
 
     private State Install(State state, object enterNode)

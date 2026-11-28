@@ -7,7 +7,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
@@ -36,7 +35,8 @@ internal sealed partial class OwnershipFlow(
     LocalOwnership? inferred = null,
     LocalVariable? self = null,
     IReadOnlySet<LocalVariable>? own = null,
-    IReadOnlySet<Expression>? handOuts = null) : IFlowLattice<OwnershipFlow.State>
+    IReadOnlySet<Expression>? handOuts = null,
+    IReadOnlySet<LocalVariable>? moving = null) : IFlowLattice<OwnershipFlow.State>
 {
     private readonly LocalOwnership locals = inferred ?? LocalOwnership.Empty;
 
@@ -53,7 +53,10 @@ internal sealed partial class OwnershipFlow(
         ImmutableDictionary<Block, ImmutableHashSet<object>>.Empty,
         ImmutableDictionary<Place, ImmutableHashSet<object>>.Empty,
         ImmutableDictionary.Create<object, ImmutableHashSet<Pin>>(ReferenceEqualityComparer.Instance),
-        ImmutableDictionary.Create<object, ImmutableHashSet<Loan>>(ReferenceEqualityComparer.Instance));
+        ImmutableDictionary.Create<object, ImmutableHashSet<Loan>>(ReferenceEqualityComparer.Instance))
+    {
+        Unentered = ImmutableDictionary.Create<LocalVariable, ImmutableHashSet<Place>>(ReferenceEqualityComparer.Instance),
+    };
 
     internal enum Lease
     {
@@ -104,7 +107,10 @@ internal sealed partial class OwnershipFlow(
         ImmutableDictionary<Block, ImmutableHashSet<object>> Installed,
         ImmutableDictionary<Place, ImmutableHashSet<object>> Values,
         ImmutableDictionary<object, ImmutableHashSet<Pin>> Pinned,
-        ImmutableDictionary<object, ImmutableHashSet<Loan>> Awaiting);
+        ImmutableDictionary<object, ImmutableHashSet<Loan>> Awaiting)
+    {
+        public ImmutableDictionary<LocalVariable, ImmutableHashSet<Place>> Unentered { get; init; } = ImmutableDictionary.Create<LocalVariable, ImmutableHashSet<Place>>(ReferenceEqualityComparer.Instance);
+    }
 
     public State Entry(SourceRoot root)
     {
@@ -143,7 +149,10 @@ internal sealed partial class OwnershipFlow(
         }
 
         return new State(moved, JoinLeases(left.Leases, right.Leases), left.Complained.Union(right.Complained), MergeValues(left.Installed, right.Installed), JoinValues(left.Values, right.Values),
-            JoinPins(left.Pinned, right.Pinned), JoinAwaiting(left.Awaiting, right.Awaiting));
+            JoinPins(left.Pinned, right.Pinned), JoinAwaiting(left.Awaiting, right.Awaiting))
+        {
+            Unentered = JoinUnentered(left.Unentered, right.Unentered),
+        };
     }
 
     public bool Same(State left, State right)
@@ -156,7 +165,9 @@ internal sealed partial class OwnershipFlow(
             && SameValues(left.Installed, right.Installed)
             && SameValues(left.Values, right.Values)
             && SamePins(left.Pinned, right.Pinned)
-            && SameAwaiting(left.Awaiting, right.Awaiting);
+            && SameAwaiting(left.Awaiting, right.Awaiting)
+            && left.Unentered.Count == right.Unentered.Count
+            && left.Unentered.All(pair => right.Unentered.TryGetValue(pair.Key, out var holders) && pair.Value.SetEquals(holders));
     }
 
     public State Transfer(State state, FlowStep step)
@@ -168,7 +179,7 @@ internal sealed partial class OwnershipFlow(
             state = Settled(state, implicitSelf);
         }
 
-        return Pinning(Awaited(Transferred(state, step), step), step);
+        return Pinning(Awaited(HandOffs(state, Transferred(state, step), step), step), step);
     }
 
     private State Transferred(State state, FlowStep step)
@@ -217,10 +228,10 @@ internal sealed partial class OwnershipFlow(
                 return Install(Settled(state, place), read);
 
             case { Kind: FlowStepKind.Bind, Variable: { } bound }:
-                state = Granted(BindValue(state, bound, PatternSource(step.Node), step.Node), bound);
-                return step.Node is TypeTestPattern { MovesScrutinee: true } && PatternSource(step.Node) is { } scrutinee && Place.Of(scrutinee) is { } taken
-                    ? Move(state, taken, scrutinee)
-                    : state;
+                return Bound(state, bound, step.Node);
+
+            case { Kind: FlowStepKind.Enter, Variable: { } entered }:
+                return state with { Unentered = state.Unentered.Remove(entered) };
 
             case { Kind: FlowStepKind.Introduce, Node: WithBlockStatement introduced, Variable: { } binding }:
                 state = Install(BindValue(state, binding, introduced.Value, introduced), introduced);
@@ -230,7 +241,7 @@ internal sealed partial class OwnershipFlow(
                 return Introduced(state, deconstruction, target);
 
             case { Kind: FlowStepKind.Leave, Node: var key }:
-                state = key is Block block ? ReleaseBinding(LeaveInstallation(state, block), block) : state;
+                state = Unreserved(key is Block block ? ReleaseBinding(LeaveInstallation(state, block), block) : state, key);
 
                 return state with
                 {
@@ -415,7 +426,7 @@ internal sealed partial class OwnershipFlow(
 
     private State Move(State state, Place place, Expression at)
     {
-        return Tracked(place) && !(place is { IsRoot: true, Via.IsEmpty: true } && DeclaredLease(place.Root))
+        return Tracked(place) && !EndsTested(place, at, Action.Move) && !(place is { IsRoot: true, Via.IsEmpty: true } && DeclaredLease(place.Root))
             ? state with { Moved = Without(state.Moved, place).SetItem(place, new Moved(at, Dropped: false)) }
             : state;
     }

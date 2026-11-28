@@ -25,4 +25,15 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("scrutinee", SlotKind.Optional, SlotKind.Name), new Slot("kind", SlotKind.Enum)],
         Related: [DiagnosticNumber.Mint("MIST0584")]);
+
+    public static readonly MistDiagnostic GuardEndsTestedValue = new(
+        DiagnosticNumber.Mint("MIST0593"),
+        Title: "Guard ends a tested value",
+        Template: "This guard would {action} '{place}' while a later arm still tests it, so that arm would bind a value that has ended. Make the change outside the switch.",
+        Description: "A switch tests its arms in order, and a guard runs before the arms after it. A guard that moves, changes or lends the slot of the tested value, or of what its arm's 'is owned' or temporary binding owns, ends that value on the path where the guard fails, and a later arm would then test or bind a value that no longer exists. Make the change in the arm's result, or outside the switch.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("action", SlotKind.Enum), new Slot("place", SlotKind.Name)],
+        Related: [DiagnosticNumber.Mint("MIST0227")]);
 }

@@ -2,12 +2,13 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Flow;
 
 /// <summary>
-/// The caller holds a fresh linear value lent to a frozen or borrowed parameter, or tested by a pattern,
+/// The caller holds a fresh linear value lent to a frozen or borrowed parameter, tested by a pattern or read through a field,
 /// until the statement ends, or the declaration's scope ends. Loop conditions and steps lend afresh each run and release
 /// the last loan as the body begins.
 /// </summary>
@@ -112,6 +113,16 @@ internal static class LentValues
         return RepeatedRoots(statement).Any(root => PatternBindings.Sites(BodyWalker.DescendantsAndSelf(root)).Count != 0);
     }
 
+    public static IEnumerable<object> Nodes(Statement statement)
+    {
+        return Walked([.. Roots(statement), .. RepeatedRoots(statement)]);
+    }
+
+    public static IEnumerable<object> Nodes(IReadOnlyList<Expression> roots)
+    {
+        return Walked(roots);
+    }
+
     private static IReadOnlyList<Expression> RepeatedRoots(Statement statement)
     {
         return statement switch
@@ -156,19 +167,27 @@ internal static class LentValues
                 ? carrier : null;
     }
 
-    public static Expression? TestedTemporary(object node)
+    /// <summary>
+    /// The temporaries a statement holds for an expression that only reads them: a tested temporary, which a pattern variable
+    /// takes only where its region is entered (<see cref="Temporaries"/>), and the value under a field read, which the read
+    /// leaves whole. Each is released once, when the statement ends.
+    /// </summary>
+    public static IEnumerable<Expression> CarriersOf(object node)
     {
-        var scrutinee = node switch
+        if(ResultCarrierOf(node) is { } result)
         {
-            IsPatternExpression test => test.Scrutinee,
-            SwitchExpression choice => choice.Scrutinee,
-            _ => null,
+            return [result];
+        }
+
+        var carriers = node switch
+        {
+            IsPatternExpression test => Temporaries.Of(test.Scrutinee, static _ => null).Carriers,
+            SwitchExpression choice => Temporaries.Of(choice.Scrutinee, static _ => null).Carriers,
+            MemberAccessExpression { Member: FieldResult, Receiver: var receiver } when LocalOwnership.Fresh(Rules.OwnershipAnalyzer.Unwrapped(receiver)) => [receiver],
+            _ => [],
         };
 
-        return scrutinee is not null && Rules.OwnershipAnalyzer.Unwrapped(scrutinee) is var tested
-            && (tested is InvocationExpression or NewExpression or ReplaceExpression { IsTake: false } || (tested is CloneExpression clone && !LocalOwnership.IsElided(clone)))
-            && ResultTypes.Of(scrutinee.Type) is null && ResultTransfers.Inspection(scrutinee.Type) is null && LocalLifetimes.IsTracked(scrutinee.Type)
-                ? scrutinee : null;
+        return carriers.Where(carrier => ResultTypes.Of(carrier.Type) is null && ResultTransfers.Inspection(carrier.Type) is null && LocalLifetimes.IsTracked(carrier.Type));
     }
 
     private static Dictionary<object, object> ParentsOf(IReadOnlyList<Expression> roots, Statement? statement)
@@ -217,10 +236,7 @@ internal static class LentValues
             }
 
             lent.AddRange(Of(node).Select(found => found.Value));
-            if((ResultCarrierOf(node) ?? TestedTemporary(node)) is { } carrier && !lent.Contains(carrier))
-            {
-                lent.Add(carrier);
-            }
+            lent.AddRange(CarriersOf(node).Where(carrier => !lent.Contains(carrier)).ToList());
         }
 
         return lent;

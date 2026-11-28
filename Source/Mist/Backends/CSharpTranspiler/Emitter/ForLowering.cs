@@ -8,7 +8,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// A for loop with a clause that needs statements run ahead of it, which none of C#'s three clauses can hold. It
 /// becomes its initializer and a <c>while (true)</c> that tests the condition at the top and runs the step after
 /// the body, each clause with its statements in front of it. The step can follow the body only because Mist has
-/// no <c>continue</c>: every way out of the body except its end also leaves the loop, as it leaves the for.
+/// no <c>continue</c>: every way out of the body except its end also leaves the loop, as it leaves the for. A pattern
+/// variable the condition binds lives through the body and the step, so it is released after both.
 /// </summary>
 internal static class ForLowering
 {
@@ -23,6 +24,7 @@ internal static class ForLowering
 
         return !initializer.IsEmpty
             || LifetimeLowering.Renewed(loop).Count != 0
+            || (loop.Iterator is not null && BodyEmitter.EntersAt(loop.Body))
             || !UnitHoisting.Plan(loop.Condition).IsEmpty
             || !UnitHoisting.Plan(loop.Iterator, discarded: true).IsEmpty
             ;
@@ -46,7 +48,7 @@ internal static class ForLowering
                     GuardChain.EmitBreaks(GuardChain.Split(condition), writer, diagnostics);
                 }
 
-                BodyEmitter.EmitEnding(loop, () =>
+                BodyEmitter.EmitEnding(loop, () => BodyEmitter.EmitEntered(loop.Body, () =>
                 {
                     using(writer.Block())
                     {
@@ -57,7 +59,7 @@ internal static class ForLowering
                     {
                         BodyEmitter.EmitSequenced(iterator, null, writer, diagnostics);
                     }
-                }, writer);
+                }, writer), writer);
             }
         }
     }

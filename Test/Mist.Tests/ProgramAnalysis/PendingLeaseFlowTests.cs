@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -350,6 +351,35 @@ public sealed class PendingLeaseFlowTests
     public void ATaskInAPositionOfTheWrongTypeIsLeftToTheTypeRule()
     {
         Assert.Empty(Flow(Declare(e, New(f.Engine)), Declare(Local("x", f.Int32), Pass(work, Ref(e))), Run(CallOn(Ref(e), f.Rev))));
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, "MIST0229")]
+    public void AMovingPatternTakesALendingTaskWithItsLoans(bool lenderUsedFirst, string? expected)
+    {
+        var valueTask = ValueTask();
+        var worker = new AbstractType("Worker", "Probe", new Scope(null), null, null);
+        var slot = new Method("Work", valueTask, [Tiered("e", f.Engine, OwnershipKind.Borrowed)], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = worker, ReturnOwnership = OwnershipKind.Owned };
+        var t = Local("t", valueTask, infers: true);
+        var u = Local("u", valueTask, OwnershipKind.Owned);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(t), new TypeTestPattern(HandBuiltModel.Node(), valueTask, u) { MovesScrutinee = true }, f.Model.Type("Boolean"));
+        Statement used = Run(CallOn(Ref(e, 37), f.Rev, 37));
+        Statement awaited = Run(Await(Ref(u)));
+        var branch = new IfStatement(test, HandBuiltModel.Block(lenderUsedFirst ? [used, awaited] : [awaited, used]), null);
+
+        var found = Flow(Declare(e, New(f.Engine)), Declare(t, Pass(slot, Ref(e))), branch);
+
+        Assert.Equal(expected is null ? [] : [expected], found.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Fact]
+    public void ATypeTestThatOnlyLendsATaskLeavesItsLoansWithItsHolder()
+    {
+        var t = Local("t", task);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(t), new TypeTestPattern(HandBuiltModel.Node(), task, Local("u", task)), f.Model.Type("Boolean"));
+
+        Assert.Empty(Flow(Declare(e, New(f.Engine)), Declare(t, Pass(work, Ref(e))), new IfStatement(test, HandBuiltModel.Block(), null), Run(Await(Ref(t))), Run(CallOn(Ref(e), f.Rev))));
     }
 
     private IMistType ValueTask()

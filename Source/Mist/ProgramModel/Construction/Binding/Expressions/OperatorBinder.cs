@@ -517,7 +517,8 @@ internal static partial class OperatorBinder
             context.ProgramModel.ConstructorConstraintClosures.RecordMethod(selected.Declaration, arguments, selected.Closing, node, ctx.Scope);
         }
 
-        var operands = ImplicitConversions.AtParameters([left, right], selected?.Declaration, selected?.ParameterTypes, interner);
+        var operands = OwnedProvenance.Lent(
+            context.ProgramModel.Clones, ImplicitConversions.AtParameters([left, right], selected?.Declaration, selected?.ParameterTypes, interner), selected?.Declaration.ParametersList);
 
         return new BinaryExpression(node, operands[0], op, operands[1], choice.Type ?? ErrorType.Instance)
         {
@@ -604,7 +605,9 @@ internal static partial class OperatorBinder
             context.ProgramModel.ConstructorConstraintClosures.RecordMethod(selected.Declaration, arguments, selected.Closing, node);
         }
 
-        var converted = ImplicitConversions.AtParameters([operand], selected?.Declaration, selected?.ParameterTypes, context.ProgramModel.TypeInterner);
+        var converted = OwnedProvenance.Lent(
+            context.ProgramModel.Clones, ImplicitConversions.AtParameters([operand], selected?.Declaration, selected?.ParameterTypes, context.ProgramModel.TypeInterner),
+            selected?.Declaration.ParametersList);
 
         return new UnaryExpression(node, op, converted[0], type ?? ErrorType.Instance)
         {

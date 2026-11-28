@@ -580,7 +580,7 @@ internal static partial class BodyEmitter
         Expression argument, Parameter? parameter, IMistType? closedTarget,
         CSharpWriter writer, DiagnosticBag diagnostics, Method? callee)
     {
-        if(EmitLocated(argument, parameter, writer, diagnostics))
+        if(EmitLocated(argument, parameter, writer, diagnostics) || EmitLentCopy(argument, parameter, writer, diagnostics))
         {
             return;
         }
@@ -629,7 +629,7 @@ internal static partial class BodyEmitter
     {
         using var hoisted = EmitHoisted(localDecl.Initializer, writer, diagnostics);
         var local = localDecl.Local;
-        var lease = LeaseLocation(local);
+        var lease = LeaseLocation(localDecl);
         var refKeyword = lease ?? RefKeywords.For(local.IsRef, local.IsReadonly);
 
         var typeName = $"{refKeyword}{TypeNameEmitter.EmitInferable(local.Type)}";
@@ -1357,11 +1357,11 @@ internal static partial class BodyEmitter
                 // expression inside them and reach the model as nothing, so `(double)(a / b)` arrives as
                 // a cast of a division, which C# would read back bare as a division of a cast; and C#
                 // reads `(Kelvin)-a` as a subtraction unless the type is a keyword.
-                writer.Append($"(({TypeNameEmitter.Emit(cast.Type)})({CastLowering.Argument(cast, Render(cast.Operand, diagnostics))}))");
+                writer.Append($"(({TypeNameEmitter.Emit(cast.Type)})({CastLowering.Argument(cast, LentOperand(cast.Operator, cast.Operand, diagnostics))}))");
                 break;
 
             case ImplicitConversionExpression conversion:
-                writer.Append(CastLowering.Implicit(conversion, Render(conversion.Operand, diagnostics)));
+                writer.Append(CastLowering.Implicit(conversion, LentOperand(conversion.Operator, conversion.Operand, diagnostics)));
                 break;
 
             case AsExpression asExpression:

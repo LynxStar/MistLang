@@ -106,6 +106,30 @@ public sealed class FactFlowTests
     }
 
     [Theory]
+    [InlineData("borrowed", false, "MIST0272")]
+    [InlineData("frozen", false, null)]
+    [InlineData("borrowed", true, "MIST0272")]
+    [InlineData("frozen", true, null)]
+    public void ALendByLocationForgetsWhatWasKnownOfTheLentStruct(string tier, bool looped, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var ticket = (ConcreteType)LendingConventionTests.Type("linear struct");
+        var count = new Field("N", h.Int, default, new MemberModifiers { IsReadonly = true }) { DeclaringType = ticket };
+        ticket.FieldsList.Add(count);
+        var t = HandBuiltRefinements.Local(ticket, "t");
+        var read = OwnedSlotFragments.Access(t, count);
+        var method = new Method("Punch", h.Int, [LendingConventionTests.Declared(ticket, tier)], new MemberModifiers { IsStatic = true, IsReadonly = true });
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method), [t], h.Int, method, [ticket]);
+        var made = new NewExpression(HandBuiltModel.Node(), ticket, [], constructor: null, initializer: [], parameterTypes: null);
+        var need = HandBuiltRefinements.Need(read, h.Refine(h.Int, ComparisonKind.GreaterThanOrEqual, 0L));
+        var flag = HandBuiltRefinements.Local(h.Bool, "flag");
+        var body = HandBuiltModel.Block(HandBuiltRefinements.Give(t, made), HandBuiltRefinements.If(h.Binary(read, BinaryOperatorKind.GreaterThanOrEqual, h.Literal(0L)),
+            looped ? new WhileStatement(flag, HandBuiltModel.Block(need, HandBuiltRefinements.Evaluate(call))) : HandBuiltModel.Block(HandBuiltRefinements.Evaluate(call), need)));
+
+        Assert.Equal(expected, h.Built.Analyze(new RefinementAnalyzer(), body).SingleOrDefault()?.Number.Value);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void CompoundAssignmentRecordsTheOldValueOnlyWhenTheSumFits(bool bounded)

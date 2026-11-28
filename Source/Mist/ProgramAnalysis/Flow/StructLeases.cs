@@ -20,12 +20,13 @@ internal enum StructLease
 
 /// <summary>
 /// What a struct-typed lease local is (ownership-v3 Requirement 7.1). A <c>linear</c> or <c>affine</c> struct is never copied,
-/// so a borrowed lease of one is its lender's storage location, and a readonly-ref lease whose lender changes while it is live
-/// reads that location too. Any other struct is a copy: a lease that needs more than its copy grants is an owned clone, a
-/// construction (6.6), so its writes stay on the copy. A location form is Capped where the C# backend cannot hold the location
-/// in a <c>ref</c> local: one initializer naming storage by fields, outside any closure, and not a field of a struct's own
-/// <c>this</c>, which is the receiver's location only under Requirement 7.2. A Capped lease keeps the copy's tier cap, so a
-/// write it would need is refused.
+/// so a borrowed lease of one, inferred or declared, is its lender's storage location, and an inferred readonly-ref lease whose
+/// lender changes while it is live reads that location too. Any other struct is a copy: a lease that needs more than its copy
+/// grants, or whose lender changes under it, is an owned clone, a construction (6.6), so its writes stay on the copy. A location
+/// form is Capped where the C# backend cannot hold the location in a <c>ref</c> local: one initializer naming storage by
+/// fields, outside any closure, and not a field of a struct's own <c>this</c>, which is the receiver's location only under
+/// Requirement 7.2. A Capped inferred lease keeps the copy's tier cap, so a write it would need is refused, and a Capped
+/// declared one is refused where it is declared.
 /// </summary>
 internal static class StructLeases
 {
@@ -40,21 +41,42 @@ internal static class StructLeases
         {
             ThisTier.Owned or ThisTier.None => null,
             ThisTier.Borrowed when LendingConvention.Located(local.Type) => StructLease.Location,
-            ThisTier.ReadonlyRef when ownership.ReadsLive(local) => StructLease.ReadonlyLocation,
+            ThisTier.ReadonlyRef when LendingConvention.Located(local.Type) && ownership.ReadsLive(local) => StructLease.ReadonlyLocation,
             _ => StructLease.Copy,
         };
     }
 
-    public static bool Locates(LocalVariable local, LocalOwnership ownership)
+    public static StructLease? Of(LocalDeclarationStatement declaration, LocalOwnership ownership)
     {
-        return Of(local, ownership) is StructLease.Location or StructLease.ReadonlyLocation;
+        if(!IsDeclaredLease(declaration.Local))
+        {
+            return Of(declaration.Local, ownership);
+        }
+
+        return DeclaredCapped(declaration, ownership) ? null : StructLease.Location;
+    }
+
+    public static bool Locates(LocalDeclarationStatement declaration, LocalOwnership ownership)
+    {
+        return Of(declaration, ownership) is StructLease.Location or StructLease.ReadonlyLocation;
+    }
+
+    public static bool IsDeclaredLease(LocalVariable local)
+    {
+        return local is { InfersOwnership: false, Ownership: OwnershipKind.Borrowed, IsRef: false, Parameter: null } && ThisTiers.IsValue(Requirement.Unrefined(local.Type))
+            && LendingConvention.Located(local.Type);
+    }
+
+    public static bool DeclaredCapped(LocalDeclarationStatement declaration, LocalOwnership ownership)
+    {
+        return declaration.Initializer is not { } initializer || Capped(declaration.Local, [initializer], declaration, ownership.IsCaptured(declaration.Local));
     }
 
     public static bool Holds(Block body)
     {
-        var declarations = BodyWalker.DescendantsAndSelf(body).OfType<LocalDeclarationStatement>()
-            .Where(declaration => ThisTiers.IsValue(Requirement.Unrefined(declaration.Local.Type)) && LocalOwnership.IsCandidate(declaration.Local)).ToList();
-        return declarations.Count != 0 && LocalOwnership.For(body) is var ownership && declarations.Exists(declaration => Locates(declaration.Local, ownership));
+        var declarations = BodyWalker.DescendantsAndSelf(body).OfType<LocalDeclarationStatement>().Where(declaration => ThisTiers.IsValue(Requirement.Unrefined(declaration.Local.Type))
+            && (LocalOwnership.IsCandidate(declaration.Local) || IsDeclaredLease(declaration.Local))).ToList();
+        return declarations.Count != 0 && LocalOwnership.For(body) is var ownership && declarations.Exists(declaration => Locates(declaration, ownership));
     }
 
     public static bool Capped(LocalVariable local, IReadOnlyList<Expression> values, Statement? home, bool captured)

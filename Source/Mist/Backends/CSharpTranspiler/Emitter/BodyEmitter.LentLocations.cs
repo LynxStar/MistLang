@@ -2,10 +2,11 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -46,13 +47,37 @@ internal static partial class BodyEmitter
         return true;
     }
 
-    private static string? LeaseLocation(LocalVariable local)
+    private static bool EmitLentCopy(Expression argument, Parameter? parameter, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        return LifetimeLowering.Active.Ownership is { } ownership ? StructLeases.Of(local, ownership) switch
+        if(parameter is null || !LendingConvention.LendsCopy(parameter, argument.Type) || FreshLeaves.All(argument))
+        {
+            return false;
+        }
+
+        writer.Append(LifetimeLowering.LendCopy());
+        EmitExpression(argument, writer, diagnostics);
+        writer.Append(")");
+        return true;
+    }
+
+    private static string LentOperand(CastOperator? conversion, Expression operand, DiagnosticBag diagnostics)
+    {
+        if(conversion is null || CloneDemand.Clones is not { } clones || !LendingConvention.ClonesOperand(conversion.SourceParameter, operand, clones))
+        {
+            return Render(operand, diagnostics);
+        }
+
+        var counter = 0;
+        return StructCopyEmitter.Copy(RenderAt(operand, PostfixPrecedence, diagnostics), OwnedStructCopies.Of(operand.Type, clones), clones, ref counter);
+    }
+
+    private static string? LeaseLocation(LocalDeclarationStatement declaration)
+    {
+        return StructLeases.Of(declaration, LifetimeLowering.Active.Ownership ?? LocalOwnership.Empty) switch
         {
             StructLease.Location => "ref ",
             StructLease.ReadonlyLocation => "ref readonly ",
             _ => null,
-        } : null;
+        };
     }
 }

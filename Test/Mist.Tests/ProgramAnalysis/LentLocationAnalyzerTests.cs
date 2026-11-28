@@ -1,6 +1,8 @@
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -13,7 +15,8 @@ namespace Mist.Tests.ProgramAnalysis;
 /// <summary>
 /// <see cref="SlotBorrowAnalyzer"/> reports each backend shortfall of lending by location once, where it is written: an
 /// argument the backend cannot take a reference to, an assignment that would overwrite the caller's value, a declaration C#
-/// gives no <c>ref</c>, and a location an async member would hold across an await.
+/// gives no <c>ref</c>, and a location an async member would hold across an await; and <see cref="PositionAnalyzer"/> refuses
+/// readonly storage lent by location as it refuses it for a <c>ref</c>.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class LentLocationAnalyzerTests
@@ -43,13 +46,33 @@ public sealed class LentLocationAnalyzerTests
         Assert.Empty(model.Analyze(new SlotBorrowAnalyzer(), body));
     }
 
-    [Fact]
-    public void AssigningAByLocationParameterIsReportedOnce()
+    [Theory]
+    [InlineData(true, "MIST0207")]
+    [InlineData(false, null)]
+    public void AReadonlyLocalLentByLocationIsReportedOnceAsReadonlyStorage(bool isReadonly, string? expected)
+    {
+        var punch = Static("Punch", Ticket, Tiered("t", Ticket, OwnershipKind.Borrowed));
+        var held = new LocalVariable("t", Ticket) { Ownership = OwnershipKind.Owned, IsReadonly = isReadonly };
+        var body = HandBuiltModel.Block(Run(Pass(punch, Ref(held, 37))));
+
+        var found = model.Analyze(new PositionAnalyzer(), body);
+        Assert.Equal(expected, found.SingleOrDefault()?.Number.Value);
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+    }
+
+    [Theory]
+    [InlineData("=")]
+    [InlineData("+=")]
+    public void AssigningAByLocationParameterIsReportedOnce(string written)
     {
         var parameter = Tiered("t", Ticket, OwnershipKind.Borrowed);
-        var body = HandBuiltModel.Block(Run(Assign(Ref(Bound(parameter), 37), Ref(Local("u", Ticket)))));
+        Expression assignment = written == "=" ? Assign(Ref(Bound(parameter), 37), Ref(Local("u", Ticket)))
+            : new CompoundAssignmentExpression(HandBuiltModel.Node(), Ref(Bound(parameter), 37), BinaryOperatorKind.Add, Ref(Local("u", Ticket)), Ticket, @operator: null, IncrementForm.None);
+        var body = HandBuiltModel.Block(Run(assignment));
 
-        Assert.Equal("MIST0582", Assert.Single(model.Analyze(new SlotBorrowAnalyzer(), body)).Number.Value);
+        var found = Assert.Single(model.Analyze(new SlotBorrowAnalyzer(), body));
+        Assert.Equal("MIST0582", found.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(found.Location).Offset);
     }
 
     [Fact]
@@ -69,10 +92,23 @@ public sealed class LentLocationAnalyzerTests
     public void AnOperatorTakingALocationIsReportedAtEachParameter()
     {
         var holder = HandBuiltModel.OwnedClass("Ops");
-        holder.OperatorsList.Add(new Operator(OperatorKind.EqualEqual, Ticket, [Tiered("a", Ticket, OwnershipKind.Borrowed), Tiered("b", Ticket, OwnershipKind.Borrowed)], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = holder });
+        var a = new Parameter("a", Ticket, new ParameterModifier(false, false, OwnershipKind.Borrowed)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(37) };
+        var b = new Parameter("b", Ticket, new ParameterModifier(false, false, OwnershipKind.Borrowed)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(41) };
+        holder.OperatorsList.Add(new Operator(OperatorKind.EqualEqual, Ticket, [a, b], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = holder });
 
-        Assert.All(model.Analyze(new SlotBorrowAnalyzer(), HandBuiltModel.Block(), types: [holder]), found => Assert.Equal("MIST0582", found.Number.Value));
-        Assert.Equal(2, model.Analyze(new SlotBorrowAnalyzer(), HandBuiltModel.Block(), types: [holder]).Count);
+        var found = model.Analyze(new SlotBorrowAnalyzer(), HandBuiltModel.Block(), types: [holder]);
+        Assert.All(found, diagnostic => Assert.Equal("MIST0582", diagnostic.Number.Value));
+        Assert.Equal([37, 41], found.Select(diagnostic => Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+    }
+
+    [Fact]
+    public void ABorrowedOptionalOfALinearStructIsNotReportedWhereItIsDeclared()
+    {
+        var holder = HandBuiltModel.OwnedClass("Ops");
+        var optional = LendingConventionTests.Type("optional linear struct");
+        holder.MethodsList.Add(new Method("Look", Ticket, [Tiered("t", optional, OwnershipKind.Borrowed)], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = holder });
+
+        Assert.Empty(model.Analyze(new SlotBorrowAnalyzer(), HandBuiltModel.Block(), types: [holder]));
     }
 
     [Fact]

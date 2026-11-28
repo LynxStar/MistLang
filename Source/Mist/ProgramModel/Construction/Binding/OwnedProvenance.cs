@@ -120,6 +120,13 @@ internal static class OwnedProvenance
         return adjusted;
     }
 
+    public static IReadOnlyList<Expression> Lent(CloneDerivation clones, IReadOnlyList<Expression> operands, IReadOnlyList<Parameter>? parameters)
+    {
+        return parameters is null ? operands : [.. operands.Select((operand, i) => i < parameters.Count && LendsClone(clones, parameters[i], parameters[i].Modifier, operand)
+            ? new CloneExpression(operand.Node, operand, copiesOwnedFields: true)
+            : operand)];
+    }
+
     private static bool LendsClone(CloneDerivation clones, Parameter parameter, ParameterModifier taken, Expression argument)
     {
         return taken is { IsRef: false, Ownership: OwnershipKind.Borrowed } && parameter.Modifier.Ownership == OwnershipKind.Borrowed

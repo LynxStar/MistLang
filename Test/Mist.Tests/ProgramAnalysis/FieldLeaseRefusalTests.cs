@@ -116,6 +116,18 @@ public sealed class FieldLeaseRefusalTests
         Assert.Equal(37, Assert.IsType<SourceRange>(found[0].Location).Offset);
     }
 
+    [Fact]
+    public void ABareRefLendOfAHolderWhoseFieldIsLeasedIsLeftToTheRefusalOfItsDeclaration()
+    {
+        var pass = Static("Pass", g.F.Void, Tiered("c", g.Car, OwnershipKind.Unrestricted, isRef: true));
+        var d = Local("d", g.Car, OwnershipKind.Owned);
+        var s = Local("s", g.F.Engine, infers: true);
+        var member = g.F.Body(g.Car, "M", null, Declare(d, New(g.Car)), Declare(s, Into(s, Access(Ref(d), g.Spare))), Run(Pass(pass, Ref(d, 37))), Run(Pass(g.Look, Ref(s))));
+        using var entered = g.Entered();
+
+        Assert.Empty(g.Diagnose(member.Body!, member));
+    }
+
     [Theory]
     [InlineData("stores the ancestor", "MIST0234")]
     [InlineData("calls a member that writes the field", "MIST0235")]

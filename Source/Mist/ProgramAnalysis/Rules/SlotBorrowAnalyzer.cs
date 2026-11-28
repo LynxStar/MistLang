@@ -58,11 +58,10 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
             }
         }
 
-        JudgeDeclarations(context);
-        JudgeLends(context);
+        JudgeLends(context, JudgeDeclarations(context));
     }
 
-    private static void JudgeDeclarations(AnalysisContext context)
+    private static HashSet<LocalVariable> JudgeDeclarations(AnalysisContext context)
     {
         var members = context.Types.OfType<MemberType>().Where(type => type is not ConcreteType { CloneSource: not null }).ToList();
         var callables = members.SelectMany(type => type.EnumerateDelegates()).Concat(context.Extensions.SelectMany(block => block.MethodsList))
@@ -84,15 +83,40 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
             }
         }
 
-        foreach(var root in context.Bodies.Where(root => root.Member is Method { Modifiers.IsAsync: true }))
+        var asynchronous = context.Bodies.Where(root => root.Member is Method { Modifiers.IsAsync: true }).Select(root => (root.Root, Body: root.Root))
+            .Concat(context.Nodes.OfType<LocalFunctionStatement>().Where(local => local.Function.Modifiers.IsAsync)
+                .Select(local => (Root: context.RootOf(local) ?? local.Body, Body: (object)local.Body)));
+        foreach(var (root, body) in asynchronous)
         {
-            var ownership = LocalOwnership.For(root.Root);
-            foreach(var declaration in BodyWalker.DescendantsAndSelf(root.Root).OfType<LocalDeclarationStatement>().Where(declaration => StructLeases.Locates(declaration.Local, ownership)))
+            var ownership = LocalOwnership.For(root);
+            var nested = BodyWalker.DescendantsAndSelf(body).OfType<LocalFunctionStatement>().Where(local => !ReferenceEquals(local.Body, body))
+                .SelectMany(local => BodyWalker.DescendantsAndSelf(local.Body)).ToHashSet(ReferenceEqualityComparer.Instance);
+            foreach(var declaration in BodyWalker.DescendantsAndSelf(body).OfType<LocalDeclarationStatement>().Where(declaration => !nested.Contains(declaration)
+                && StructLeases.Locates(declaration, ownership)))
             {
-                context.Report(
-                    ProgramAnalysisDiagnostics.LentLocationInAsync, declaration.Local.DeclarationNode ?? declaration.Initializer!.Node, [],
-                    new NameValue(declaration.Local.Name), new EnumValue("an async member cannot hold a lease local by location"));
+                ReportLease(context, ProgramAnalysisDiagnostics.LentLocationInAsync, declaration, "an async member cannot hold a lease local by location");
             }
+        }
+
+        var refused = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+        foreach(var declaration in context.Nodes.OfType<LocalDeclarationStatement>().Where(declaration => StructLeases.IsDeclaredLease(declaration.Local)
+            && (declaration.Initializer is not { } initializer || !FreshLeaves.All(initializer))))
+        {
+            if(StructLeases.DeclaredCapped(declaration, LocalOwnership.For(context.RootOf(declaration) ?? declaration)))
+            {
+                ReportLease(context, ProgramAnalysisDiagnostics.LentLocationUnsupported, declaration, "the backend cannot hold the lender's location in this lease");
+                _ = refused.Add(declaration.Local);
+            }
+        }
+
+        return refused;
+    }
+
+    private static void ReportLease(AnalysisContext context, MistDiagnostic descriptor, LocalDeclarationStatement declaration, string reason)
+    {
+        if((declaration.Local.DeclarationNode ?? declaration.Initializer?.Node) is { } at)
+        {
+            context.Report(descriptor, at, [], new NameValue(declaration.Local.Name), new EnumValue(reason));
         }
     }
 
@@ -113,30 +137,36 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void JudgeLends(AnalysisContext context)
+    private static void JudgeLends(AnalysisContext context, HashSet<LocalVariable> refused)
     {
+        var narrowed = new Dictionary<LocalVariable, Expression>(ReferenceEqualityComparer.Instance);
+        foreach(var (binding, scrutinee) in LocalOwnership.Narrowings(context.Nodes))
+        {
+            narrowed[binding] = scrutinee;
+        }
+
         foreach(var node in context.Nodes)
         {
             switch(node)
             {
                 case InvocationExpression { Parameters: { } parameters } invocation:
-                    JudgeArguments(context, invocation.Arguments, parameters, invocation.ParameterTypes, chained: false);
+                    JudgeArguments(context, invocation.Arguments, parameters, invocation.ParameterTypes, chained: false, narrowed);
                     break;
                 case NewExpression { Constructor: { } constructor } creation:
-                    JudgeArguments(context, creation.Arguments, constructor.ParametersList, creation.ParameterTypes, chained: false);
+                    JudgeArguments(context, creation.Arguments, constructor.ParametersList, creation.ParameterTypes, chained: false, narrowed);
                     break;
                 case ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry:
-                    JudgeArguments(context, [entry.Value], add.ParametersList, parameterTypes: null, chained: true);
+                    JudgeArguments(context, [entry.Value], add.ParametersList, parameterTypes: null, chained: true, narrowed);
                     break;
                 case AssignmentExpression assignment:
                     foreach(var (target, value) in Deconstructions.Pairs(assignment))
                     {
-                        ReportAssigned(context, target, value);
+                        ReportAssigned(context, target, value, refused);
                     }
 
                     break;
                 case CompoundAssignmentExpression compound:
-                    ReportAssigned(context, compound.Target, value: null);
+                    ReportAssigned(context, compound.Target, value: null, refused);
                     break;
             }
         }
@@ -145,18 +175,19 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
         {
             if(constructor.ChainedConstructor is { } chained)
             {
-                JudgeArguments(context, constructor.ChainArgumentsList, chained.ParametersList, constructor.ChainParameterTypes, chained: true);
+                JudgeArguments(context, constructor.ChainArgumentsList, chained.ParametersList, constructor.ChainParameterTypes, chained: true, narrowed);
             }
         }
     }
 
     private static void JudgeArguments(
-        AnalysisContext context, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType>? parameterTypes, bool chained)
+        AnalysisContext context, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType>? parameterTypes, bool chained,
+        IReadOnlyDictionary<LocalVariable, Expression> narrowed)
     {
         for(var i = 0; i < arguments.Count && i < parameters.Count; i++)
         {
             var closed = parameterTypes is not null && i < parameterTypes.Count ? parameterTypes[i] : parameters[i].Type;
-            if(LentLocationDecision.Argument(arguments[i], parameters[i], closed, chained) is { } unsupported)
+            if(LentLocationDecision.Argument(arguments[i], parameters[i], closed, chained, narrowed) is { } unsupported)
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.LentLocationUnsupported, arguments[i].Node, [arguments[i]],
@@ -171,9 +202,9 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void ReportAssigned(AnalysisContext context, Expression target, Expression? value)
+    private static void ReportAssigned(AnalysisContext context, Expression target, Expression? value, HashSet<LocalVariable> refused)
     {
-        if(LentLocationDecision.Assigned(target, value) is { } reason && target is LocalReferenceExpression reference)
+        if(LentLocationDecision.Assigned(target, value) is { } reason && target is LocalReferenceExpression reference && !refused.Contains(reference.Local))
         {
             context.Report(ProgramAnalysisDiagnostics.LentLocationUnsupported, target.Node, [target], new NameValue(reference.Local.Name), new EnumValue(reason));
         }

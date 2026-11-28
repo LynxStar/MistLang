@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -64,13 +65,30 @@ public sealed class LendingConventionTests
     }
 
     [Theory]
-    [InlineData("optional linear struct", true)]
-    [InlineData("optional affine struct", true)]
-    [InlineData("optional owned struct", false)]
-    [InlineData("linear struct", false)]
-    public void AnOptionalHoldingALinearStructIsTheOneLendTheBackendCannotLocate(string type, bool expected)
+    [InlineData("owned type parameter", "borrowed", true)]
+    [InlineData("owned type parameter", "frozen", false)]
+    [InlineData("owned type parameter", "borrowed ref", false)]
+    [InlineData("linear type parameter", "borrowed", false)]
+    [InlineData("owned struct", "borrowed", false)]
+    public void AnOpenOwnedArgumentOfAnObjectBorrowIsLentThroughACopyOfItsClosing(string type, string tier, bool expected)
     {
-        Assert.Equal(expected, LendingConvention.HoldsLocated(Type(type)));
+        var argument = Type(type);
+
+        Assert.Equal(expected, LendingConvention.LendsCopy(Declared(argument, tier), argument));
+    }
+
+    [Theory]
+    [InlineData("local", "borrowed", true)]
+    [InlineData("construction", "borrowed", false)]
+    [InlineData("local", "frozen", false)]
+    public void AnOperandOfABorrowedStructIsClonedUnlessItIsMadeForTheLend(string operand, string tier, bool expected)
+    {
+        var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
+        Expression value = operand == "local"
+            ? new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("m", type))
+            : new NewExpression(HandBuiltModel.Node(), type, [], constructor: null, initializer: [], parameterTypes: null);
+
+        Assert.Equal(expected, LendingConvention.ClonesOperand(Declared(type, tier), value, clones));
     }
 
     internal static IMistType Type(string shape)

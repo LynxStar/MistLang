@@ -1,8 +1,10 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -79,10 +81,12 @@ internal sealed class CloneDemand
             }
         }
 
+        var lendsCopies = false;
         foreach(var root in SourceBodies.Of(model))
         {
             foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
             {
+                lendsCopies = lendsCopies || CallArguments.Of(node, clones)?.Any(pair => LendingConvention.LendsCopy(pair.Parameter, pair.Argument.Type)) == true;
                 switch(node)
                 {
                     case CloneExpression { CopiesOwnedFields: true } copy:
@@ -109,7 +113,23 @@ internal sealed class CloneDemand
                         Need(conversion.SourceParameter.Type);
                         Need(conversion.TargetType);
                         break;
+
+                    case CastExpression { Operator: { } conversion } cast when LendingConvention.ClonesOperand(conversion.SourceParameter, cast.Operand, clones):
+                        NeedConstruction(OwnedStructCopies.Of(cast.Operand.Type, clones));
+                        break;
+
+                    case ImplicitConversionExpression { Operator: { } conversion } implicitly when LendingConvention.ClonesOperand(conversion.SourceParameter, implicitly.Operand, clones):
+                        NeedConstruction(OwnedStructCopies.Of(implicitly.Operand.Type, clones));
+                        break;
                 }
+            }
+        }
+
+        foreach(var closing in lendsCopies ? model.ConstructorConstraintClosures.Closings : [])
+        {
+            if(closing.Parameter.ConstraintsList.OfType<KeywordConstraint>().Any(constraint => constraint.Kind == TypeParameterConstraintKind.Owned))
+            {
+                NeedConstruction(OwnedStructCopies.Of(closing.Argument, clones));
             }
         }
 

@@ -1,10 +1,13 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis;
@@ -13,29 +16,30 @@ namespace Mist.ProgramAnalysis;
 /// Where the C# backend falls short of lending by location (ownership-v3 Requirement 7.1 and 7.3): each answer is a reason for
 /// <see cref="Common.Diagnostics.ProgramAnalysisDiagnostics.LentLocationUnsupported"/> or
 /// <see cref="Common.Diagnostics.ProgramAnalysisDiagnostics.LentLocationInAsync"/>, a stand-in a later backend lifts, never a
-/// rule of the language. A fresh value assigned to a lease is refused as a lease already, so only another value, which would
-/// land in the caller's location, is an assignment answered here.
+/// rule of the language. Assigning a lease rebinds it, as for a class, and C# cannot rebind a <c>ref</c> to another location; a
+/// fresh value assigned to a lease is refused as a lease already, so only another value is an assignment answered here. A
+/// pattern variable is a copy of the value it tests (Requirement 10.1 makes it a lease), so only one that owns a temporary
+/// scrutinee (10.2) is a location.
 /// </summary>
 internal static class LentLocationDecision
 {
     public static string? Declared(Parameter parameter, object owner)
     {
-        if(LendingConvention.ByLocation(parameter))
+        if(!LendingConvention.ByLocation(parameter))
         {
-            return owner switch
-            {
-                Operator or CastOperator => "an operator or a conversion cannot take a parameter by reference",
-                Indexer => "an indexer cannot take a parameter by reference",
-                _ => null,
-            };
+            return null;
         }
 
-        return parameter.Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed } && LendingConvention.HoldsLocated(parameter.Type)
-            ? "an optional or a union cannot lend the struct it holds by location"
-            : null;
+        return owner switch
+        {
+            Operator or CastOperator => "an operator or a conversion cannot take a parameter by reference",
+            Indexer => "an indexer cannot take a parameter by reference",
+            _ => null,
+        };
     }
 
-    public static string? Argument(Expression argument, Parameter parameter, IMistType? closed, bool chained)
+    public static string? Argument(
+        Expression argument, Parameter parameter, IMistType? closed, bool chained, IReadOnlyDictionary<LocalVariable, Expression>? narrowed = null)
     {
         if(!LendingConvention.ByLocation(parameter))
         {
@@ -58,6 +62,12 @@ internal static class LentLocationDecision
             return "'this' of a class is not a storage location the backend can lend";
         }
 
+        if(narrowed is not null && Root(location) is { Ownership: not OwnershipKind.Owned } bound && narrowed.TryGetValue(bound, out var scrutinee)
+            && !FreshLeaves.All(scrutinee))
+        {
+            return $"the pattern variable '{bound.Name}' holds a copy of the value it tests";
+        }
+
         return !ReferenceEquals(location, argument) || (closed is { } type && type is not ErrorType
             && SlotBorrowArguments.DeclaredType(location) is var declared && declared is not ErrorType && SlotBorrowArguments.TypeDiffers(declared, type))
             ? "its declared type is not the parameter's"
@@ -66,10 +76,29 @@ internal static class LentLocationDecision
 
     public static string? Assigned(Expression target, Expression? value)
     {
-        return target is LocalReferenceExpression { Local.Parameter: { } parameter } && LendingConvention.ByLocation(parameter)
-            && (value is null || !FreshLeaves.All(value))
-                ? "assigning the parameter would overwrite the caller's value"
-                : null;
+        if(target is not LocalReferenceExpression { Local: var local } || (value is not null && FreshLeaves.All(value)))
+        {
+            return null;
+        }
+
+        return local.Parameter is { } parameter && LendingConvention.ByLocation(parameter) ? "assigning the parameter would overwrite the caller's value"
+            : StructLeases.IsDeclaredLease(local) ? "assigning the lease would overwrite its lender's value"
+            : null;
+    }
+
+    private static LocalVariable? Root(Expression location)
+    {
+        var current = OwnershipAnalyzer.Unwrapped(location);
+        while(current is MemberAccessExpression { Member: FieldResult, Receiver: var receiver })
+        {
+            current = OwnershipAnalyzer.Unwrapped(receiver);
+            if(!ThisTiers.IsValue(Requirement.Unrefined(current.Type)))
+            {
+                return null;
+            }
+        }
+
+        return (current as LocalReferenceExpression)?.Local;
     }
 
     public static string? Asynchronous(Parameter parameter)

@@ -266,7 +266,7 @@ public sealed class InferredTierTests
     }
 
     [Fact]
-    public void AReadOfANonCopyableOwnedStructWhoseLenderChangesUnderItReadsTheLendersLocation()
+    public void AReadOfANonCopyableOwnedStructWhoseLenderChangesUnderItFitsNoTier()
     {
         var widen = f.Method(f.Margin, "Widen", ThisTier.Borrowed);
         var a = Local("a", f.Margin, OwnershipKind.Owned);
@@ -274,22 +274,10 @@ public sealed class InferredTierTests
         var peek = Static("Peek", f.Void, new Parameter("m", f.Margin, new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(37) });
         var body = HandBuiltModel.Block(Declare(a, New(f.Margin)), Declare(view, Ref(a)), Run(CallOn(Ref(a), widen)), Run(Pass(peek, Ref(view))));
 
-        Assert.Empty(f.Model.Analyze(new TierInferenceAnalyzer(), body));
-        Assert.Equal(StructLease.ReadonlyLocation, StructLeases.Of(view, LocalOwnership.For(body)));
-    }
-
-    [Fact]
-    public void AReadThatCannotHoldItsLendersLocationFitsNoTierWhenTheLenderChanges()
-    {
-        var widen = f.Method(f.Margin, "Widen", ThisTier.Borrowed);
-        var a = Local("a", f.Margin, OwnershipKind.Owned);
-        var view = Local("view", f.Margin, infers: true);
-        var peek = Static("Peek", f.Void, new Parameter("m", f.Margin, new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(37) });
-        var body = HandBuiltModel.Block(Declare(a, New(f.Margin)), Declare(view, null), Run(Assign(Ref(view), Ref(a))), Run(CallOn(Ref(a), widen)), Run(Pass(peek, Ref(view))));
-
         var refusal = Assert.Single(f.Model.Analyze(new TierInferenceAnalyzer(), body));
         Assert.Equal("MIST0569", refusal.Number.Value);
         Assert.Contains("struct", refusal.Message, StringComparison.Ordinal);
+        Assert.Null(StructLeases.Of(view, LocalOwnership.For(body)));
     }
 
     [Fact]

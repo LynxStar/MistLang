@@ -34,13 +34,13 @@ public sealed class LentLocationDecisionTests
     }
 
     [Theory]
-    [InlineData("optional linear struct", true)]
-    [InlineData("optional owned struct", false)]
-    public void ABorrowedOptionalOfALinearStructCannotLendWhatItHolds(string type, bool refused)
+    [InlineData("optional linear struct")]
+    [InlineData("optional owned struct")]
+    public void ABorrowedOptionalOfAStructIsAdmittedWhereItIsDeclared(string type)
     {
         var parameter = LendingConventionTests.Declared(LendingConventionTests.Type(type), "borrowed");
 
-        Assert.Equal(refused, LentLocationDecision.Declared(parameter, new Method("Look", Ticket, [parameter], DeclarationFragments.Public)) is not null);
+        Assert.Null(LentLocationDecision.Declared(parameter, new Method("Look", Ticket, [parameter], DeclarationFragments.Public)));
     }
 
     [Theory]
@@ -57,6 +57,46 @@ public sealed class LentLocationDecisionTests
         Assert.Equal(expected, LentLocationDecision.Argument(Argument(shape), parameter, closed: null, chained));
     }
 
+    [Theory]
+    [InlineData("the same type", null)]
+    [InlineData("another type", "its declared type is not the parameter's")]
+    public void ALocationLentByLocationIsDeclaredWithThePositionsClosedType(string closed, string? expected)
+    {
+        var position = closed == "the same type" ? Ticket : LendingConventionTests.Type("affine struct");
+
+        Assert.Equal(expected, LentLocationDecision.Argument(Argument("local"), Lent, position, chained: false));
+    }
+
+    [Theory]
+    [InlineData("a value made for the test", false, null)]
+    [InlineData("a local", true, null)]
+    [InlineData("a field of a class", false, null)]
+    public void APatternVariableIsALocationOnlyWhereItOwnsWhatItTests(string scrutinee, bool moved, string? expected)
+    {
+        var holder = HandBuiltModel.OwnedClass("Holder");
+        var field = OwnedSlotFragments.Hold(holder, "T", Ticket);
+        var bound = new LocalVariable(scrutinee == "a field of a class" ? "h" : "k", scrutinee == "a field of a class" ? holder : Ticket)
+        {
+            Ownership = moved ? OwnershipKind.Owned : OwnershipKind.Unrestricted,
+        };
+        var tested = scrutinee == "a value made for the test" ? Argument("construction") : Argument("local");
+        Expression argument = scrutinee == "a field of a class" ? OwnedSlotFragments.Access(new LocalReferenceExpression(HandBuiltModel.Node(), bound), field)
+            : new LocalReferenceExpression(HandBuiltModel.Node(), bound);
+
+        Assert.Equal(expected, LentLocationDecision.Argument(argument, Lent, closed: null, chained: false, new Dictionary<LocalVariable, Expression> { [bound] = tested }));
+    }
+
+    [Fact]
+    public void APatternVariableTestingAHeldValueIsACopyTheBackendCannotLend()
+    {
+        var bound = new LocalVariable("k", Ticket);
+        var narrowed = new Dictionary<LocalVariable, Expression> { [bound] = Argument("local") };
+
+        Assert.Equal(
+            "the pattern variable 'k' holds a copy of the value it tests",
+            LentLocationDecision.Argument(new LocalReferenceExpression(HandBuiltModel.Node(), bound), Lent, closed: null, chained: false, narrowed));
+    }
+
     [Fact]
     public void AnArgumentForAnyOtherParameterIsNotJudged()
     {
@@ -71,6 +111,22 @@ public sealed class LentLocationDecisionTests
         var target = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("t", Ticket) { Parameter = Lent });
 
         Assert.Equal(refused, LentLocationDecision.Assigned(target, Argument(value)) is not null);
+    }
+
+    [Theory]
+    [InlineData("a compound assignment", "assigning the parameter would overwrite the caller's value")]
+    [InlineData("a declared lease", "assigning the lease would overwrite its lender's value")]
+    [InlineData("an inferred lease", null)]
+    public void AssigningALocationLeaseWouldOverwriteItsLendersValue(string target, string? expected)
+    {
+        var local = target switch
+        {
+            "a compound assignment" => new LocalVariable("t", Ticket) { Parameter = Lent },
+            "a declared lease" => new LocalVariable("t", Ticket) { Ownership = OwnershipKind.Borrowed },
+            _ => new LocalVariable("t", Ticket) { InfersOwnership = true },
+        };
+
+        Assert.Equal(expected, LentLocationDecision.Assigned(new LocalReferenceExpression(HandBuiltModel.Node(), local), target == "a compound assignment" ? null : Argument("local")));
     }
 
     [Theory]
@@ -93,6 +149,16 @@ public sealed class LentLocationDecisionTests
         var frozen = LendingConventionTests.Declared(Ticket, "frozen");
 
         Assert.Equal(refused, LentLocationDecision.Awaited([Argument(first), later], [Lent, frozen], 0) is not null);
+    }
+
+    [Fact]
+    public void ASlotBorrowBeforeAnAwaitingArgumentIsNoValueMadeForTheLend()
+    {
+        var count = new Method("Count", Ticket, [], DeclarationFragments.Public with { IsStatic = true, IsAsync = true });
+        var later = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), count), [], Ticket, count, []);
+        var slot = LendingConventionTests.Declared(LendingConventionTests.Type("owned class"), "borrowed ref");
+
+        Assert.Null(LentLocationDecision.Awaited([Argument("local"), later], [slot, LendingConventionTests.Declared(Ticket, "frozen")], 0));
     }
 
     private static Expression Argument(string shape)

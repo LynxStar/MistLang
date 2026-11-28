@@ -82,6 +82,19 @@ public sealed class StructCopyDecisionTests
         Assert.Same(made, Assert.Single(OwnedProvenance.AtParameters(clones, [made], [LendingConventionTests.Declared(type, "borrowed")], callee: null)));
     }
 
+    [Theory]
+    [InlineData("borrowed", true)]
+    [InlineData("frozen", false)]
+    public void AnOperandOfAnOperatorBorrowingAStructIsAClone(string tier, bool cloned)
+    {
+        var (type, clones) = Mixed("mixed");
+        var source = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("m", type));
+
+        var lent = Assert.Single(OwnedProvenance.Lent(clones, [source], [LendingConventionTests.Declared(type, tier)]));
+
+        Assert.Equal(cloned, lent is CloneExpression { CopiesOwnedFields: true });
+    }
+
     [Fact]
     public void ALinearStructIsLentByItsLocationNeverCopied()
     {

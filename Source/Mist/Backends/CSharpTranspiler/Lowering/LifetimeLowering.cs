@@ -118,6 +118,12 @@ internal static class LifetimeLowering
         }
     }
 
+    public static string LendCopy()
+    {
+        used = true;
+        return "MistOwnership.LendCopy(";
+    }
+
     public static string? LocatedAt(Expression value)
     {
         used = true;
@@ -365,6 +371,20 @@ internal static class LifetimeLowering
             {
                 writer.WriteLine("slot = value;");
                 writer.WriteLine("return ref slot;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static T LendCopy<T>(T value)");
+            using(writer.Block())
+            {
+                writer.WriteLine("if (value is null || !typeof(T).IsValueType)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("return value;");
+                }
+
+                writer.WriteLine($"var copy = typeof(T).GetMethod(\"{StructCopyEmitter.MethodName}\", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance, System.Type.EmptyTypes);");
+                writer.WriteLine("return copy is null ? value : (T)copy.Invoke(value, null)!;");
             }
 
             writer.WriteBlankLine();

@@ -235,7 +235,7 @@ internal sealed partial class LocalOwnership
         }
 
         return (clone.PendingInto is not { } into || Of(into) == ThisTier.Owned)
-            && (clone.PendingFrom is { } from ? Of(from) : clone.PendingSelf && !ownsSelf ? ThisTier.None : SourceOf(clone.Source)) < ThisTier.Owned;
+            && (Constructs(clone) || (clone.PendingFrom is { } from ? Of(from) : clone.PendingSelf && !ownsSelf ? ThisTier.None : SourceOf(clone.Source)) < ThisTier.Owned);
     }
 
     /// <summary>
@@ -514,7 +514,7 @@ internal sealed partial class LocalOwnership
         var capped = uses.ReadAfterHandOff.Contains(local) || places.Exists(place => !place.IsRoot);
         chosen = capped && chosen > ThisTier.Borrowed ? ThisTier.Borrowed : chosen;
         copy = capped && copy > ThisTier.Borrowed ? ThisTier.Borrowed : copy;
-        return ThisTiers.IsValue(local.Type) ? StructLease(local, chosen, copy, values, home) : chosen;
+        return ThisTiers.IsValue(local.Type) ? StructLease(local, chosen, copy, values, home, uses.MutatingOverlap.Contains(local)) : chosen;
     }
 
     /// <summary>

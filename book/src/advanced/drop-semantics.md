@@ -206,7 +206,7 @@ Drop semantics build on the existing ownership system:
 - **Moving into another local** (`var b = a;` or `b = a;`) transfers drop responsibility to the destination.
 - **Returning** transfers drop responsibility to the caller.
 
-An optional or a union holding a linear or affine value is treated as the value it holds: `Connection?` and `Connection | string` are released by the member they hold, exactly once, and nothing is released when they hold `void` or a `string`. Moving the union, or moving its payload out with `u is owned Connection c`, moves the obligation with it.
+An optional or a union holding a linear or affine value is treated as the value it holds: `Connection?` and `Connection | string` are released as the member they hold would be: exactly once at the end of its scope for a linear member, and only at the end of a `with` block for an affine one. Nothing is released when they hold `void` or a `string`. Moving the union, or moving its payload out with `u is owned Connection c`, moves the obligation with it.
 
 Linear and affine types are always owned — the substructural modifier implies `owned`. You don't need to write `owned linear class` — just `linear class`. A `relevant` type is not owned: it is an ordinary type whose values are shared references.
 

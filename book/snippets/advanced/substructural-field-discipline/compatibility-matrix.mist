@@ -34,22 +34,21 @@ public relevant class Subscription
     }
 }
 
-// Nothing in it can change once it is built
 public readonly class Label
 {
     string Text;
     public Label(string text) { this.Text = text; }
 }
 
-// A shared reference: it can change, and any number of holders may reach it
 public class Tally
 {
     public int Count;
     public Tally(int count) { this.Count = count; }
 }
 
-// A linear container is an owned type: it holds linear, affine and owned
-// fields, and data that cannot change
+// A linear container is owned: it holds linear, affine and owned fields and
+// data that cannot change. A relevant one is ordinary: it holds relevant
+// fields and shared references, but no owned value
 public linear class LinearHolder
 {
     Resource Lin;
@@ -69,8 +68,6 @@ public linear class LinearHolder
     }
 }
 
-// A relevant container is an ordinary type: it holds relevant fields and
-// shared references, but no owned value
 public relevant class RelevantHolder
 {
     Subscription Rel;
@@ -99,6 +96,5 @@ public class Program
         var holder = new LinearHolder();
         var feed = new RelevantHolder();
         Console.WriteLine("Each container holds what its discipline can promise:");
-        // auto-drop fires at scope exit: feed first, then holder
     }
 }

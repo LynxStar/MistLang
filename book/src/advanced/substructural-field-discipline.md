@@ -50,6 +50,17 @@ An array is a container with no discipline too, so an array literal or `new T[n]
 {{#endtab }}
 {{#endtabs }}
 
+`Label` is a `readonly` class, so nothing in it can change once it is built, and the linear container may hold it. `Tally` can change, so it is a shared reference that any number of holders may reach: the relevant container may hold it and the linear one may not. Both locals are released at the end of `Main`, `feed` first:
+
+```text
+Each container holds what its discipline can promise:
+RelevantHolder.Drop()
+Subscription(3).Drop()
+LinearHolder.Drop()
+Resource(1).Drop()
+Token(2).Drop()
+```
+
 ## Drop Guarantee Reasoning
 
 Each rejection in the matrix has a clear justification rooted in what would go wrong at runtime:

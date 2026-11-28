@@ -296,4 +296,4 @@ Mist adds opt-in systems with no C# equivalent. These are documented in detail i
 - **Ownership** (`owned`/`borrowed`/`frozen`/`readonly ref`, move semantics, lending, `IClonable`) and **substructural/drop semantics** (`linear`/`affine`/`relevant`): see `mist-ownership.md`.
 - **Structured context** (implicit parameter passing via `with` clauses), refinement and dependent type details, abstract types, default implementations, `with` blocks (retroactive conformance), associated types: see `mist-advanced-features.md`.
 
-By default, bindings are unrestricted and behave like ordinary C# references — you only deal with ownership when you opt in with these keywords.
+Ownership belongs to the type. A value of an ordinary type is a shared reference and behaves like an ordinary C# reference. A type declared `owned`, `linear` or `affine` is owned: a local of it with no tier written is inferred `owned`, `borrowed`, `frozen` or `readonly ref`, and is never a shared reference.

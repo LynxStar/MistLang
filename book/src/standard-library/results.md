@@ -18,9 +18,9 @@ and layers. A plain `var` binding does not turn a payload into a Result.
 `Inspect()` returns `(True, T) | (False, E)`, with literal bool refinements in
 the tag position. Matching the tag binds the corresponding payload from the same
 snapshot. A different Result, or a later assignment to the original, cannot
-borrow that proof. Inspection transfers an owned payload without duplicating it;
-a Result or snapshot carrying a linear resource follows that resource's move
-and cleanup rules.
+borrow that proof. A Result cannot carry an owned value, such as a linear
+`Token`; a fallible function that creates one returns a union such as
+`Token | string` instead, which still drops the `Token` exactly once.
 
 {{#tabs }}
 {{#tab name="Mist" }}

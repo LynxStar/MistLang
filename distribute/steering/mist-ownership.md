@@ -81,17 +81,17 @@ A local of an owned type written with `var` (or with its type and no tier) is in
 ```mist
 var counter = new Counter(0);   // owned: created here
 {
-    var view = counter;         // readonly ref lease: only reads, counter used again later
+    var view = counter;         // borrowed lease: counter is used again later, and not while view lives
     Console.WriteLine(view.Describe());
 }
 {
-    var editor = counter;       // borrowed lease: changes it, counter used again later
+    var editor = counter;       // borrowed lease, for the same reason
     editor.Increment();
 }
 var last = counter;             // owned: counter is not used again, so this is a move
 ```
 
-A lease lasts until the end of its block. If no tier fits, the compiler reports MIST0569 at the first use the source cannot grant. A local of an ordinary type is always a shared reference.
+The compiler tries `owned`, then `borrowed`, `frozen` and `readonly ref`, and takes the first tier that fits every use. A lease lasts until the end of its block. If no tier fits, the compiler reports MIST0569 at the first use the source cannot grant. A local of an ordinary type is always a shared reference.
 
 ## Lending
 
@@ -300,7 +300,8 @@ var alias = res;  // aliasing allowed: a relevant type is ordinary
 | `linear` | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ |
 | `affine` | ✗ | ✓ | ✗ | ✓ | ✓ | ✗ |
 | `relevant` | ✗ | ✗ | ✓ | ✗ | ✓ | ✓ |
-| no discipline | ✗ | ✗ | ✗ | ✗ | ✓ | ✓ |
+| ordinary, no discipline | ✗ | ✗ | ✗ | ✗ | ✓ | ✓ |
+| `owned`, no discipline | ✗ | ✗ | ✗ | ✓ | ✓ | ✗ |
 
 A `Task<T>` is relevant, so it is held by a `relevant` type, never a linear or affine one. A type parameter constrained `relevant` is ordinary, so it does not accept a linear argument (MIST0536); `linear` satisfies an `affine` constraint.
 

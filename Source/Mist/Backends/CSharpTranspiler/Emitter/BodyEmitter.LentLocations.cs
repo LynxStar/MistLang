@@ -5,6 +5,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -13,6 +14,19 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    internal static IMistType? Enclosing()
+    {
+        return enclosingType;
+    }
+
+    private static void EmitLocalReceiver(Method? callee, bool more, CSharpWriter writer)
+    {
+        if(callee is not null && enclosingType is { } enclosing && LocalFunctionEmitter.Receiver(callee, enclosing) is { } passing)
+        {
+            writer.Append($"{passing} {ReceiverSpelling.This}{(more ? ", " : "")}");
+        }
+    }
+
     /// <summary>
     /// An argument lent by location (<see cref="LendingConvention.ByLocation"/>) after the <c>ref</c> its parameter takes: a
     /// storage location as itself, and a fresh value through the temporary the statement holds it in, so the callee's changes

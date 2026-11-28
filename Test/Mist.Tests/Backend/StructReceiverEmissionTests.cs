@@ -20,7 +20,7 @@ namespace Mist.Tests.Backend;
 /// caller's temporary so the change stays on the value the caller releases, and a local function of a struct member that
 /// reaches <c>this</c> takes the receiver as its first parameter.
 /// </summary>
-[Trait("Tier", "2")]
+[Trait("Tier", "3")]
 public sealed class StructReceiverEmissionTests
 {
     private readonly OwnedSlotFragments f = new();
@@ -85,6 +85,36 @@ public sealed class StructReceiverEmissionTests
 
         Assert.Contains("MistOwnership.Lent(ref __", text, StringComparison.Ordinal);
         Assert.Contains(".Punch();", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACopyableOwnedStructReceiverThatIsChangedIsTheCallersLocationAndAFreshOneATemporary()
+    {
+        var pos = new StructType("Pos", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
+        {
+            Modifiers = DeclarationFragments.Public with { IsOwned = true },
+        };
+        var x = Hold(pos, "X", f.Int32);
+        var copyable = new ExtensionBlock("self", "Probe", new Scope(null), new ExtensionBlockDeclarationNode())
+        {
+            CarrierName = "PosExtensions",
+            ResolvedReceiverType = pos,
+            Receiver = new LocalVariable("self", pos) { IsReceiver = true },
+        };
+        var grow = new Method("Grow", f.Void, [], DeclarationFragments.Public)
+        {
+            DeclaringBlock = copyable,
+            Body = HandBuiltModel.Block(Run(Assign(Access(Ref(copyable.Receiver!), x), HandBuiltModel.Literal(f.Int32, 1L)))),
+        };
+        copyable.MethodsList.Add(grow);
+
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.ResetTemporaries();
+        BodyEmitter.EmitExpression(CallOn(New(pos), grow), writer, diagnostics);
+
+        Assert.Contains("PosExtensions.Grow(ref MistOwnership.Lent(ref (new ", writer.ToString(), StringComparison.Ordinal);
+        Assert.Empty(diagnostics.ToImmutableArray());
     }
 
     [Theory]

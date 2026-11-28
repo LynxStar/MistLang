@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -31,6 +32,7 @@ public sealed class StructReceiverRuleTests
     private readonly Field qx;
     private readonly Field count;
     private readonly Method widen;
+    private readonly Method bump;
     private readonly StructType gauge;
     private readonly Field gaugeCount;
     private readonly ExtensionBlock block;
@@ -40,6 +42,12 @@ public sealed class StructReceiverRuleTests
         widen = f.Method(f.Vec2, "Widen", ThisTier.Borrowed);
         var point = new StructType("Point", "Probe", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public };
         qx = Hold(point, "X", f.Int32);
+        bump = new Method("Bump", f.Void, [], DeclarationFragments.Public)
+        {
+            DeclaringType = point,
+            Body = HandBuiltModel.Block(Run(Assign(Access(This(point), qx), HandBuiltModel.Literal(f.Int32, 1L)))),
+        };
+        point.MethodsList.Add(bump);
         car = Class("Car", new MemberModifiers { IsOwned = true });
         v = Hold(car, "V", f.Vec2);
         q = Hold(car, "Q", point);
@@ -59,12 +67,14 @@ public sealed class StructReceiverRuleTests
     }
 
     [Theory]
-    [InlineData(OwnershipKind.Frozen, "MIST0231")]
-    [InlineData(OwnershipKind.Borrowed, null)]
-    public void ACopyableStructFieldChangedInPlaceIsProvidedItsHoldersTier(OwnershipKind holder, string? expected)
+    [InlineData(OwnershipKind.Frozen, false, "MIST0231")]
+    [InlineData(OwnershipKind.Borrowed, false, null)]
+    [InlineData(OwnershipKind.Frozen, true, "MIST0231")]
+    [InlineData(OwnershipKind.Borrowed, true, null)]
+    public void ACopyableStructFieldChangedInPlaceIsProvidedItsHoldersTier(OwnershipKind holder, bool ordinary, string? expected)
     {
         var c = Bound(new Parameter("c", car, new ParameterModifier(false, false, holder)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(1) });
-        var body = HandBuiltModel.Block(Run(CallOn(Access(Ref(c), v), widen, 37)));
+        var body = HandBuiltModel.Block(Run(ordinary ? CallOn(Access(Ref(c), q), bump, 37) : CallOn(Access(Ref(c), v), widen, 37)));
 
         var found = f.Model.Analyze(new TierAnalyzer(), body);
 
@@ -84,6 +94,7 @@ public sealed class StructReceiverRuleTests
     [Theory]
     [InlineData("a copyable struct field changed in place", ThisTier.Borrowed)]
     [InlineData("a field of an ordinary struct field written", ThisTier.Borrowed)]
+    [InlineData("an ordinary struct field changed in place", ThisTier.Borrowed)]
     [InlineData("a copyable struct field read", ThisTier.ReadonlyRef)]
     public void AMemberChangingAStructFieldInPlaceNeedsBorrowed(string shape, ThisTier expected)
     {
@@ -93,6 +104,7 @@ public sealed class StructReceiverRuleTests
         {
             "a copyable struct field changed in place" => Run(CallOn(Access(self, v), widen)),
             "a field of an ordinary struct field written" => Run(Assign(Access(Access(self, q), qx), HandBuiltModel.Literal(f.Int32, 1L))),
+            "an ordinary struct field changed in place" => Run(CallOn(Access(self, q), bump)),
             _ => Run(CallOn(Access(self, v), get)),
         };
         var member = f.Body(car, "Grow", null, statement);
@@ -103,16 +115,61 @@ public sealed class StructReceiverRuleTests
     [Theory]
     [InlineData("writes a field", "MIST0571")]
     [InlineData("writes through a struct field", "MIST0571")]
+    [InlineData("writes through an owned field", "MIST0571")]
+    [InlineData("exchanges a field", "MIST0571")]
+    [InlineData("binds a writable ref to a field", "MIST0571")]
+    [InlineData("lends a field by ref", "MIST0571")]
+    [InlineData("writes through a pattern variable", "MIST0571")]
+    [InlineData("indexer writes a field", "MIST0571")]
+    [InlineData("extension getter writes a field", "MIST0571")]
+    [InlineData("getter of an ordinary type writes a field", null)]
     [InlineData("reads", null)]
     public void AGetterThatChangesItsReceiverIsRefusedOnceAtTheWrite(string shape, string? expected)
     {
-        Expression target = shape == "writes through a struct field" ? Access(Access(This(car), v, 1), f.Vec2.FieldsList[0], 37) : Access(This(car), count, 37);
-        Statement first = shape == "reads" ? Declare(Local("n", f.Int32), Access(This(car), count)) : Run(Assign(target, HandBuiltModel.Literal(f.Int32, 7L)));
+        var declaring = shape.StartsWith("getter of an ordinary type", StringComparison.Ordinal) ? Class("Plain", default) : car;
+        var written = shape.StartsWith("getter of an ordinary type", StringComparison.Ordinal) ? Hold(declaring, "Count", f.Int32) : count;
+        var extension = new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = car, Receiver = new LocalVariable("self", car) { IsReceiver = true } };
+        var k = Local("k", car);
+        var engine = Hold(car, "Main", f.Engine);
+        Expression self = shape.StartsWith("extension", StringComparison.Ordinal) ? Ref(extension.Receiver!) : This(declaring);
+        Statement first = shape switch
+        {
+            "reads" => Declare(Local("n", f.Int32), Access(This(car), count)),
+            "writes through a struct field" => Run(Assign(Access(Access(This(car), v, 1), f.Vec2.FieldsList[0], 37), HandBuiltModel.Literal(f.Int32, 7L))),
+            "writes through an owned field" => Run(Assign(Access(Access(This(car), engine, 1), f.Rpm, 37), HandBuiltModel.Literal(f.Int32, 7L))),
+            "exchanges a field" => Run(new SwapExpression(HandBuiltModel.Node(), Access(This(car), count, 37), Ref(Local("m", f.Int32)), f.Int32)),
+            "binds a writable ref to a field" => Declare(new LocalVariable("r", f.Int32) { IsRef = true }, Access(This(car), count, 37)),
+            "lends a field by ref" => Run(Call(Static("Stamp", f.Void, Parameter("n", f.Int32, OwnershipKind.Unrestricted, isRef: true)), Access(This(car), count, 37))),
+            "writes through a pattern variable" => new IfStatement(
+                new IsPatternExpression(HandBuiltModel.Node(), This(car), new TypeTestPattern(HandBuiltModel.Node(), car, k), f.Int32),
+                HandBuiltModel.Block(Run(Assign(Access(Ref(k), count, 37), HandBuiltModel.Literal(f.Int32, 7L)))), null),
+            _ => Run(Assign(Access(self, written, 37), HandBuiltModel.Literal(f.Int32, 7L))),
+        };
         var body = HandBuiltModel.Block(first, new ReturnStatement(HandBuiltModel.Literal(f.Int32, 1L), f.Int32));
-        var property = new Property("G", f.Int32, DeclarationFragments.Public) { DeclaringType = car, Getter = new PropertyAccessor { Body = body } };
-        car.PropertiesList.Add(property);
+        object member;
+        if(shape.StartsWith("indexer", StringComparison.Ordinal))
+        {
+            var indexer = new Indexer(f.Int32, [new Parameter("i", f.Int32)], DeclarationFragments.Public) { DeclaringType = car, Getter = new PropertyAccessor { Body = body } };
+            car.IndexersList.Add(indexer);
+            member = indexer;
+        }
+        else
+        {
+            var property = new Property("G", f.Int32, DeclarationFragments.Public)
+            {
+                DeclaringType = shape.StartsWith("extension", StringComparison.Ordinal) ? null : declaring,
+                DeclaringBlock = shape.StartsWith("extension", StringComparison.Ordinal) ? extension : null,
+                Getter = new PropertyAccessor { Body = body },
+            };
+            if(property.DeclaringType is { } holder)
+            {
+                holder.PropertiesList.Add(property);
+            }
 
-        var found = f.Model.Analyze(new TierAnalyzer(), body, member: property);
+            member = property;
+        }
+
+        var found = f.Model.Analyze(new TierAnalyzer(), body, member: member);
 
         Assert.Equal(expected, found.SingleOrDefault()?.Number.Value);
         Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
@@ -147,12 +204,16 @@ public sealed class StructReceiverRuleTests
     }
 
     [Theory]
-    [InlineData(true, "MIST0207")]
-    [InlineData(false, null)]
-    public void AReadonlyLocalChangedInPlaceIsReportedOnceAsReadonlyStorage(bool isReadonly, string? expected)
+    [InlineData("readonly local", "MIST0207")]
+    [InlineData("foreach variable", "MIST0207")]
+    [InlineData("local", null)]
+    public void AReadonlyLocalChangedInPlaceIsReportedOnceAsReadonlyStorage(string shape, string? expected)
     {
-        var p = new LocalVariable("p", f.Vec2) { IsReadonly = isReadonly };
-        var body = HandBuiltModel.Block(Run(CallOn(Ref(p, 37), widen)));
+        var p = new LocalVariable("p", f.Vec2) { IsReadonly = shape != "local" };
+        Statement change = Run(CallOn(Ref(p, 37), widen));
+        var body = shape == "foreach variable"
+            ? HandBuiltModel.Block(new ForEachStatement(p, Ref(Local("ps", f.Vec2)), HandBuiltModel.Block(change)))
+            : HandBuiltModel.Block(change);
 
         var found = f.Model.Analyze(new SlotBorrowAnalyzer(), body);
 
@@ -176,13 +237,25 @@ public sealed class StructReceiverRuleTests
     }
 
     [Theory]
-    [InlineData("method", "MIST0580")]
-    [InlineData("constructor", null)]
-    public void AssigningThisOfAnOwnedStructIsReportedOnceOutsideConstruction(string shape, string? expected)
+    [InlineData("method", "assign", "MIST0580")]
+    [InlineData("method", "compound", "MIST0580")]
+    [InlineData("method", "writable ref", "MIST0580")]
+    [InlineData("method", "readonly ref", null)]
+    [InlineData("constructor", "assign", null)]
+    [InlineData("constructor", "writable ref", null)]
+    public void AssigningThisOfAnOwnedStructIsReportedOnceOutsideConstruction(string shape, string write, string? expected)
     {
         var member = shape == "constructor" ? new Constructor("Gauge", gauge, [], DeclarationFragments.Public) { DeclaringType = gauge }
             : new Method("Reset", f.Void, [], DeclarationFragments.Public) { DeclaringType = gauge };
-        var body = HandBuiltModel.Block(Run(new AssignmentExpression(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(37), gauge), New(gauge), gauge)));
+        var self = new ThisExpression(HandBuiltModel.Node(37), gauge);
+        Statement statement = write switch
+        {
+            "compound" => Run(new CompoundAssignmentExpression(HandBuiltModel.Node(), self, BinaryOperatorKind.Add, New(gauge), gauge, null, IncrementForm.None)),
+            "writable ref" => Declare(new LocalVariable("me", gauge) { IsRef = true }, self),
+            "readonly ref" => Declare(new LocalVariable("me", gauge) { IsRef = true, IsReadonly = true }, self),
+            _ => Run(new AssignmentExpression(HandBuiltModel.Node(), self, New(gauge), gauge)),
+        };
+        var body = HandBuiltModel.Block(statement);
 
         var found = f.Model.Analyze(new SlotBorrowAnalyzer(), body, member: member);
 

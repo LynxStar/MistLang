@@ -133,7 +133,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                     ? callee
                     : ElementComparisons.Of(invocation, out _)?.FirstOrDefault(compared => !inference.IsReadonly(compared));
 
-                if(mutable is not null)
+                if(mutable is not null && !LendsReadonlyThis(invocation, context))
                 {
                     context.Report(
                         ProgramAnalysisDiagnostics.ReadonlyContextCallsMutable, invocation.Node, [invocation],
@@ -615,5 +615,11 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             MemberAccessExpression { Member: FieldResult found } => found.Field,
             _ => null,
         };
+    }
+
+    private static bool LendsReadonlyThis(InvocationExpression invocation, AnalysisContext context)
+    {
+        return (CallArguments.Of(invocation, context.Model.Clones) ?? []).Any(pair => pair.Taken is { IsRef: true, IsReadonly: false }
+            && ReadonlyStorage.Of(pair.Argument, context.MemberOf(pair.Argument)) is { Name: "this" } hit && hit.Descriptor == ProgramAnalysisDiagnostics.ReadonlyReferenceWritten);
     }
 }

@@ -14,11 +14,36 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal static class StructReceivers
 {
+    [ThreadStatic]
+    private static HashSet<Method>? judging;
+
     public static bool ByLocation(Method method, ThisTiers? tiers = null)
     {
         var declaration = method.ClosedBlock is not null ? method.SourceDeclaration ?? method : method;
-        return !method.Modifiers.IsStatic && ThisTiers.ExtensionReceiver(declaration) is { } receiver
-            && ThisTiers.IsValue(Requirement.Unrefined(receiver.Type)) && (tiers ?? new ThisTiers()).Required(declaration) == ThisTier.Borrowed;
+        if(method.Modifiers.IsStatic || ThisTiers.ValueReceiver(declaration) is null)
+        {
+            return false;
+        }
+
+        if(tiers is not null)
+        {
+            return tiers.Required(declaration) == ThisTier.Borrowed;
+        }
+
+        judging ??= new HashSet<Method>(ReferenceEqualityComparer.Instance);
+        if(!judging.Add(declaration))
+        {
+            return false;
+        }
+
+        try
+        {
+            return new ThisTiers().Required(declaration) == ThisTier.Borrowed;
+        }
+        finally
+        {
+            _ = judging.Remove(declaration);
+        }
     }
 
     public static bool Changes(Method method, ThisTiers tiers)
@@ -44,9 +69,21 @@ internal static class StructReceivers
                 : null;
     }
 
+    public static Expression? ChangedCopy(InvocationExpression invocation, ThisTiers tiers)
+    {
+        var receiver = invocation.Receiver switch
+        {
+            MemberAccessExpression { IsConditional: true } access => access.Receiver,
+            MethodGroupExpression { IsConditional: true } group => group.Receiver,
+            _ => null,
+        };
+
+        return invocation.Method is { } callee && Changes(callee, tiers) ? receiver : null;
+    }
+
     public static bool IsLocated(LocalVariable local, object? member)
     {
-        return ReferenceEquals(local, ThisTiers.ExtensionReceiver(member)) && member is Method method && ByLocation(method);
+        return ReferenceEquals(local, ThisTiers.ValueReceiver(member)) && member is Method method && ByLocation(method);
     }
 
     public static bool IsDeclaredReadonly(object? member)

@@ -58,10 +58,10 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
             }
         }
 
-        JudgeLends(context, JudgeDeclarations(context), tiers);
+        JudgeLends(context, JudgeDeclarations(context, tiers), tiers);
     }
 
-    private static HashSet<LocalVariable> JudgeDeclarations(AnalysisContext context)
+    private static HashSet<LocalVariable> JudgeDeclarations(AnalysisContext context, ThisTiers tiers)
     {
         var members = context.Types.OfType<MemberType>().Where(type => type is not ConcreteType { CloneSource: not null }).ToList();
         var callables = members.SelectMany(type => type.EnumerateDelegates()).Concat(context.Extensions.SelectMany(block => block.MethodsList))
@@ -72,6 +72,13 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
             foreach(var parameter in callable.ParametersList)
             {
                 ReportDeclared(context, parameter, LentLocationDecision.Declared(parameter, callable), callable.Modifiers.IsAsync);
+            }
+
+            if(callable is { Modifiers.IsAsync: true, Body: not null, DeclarationNode: { } at } && StructReceivers.Changes(callable, tiers))
+            {
+                context.Report(
+                    ProgramAnalysisDiagnostics.LentLocationInAsync, at, [], new NameValue(callable.DeclaringBlock?.Receiver?.Name ?? "this"),
+                    new EnumValue("an async member cannot change its struct receiver, which is the caller's location"));
             }
         }
 
@@ -139,11 +146,7 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
 
     private static void JudgeLends(AnalysisContext context, HashSet<LocalVariable> refused, ThisTiers tiers)
     {
-        var narrowed = new Dictionary<LocalVariable, Expression>(ReferenceEqualityComparer.Instance);
-        foreach(var (binding, scrutinee) in LocalOwnership.Narrowings(context.Nodes))
-        {
-            narrowed[binding] = scrutinee;
-        }
+        var narrowed = ReceiverSites.PatternCopies(context.Nodes);
 
         foreach(var node in context.Nodes)
         {
@@ -151,9 +154,27 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
             {
                 JudgeReceiver(context, receiver, callee, narrowed);
             }
+            else if(node is InvocationExpression { Method: { } conditional } invocation && StructReceivers.ChangedCopy(invocation, tiers) is { } copied)
+            {
+                context.Report(
+                    ProgramAnalysisDiagnostics.LentLocationUnsupported, copied.Node, [copied], new NameValue(OwnershipFlow.Spelled(copied) ?? "the receiver"),
+                    new EnumValue($"a conditional access calls '{conditional.Name}' on a copy of the value"));
+            }
+
+            if(ReceiverSites.Closure(node, context.MemberOf(node)) is var (subject, reason, asynchronous)
+                && (node is LocalFunctionStatement local ? local.Function.DeclarationNode : (node as Expression)?.Node) is { } at)
+            {
+                context.Report(
+                    asynchronous ? ProgramAnalysisDiagnostics.LentLocationInAsync : ProgramAnalysisDiagnostics.LentLocationUnsupported, at, [],
+                    new NameValue(subject), new EnumValue(reason));
+            }
 
             switch(node)
             {
+                case LocalDeclarationStatement { Local: { IsRef: true, IsReadonly: false }, Initializer: { } bound } when ReceiverSites.Replaces(bound, context.MemberOf(bound)):
+                    context.Report(
+                        ProgramAnalysisDiagnostics.ReceiverReplaced, bound.Node, [bound], new EnumValue("bind a writable ref to"), new NameValue(MemberName(context.MemberOf(bound))));
+                    break;
                 case InvocationExpression { Parameters: { } parameters } invocation:
                     JudgeArguments(context, invocation.Arguments, parameters, invocation.ParameterTypes, chained: false, narrowed);
                     break;

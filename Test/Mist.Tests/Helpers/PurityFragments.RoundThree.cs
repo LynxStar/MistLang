@@ -56,6 +56,7 @@ internal sealed partial class PurityFragments
                 new ClassType("Plain", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>(37))),
             "pure-generic-allocates-its-type-parameter" => GenericAllocatesItsTypeParameter(new PurityAnalyzer(), PureStatic),
             "readonly-generic-allocates-its-type-parameter" => GenericAllocatesItsTypeParameter(new ReadonlyAnalyzer(), ReadonlyStatic),
+            "pure-method-calls-a-member-of-a-fresh-linear-with-an-impure-drop" => PureMethodCallsAMemberOfAFreshLinear(),
             _ => throw new ArgumentOutOfRangeException(nameof(name)),
         };
     }
@@ -387,6 +388,16 @@ internal sealed partial class PurityFragments
         };
         holder.ConstructorsList.Add(constructor);
         return (holder, constructor);
+    }
+
+    private IReadOnlyList<Diagnostic> PureMethodCallsAMemberOfAFreshLinear()
+    {
+        var punch = new Method("Punch", unit, [], Pure) { DeclaringType = handle, DeclaredThisTier = ThisTier.Borrowed, Body = HandBuiltModel.Block() };
+        handle.MethodsList.Add(punch);
+        var made = new NewExpression(Node(37), handle, [Literal(integer, 1L)], handle.ConstructorsList[0], [], [integer]);
+        var use = Method(probe, "Use", unit, PureStatic, HandBuiltModel.Block(
+            new ExpressionStatement(new InvocationExpression(Node(37), new MemberAccessExpression(Node(37), made, "Punch", unit), [], unit, punch, []))));
+        return Judge(new PurityAnalyzer(), use);
     }
 
     private ConstructedType ArrayOf(IMistType element)

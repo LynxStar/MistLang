@@ -139,7 +139,8 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
                 return;
             }
 
-            JudgeReceiver(context, tiers, invocation, receiver, receiver.Type, method.Name, tiers.Required(method));
+            var required = ThisTiers.IsValue(Requirement.Unrefined(receiver.Type)) && tiers.ChangesOrdinary(method) ? ThisTier.Borrowed : tiers.Required(method);
+            JudgeReceiver(context, tiers, invocation, receiver, receiver.Type, method.Name, required);
         }
         else if(CallOperands.OnThis(invocation) && (method.DeclaringType ?? OwningType(context, invocation)) is { } declaring)
         {
@@ -172,7 +173,9 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
     private static void JudgeReceiver(AnalysisContext context, ThisTiers tiers, Expression at, Expression? receiver, IMistType type, string member, ThisTier required, string action = "call")
     {
-        if(!OwnedTypes.IsOwnedType(type, context.Model.Clones) || ReportedAsThisTierInsufficient(context, tiers, at, receiver))
+        var ordinary = !OwnedTypes.IsOwnedType(type, context.Model.Clones);
+        if((ordinary && (receiver is null || !ThisTiers.IsValue(Requirement.Unrefined(type)) || required < ThisTier.Borrowed))
+            || ReportedAsThisTierInsufficient(context, tiers, at, receiver))
         {
             return;
         }
@@ -225,7 +228,8 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
             _ => null,
         };
 
-        return holder is not null || current is ThisExpression or FieldReferenceExpression { Field.Modifiers.IsStatic: false };
+        return holder is not null || (current is ThisExpression { Type: var self } && OwnedTypes.IsOwnedType(self, OwnedSlots.Clones))
+            || (current is FieldReferenceExpression { Field: { Modifiers.IsStatic: false, DeclaringType: { } declaring } } && OwnedTypes.IsOwnedType(declaring, OwnedSlots.Clones));
     }
 
     private static bool ReportedAsThisTierInsufficient(AnalysisContext context, ThisTiers tiers, Expression at, Expression? receiver)

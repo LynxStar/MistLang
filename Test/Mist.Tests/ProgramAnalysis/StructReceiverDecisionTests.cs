@@ -69,6 +69,10 @@ public sealed class StructReceiverDecisionTests
     [Theory]
     [InlineData("readonly struct, method", "MIST0208")]
     [InlineData("readonly method", "MIST0208")]
+    [InlineData("readonly method, implicit field", "MIST0208")]
+    [InlineData("readonly property", "MIST0208")]
+    [InlineData("readonly indexer", "MIST0208")]
+    [InlineData("readonly struct, property", "MIST0208")]
     [InlineData("readonly struct, constructor", null)]
     [InlineData("method", null)]
     public void ARefToAFieldOfReadonlyThisIsAReadonlyReference(string shape, string? expected)
@@ -78,11 +82,17 @@ public sealed class StructReceiverDecisionTests
             Modifiers = DeclarationFragments.Public with { IsOwned = true, IsReadonly = shape.StartsWith("readonly struct", StringComparison.Ordinal) },
         };
         var engine = Hold(meter, "E", f.Engine);
-        object member = shape.EndsWith("constructor", StringComparison.Ordinal)
-            ? new Constructor("Meter", meter, [], DeclarationFragments.Public) { DeclaringType = meter }
-            : new Method("Spin", f.Void, [], DeclarationFragments.Public with { IsReadonly = shape == "readonly method" }) { DeclaringType = meter };
+        var declared = DeclarationFragments.Public with { IsReadonly = shape.StartsWith("readonly method", StringComparison.Ordinal) || shape is "readonly property" or "readonly indexer" };
+        object member = shape switch
+        {
+            _ when shape.EndsWith("constructor", StringComparison.Ordinal) => new Constructor("Meter", meter, [], DeclarationFragments.Public) { DeclaringType = meter },
+            _ when shape.EndsWith("property", StringComparison.Ordinal) => new Property("Spin", f.Int32, declared) { DeclaringType = meter },
+            "readonly indexer" => new Indexer(f.Int32, [], declared) { DeclaringType = meter },
+            _ => new Method("Spin", f.Void, [], declared) { DeclaringType = meter },
+        };
+        Expression location = shape.EndsWith("implicit field", StringComparison.Ordinal) ? new FieldReferenceExpression(HandBuiltModel.Node(37), engine) : Access(This(meter), engine, 37);
 
-        var hit = ReadonlyStorage.Of(Access(This(meter), engine, 37), member);
+        var hit = ReadonlyStorage.Of(location, member);
 
         Assert.Equal(expected, hit?.Descriptor.Number.Value);
         Assert.True(hit is null or { Name: "this", At.Node: not null });
@@ -101,12 +111,13 @@ public sealed class StructReceiverDecisionTests
 
     [Theory]
     [InlineData("borrowed member of a fresh value", true)]
+    [InlineData("borrowed member of a fresh linear class", true)]
     [InlineData("owned member of a fresh value", false)]
     [InlineData("Drop of a fresh value", false)]
     [InlineData("borrowed member of a local", false)]
     public void AValueMadeToBeAReceiverIsLentForACallThatDoesNotConsumeIt(string shape, bool lent)
     {
-        var ticket = LendingConventionTests.Type("linear struct");
+        var ticket = shape.EndsWith("linear class", StringComparison.Ordinal) ? f.Ticket : LendingConventionTests.Type("linear struct");
         var tier = shape.StartsWith("owned", StringComparison.Ordinal) ? ThisTier.Owned : ThisTier.Borrowed;
         var member = new Method(shape.StartsWith("Drop", StringComparison.Ordinal) ? "Drop" : "Punch", f.Void, [], DeclarationFragments.Public)
         {

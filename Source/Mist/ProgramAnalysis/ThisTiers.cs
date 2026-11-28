@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -20,6 +21,7 @@ internal sealed partial class ThisTiers
     private readonly HashSet<Method> visiting = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, IReadOnlyDictionary<Field, FieldUse>> uses = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> visitingUses = new(ReferenceEqualityComparer.Instance);
+    private ReadonlyInference? readonlyInference;
 
     public static string Display(ThisTier tier)
     {
@@ -51,7 +53,7 @@ internal sealed partial class ThisTiers
             return ThisTier.None;
         }
 
-        var needed = Needed(method, ExtensionReceiver(method));
+        var needed = Needed(method, ValueReceiver(method) ?? ExtensionReceiver(method));
         _ = visiting.Remove(method);
         inferred[method] = needed;
         return needed;
@@ -74,6 +76,30 @@ internal sealed partial class ThisTiers
         return block?.Receiver is { } receiver && OwnedSlots.IsOwnedValue(receiver.Type) ? receiver : null;
     }
 
+    public static LocalVariable? ValueReceiver(object? member)
+    {
+        var block = member switch
+        {
+            Method method => (method.SourceDeclaration ?? method).DeclaringBlock,
+            Property property => property.DeclaringBlock,
+            _ => null,
+        };
+
+        return block?.Receiver is { } receiver && IsValue(Requirement.Unrefined(receiver.Type)) && OwnedTypes.IsOwnedType(receiver.Type, OwnedSlots.Clones) ? receiver : null;
+    }
+
+    /// <summary>
+    /// A member of an ordinary struct has no tier, yet one that writes its <c>this</c> changes the storage it is called on, so
+    /// a call of it on a path of an owned receiver changes that receiver as a borrowed member's call does. A member with no
+    /// Mist body, of .NET or an intrinsic, is left to the target's own rules for its value types.
+    /// </summary>
+    public bool ChangesOrdinary(Method callee)
+    {
+        var declaration = callee.SourceDeclaration ?? callee;
+        return declaration is { Modifiers.IsStatic: false, Body: not null, DeclaringType: StructType { IsIntrinsic: false } owner } and not Constructor
+            && !OwnedTypes.IsOwnedType(owner, OwnedSlots.Clones) && !(readonlyInference ??= new ReadonlyInference(shared: this)).IsReadonly(declaration);
+    }
+
     private ThisTier Needed(Method method, LocalVariable? receiver)
     {
         var body = method.Body!;
@@ -91,8 +117,8 @@ internal sealed partial class ThisTiers
                 InvocationExpression { Method: { } callee } invocation when(invocation.Receiver is MemberAccessExpression { Receiver: var self } && IsSelf(self, receiver)) || IsImplicit(invocation)
                     => Max(Required(callee), Lent(invocation, receiver)),
                 InvocationExpression { Method: { } callee } invocation when ReceiverOf(invocation) is { } path && IsOwnedPath(path, receiver)
-                    && (OwnedSlots.IsOwnedValue(path.Type) || (IsValue(path.Type) && Required(callee) >= ThisTier.Borrowed))
-                    => Max(FromPath(Consumes(callee) ? ThisTier.Owned : Required(callee)), Lent(invocation, receiver)),
+                    && (OwnedSlots.IsOwnedValue(path.Type) || (IsValue(path.Type) && PathDemand(callee) >= ThisTier.Borrowed))
+                    => Max(FromPath(Consumes(callee) ? ThisTier.Owned : PathDemand(callee)), Lent(invocation, receiver)),
                 InvocationExpression invocation => Lent(invocation, receiver),
                 NewExpression creation => Lent(creation, receiver),
                 _ => ThisTier.None,
@@ -113,6 +139,11 @@ internal sealed partial class ThisTiers
         }
 
         return method.DeclaredThisTier is null ? Max(needed, LeaseDemand(locals, body, receiver, OwnershipAnalyzer.IsOwnDrop(method))) : needed;
+    }
+
+    private ThisTier PathDemand(Method callee)
+    {
+        return ChangesOrdinary(callee) ? Max(ThisTier.Borrowed, Required(callee)) : Required(callee);
     }
 
     private static ThisTier LendsLocation(object node, object body, LocalVariable? receiver)

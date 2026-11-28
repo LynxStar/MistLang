@@ -206,6 +206,12 @@ public sealed class PurityRoundThreeTests
         Refused(fragment, expected, "'T'");
     }
 
+    [Fact]
+    public void AFreshLinearValueLentAsAReceiverIsDroppedByThePureCaller()
+    {
+        Refused("pure-method-calls-a-member-of-a-fresh-linear-with-an-impure-drop", CallsImpure, "'lent receiver'");
+    }
+
     private static void Refused(string fragment, string expected, string named)
     {
         var finding = Assert.Single(new PurityFragments().RoundThree(fragment));

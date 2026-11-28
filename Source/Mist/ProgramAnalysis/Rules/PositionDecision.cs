@@ -27,8 +27,9 @@ internal static class PositionDecision
 
     /// <summary>
     /// An extension block's receiver of an owned value stands where <c>this</c> stands in a member of the type
-    /// (<see cref="ThisTiers.Receiver"/>), so it is as readonly as a class's <c>this</c>: rebinding it, or lending its
-    /// location, would leave the caller's value behind with no owner and give the new one none either.
+    /// (<see cref="ThisTiers.ExtensionReceiver"/>), so it is as readonly as a class's <c>this</c>: rebinding or replacing it
+    /// would leave the caller's value behind with no owner and give the new one none either. Only the fields of a receiver
+    /// held by location (<see cref="StructReceivers.ByLocation"/>) may be written and lent.
     /// </summary>
     public static string? ReadonlyKind(LocalVariable target, object? member)
     {

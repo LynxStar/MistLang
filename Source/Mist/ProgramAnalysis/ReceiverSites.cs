@@ -7,6 +7,8 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis;
 
@@ -46,6 +48,43 @@ internal static class ReceiverSites
         }
 
         return Copied(receiver, narrowed);
+    }
+
+    public static IReadOnlyDictionary<LocalVariable, Expression> PatternCopies(IEnumerable<object> nodes)
+    {
+        var copies = new Dictionary<LocalVariable, Expression>(ReferenceEqualityComparer.Instance);
+        foreach(var site in PatternBindings.Sites(nodes).Where(site => !site.Payload))
+        {
+            _ = copies.TryAdd(site.Binding, site.Scrutinee);
+        }
+
+        return copies;
+    }
+
+    public static (string Subject, string Reason, bool Asynchronous)? Closure(object node, object? member)
+    {
+        var inStruct = member switch
+        {
+            Method { Modifiers.IsStatic: false, DeclaringType: StructType } or Property { Modifiers.IsStatic: false, DeclaringType: StructType } => true,
+            Indexer { DeclaringType: StructType } or Constructor { DeclaringType: StructType } => true,
+            _ => false,
+        };
+
+        return node switch
+        {
+            LambdaExpression lambda when inStruct && ThisReach.Reaches(lambda)
+                => ("this", "a lambda cannot reach a struct's 'this', which is its receiver's location", false),
+            LocalFunctionStatement { Function.Modifiers.IsAsync: true } local when inStruct && ThisReach.Reaches(local.Body)
+                => ("this", "an async local function cannot take a struct's 'this', which is its receiver's location", true),
+            FunctionReferenceExpression { Receiver: null, Method: { DeclaringType: null, DeclaringBlock: null, Modifiers.IsStatic: false, Body: { } body } }
+                when inStruct && ThisReach.Reaches(body)
+                => ("this", "a local function used as a value cannot take a struct's 'this', which is its receiver's location", false),
+            LambdaExpression or LocalFunctionStatement when ThisTiers.ValueReceiver(member) is { } receiver && OwnedTypes.IsCopyable(receiver.Type, OwnedSlots.Clones)
+                && StructReceivers.IsLocated(receiver, member)
+                && BodyWalker.DescendantsAndSelf(node).OfType<LocalReferenceExpression>().Any(reference => ReferenceEquals(reference.Local, receiver))
+                => (receiver.Name, "a lambda or a local function cannot capture a receiver that is the caller's location", false),
+            _ => null,
+        };
     }
 
     public static string? Copied(Expression location, IReadOnlyDictionary<LocalVariable, Expression> narrowed)

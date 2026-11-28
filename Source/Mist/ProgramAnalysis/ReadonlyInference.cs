@@ -18,11 +18,11 @@ namespace Mist.ProgramAnalysis;
 /// Memoize all reached members only on success; on failure memoize the root alone, since
 /// other members reached on that path can still be readonly.
 /// </summary>
-internal sealed partial class ReadonlyInference(Func<object, Promise>? inferred = null, FormattingCallbacks? callbacks = null)
+internal sealed partial class ReadonlyInference(Func<object, Promise>? inferred = null, FormattingCallbacks? callbacks = null, ThisTiers? shared = null)
 {
     private readonly Dictionary<object, bool> settled = new(ReferenceEqualityComparer.Instance);
     private readonly FormattingCallbacks formatting = callbacks ?? new();
-    private readonly ThisTiers tiers = new();
+    private readonly ThisTiers tiers = shared ?? new();
 
     public bool IsReadonly(Method method)
     {

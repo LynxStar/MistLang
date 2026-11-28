@@ -25,7 +25,7 @@ public class Program
             {
                 string? absent = null;
                 {
-                    var __e1310 = absent;
+                    string? __e1310 = absent;
                     MistContext.Push<MistContext.Optional<string>>(__e1310);
                     try
                     {
@@ -33,7 +33,7 @@ public class Program
                         System.Console.WriteLine(Optional() ?? "absent");
                         string? present = "inner";
                         {
-                            var __e1311 = present;
+                            string? __e1311 = present;
                             MistContext.Push<MistContext.Optional<string>>(__e1311);
                             try
                             {

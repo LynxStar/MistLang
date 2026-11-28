@@ -1,7 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -356,17 +355,14 @@ public sealed class PatternBindingDecisionTests
     }
 
     [Theory]
-    [InlineData("a class", ThisTier.Owned, ThisTier.Borrowed)]
-    [InlineData("a class", ThisTier.Frozen, ThisTier.Frozen)]
-    [InlineData("a struct", ThisTier.Owned, ThisTier.Frozen)]
-    [InlineData("a struct", ThisTier.Borrowed, ThisTier.Frozen)]
-    [InlineData("a struct", ThisTier.ReadonlyRef, ThisTier.ReadonlyRef)]
-    [InlineData("a class", ThisTier.None, ThisTier.None)]
-    public void ALeaseIsCappedAtBorrowedAndAStructOneAtTheCopyCap(string kind, ThisTier reach, ThisTier expected)
+    [InlineData(ThisTier.Owned, ThisTier.Borrowed)]
+    [InlineData(ThisTier.Borrowed, ThisTier.Borrowed)]
+    [InlineData(ThisTier.Frozen, ThisTier.Frozen)]
+    [InlineData(ThisTier.ReadonlyRef, ThisTier.ReadonlyRef)]
+    [InlineData(ThisTier.None, ThisTier.None)]
+    public void ALeaseIsCappedAtBorrowed(ThisTier reach, ThisTier expected)
     {
-        IMistType type = kind == "a class" ? f.Engine : f.Margin;
-
-        Assert.Equal(expected, PatternBindings.Cap(reach, type));
+        Assert.Equal(expected, PatternBindings.Cap(reach));
     }
 
     [Theory]

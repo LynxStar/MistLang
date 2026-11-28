@@ -18,12 +18,15 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
 {
     public string Id => "exchange-operators";
 
+    public static bool Refuses(AnalysisContext context, Expression exchange, Expression location)
+    {
+        var referents = Referents(context);
+        return new Slots(context, new ThisTiers(), local => referents.GetValueOrDefault(local)).Why(exchange, location) is not null;
+    }
+
     public void Analyze(AnalysisContext context)
     {
-        var referents = context.Nodes.OfType<LocalDeclarationStatement>()
-            .Where(declaration => declaration.Local is { IsRef: true, Parameter: null } && declaration.Initializer is not null)
-            .DistinctBy(declaration => declaration.Local)
-            .ToDictionary(declaration => declaration.Local, declaration => declaration.Initializer!);
+        var referents = Referents(context);
         var sites = PatternBindings.Sites(context.Nodes).Where(site => !site.Moves).ToList();
         var scrutinees = sites.Where(site => site is { Nested: false, Pattern: TypeTestPattern })
             .DistinctBy(site => site.Binding).ToDictionary(site => site.Binding, site => site.Scrutinee);
@@ -92,6 +95,14 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
         }
     }
 
+    private static Dictionary<LocalVariable, Expression> Referents(AnalysisContext context)
+    {
+        return context.Nodes.OfType<LocalDeclarationStatement>()
+            .Where(declaration => declaration.Local is { IsRef: true, Parameter: null } && declaration.Initializer is not null)
+            .DistinctBy(declaration => declaration.Local)
+            .ToDictionary(declaration => declaration.Local, declaration => declaration.Initializer!);
+    }
+
     private static void Overlap(AnalysisContext context, Expression at, string action, Expression first, Expression second)
     {
         context.Report(
@@ -125,9 +136,19 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
     {
         public void Judge(Expression exchange, Expression location, string operation)
         {
+            if(Why(exchange, location) is var (slot, reason))
+            {
+                context.Report(
+                    ProgramAnalysisDiagnostics.NotAnOwningSlot, location.Node, [location],
+                    new EnumValue(operation), new NameValue(slot.Location), new EnumValue(reason));
+            }
+        }
+
+        public (SlotRoot Slot, string Reason)? Why(Expression exchange, Expression location)
+        {
             if(!OwnedSlots.IsOwnedValue(location.Type) || Readonly(exchange, location))
             {
-                return;
+                return null;
             }
 
             var body = context.RootOf(location);
@@ -141,12 +162,7 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
                     : lender with { Location = slot.Location, Steps = [.. lender.Steps, .. slot.Steps] };
             }
 
-            if(OwningSlots.Why(slot) is { } reason)
-            {
-                context.Report(
-                    ProgramAnalysisDiagnostics.NotAnOwningSlot, location.Node, [location],
-                    new EnumValue(operation), new NameValue(slot.Location), new EnumValue(reason));
-            }
+            return OwningSlots.Why(slot) is { } reason ? (slot, reason) : null;
         }
 
         private bool Readonly(Expression exchange, Expression location)

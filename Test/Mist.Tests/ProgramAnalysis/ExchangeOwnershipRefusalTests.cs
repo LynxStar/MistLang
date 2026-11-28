@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -156,6 +157,39 @@ public sealed class ExchangeOwnershipRefusalTests
         Assert.Empty(Everything(member));
     }
 
+    [Theory]
+    [InlineData("a field of the pattern variable", null)]
+    [InlineData("the pattern variable itself", "MIST0576")]
+    public void AReplaceThroughAPatternVariableOverAFieldOfThisIsJudgedAtItsTier(string slot, string? expected)
+    {
+        var head = Hold(f.Rig, "Head", optional);
+        var r = Local("r", node, infers: true);
+        var replace = slot == "the pattern variable itself"
+            ? new ReplaceExpression(HandBuiltModel.Node(), Ref(r, 37), New(node), node)
+            : new ReplaceExpression(HandBuiltModel.Node(), Access(Ref(r), next, 37), New(node), optional);
+        var member = f.Body(f.Rig, "Pop", ThisTier.Borrowed, Matching(Access(This(f.Rig), head), r, [Declare(Local("x", replace.Type, OwnershipKind.Owned), replace)]));
+        using var entered = Entered();
+
+        var found = Everything(member);
+
+        Assert.Equal(expected, found.SingleOrDefault()?.Number.Value);
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+    }
+
+    [Fact]
+    public void PopSwapsTheHeadWithTheNextFieldOfAPatternVariableOverTheTakenHead()
+    {
+        var head = Hold(f.Rig, "Head", optional);
+        var top = Local("top", optional, OwnershipKind.Owned);
+        var popped = Local("popped", node, infers: true);
+        var take = new ReplaceExpression(HandBuiltModel.Node(), Access(This(f.Rig), head), new DefaultExpression(HandBuiltModel.Node(), optional), optional, isTake: true);
+        var swap = new SwapExpression(HandBuiltModel.Node(), Access(This(f.Rig), head), Access(Ref(popped), next), f.Void);
+        var member = f.Body(f.Rig, "Pop", ThisTier.Borrowed, Declare(top, take), Matching(Ref(top), popped, [Run(swap)]));
+        using var entered = Entered();
+
+        Assert.Empty(Everything(member));
+    }
+
     [Fact]
     public void AReplaceOfAFieldReachedThroughAPatternVariableOfAFrozenValueIsRefusedOnce()
     {
@@ -230,6 +264,14 @@ public sealed class ExchangeOwnershipRefusalTests
     {
         var test = new IsPatternExpression(HandBuiltModel.Node(), scrutinee, new TypeTestPattern(HandBuiltModel.Node(), node, binding), f.Model.Type("Boolean"));
         return new IfStatement(test, HandBuiltModel.Block(inside), null);
+    }
+
+    private IDisposable Entered()
+    {
+        var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
+        unit.Types.AddRange([.. f.Types.OfType<DeclaredType>(), node]);
+        f.Model.Model.AddSelfAssembly("Probe", isLibrary: true).CompilationUnits.Add(unit);
+        return FlowGraphs.Enter(f.Model.Model);
     }
 
     private IReadOnlyList<Diagnostic> Everything(Method member)

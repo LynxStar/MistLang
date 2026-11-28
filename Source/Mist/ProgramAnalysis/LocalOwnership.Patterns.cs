@@ -10,8 +10,8 @@ internal sealed partial class LocalOwnership
         return demands?.PatternOf(local);
     }
 
-    private ThisTier Patterned(LocalVariable local, ThisTier chosen)
+    private ThisTier? Patterned(LocalVariable local, ThisTier chosen)
     {
-        return demands!.PatternOf(local) is null ? chosen : PatternBindings.Cap(chosen, local.Type);
+        return demands!.PatternOf(local) is null ? null : PatternBindings.Cap(chosen);
     }
 }

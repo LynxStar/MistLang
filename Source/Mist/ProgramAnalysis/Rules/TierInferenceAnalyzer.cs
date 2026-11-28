@@ -1,6 +1,5 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -24,7 +23,7 @@ internal sealed class TierInferenceAnalyzer : IProgramAnalyzer
             var reading = locals.Failures.Any(failure => locals.PatternOf(failure.Local) is not null) ? ReadingWrites(root.Root, context) : [];
             foreach(var (local, site, initializer) in locals.Failures.Where(failure => !refused.Contains(failure.Site)
                 && !(failure.Site is InvocationExpression call && ThisTiers.ReceiverOf(call) is { } receiver && refused.Contains(receiver))
-                && !(locals.PatternOf(failure.Local) is not null && (reading.Contains(failure.Site) || CopiedReceiver(failure.Local, failure.Site)))))
+                && !(locals.PatternOf(failure.Local) is not null && reading.Contains(failure.Site))))
             {
                 context.Report(ProgramAnalysisDiagnostics.NoTierFits, site.Node, [site], new NameValue(local.Name), new NameValue(Reason(locals, local, initializer)));
             }
@@ -32,24 +31,26 @@ internal sealed class TierInferenceAnalyzer : IProgramAnalyzer
     }
 
     /// <summary>
-    /// A write through a pattern variable of a frozen or readonly-ref value is <see cref="LeaseWriteAnalyzer"/>'s one report, and
-    /// an exchange of an owned value through one is <see cref="ExchangeAnalyzer"/>'s, as a change of a linear or affine struct
-    /// through one, which is a C# copy, is <see cref="ReceiverSites"/>'s, so the lease that cannot serve it is not refused a
-    /// second time.
+    /// A write through a pattern variable of a frozen or readonly-ref value is <see cref="LeaseWriteAnalyzer"/>'s one report, an
+    /// exchange <see cref="ExchangeAnalyzer"/> refuses through one is its, and a change of an owned struct through one, which is
+    /// a C# copy, is <see cref="ReceiverSites"/>'s, so the lease that cannot serve it is not refused a second time.
     /// </summary>
     private static HashSet<Expression> ReadingWrites(object root, AnalysisContext context)
     {
         var reading = new LeaseWrites(root, new ThisTiers());
         var nodes = BodyWalker.DescendantsAndSelf(root).ToList();
-        return nodes.SelectMany(node => LeaseWrites.Of(node, context.MemberOf(node), context.Model.Clones))
-            .Where(write => reading.Through(write.Location) is not null).Select(write => write.Location)
-            .Concat(nodes.SelectMany(Exchanges.Written).Where(written => OwnedSlots.IsOwnedValue(written.Type))).ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
+        var narrowed = ReceiverSites.PatternCopies(nodes);
+        var sites = nodes.SelectMany(node => LeaseWrites.Of(node, context.MemberOf(node), context.Model.Clones))
+            .Where(write => reading.Through(write.Location) is not null || Copied(write.Location, narrowed)).Select(write => write.Location)
+            .Concat(nodes.OfType<Expression>().SelectMany(node => Exchanges.Written(node).Where(written => ExchangeAnalyzer.Refuses(context, node, written) || Copied(written, narrowed))))
+            .ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
+        sites.UnionWith(nodes.OfType<InvocationExpression>().Where(call => ThisTiers.ReceiverOf(call) is { } receiver && ReceiverSites.Copied(receiver, narrowed) is not null));
+        return sites;
     }
 
-    private static bool CopiedReceiver(LocalVariable local, Expression site)
+    private static bool Copied(Expression location, IReadOnlyDictionary<LocalVariable, Expression> narrowed)
     {
-        return site is InvocationExpression call && ThisTiers.ReceiverOf(call) is LocalReferenceExpression { Local: var receiver } && ReferenceEquals(receiver, local)
-            && LendingConvention.Located(local.Type);
+        return location is not LocalReferenceExpression && ReceiverSites.Copied(location, narrowed) is not null;
     }
 
     private static string Reason(LocalOwnership locals, LocalVariable local, Expression? initializer)

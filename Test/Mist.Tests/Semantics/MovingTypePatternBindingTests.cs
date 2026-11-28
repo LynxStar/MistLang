@@ -25,6 +25,7 @@ public sealed class MovingTypePatternBindingTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.True(test.MovesScrutinee);
         Assert.Equal("s", test.Binding?.Name);
+        Assert.False(test.Binding!.InfersOwnership);
         Assert.Same(f.Built.Type("String"), test.NarrowedType);
     }
 
@@ -43,6 +44,7 @@ public sealed class MovingTypePatternBindingTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.False(test.MovesScrutinee);
         Assert.Equal("s", test.Binding?.Name);
+        Assert.True(test.Binding!.InfersOwnership);
     }
 
     [Theory]
@@ -96,6 +98,7 @@ public sealed class MovingTypePatternBindingTests
         Assert.Equal(owned, tuple.MovesScrutinee);
         Assert.Equal(["a", "b"], tuple.Elements.Select(element => element.Binding?.Name));
         Assert.Equal("t", tuple.Binding?.Name);
+        Assert.All(tuple.Elements.Select(element => element.Binding!).Append(tuple.Binding!), binding => Assert.Equal(!owned, binding.InfersOwnership));
     }
 
     private static TupleTypeElementNode Element(string name, string type)

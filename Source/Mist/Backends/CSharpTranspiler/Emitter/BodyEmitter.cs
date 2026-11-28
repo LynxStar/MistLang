@@ -812,36 +812,6 @@ internal static partial class BodyEmitter
         }
     }
 
-    internal static void EmitEnding(Statement loop, Action run, CSharpWriter writer)
-    {
-        var held = LifetimeLowering.Renewed(loop);
-        if(held.Count == 0)
-        {
-            run();
-            return;
-        }
-
-        writer.WriteLine("try");
-        using(writer.Block())
-        {
-            run();
-        }
-
-        writer.WriteLine("finally");
-        using(writer.Block())
-        {
-            foreach(var (temp, flag, type) in held)
-            {
-                writer.WriteLine($"if ({flag})");
-                using(writer.Block())
-                {
-                    writer.WriteLine($"{flag} = false;");
-                    EmitRelease(temp, type, writer);
-                }
-            }
-        }
-    }
-
     /// <summary>
     /// Each target spelled with its own type rather than through <c>var</c>, so both Mist forms lower to
     /// one shape and the types are the ones the MODEL resolved -- a <c>var</c> form would hand the choice

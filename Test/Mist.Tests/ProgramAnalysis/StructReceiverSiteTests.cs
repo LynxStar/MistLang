@@ -19,7 +19,7 @@ namespace Mist.Tests.ProgramAnalysis;
 /// <summary>
 /// Where a struct receiver a call changes in place must be a location the caller may write and the backend can lend
 /// (ownership-v3 Requirement 7.2): an extension member over an owned struct, copyable or not, held at borrowed is refused on
-/// readonly storage and through a frozen lease; a change through a pattern variable of a <c>linear</c> struct or through a
+/// readonly storage and through a frozen lease; a change through a pattern variable of an owned struct or through a
 /// conditional access reaches a copy; a closure cannot hold a struct's <c>this</c> or a receiver held by location; an async
 /// member cannot change its struct receiver; and a receiver held by location is outside state to a pure or readonly scope.
 /// </summary>
@@ -77,18 +77,22 @@ public sealed class StructReceiverSiteTests
     [Theory]
     [InlineData("receiver call", "MIST0582")]
     [InlineData("field write", "MIST0582")]
+    [InlineData("compound assignment of a field", "MIST0582")]
+    [InlineData("increment of a field", "MIST0582")]
     [InlineData("ref lend of a field", "MIST0582")]
     [InlineData("property pattern variable", "MIST0582")]
     [InlineData("moving pattern variable", null)]
     [InlineData("pattern variable over a fresh value", null)]
     public void AChangeThroughALinearStructPatternVariableIsReportedOnce(string shape, string? expected)
     {
-        var u = Local("u", ticket);
-        var t = Local("t", ticket, shape == "moving pattern variable" ? OwnershipKind.Owned : OwnershipKind.Unrestricted);
+        var u = Local("u", ticket, OwnershipKind.Owned);
+        var t = shape == "moving pattern variable" ? Local("t", ticket, OwnershipKind.Owned) : Local("t", ticket, infers: true);
         var stamp = Static("Stamp", f.Void, Parameter("n", f.Int32, OwnershipKind.Unrestricted, isRef: true));
         Statement change = shape switch
         {
             "field write" => Run(Assign(Access(Ref(t), ticketCount, 37), HandBuiltModel.Literal(f.Int32, 1L))),
+            "compound assignment of a field" => Run(Increment(Access(Ref(t), ticketCount, 37), IncrementForm.None)),
+            "increment of a field" => Run(Increment(Access(Ref(t), ticketCount, 37), IncrementForm.Postfix)),
             "ref lend of a field" => Run(Call(stamp, Access(Ref(t), ticketCount, 37))),
             _ => Run(CallOn(Ref(t, 37), punch, 37)),
         };
@@ -96,9 +100,10 @@ public sealed class StructReceiverSiteTests
             ? new PropertyPattern(HandBuiltModel.Node(), ticket, [], t)
             : new TypeTestPattern(HandBuiltModel.Node(), ticket, t);
         Expression scrutinee = shape == "pattern variable over a fresh value" ? New(ticket) : Ref(u);
-        var body = HandBuiltModel.Block(new IfStatement(new IsPatternExpression(HandBuiltModel.Node(), scrutinee, pattern, f.Int32), HandBuiltModel.Block(change), null));
+        var body = HandBuiltModel.Block(
+            Declare(u, New(ticket)), new IfStatement(new IsPatternExpression(HandBuiltModel.Node(), scrutinee, pattern, f.Int32), HandBuiltModel.Block(change), null));
 
-        var found = f.Model.Analyze(new SlotBorrowAnalyzer(), body);
+        var found = f.Model.Analyze(new SlotBorrowAnalyzer(), body).Concat(f.Model.Analyze(new TierInferenceAnalyzer(), body)).ToList();
 
         Assert.Equal(expected, found.SingleOrDefault()?.Number.Value);
         Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
@@ -266,6 +271,11 @@ public sealed class StructReceiverSiteTests
         var made = New(pos);
 
         Assert.Contains(made, LentValues.Located([CallOn(made, grow)]));
+    }
+
+    private CompoundAssignmentExpression Increment(Expression target, IncrementForm form)
+    {
+        return new CompoundAssignmentExpression(HandBuiltModel.Node(), target, BinaryOperatorKind.Add, HandBuiltModel.Literal(f.Int32, 1L), f.Int32, null, form);
     }
 
     private static StructType Struct(string name, MemberModifiers modifiers)

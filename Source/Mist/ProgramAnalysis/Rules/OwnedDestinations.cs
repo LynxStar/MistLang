@@ -213,9 +213,14 @@ internal static class OwnedDestinations
 
     private static void RequireOwner(AnalysisContext context, LocalVariable local, Expression value, bool consumed)
     {
-        var tier = DeclarationTiers.Honoured(local, OwnedSlots.Clones);
+        var tier = DeclarationTiers.Honoured(local, OwnedSlots.Clones) switch
+        {
+            OwnershipKind.Borrowed => "borrowed",
+            OwnershipKind.Frozen => "frozen",
+            _ => PatternLease(context, local, value),
+        };
 
-        if(local.IsRef || local.Parameter is { Modifier.IsRef: true } || tier is not (OwnershipKind.Borrowed or OwnershipKind.Frozen))
+        if(local.IsRef || local.Parameter is { Modifier.IsRef: true } || tier is null)
         {
             return;
         }
@@ -227,8 +232,21 @@ internal static class OwnedDestinations
         {
             context.Report(
                 ProgramAnalysisDiagnostics.LeaseOfUnownedValue, value.Node, [value],
-                new EnumValue(tier == OwnershipKind.Frozen ? "frozen" : "borrowed"), new NameValue(local.Name), new NameValue(unowned));
+                new EnumValue(tier), new NameValue(local.Name), new NameValue(unowned));
         }
+    }
+
+    private static string? PatternLease(AnalysisContext context, LocalVariable local, Expression value)
+    {
+        return LocalOwnership.IsCandidate(local) && LocalOwnership.For(context.RootOf(value) ?? value) is var locals && locals.PatternOf(local) is not null && !locals.Failed(local)
+            ? locals.Of(local) switch
+            {
+                ThisTier.Borrowed => "borrowed",
+                ThisTier.Frozen => "frozen",
+                ThisTier.ReadonlyRef => "readonly ref",
+                _ => null,
+            }
+            : null;
     }
 
     private static bool Fresh(Expression leaf)

@@ -9,7 +9,7 @@ namespace Mist.ProgramAnalysis.Flow;
 /// <summary>
 /// The caller holds a fresh linear value lent to a frozen or borrowed parameter, or tested by a pattern,
 /// until the statement ends, or the declaration's scope ends. Loop conditions and steps lend afresh each run and release
-/// the last loan as the body begins, or as the body and step end where the test binds (<see cref="RepeatsBinding"/>).
+/// the last loan as the body begins.
 /// </summary>
 internal static class LentValues
 {

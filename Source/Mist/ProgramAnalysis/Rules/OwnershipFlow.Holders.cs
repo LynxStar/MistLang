@@ -31,7 +31,16 @@ internal sealed partial class OwnershipFlow
             foreach(var holder in MovedSources(argument).Where(Stateful).Where(place => Blocking(state, place, Action.Read) is null))
             {
                 JudgeComposite(state, holder, argument, CallAction(argument, modifier)!.Value);
+                if(Blocking(state, holder, CallAction(argument, modifier)!.Value) is null)
+                {
+                    JudgeLenders(state, holder, argument, CallAction(argument, modifier)!.Value);
+                }
             }
+        }
+
+        if(call is InvocationExpression invocation)
+        {
+            JudgeLenderUses(state, invocation);
         }
     }
 

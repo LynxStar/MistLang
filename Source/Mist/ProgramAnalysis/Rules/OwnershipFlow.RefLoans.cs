@@ -167,7 +167,7 @@ internal sealed partial class OwnershipFlow
                     continue;
                 case ThisExpression when ReferenceEquals(current, OwnershipAnalyzer.Unwrapped(location)):
                     return true;
-                case LocalReferenceExpression { Local: var root } when locals.IsPatternVariable(root) || (locals.IsReceiver(root) && ReferenceEquals(current, OwnershipAnalyzer.Unwrapped(location))):
+                case LocalReferenceExpression { Local: var root } when(locals.IsPatternVariable(root) && Grant(root) is null) || (locals.IsReceiver(root) && ReferenceEquals(current, OwnershipAnalyzer.Unwrapped(location))):
                     return true;
             }
 

@@ -424,7 +424,7 @@ internal sealed class FlowGraphBuilder
                     foreach(var arm in switchExpression.Arms)
                     {
                         var (matched, unmatched) = Pattern(arm.Pattern, current);
-                        var key = PatternBindings.Sites([arm]).Count != 0 ? arm : null;
+                        var key = PatternBindings.Sites([switchExpression]).Any(site => ReferenceEquals(site.Test, arm)) || Binds(arm.Guard) || Binds(arm.Result) ? arm : null;
 
                         exits.Add(Within(key, () =>
                         {

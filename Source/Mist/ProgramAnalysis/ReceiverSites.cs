@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -15,8 +16,8 @@ namespace Mist.ProgramAnalysis;
 /// <summary>
 /// The call-site rules of a struct receiver a call changes in place (ownership-v3 Requirement 7.2,
 /// <see cref="StructReceivers"/>): the receiver is writable storage, and a location the backend can lend. A pattern variable
-/// of a <c>linear</c> or <c>affine</c> struct is a copy of the value it tests, so a change made through it would reach the
-/// copy and leave the tested value as it was.
+/// of an owned struct is a copy of the value it tests, so a change made through it would reach the copy and leave the tested
+/// value as it was, and an owned field exchanged out of it would still be held by the tested value.
 /// </summary>
 internal static class ReceiverSites
 {
@@ -95,9 +96,14 @@ internal static class ReceiverSites
             current = OwnershipAnalyzer.Unwrapped(holder);
         }
 
-        return current is LocalReferenceExpression { Local: { Ownership: not OwnershipKind.Owned } bound } && LendingConvention.Located(bound.Type) && narrowed.TryGetValue(bound, out var scrutinee)
+        return current is LocalReferenceExpression { Local: { Ownership: not OwnershipKind.Owned } bound } && Copies(bound.Type) && narrowed.TryGetValue(bound, out var scrutinee)
             && !FreshLeaves.All(scrutinee)
                 ? $"the pattern variable '{bound.Name}' holds a copy of the value it tests"
                 : null;
+    }
+
+    private static bool Copies(IMistType type)
+    {
+        return LendingConvention.Located(type) || (ThisTiers.IsValue(Requirement.Unrefined(type)) && OwnedSlots.IsOwnedValue(type));
     }
 }

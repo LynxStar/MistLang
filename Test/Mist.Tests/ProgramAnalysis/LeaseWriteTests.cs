@@ -86,8 +86,8 @@ public sealed class LeaseWriteTests
     [InlineData("with view of a field")]
     public void AWriteThroughABindingThatNamesALeaseIsJudgedByTheLeasesTier(string binding)
     {
-        Assert.Equal("MIST0570", Assert.Single(Writes(Named(OwnershipKind.Frozen, binding))).Number.Value);
-        Assert.Empty(Writes(Named(OwnershipKind.Borrowed, binding)));
+        Assert.Equal("MIST0570", Assert.Single(Inferred(Named(OwnershipKind.Frozen, binding))).Number.Value);
+        Assert.Empty(Inferred(Named(OwnershipKind.Borrowed, binding)));
     }
 
     [Fact]
@@ -230,7 +230,7 @@ public sealed class LeaseWriteTests
     private Block Named(OwnershipKind tier, string binding)
     {
         var c = Lease("c", tier);
-        var k = Local("k", car);
+        var k = Local("k", car, infers: true);
         var m = Local("m", f.Engine, infers: true);
         var store = Run(Assign(Access(Ref(k), gear, 37), Number(3)));
         var subpattern = new PropertySubpattern(HandBuiltModel.Node(), main.Name, new CatchAllPattern(HandBuiltModel.Node(), f.Engine, m), f.Engine, new FieldResult(main, car, []));
@@ -273,6 +273,11 @@ public sealed class LeaseWriteTests
     private IReadOnlyList<Diagnostic> Writes(Block body)
     {
         return f.Model.Analyze(new LeaseWriteAnalyzer(), body);
+    }
+
+    private IReadOnlyList<Diagnostic> Inferred(Block body)
+    {
+        return [.. Writes(body), .. f.Model.Analyze(new TierInferenceAnalyzer(), body)];
     }
 
     private static bool Refused(Diagnostic diagnostic)

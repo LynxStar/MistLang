@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -9,7 +10,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// A pattern variable that lends its scrutinee (ownership-v3 Requirement 10.1) is granted its lease where it binds, from the
 /// scrutinee's state as a borrow is: each place the scrutinee names is judged for the lease's action and holds the loan until
 /// the pattern's scope is left. Its loans survive a join only where both paths bound it, since a path that never bound it
-/// lends nothing.
+/// lends nothing. Those loans lie on what the variable leases, not on the variable, so a lend of it or a call that changes it
+/// is judged at those places too (<see cref="Lenders"/>).
 /// </summary>
 internal sealed partial class OwnershipFlow
 {
@@ -42,6 +44,38 @@ internal sealed partial class OwnershipFlow
             {
                 JudgeAction(state, source, scrutinee, Lending(lease));
             }
+        }
+    }
+
+    private IEnumerable<Place> Lenders(Place place)
+    {
+        return Grant(place.Root) is var (scrutinee, _) ? Anchors(scrutinee).Select(anchor => place.Path.Aggregate(anchor, (current, field) => current.Child(field))) : [];
+    }
+
+    private void JudgeLenders(State state, Place place, Expression at, Action action)
+    {
+        foreach(var lender in Lenders(place))
+        {
+            if(Blocking(state, lender, action) is var (child, held))
+            {
+                context.Report(
+                    ProgramAnalysisDiagnostics.CompositeState, at.Node, [at], new EnumValue(Verb(action)), new NameValue(place.Display), new NameValue(child.RelativeTo(lender)),
+                    new EnumValue(Describe(held)));
+                return;
+            }
+        }
+    }
+
+    private void JudgeLenderUses(State state, InvocationExpression invocation)
+    {
+        if(invocation.Method is not { } method || ThisTiers.ReceiverOf(invocation) is not { } receiver)
+        {
+            return;
+        }
+
+        foreach(var lender in ReceiverPlaces(invocation).SelectMany(Lenders).Where(lender => StateOf(state, lender) != Held.Live))
+        {
+            JudgeFieldUses(state, invocation, method, receiver, lender);
         }
     }
 

@@ -26,8 +26,7 @@ internal enum StructLease
 /// form is Capped where the C# backend cannot hold the location in a <c>ref</c> local: one initializer naming storage by
 /// fields, outside any closure, and not a field of a struct's own <c>this</c>, which is the receiver's location only under
 /// Requirement 7.2. A Capped inferred lease keeps the copy's tier cap, so a write it would need is refused, and a Capped
-/// declared one is refused where it is declared. A pattern variable is always a C# copy of what it tests, never a location, so
-/// its lease is Capped whatever the struct's discipline (<see cref="Pattern"/>).
+/// declared one is refused where it is declared.
 /// </summary>
 internal static class StructLeases
 {
@@ -45,11 +44,6 @@ internal static class StructLeases
             ThisTier.ReadonlyRef when LendingConvention.Located(local.Type) && ownership.ReadsLive(local) => StructLease.ReadonlyLocation,
             _ => StructLease.Copy,
         };
-    }
-
-    public static ThisTier Pattern(ThisTier capped)
-    {
-        return capped == ThisTier.Borrowed ? ThisTier.Frozen : capped;
     }
 
     public static StructLease? Of(LocalDeclarationStatement declaration, LocalOwnership ownership)

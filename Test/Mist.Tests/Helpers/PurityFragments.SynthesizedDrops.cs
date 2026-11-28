@@ -1,10 +1,10 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
-using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -16,8 +16,8 @@ internal sealed partial class PurityFragments
     public IReadOnlyList<Diagnostic> PureMethodDropsAHolderExplicitly(string held)
     {
         var (keeper, quiet) = Keeper(held);
-        var receiver = held == "a type parameter closed over a pure drop"
-            ? model.Interner.GetOrCreateConstructedType(keeper, [quiet])
+        var receiver = held.StartsWith("a type parameter", StringComparison.Ordinal)
+            ? model.Interner.GetOrCreateConstructedType(keeper, [held == "a type parameter closed over a pure drop" ? quiet : handle])
             : (IMistType)keeper;
         var k = Input("k", receiver, OwnershipKind.Owned);
         var spend = Method(probe, "Spend", unit, PureStatic, HandBuiltModel.Block(new ExpressionStatement(Call(keeper.SynthesizedDrop!, Ref(k), 37))), k);
@@ -39,7 +39,7 @@ internal sealed partial class PurityFragments
         keeper.Modifiers = Public with { Discipline = SubstructuralDiscipline.Linear };
         var item = new TypeParameter("T", 0, new Scope(null), null);
         item.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
-        if(held == "a type parameter closed over a pure drop")
+        if(held.StartsWith("a type parameter", StringComparison.Ordinal))
         {
             keeper.TypeParametersList.Add(item);
         }
@@ -50,7 +50,7 @@ internal sealed partial class PurityFragments
             "a field with a pure drop" => quiet,
             _ => item,
         });
-        DropSynthesis.Run([keeper], unit);
+        keeper.SynthesizedDrop = new Method("Drop", unit, [], Public) { DeclaringType = keeper, Scope = new MethodScope(keeper.Scope), IsSynthesizedDrop = true };
         return (keeper, quiet);
     }
 }

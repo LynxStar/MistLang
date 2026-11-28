@@ -31,6 +31,9 @@ public sealed class ConstructionFreshnessTests
     [InlineData("stores an owned parameter into this whole and then hands this out", true)]
     [InlineData("moves this into an owned parameter inside a local function it calls", false)]
     [InlineData("runs a member with no body on this inside a local function it calls", true)]
+    [InlineData("swaps this with an owned parameter", false)]
+    [InlineData("calls its synthesized Drop on this", false)]
+    [InlineData("calls a member with no body on this", true)]
     public void AConstructionIsFreshWhereItsConstructorKeepsThisPrivate(string constructor, bool retains)
     {
         var grip = Linear(HandBuiltModel.Struct("Grip"));
@@ -38,6 +41,7 @@ public sealed class ConstructionFreshnessTests
         var held = Hold(grip, "T", ticket);
         var peek = new Method("Peek", grip, [], DeclarationFragments.Public) { DeclaringType = grip };
         var take = Static("Take", Void, Parameter("g", grip, OwnershipKind.Owned));
+        var drop = new Method("Drop", Void, [], DeclarationFragments.Public) { DeclaringType = grip, IsSynthesizedDrop = true };
         var given = constructor.Contains("readonly ref", StringComparison.Ordinal)
             ? new Parameter("o", grip, new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted))
             : Parameter("o", grip, constructor.Contains("borrowed", StringComparison.Ordinal) ? OwnershipKind.Borrowed : OwnershipKind.Owned);
@@ -52,6 +56,9 @@ public sealed class ConstructionFreshnessTests
             "stores an owned parameter into this whole and then hands this out" => [Run(Assign(This(grip), Ref(Bound(given)))), .. Local(CallOn(This(grip), peek))],
             "stores a construction into this whole after storing a field" => [Run(Assign(Access(This(grip), held), New(ticket))), whole],
             "moves this into an owned parameter inside a local function it calls" => Local(Pass(take, This(grip))),
+            "swaps this with an owned parameter" => [Run(new SwapExpression(HandBuiltModel.Node(), This(grip), Ref(Bound(given)), Void))],
+            "calls its synthesized Drop on this" => [Run(CallOn(This(grip), drop))],
+            "calls a member with no body on this" => [Run(CallOn(This(grip), peek))],
             _ => Local(CallOn(This(grip), peek)),
         };
         var make = new Constructor("Grip", grip, [given], DeclarationFragments.Public) { DeclaringType = grip, Body = HandBuiltModel.Block(statements) };

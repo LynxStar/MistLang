@@ -12,35 +12,12 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 internal static partial class DropInsertion
 {
     /// <summary>
-    /// Whether a container gets a drop it never declared: the one <see cref="DropSynthesis"/> decides, or the empty one at
-    /// the top of a class hierarchy where only a subclass has something to release (see <see cref="DropModifier"/>).
+    /// Whether a container gets a drop it never declared: the one <see cref="DropSynthesis"/> decides.
     /// </summary>
     public static bool SynthesizesDrop(IMistType type)
     {
-        if(Declares(type) || Definition(type) is not ConcreteType concrete)
-        {
-            return false;
-        }
-
-        deciding ??= new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
-        if(!deciding.Add(concrete))
-        {
-            return false;
-        }
-
-        try
-        {
-            return DropSynthesis.Synthesizes(concrete)
-                || (concrete is ClassType { IsSealed: false } && InheritedDrop(concrete) is null && Extended(concrete));
-        }
-        finally
-        {
-            _ = deciding.Remove(concrete);
-        }
+        return !Declares(type) && Definition(type) is ConcreteType concrete && DropSynthesis.Synthesizes(concrete);
     }
-
-    [ThreadStatic]
-    private static HashSet<ConcreteType>? deciding;
 
     /// <summary>
     /// The modifier of a class's own <c>Drop</c>. Every other member of a class hierarchy dispatches on the declared type

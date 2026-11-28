@@ -151,7 +151,7 @@ internal static class OwnedProvenance
 
     public static OwnershipKind StoreTier(Expression target, Expression value, CloneDerivation clones)
     {
-        return ForeignMembers.Setter(target) is not null && OwnedTypes.IsOwnedValue(value.Type, clones) ? OwnershipKind.Owned : OwnershipOf(target, clones);
+        return (target is ThisExpression || ForeignMembers.Setter(target) is not null) && OwnedTypes.IsOwnedValue(value.Type, clones) ? OwnershipKind.Owned : OwnershipOf(target, clones);
     }
 
     public static OwnershipKind EntryTier(LookupResult? found, Expression value, CloneDerivation clones)

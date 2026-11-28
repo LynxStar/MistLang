@@ -12,7 +12,8 @@ namespace Mist.ProgramModel.Construction;
 /// The one home of drop-semantics Requirement 10.1: which types get a <c>Drop</c> they never declared. The binder finds
 /// the member <see cref="Run"/> gives each of them, Stage 5 judges a call to it as the drops it runs, and a backend
 /// emits it, so all three read the same decision. Only a type with a single holder to release what it holds has one:
-/// a linear or relevant type, or an Owned_Type.
+/// a linear or relevant type, or an Owned_Type. The top of a class hierarchy where only a subclass releases something has
+/// an empty one (<see cref="ConcreteType.DropsInSubclass"/>), so a slot typed as the base still releases what it holds.
 /// </summary>
 internal static class DropSynthesis
 {
@@ -21,7 +22,10 @@ internal static class DropSynthesis
 
     public static void Run(IEnumerable<IMistType> sourceTypes, IMistType voidType)
     {
-        foreach(var type in WithNested(sourceTypes.OfType<MistType>()).OfType<ConcreteType>().Distinct().Where(Synthesizes).ToList())
+        var types = WithNested(sourceTypes.OfType<MistType>()).OfType<ConcreteType>().Distinct().ToList();
+        MarkSubclassDrops(types);
+
+        foreach(var type in types.Where(Synthesizes).ToList())
         {
             type.SynthesizedDrop = new Method("Drop", voidType, [], new MemberModifiers { Accessibility = Accessibility.Public })
             {
@@ -47,11 +51,39 @@ internal static class DropSynthesis
 
         try
         {
-            return HoldsDrops(type) && InstanceStorage.Of(type).Any(slot => Droppable(slot.Type));
+            return ReleasesFields(type) || (type is ClassType { IsSealed: false, DropsInSubclass: true } && !Inherits(type));
         }
         finally
         {
             _ = deciding.Remove(type);
+        }
+    }
+
+    public static void MarkSubclassDrops(IReadOnlyList<ConcreteType> types)
+    {
+        var subclasses = new Dictionary<ConcreteType, List<ConcreteType>>(ReferenceEqualityComparer.Instance);
+        foreach(var type in types.OfType<ClassType>())
+        {
+            if(Definition(type.BaseType) is ClassType baseType)
+            {
+                _ = subclasses.TryAdd(baseType, []);
+                subclasses[baseType].Add(type);
+            }
+        }
+
+        var ordered = types.OfType<ClassType>().Where(type => type is { IsSealed: false } && subclasses.ContainsKey(type)).OrderBy(Depth).ToList();
+        for(var changed = true; changed;)
+        {
+            changed = false;
+            foreach(var type in ordered.Where(type => !type.DropsInSubclass && !Declares(type) && !Inherits(type) && Descendants(type, subclasses).Any(releases)))
+            {
+                type.DropsInSubclass = changed = true;
+            }
+        }
+
+        static bool releases(ConcreteType subclass)
+        {
+            return Declares(subclass) || ReleasesFields(subclass);
         }
     }
 
@@ -81,6 +113,44 @@ internal static class DropSynthesis
 
         return Definition(type) is ConcreteType concrete
             && (concrete.IsDisposableDrop || Declares(concrete) || Synthesizes(concrete) || Inherits(concrete));
+    }
+
+    private static bool ReleasesFields(ConcreteType type)
+    {
+        return !Declares(type) && HoldsDrops(type) && InstanceStorage.Of(type).Any(slot => Droppable(slot.Type));
+    }
+
+    private static int Depth(ConcreteType type)
+    {
+        var visited = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance) { type };
+        var current = Definition(type.BaseType) as ConcreteType;
+        while(current is not null && visited.Add(current))
+        {
+            current = Definition(current.BaseType) as ConcreteType;
+        }
+
+        return visited.Count;
+    }
+
+    private static IEnumerable<ConcreteType> Descendants(ConcreteType type, Dictionary<ConcreteType, List<ConcreteType>> subclasses)
+    {
+        var seen = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
+        var pending = new Stack<ConcreteType>(subclasses.GetValueOrDefault(type) ?? []);
+
+        while(pending.TryPop(out var subclass))
+        {
+            if(!seen.Add(subclass))
+            {
+                continue;
+            }
+
+            yield return subclass;
+
+            foreach(var deeper in subclasses.GetValueOrDefault(subclass) ?? [])
+            {
+                pending.Push(deeper);
+            }
+        }
     }
 
     private static bool Inherits(ConcreteType type)

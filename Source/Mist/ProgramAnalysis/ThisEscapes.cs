@@ -208,9 +208,9 @@ internal static class ThisEscapes
                 case FunctionReferenceExpression { Method.Modifiers.IsStatic: false, Receiver: var receiver } when receiver is null || IsThisOrAlias(receiver):
                     return true;
 
-                // A store of the whole of this hands nothing out: what it stores is a fresh value, a move or a lease, and storing a lease is MIST0508.
-                case AssignmentExpression store when OwnershipAnalyzer.Unwrapped(store.Target) is ThisExpression:
-                    return Leaks(store.Value, store);
+                // A store into, or an exchange of, the whole of this hands nothing out: what it stores is a fresh value, a move or a lease, storing a lease is MIST0508, and an exchange of this is MIST0576.
+                case Expression whole when OtherThanWholeThis(whole) is { } other:
+                    return Leaks(other, whole);
 
                 // A local function's body is walked where it is declared, by this walker, so its uses of this are judged as this member's.
                 case InvocationExpression { Receiver: MethodReferenceExpression, Method: { DeclaringType: null, DeclaringBlock: null, Body: not null } }:
@@ -294,6 +294,18 @@ internal static class ThisEscapes
                 ? CallArguments.Of(parent, OwnedSlots.Clones)?.FirstOrDefault(pair => ReferenceEquals(pair.Argument, argument)) is { Argument: not null } pair ? pair : null
                 : null;
         }
+    }
+
+    private static Expression? OtherThanWholeThis(Expression node)
+    {
+        return node switch
+        {
+            AssignmentExpression store when OwnershipAnalyzer.Unwrapped(store.Target) is ThisExpression => store.Value,
+            SwapExpression swap when OwnershipAnalyzer.Unwrapped(swap.Left) is ThisExpression => swap.Right,
+            SwapExpression swap when OwnershipAnalyzer.Unwrapped(swap.Right) is ThisExpression => swap.Left,
+            ReplaceExpression replace when OwnershipAnalyzer.Unwrapped(replace.Slot) is ThisExpression => replace.Value,
+            _ => null,
+        };
     }
 
     private static bool IsReceiverOf(object? parent, object node)

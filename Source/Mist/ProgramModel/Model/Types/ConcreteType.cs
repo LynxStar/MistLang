@@ -87,6 +87,8 @@ internal abstract class ConcreteType : MemberType, IConcreteType
 
     public Method? SynthesizedDrop { get; internal set; }
 
+    public bool DropsInSubclass { get; internal set; }
+
     public NewtypeDeclarationNode? NewtypeDeclaration { get; internal set; }
 
     internal override IEnumerable<Method> EnumerateDelegates()

@@ -15,6 +15,7 @@ public sealed class SynthesizedDropPurityTests
     [InlineData("a field with an impure drop", "MIST0139")]
     [InlineData("a field with a pure drop", null)]
     [InlineData("a type parameter closed over a pure drop", null)]
+    [InlineData("a type parameter closed over an impure drop", "MIST0139")]
     public void AnExplicitSynthesizedDropInAPureMemberIsJudgedAsTheDropsItRuns(string held, string? expected)
     {
         var reported = new PurityFragments().PureMethodDropsAHolderExplicitly(held);

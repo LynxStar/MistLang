@@ -196,6 +196,7 @@ internal sealed partial class OwnershipFlow
                 var call = CallScope(state);
                 var receiver = ThisTiers.ReceiverOf(invocation) ?? invocation;
                 var acting = ReceiverAction(invocation, tiers);
+                JudgeSelfDrop(invocation);
 
                 foreach(var held in ReceiverPlaces(invocation))
                 {
@@ -314,7 +315,7 @@ internal sealed partial class OwnershipFlow
 
         if(TakesStore(target))
         {
-            foreach(var stored in MovedSources(value).Where(Tracked).ToList())
+            foreach(var stored in StoredSources(state, target, value).Where(Tracked).ToList())
             {
                 if(!RefusedInCall(call, stored, value, Action.Move))
                 {
@@ -401,6 +402,28 @@ internal sealed partial class OwnershipFlow
                 call = places.Where(place => held != Action.Move || Tracked(place)).Aggregate(call, (current, place) => Hold(current, place, argument, held));
             }
         }
+    }
+
+    // A method's own this-tier is raised to owned by the Drop it calls, or refused as MIST0232 where it is declared; a constructor's or accessor's is fixed.
+    private void JudgeSelfDrop(InvocationExpression invocation)
+    {
+        var member = context.MemberOf(invocation);
+        if(invocation.Method is not { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false } method || member is null or (Method and not Constructor) || tiers.Required(method) == ThisTier.Owned
+            || !(ThisTiers.ReceiverOf(invocation) is { } receiver ? OwnershipAnalyzer.Unwrapped(receiver) is ThisExpression : CallOperands.OnThis(invocation)))
+        {
+            return;
+        }
+
+        var provided = ThisTiers.Source(member, context.RootOf(invocation), tiers);
+        if(provided == ThisTier.Owned)
+        {
+            return;
+        }
+
+        var at = ThisTiers.ReceiverOf(invocation) ?? invocation;
+        context.Report(
+            ProgramAnalysisDiagnostics.ThisTierMismatch, at.Node, [at], new EnumValue("call"), new NameValue(method.Name), new EnumValue("owned"),
+            new TextValue("the receiver 'this'"), new EnumValue(ThisTiers.Display(provided)));
     }
 
     private void JudgeReceiver(State state, InvocationExpression invocation, Expression receiver, Place held)

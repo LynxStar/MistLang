@@ -54,6 +54,7 @@ public sealed class DropDispatchTests
         var parent = Linear("Parent", withField: false);
         var child = Linear("Child", withField: extended && !belowAFieldlessChild, parent);
         var grandchild = belowAFieldlessChild ? Linear("Grandchild", withField: true, child) : null;
+        parent.DropsInSubclass = extended;
 
         using(CloneDemand.Enter(f.Model.Model))
         {

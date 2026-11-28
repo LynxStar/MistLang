@@ -331,7 +331,15 @@ internal sealed partial class OwnershipFlow(
             state = state with { Moved = Without(state.Moved, slot).Remove(slot) };
         }
 
-        return TakesStore(target) ? MovedSources(value).Aggregate(state, (current, source) => Move(current, source, value)) : state;
+        return TakesStore(target) ? StoredSources(state, target, value).Aggregate(state, (current, source) => Move(current, source, value)) : state;
+    }
+
+    // A lease stored into the whole of this is the escape JudgeEscapes refuses, so it moves nothing and is not refused twice.
+    private IEnumerable<Place> StoredSources(State state, Expression target, Expression value)
+    {
+        return OwnershipAnalyzer.Unwrapped(target) is ThisExpression
+            ? locals.Selected(value).Where(leaf => !refused.Contains(leaf) && LentIn(state, leaf, _ => string.Empty) is null).SelectMany(Placed).Distinct()
+            : MovedSources(value);
     }
 
     private static bool TakesStore(Expression target)

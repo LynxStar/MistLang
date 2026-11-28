@@ -113,6 +113,7 @@ internal static class OwningUses
             LocalReferenceExpression { Local: { IsRef: false } local } when Owns(local, locals, clones) => $"owned binding '{local.Name}'",
             LocalReferenceExpression { Local: { IsRef: false, Parameter.Modifier: { IsRef: true, Ownership: OwnershipKind.Borrowed } } slot } => $"the slot '{slot.Name}' lends",
             FieldReferenceExpression or MemberAccessExpression when OwnedSlots.IsOwned(target) => $"owned field '{OwnershipFlow.Spelled(target) ?? "it"}'",
+            ThisExpression when OwnedTypes.IsOwnedValue(target.Type, clones) => "'this'",
             _ when ThisTiers.OwnedSlot(target) is not null || ForeignMembers.Setter(target) is not null => $"'{OwnershipFlow.Spelled(target) ?? "the location"}'",
             _ => null,
         };

@@ -41,18 +41,43 @@ public sealed class DropSynthesisTests
     }
 
     [Theory]
+    [InlineData("whose subclass holds a linear field", true)]
+    [InlineData("whose subclass holds nothing to release", false)]
+    [InlineData("that is sealed", false)]
+    public void AFieldTypedAsAnUnsealedBaseIsDroppableWhereASubclassReleasesSomething(string shape, bool synthesizes)
+    {
+        var ticket = Disciplined(HandBuiltModel.Class("Ticket"), SubstructuralDiscipline.Linear, declaresDrop: true);
+        var parent = Disciplined(HandBuiltModel.Class("Parent"), SubstructuralDiscipline.Linear, declaresDrop: false);
+        parent.Modifiers = parent.Modifiers with { IsSealed = shape == "that is sealed" };
+        var child = Holding(Disciplined(HandBuiltModel.Class("Child", parent), SubstructuralDiscipline.Linear, declaresDrop: false), shape == "whose subclass holds nothing to release" ? model.Type("Int32") : ticket);
+        var holder = Holding(Disciplined(HandBuiltModel.Class("Holder"), SubstructuralDiscipline.Linear, declaresDrop: false), parent);
+
+        DropSynthesis.MarkSubclassDrops([ticket, parent, child, holder]);
+
+        Assert.Equal((synthesizes, synthesizes), (DropSynthesis.Synthesizes(parent), DropSynthesis.Synthesizes(holder)));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void TheSynthesizedDropIsAMemberACallFindsAndADeclaredOneIsLeftAlone(bool declares)
+    public void RunGivesASynthesizedDropOnlyToATypeThatDeclaresNone(bool declares)
     {
         var holder = Holder(declares ? "a linear class that declares Drop" : "a linear class holding a linear field");
 
         DropSynthesis.Run([holder], model.Type("Void"));
 
+        Assert.Equal(!declares, holder.SynthesizedDrop is { IsSynthesizedDrop: true, Name: "Drop", ParametersList.Count: 0 });
+    }
+
+    [Fact]
+    public void MemberLookupFindsASynthesizedDrop()
+    {
+        var holder = Holder("a linear class holding a linear field");
+        holder.SynthesizedDrop = new Method("Drop", model.Type("Void"), [], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = holder, IsSynthesizedDrop = true };
+
         var found = Assert.IsType<MethodGroupResult>(TypeMemberLookup.Find(holder, new LookupRequest("Drop", MemberVisibility.InstanceOnly, null)));
-        var drop = Assert.Single(found.Methods);
-        Assert.Equal(!declares, drop.IsSynthesizedDrop);
-        Assert.Equal(declares, holder.SynthesizedDrop is null);
+
+        Assert.Same(holder.SynthesizedDrop, Assert.Single(found.Methods));
     }
 
     private ConcreteType Holder(string shape)

@@ -78,6 +78,27 @@ public sealed class OwnedProvenanceTests
 
     [Theory]
     [Trait("Tier", "1")]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void ALeaseStoredIntoThisWholeIsClonedOnlyWhereItsTypeIsClonable(bool clonable, bool cloned)
+    {
+        var pack = CloneFragments.Struct("Pack");
+        pack.Modifiers = CloneFragments.Public with { IsOwned = clonable, Discipline = clonable ? SubstructuralDiscipline.None : SubstructuralDiscipline.Linear };
+        _ = CloneFragments.Field(pack, "Gear", CloneFragments.Class("Gear", owned: true));
+        if(clonable)
+        {
+            pack.MethodsList.Add(new Method("Clone", pack, [], CloneFragments.Public with { IsOwned = true }) { DeclaringType = pack });
+        }
+
+        var lease = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("b", pack) { Ownership = OwnershipKind.Borrowed });
+
+        var bound = OwnedProvenance.At(NoClones, OwnedProvenance.StoreTier(new ThisExpression(HandBuiltModel.Node(), pack), lease, NoClones), lease);
+
+        Assert.Equal(cloned, bound is CloneExpression);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
     [InlineData("a field as a coalesce operand", false)]
     [InlineData("a field as a switch arm", false)]
     [InlineData("a borrowed ref parameter", false)]

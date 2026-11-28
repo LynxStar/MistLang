@@ -418,7 +418,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 yield return new Filler(method, null, null, substitution);
             }
 
-            if(type.DerivedClone is { } derived)
+            foreach(var derived in new[] { type.DerivedClone, type.SynthesizedDrop }.OfType<Method>())
             {
                 yield return new Filler(derived, null, null, substitution);
             }

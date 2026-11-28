@@ -13,8 +13,9 @@ namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
 /// A store of the whole of <c>this</c> in a struct's constructor ends each slot's old value as a store into that slot alone
-/// would: a slot the constructor stored on every path is ended once, one it has not yet stored ends nothing, and one stored
-/// on only some paths is the stand-in refusal a field store gets, reported once at the whole store.
+/// would: a slot the constructor stored on every path is ended once, a sibling constructor it chains to or an initializer
+/// counting as a store, one it has not yet stored ends nothing, and one stored on only some paths is the stand-in refusal a
+/// field store gets, reported once at the whole store.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class WholeStoreEndingTests
@@ -25,6 +26,8 @@ public sealed class WholeStoreEndingTests
     [InlineData("stores the slot first", 1, false)]
     [InlineData("stores nothing first", 0, false)]
     [InlineData("stores the slot on one branch", 0, true)]
+    [InlineData("chains to a sibling constructor first", 1, false)]
+    [InlineData("gives the slot an initializer", 1, false)]
     public void AWholeStoreEndsWhatTheConstructorStoredBeforeIt(string shape, int ended, bool refused)
     {
         var (constructor, whole) = Building(shape);
@@ -60,10 +63,16 @@ public sealed class WholeStoreEndingTests
         Statement[] body = shape switch
         {
             "stores the slot first" => [stored, Run(whole)],
-            "stores nothing first" => [Run(whole)],
-            _ => [f.If(HandBuiltModel.Block(stored)), Run(whole)],
+            "stores the slot on one branch" => [f.If(HandBuiltModel.Block(stored)), Run(whole)],
+            _ => [Run(whole)],
         };
-        var constructor = new Constructor("SBox", box, [], default) { DeclaringType = box, Body = HandBuiltModel.Block(body), DeclarationNode = HandBuiltModel.Node() };
+        if(shape == "gives the slot an initializer")
+        {
+            slot.Initializer = f.New(2, mark);
+        }
+
+        var chain = shape == "chains to a sibling constructor first" ? ConstructorChainKind.This : ConstructorChainKind.None;
+        var constructor = new Constructor("SBox", box, [], default) { DeclaringType = box, Body = HandBuiltModel.Block(body), DeclarationNode = HandBuiltModel.Node(), ChainKind = chain };
         box.ConstructorsList.Add(constructor);
         return (constructor, whole);
     }

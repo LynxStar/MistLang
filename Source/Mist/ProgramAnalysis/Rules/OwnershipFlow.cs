@@ -336,7 +336,8 @@ internal sealed partial class OwnershipFlow(
 
     private static bool TakesStore(Expression target)
     {
-        return ThisTiers.OwnedSlot(target) is not null || ForeignMembers.Setter(target) is not null;
+        return ThisTiers.OwnedSlot(target) is not null || ForeignMembers.Setter(target) is not null
+            || (target is ThisExpression && OwnedTypes.IsOwnedValue(target.Type, OwnedSlots.Clones));
     }
 
     private static bool TakesEntry(ObjectInitializerAssignment entry)

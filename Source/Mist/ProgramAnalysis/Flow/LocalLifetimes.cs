@@ -513,6 +513,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             FieldReferenceExpression { Field: var field } => Keeps(field),
             MemberAccessExpression { Member: FieldResult { Field: var field } } => Keeps(field),
             LocalReferenceExpression { Local: var local } => local.IsRef || local.Parameter is { Modifier.IsRef: true },
+            ThisExpression => true,
             PropertyReferenceExpression { Property: var property } => Keeps(property),
             MemberAccessExpression { Member: PropertyResult { Property: var property } } => Keeps(property),
             _ => ThisTiers.OwnedSlot(target) is not null,

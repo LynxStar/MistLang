@@ -407,7 +407,7 @@ internal static partial class PurityJudge
             yield break;
         }
 
-        if(!DropsAtScopeExit(concrete) && !OwnedDeclarations.IsOwned(concrete))
+        if(!DropSynthesis.HoldsDrops(concrete))
         {
             yield break;
         }

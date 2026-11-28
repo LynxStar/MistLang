@@ -1,0 +1,110 @@
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Semantics;
+
+/// <summary>
+/// drop-semantics Requirement 10: a type with a droppable field and no declared <c>Drop</c> has one the program model gives
+/// it, so a call binds to it as to a declared one, but only where the type has a single holder to release what it holds.
+/// </summary>
+[Trait("Tier", "1")]
+public sealed class DropSynthesisTests
+{
+    private readonly HandBuiltModel model = new();
+
+    [Theory]
+    [InlineData("a linear class holding a linear field", true)]
+    [InlineData("a relevant class holding a relevant field", true)]
+    [InlineData("an affine class holding an affine field", true)]
+    [InlineData("an owned class holding an affine field", true)]
+    [InlineData("a linear struct holding a linear field", true)]
+    [InlineData("a linear class holding an optional linear field", true)]
+    [InlineData("a linear class holding a union with a linear member", true)]
+    [InlineData("a linear class holding a linear type parameter", true)]
+    [InlineData("a linear class holding a holder whose Drop is synthesized", true)]
+    [InlineData("a subclass of an owned class holding an affine field", true)]
+    [InlineData("an ordinary class holding a relevant field", false)]
+    [InlineData("a linear class that declares Drop", false)]
+    [InlineData("a linear class holding only a value with nothing to release", false)]
+    [InlineData("a linear class holding a holder with nothing to release", false)]
+    public void ATypeHasASynthesizedDropOnlyWhereItHoldsADroppableFieldUnderAHolder(string shape, bool synthesizes)
+    {
+        var holder = Holder(shape);
+
+        Assert.Equal(synthesizes, DropSynthesis.Synthesizes(holder));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheSynthesizedDropIsAMemberACallFindsAndADeclaredOneIsLeftAlone(bool declares)
+    {
+        var holder = Holder(declares ? "a linear class that declares Drop" : "a linear class holding a linear field");
+
+        DropSynthesis.Run([holder], model.Type("Void"));
+
+        var found = Assert.IsType<MethodGroupResult>(TypeMemberLookup.Find(holder, new LookupRequest("Drop", MemberVisibility.InstanceOnly, null)));
+        var drop = Assert.Single(found.Methods);
+        Assert.Equal(!declares, drop.IsSynthesizedDrop);
+        Assert.Equal(declares, holder.SynthesizedDrop is null);
+    }
+
+    private ConcreteType Holder(string shape)
+    {
+        var ticket = Disciplined(HandBuiltModel.Class("Ticket"), SubstructuralDiscipline.Linear, declaresDrop: true);
+        var pass = Disciplined(HandBuiltModel.Class("Pass"), SubstructuralDiscipline.Affine, declaresDrop: true);
+        var note = Disciplined(HandBuiltModel.Class("Note"), SubstructuralDiscipline.Relevant, declaresDrop: true);
+        var item = new TypeParameter("T", 0, new Scope(null), null);
+        item.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
+
+        var holder = shape switch
+        {
+            "a linear struct holding a linear field" => Disciplined(HandBuiltModel.Struct("Pack"), SubstructuralDiscipline.Linear, declaresDrop: false),
+            "a relevant class holding a relevant field" => Disciplined(HandBuiltModel.Class("Pack"), SubstructuralDiscipline.Relevant, declaresDrop: false),
+            "an affine class holding an affine field" => Disciplined(HandBuiltModel.Class("Pack"), SubstructuralDiscipline.Affine, declaresDrop: false),
+            "an owned class holding an affine field" => HandBuiltModel.OwnedClass("Pack"),
+            "a subclass of an owned class holding an affine field" => HandBuiltModel.Class("Pack", HandBuiltModel.OwnedClass("Base")),
+            "an ordinary class holding a relevant field" => HandBuiltModel.Class("Pack"),
+            _ => Disciplined(HandBuiltModel.Class("Pack"), SubstructuralDiscipline.Linear, declaresDrop: shape == "a linear class that declares Drop"),
+        };
+
+        IMistType held = shape switch
+        {
+            "a relevant class holding a relevant field" or "an ordinary class holding a relevant field" => note,
+            "an affine class holding an affine field" or "an owned class holding an affine field" or "a subclass of an owned class holding an affine field" => pass,
+            "a linear class holding an optional linear field" => new UnionType([ticket, model.Type("Void")]),
+            "a linear class holding a union with a linear member" => new UnionType([ticket, model.Type("Int32")]),
+            "a linear class holding a linear type parameter" => item,
+            "a linear class holding a holder whose Drop is synthesized" => Holding(Disciplined(HandBuiltModel.Class("Inner"), SubstructuralDiscipline.Linear, declaresDrop: false), ticket),
+            "a linear class holding only a value with nothing to release" => model.Type("Int32"),
+            "a linear class holding a holder with nothing to release" => Holding(Disciplined(HandBuiltModel.Class("Inner"), SubstructuralDiscipline.Linear, declaresDrop: false), model.Type("Int32")),
+            _ => ticket,
+        };
+
+        return Holding(holder, held);
+    }
+
+    private static ConcreteType Holding(ConcreteType holder, IMistType held)
+    {
+        holder.FieldsList.Add(new Field("Held", held, OwnershipKind.Unrestricted, default) { DeclaringType = holder });
+        return holder;
+    }
+
+    private ConcreteType Disciplined(ConcreteType type, SubstructuralDiscipline discipline, bool declaresDrop)
+    {
+        type.Modifiers = new MemberModifiers { Discipline = discipline };
+
+        if(declaresDrop)
+        {
+            type.MethodsList.Add(new Method("Drop", model.Type("Void"), [], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = type });
+        }
+
+        return type;
+    }
+}

@@ -174,7 +174,9 @@ internal static partial class PurityJudge
 
             var receiver = ReceiverOrigin(invocation, method);
             var name = IsAwait(invocation, method) ? "await a task" : $"call '{method.Name}'";
-            var promise = JudgeCall(method, receiver, name, invocation.Node, [invocation]);
+            var promise = method.IsSynthesizedDrop && ThisTiers.ReceiverOf(invocation) is { } held
+                ? Drops(held.Type, awaitable: false).Aggregate(Promise.All, (current, drop) => current.Meet(JudgeCall(drop.Drop, receiver, name, invocation.Node, [invocation])))
+                : JudgeCall(method, receiver, name, invocation.Node, [invocation]);
             JudgeFrozenReceiver(invocation, method, receiver);
             JudgeComparisons(ElementComparisons.Of(invocation, out var element), $"call '{method.Name}' on a list of '{TypeDisplay.Mist(element ?? UnknownType.Instance)}'", invocation);
             JudgeArguments(promise, new Slot(receiver, Owned: false, ThisTiers.ReceiverOf(invocation) is null or ThisExpression), invocation.Arguments);

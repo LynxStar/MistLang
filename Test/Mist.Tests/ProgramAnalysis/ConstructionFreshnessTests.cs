@@ -24,9 +24,11 @@ public sealed class ConstructionFreshnessTests
     [Theory]
     [InlineData("stores a construction into this whole", false)]
     [InlineData("stores into this what a member with no body returns for it", true)]
-    [InlineData("stores an owned parameter into this whole", true)]
+    [InlineData("stores an owned parameter into this whole", false)]
     [InlineData("stores a borrowed parameter into this whole", false)]
-    [InlineData("stores a construction into this whole after storing a field", true)]
+    [InlineData("stores a readonly ref parameter into this whole", false)]
+    [InlineData("stores a construction into this whole after storing a field", false)]
+    [InlineData("stores an owned parameter into this whole and then hands this out", true)]
     [InlineData("moves this into an owned parameter inside a local function it calls", false)]
     [InlineData("runs a member with no body on this inside a local function it calls", true)]
     public void AConstructionIsFreshWhereItsConstructorKeepsThisPrivate(string constructor, bool retains)
@@ -36,14 +38,18 @@ public sealed class ConstructionFreshnessTests
         var held = Hold(grip, "T", ticket);
         var peek = new Method("Peek", grip, [], DeclarationFragments.Public) { DeclaringType = grip };
         var take = Static("Take", Void, Parameter("g", grip, OwnershipKind.Owned));
-        var given = Parameter("o", grip, constructor.Contains("borrowed", StringComparison.Ordinal) ? OwnershipKind.Borrowed : OwnershipKind.Owned);
+        var given = constructor.Contains("readonly ref", StringComparison.Ordinal)
+            ? new Parameter("o", grip, new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted))
+            : Parameter("o", grip, constructor.Contains("borrowed", StringComparison.Ordinal) ? OwnershipKind.Borrowed : OwnershipKind.Owned);
         var plain = new Constructor("Grip", grip, [], DeclarationFragments.Public) { DeclaringType = grip, Body = HandBuiltModel.Block() };
         var whole = Run(Assign(This(grip), new NewExpression(HandBuiltModel.Node(), grip, [], plain, [], [])));
         var statements = constructor switch
         {
             "stores a construction into this whole" => [whole],
             "stores into this what a member with no body returns for it" => [Run(Assign(This(grip), CallOn(This(grip), peek)))],
-            "stores an owned parameter into this whole" or "stores a borrowed parameter into this whole" => [Run(Assign(This(grip), Ref(Bound(given))))],
+            "stores an owned parameter into this whole" or "stores a borrowed parameter into this whole" or "stores a readonly ref parameter into this whole"
+                => [Run(Assign(This(grip), Ref(Bound(given))))],
+            "stores an owned parameter into this whole and then hands this out" => [Run(Assign(This(grip), Ref(Bound(given)))), .. Local(CallOn(This(grip), peek))],
             "stores a construction into this whole after storing a field" => [Run(Assign(Access(This(grip), held), New(ticket))), whole],
             "moves this into an owned parameter inside a local function it calls" => Local(Pass(take, This(grip))),
             _ => Local(CallOn(This(grip), peek)),

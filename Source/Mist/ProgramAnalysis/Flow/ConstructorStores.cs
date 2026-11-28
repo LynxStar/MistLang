@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -71,7 +72,8 @@ internal sealed class ConstructorStores : IFlowLattice<(ImmutableHashSet<object>
         }
 
         var lattice = new ConstructorStores(declaring);
-        var solution = FlowSolution<(ImmutableHashSet<object> May, ImmutableHashSet<object> Must)>.Solve(FlowGraphs.Shared.GraphOf(body), lattice, (None, None));
+        var entry = None.Union(InstanceStorage.Of(declaring).Where(slot => constructor.ChainKind is ConstructorChainKind.This || slot.Initializer is not null).Select(slot => slot.Member));
+        var solution = FlowSolution<(ImmutableHashSet<object> May, ImmutableHashSet<object> Must)>.Solve(FlowGraphs.Shared.GraphOf(body), lattice, (entry, entry));
 
         static ConstructorStore kindOf((ImmutableHashSet<object> May, ImmutableHashSet<object> Must) state, object field)
         {

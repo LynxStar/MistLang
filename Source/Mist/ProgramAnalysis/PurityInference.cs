@@ -316,6 +316,11 @@ internal sealed partial class PurityInference(AnalysisContext context)
             return Derived(method, derived);
         }
 
+        if(method is { IsSynthesizedDrop: true, DeclaringType: ConcreteType holder })
+        {
+            return PurityJudge.Drops(holder, awaitable: false).Aggregate(Promise.All, (promise, drop) => promise.Meet(Answer(drop.Drop)));
+        }
+
         var declared = Promise.Declared(method.Modifiers);
 
         if(method.DeclaringType is AbstractType abstractType && !method.Modifiers.IsStatic && declared == Promise.None && !ClrImplements(abstractType, method.Modifiers))

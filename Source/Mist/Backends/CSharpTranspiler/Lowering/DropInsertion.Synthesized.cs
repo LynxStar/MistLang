@@ -12,10 +12,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 internal static partial class DropInsertion
 {
     /// <summary>
-    /// Whether a container gets a drop it never declared, built from the fields that have one. A type
-    /// under an obligation cannot honour it without releasing what it holds, so a linear container of
-    /// linear handles must drop them; the author writing no Drop is not declining, there being nothing
-    /// to write that the fields do not already say.
+    /// Whether a container gets a drop it never declared: the one <see cref="DropSynthesis"/> decides, or the empty one at
+    /// the top of a class hierarchy where only a subclass has something to release (see <see cref="DropModifier"/>).
     /// </summary>
     public static bool SynthesizesDrop(IMistType type)
     {
@@ -32,7 +30,7 @@ internal static partial class DropInsertion
 
         try
         {
-            return (HoldsDrops(concrete) && HoldsDroppable(concrete))
+            return DropSynthesis.Synthesizes(concrete)
                 || (concrete is ClassType { IsSealed: false } && InheritedDrop(concrete) is null && Extended(concrete));
         }
         finally
@@ -104,16 +102,7 @@ internal static partial class DropInsertion
 
     private static bool OwnsDrop(ConcreteType type)
     {
-        return Declares(type) || (HoldsDrops(type) && HoldsDroppable(type));
-    }
-
-    /// <summary>
-    /// A type under any discipline, or owned, releases what it holds when it is released itself (drop-semantics 10.1); an
-    /// ordinary type has no single holder to do it.
-    /// </summary>
-    private static bool HoldsDrops(ConcreteType type)
-    {
-        return DropsAtScopeExit(type) || OwnedDeclarations.IsOwned(type);
+        return Declares(type) || DropSynthesis.Synthesizes(type);
     }
 
     private static bool ReturnsValue(ConcreteType type)
@@ -144,11 +133,6 @@ internal static partial class DropInsertion
     public static string StorageDrop(InstanceStorage slot)
     {
         return slot.Field is { } field ? FieldDrop(field) : PropertyDrop(slot);
-    }
-
-    private static bool HoldsDroppable(ConcreteType type)
-    {
-        return DroppableFields(type).Count > 0 || DroppableProperties(type).Count > 0;
     }
 
     private static bool Droppable(IMistType type)

@@ -76,4 +76,26 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("action", SlotKind.Enum), new Slot("location", SlotKind.Name)],
         Related: [DiagnosticNumber.Mint("MIST0227")]);
+
+    public static readonly MistDiagnostic EndingUnsupported = new(
+        DiagnosticNumber.Mint("MIST0586"),
+        Title: "Ending unsupported by backend",
+        Template: "Cannot end the old value of '{subject}' here: {reason}. This is a limit of the C# backend, not a rule of Mist.",
+        Description: "A value an operator or an assignment ends is released where it ends, once. The C# backend cannot yet release it in two places: an unused replace result lent by location, since C# takes no reference to the temporary that holds it, and a struct field its constructor stores more than once, since the constructor cannot know whether the field yet holds a value. Assign the replaced value to a local first, or store the field once.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("subject", SlotKind.Name), new Slot("reason", SlotKind.Enum)],
+        Related: [DiagnosticNumber.Mint("MIST0582")]);
+
+    public static readonly MistDiagnostic StaleTarget = new(
+        DiagnosticNumber.Mint("MIST0587"),
+        Title: "Assignment target goes stale",
+        Template: "'{target}' is reached through '{read}', which {writer} replaces before the store. Split the statement.",
+        Description: "An assignment finds the location it stores into before it evaluates the value it stores. When that value replaces an owned value the location is reached through, the old value has ended by the time of the store, and the new value would go into an object nothing holds any more. Evaluate the value into a local first, then store it.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("target", SlotKind.Name), new Slot("read", SlotKind.Name), new Slot("writer", SlotKind.Enum)],
+        Related: [DiagnosticNumber.Mint("MIST0583")]);
 }

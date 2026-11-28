@@ -93,13 +93,16 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
     public static LifetimePlan Plan(object root, Method? method = null, ConcreteType? holder = null, FlowGraph? graph = null)
     {
         var owners = LifetimeOwners.Of(root, method, holder);
+        var overwrites = EndedValues.Overwrites(root, method);
 
         if(owners.Count == 0 && owners.Declarations.Count == 0)
         {
-            return BodyWalker.DescendantsAndSelf(root).OfType<WithBlockStatement>().Any() ? new LifetimePlan(owners.Declarations) { Ownership = LocalOwnership.For(root) } : LifetimePlan.Empty;
+            return overwrites.Count > 0 || BodyWalker.DescendantsAndSelf(root).OfType<WithBlockStatement>().Any()
+                ? new LifetimePlan(owners.Declarations) { Ownership = LocalOwnership.For(root), Overwrites = overwrites }
+                : LifetimePlan.Empty;
         }
 
-        var plan = new LifetimePlan(owners.Declarations) { Ownership = LocalOwnership.For(root), Bound = owners.Bound, Taken = owners.Taken };
+        var plan = new LifetimePlan(owners.Declarations) { Ownership = LocalOwnership.For(root), Bound = owners.Bound, Taken = owners.Taken, Overwrites = overwrites };
 
         if(owners.Count > 0)
         {

@@ -131,6 +131,18 @@ public sealed class ExchangeLoanFlowTests
     }
 
     [Fact]
+    public void ACopyableWriteThroughARefLocalIsJudgedAtTheFieldOfTheLocationItNames()
+    {
+        var c = Bound(Tiered("c", session, OwnershipKind.Borrowed));
+        var s = Local("s", session, infers: true);
+        var r = new LocalVariable("r", session) { IsRef = true };
+        var member = Member("F", null, [c.Parameter!],
+            Declare(s, Access(Ref(c), next)), Declare(r, Ref(c)), Run(Assign(Access(Access(Ref(r), next, 37), count), HandBuiltModel.Literal(f.Int32, 3))), Run(Pass(look, Ref(s))));
+
+        AssertAt37("MIST0229", Everything(member));
+    }
+
+    [Fact]
     public void ALocalASwapFillsOwnsWhatItIsGiven()
     {
         var n = Local("n", session, infers: true);

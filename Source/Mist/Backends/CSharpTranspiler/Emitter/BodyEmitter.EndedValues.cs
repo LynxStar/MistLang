@@ -1,14 +1,52 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramModel;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    [ThreadStatic]
+    private static Dictionary<Statement, List<(string Temp, string Flag, IMistType Type)>>? ownStatement;
+
+    private static void HoldOwnStatement(Statement statement, IReadOnlyList<(string Temp, string Flag, IMistType Type)> lent)
+    {
+        if(statement is not LocalDeclarationStatement)
+        {
+            return;
+        }
+
+        var replaced = LentValues.Once(statement, LifetimeLowering.Active.Ownership).OfType<ReplaceExpression>()
+            .Select(LifetimeLowering.LentAt).OfType<(string Temp, string Flag)>().Select(held => held.Flag).ToHashSet();
+        if(lent.Where(value => replaced.Contains(value.Flag)).ToList() is { Count: > 0 } ending)
+        {
+            (ownStatement ??= new(ReferenceEqualityComparer.Instance))[statement] = ending;
+        }
+    }
+
+    private static void EndOwnStatement(Statement statement, CSharpWriter writer)
+    {
+        if(ownStatement is null || !ownStatement.Remove(statement, out var ending))
+        {
+            return;
+        }
+
+        foreach(var (temp, flag, type) in ending)
+        {
+            writer.WriteLine($"if ({flag})");
+            using(writer.Block())
+            {
+                writer.WriteLine($"{flag} = false;");
+                writer.WriteLine(DropInsertion.EndChain(temp, type, blockingAwaits));
+            }
+        }
+    }
+
     private static void EmitScoped(Block block, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var plan = LifetimeLowering.Active;
@@ -37,7 +75,8 @@ internal static partial class BodyEmitter
     /// <summary>
     /// The holder's flag is read after the stored value is made, since making it may have moved the old
     /// value away, and the old value is released after the store, so a release that throws leaves the
-    /// holder owning only the new one.
+    /// holder owning only the new one. A take ends its receiver's old value before its store (ownership-v3
+    /// Requirement 8.4), and a location no flag guards ends only what it held, so a field's first store ends nothing.
     /// </summary>
     private static bool EmitReplacing(Statement statement, CSharpWriter writer, DiagnosticBag diagnostics)
     {
@@ -56,10 +95,19 @@ internal static partial class BodyEmitter
             return false;
         }
 
-        var target = assignment.Target is LocalReferenceExpression { Local: var local } ? LocalNames.Of(local) : Render(assignment.Target, diagnostics);
+        if(assignment.Target is IndexExpression or ElementReadExpression)
+        {
+            writer.Write(StatementLead(assignment));
+            EmitReplacingExpression(assignment, owner, release, writer, diagnostics);
+            writer.Append(";");
+            writer.AppendLine();
+            return true;
+        }
+
+        var target = SpilledTarget(assignment.Target, writer, diagnostics);
         var old = TemporaryName();
         var made = TemporaryName();
-        var flag = owner is null ? null : LifetimeLowering.FlagOf(owner);
+        var flag = LifetimeLowering.Replacing(owner);
 
         writer.WriteLine($"var {old} = {target};");
         EmitSequenced(assignment.Value, $"{TypeNameEmitter.Emit(assignment.Target.Type)} {made} = ", writer, diagnostics, slot: assignment.Target.Type);
@@ -70,28 +118,69 @@ internal static partial class BodyEmitter
             writer.WriteLine($"var {held} = {flag ?? "false"};");
         }
 
+        var ending = owner is null && TaskReleases.HeldField(assignment.Target) is not null ? ReleasedField(old, assignment.Target.Type)
+            : LifetimeLowering.Active.Overwrite(assignment) is EndGuard.Null ? $"if ({old} is not null) {{ {DropInsertion.EndChain(old, assignment.Target.Type, blockingAwaits)} }}"
+            : DropInsertion.EndChain(old, assignment.Target.Type, blockingAwaits);
+        var take = Exchanges.TakeOf(assignment) is not null;
+
+        if(take && flag is not null)
+        {
+            writer.WriteLine($"{flag} = false;");
+        }
+
+        if(take)
+        {
+            EmitGuarded(held, ending, writer);
+        }
+
         writer.WriteLine($"{target} = {made};");
         if(flag is not null)
         {
             writer.WriteLine($"{flag} = true;");
         }
 
-        EmitGuarded(held, owner is null && TaskReleases.HeldField(assignment.Target) is not null ? ReleasedField(old, assignment.Target.Type) : Released(old, assignment.Target.Type), writer);
+        if(!take)
+        {
+            EmitGuarded(held, ending, writer);
+        }
+
         return true;
     }
 
-    private static void EmitReplacingExpression(AssignmentExpression assignment, object owner, LifetimeRelease release, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static string SpilledTarget(Expression target, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var old = TemporaryName();
-        var owned = LifetimeLowering.Replacing(owner) ?? (release is LifetimeRelease.Guarded ? "false" : "true");
+        if(target is MemberAccessExpression { Member: FieldResult, Receiver: var receiver } access && !Named(receiver) && !ThisTiers.IsValue(receiver.Type))
+        {
+            var holder = TemporaryName();
+            writer.WriteLine($"var {holder} = {Render(receiver, diagnostics)};");
+            return $"{holder}.{IdentifierSpelling.Of(access.MemberName)}";
+        }
 
-        writer.Append("MistOwnership.Replaced(ref ");
-        writer.Append(assignment.Target is LocalReferenceExpression { Local: var local } ? LocalNames.Of(local) : Render(assignment.Target, diagnostics));
-        writer.Append(", ");
+        return target is LocalReferenceExpression { Local: var local } ? LocalNames.Of(local) : Render(target, diagnostics);
+    }
+
+    private static bool Named(Expression receiver)
+    {
+        return receiver is LocalReferenceExpression or ThisExpression or FieldReferenceExpression or TypeReferenceExpression
+            || (receiver is MemberAccessExpression { Member: FieldResult, Receiver: var holder } && Named(holder));
+    }
+
+    private static void EmitReplacingExpression(AssignmentExpression assignment, object? owner, LifetimeRelease release, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var target = assignment.Target is LocalReferenceExpression { Local: var local } ? LocalNames.Of(local) : Render(assignment.Target, diagnostics);
+        var flag = LifetimeLowering.Replacing(owner);
+
+        if(owner is not null && flag is null && release is LifetimeRelease.Guarded)
+        {
+            writer.Append($"{target} = ");
+            EmitEntering(assignment.Value, assignment.Target.Type, writer, diagnostics);
+            return;
+        }
+
+        var old = TemporaryName();
+        writer.Append($"MistOwnership.Replaced(ref {target}, ");
         EmitEntering(assignment.Value, assignment.Target.Type, writer, diagnostics);
-        var ending = TaskResult.Awaits(assignment.Target.Type)
-            ? $"{{ {TaskReleases.Completion(old, assignment.Target.Type, blocking: true)} }}"
-            : DropInsertion.ScopeExitChain(old, assignment.Target.Type);
-        writer.Append($", {owned}, static {old} => {ending})");
+        var ending = DropInsertion.EndChain(old, assignment.Target.Type, blocking: true);
+        writer.Append(flag is null ? $", static {old} => {{ {ending} }})" : $", ref {flag}, static {old} => {{ {ending} }})");
     }
 }

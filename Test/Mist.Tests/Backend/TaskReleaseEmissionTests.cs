@@ -208,7 +208,7 @@ public sealed class TaskReleaseEmissionTests
 
         var emitted = Emitted(body);
 
-        Assert.Matches(@"MistOwnership\.Replaced\(ref t, Sink\.Produce\(\), __e\d+, static (?<old>__e\d+) => \{ MistTasks\.Complete\(\k<old>\); \}\)", emitted);
+        Assert.Matches(@"MistOwnership\.Replaced\(ref t, Sink\.Produce\(\), ref __e\d+, static (?<old>__e\d+) => \{ MistTasks\.Complete\(\k<old>\); \}\)", emitted);
     }
 
     [Fact]

@@ -247,10 +247,10 @@ internal static class LifetimeLowering
         return released?.Contains(local) == true;
     }
 
-    public static string? Replacing(object owner)
+    public static string? Replacing(object? owner)
     {
         used = true;
-        return FlagOf(owner);
+        return owner is null ? null : FlagOf(owner);
     }
 
     public static IDisposable? EnterScope(WithBlockStatement scope, CSharpWriter writer)
@@ -360,18 +360,45 @@ internal static class LifetimeLowering
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("public static T Replaced<T>(ref T slot, T value, bool owned, System.Action<T> release)");
+            writer.WriteLine("public static T Replaced<T>(ref T slot, T value, ref bool owned, System.Action<T> release)");
             using(writer.Block())
             {
                 writer.WriteLine("var old = slot;");
+                writer.WriteLine("var held = owned;");
                 writer.WriteLine("slot = value;");
-                writer.WriteLine("if (owned)");
+                writer.WriteLine("owned = true;");
+                writer.WriteLine("if (held)");
                 using(writer.Block())
                 {
                     writer.WriteLine("release(old);");
                 }
 
                 writer.WriteLine("return value;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static T Replaced<T>(ref T slot, T value, System.Action<T> release)");
+            using(writer.Block())
+            {
+                writer.WriteLine("var old = slot;");
+                writer.WriteLine("slot = value;");
+                writer.WriteLine("if (old is not null)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("release(old);");
+                }
+
+                writer.WriteLine("return value;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public delegate void Entry<TTarget, TValue>(ref TTarget target, TValue value);");
+            writer.WriteBlankLine();
+            writer.WriteLine("public static TTarget Initialized<TTarget, TValue>(TTarget target, TValue value, Entry<TTarget, TValue> entry)");
+            using(writer.Block())
+            {
+                writer.WriteLine("entry(ref target, value);");
+                writer.WriteLine("return target;");
             }
 
             writer.WriteBlankLine();

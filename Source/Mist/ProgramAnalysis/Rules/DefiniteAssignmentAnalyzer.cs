@@ -104,6 +104,8 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
     {
         public static readonly ImmutableHashSet<object> Nothing = ImmutableHashSet.Create<object>(ReferenceEqualityComparer.Instance);
 
+        private ThisTiers? tiers;
+
         public ImmutableHashSet<object> Join(ImmutableHashSet<object> left, ImmutableHashSet<object> right)
         {
             return left.Intersect(right);
@@ -161,6 +163,18 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
             if(constructor is not null && step.Node is InvocationExpression or NewExpression)
             {
                 JudgeLentFields(state, (Expression)step.Node);
+                JudgeConstruction(state, (Expression)step.Node);
+            }
+
+            if(constructor is not null)
+            {
+                foreach(var exchanged in Exchanges.Written(step.Node))
+                {
+                    if(Storage(exchanged) is { } field && storage.Contains(field) && !state.Contains(field))
+                    {
+                        context.Report(ProgramAnalysisDiagnostics.FieldReadBeforeAssignment, exchanged.Node, [exchanged], new NameValue(field.Name), new NameValue(constructor.Name));
+                    }
+                }
             }
 
             var judged = step.Node is CompoundAssignmentExpression compound ? compound.Target : step.Node;
@@ -229,6 +243,41 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
             {
                 context.Report(ProgramAnalysisDiagnostics.LocalFunctionReadsUnassigned, call.Node, [call], new NameValue(function.Name), new NameValue(field.Name));
                 return;
+            }
+        }
+
+        /// <summary>
+        /// A store ends the value its location held (ownership-v3 Requirement 19.1), and an unassigned struct field holds only
+        /// its type's default, so before the constructor's own first store no code that may store into it runs: a member of
+        /// <c>this</c> whose field uses write it, or any code <c>this</c> is handed to.
+        /// </summary>
+        private void JudgeConstruction(ImmutableHashSet<object> state, Expression call)
+        {
+            var pending = storage.OfType<Field>().Where(field => !state.Contains(field) && ThisTiers.IsValue(field.Type) && EndedValues.EndsOnAssignment(field.Type)).ToList();
+            if(pending.Count == 0)
+            {
+                return;
+            }
+
+            if(call is InvocationExpression { Method: { Modifiers.IsStatic: false, Body: not null } callee } invocation && ThisTiers.ReceiverOf(invocation) is null or ThisExpression)
+            {
+                var uses = (tiers ??= new ThisTiers()).FieldUses(callee);
+                foreach(var field in pending.Where(field => uses.TryGetValue(field, out var use) && use.HasFlag(FieldUse.Writes)))
+                {
+                    context.Report(ProgramAnalysisDiagnostics.FieldReadBeforeAssignment, call.Node, [call], new NameValue(field.Name), new NameValue(constructor!.Name));
+                }
+            }
+
+            var arguments = call switch
+            {
+                InvocationExpression called => called.Arguments,
+                NewExpression creation => creation.Arguments,
+                _ => [],
+            };
+
+            foreach(var handed in arguments.Where(argument => OwnershipAnalyzer.Unwrapped(argument) is ThisExpression))
+            {
+                context.Report(ProgramAnalysisDiagnostics.FieldReadBeforeAssignment, handed.Node, [handed], new NameValue(pending[0].Name), new NameValue(constructor!.Name));
             }
         }
 

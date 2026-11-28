@@ -197,7 +197,7 @@ public sealed class UnionLifetimeTests
         var scope = With(f.Call(f.Making("OpenOnce", a.Type)), HandBuiltModel.Block(), a);
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(scope));
 
-        Assert.Equal<(object, LifetimeRelease)?>((a, LifetimeRelease.AtExit), plan.ReleaseAt(scope));
+        Assert.Equal<(object?, LifetimeRelease)?>((a, LifetimeRelease.AtExit), plan.ReleaseAt(scope));
     }
 
     [Fact]
@@ -222,8 +222,8 @@ public sealed class UnionLifetimeTests
         var direct = Assign(t, f.New(4));
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(u, f.New(1)), Run(union), Declare(t, f.New(3)), Run(direct)));
 
-        Assert.Equal<(object, LifetimeRelease)?>((u, LifetimeRelease.AtExit), plan.Replaced(union));
-        Assert.Equal<(object, LifetimeRelease)?>((t, LifetimeRelease.AtExit), plan.Replaced(direct));
+        Assert.Equal<(object?, LifetimeRelease)?>((u, LifetimeRelease.AtExit), plan.Replaced(union));
+        Assert.Equal<(object?, LifetimeRelease)?>((t, LifetimeRelease.AtExit), plan.Replaced(direct));
     }
 
     [Fact]
@@ -234,7 +234,7 @@ public sealed class UnionLifetimeTests
         var assignment = Assign(u, f.New(2));
         var body = HandBuiltModel.Block(Declare(u, f.New(1)), f.If(HandBuiltModel.Block(Run(f.Call(take, Ref(u))))), Run(assignment));
 
-        Assert.Equal<(object, LifetimeRelease)?>((u, LifetimeRelease.Guarded), LocalLifetimes.Plan(body).Replaced(assignment));
+        Assert.Equal<(object?, LifetimeRelease)?>((u, LifetimeRelease.Guarded), LocalLifetimes.Plan(body).Replaced(assignment));
         Assert.Equal(LifetimeRelease.Guarded, Release(body, u));
     }
 
@@ -258,7 +258,7 @@ public sealed class UnionLifetimeTests
         var assignment = Assign(t, f.Selected(selection, kept, f.New(2)));
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(t, f.New(1)), Run(assignment)));
 
-        Assert.Equal<(object, LifetimeRelease)?>((t, LifetimeRelease.Guarded), plan.Replaced(assignment));
+        Assert.Equal<(object?, LifetimeRelease)?>((t, LifetimeRelease.Guarded), plan.Replaced(assignment));
         Assert.Equal([new LifetimeMark(t, Owned: false)], plan.MarksAfter(kept));
     }
 
@@ -270,7 +270,7 @@ public sealed class UnionLifetimeTests
         var inner = Assign(t, f.New(2));
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(t, f.New(1)), Declare(r, inner)));
 
-        Assert.Equal<(object, LifetimeRelease)?>((t, LifetimeRelease.AtExit), plan.Replaced(inner));
+        Assert.Equal<(object?, LifetimeRelease)?>((t, LifetimeRelease.AtExit), plan.Replaced(inner));
     }
 
     private static LifetimeRelease Release(Block body, LocalVariable local)

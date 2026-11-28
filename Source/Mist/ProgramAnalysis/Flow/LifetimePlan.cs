@@ -37,6 +37,8 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
 
     public IReadOnlyDictionary<LocalVariable, (object Holder, Expression Scrutinee)> Taken { get; init; } = new Dictionary<LocalVariable, (object, Expression)>();
 
+    public IReadOnlyDictionary<object, EndGuard> Overwrites { get; init; } = new Dictionary<object, EndGuard>();
+
     public bool Covers(LocalDeclarationStatement declaration)
     {
         return declarations.TryGetValue(declaration.Local, out var covering) && ReferenceEquals(covering, declaration);
@@ -93,11 +95,17 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
     /// under the holder's flag, read once the stored value is made, where it may not, as when a selection
     /// may store the holder's own value back.
     /// </summary>
-    public (object Owner, LifetimeRelease Release)? Replaced(AssignmentExpression assignment)
+    public (object? Owner, LifetimeRelease Release)? Replaced(AssignmentExpression assignment)
     {
         return replaced.TryGetValue(assignment, out var found)
             ? (found.Owner, found.Holding == Holding.Owned ? LifetimeRelease.AtExit : LifetimeRelease.Guarded)
+            : Overwrites.ContainsKey(assignment) ? (null, LifetimeRelease.AtExit)
             : null;
+    }
+
+    public EndGuard? Overwrite(object at)
+    {
+        return Overwrites.TryGetValue(at, out var guard) ? guard : null;
     }
 
     public IReadOnlyList<LifetimeMark> MarksAfter(Expression node)

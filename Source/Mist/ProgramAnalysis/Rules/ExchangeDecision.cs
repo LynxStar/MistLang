@@ -14,8 +14,69 @@ namespace Mist.ProgramAnalysis.Rules;
 /// shape alone, a ref local read as the location it was bound to: an index is compared only when both are one
 /// literal or one local. One operand holds another when the other is reached through a field or an element of it.
 /// </summary>
+internal readonly record struct WrittenPath(Expression? Holder, Field? Field, bool Inclusive, string Writer);
+
 internal static class ExchangeDecision
 {
+    public static (Expression Read, string Writer)? Stale(Expression target, IEnumerable<WrittenPath> writes, Func<LocalVariable, Expression?>? referent = null)
+    {
+        var written = writes.ToList();
+
+        for(var read = Receiver(Normalized(target, referent ?? (_ => null))); read is not null; read = Receiver(read))
+        {
+            if(read is ThisExpression || !OwnedSlots.IsOwnedValue(read.Type))
+            {
+                continue;
+            }
+
+            foreach(var write in written.Where(write => Reaches(write, read, referent)))
+            {
+                return (read, write.Writer);
+            }
+        }
+
+        return null;
+    }
+
+    private static bool Reaches(WrittenPath write, Expression read, Func<LocalVariable, Expression?>? referent)
+    {
+        if(write.Field is null)
+        {
+            return write.Holder is null or ThisExpression ? Rooted(read)
+                : (write.Inclusive && SameLocation(write.Holder, read, referent)) || Holds(write.Holder, read, referent);
+        }
+
+        for(var current = (Expression?)read; current is not null; current = Receiver(current))
+        {
+            var named = current switch
+            {
+                MemberAccessExpression { Member: FieldResult found, Receiver: var holder } when ReferenceEquals(found.Field, write.Field)
+                    => write.Holder is null ? holder is ThisExpression : SameLocation(write.Holder, holder, referent),
+                FieldReferenceExpression found when ReferenceEquals(found.Field, write.Field) => write.Holder is null or ThisExpression,
+                _ => false,
+            };
+
+            if(named)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool Rooted(Expression read)
+    {
+        var current = read;
+
+        while(Receiver(current) is { } receiver)
+        {
+            current = receiver;
+        }
+
+        return current is ThisExpression or FieldReferenceExpression { Field.Modifiers.IsStatic: false };
+    }
+
     public static string? NotAnOperand(Expression operand)
     {
         return operand switch
@@ -75,7 +136,7 @@ internal static class ExchangeDecision
 
     private static Expression? Receiver(Expression operand)
     {
-        return operand switch
+        return Normalized(operand, _ => null) switch
         {
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver } => receiver,
             IndexExpression element when IsElement(element) => element.Receiver,

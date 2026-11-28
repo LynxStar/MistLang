@@ -183,7 +183,7 @@ public sealed class UnionLifetimeEmissionTests
             var __e1 = true;
             try
             {
-                Sink.Peek(MistOwnership.Taken(MistOwnership.Replaced(ref t, new Token(2), __e1, static __e2 => __e2.Drop()), ref __e1));
+                Sink.Peek(MistOwnership.Taken(MistOwnership.Replaced(ref t, new Token(2), ref __e1, static __e2 => { __e2.Drop(); }), ref __e1));
             }
             finally
             {

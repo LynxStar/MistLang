@@ -255,7 +255,7 @@ internal static partial class BodyEmitter
         {
             if(LifetimeLowering.Lend(statements[i], writer) is { Count: > 0 } lent)
             {
-                List<(string?, string)> held = [.. lent.Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
+                List<(string?, string)> held = [.. lent.Select(value => ((string?)value.Flag, DropInsertion.EndChain(value.Temp, value.Type, blockingAwaits)))];
 
                 if(statements[i] is ReturnStatement or IfStatement or WhileStatement or ForStatement or ForEachStatement
                     || (statements[i] is ExpressionStatement evaluated && !DropInsertion.IsDiscardedTask(evaluated.Expression)))
@@ -264,6 +264,7 @@ internal static partial class BodyEmitter
                     continue;
                 }
 
+                HoldOwnStatement(statements[i], lent);
                 EmitWrapped(held, 0, () => EmitStatements(statements, i, writer, diagnostics), writer);
                 return;
             }
@@ -273,6 +274,7 @@ internal static partial class BodyEmitter
             {
                 LifetimeLowering.ReleasedAtExit(declaration, release);
                 var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics);
+                EndOwnStatement(declaration, writer);
                 var released = CompletedFirst(declaration.Local) + Released(LocalNames.Of(declaration.Local), declaration.Local.Type);
                 EmitWrapped([(guard, released)], 0, () => EmitStatements(statements, i + 1, writer, diagnostics), writer);
                 return;
@@ -306,6 +308,7 @@ internal static partial class BodyEmitter
             }
 
             EmitStatement(statements[i], writer, diagnostics);
+            EndOwnStatement(statements[i], writer);
         }
     }
 
@@ -2678,6 +2681,12 @@ internal static partial class BodyEmitter
             writer.Append($"{helper.Helper}(");
         }
 
+        var ending = initialized is null && EndsEntries(newExpression);
+        if(ending)
+        {
+            OpenEndedEntries(newExpression, writer);
+        }
+
         writer.Append(target);
         var declaration = ProgramModel.Construction.Defaultability.DeclarationOf(newExpression.Type);
         var witnesses = declaration is null ? [] : DefaultWitnesses.ConstructionArguments(declaration, newExpression.Type);
@@ -2721,6 +2730,12 @@ internal static partial class BodyEmitter
             }
 
             writer.Append("})");
+            return;
+        }
+
+        if(ending)
+        {
+            CloseEndedEntries(newExpression, writer, diagnostics);
             return;
         }
 

@@ -200,6 +200,8 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.TakeDeclarationTypeDiffers"] = "Cannot declare 'arg0' as 'arg1' with ':=': a local declared by a take has exactly its source's type, 'arg2'. Declare it as 'arg2', or with 'var'.",
         ["ProgramAnalysisDiagnostics.ExchangeOperandHoldsTheOther"] = "Cannot arg0 'arg1' and 'arg2': for an owned value neither operand may hold the other, or an object would own itself.",
         ["ProgramAnalysisDiagnostics.MoveOutOfOwningSlot"] = "Cannot arg0 'arg1': a field or a 'borrowed ref' parameter is never left empty. Take its value with ':=', replace it with '=:', or copy it with 'Clone()'.",
+        ["ProgramAnalysisDiagnostics.EndingUnsupported"] = "Cannot end the old value of 'arg0' here: arg1. This is a limit of the C# backend, not a rule of Mist.",
+        ["ProgramAnalysisDiagnostics.StaleTarget"] = "'arg0' is reached through 'arg1', which arg2 replaces before the store. Split the statement.",
         ["ProgramAnalysisDiagnostics.DuplicateExtensionMethod"] = "Extension method 'arg0' for receiver 'arg1' repeats signature arg2.",
         ["ProgramAnalysisDiagnostics.DuplicateExtensionProperty"] = "Extension property 'arg0' for receiver 'arg1' is already declared.",
         ["ProgramAnalysisDiagnostics.OwnedValueTypeArgument"] = "Cannot close type parameter 'arg1' with the owned type 'arg0': 'arg1' is not constrained 'owned', 'linear' or 'affine', so the generic code treats its values as shared references.",

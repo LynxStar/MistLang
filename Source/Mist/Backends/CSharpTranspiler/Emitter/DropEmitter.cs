@@ -18,13 +18,19 @@ internal static class DropEmitter
 
         anyEmitted = true;
 
-        writer.WriteLine("public void Drop()");
+        var inherited = DropInsertion.InheritedDrop(type) is not null;
+        writer.WriteLine(inherited ? "public new void Drop()" : "public void Drop()");
 
         using(writer.Block())
         {
             foreach(var field in DropInsertion.DroppableFields(type))
             {
                 writer.WriteLine(DropInsertion.FieldDrop(field));
+            }
+
+            if(inherited)
+            {
+                writer.WriteLine("base.Drop();");
             }
         }
     }

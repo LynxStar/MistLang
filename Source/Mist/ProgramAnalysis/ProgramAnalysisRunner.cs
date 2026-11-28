@@ -45,6 +45,7 @@ internal static class ProgramAnalysisRunner
         new StampabilityAnalyzer(),
         new OwnershipAnalyzer(),
         new SlotMoveAnalyzer(),
+        new StaleTargetAnalyzer(),
         new HandOutAnalyzer(),
         new PatternOwnershipAnalyzer(),
         new ClrBoundaryAnalyzer(),

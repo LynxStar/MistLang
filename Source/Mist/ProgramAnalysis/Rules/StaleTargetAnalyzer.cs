@@ -1,0 +1,181 @@
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.ProgramAnalysis.Rules;
+
+/// <summary>
+/// An assignment finds its location before it evaluates its value (ownership-v3 Requirement 8.5 keeps <c>=</c> target
+/// first), so a value that replaces an owned value the target is reached through leaves the store going into an ended
+/// object (<see cref="ExchangeDecision.Stale"/>). What the value writes is read from the value itself and from each callee's
+/// declared field uses, never from a callee's callees, as no rule walks a call graph: a receiver writes the fields its
+/// member writes, an argument lent by location may be replaced whole, an object borrow may have anything below it
+/// replaced, and a local function writes what its own body writes. This analyzer also reports the endings the backend
+/// cannot yet perform (<see cref="EndedValues"/>).
+/// </summary>
+internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
+{
+    public string Id => "ownership-borrow-checking";
+
+    public void Analyze(AnalysisContext context)
+    {
+        var tiers = new ThisTiers();
+
+        foreach(var root in context.Bodies)
+        {
+            var referents = BodyWalker.DescendantsAndSelf(root.Root).OfType<LocalDeclarationStatement>()
+                .Where(declaration => declaration.Local is { IsRef: true, Parameter: null } && declaration.Initializer is not null)
+                .DistinctBy(declaration => declaration.Local)
+                .ToDictionary(declaration => declaration.Local, declaration => declaration.Initializer!);
+            Expression? referent(LocalVariable local)
+            {
+                return referents.GetValueOrDefault(local);
+            }
+
+            var parents = OwnershipAnalyzer.Parents(root.Root);
+
+            foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
+            {
+                switch(node)
+                {
+                    case AssignmentExpression { IsCoalescing: false } assignment when Exchanges.TakeOf(assignment) is null:
+                        var writes = Writes(assignment.Value, tiers, []);
+                        foreach(var (target, _) in Deconstructions.Pairs(assignment))
+                        {
+                            Judge(context, assignment, target, writes, referent);
+                        }
+
+                        break;
+
+                    case CompoundAssignmentExpression compound:
+                        Judge(context, compound, compound.Target, Writes(compound.Value, tiers, []), referent);
+                        break;
+
+                    case ReplaceExpression replace when EndedValues.Unowned(replace, parents) && LentByLocation(replace, parents):
+                        context.Report(
+                            ProgramAnalysisDiagnostics.EndingUnsupported, replace.Node, [replace],
+                            new NameValue(OwnershipFlow.Spelled(replace.Slot) ?? "the slot"), new EnumValue("its unused result is lent by location"));
+                        break;
+                }
+            }
+
+            if(root.Member is Constructor { DeclaringType: ConcreteType declaring } constructor)
+            {
+                foreach(var field in declaring.FieldsList.Where(field => EndedValues.Restores(constructor, field)))
+                {
+                    context.Report(
+                        ProgramAnalysisDiagnostics.EndingUnsupported, constructor.DeclarationNode!, [], new NameValue(field.Name),
+                        new EnumValue("the constructor stores this struct field more than once"));
+                }
+            }
+        }
+    }
+
+    private static void Judge(AnalysisContext context, Expression assignment, Expression target, IReadOnlyList<WrittenPath> writes, Func<LocalVariable, Expression?> referent)
+    {
+        if(writes.Count > 0 && ExchangeDecision.Stale(target, writes, referent) is var (read, writer))
+        {
+            context.Report(
+                ProgramAnalysisDiagnostics.StaleTarget, assignment.Node, [assignment],
+                new NameValue(OwnershipFlow.Spelled(target) ?? "the target"), new NameValue(OwnershipFlow.Spelled(read) ?? "its holder"), new EnumValue(writer));
+        }
+    }
+
+    private static List<WrittenPath> Writes(object value, ThisTiers tiers, HashSet<Method> entered)
+    {
+        var writes = new List<WrittenPath>();
+
+        foreach(var node in BodyWalker.DescendantsAndSelf(value))
+        {
+            foreach(var written in Exchanges.Written(node))
+            {
+                writes.Add(new WrittenPath(written, null, Inclusive: true, "the exchange"));
+            }
+
+            switch(node)
+            {
+                case AssignmentExpression assignment:
+                    writes.AddRange(Deconstructions.Pairs(assignment).Select(pair => new WrittenPath(pair.Target, null, Inclusive: true, "an assignment")));
+                    writes.AddRange(Setter(assignment.Target, tiers));
+                    break;
+
+                case CompoundAssignmentExpression compound:
+                    writes.Add(new WrittenPath(compound.Target, null, Inclusive: true, "an assignment"));
+                    break;
+
+                case InvocationExpression invocation when LocalFunctionReads.Entered(invocation) is { Body: { } body } function:
+                    if(entered.Add(function))
+                    {
+                        writes.AddRange(Writes(body, tiers, entered).Select(write => write with { Writer = $"'{function.Name}'" }));
+                    }
+
+                    break;
+
+                case InvocationExpression { Method: { Modifiers.IsStatic: false, DeclaringType: not null, Body: not null } callee } invocation:
+                    var receiver = ThisTiers.ReceiverOf(invocation);
+                    if(Consumers.Receiver(invocation, tiers, OwnedSlots.Clones) is not null)
+                    {
+                        writes.Add(new WrittenPath(receiver, null, Inclusive: true, $"'{callee.Name}'"));
+                    }
+                    else
+                    {
+                        writes.AddRange(tiers.FieldUses(callee).Where(use => use.Value.HasFlag(FieldUse.Writes))
+                            .Select(use => new WrittenPath(receiver, use.Key, Inclusive: true, $"'{callee.Name}'")));
+                    }
+
+                    break;
+            }
+
+            foreach(var pair in CallArguments.Of(node, OwnedSlots.Clones) ?? [])
+            {
+                if(pair.Taken is { IsRef: true, IsReadonly: false }
+                    || (pair.Taken.Ownership is OwnershipKind.Owned && OwnershipAnalyzer.Unwrapped(pair.Argument) is LocalReferenceExpression))
+                {
+                    writes.Add(new WrittenPath(pair.Argument, null, Inclusive: true, $"the call that takes '{pair.Parameter.Name}'"));
+                }
+                else if(pair.Taken is { IsRef: false, Ownership: OwnershipKind.Borrowed })
+                {
+                    writes.Add(new WrittenPath(pair.Argument, null, Inclusive: false, $"the call that borrows '{pair.Parameter.Name}'"));
+                }
+            }
+        }
+
+        return writes;
+    }
+
+    private static IEnumerable<WrittenPath> Setter(Expression target, ThisTiers tiers)
+    {
+        var (receiver, property) = target switch
+        {
+            MemberAccessExpression { Member: PropertyResult { Property: var found }, Receiver: var holder } => (holder, found),
+            PropertyReferenceExpression { Property: var found } => (null, found),
+            _ => (null, null),
+        };
+
+        return property is null ? []
+            : tiers.SetterUses(property).Where(use => use.Value.HasFlag(FieldUse.Writes))
+                .Select(use => new WrittenPath(receiver, use.Key, Inclusive: true, $"the setter of '{property.Name}'"));
+    }
+
+    private static bool LentByLocation(ReplaceExpression replace, IReadOnlyDictionary<object, object> parents)
+    {
+        Expression current = replace;
+
+        while(parents.TryGetValue(current, out var parent) && parent is ImplicitConversionExpression { Operator: null } or CastExpression { Operator: null })
+        {
+            current = (Expression)parent;
+        }
+
+        return parents.TryGetValue(current, out var call)
+            && ((CallArguments.Of(call, OwnedSlots.Clones) ?? []).Any(pair => ReferenceEquals(pair.Argument, current) && LendingConvention.ByLocation(pair.Parameter))
+                || (call is MemberAccessExpression access && ReferenceEquals(access.Receiver, current) && parents.TryGetValue(access, out var invoked)
+                    && invoked is InvocationExpression { Method: { } method } && StructReceivers.ByLocation(method)));
+    }
+}

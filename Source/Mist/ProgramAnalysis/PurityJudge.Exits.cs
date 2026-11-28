@@ -159,6 +159,15 @@ internal static partial class PurityJudge
             }
         }
 
+        var scoped = nodes.ToHashSet(ReferenceEqualityComparer.Instance);
+        foreach(var site in EndedValues.Sites(start, owning ?? member).Where(site => scoped.Contains(site.At)))
+        {
+            foreach(var (drop, isAwait) in Drops(site.Type, awaitable: false, []))
+            {
+                yield return new ExitDrop(Named(site.Ended), drop, site.Ended.Node, isAwait);
+            }
+        }
+
         if(member is Method { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: ConcreteType { IsIntrinsic: false } owner, DeclarationNode: { } declared } dropping
             && ReferenceEquals(dropping.Body, root))
         {
@@ -370,6 +379,14 @@ internal static partial class PurityJudge
         foreach(var field in concrete.FieldsList.Where(field => !field.Modifiers.IsStatic))
         {
             foreach(var drop in FieldDrops(field, concrete, type as ConstructedType, visited))
+            {
+                yield return drop;
+            }
+        }
+
+        if(concrete.BaseType is { } inherited)
+        {
+            foreach(var drop in Drops(inherited, awaitable, visited))
             {
                 yield return drop;
             }

@@ -48,7 +48,31 @@ internal static class DropInsertion
             return "Dispose";
         }
 
-        return Declares(type) || SynthesizesDrop(type) ? "Drop" : null;
+        return Declares(type) || SynthesizesDrop(type) || InheritedDrop(type) is not null ? "Drop" : null;
+    }
+
+    /// <summary>
+    /// The nearest base whose own <c>Drop</c>, declared or synthesized, a value of this type also owes: the drop the base
+    /// releases its fields with, which a subclass with no droppable fields of its own inherits as its own.
+    /// </summary>
+    public static ConcreteType? InheritedDrop(IMistType type)
+    {
+        for(var current = (Definition(type) as ConcreteType)?.BaseType; current is not null; current = (Definition(current) as ConcreteType)?.BaseType)
+        {
+            if(Definition(current) is ConcreteType concrete && (Declares(concrete) || SynthesizesDrop(concrete)))
+            {
+                return concrete;
+            }
+        }
+
+        return null;
+    }
+
+    public static string EndChain(string value, IMistType type, bool blocking)
+    {
+        return TaskResult.Awaits(type) ? TaskReleases.Completion(value, type, blocking)
+            : IsDroppableParameter(type) ? $"((dynamic?){value})?.Drop();"
+            : $"{ScopeExitChain(value, type)};";
     }
 
     /// <summary>
@@ -297,8 +321,8 @@ internal static class DropInsertion
     /// </summary>
     public static bool IsDiscardedTask(Expression expression)
     {
-        return expression is InvocationExpression or AsyncExpression or AsyncBlockExpression
-            && TaskResult.Awaits(expression.Type)
+        return (expression is InvocationExpression or AsyncExpression or AsyncBlockExpression && TaskResult.Awaits(expression.Type))
+            || (expression is ReplaceExpression replace && EndedValues.IsDiscardedTask(replace))
             ;
     }
 

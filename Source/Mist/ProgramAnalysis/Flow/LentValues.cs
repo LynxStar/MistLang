@@ -77,8 +77,8 @@ internal static class LentValues
     public static List<Expression> Once(Statement statement, LocalOwnership? ownership = null)
     {
         return statement is LocalDeclarationStatement declaration
-            ? [.. In(Roots(statement)), .. LoanedBy(declaration, ownership)]
-            : In(Roots(statement));
+            ? [.. In(Roots(statement), statement), .. LoanedBy(declaration, ownership)]
+            : In(Roots(statement), statement);
     }
 
     public static IEnumerable<Expression> LoanedBy(LocalDeclarationStatement declaration, LocalOwnership? ownership)
@@ -165,9 +165,16 @@ internal static class LentValues
             _ => null,
         };
 
-        return scrutinee is not null && Rules.OwnershipAnalyzer.Unwrapped(scrutinee) is var tested && (tested is InvocationExpression or NewExpression || (tested is CloneExpression clone && !LocalOwnership.IsElided(clone)))
+        return scrutinee is not null && Rules.OwnershipAnalyzer.Unwrapped(scrutinee) is var tested
+            && (tested is InvocationExpression or NewExpression or ReplaceExpression { IsTake: false } || (tested is CloneExpression clone && !LocalOwnership.IsElided(clone)))
             && ResultTypes.Of(scrutinee.Type) is null && ResultTransfers.Inspection(scrutinee.Type) is null && LocalLifetimes.IsTracked(scrutinee.Type)
                 ? scrutinee : null;
+    }
+
+    private static Dictionary<object, object> ParentsOf(IReadOnlyList<Expression> roots, Statement? statement)
+    {
+        return statement is not null ? Rules.OwnershipAnalyzer.Parents(statement)
+            : roots.SelectMany(Rules.OwnershipAnalyzer.Parents).ToDictionary(pair => pair.Key, pair => pair.Value, ReferenceEqualityComparer.Instance);
     }
 
     private static IEnumerable<object> Walked(IReadOnlyList<Expression> roots)
@@ -192,12 +199,18 @@ internal static class LentValues
         }
     }
 
-    private static List<Expression> In(IReadOnlyList<Expression> roots)
+    private static List<Expression> In(IReadOnlyList<Expression> roots, Statement? statement = null)
     {
         var lent = new List<Expression>();
+        Dictionary<object, object>? parents = null;
 
         foreach(var node in Walked(roots))
         {
+            if(node is ReplaceExpression replace && EndedValues.Unowned(replace, parents ??= ParentsOf(roots, statement)))
+            {
+                lent.Add(replace);
+            }
+
             if(Receiver(node) is { } receiver && LocalLifetimes.IsTracked(receiver.Type))
             {
                 lent.Add(receiver);

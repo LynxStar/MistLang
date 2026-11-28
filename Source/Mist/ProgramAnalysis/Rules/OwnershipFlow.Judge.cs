@@ -282,7 +282,7 @@ internal sealed partial class OwnershipFlow
             JudgeSelfRead(state, target, implicitSelf);
         }
 
-        var (written, at) = target is MemberAccessExpression { Receiver: var receiver } && Place.Nearest(receiver, self) is { } holder ? (holder, receiver)
+        var (written, at) = target is MemberAccessExpression { Receiver: var receiver } && Place.Nearest(receiver, self, Referred) is { } holder ? (holder, receiver)
             : implicitSelf is not null ? (implicitSelf, target) : (null, null);
 
         if(PlaceOf(target) is { } slot)

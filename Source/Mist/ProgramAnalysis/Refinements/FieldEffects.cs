@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -42,6 +43,8 @@ internal sealed class FieldEffects
             AssignmentExpression { Target: PropertyReferenceExpression { Property: var property } } => !Keeps(property.Setter, property, property.Modifiers, property.DeclaringType),
             AssignmentExpression { Target: ExtensionPropertyAccessExpression { Property: var property } } => !Keeps(property.Setter, property, property.Modifiers, property.DeclaringType),
             AssignmentExpression { Target: IndexExpression { Indexer: { } indexer } } => !Keeps(indexer.Setter, indexer, indexer.Modifiers, indexer.DeclaringType),
+            AssignmentExpression assignment when EndedValues.EndsOnAssignment(assignment.Target.Type) => !KeepsDrops(assignment.Target.Type),
+            ReplaceExpression { IsTake: false } replace when EndedValues.Ends(replace.Type) => !KeepsDrops(replace.Type),
             AssignmentExpression => false,
             CompoundAssignmentExpression compound => Writes(CompoundAssignments.LongForm(compound), handed)
                 || Writes(CompoundAssignments.LongForm(compound).Value, handed) || Writes(compound.Target, handed),
@@ -51,6 +54,11 @@ internal sealed class FieldEffects
             IndexExpression { Indexer: { } indexer } => !Keeps(indexer.Getter, indexer, indexer.Modifiers, indexer.DeclaringType),
             _ => false,
         };
+    }
+
+    private bool KeepsDrops(IMistType ended)
+    {
+        return PurityJudge.Drops(ended, awaitable: false).All(found => found.Drop.Modifiers.IsReadonly || (found.Drop.Body is not null && inference.IsReadonly(found.Drop)));
     }
 
     private bool Keeps(Expression node, Method? selected, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, bool handed)

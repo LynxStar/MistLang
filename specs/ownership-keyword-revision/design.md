@@ -305,7 +305,7 @@ OwnershipSpecifierNode (abstract)
 
 **Validates: Requirements 2.1, 2.2, 2.3, 2.4, 2.7, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 9.1, 9.2, 9.3, 9.4, 9.5**
 
-> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.6 and 3.1.** A valid AST puts an ownership specifier only on a variable, parameter, return or field of an owned type. A field of an owned type is owned without the keyword, and a specifier on an ordinary type is a compile error.
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.6 and 3.1.** A valid AST puts `owned`, `borrowed` or `frozen` only on a variable, parameter, return or field of an owned type. A field of an owned type is owned without the keyword, and those specifiers on an ordinary type are a compile error. `readonly ref` on an ordinary type remains a readonly alias with no tier (ownership-v3 Requirement 3.2).
 
 ## Error Handling
 

@@ -232,13 +232,14 @@ become a task it depends on.
 | 6 | ProgramModel construction (`CloneDerivation`), Stage 5 | Clone's owned return, the Fresh check on ordinary `Clone()` bodies, purity's use of it (`PurityJudge`, `Origins.OfClone`) |
 | 7 | Grammar (`borrowed ref` specifier, the `ref borrowed` refusal), Stage 5 | The Owning_Slot check, struct lending, fact invalidation at the call |
 | 8 | Grammar (tokens and productions), ProgramModel, emitter | Lowered as the table above shows |
-| 10.3 | Grammar (an ownership specifier on `TypePattern`) | `is owned T x` |
+| 10.3 | Grammar (the `MovingTypePattern` alternative of `PrimaryPattern`) | `is owned T x` |
 | 13 | Stage 5 local inference | Drop the shared step of the downgrade order |
 | 19 | Stage 5 lifetimes (`Flow/Lifetime*`, `DisciplineAnalyzer`), emitter drop insertion | A union-typed local, parameter or field is dropped by the member it holds; a move elides the drop |
 
 Diagnostic numbers are minted when each rule is implemented, from the next free number at that time.
-MIST0486 is the hand-out refusal of Requirement 2. MIST0487 to MIST0504 belong to
-runtime-dependent-values.
+MIST0486 (`OwnedValueShared`, the hand-out refusal of Requirement 2) and MIST0506 (`NotClonable`)
+are on main. The runtime-dependent-values branch mints MIST0486 to MIST0504 and MIST0506 for its own
+diagnostics, so the two numbers that collide are re-minted when that branch merges.
 
 ## Testing
 

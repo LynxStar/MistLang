@@ -332,7 +332,7 @@ If a parameter has both `ref` and `borrowed` or `frozen` (a redundant but valid 
 
 This ensures downstream phases see a consistent model even for erroneous or redundant source.
 
-> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 7.8.** `ref borrowed` is a compile error that names `borrowed ref`. No redundancy warning exists for `ref` with `frozen` either: on an owned value that parameter has no tier (Requirement 1.7), and on an ordinary type its `frozen` is refused (Requirement 3.1).
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 7.8.** `ref borrowed` is a compile error that names `borrowed ref`. `ref` with `frozen` stays a redundancy warning where the parameter is valid, on a copyable value of an owned type: on an owned value that parameter has no tier and is refused (Requirement 1.7), and on an ordinary type its `frozen` is refused (Requirement 3.1).
 
 ## Testing Strategy
 

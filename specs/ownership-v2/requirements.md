@@ -1006,14 +1006,17 @@ public class Program
         TruthTableDemo.Run();
         MoveDemo.Run();
         DefaultDemo.Run();
-        Console.WriteLine("--- Ownership V2 Done ---");
+        OwnedTypeFieldRestrictionDemo.Run();
+        ThisTierDemo.Run();
+        OwnershipInferenceDemo.Run();
+        Console.WriteLine("--- Ownership Done ---");
     }
 }
 ```
 
 **Expected output (full program):**
 ```
---- Ownership V2 ---
+--- Ownership ---
 [owned-type-binding] initial=Engine(Rpm=1000, Temp=80)
 [owned-type-binding] after rev=Engine(Rpm=1500, Temp=130)
 [owned-type-binding] after second rev=Engine(Rpm=1700, Temp=150)
@@ -1067,7 +1070,20 @@ public class Program
 [default] bare default=Engine(Rpm=0, Temp=0)
 [default] e1 after rev=Engine(Rpm=100, Temp=10)
 [default] e2 unaffected=Engine(Rpm=0, Temp=0)
---- Ownership V2 Done ---
+[owned-type-restrict] initial=Vault(accesses=0, secret=top-secret-123)
+[owned-type-restrict] rotated=Vault(accesses=1, secret=new-secret-456)
+[owned-type-restrict] replaced=Vault(accesses=1, secret=replaced-789)
+[this-tier] summary=Account(Alice, balance=100)
+[this-tier] after deposit=Account(Alice, balance=150)
+[this-tier] peek=Alice
+[this-tier] shared summary=Account(Bob, balance=200)
+[this-tier] closed=Closed account: Charlie with balance 300
+[inference] inferred owned=Account(Inferred, balance=75)
+[inference] copy=Account(Original, balance=101)
+[inference] original still live=Account(Original, balance=101)
+[inference] simple=just a string
+[inference] alias=just a string
+--- Ownership Done ---
 ```
 
 ### Requirement 17: Round-Trip Parsing

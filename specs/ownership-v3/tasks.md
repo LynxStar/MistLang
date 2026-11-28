@@ -1,8 +1,11 @@
 # Implementation Plan
 
 This list records the order the work was built in. Each step's commits carry its packet's tag, such as
-`(ownership-v3 R4 stage B)`. Steps 1 to 15 were built one after another; from step 16 the packets
-were built in waves, some side by side, so a step that names stages groups packets of several waves.
+`(ownership-v3 R4 stage B)`. Steps 1 to 4 landed one after another. Steps 5 and 6 were built side by
+side, and so were steps 7 to 9, which step 10 joined. Steps 11 to 15 were built one after another,
+with the two retargets of test fixtures that earlier steps left v3-illegal built beside steps 13 and
+14. From step 16 the packets were built in waves, some side by side, so a step that names stages
+groups packets of several waves.
 Carbonek project MIST remains the record of outstanding work; MIST-1697, MIST-1698 and MIST-1641 are
 to be re-scoped against this spec there.
 

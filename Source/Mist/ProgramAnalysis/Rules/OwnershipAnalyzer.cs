@@ -67,9 +67,12 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            if(child is ReturnStatement { Value: { } value } && !YieldsOwned(value, method, origins) && !Refused(context, value))
+            if(child is ReturnStatement { Value: { } value })
             {
-                context.Report(ProgramAnalysisDiagnostics.OwnedReturnNotOwned, value.Node, [value], new NameValue(method.Name), new NameValue(Unowned(value, method)));
+                foreach(var returned in Unrefused(context, value).Where(returned => !YieldsOwned(returned, method, origins)))
+                {
+                    context.Report(ProgramAnalysisDiagnostics.OwnedReturnNotOwned, returned.Node, [returned], new NameValue(method.Name), new NameValue(Unowned(returned, method)));
+                }
             }
 
             JudgeOwnedReturns(context, method, child, origins);
@@ -78,8 +81,21 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
 
     internal static bool Refused(AnalysisContext context, Expression value)
     {
-        var refused = RefusedLeaves.For(context.RootOf(value) ?? value, context);
-        return refused.Contains(Unwrapped(value)) || LocalOwnership.For(context.RootOf(value) ?? value).Selected(value).All(refused.Contains);
+        return Unrefused(context, value) is [];
+    }
+
+    internal static IReadOnlyList<Expression> Unrefused(AnalysisContext context, Expression value)
+    {
+        var root = context.RootOf(value) ?? value;
+        var refused = RefusedLeaves.For(root, context);
+
+        if(refused.Contains(Unwrapped(value)))
+        {
+            return [];
+        }
+
+        var leaves = LocalOwnership.For(root).Selected(value).ToList();
+        return leaves.Exists(refused.Contains) ? [.. leaves.Where(leaf => !refused.Contains(leaf))] : [value];
     }
 
     internal static bool YieldsOwned(Expression value, Method? method, Origins origins)

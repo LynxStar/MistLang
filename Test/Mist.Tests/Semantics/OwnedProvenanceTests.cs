@@ -74,6 +74,38 @@ public sealed class OwnedProvenanceTests
         Assert.Same(lease, Assert.IsType<CloneExpression>(OwnedProvenance.At(NoClones, OwnershipKind.Owned, lease)).Source);
     }
 
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AStructsFieldCopyAndAFieldReachedThroughAViewAreCopiesAtAnOwnedDestination()
+    {
+        var gear = HandBuiltModel.OwnedClass("Gear");
+        gear.MethodsList.Add(new Method("Clone", gear, [], new MemberModifiers { IsOwned = true }) { DeclaringType = gear });
+        var position = HandBuiltModel.OwnedStruct("Position");
+        position.MethodsList.Add(new Method("Clone", position, [], new MemberModifiers { IsOwned = true }) { DeclaringType = position });
+        var holder = HandBuiltModel.OwnedClass("Holder");
+        var main = new Field("Main", gear, OwnershipKind.Unrestricted, default) { DeclaringType = holder };
+        var at = new Field("At", position, OwnershipKind.Unrestricted, default) { DeclaringType = holder };
+        var self = new ThisExpression(HandBuiltModel.Node(), holder);
+        var copied = new MemberAccessExpression(HandBuiltModel.Node(), self, "At", position, member: new FieldResult(at, holder, []));
+        var frozen = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("c", holder) { Ownership = OwnershipKind.Frozen });
+        var viewed = new MemberAccessExpression(HandBuiltModel.Node(), frozen, "Main", gear, member: new FieldResult(main, holder, []));
+
+        Assert.Same(copied, Assert.IsType<CloneExpression>(OwnedProvenance.At(NoClones, OwnershipKind.Owned, copied)).Source);
+        Assert.Same(viewed, Assert.IsType<CloneExpression>(OwnedProvenance.At(NoClones, OwnershipKind.Owned, viewed)).Source);
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AStoreThroughARefLocalOfAnOwnedValueIsAStoreIntoTheOwnedSlotItAliases()
+    {
+        var gear = HandBuiltModel.OwnedClass("Gear");
+        var alias = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("r", gear) { IsRef = true });
+        var view = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("v", gear) { IsRef = true, IsReadonly = true });
+
+        Assert.Equal(OwnershipKind.Owned, OwnedProvenance.OwnershipOf(alias, NoClones));
+        Assert.Equal(OwnershipKind.Unrestricted, OwnedProvenance.OwnershipOf(view, NoClones));
+    }
+
     [Theory]
     [Trait("Tier", "2")]
     [InlineData("clone-through", null)]

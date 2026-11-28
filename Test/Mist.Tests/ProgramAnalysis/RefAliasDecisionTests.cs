@@ -21,12 +21,6 @@ public sealed class RefAliasDecisionTests
     [InlineData("ref local of an owned local", "owned binding", "b")]
     [InlineData("ref local of a ref local of an owned local", "owned binding", "b")]
     [InlineData("ref local of an owned field", "owned field", "p.Kept")]
-    [InlineData("ref return of an owned field", "owned field", "p.Kept")]
-    [InlineData("ref return through a nested ref return", "owned field", "p.Kept")]
-    [InlineData("ref local of a ref return of an owned field", "owned field", "p.Kept")]
-    [InlineData("static ref return of a parameter's owned field", "owned field", "p.Kept")]
-    [InlineData("ref return of an owned field of this", "owned field", "Kept")]
-    [InlineData("ref return of a ref parameter holding a ref local", "owned binding", "b")]
     public void ARefLocalOrRefReturnIsJudgedAsTheOwnedStorageItStandsFor(string argument, string kind, string name)
     {
         var (passed, root) = Argument(argument);
@@ -40,6 +34,7 @@ public sealed class RefAliasDecisionTests
     [InlineData("ref return of a method with no body")]
     [InlineData("ref return of a parameter the callee reassigns")]
     [InlineData("recursive ref return")]
+    [InlineData("ref return of an owned field refused at its declaration")]
     public void ARefLocalOrRefReturnThatReachesNoOwnedStorageThatCanChangeIsPassed(string argument)
     {
         var (passed, root) = Argument(argument);
@@ -54,7 +49,6 @@ public sealed class RefAliasDecisionTests
         var r = new LocalVariable("r", f.Box) { IsRef = true };
         Statement declareB = Declare(b, Fresh(f.Box));
         Statement declareP = Declare(p, Fresh(f.Holder));
-        var get = Returning("Get", Access(This(), f.Kept));
 
         switch(argument)
         {
@@ -65,20 +59,14 @@ public sealed class RefAliasDecisionTests
                 return (Ref(r2), HandBuiltModel.Block(declareB, Declare(r, Ref(b)), Declare(r2, Ref(r))));
             case "ref local of an owned field":
                 return (Ref(r), HandBuiltModel.Block(declareP, Declare(r, Access(Ref(p), f.Kept))));
-            case "ref return of an owned field":
-                return (Call(get, Ref(p)), HandBuiltModel.Block(declareP));
-            case "ref return through a nested ref return":
-                return (Call(Returning("Get2", Call(get, This())), Ref(p)), HandBuiltModel.Block(declareP));
-            case "ref local of a ref return of an owned field":
-                return (Ref(r), HandBuiltModel.Block(declareP, Declare(r, Call(get, Ref(p)))));
-            case "static ref return of a parameter's owned field":
-                var q = Parameter("q", f.Holder, Tier("borrowed"));
-                return (Call(Returning("Of", Access(Ref(q), f.Kept), isStatic: true, parameters: [q]), null, 0, Ref(p)), HandBuiltModel.Block(declareP));
-            case "ref return of an owned field of this":
-                return (Call(get), HandBuiltModel.Block());
-            case "ref return of a ref parameter holding a ref local":
-                var x = Parameter("x", f.Box, Tier("ref"));
-                return (Call(Returning("Pass", Ref(x), isStatic: true, parameters: [x]), null, 0, Ref(r)), HandBuiltModel.Block(declareB, Declare(r, Ref(b))));
+            case "ref return of an owned field refused at its declaration":
+                var refused = new Method("Get", f.Box, [], new MemberModifiers { IsRef = true })
+                {
+                    DeclaringType = f.Holder,
+                    DeclarationNode = HandBuiltModel.Node(11),
+                    Body = HandBuiltModel.Block(new ReturnStatement(Access(This(), f.Kept), f.Box, isRef: true)),
+                };
+                return (Call(refused, Ref(p)), HandBuiltModel.Block(declareP));
             case "ref local of an owned int":
                 var n = new LocalVariable("n", Int32) { Ownership = OwnershipKind.Owned };
                 var rn = new LocalVariable("rn", Int32) { IsRef = true };

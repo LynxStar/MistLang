@@ -61,11 +61,14 @@ public sealed class SlotMoveDecisionTests
     [InlineData("a copyable borrowed ref parameter")]
     [InlineData("a copyable field")]
     [InlineData("a construction")]
+    [InlineData("a field of a frozen binding")]
     public void WhatNamesNoOwningSlotOrMovesNothingIsNoMoveOutOfOne(string shape)
     {
         var count = Bound(Parameter("count", f.Int32, OwnershipKind.Borrowed, isRef: true));
+        var view = Bound(Parameter("view", f.Rig, OwnershipKind.Frozen));
         Expression leaf = shape switch
         {
+            "a field of a frozen binding" => Access(Ref(view), f.First),
             "a clone of a field" => new CloneExpression(HandBuiltModel.Node(), Access(This(f.Rig), f.First)),
             "an owned local" => Ref(Local("e", f.Engine, OwnershipKind.Owned)),
             "a copyable borrowed ref parameter" => Ref(count),

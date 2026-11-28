@@ -47,7 +47,23 @@ public sealed class ConsumedConversionFlowTests
         var lent = Bound(Parameter("lent", f.Ticket, OwnershipKind.Borrowed));
         var body = HandBuiltModel.Block(Declare(Local("p", pass, OwnershipKind.Owned), Converted(Ref(lent, 37))));
 
-        Assert.Contains(f.Model.Analyze(new OwnershipAnalyzer(), body), found => found.Number.Value == "MIST0264" && Assert.IsType<SourceRange>(found.Location).Offset == 37);
+        var refused = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body), found => found.Number.Value == "MIST0264");
+
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+        Assert.Contains("the copy its conversion makes", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ALeaseTheBinderClonesIsAnOperandToCopy()
+    {
+        f.Engine.MethodsList.Add(new Method("Clone", f.Engine, [], DeclarationFragments.Public with { IsOwned = true }) { DeclaringType = f.Engine });
+        var lent = Bound(Parameter("lent", f.Engine, OwnershipKind.Borrowed));
+        var copy = new CastOperator(pass, new Parameter("value", f.Engine), isImplicit: false, default) { DeclaringType = pass, CopiesClone = true };
+        var cloned = new CloneExpression(HandBuiltModel.Node(), Ref(lent));
+        var converted = new CastExpression(HandBuiltModel.Node(), cloned, pass, [new ConversionFunction(copy, f.Engine, pass)], pass);
+        var body = HandBuiltModel.Block(Declare(Local("p", pass, OwnershipKind.Owned), converted));
+
+        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body));
     }
 
     private CastExpression Converted(Expression operand)

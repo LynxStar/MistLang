@@ -39,12 +39,10 @@ public sealed class PurityRoundFiveTests
         Refused(fragment, ReadsMutable, "field 'In'");
     }
 
-    [Theory]
-    [InlineData("write-through-a-ref-local-into-an-owned-field")]
-    [InlineData("write-through-a-ref-return-into-an-owned-field")]
-    public void WriteThroughARefLocalOrARefReturnIntoAnOwnedSlotSkipsTheStoreRule(string fragment)
+    [Fact]
+    public void WriteThroughARefLocalIntoAnOwnedSlotSkipsTheStoreRule()
     {
-        Refused(fragment, StoresUnowned, "'ext'");
+        Refused("write-through-a-ref-local-into-an-owned-field", StoresUnowned, "'ext'");
     }
 
     [Fact]
@@ -57,18 +55,6 @@ public sealed class PurityRoundFiveTests
     public void ReadonlyClassWithAMutableSubclassCountsAsUnchangeable()
     {
         Refused("readonly-base-narrowed-to-a-mutable-subclass", Writes, "field 'V'");
-    }
-
-    [Fact]
-    public void OwnedFieldReadIntoAnUnrestrictedLocalMovesItOutOfTheOwner()
-    {
-        Refused("owned-field-read-into-a-local-then-parent-moved", "MIST0234", "owned field 'Items' is moved");
-    }
-
-    [Fact]
-    public void OwnedFieldReadIntoALocal_RestoredBeforeTheMove_IsAdmitted()
-    {
-        Admitted("owned-field-read-into-a-local-restored-before-the-move");
     }
 
     [Fact]

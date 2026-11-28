@@ -127,6 +127,19 @@ public sealed class TaskReleaseLifetimeTests
         Assert.Equal(LifetimeRelease.AtExit, Release(body, receiver));
     }
 
+    [Fact]
+    public void ATaskTakenFromAFieldIsCompletedOnceByItsReceiver()
+    {
+        var optional = f.Optional(f.ValueTask);
+        var pending = new Field("Pending", optional, OwnershipKind.Unrestricted, default) { DeclaringType = f.Holder };
+        f.Holder.FieldsList.Add(pending);
+        var receiver = f.Local("p", optional, OwnershipKind.Owned);
+        var take = new ReplaceExpression(HandBuiltModel.Node(), Ref(pending), new DefaultExpression(HandBuiltModel.Node(), optional), optional, isTake: true);
+        var body = HandBuiltModel.Block(Declare(receiver, take));
+
+        Assert.Equal(LifetimeRelease.AtExit, Release(body, receiver));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

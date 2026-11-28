@@ -1,9 +1,11 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -122,6 +124,97 @@ public sealed class ExchangeOwnershipRefusalTests
 
         Assert.Equal("MIST0264", refused.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+    }
+
+    [Theory]
+    [InlineData("the pattern variable itself")]
+    [InlineData("a ref local over the pattern variable")]
+    public void AReplaceOfAPatternVariablesOwnLocationIsRefusedOnce(string shape)
+    {
+        var head = Hold(f.Rig, "Head", optional);
+        var r = Local("r", node);
+        var alias = new LocalVariable("a", node) { IsRef = true };
+        Statement[] inside = shape == "the pattern variable itself"
+            ? [Declare(Local("x", node, OwnershipKind.Owned), new ReplaceExpression(HandBuiltModel.Node(), Ref(r, 37), New(node), node))]
+            : [Declare(alias, Ref(r)), Declare(Local("x", node, OwnershipKind.Owned), new ReplaceExpression(HandBuiltModel.Node(), Ref(alias, 37), New(node), node))];
+        var member = f.Body(f.Rig, "Steal", ThisTier.Borrowed, Matching(Access(This(f.Rig), head), r, inside));
+
+        var refused = Assert.Single(Everything(member));
+
+        Assert.Equal("MIST0576", refused.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+    }
+
+    [Fact]
+    public void AReplaceOfAFieldReachedThroughAPatternVariableIsLeftToThePatternRules()
+    {
+        var head = Hold(f.Rig, "Head", optional);
+        var r = Local("r", node);
+        var replace = new ReplaceExpression(HandBuiltModel.Node(), Access(Ref(r), next), New(node), optional);
+        var member = f.Body(f.Rig, "Pop", ThisTier.Borrowed, Matching(Access(This(f.Rig), head), r, [Declare(Local("x", optional, OwnershipKind.Owned), replace)]));
+
+        Assert.Empty(Everything(member));
+    }
+
+    [Fact]
+    public void ASwapOfAHolderWithAFieldOfItsPatternVariableIsRefusedOnce()
+    {
+        var a = Local("a", optional, OwnershipKind.Owned);
+        var n = Local("n", node);
+        var swap = new SwapExpression(HandBuiltModel.Node(37), Ref(a), Access(Ref(n), next), f.Void);
+        var member = f.Body(f.Rig, "M", ThisTier.Borrowed, Declare(a, New(node)), Matching(Ref(a), n, [Run(swap)]));
+
+        var refused = Assert.Single(Everything(member));
+
+        Assert.Equal("MIST0583", refused.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+    }
+
+    [Fact]
+    public void ATakeIntoALeaseIsRefusedOnce()
+    {
+        var head = Hold(f.Rig, "Head", optional);
+        var y = Bound(Parameter("y", optional, OwnershipKind.Frozen));
+        var take = new ReplaceExpression(HandBuiltModel.Node(), Access(This(f.Rig), head), new DefaultExpression(HandBuiltModel.Node(), optional), optional, isTake: true);
+        var member = f.Body(f.Rig, "M", ThisTier.Borrowed, Run(new AssignmentExpression(HandBuiltModel.Node(), Ref(y, 37), take, optional)));
+
+        var refused = Assert.Single(Everything(member));
+
+        Assert.Equal("MIST0576", refused.Number.Value);
+        Assert.StartsWith("Cannot take into 'y'", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ATakeFromAFieldOfAReadonlyRefParameterIsTheReadonlyRulesOneRefusal()
+    {
+        var s = Bound(new Parameter("s", node, new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted)));
+        var take = new ReplaceExpression(HandBuiltModel.Node(), Access(Ref(s), next), new DefaultExpression(HandBuiltModel.Node(), optional), optional, isTake: true);
+        var member = f.Body(f.Rig, "M", ThisTier.Borrowed, Declare(Local("x", optional, OwnershipKind.Owned), take));
+        IProgramAnalyzer[] analyzers = [new ExchangeAnalyzer(), new ReadonlyAnalyzer()];
+
+        var refused = Assert.Single(analyzers.SelectMany(analyzer => f.Model.Analyze(analyzer, member.Body!, [.. f.Types, node], f.Rig, member)));
+
+        Assert.Equal("MIST0252", refused.Number.Value);
+    }
+
+    [Fact]
+    public void ATaskTakenFromAFieldIsAnOwnedValue()
+    {
+        var task = f.Model.Type("ValueTask<>");
+        task.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear, IsIntrinsic = true };
+        task.MethodsList.Add(new Method("Drop", f.Int32, [], new MemberModifiers { IsIntrinsic = true }) { DeclaringType = task });
+        var pending = new UnionType([f.Model.Interner.GetOrCreateConstructedType(task, [f.Int32]), f.Void]);
+        var field = Hold(f.Rig, "Pending", pending);
+        var take = new ReplaceExpression(HandBuiltModel.Node(), Access(This(f.Rig), field), new DefaultExpression(HandBuiltModel.Node(), pending), pending, isTake: true);
+        var member = f.Body(f.Rig, "Finish", ThisTier.Borrowed, Declare(Local("p", pending, OwnershipKind.Owned), take));
+
+        Assert.Empty(Everything(member));
+    }
+
+    private IfStatement Matching(Expression scrutinee, LocalVariable binding, Statement[] inside)
+    {
+        var test = new IsPatternExpression(HandBuiltModel.Node(), scrutinee, new TypeTestPattern(HandBuiltModel.Node(), node, binding), f.Model.Type("Boolean"));
+        return new IfStatement(test, HandBuiltModel.Block(inside), null);
     }
 
     private IReadOnlyList<Diagnostic> Everything(Method member)

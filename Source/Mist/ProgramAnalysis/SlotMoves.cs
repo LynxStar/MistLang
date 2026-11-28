@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -15,7 +16,9 @@ internal sealed record SlotMove(Expression Leaf, string Location, string Action)
 /// <summary>
 /// Enforces <see cref="Common.Diagnostics.ProgramAnalysisDiagnostics.MoveOutOfOwningSlot"/> (ownership-v3 Requirement 9):
 /// an Owned_Value an <see cref="OwningUses"/> use takes may not be named by a field or a <c>borrowed ref</c> parameter,
-/// read through <see cref="RefAliases"/> so a <c>ref</c> local or call is the location it aliases. A clone moves nothing,
+/// read through <see cref="RefAliases"/> so a <c>ref</c> local or call is the location it aliases, and a copy the binder
+/// makes of a bare <c>ref</c> local is a move out of what it aliases. A field reached through a frozen or readonly ref view
+/// is no slot. A local leasing a field never moves it, so a use its tier cannot serve is the move out of that field. A clone moves nothing,
 /// and a value a hand-out or capture rule already refuses is theirs. A type's own <c>Drop()</c> consumes the whole object
 /// (9.2), so in its body, outside any closure, a field the type itself declares may leave unless the body also writes it.
 /// </summary>
@@ -32,20 +35,54 @@ internal static class SlotMoves
         var enclosed = drop is null ? [] : Enclosed(nodes);
         var moves = new List<SlotMove>();
         var judged = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        var leases = Leases(nodes, locals, context.Model.Clones);
 
         foreach(var use in OwningUses.Of(root, locals, new ThisTiers(), context.Model.Clones, context.Model.TypeInterner))
         {
             foreach(var leaf in locals.Selected(use.Value).Where(judged.Add))
             {
                 var exempt = refused.Contains(leaf) || captured.Contains(leaf) || (drop is not null && !enclosed.Contains(leaf) && Consumable(leaf, drop));
-                if(!exempt && Refusal(leaf, use.Kind, root, context.Model.Clones) is { } move)
+                var move = exempt ? null : Refusal(Aliased(leaf), use.Kind, root, context.Model.Clones) ?? Through(leaf, use.Kind, leases, locals, root, context.Model.Clones);
+                if(move is not null)
                 {
-                    moves.Add(move);
+                    moves.Add(move with { Leaf = leaf });
                 }
             }
         }
 
         return moves;
+    }
+
+    private static Expression Aliased(Expression leaf)
+    {
+        return leaf is CloneExpression { Source: var source } && OwnershipAnalyzer.Unwrapped(source) is LocalReferenceExpression { Local: { IsRef: true, IsReadonly: false, Parameter: null } }
+            ? source
+            : leaf;
+    }
+
+    private static SlotMove? Through(Expression leaf, UseKind kind, Dictionary<Expression, Expression> leases, LocalOwnership locals, object root, CloneDerivation clones)
+    {
+        return leases.TryGetValue(leaf, out var initializer)
+            ? locals.Selected(initializer).Select(source => Refusal(source, kind, root, clones)).FirstOrDefault(move => move is not null) is { } move ? move with { Leaf = leaf } : null
+            : null;
+    }
+
+    private static Dictionary<Expression, Expression> Leases(IReadOnlyList<object> nodes, LocalOwnership locals, CloneDerivation clones)
+    {
+        var initializers = nodes.OfType<LocalDeclarationStatement>().Where(declaration => declaration.Initializer is not null && LocalOwnership.IsCandidate(declaration.Local, clones))
+            .DistinctBy(declaration => declaration.Local).ToDictionary(declaration => declaration.Local, declaration => declaration.Initializer!);
+        var leases = new Dictionary<Expression, Expression>(ReferenceEqualityComparer.Instance);
+
+        foreach(var (local, site, _) in locals.Failures)
+        {
+            var leaf = site is InvocationExpression call ? ThisTiers.ReceiverOf(call) : site;
+            if(leaf is LocalReferenceExpression { Local: var used } && ReferenceEquals(used, local) && initializers.TryGetValue(local, out var initializer))
+            {
+                leases[leaf] = initializer;
+            }
+        }
+
+        return leases;
     }
 
     public static SlotMove? Refusal(Expression leaf, UseKind kind, object? root, CloneDerivation clones)
@@ -75,6 +112,11 @@ internal static class SlotMoves
 
     private static bool IsSlot(RefAliases.Aliased alias)
     {
+        if(alias.Root is { } start && OwnedProvenance.ThroughView(start))
+        {
+            return false;
+        }
+
         return !alias.Path.IsEmpty || alias.Root switch
         {
             FieldReferenceExpression { Field.Modifiers.IsStatic: false } => true,

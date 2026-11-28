@@ -19,7 +19,9 @@ internal sealed class TierInferenceAnalyzer : IProgramAnalyzer
         foreach(var root in context.Bodies)
         {
             var locals = LocalOwnership.For(root.Root);
-            foreach(var (local, site, initializer) in locals.Failures)
+            var refused = RefusedLeaves.For(root.Root, context);
+            foreach(var (local, site, initializer) in locals.Failures.Where(failure => !refused.Contains(failure.Site)
+                && !(failure.Site is InvocationExpression call && ThisTiers.ReceiverOf(call) is { } receiver && refused.Contains(receiver))))
             {
                 context.Report(ProgramAnalysisDiagnostics.NoTierFits, site.Node, [site], new NameValue(local.Name), new NameValue(Reason(locals, local, initializer)));
             }

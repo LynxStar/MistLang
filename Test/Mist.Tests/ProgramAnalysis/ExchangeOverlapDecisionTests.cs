@@ -54,6 +54,23 @@ public sealed class ExchangeOverlapDecisionTests
     }
 
     [Fact]
+    public void AFieldOfAPatternVariableIsHeldByThePlaceTheVariableBinds()
+    {
+        var a = Local("a");
+        var n = Local("n");
+        var m = Local("m");
+        var scrutinees = new Dictionary<LocalVariable, Expression> { [n.Local] = a, [m.Local] = Next(n) };
+        Expression? bound(LocalVariable local)
+        {
+            return scrutinees.GetValueOrDefault(local);
+        }
+
+        Assert.True(ExchangeDecision.Holds(a, Next(n), bound));
+        Assert.True(ExchangeDecision.Holds(a, Next(m), bound));
+        Assert.False(ExchangeDecision.Holds(a, Next(n)));
+    }
+
+    [Fact]
     public void DistinctRootsHoldNothingOfEachOther()
     {
         Assert.False(ExchangeDecision.Holds(Local("a"), Next(Local("b"))));

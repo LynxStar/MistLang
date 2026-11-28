@@ -54,12 +54,9 @@ internal sealed partial class LocalOwnership
             bindings[scope.Binding!] = scope.Value;
         }
 
-        foreach(var (scrutinee, pattern) in nodes.SelectMany(Tests))
+        foreach(var (binding, scrutinee) in Narrowings(nodes))
         {
-            foreach(var binding in TopBindings(pattern))
-            {
-                narrowed[binding] = scrutinee;
-            }
+            narrowed[binding] = scrutinee;
         }
 
         var tiers = new ThisTiers();
@@ -574,6 +571,11 @@ internal sealed partial class LocalOwnership
     public bool IsPatternVariable(LocalVariable local)
     {
         return narrowed.ContainsKey(local);
+    }
+
+    public static IEnumerable<(LocalVariable Binding, Expression Scrutinee)> Narrowings(IEnumerable<object> nodes)
+    {
+        return nodes.SelectMany(Tests).SelectMany(test => TopBindings(test.Pattern).Select(binding => (binding, test.Scrutinee)));
     }
 
     private static IEnumerable<(Expression Scrutinee, Pattern Pattern)> Tests(object node)

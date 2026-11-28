@@ -80,18 +80,6 @@ public sealed class PurityRoundFourTests
     }
 
     [Fact]
-    public void OwnedFieldOfAnOwnedHolderMovedIntoAnotherOwnedSlot_IsAPartialMove()
-    {
-        Admitted("owned-field-of-an-owned-holder-moved-into-another-owned-slot");
-    }
-
-    [Fact]
-    public void OwnedFieldOfAnOwnedHolderExtractedIntoAnOwnedBinding_IsAPartialMove()
-    {
-        Admitted("owned-field-of-an-owned-holder-extracted-into-an-owned-binding");
-    }
-
-    [Fact]
     public void NewtypeCopyConversionReadsMutableStorageUnjudged()
     {
         Refused("newtype-copy-conversion-reads-mutable-storage-unjudged", ReadsMutable, "a copy of 'r'");

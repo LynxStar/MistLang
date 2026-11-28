@@ -14,7 +14,8 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// An owned reference promises an INDEPENDENT value, so a source that something else still holds has to
 /// be copied -- otherwise the two names alias and mutating either is visible through the other. A field is never
 /// copied for an owned destination: the move out of it is refused (ownership-v3 Requirement 9.1), and the copy is
-/// written as <c>Clone()</c>. A local whose tier is inferred may still take a pending one.
+/// written as <c>Clone()</c>. A local whose tier is inferred may still take a pending one, and a struct's copy is a
+/// construction (6.6).
 /// </summary>
 internal static class OwnedProvenance
 {
@@ -43,7 +44,7 @@ internal static class OwnedProvenance
                     : source;
         }
 
-        return target == OwnershipKind.Owned && !Owns(source) && (into is not null || !ReadsField(source))
+        return target == OwnershipKind.Owned && !Owns(source) && (into is not null || !ReadsField(source) || ThisTiers.IsValue(source.Type))
             ? Pending(new CloneExpression(source.Node, source), into, clones)
             : source
             ;
@@ -67,9 +68,23 @@ internal static class OwnedProvenance
         return new CloneExpression(clone.Node, clone.Source, clone.CopiesOwnedFields) { PendingInto = into };
     }
 
+    public static bool ThroughView(Expression source)
+    {
+        var current = Unwrapped(source);
+
+        while(current is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver })
+        {
+            current = Unwrapped(receiver);
+        }
+
+        return current is LocalReferenceExpression { Local: var root } && !ReferenceEquals(current, Unwrapped(source))
+            && (root.Ownership == OwnershipKind.Frozen || root is { IsRef: true, IsReadonly: true } || root.Parameter is { Modifier: { IsRef: true, IsReadonly: true } });
+    }
+
     private static bool ReadsField(Expression source)
     {
-        return Unwrapped(source) is FieldReferenceExpression { Field.Modifiers.IsStatic: false } or MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } };
+        return Unwrapped(source) is FieldReferenceExpression { Field.Modifiers.IsStatic: false } or MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } }
+            && !ThroughView(source);
     }
 
     private static Expression Unwrapped(Expression expression)
@@ -120,6 +135,7 @@ internal static class OwnedProvenance
         return target switch
         {
             LocalReferenceExpression { Local: { IsRef: false } local } => local.Ownership,
+            LocalReferenceExpression { Local: { IsRef: true, IsReadonly: false, Parameter: null } alias } when OwnedTypes.IsOwnedValue(alias.Type, clones) => OwnershipKind.Owned,
             FieldReferenceExpression { Field: var field } => IsOwnedSlot(field, field.DeclaringType, clones) ? OwnershipKind.Owned : OwnershipKind.Unrestricted,
             MemberAccessExpression { Member: var member, Receiver: var receiver } => OwnershipOf(member, receiver.Type, clones),
             _ => OwnershipKind.Unrestricted,

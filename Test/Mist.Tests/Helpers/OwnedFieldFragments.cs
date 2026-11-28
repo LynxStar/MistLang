@@ -38,12 +38,6 @@ internal sealed class OwnedFieldFragments
         name = Field(pair, "Name", model.Type("String"), OwnershipKind.Owned);
         _ = Field(pair, "Count", integer);
         pair.ConstructorsList.Add(new Constructor("Pair", pair, [], default) { DeclaringType = pair, Body = HandBuiltModel.Block() });
-        _ = Method(pair, "ReadLeft", integer, DeclarationFragments.Returning(Access(Access(This(pair), left), n)));
-        _ = Method(pair, "ReadRight", integer, DeclarationFragments.Returning(Access(new FieldReferenceExpression(Node(), right), n)));
-        _ = Method(pair, "WriteLeft", unit, HandBuiltModel.Block(new ExpressionStatement(Assign(Access(This(pair), left), Fresh()))));
-        _ = Static("Consume", new Parameter("p", pair, new ParameterModifier(false, false, OwnershipKind.Owned)));
-        _ = Static("Show", new Parameter("p", pair));
-        _ = Static("TakeEngine", new Parameter("e", engine, new ParameterModifier(false, false, OwnershipKind.Owned)));
         p = new LocalVariable("p", pair) { Ownership = OwnershipKind.Owned };
     }
 
@@ -177,13 +171,6 @@ internal sealed class OwnedFieldFragments
         return new Method(method, unit, [.. parameters], new MemberModifiers { IsStatic = true });
     }
 
-    private static Method Method(ConcreteType owner, string method, IMistType returns, Block body)
-    {
-        var declared = new Method(method, returns, [], default) { DeclaringType = owner, Body = body };
-        owner.MethodsList.Add(declared);
-        return declared;
-    }
-
     private static Field Field(ConcreteType owner, string field, IMistType type, OwnershipKind ownership = OwnershipKind.Unrestricted)
     {
         var declared = new Field(field, type, ownership, default) { DeclaringType = owner };
@@ -209,11 +196,6 @@ internal sealed class OwnedFieldFragments
     private static MemberAccessExpression Access(Expression receiver, Field field, int offset = 0)
     {
         return new MemberAccessExpression(Node(offset), receiver, field.Name, field.Type, member: new FieldResult(field, receiver.Type, []));
-    }
-
-    private static ThisExpression This(ConcreteType type)
-    {
-        return new ThisExpression(Node(), type);
     }
 
     private static InvocationExpression Call(Method method, params Expression[] arguments)

@@ -118,7 +118,7 @@ internal static class ExchangeDecision
         return operand switch
         {
             ImplicitConversionExpression { Operator: null } conversion => Normalized(conversion.Operand, referent),
-            LocalReferenceExpression { Local: { IsRef: true, Parameter: null } alias } when referent(alias) is { } aliased => Normalized(aliased, referent),
+            LocalReferenceExpression { Local: { Parameter: null } alias } when referent(alias) is { } aliased => Normalized(aliased, referent),
             _ => operand,
         };
     }

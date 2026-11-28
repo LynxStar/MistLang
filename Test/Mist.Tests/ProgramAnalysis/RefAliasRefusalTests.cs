@@ -20,7 +20,6 @@ public sealed class RefAliasRefusalTests
     [Theory]
     [InlineData("A1", "owned binding 'b'")]
     [InlineData("A2", "owned field 'p.Kept'")]
-    [InlineData("A3", "owned field 'p.Kept'")]
     public void AnAliasOfAnOwnedBindingOrOwnedFieldPassedByBareRefIsRefusedAtTheArgument(string program, string passed)
     {
         var diagnostic = Assert.Single(f.Analyze(new TierAnalyzer(), Program(program)));
@@ -46,7 +45,6 @@ public sealed class RefAliasRefusalTests
         var p = new LocalVariable("p", f.Holder) { Ownership = OwnershipKind.Owned };
         var r = new LocalVariable("r", f.Box) { IsRef = true };
         Statement declareP = Declare(p, Fresh(f.Holder));
-        var get = Returning("Get", f.Kept);
 
         switch(program)
         {
@@ -54,8 +52,6 @@ public sealed class RefAliasRefusalTests
                 return HandBuiltModel.Block(Declare(b, Fresh(f.Box)), Declare(r, Ref(b)), Pass("Keep", Ref(r, 37)));
             case "A2":
                 return HandBuiltModel.Block(declareP, Declare(r, Access(Ref(p), f.Kept)), Pass("Keep", Ref(r, 37)));
-            case "A3":
-                return HandBuiltModel.Block(declareP, Pass("Keep", Call(get, Ref(p), 37)));
             default:
                 var int32 = new StructType("Int32", "Standard", new Scope(null), null, null)
                 {
@@ -65,16 +61,6 @@ public sealed class RefAliasRefusalTests
                 var rn = new LocalVariable("rn", int32) { IsRef = true };
                 return HandBuiltModel.Block(Declare(n, HandBuiltModel.Literal(int32, 5L)), Declare(rn, Ref(n)), Pass("Bump", Ref(rn)));
         }
-    }
-
-    private Method Returning(string name, Field field)
-    {
-        var returned = Access(new ThisExpression(HandBuiltModel.Node(), f.Holder), field);
-        return new Method(name, f.Box, [], new MemberModifiers { IsRef = true })
-        {
-            DeclaringType = f.Holder,
-            Body = HandBuiltModel.Block(new ReturnStatement(returned, f.Box, isRef: true)),
-        };
     }
 
     private ExpressionStatement Pass(string name, Expression argument)

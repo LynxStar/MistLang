@@ -1,9 +1,12 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -87,7 +90,10 @@ public sealed class SlotMoveSiteTests
         var inner = new Method("Inner", f.Void, [], default) { Body = HandBuiltModel.Block(Run(Call(take, Access(This(f.Rig), f.First, 37)))) };
         var drop = f.Body(f.Rig, "Drop", null, new LocalFunctionStatement(inner, []));
 
-        Assert.Contains(Ownership(drop), found => found.Number.Value == "MIST0584");
+        var refused = Assert.Single(Ownership(drop));
+
+        Assert.Equal("MIST0584", refused.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
     }
 
     [Theory]
@@ -113,7 +119,163 @@ public sealed class SlotMoveSiteTests
         };
         var member = f.Body(f.Rig, "M", ThisTier.Borrowed, statement);
 
-        Assert.DoesNotContain(Ownership(member), found => found.Number.Value is "MIST0584" or "MIST0264");
+        Assert.Empty(Ownership(member));
+    }
+
+    [Theory]
+    [InlineData("a second move", "MIST0227")]
+    [InlineData("a read after the move", "MIST0227")]
+    [InlineData("a move inside a loop", "MIST0228")]
+    public void AFieldTheOwnDropConsumesIsGoneForTheRestOfIt(string shape, string number)
+    {
+        var take = Static("Take", f.Void, Parameter("e", f.Engine, OwnershipKind.Owned));
+        Statement[] statements = shape switch
+        {
+            "a second move" => [Run(Call(take, Access(This(f.Rig), f.First))), Run(Call(take, Access(This(f.Rig), f.First, 37)))],
+            "a read after the move" => [Run(Call(take, Access(This(f.Rig), f.First))), Declare(Local("n", f.Int32), Access(Access(This(f.Rig), f.First, 37), f.Rpm))],
+            _ => [new WhileStatement(Ref(Local("go", f.Model.Type("Boolean"))), HandBuiltModel.Block(Run(Call(take, Access(This(f.Rig), f.First, 37)))))],
+        };
+        var drop = f.Body(f.Rig, "Drop", null, statements);
+
+        var refused = Assert.Single(Ownership(drop));
+
+        Assert.Equal(number, refused.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+    }
+
+    [Theory]
+    [InlineData("a coalesce")]
+    [InlineData("a return of a coalesce")]
+    public void AFieldAmongTheValuesASelectionChoosesIsOneMoveOutOfIt(string shape)
+    {
+        var either = new CoalesceExpression(HandBuiltModel.Node(), Access(This(f.Rig), f.First, 37), New(f.Engine), f.Engine);
+        Method member;
+        if(shape == "a coalesce")
+        {
+            member = f.Body(f.Rig, "M", ThisTier.Borrowed, Declare(Local("x", f.Engine, OwnershipKind.Owned), either));
+        }
+        else
+        {
+            member = new Method("Give", f.Engine, [], DeclarationFragments.Public with { IsOwned = true })
+            {
+                DeclaringType = f.Rig,
+                DeclaredThisTier = ThisTier.Borrowed,
+                Body = DeclarationFragments.Returning(either),
+            };
+            f.Rig.MethodsList.Add(member);
+        }
+
+        var refused = Assert.Single(Ownership(member));
+
+        Assert.Equal("MIST0584", refused.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+    }
+
+    [Theory]
+    [InlineData("an owned parameter", "pass on")]
+    [InlineData("an owned binding", "move out of")]
+    [InlineData("a replace", "move out of")]
+    [InlineData("a consuming receiver", "consume")]
+    public void ALocalLeasingAFieldMovesNothingOutOfItSoATakingUseIsOneMoveOutOfTheField(string use, string action)
+    {
+        var main = Hold(f.Rig, "Main", f.Ticket);
+        var spare = Hold(f.Rig, "Spare", f.Ticket);
+        var take = Static("Take", f.Void, Parameter("t", f.Ticket, OwnershipKind.Owned));
+        var s = Local("s", f.Ticket, infers: true);
+        Statement statement = use switch
+        {
+            "an owned parameter" => Run(Call(take, Ref(s, 37))),
+            "an owned binding" => Declare(Local("x", f.Ticket, OwnershipKind.Owned), Ref(s, 37)),
+            "a consuming receiver" => Run(CallOn(Ref(s, 37), f.Method(f.Ticket, "Burn", ThisTier.Owned), 37)),
+            _ => Declare(Local("old", f.Ticket, OwnershipKind.Owned), new ReplaceExpression(HandBuiltModel.Node(), Access(This(f.Rig), spare), Ref(s, 37), f.Ticket)),
+        };
+        var member = f.Body(f.Rig, "M", ThisTier.Borrowed, Declare(s, Access(This(f.Rig), main)), statement);
+        IProgramAnalyzer[] inference = [new TierInferenceAnalyzer()];
+        var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
+        unit.Types.AddRange([f.Rig, f.Ticket]);
+        f.Model.Model.AddSelfAssembly("Probe", isLibrary: true).CompilationUnits.Add(unit);
+        using var entered = FlowGraphs.Enter(f.Model.Model);
+
+        var refused = Assert.Single([.. Ownership(member), .. inference.SelectMany(analyzer => f.Model.Analyze(analyzer, member.Body!, f.Types, f.Rig, member))]);
+
+        Assert.Equal("MIST0584", refused.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+        Assert.StartsWith($"Cannot {action} 'this.Main'", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACopyTheBinderMakesOfABareRefLocalIsAMoveOutOfTheFieldItAliases()
+    {
+        var take = Static("Take", f.Void, Parameter("e", f.Engine, OwnershipKind.Owned));
+        var r = new LocalVariable("r", f.Engine) { IsRef = true };
+        var member = f.Body(f.Rig, "M", ThisTier.Borrowed, Declare(r, Access(This(f.Rig), f.First)), Run(Call(take, new CloneExpression(HandBuiltModel.Node(37), Ref(r, 37)))));
+
+        var refused = Assert.Single(Ownership(member));
+
+        Assert.Equal("MIST0584", refused.Number.Value);
+        Assert.StartsWith("Cannot pass on 'this.First'", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("an argument")]
+    [InlineData("a ref local's value")]
+    public void ARefusedRefReturningCalleeGivesItsCallersNothingToRefuse(string shape)
+    {
+        var take = Static("Take", f.Void, Parameter("e", f.Engine, OwnershipKind.Owned));
+        var slot = new Method("Slot", f.Engine, [], DeclarationFragments.Public with { IsRef = true })
+        {
+            DeclaringType = f.Rig,
+            DeclarationNode = HandBuiltModel.Node(11),
+            Body = HandBuiltModel.Block(new ReturnStatement(Access(This(f.Rig), f.First), null, isRef: true)),
+        };
+        f.Rig.MethodsList.Add(slot);
+        var r = new LocalVariable("r", f.Engine) { IsRef = true };
+        Statement[] statements = shape == "an argument"
+            ? [Run(Call(take, CallOn(This(f.Rig), slot)))]
+            : [Declare(r, CallOn(This(f.Rig), slot)), Declare(Local("x", f.Engine, OwnershipKind.Owned), Ref(r))];
+        var member = f.Body(f.Rig, "M", ThisTier.Borrowed, statements);
+
+        Assert.Empty(Ownership(member));
+    }
+
+    [Theory]
+    [InlineData("an await", "consume")]
+    [InlineData("an object initializer entry", "move out of")]
+    [InlineData("a deconstruction", "take apart")]
+    public void AnOwnedValueTakenOutOfAFieldAtTheRemainingUsesIsOneMoveOutOfIt(string use, string action)
+    {
+        Field field;
+        Statement statement;
+        switch(use)
+        {
+            case "an await":
+                var task = f.Model.Type("ValueTask<>");
+                task.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear, IsIntrinsic = true };
+                var drop = new Method("Drop", f.Int32, [], new MemberModifiers { IsIntrinsic = true }) { DeclaringType = task };
+                task.MethodsList.Add(drop);
+                field = Hold(f.Rig, "Pending", f.Model.Interner.GetOrCreateConstructedType(task, [f.Int32]));
+                statement = Run(CallOn(Access(This(f.Rig), field, 37), drop));
+                break;
+            case "an object initializer entry":
+                field = f.First;
+                var holder = Class("Holder", new MemberModifiers { IsOwned = true });
+                var kept = Hold(holder, "Kept", f.Engine);
+                var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), "Kept", Access(This(f.Rig), field, 37), f.Engine, member: new FieldResult(kept, holder, []));
+                statement = Declare(Local("h", holder, OwnershipKind.Owned), new NewExpression(HandBuiltModel.Node(), holder, [], null, [entry], []));
+                break;
+            default:
+                var pair = Tuple(f.Engine, f.Int32);
+                field = Hold(f.Rig, "Pair", pair);
+                statement = new TupleDeconstructionStatement([Local("e", f.Engine, OwnershipKind.Owned), Local("n", f.Int32)], Access(This(f.Rig), field, 37));
+                break;
+        }
+
+        var member = f.Body(f.Rig, "M", ThisTier.Borrowed, statement);
+
+        var refused = Assert.Single(Ownership(member), found => found.Number.Value == "MIST0584");
+
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+        Assert.StartsWith($"Cannot {action} 'this.{field.Name}'", refused.Message, StringComparison.Ordinal);
     }
 
     private IReadOnlyList<Diagnostic> Ownership(Method member)

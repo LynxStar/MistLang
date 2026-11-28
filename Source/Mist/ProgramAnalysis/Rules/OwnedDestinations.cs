@@ -78,7 +78,7 @@ internal static class OwnedDestinations
                     }
                     else
                     {
-                        if(target is LocalReferenceExpression { Local: var lease } && node is AssignmentExpression)
+                        if(target is LocalReferenceExpression { Local: var lease } && node is AssignmentExpression assigned && Exchanges.TakeOf(assigned) is null)
                         {
                             RequireOwner(context, lease, value, consumed: false);
                         }
@@ -282,10 +282,10 @@ internal static class OwnedDestinations
     private static void Arguments(
         AnalysisContext context, IReadOnlyList<CallArgument> arguments, Method? method, Origins origins)
     {
-        foreach(var (argument, parameter) in arguments.Where(pair => pair.Taken.Ownership == OwnershipKind.Owned
+        foreach(var pair in arguments.Where(pair => pair.Taken.Ownership == OwnershipKind.Owned
             && (pair.Taken == pair.Parameter.Modifier || pair.Converted ? !pair.Parameter.IsFlattened : !ClrBoundary.Obligation(pair.Argument.Type))))
         {
-            Require(context, argument, $"owned parameter '{parameter.Name}'", method, origins);
+            Require(context, pair.Argument, pair.Converted ? "the copy its conversion makes" : $"owned parameter '{pair.Parameter.Name}'", method, origins);
         }
     }
 
@@ -340,8 +340,13 @@ internal static class OwnedDestinations
 
     private static void Require(AnalysisContext context, Expression value, string destination, Method? method, Origins origins)
     {
-        if(OwnershipAnalyzer.Refused(context, value))
+        if(OwnershipAnalyzer.Unrefused(context, value) is not [var judged] || !ReferenceEquals(judged, value))
         {
+            foreach(var leaf in OwnershipAnalyzer.Unrefused(context, value))
+            {
+                Require(context, leaf, destination, method, origins);
+            }
+
             return;
         }
 

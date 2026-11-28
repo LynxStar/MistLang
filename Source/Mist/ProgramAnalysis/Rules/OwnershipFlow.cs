@@ -42,7 +42,9 @@ internal sealed partial class OwnershipFlow(
 
     private readonly IReadOnlySet<Expression> refused = handOuts ?? new HashSet<Expression>();
 
-    private readonly RootTier? selfTier = self is null ? null : RootTiers.Of(self, inferred ?? LocalOwnership.Empty, tiers);
+    private readonly bool dropsSelf = self is not null && DropsSelf(self, inferred ?? LocalOwnership.Empty, tiers);
+
+    private readonly RootTier? selfTier = self is null ? null : DropsSelf(self, inferred ?? LocalOwnership.Empty, tiers) ? RootTier.Owned : RootTiers.Of(self, inferred ?? LocalOwnership.Empty, tiers);
 
     public static readonly State Nothing = new(
         ImmutableDictionary<Place, Moved>.Empty,
@@ -456,10 +458,16 @@ internal sealed partial class OwnershipFlow(
     {
         if(IsSelf(place.Root))
         {
-            return selfTier == RootTier.Owned;
+            return selfTier == RootTier.Owned && !(dropsSelf && place.IsRoot);
         }
 
         return !locals.Failed(place.Root) && (Place.Tracked(place) || (LocalOwnership.IsCandidate(place.Root) && locals.Of(place.Root) == ThisTier.Owned) || locals.OwnsBinding(place.Root));
+    }
+
+    private static bool DropsSelf(LocalVariable self, LocalOwnership locals, ThisTiers tiers)
+    {
+        return ThisPlaces.OriginOf(self) is var (member, body) && member is Method drop && ReferenceEquals(drop.Body, body)
+            && OwnershipAnalyzer.IsOwnDrop(drop) && RootTiers.Of(self, locals, tiers) != RootTier.Owned;
     }
 
     private bool Stateful(Place place)

@@ -48,8 +48,6 @@ internal sealed partial class PurityFragments
             "constructor-context-clause-read-without-declaring-it" => ConstructorContextClause(chained: false),
             "chained-constructor-context-clause-read-without-declaring-it" => ConstructorContextClause(chained: true),
             "enum-variant-read-runs-member-value-initializers" => EnumVariantReadRunsMemberValueInitializers(),
-            "owned-field-of-an-owned-holder-moved-into-another-owned-slot" => OwnedFieldOfAnOwnedHolderMoved(intoBinding: false),
-            "owned-field-of-an-owned-holder-extracted-into-an-owned-binding" => OwnedFieldOfAnOwnedHolderMoved(intoBinding: true),
             _ => RoundFourDispatch(name),
         };
     }
@@ -406,26 +404,6 @@ internal sealed partial class PurityFragments
         var read = new MemberAccessExpression(Node(37), new TypeReferenceExpression(Node(), level), "Low", level, member: new EnumMemberResult(low, level));
         var check = Method(probe, "Check", level, PureStatic, Returning(read));
         return Judge(new PurityAnalyzer(), check);
-    }
-
-    private IReadOnlyList<Diagnostic> OwnedFieldOfAnOwnedHolderMoved(bool intoBinding)
-    {
-        var holder = HandBuiltModel.Class("Holder");
-        var items = Field(holder, "Items", box, ownership: OwnershipKind.Owned);
-        _ = PureConstructor(holder);
-        var h1 = new LocalVariable("h1", holder) { Ownership = OwnershipKind.Owned };
-        var h2 = new LocalVariable("h2", holder) { Ownership = OwnershipKind.Owned };
-        var x = new LocalVariable("x", box) { Ownership = OwnershipKind.Owned };
-
-        Statement moved = intoBinding
-            ? new LocalDeclarationStatement(x, Access(Ref(h1), items, 37))
-            : new ExpressionStatement(Assign(Access(Ref(h2), items), Access(Ref(h1), items, 37)));
-
-        var main = Method(probe, "Main", unit, Static, HandBuiltModel.Block(
-            new LocalDeclarationStatement(h1, Fresh(holder)),
-            new LocalDeclarationStatement(h2, Fresh(holder)),
-            moved));
-        return Judge(new OwnershipAnalyzer(), main);
     }
 
     private static NewExpression Fresh(ConcreteType type)

@@ -91,7 +91,7 @@ internal static class OwningUses
             if(CallArguments.Of(node, clones) is { } pairs)
             {
                 uses.AddRange(pairs.Where(pair => pair.Taken is { Ownership: OwnershipKind.Owned, IsRef: false })
-                    .Select(pair => new OwningUse(pair.Argument, UseKind.Argument, $"owned parameter '{pair.Parameter.Name}'")));
+                    .Select(pair => new OwningUse(pair.Argument, UseKind.Argument, pair.Converted ? "the copy its conversion makes" : $"owned parameter '{pair.Parameter.Name}'")));
                 uses.AddRange(OwnedDestinations.ConsumedSpreads(node, pairs, interner)
                     .Select(spread => new OwningUse(spread.Operand, UseKind.Split, "the call its spread fills")));
             }

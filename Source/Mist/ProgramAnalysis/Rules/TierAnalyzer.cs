@@ -158,13 +158,19 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
             var required = ThisTiers.IsValue(Requirement.Unrefined(receiver.Type)) && tiers.ChangesOrdinary(method) ? ThisTier.Borrowed : tiers.Required(method);
             JudgeReceiver(context, tiers, invocation, receiver, receiver.Type, method.Name, required);
         }
-        else if(CallOperands.OnThis(invocation) && (method.DeclaringType ?? OwningType(context, invocation)) is { } declaring)
+        else if(CallOperands.OnThis(invocation) && (method.DeclaringType ?? OwningType(context, invocation)) is { } declaring && !InConstructor(context, invocation, method))
         {
-            var required = context.MemberOf(invocation) is Constructor { Body: { } built } && BodyWalker.DescendantsAndSelf(built).OfType<LocalFunctionStatement>().Any(local => ReferenceEquals(local.Function, method))
-                ? tiers.Unhanded(method)
-                : tiers.Required(method);
-            JudgeReceiver(context, tiers, invocation, null, declaring, method.Name, required);
+            JudgeReceiver(context, tiers, invocation, null, declaring, method.Name, tiers.Required(method));
         }
+    }
+
+    /// <summary>
+    /// A local function's body is judged against the constructor's <c>this</c>, so every demand it makes is reported where it
+    /// is made, and its call adds none of its own.
+    /// </summary>
+    private static bool InConstructor(AnalysisContext context, object at, Method function)
+    {
+        return context.MemberOf(at) is Constructor { Body: { } built } && BodyWalker.DescendantsAndSelf(built).OfType<LocalFunctionStatement>().Any(local => ReferenceEquals(local.Function, function));
     }
 
     private static void JudgeSetter(AnalysisContext context, ThisTiers tiers, Expression target)

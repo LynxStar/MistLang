@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -18,8 +19,6 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal sealed partial class ThisTiers
 {
-    private readonly Dictionary<Method, ThisTier> inferred = new(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<Method> visiting = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, IReadOnlyDictionary<Field, FieldUse>> uses = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> visitingUses = new(ReferenceEqualityComparer.Instance);
     private ReadonlyInference? readonlyInference;
@@ -34,55 +33,6 @@ internal sealed partial class ThisTiers
             ThisTier.Borrowed => "borrowed",
             _ => "owned",
         };
-    }
-
-    public ThisTier Required(Method method)
-    {
-        return method.DeclaredThisTier ?? (CloneCalls.IsSlot(method) ? ThroughSlot() : Inferred(method));
-    }
-
-    /// <summary>
-    /// A <c>Clone()</c> through the <c>IClonable</c> slot runs whichever filler the type argument brings, so it needs the
-    /// most <c>this</c> access any filler in the program needs.
-    /// </summary>
-    private ThisTier ThroughSlot()
-    {
-        return OwnedSlots.Clones.ClonableFillers.Where(filler => filler.DeclaredThisTier != ThisTier.Owned && !visiting.Contains(filler)).Select(Required).DefaultIfEmpty(ThisTier.None).Max();
-    }
-
-    public ThisTier Inferred(Method method)
-    {
-        method = method.ClosedBlock is not null ? method.SourceDeclaration ?? method : method;
-        if(inferred.TryGetValue(method, out var known))
-        {
-            return known;
-        }
-
-        if(method.Body is null || !visiting.Add(method))
-        {
-            return ThisTier.None;
-        }
-
-        var needed = Needed(method, ValueReceiver(method) ?? ExtensionReceiver(method));
-        _ = visiting.Remove(method);
-        inferred[method] = needed;
-        return needed;
-    }
-
-    /// <summary>
-    /// What a local function needs of <c>this</c> apart from handing it to an owned destination, which inside a constructor
-    /// is refused at the hand-off itself (MIST0264), so a call of it is judged against the rest of its body.
-    /// </summary>
-    public ThisTier Unhanded(Method function)
-    {
-        if(function.Body is null || !visiting.Add(function))
-        {
-            return ThisTier.None;
-        }
-
-        var needed = Needed(function, ValueReceiver(function) ?? ExtensionReceiver(function), handOffs: false);
-        _ = visiting.Remove(function);
-        return needed;
     }
 
     public static LocalVariable? ExtensionReceiver(object? member)
@@ -141,7 +91,7 @@ internal sealed partial class ThisTiers
         return IsValue(Requirement.Unrefined(type)) || OwnedTypes.Unwrapped(type) is ITupleType;
     }
 
-    private ThisTier Needed(Method method, LocalVariable? receiver, bool handOffs = true)
+    private ThisTier Needed(Method method, LocalVariable? receiver)
     {
         var body = method.Body!;
         var needed = ThisTier.None;
@@ -172,7 +122,7 @@ internal sealed partial class ThisTiers
             };
 
             demand = Max(demand, Max(LendsLocation(node, body, receiver), ThroughView(node, views, method, receiver)));
-            if(handOffs && method.DeclaredThisTier is null && HandsOff(node, receiver, locals))
+            if(method.DeclaredThisTier is null && HandsOff(node, receiver, locals))
             {
                 demand = ThisTier.Owned;
             }
@@ -207,7 +157,8 @@ internal sealed partial class ThisTiers
         return node switch
         {
             InvocationExpression { Method: not null } or NewExpression { Constructor: not null } => (CallArguments.Of(node, OwnedSlots.Clones) ?? []).Any(pair
-                => pair.Taken is { Ownership: OwnershipKind.Owned, IsRef: false } && GivesSelf(pair.Argument, receiver, locals)),
+                => pair.Taken is { Ownership: OwnershipKind.Owned, IsRef: false } && GivesSelf(pair.Argument, receiver, locals)
+                    && !(ForeignMembers.Is(CallArguments.Callee(node)) && ClrBoundary.Obligation(OwnershipAnalyzer.Unwrapped(pair.Argument).Type))),
             LocalDeclarationStatement { Local: { Ownership: OwnershipKind.Owned, IsRef: false }, Initializer: { } value } => GivesSelf(value, receiver, locals),
             _ => false,
         };
@@ -215,14 +166,23 @@ internal sealed partial class ThisTiers
 
     private static bool GivesSelf(Expression value, LocalVariable? receiver, LocalDemands locals)
     {
-        return OwnedSlots.IsOwnedValue(value.Type) && CopiesSelf(value, receiver, locals, new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance));
+        return OwnedSlots.IsOwnedValue(value.Type) && !OwnedDestinations.UnclonableOnlyThroughRefusedFields(value.Type, OwnedSlots.Clones)
+            && CopiesSelf(value, receiver, locals, new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance));
     }
 
     private static bool CopiesSelf(Expression value, LocalVariable? receiver, LocalDemands locals, HashSet<LocalVariable> seen)
     {
         return OwnershipAnalyzer.Selected(value).Select(OwnershipAnalyzer.Unwrapped).Any(leaf => IsSelf(leaf, receiver)
+            || (UncopiedStruct(leaf) is { } uncopied && CopiesSelf(uncopied, receiver, locals, seen))
             || (leaf is LocalReferenceExpression { Local: var copy } && locals.Candidates.Contains(copy) && seen.Add(copy)
                 && locals.ValuesOf(copy).Any(copied => LocalOwnership.SelectsThis(copied, receiver) || CopiesSelf(copied, receiver, locals, seen))));
+    }
+
+    public static Expression? UncopiedStruct(Expression leaf)
+    {
+        return leaf is CloneExpression { IsPending: true, CopiesOwnedFields: true } copy && OwnedStructCopies.Of(copy.Type, OwnedSlots.Clones).Refusal is not null
+            ? copy.Source
+            : null;
     }
 
     private ThisTier PathDemand(Method callee)

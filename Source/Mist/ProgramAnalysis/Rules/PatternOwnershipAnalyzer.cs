@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -60,8 +61,10 @@ internal sealed class PatternOwnershipAnalyzer : IProgramAnalyzer
 
     internal static string MemberRemedy(Expression scrutinee, LookupResult? member)
     {
-        return member is FieldResult { Field.Modifiers.IsReadonly: false } && Exchangeable(scrutinee)
-            ? "Bind the whole value and reach the member through it, or take the member out of its slot with ':=' or '=:'."
+        return member is FieldResult { Field: { Modifiers.IsReadonly: false } field } && Exchangeable(scrutinee)
+            ? Defaultability.HasDefault(field.Type)
+                ? "Bind the whole value and reach the member through it, or take the member out of its slot with ':=' or '=:'."
+                : "Bind the whole value and reach the member through it, or take the member out of its slot with '=:', putting another value in its place."
             : "Bind the whole value and reach the member through it.";
     }
 

@@ -83,7 +83,8 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
 
     internal static string Remedy(IMistType type, bool formatting, bool interpolated = false)
     {
-        var name = TypeDisplay.Mist(type);
+        var owned = UnionMembers.Of(type)?.Where(OwnedSlots.IsOwnedValue).ToList() ?? [];
+        var name = string.Join("' or '", (owned.Count == 0 ? new List<IMistType> { type } : owned).Select(TypeDisplay.Mist));
         var formatter = $"'System.IFormattable' implemented on '{name}' by a Mist 'ToString(string format, System.IFormatProvider provider)' that reads 'this'";
         return (OwnedTypes.Unwrapped(type) is TypeParameter, formatting, interpolated) switch
         {

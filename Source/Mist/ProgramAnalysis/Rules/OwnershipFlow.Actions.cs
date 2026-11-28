@@ -89,15 +89,28 @@ internal sealed partial class OwnershipFlow
         var holding = PlaceOf(at) is { } acted && acted.IsAncestorOf(installed);
         context.Report(
             ProgramAnalysisDiagnostics.InstalledValueConsumed, at.Node, [at], new EnumValue(holding ? $"{action} the holder of" : action), new NameValue(installed.Display),
-            new TextValue(InstalledByCaller(installed.Root)
+            new TextValue(InstalledByCaller(installed.Root, at)
                 ? "here: it is a context binding, which the caller's with scope installed and still owns, so this member cannot move, drop or replace it"
                 : "once a with scope has taken it: the scope owns the installed value, keeps it live until it ends and then releases it"));
     }
 
-    private bool InstalledByCaller(LocalVariable root)
+    private bool InstalledByCaller(LocalVariable root, object at)
     {
-        return root.IsContextBound && !parents.Keys.OfType<WithBlockStatement>().Any(scope
-            => ReferenceEquals(scope.Binding, root) || (OwnershipAnalyzer.Unwrapped(scope.Value) is LocalReferenceExpression { Local: var installed } && ReferenceEquals(installed, root)));
+        if(!root.IsContextBound)
+        {
+            return false;
+        }
+
+        for(var node = at; parents.TryGetValue(node, out var parent); node = parent)
+        {
+            if(parent is WithBlockStatement scope && (ReferenceEquals(scope.Binding, root)
+                || (OwnershipAnalyzer.Unwrapped(scope.Value) is LocalReferenceExpression { Local: var installed } && ReferenceEquals(installed, root))))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     // A holder of an installed field is lent to the with scope too: consuming, replacing or borrowing the holder could

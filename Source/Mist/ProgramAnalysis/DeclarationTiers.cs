@@ -198,16 +198,22 @@ internal static class DeclarationTiers
             return $"'{name}' cannot be declared owned, so do not derive from it.";
         }
 
-        var declared = TypeDisplay.Mist(Definition(ordinary)!);
+        var declared = DeclaredName(ordinary);
         var needed = AlsoNeeded(ordinary, clones);
         return UndeclarableBase(ordinary) is { } blocker
             ? $"'{name}' derives from '{TypeDisplay.Mist(blocker)}', which cannot be declared owned, so do not derive from '{name}'."
             : Bases(ordinary).Count == 0 ? $"Declare '{declared}' owned{needed}, or do not derive from it." : $"Declare '{declared}' and its base classes owned{needed}, or do not derive from it.";
     }
 
+    public static string DeclaredName(IMistType type)
+    {
+        return TypeDisplay.Mist(Definition(type)!);
+    }
+
     /// <summary>
     /// What else declaring the type and its bases owned asks for: each field an owned type cannot hold (MIST0237) is named,
-    /// so the advice, followed, is not refused at the next field.
+    /// in those types and in every subclass that becomes owned with them (Requirement 1.2), so the advice, followed, is not
+    /// refused at the next field. A plain owned holder takes a type parameter only when it is constrained 'owned'.
     /// </summary>
     public static string AlsoNeeded(IMistType type, CloneDerivation? clones)
     {
@@ -216,11 +222,15 @@ internal static class DeclarationTiers
             return "";
         }
 
-        var needed = new[] { Definition(type) }.Concat(Bases(type).Select(Definition)).OfType<ConcreteType>()
-            .SelectMany(InstanceStorage.Of).Where(slot => OwnedFieldTypes.WhyRefused(slot.Type, clones) is not null)
-            .Select(slot => OwnedTypes.Unwrapped(slot.Type) is TypeParameter parameter
-                ? $"constrain '{parameter.Name}' 'owned', 'linear' or 'affine'"
-                : $"change the type of {(slot.Property is null ? "field" : "property")} '{slot.Name}'")
+        var named = Definition(type) as ConcreteType;
+        var family = new HashSet<ConcreteType>(new[] { Definition(type) }.Concat(Bases(type).Select(Definition)).OfType<ConcreteType>(), ReferenceEqualityComparer.Instance);
+        var owned = family.Concat(clones.Concretes.Where(candidate => !family.Contains(candidate)
+            && Bases(candidate).Select(Definition).OfType<ConcreteType>().Any(family.Contains)));
+        var needed = owned.SelectMany(holder => InstanceStorage.Of(holder).Select(slot => (Holder: holder, Slot: slot)))
+            .Where(held => OwnedFieldTypes.WhyRefused(held.Slot.Type, clones) is not null)
+            .Select(held => OwnedTypes.Unwrapped(held.Slot.Type) is TypeParameter parameter
+                ? $"constrain '{parameter.Name}' 'owned'"
+                : $"change the type of {(held.Slot.Property is null ? "field" : "property")} '{held.Slot.Name}'{(ReferenceEquals(held.Holder, named) ? "" : $" of '{TypeDisplay.Mist(held.Holder)}'")}")
             .Distinct(StringComparer.Ordinal).ToList();
         return needed.Count == 0 ? "" : $" and {string.Join(" and ", needed)}";
     }

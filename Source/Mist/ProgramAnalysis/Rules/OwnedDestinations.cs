@@ -399,7 +399,7 @@ internal static class OwnedDestinations
         if((localSource is { Local: var inferred } && LocalOwnership.IsCandidate(inferred) && locals.Of(inferred) < ThisTier.Owned && NeedsAnOwner(value.Type))
             || (!OwnershipAnalyzer.YieldsOwned(value, method, origins) && !InfersOwnedThis(value, method, origins) && !(localSource is { Local: var inferredOwner } && ((LocalOwnership.IsCandidate(inferredOwner) && locals.Of(inferredOwner) == ThisTier.Owned) || locals.OwnsBinding(inferredOwner)))))
         {
-            if(UnclonableOnlyThroughRefusedFields(context, value.Type))
+            if(UnclonableOnlyThroughRefusedFields(value.Type, context.Model.Clones))
             {
                 return;
             }
@@ -439,7 +439,8 @@ internal static class OwnedDestinations
     private static bool InfersOwnedThis(Expression value, Method? method, Origins origins)
     {
         var leaves = OwnershipAnalyzer.Selected(value).ToList();
-        return leaves.Exists(leaf => Unwrapped(leaf) is ThisExpression) && leaves.TrueForAll(leaf => Unwrapped(leaf) is ThisExpression || OwnershipAnalyzer.YieldsOwned(leaf, method, origins))
+        var self = ThisTiers.ExtensionReceiver(method);
+        return leaves.Exists(leaf => ThisTiers.IsSelf(Unwrapped(leaf), self)) && leaves.TrueForAll(leaf => ThisTiers.IsSelf(Unwrapped(leaf), self) || OwnershipAnalyzer.YieldsOwned(leaf, method, origins))
             && method is { DeclaredThisTier: null, Body: not null } && new ThisTiers().Inferred(method) == ThisTier.Owned;
     }
 
@@ -471,21 +472,20 @@ internal static class OwnedDestinations
     /// A field refused at its declaration (MIST0237) is that mistake's one report, so a type it alone keeps from being cloned
     /// leaves the move that would have cloned it silent; any other reason the type cannot be cloned is still reported.
     /// </summary>
-    private static bool UnclonableOnlyThroughRefusedFields(AnalysisContext context, IMistType type)
+    internal static bool UnclonableOnlyThroughRefusedFields(IMistType type, CloneDerivation clones)
     {
-        return context.Model.Clones.Judge(type).Refusal is not null && IndependentRefusal(context, type) is null;
+        return clones.Judge(type).Refusal is not null && IndependentRefusal(type, clones) is null;
     }
 
-    private static CloneRefusal? IndependentRefusal(AnalysisContext context, IMistType type)
+    private static CloneRefusal? IndependentRefusal(IMistType type, CloneDerivation clones)
     {
-        var clones = context.Model.Clones;
         return clones.Judge(type, (slot, declaring) => OwnedTypes.IsOwnedType(declaring, clones) && OwnedFieldTypes.WhyRefused(slot.Type, clones) is not null).Refusal;
     }
 
     private static string WhyNotCloned(AnalysisContext context, IMistType type)
     {
         return CloneDerivation.IsInMist((type is ConstructedType constructed ? constructed.Definition : type) as MistType)
-            && IndependentRefusal(context, type) is { } refusal
+            && IndependentRefusal(type, context.Model.Clones) is { } refusal
                 ? $"; {CloneDerivation.Describe(type, refusal)}"
                 : "";
     }

@@ -2,12 +2,14 @@ using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -18,7 +20,8 @@ namespace Mist.Tests.ProgramAnalysis;
 /// <summary>
 /// Over hand-built bodies: a copy of <c>this</c> that a use needs owned is a clone, which only reads <c>this</c>, except in the
 /// type's own <c>Clone()</c>, where that clone would be the member calling itself; a member with no clause handing an
-/// unclonable <c>this</c> to an owned parameter, a Mist one or a .NET one, takes <c>this</c> owned; a declared lease of a
+/// unclonable <c>this</c>, a class or a struct the binder could not copy, to an owned parameter, a Mist one or a .NET one
+/// that may take it, takes <c>this</c> owned, and so does an extension member handing its receiver; a declared lease of a
 /// field of <c>this</c> raises the inferred tier; a local assigned after its declaration infers as an initialized one; and
 /// one mistake is reported once.
 /// </summary>
@@ -73,26 +76,51 @@ public sealed class SelfCopyInferenceTests
     [InlineData("clonable plain owned", ThisTier.None)]
     [InlineData("unclonable plain owned", ThisTier.Owned)]
     [InlineData("ordinary", ThisTier.None)]
-    [InlineData("linear, to a .NET callee", ThisTier.Owned)]
+    [InlineData("linear, to a .NET callee", ThisTier.None)]
     [InlineData("unclonable plain owned, to a .NET callee", ThisTier.Owned)]
     [InlineData("clonable plain owned, to a .NET callee", ThisTier.None)]
+    [InlineData("unclonable owned struct", ThisTier.Owned)]
+    [InlineData("clonable owned struct", ThisTier.None)]
     public void HandingAnUnclonableThisToAnOwnedParameterTakesItOwned(string kind, ThisTier needed)
     {
-        var type = kind switch
+        ConcreteType type = kind switch
         {
             "linear" or "linear, to a .NET callee" => f.Ticket,
             "affine" => Class("Stub", new MemberModifiers { Discipline = SubstructuralDiscipline.Affine }),
             "clonable plain owned" or "clonable plain owned, to a .NET callee" => Class("Gear", new MemberModifiers { IsOwned = true }),
             "unclonable plain owned" or "unclonable plain owned, to a .NET callee" => f.Engine,
+            "unclonable owned struct" => Declared(new StructType("Hull", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())),
+            "clonable owned struct" => Declared(new StructType("Rim", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())),
             _ => f.Counter,
         };
         Expression self = This(type);
+        var held = Declared(new ClassType("Gear", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()));
         if(kind.StartsWith("clonable", StringComparison.Ordinal))
         {
-            type.MethodsList.Add(new Method("Clone", type, [], DeclarationFragments.Public with { IsOwned = true }) { DeclaringType = type });
-            self = new CloneExpression(HandBuiltModel.Node(), self) { PendingSelf = true };
+            var cloned = type is StructType ? held : type;
+            cloned.MethodsList.Add(new Method("Clone", cloned, [], DeclarationFragments.Public with { IsOwned = true }) { DeclaringType = cloned });
+        }
+        else
+        {
+            _ = Hold(held, "Clone", f.Int32);
         }
 
+        if(type is StructType)
+        {
+            _ = Hold(type, "Hub", held);
+        }
+
+        if(kind.StartsWith("clonable", StringComparison.Ordinal) || type is StructType)
+        {
+            self = new CloneExpression(HandBuiltModel.Node(), self, copiesOwnedFields: type is StructType) { PendingSelf = true };
+        }
+
+        if(type is StructType)
+        {
+            f.Model.Model.Clones = new CloneDerivation([type, held]);
+        }
+
+        using var entered = type is StructType ? Enter(type, held) : null;
         var burn = Static("Burn", f.Void, Parameter("t", type, OwnershipKind.Owned));
         if(kind.EndsWith(".NET callee", StringComparison.Ordinal))
         {
@@ -221,14 +249,24 @@ public sealed class SelfCopyInferenceTests
     }
 
     [Theory]
-    [InlineData(null, new string[0])]
-    [InlineData(ThisTier.Borrowed, new[] { "MIST0264" })]
-    public void AnUnclonableThisHandedToAnOwnedParameterIsAdmittedWhereTheMemberInfersOwned(ThisTier? declared, string[] expected)
+    [InlineData(null, false, new string[0])]
+    [InlineData(ThisTier.Borrowed, false, new[] { "MIST0264" })]
+    [InlineData(null, true, new string[0])]
+    [InlineData(ThisTier.Borrowed, true, new[] { "MIST0264" })]
+    public void AnUnclonableThisHandedToAnOwnedParameterIsAdmittedWhereTheMemberInfersOwned(ThisTier? declared, bool extension, string[] expected)
     {
         var burn = Static("Burn", f.Void, Parameter("t", f.Ticket, OwnershipKind.Owned));
-        var give = f.Body(f.Ticket, "Give", declared, Run(Pass(burn, This(f.Ticket))));
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = f.Ticket, Receiver = new LocalVariable("self", f.Ticket) { IsReceiver = true } };
+        var give = extension
+            ? new Method("Give", f.Void, [], DeclarationFragments.Public)
+            {
+                DeclaringBlock = block,
+                DeclaredThisTier = declared,
+                Body = HandBuiltModel.Block(Run(Pass(burn, Ref(block.Receiver!)))),
+            }
+            : f.Body(f.Ticket, "Give", declared, Run(Pass(burn, This(f.Ticket))));
 
-        var found = f.Model.Analyze(new OwnershipAnalyzer(), give.Body!, owner: f.Ticket, member: give).Select(diagnostic => diagnostic.Number.Value);
+        var found = f.Model.Analyze(new OwnershipAnalyzer(), give.Body!, owner: extension ? null : f.Ticket, member: give).Select(diagnostic => diagnostic.Number.Value);
 
         Assert.Equal(expected, found);
     }
@@ -306,7 +344,7 @@ public sealed class SelfCopyInferenceTests
     [InlineData("a call that does not return owned", true)]
     public void ALocalHoldingAnIClonableSlotCloneIsNotJudgedAgain(string call, bool fails)
     {
-        var abstraction = new AbstractType("IClonable<>", "Standard", new ProgramModel.Model.Scopes.Scope(null), null, null);
+        var abstraction = new AbstractType("IClonable<>", "Standard", new Scope(null), null, null);
         var slot = call == "the IClonable slot"
             ? new Method("Clone", f.Engine, [], DeclarationFragments.Public) { DeclaringType = abstraction }
             : new Method("Peek", f.Engine, [], DeclarationFragments.Public) { DeclaringType = Class("Other", default) };
@@ -354,6 +392,13 @@ public sealed class SelfCopyInferenceTests
         };
         f.Engine.MethodsList.Add(method);
         return method;
+    }
+
+    private static T Declared<T>(T type)
+        where T : ConcreteType
+    {
+        type.Modifiers = new MemberModifiers { IsOwned = true, Accessibility = Accessibility.Public };
+        return type;
     }
 
     private IDisposable Enter(params DeclaredType[] more)

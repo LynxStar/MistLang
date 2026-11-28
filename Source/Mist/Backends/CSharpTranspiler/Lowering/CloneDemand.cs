@@ -89,6 +89,9 @@ internal sealed class CloneDemand
                 lendsCopies = lendsCopies || CallArguments.Of(node, clones)?.Any(pair => LendingConvention.LendsCopy(pair.Parameter, pair.Argument.Type)) == true;
                 switch(node)
                 {
+                    case CloneExpression { CopiesOwnedFields: true } copy when LocalOwnership.IsElided(copy):
+                        break;
+
                     case CloneExpression { CopiesOwnedFields: true } copy:
                         NeedConstruction(OwnedStructCopies.Of(copy.Type, clones));
                         break;

@@ -77,16 +77,19 @@ public sealed class ContextBindingReportTests
     }
 
     [Theory]
-    [InlineData(true, "here: it is a context binding, which the caller's with scope installed and still owns")]
-    [InlineData(false, "once a with scope has taken it")]
-    public void AConsumedContextBindingSaysWhichScopeOwnsIt(bool clause, string standing)
+    [InlineData(true, false, "here: it is a context binding, which the caller's with scope installed and still owns")]
+    [InlineData(false, false, "once a with scope has taken it")]
+    [InlineData(true, true, "here: it is a context binding, which the caller's with scope installed and still owns")]
+    public void AConsumedContextBindingSaysWhichScopeOwnsIt(bool clause, bool laterScope, string standing)
     {
         var seal = Seal();
         var holder = Holder();
         var burn = new Method("Burn", Void, [Parameter("t", seal, OwnershipKind.Owned)], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = holder };
         var t = new LocalVariable("t", seal) { IsContextBound = true };
         var passed = Run(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), burn), [Ref(t)], Void, burn, [seal]));
-        var body = clause ? HandBuiltModel.Block(passed) : HandBuiltModel.Block(new WithBlockStatement(New(seal), HandBuiltModel.Block(passed), t));
+        var body = !clause ? HandBuiltModel.Block(new WithBlockStatement(New(seal), HandBuiltModel.Block(passed), t))
+            : laterScope ? HandBuiltModel.Block(passed, new WithBlockStatement(Ref(t), HandBuiltModel.Block()))
+            : HandBuiltModel.Block(passed);
         var use = new Method("Use", Void, [], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = holder, Body = body };
         if(clause)
         {

@@ -36,7 +36,7 @@ internal sealed class SlotMoveAnalyzer : IProgramAnalyzer
                 : "It cannot be exchanged where it is read-only, so it cannot leave its location here.";
         }
 
-        var narrowed = $"take its value with ':=' and narrow what you took with 'is owned {TypeDisplay.Mist(type)}'";
+        var narrowed = UnionMembers.Of(type) is null ? $"take its value with ':=' and narrow what you took with 'is owned {TypeDisplay.Mist(type)}'" : "take its value with ':='";
         var take = TaskResult.IsTask(type) ? $"Declare it optional, {narrowed}"
             : Defaultability.HasDefault(type) ? "Take its value with ':='"
             : OwnedTypes.Unwrapped(type) is TypeParameter ? null

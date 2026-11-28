@@ -1,6 +1,9 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -54,7 +57,35 @@ public sealed class FollowOnSilenceTests
         var keep = Static("Keep", f.Void, Declared("p", res, OwnershipKind.Owned));
         var body = HandBuiltModel.Block(Run(Call(keep, Ref(ctx, 37))));
 
-        Assert.Equal(expected, f.Model.Analyze(new OwnershipAnalyzer(), body, [.. f.Types, res, sub]).Select(found => found.Number.Value));
+        var found = f.Model.Analyze(new OwnershipAnalyzer(), body, [.. f.Types, res, sub]);
+        Assert.Equal(expected, found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.All(found, diagnostic =>
+        {
+            Assert.Contains("its subclass 'Sub' declares a 'Clone()'", diagnostic.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("field 'F'", diagnostic.Message, StringComparison.Ordinal);
+        });
+    }
+
+    [Theory]
+    [InlineData(false, ThisTier.None)]
+    [InlineData(true, ThisTier.Owned)]
+    public void AThisKeptFromCloningOnlyByARefusedFieldIsNotTakenOwnedByItsHandOff(bool alsoUnclonable, ThisTier needed)
+    {
+        var res = Class("Res", new MemberModifiers { IsOwned = true });
+        _ = Hold(res, "F", f.Model.Interner.GetOrCreateFunctionType([], f.Int32));
+        var sub = Class("Sub", new MemberModifiers { IsOwned = true });
+        sub.BaseType = res;
+        if(alsoUnclonable)
+        {
+            sub.MethodsList.Add(new Method("Clone", sub, [], DeclarationFragments.Public with { IsOwned = true }) { DeclaringType = sub });
+        }
+
+        var keep = Static("Keep", f.Void, Declared("p", res, OwnershipKind.Owned));
+        var give = f.Body(res, "Give", null, Run(Call(keep, This(res))));
+        f.Model.Model.Clones = new CloneDerivation([.. f.Types, res, sub]);
+        using var entered = FlowGraphs.Enter(f.Model.Model);
+
+        Assert.Equal(needed, new ThisTiers().Inferred(give));
     }
 
     [Theory]

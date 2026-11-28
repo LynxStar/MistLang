@@ -240,7 +240,7 @@ internal sealed partial class LocalOwnership
         }
 
         return (clone.PendingInto is not { } into || Of(into) == ThisTier.Owned)
-            && (Constructs(clone) || (clone.PendingFrom is { } from ? Of(from) : clone.PendingSelf && !ownsSelf ? ThisTier.None : SourceOf(clone.Source)) < ThisTier.Owned);
+            && (Constructs(clone) || (clone.PendingFrom is { } from ? Of(from) : clone.PendingSelf && !ownsSelf && ThisTiers.UncopiedStruct(clone) is null ? ThisTier.None : SourceOf(clone.Source)) < ThisTier.Owned);
     }
 
     /// <summary>

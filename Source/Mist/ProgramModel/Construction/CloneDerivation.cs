@@ -55,6 +55,8 @@ internal sealed class CloneDerivation
 
     public bool IsEmpty => subclasses.Count == 0;
 
+    public IReadOnlyList<ConcreteType> Concretes => concretes;
+
     public IReadOnlyList<Method> ClonableFillers => fillers ??= [.. concretes.Where(type => IsInMist(type) && Session.ConformsToClonable(type))
         .SelectMany(type => type.MethodsList.Where(method => method is { Name: "Clone", ParametersList.Count: 0, IsDerivedClone: false, Modifiers.IsStatic: false }))];
 

@@ -89,7 +89,7 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
     {
         var remove = site.Tier.Tier == Tier.SlotBorrow ? "Write a bare 'ref' instead of 'borrowed ref'" : $"Remove '{site.Tier.Display}'";
 
-        return DeclarationTiers.Declarable(site.Type) ? $"{remove}, or declare '{TypeDisplay.Mist(site.Type)}' 'owned'{DeclarationTiers.AlsoNeeded(site.Type, clones)}." : $"{remove}.";
+        return DeclarationTiers.Declarable(site.Type) ? $"{remove}, or declare '{DeclarationTiers.DeclaredName(site.Type)}' 'owned'{DeclarationTiers.AlsoNeeded(site.Type, clones)}." : $"{remove}.";
     }
 
     private static string Display(SiteKind kind)

@@ -7,12 +7,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic ClrMemberOnOwnedValue = new(
         DiagnosticNumber.Mint("MIST0596"),
         Title: "Foreign member on an owned value",
-        Template: "Cannot call .NET member '{member}' on {value}, an owned value of type '{type}': .NET code may keep the object it runs on, and lending it proves nothing to .NET. Declare a Mist member on '{type}' that does this instead.",
-        Description: "An owned value has exactly one holder, and Mist can prove nothing about what .NET code does with an object it is given. A receiver cannot be moved without destroying the object, so no .NET-declared member may run on an owned value: a method, a property, an indexer, 'ToString' and 'GetHashCode' included, and the 'ToString' or 'TryFormat' that string interpolation or concatenation calls unless a Mist member that reads 'this' answers it in a .NET slot, such as one of 'IFormattable'. A Mist 'ToString()' that fills no .NET slot is not what .NET formatting calls. Declare the member on the owned type, read the fields you need, or format a value that is not owned.",
+        Template: "Cannot call .NET member '{member}' on {value}, an owned value of type '{type}': .NET code may keep the object it runs on, and lending it proves nothing to .NET. {remedy}",
+        Description: "An owned value has exactly one holder, and Mist can prove nothing about what .NET code does with an object it is given. A receiver cannot be moved without destroying the object, so no .NET-declared member may run on an owned value: a method, a property, an indexer, 'ToString' and 'GetHashCode' included, and the 'ToString' or 'TryFormat' that string interpolation or concatenation calls unless a Mist member that reads 'this' answers it in a .NET slot, such as one of 'IFormattable'. A Mist 'ToString()' that fills no .NET slot is not what .NET formatting calls. Declare the member on the owned type, or on an abstract type a type parameter is constrained to, read the fields you need, or format a value that is not owned.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("member", SlotKind.Name), new Slot("value", SlotKind.Name), new Slot("type", SlotKind.Type)]);
+        Slots: [new Slot("member", SlotKind.Name), new Slot("value", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("remedy", SlotKind.Text)]);
 
     public static readonly MistDiagnostic ClrResultUnproven = new(
         DiagnosticNumber.Mint("MIST0597"),

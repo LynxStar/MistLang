@@ -302,6 +302,27 @@ public sealed class CloneDerivationTests
         Assert.True(Clones().Derives(margin));
     }
 
+    [Theory]
+    [InlineData(false, nameof(CloneKind.Derived), null)]
+    [InlineData(true, nameof(CloneKind.Refused), "its subclass 'Sub' declares a 'Clone()' of its own")]
+    public void AJudgmentThatExcusesASlotJudgesTheRestOfTheGraph(bool subclassDeclaresClone, string kind, string? why)
+    {
+        var res = Owned(Class("Res"));
+        Hold(res, "V", int32);
+        Hold(res, "Log", stringBuilder);
+        var sub = Owned(Class("Sub", res));
+        if(subclassDeclaresClone)
+        {
+            _ = WithDeclaredClone(sub);
+        }
+
+        var excused = Clones().Judge(res, (slot, _) => slot.Name == "Log");
+
+        Assert.Equal(CloneKind.Refused, Judge(res).Kind);
+        Assert.Equal(kind, excused.Kind.ToString());
+        Assert.Equal(why, excused.Refusal?.Why);
+    }
+
     private CloneVerdict Judge(IMistType type)
     {
         return Clones().Judge(type);

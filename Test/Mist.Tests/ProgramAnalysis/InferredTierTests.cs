@@ -315,16 +315,19 @@ public sealed class InferredTierTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AMoveOfThisAMemberCannotMakeDemandsNoTierOfIt(bool dotNet)
+    [InlineData(false, false, ThisTier.Owned)]
+    [InlineData(true, false, ThisTier.Owned)]
+    [InlineData(false, true, ThisTier.None)]
+    [InlineData(true, true, ThisTier.None)]
+    public void AMoveOfThisTakesItOwnedWhereTheBinderMadeNoCloneOfIt(bool dotNet, bool cloned, ThisTier needed)
     {
         var keep = dotNet
             ? new Method("Keep", f.Void, [new Parameter("o", f.Model.Type("Object"))], new MemberModifiers { IsStatic = true, IsClrProjected = true }) { DeclaringType = HandBuiltModel.Class("Registry") }
             : Static("Hold", f.Void, Declared("g", OwnershipKind.Owned));
-        var dispose = f.Body(f.Engine, "Dispose", null, Run(Pass(keep, This(f.Engine))));
+        var self = cloned ? new CloneExpression(HandBuiltModel.Node(), This(f.Engine)) { PendingSelf = true } : (Expression)This(f.Engine);
+        var dispose = f.Body(f.Engine, "Dispose", null, Run(Pass(keep, self)));
 
-        Assert.Equal(ThisTier.None, new ThisTiers().Inferred(dispose));
+        Assert.Equal(needed, new ThisTiers().Inferred(dispose));
     }
 
     [Theory]

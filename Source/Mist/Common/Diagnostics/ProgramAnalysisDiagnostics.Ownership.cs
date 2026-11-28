@@ -445,12 +445,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic InstalledValueConsumed = new(
         DiagnosticNumber.Mint("MIST0479"),
         Title: "Installed value consumed",
-        Template: "Cannot {action} '{variable}' once a with scope has taken it: the scope owns the installed value, keeps it live until it ends and then releases it.",
-        Description: "A with scope owns an owned value it installs that is not a lease, and releases it when the scope ends if its type has a Drop(). So that value may not be dropped, moved to an owned destination, returned, or otherwise consumed inside the scope, and after the scope it has been released. Use it without consuming it inside the scope, lend it, or install a clone or a lease of it instead.",
+        Template: "Cannot {action} '{variable}' {standing}.",
+        Description: "A with scope owns an owned value it installs that is not a lease, and releases it when the scope ends if its type has a Drop(). So that value may not be dropped, moved to an owned destination, returned, or otherwise consumed inside the scope, and after the scope it has been released. A member's own 'with' clause binding is such a value too: the caller's with scope installed it and still owns it, so the member may read and lend it but not move, drop or replace it. Use it without consuming it, lend it, or install a clone or a lease of it instead.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("action", SlotKind.Enum), new Slot("variable", SlotKind.Name)]);
+        Slots: [new Slot("action", SlotKind.Enum), new Slot("variable", SlotKind.Name), new Slot("standing", SlotKind.Text)]);
 
     public static readonly MistDiagnostic OwnedValueShared = new(
         DiagnosticNumber.Mint("MIST0486"),

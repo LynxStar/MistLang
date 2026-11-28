@@ -77,8 +77,22 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
         {
             context.Report(
                 ProgramAnalysisDiagnostics.ClrMemberOnOwnedValue, receiver?.Node ?? at, receiver is null ? [] : [receiver],
-                new NameValue(Name(member)), new NameValue(receiver is null ? "'this'" : Shown(receiver)), DiagnosticSnapshot.Type(type));
+                new NameValue(Name(member)), new NameValue(receiver is null ? "'this'" : Shown(receiver)), DiagnosticSnapshot.Type(type), new TextValue(Remedy(type, formatting: false)));
         }
+    }
+
+    internal static string Remedy(IMistType type, bool formatting, bool interpolated = false)
+    {
+        var name = TypeDisplay.Mist(type);
+        var formatter = $"'System.IFormattable' implemented on '{name}' by a Mist 'ToString(string format, System.IFormatProvider provider)' that reads 'this'";
+        return (OwnedTypes.Unwrapped(type) is TypeParameter, formatting, interpolated) switch
+        {
+            (true, false, _) => $"Constrain '{name}' to an abstract type that declares a Mist member doing this, and call that member instead.",
+            (true, true, _) => $"Constrain '{name}' to an abstract type that declares a Mist member giving the text, and format what that member returns.",
+            (false, true, true) => $"Format the fields you need, or have {formatter}.",
+            (false, true, false) => $"Concatenate the fields you need, or interpolate the value instead, with {formatter}.",
+            _ => $"Declare a Mist member on '{name}' that does this instead.",
+        };
     }
 
     private static Expression? ReceiverOf(InvocationExpression call)
@@ -118,7 +132,7 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
                 context.Report(
                     ProgramAnalysisDiagnostics.ClrMemberOnOwnedValue, hole.Node, [hole],
                     new NameValue(interpolated && ClrCallbacks.Implements(OwnedTypes.Unwrapped(type), "System.ISpanFormattable") ? "TryFormat" : "ToString"),
-                    new NameValue(Shown(hole)), DiagnosticSnapshot.Type(type));
+                    new NameValue(Shown(hole)), DiagnosticSnapshot.Type(type), new TextValue(Remedy(type, formatting: true, interpolated)));
             }
         }
     }

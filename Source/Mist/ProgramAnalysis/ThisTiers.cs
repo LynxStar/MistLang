@@ -69,6 +69,22 @@ internal sealed partial class ThisTiers
         return needed;
     }
 
+    /// <summary>
+    /// What a local function needs of <c>this</c> apart from handing it to an owned destination, which inside a constructor
+    /// is refused at the hand-off itself (MIST0264), so a call of it is judged against the rest of its body.
+    /// </summary>
+    public ThisTier Unhanded(Method function)
+    {
+        if(function.Body is null || !visiting.Add(function))
+        {
+            return ThisTier.None;
+        }
+
+        var needed = Needed(function, ValueReceiver(function) ?? ExtensionReceiver(function), handOffs: false);
+        _ = visiting.Remove(function);
+        return needed;
+    }
+
     public static LocalVariable? ExtensionReceiver(object? member)
     {
         var block = member switch
@@ -125,7 +141,7 @@ internal sealed partial class ThisTiers
         return IsValue(Requirement.Unrefined(type)) || OwnedTypes.Unwrapped(type) is ITupleType;
     }
 
-    private ThisTier Needed(Method method, LocalVariable? receiver)
+    private ThisTier Needed(Method method, LocalVariable? receiver, bool handOffs = true)
     {
         var body = method.Body!;
         var needed = ThisTier.None;
@@ -156,7 +172,7 @@ internal sealed partial class ThisTiers
             };
 
             demand = Max(demand, Max(LendsLocation(node, body, receiver), ThroughView(node, views, method, receiver)));
-            if(method.DeclaredThisTier is null && HandsOff(node, receiver, locals))
+            if(handOffs && method.DeclaredThisTier is null && HandsOff(node, receiver, locals))
             {
                 demand = ThisTier.Owned;
             }
@@ -190,7 +206,6 @@ internal sealed partial class ThisTiers
     {
         return node switch
         {
-            InvocationExpression { Method: { } callee } when ForeignMembers.Is(callee) => false,
             InvocationExpression { Method: not null } or NewExpression { Constructor: not null } => (CallArguments.Of(node, OwnedSlots.Clones) ?? []).Any(pair
                 => pair.Taken is { Ownership: OwnershipKind.Owned, IsRef: false } && GivesSelf(pair.Argument, receiver, locals)),
             LocalDeclarationStatement { Local: { Ownership: OwnershipKind.Owned, IsRef: false }, Initializer: { } value } => GivesSelf(value, receiver, locals),
@@ -200,9 +215,14 @@ internal sealed partial class ThisTiers
 
     private static bool GivesSelf(Expression value, LocalVariable? receiver, LocalDemands locals)
     {
-        return OwnershipAnalyzer.Substructural(value.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine
-            && OwnershipAnalyzer.Selected(value).Select(OwnershipAnalyzer.Unwrapped).Any(leaf => IsSelf(leaf, receiver)
-                || (leaf is LocalReferenceExpression { Local: var copy } && locals.Candidates.Contains(copy) && locals.ValuesOf(copy).Any(copied => LocalOwnership.SelectsThis(copied, receiver))));
+        return OwnedSlots.IsOwnedValue(value.Type) && CopiesSelf(value, receiver, locals, new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance));
+    }
+
+    private static bool CopiesSelf(Expression value, LocalVariable? receiver, LocalDemands locals, HashSet<LocalVariable> seen)
+    {
+        return OwnershipAnalyzer.Selected(value).Select(OwnershipAnalyzer.Unwrapped).Any(leaf => IsSelf(leaf, receiver)
+            || (leaf is LocalReferenceExpression { Local: var copy } && locals.Candidates.Contains(copy) && seen.Add(copy)
+                && locals.ValuesOf(copy).Any(copied => LocalOwnership.SelectsThis(copied, receiver) || CopiesSelf(copied, receiver, locals, seen))));
     }
 
     private ThisTier PathDemand(Method callee)

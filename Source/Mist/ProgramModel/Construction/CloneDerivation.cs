@@ -63,6 +63,11 @@ internal sealed class CloneDerivation
         return new Session(this, assumed: null).Judge(type);
     }
 
+    public CloneVerdict Judge(IMistType type, Func<InstanceStorage, ConcreteType, bool> excused)
+    {
+        return new Session(this, assumed: null, excused: excused).Judge(type);
+    }
+
     public bool Derives(ConcreteType definition)
     {
         return Candidate(definition) && new Session(this, definition).Derivation(Itself(definition)) is null;
@@ -162,7 +167,7 @@ internal sealed class CloneDerivation
         return OwnedDeclarations.IsOwned(declaring) || (slot.Field is { } field && OwnedDeclarations.Holds(field));
     }
 
-    private sealed class Session(CloneDerivation world, ConcreteType? assumed, HashSet<TypeParameter>? unchangeableParameters = null)
+    private sealed class Session(CloneDerivation world, ConcreteType? assumed, HashSet<TypeParameter>? unchangeableParameters = null, Func<InstanceStorage, ConcreteType, bool>? excused = null)
     {
         private readonly HashSet<string> pending = new(StringComparer.Ordinal);
 
@@ -269,7 +274,7 @@ internal sealed class CloneDerivation
                     return new CloneRefusal($"'{TypeDisplay.Mist(current)}' declares a member named 'Clone' that is not a method", Remedied: false);
                 }
 
-                foreach(var slot in InstanceStorage.Of(current))
+                foreach(var slot in InstanceStorage.Of(current).Where(slot => excused?.Invoke(slot, current) != true))
                 {
                     if(Meets(substitution.Apply(slot.Type, interner: null), IsOwned(slot, current)) is { } why)
                     {
@@ -326,7 +331,7 @@ internal sealed class CloneDerivation
 
                     var substitution = SubclassSubstitution(subclass, definition, type);
 
-                    foreach(var slot in InstanceStorage.Of(subclass))
+                    foreach(var slot in InstanceStorage.Of(subclass).Where(slot => excused?.Invoke(slot, subclass) != true))
                     {
                         if(Meets(substitution.Apply(slot.Type, interner: null), IsOwned(slot, subclass)) is { } why)
                         {

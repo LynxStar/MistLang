@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -29,7 +30,7 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.OrdinaryBaseOfOwnedType, at, [], DiagnosticSnapshot.Type(type), DiagnosticSnapshot.Type(ordinary),
-                    new TextValue(DeclarationTiers.OrdinaryBaseRemedy(ordinary)));
+                    new TextValue(DeclarationTiers.OrdinaryBaseRemedy(ordinary, clones)));
             }
         }
     }
@@ -50,7 +51,7 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
                 context.Report(
                     ProgramAnalysisDiagnostics.TierOnOrdinaryType, at, [],
                     new EnumValue(Display(site.Kind)), new NameValue(site.Name), new EnumValue(site.Tier.Display), DiagnosticSnapshot.Type(site.Type),
-                    new TextValue(OrdinaryRemedy(site)));
+                    new TextValue(OrdinaryRemedy(site, context.Model.Clones)));
                 break;
 
             case TierFault.ParameterNeedsTier:
@@ -84,11 +85,11 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
         return site.Kind == SiteKind.CastResult ? "write 'owned' among its modifiers, before 'implicit' or 'explicit'" : $"write 'owned {TypeDisplay.Mist(site.Type)}'";
     }
 
-    internal static string OrdinaryRemedy(DeclarationSite site)
+    internal static string OrdinaryRemedy(DeclarationSite site, CloneDerivation? clones = null)
     {
         var remove = site.Tier.Tier == Tier.SlotBorrow ? "Write a bare 'ref' instead of 'borrowed ref'" : $"Remove '{site.Tier.Display}'";
 
-        return DeclarationTiers.Declarable(site.Type) ? $"{remove}, or declare '{TypeDisplay.Mist(site.Type)}' 'owned'." : $"{remove}.";
+        return DeclarationTiers.Declarable(site.Type) ? $"{remove}, or declare '{TypeDisplay.Mist(site.Type)}' 'owned'{DeclarationTiers.AlsoNeeded(site.Type, clones)}." : $"{remove}.";
     }
 
     private static string Display(SiteKind kind)

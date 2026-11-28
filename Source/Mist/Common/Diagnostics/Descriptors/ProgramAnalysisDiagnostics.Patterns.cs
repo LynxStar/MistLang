@@ -7,12 +7,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic OwnedMemberBoundByPattern = new(
         DiagnosticNumber.Mint("MIST0591"),
         Title: "Owned member bound by a pattern",
-        Template: "This pattern binds '{name}', an owned value inside the tested value{scrutinee? '{scrutinee}'}; a pattern lends only the whole value. Take the member with ':=' or '=:'.",
+        Template: "This pattern binds '{name}', an owned value inside the tested value{scrutinee? '{scrutinee}'}; a pattern lends only the whole value. {remedy}",
         Description: "A type pattern lends the value it tests, as a whole. A property, positional or 'var' subpattern that names an owned member would hold that member apart from its parent, and lending a member apart from its parent is not part of the language. Bind the whole value and reach the member through it, or take the member out of its slot with ':=' or '=:'.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("name", SlotKind.Name), new Slot("scrutinee", SlotKind.Optional, SlotKind.Name)],
+        Slots: [new Slot("name", SlotKind.Name), new Slot("scrutinee", SlotKind.Optional, SlotKind.Name), new Slot("remedy", SlotKind.Text)],
         Related: [DiagnosticNumber.Mint("MIST0584")]);
 
     public static readonly MistDiagnostic MovingPatternSourceNotOwner = new(

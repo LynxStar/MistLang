@@ -160,7 +160,10 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
         }
         else if(CallOperands.OnThis(invocation) && (method.DeclaringType ?? OwningType(context, invocation)) is { } declaring)
         {
-            JudgeReceiver(context, tiers, invocation, null, declaring, method.Name, tiers.Required(method));
+            var required = context.MemberOf(invocation) is Constructor { Body: { } built } && BodyWalker.DescendantsAndSelf(built).OfType<LocalFunctionStatement>().Any(local => ReferenceEquals(local.Function, method))
+                ? tiers.Unhanded(method)
+                : tiers.Required(method);
+            JudgeReceiver(context, tiers, invocation, null, declaring, method.Name, required);
         }
     }
 

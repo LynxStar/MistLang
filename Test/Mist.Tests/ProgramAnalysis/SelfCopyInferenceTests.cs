@@ -17,9 +17,10 @@ namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
 /// Over hand-built bodies: a copy of <c>this</c> that a use needs owned is a clone, which only reads <c>this</c>, except in the
-/// type's own <c>Clone()</c>, where that clone would be the member calling itself; a member handing an unclonable <c>this</c>
-/// to an owned parameter takes <c>this</c> owned; a declared lease of a field of <c>this</c> raises the inferred tier; a local
-/// assigned after its declaration infers as an initialized one; and one mistake is reported once.
+/// type's own <c>Clone()</c>, where that clone would be the member calling itself; a member with no clause handing an
+/// unclonable <c>this</c> to an owned parameter, a Mist one or a .NET one, takes <c>this</c> owned; a declared lease of a
+/// field of <c>this</c> raises the inferred tier; a local assigned after its declaration infers as an initialized one; and
+/// one mistake is reported once.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class SelfCopyInferenceTests
@@ -70,28 +71,30 @@ public sealed class SelfCopyInferenceTests
     [InlineData("linear", ThisTier.Owned)]
     [InlineData("affine", ThisTier.Owned)]
     [InlineData("clonable plain owned", ThisTier.None)]
-    [InlineData("unclonable plain owned", ThisTier.None)]
+    [InlineData("unclonable plain owned", ThisTier.Owned)]
     [InlineData("ordinary", ThisTier.None)]
-    [InlineData("linear, to a .NET callee", ThisTier.None)]
-    public void HandingALinearOrAffineThisToAnOwnedParameterTakesItOwned(string kind, ThisTier needed)
+    [InlineData("linear, to a .NET callee", ThisTier.Owned)]
+    [InlineData("unclonable plain owned, to a .NET callee", ThisTier.Owned)]
+    [InlineData("clonable plain owned, to a .NET callee", ThisTier.None)]
+    public void HandingAnUnclonableThisToAnOwnedParameterTakesItOwned(string kind, ThisTier needed)
     {
         var type = kind switch
         {
             "linear" or "linear, to a .NET callee" => f.Ticket,
             "affine" => Class("Stub", new MemberModifiers { Discipline = SubstructuralDiscipline.Affine }),
-            "clonable plain owned" => Class("Gear", new MemberModifiers { IsOwned = true }),
-            "unclonable plain owned" => f.Engine,
+            "clonable plain owned" or "clonable plain owned, to a .NET callee" => Class("Gear", new MemberModifiers { IsOwned = true }),
+            "unclonable plain owned" or "unclonable plain owned, to a .NET callee" => f.Engine,
             _ => f.Counter,
         };
         Expression self = This(type);
-        if(kind == "clonable plain owned")
+        if(kind.StartsWith("clonable", StringComparison.Ordinal))
         {
             type.MethodsList.Add(new Method("Clone", type, [], DeclarationFragments.Public with { IsOwned = true }) { DeclaringType = type });
             self = new CloneExpression(HandBuiltModel.Node(), self) { PendingSelf = true };
         }
 
         var burn = Static("Burn", f.Void, Parameter("t", type, OwnershipKind.Owned));
-        if(kind == "linear, to a .NET callee")
+        if(kind.EndsWith(".NET callee", StringComparison.Ordinal))
         {
             burn = new Method("Burn", f.Void, [Parameter("t", type, OwnershipKind.Owned)], new MemberModifiers { IsStatic = true, IsClrProjected = true }) { DeclaringType = HandBuiltModel.Class("Registry") };
         }
@@ -102,30 +105,62 @@ public sealed class SelfCopyInferenceTests
     }
 
     [Theory]
-    [InlineData("a copy", OwnershipKind.Owned, true)]
-    [InlineData("a copy", OwnershipKind.Borrowed, false)]
-    [InlineData("a selection", OwnershipKind.Owned, true)]
-    [InlineData("a selection", OwnershipKind.Borrowed, false)]
-    [InlineData("a construction", OwnershipKind.Owned, true)]
-    [InlineData("a construction", OwnershipKind.Borrowed, false)]
-    [InlineData("a declared binding", OwnershipKind.Owned, true)]
-    [InlineData("a declared binding", OwnershipKind.Frozen, false)]
-    public void ALinearThisReachingAnOwnedDestinationThroughAnyFormTakesItOwned(string form, OwnershipKind taken, bool owned)
+    [InlineData(true, "a copy", OwnershipKind.Owned, true)]
+    [InlineData(true, "a copy", OwnershipKind.Borrowed, false)]
+    [InlineData(true, "a copy of a copy", OwnershipKind.Owned, true)]
+    [InlineData(true, "a selection", OwnershipKind.Owned, true)]
+    [InlineData(true, "a selection", OwnershipKind.Borrowed, false)]
+    [InlineData(true, "a construction", OwnershipKind.Owned, true)]
+    [InlineData(true, "a construction", OwnershipKind.Borrowed, false)]
+    [InlineData(true, "a declared binding", OwnershipKind.Owned, true)]
+    [InlineData(true, "a declared binding", OwnershipKind.Frozen, false)]
+    [InlineData(false, "a copy", OwnershipKind.Owned, true)]
+    [InlineData(false, "a copy of a copy", OwnershipKind.Owned, true)]
+    [InlineData(false, "a copy of a copy", OwnershipKind.Borrowed, false)]
+    [InlineData(false, "a selection", OwnershipKind.Owned, true)]
+    [InlineData(false, "a construction", OwnershipKind.Owned, true)]
+    [InlineData(false, "a declared binding", OwnershipKind.Owned, true)]
+    public void AnUnclonableThisReachingAnOwnedDestinationThroughAnyFormTakesItOwned(bool linear, string form, OwnershipKind taken, bool owned)
     {
-        var me = Local("me", f.Ticket, infers: true);
-        var holder = Class("Holder", new MemberModifiers { Discipline = SubstructuralDiscipline.Linear });
-        var made = new Constructor("Holder", holder, [Parameter("t", f.Ticket, taken)], DeclarationFragments.Public) { DeclaringType = holder, Body = HandBuiltModel.Block() };
-        var burn = Static("Burn", f.Void, Parameter("t", f.Ticket, taken));
+        var type = linear ? f.Ticket : f.Engine;
+        var me = Local("me", type, infers: true);
+        var you = Local("you", type, infers: true);
+        var holder = Class("Holder", linear ? new MemberModifiers { Discipline = SubstructuralDiscipline.Linear } : new MemberModifiers { IsOwned = true });
+        var made = new Constructor("Holder", holder, [Parameter("t", type, taken)], DeclarationFragments.Public) { DeclaringType = holder, Body = HandBuiltModel.Block() };
+        var burn = Static("Burn", f.Void, Parameter("t", type, taken));
         Statement[] body = form switch
         {
-            "a copy" => [Declare(me, This(f.Ticket)), Run(Pass(burn, Ref(me)))],
-            "a selection" => [Run(Pass(burn, Switch(This(f.Ticket))))],
-            "a construction" => [Run(new NewExpression(HandBuiltModel.Node(), holder, [This(f.Ticket)], made, [], [f.Ticket]))],
-            _ => [Declare(Local("me", f.Ticket, taken), This(f.Ticket))],
+            "a copy" => [Declare(me, This(type)), Run(Pass(burn, Ref(me)))],
+            "a copy of a copy" => [Declare(me, This(type)), Declare(you, Ref(me)), Run(Pass(burn, Ref(you)))],
+            "a selection" => [Run(Pass(burn, Switch(This(type))))],
+            "a construction" => [Run(new NewExpression(HandBuiltModel.Node(), holder, [This(type)], made, [], [type]))],
+            _ => [Declare(Local("me", type, taken), This(type))],
         };
-        var give = f.Body(f.Ticket, "Give", null, body);
+        var give = f.Body(type, "Give", null, body);
 
         Assert.Equal(owned, new ThisTiers().Inferred(give) == ThisTier.Owned);
+    }
+
+    [Theory]
+    [InlineData("a copy")]
+    [InlineData("a copy of a copy")]
+    [InlineData("a selection")]
+    public void AClonableThisTheBinderClonedForAnOwnedDestinationLeavesThisUntaken(string form)
+    {
+        var gear = Class("Gear", new MemberModifiers { IsOwned = true });
+        gear.MethodsList.Add(new Method("Clone", gear, [], DeclarationFragments.Public with { IsOwned = true }) { DeclaringType = gear });
+        var me = Local("me", gear, infers: true);
+        var you = Local("you", gear, infers: true);
+        var burn = Static("Burn", f.Void, Parameter("t", gear, OwnershipKind.Owned));
+        Statement[] body = form switch
+        {
+            "a copy" => [Declare(me, Into(me, This(gear))), Run(Pass(burn, From(me)))],
+            "a copy of a copy" => [Declare(me, Into(me, This(gear))), Declare(you, Into(you, Ref(me), from: me)), Run(Pass(burn, From(you)))],
+            _ => [Run(Pass(burn, new CloneExpression(HandBuiltModel.Node(), Switch(This(gear))) { PendingSelf = true }))],
+        };
+        var give = f.Body(gear, "Give", null, body);
+
+        Assert.NotEqual(ThisTier.Owned, new ThisTiers().Inferred(give));
     }
 
     [Theory]

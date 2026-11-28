@@ -14,7 +14,7 @@ namespace Mist.Tests.ProgramAnalysis;
 /// <summary>
 /// One mistake, one report, for a context binding the ownership rules see: writing a <c>with</c> binding or lending its slot
 /// is the context rule's (MIST0132), and handing a <c>linear</c> context binding to an owned destination is the ownership
-/// flow's (MIST0479).
+/// flow's (MIST0479), which names the scope that owns the binding.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ContextBindingReportTests
@@ -74,6 +74,30 @@ public sealed class ContextBindingReportTests
         holder.MethodsList.AddRange([burn, use]);
 
         Assert.Equal([expected], Numbers(new HandBuiltModel().Analyze(new OwnershipAnalyzer(), body, types: [holder, held], member: use)));
+    }
+
+    [Theory]
+    [InlineData(true, "here: it is a context binding, which the caller's with scope installed and still owns")]
+    [InlineData(false, "once a with scope has taken it")]
+    public void AConsumedContextBindingSaysWhichScopeOwnsIt(bool clause, string standing)
+    {
+        var seal = Seal();
+        var holder = Holder();
+        var burn = new Method("Burn", Void, [Parameter("t", seal, OwnershipKind.Owned)], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = holder };
+        var t = new LocalVariable("t", seal) { IsContextBound = true };
+        var passed = Run(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), burn), [Ref(t)], Void, burn, [seal]));
+        var body = clause ? HandBuiltModel.Block(passed) : HandBuiltModel.Block(new WithBlockStatement(New(seal), HandBuiltModel.Block(passed), t));
+        var use = new Method("Use", Void, [], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = holder, Body = body };
+        if(clause)
+        {
+            use.ContextBindingsList.Add(new ContextBinding(seal, "t"));
+        }
+
+        holder.MethodsList.AddRange([burn, use]);
+
+        var found = Assert.Single(new HandBuiltModel().Analyze(new OwnershipAnalyzer(), body, types: [holder, seal], member: use));
+        Assert.Equal("MIST0479", found.Number.Value);
+        Assert.Contains($"Cannot pass 't' {standing}", found.Message, StringComparison.Ordinal);
     }
 
     private static ClassType Seal()

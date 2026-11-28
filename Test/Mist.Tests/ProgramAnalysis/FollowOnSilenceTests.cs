@@ -36,6 +36,28 @@ public sealed class FollowOnSilenceTests
     }
 
     [Theory]
+    [InlineData(false, new string[0])]
+    [InlineData(true, new[] { "MIST0264" })]
+    public void AMoveThatWouldHaveClonedIsSilentWhereOnlyARefusedFieldKeepsTheTypeFromCloning(bool alsoUnclonable, string[] expected)
+    {
+        var res = Class("Res", new MemberModifiers { IsOwned = true });
+        _ = Hold(res, "V", f.Int32);
+        _ = Hold(res, "F", f.Model.Interner.GetOrCreateFunctionType([], f.Int32));
+        var sub = Class("Sub", new MemberModifiers { IsOwned = true });
+        sub.BaseType = res;
+        if(alsoUnclonable)
+        {
+            sub.MethodsList.Add(new Method("Clone", sub, [], DeclarationFragments.Public with { IsOwned = true }) { DeclaringType = sub });
+        }
+
+        var ctx = new LocalVariable("ctx", res) { IsContextBound = true };
+        var keep = Static("Keep", f.Void, Declared("p", res, OwnershipKind.Owned));
+        var body = HandBuiltModel.Block(Run(Call(keep, Ref(ctx, 37))));
+
+        Assert.Equal(expected, f.Model.Analyze(new OwnershipAnalyzer(), body, [.. f.Types, res, sub]).Select(found => found.Number.Value));
+    }
+
+    [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]
     public void AConversionWhoseResultTheDeclarationRefusesGivesAnOwnedValue(bool declared, bool reported)

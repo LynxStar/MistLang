@@ -4,6 +4,8 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -35,6 +37,7 @@ internal sealed class PatternOwnershipAnalyzer : IProgramAnalyzer
             }
 
             var rights = Rights(context, root, sites);
+            var members = nodes.OfType<PropertySubpattern>().ToDictionary<PropertySubpattern, Pattern, LookupResult>(subpattern => subpattern.Pattern, subpattern => subpattern.Member, ReferenceEqualityComparer.Instance);
             foreach(var site in sites)
             {
                 var scrutiny = Temporaries.Of(site.Scrutinee, referent);
@@ -43,7 +46,7 @@ internal sealed class PatternOwnershipAnalyzer : IProgramAnalyzer
                     case PatternRole.Member:
                         context.Report(
                             ProgramAnalysisDiagnostics.OwnedMemberBoundByPattern, site.Pattern.Node, [site.Scrutinee],
-                            new NameValue(site.Binding.Name), Spelled(site.Scrutinee));
+                            new NameValue(site.Binding.Name), Spelled(site.Scrutinee), new TextValue(MemberRemedy(site.Scrutinee, members.GetValueOrDefault(site.Pattern))));
                         break;
                     case PatternRole.Move when PatternBindings.MoveSource(site, scrutiny, rights) is { Slot: false } fault:
                         context.Report(
@@ -53,6 +56,35 @@ internal sealed class PatternOwnershipAnalyzer : IProgramAnalyzer
                 }
             }
         }
+    }
+
+    internal static string MemberRemedy(Expression scrutinee, LookupResult? member)
+    {
+        return member is FieldResult { Field.Modifiers.IsReadonly: false } && Exchangeable(scrutinee)
+            ? "Bind the whole value and reach the member through it, or take the member out of its slot with ':=' or '=:'."
+            : "Bind the whole value and reach the member through it.";
+    }
+
+    private static bool Exchangeable(Expression scrutinee)
+    {
+        var current = OwnershipAnalyzer.Unwrapped(scrutinee);
+        while(current is MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var holder })
+        {
+            if(field.Modifiers.IsReadonly)
+            {
+                return false;
+            }
+
+            current = OwnershipAnalyzer.Unwrapped(holder);
+        }
+
+        return current switch
+        {
+            LocalReferenceExpression { Local: var root } => (root.Ownership is OwnershipKind.Owned or OwnershipKind.Borrowed && !root.IsReadonly)
+                || root.Parameter is { Modifier: { IsRef: true, IsReadonly: false, Ownership: OwnershipKind.Borrowed } },
+            ThisExpression { DeclaredTier: var tier } => tier is null or ThisTier.Owned or ThisTier.Borrowed,
+            _ => false,
+        };
     }
 
     internal static HashSet<LocalVariable> Moving(AnalysisContext context, SourceRoot root)

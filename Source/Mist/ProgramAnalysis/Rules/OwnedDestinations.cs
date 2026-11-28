@@ -399,6 +399,11 @@ internal static class OwnedDestinations
         if((localSource is { Local: var inferred } && LocalOwnership.IsCandidate(inferred) && locals.Of(inferred) < ThisTier.Owned && NeedsAnOwner(value.Type))
             || (!OwnershipAnalyzer.YieldsOwned(value, method, origins) && !InfersOwnedThis(value, method, origins) && !(localSource is { Local: var inferredOwner } && ((LocalOwnership.IsCandidate(inferredOwner) && locals.Of(inferredOwner) == ThisTier.Owned) || locals.OwnsBinding(inferredOwner)))))
         {
+            if(UnclonableOnlyThroughRefusedFields(context, value.Type))
+            {
+                return;
+            }
+
             context.Report(
                 ProgramAnalysisDiagnostics.OwnedSourceNotOwned, value.Node, [value], new NameValue(destination),
                 new NameValue(OwnershipAnalyzer.Unowned(value, method) + WhyNotCloned(context, value.Type)));
@@ -462,10 +467,25 @@ internal static class OwnedDestinations
         }
     }
 
+    /// <summary>
+    /// A field refused at its declaration (MIST0237) is that mistake's one report, so a type it alone keeps from being cloned
+    /// leaves the move that would have cloned it silent; any other reason the type cannot be cloned is still reported.
+    /// </summary>
+    private static bool UnclonableOnlyThroughRefusedFields(AnalysisContext context, IMistType type)
+    {
+        return context.Model.Clones.Judge(type).Refusal is not null && IndependentRefusal(context, type) is null;
+    }
+
+    private static CloneRefusal? IndependentRefusal(AnalysisContext context, IMistType type)
+    {
+        var clones = context.Model.Clones;
+        return clones.Judge(type, (slot, declaring) => OwnedTypes.IsOwnedType(declaring, clones) && OwnedFieldTypes.WhyRefused(slot.Type, clones) is not null).Refusal;
+    }
+
     private static string WhyNotCloned(AnalysisContext context, IMistType type)
     {
         return CloneDerivation.IsInMist((type is ConstructedType constructed ? constructed.Definition : type) as MistType)
-            && context.Model.Clones.Judge(type).Refusal is { } refusal
+            && IndependentRefusal(context, type) is { } refusal
                 ? $"; {CloneDerivation.Describe(type, refusal)}"
                 : "";
     }

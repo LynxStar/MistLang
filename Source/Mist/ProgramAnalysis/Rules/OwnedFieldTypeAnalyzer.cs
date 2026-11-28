@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 
@@ -22,7 +23,7 @@ internal sealed class OwnedFieldTypeAnalyzer : IProgramAnalyzer
                     {
                         context.Report(
                             ProgramAnalysisDiagnostics.OwnedValueInOrdinaryType, held, [],
-                            new NameValue(field.Name), DiagnosticSnapshot.Type(type), DiagnosticSnapshot.Type(field.Type), new TextValue(Remedy(type)));
+                            new NameValue(field.Name), DiagnosticSnapshot.Type(type), DiagnosticSnapshot.Type(field.Type), new TextValue(Remedy(type, clones)));
                     }
                 }
 
@@ -43,9 +44,10 @@ internal sealed class OwnedFieldTypeAnalyzer : IProgramAnalyzer
         }
     }
 
-    internal static string Remedy(ConcreteType holder)
+    internal static string Remedy(ConcreteType holder, CloneDerivation? clones = null)
     {
         var name = TypeDisplay.Mist(holder);
+        var needed = DeclarationTiers.AlsoNeeded(holder, clones);
 
         if(!DeclarationTiers.DeclarableAlone(holder))
         {
@@ -54,6 +56,6 @@ internal sealed class OwnedFieldTypeAnalyzer : IProgramAnalyzer
 
         return DeclarationTiers.UndeclarableBase(holder) is { } blocker
             ? $"Change the field's type: '{name}' derives from '{TypeDisplay.Mist(blocker)}', which cannot be declared owned."
-            : DeclarationTiers.Bases(holder).Count == 0 ? $"Declare '{name}' 'owned', or change the field's type." : $"Declare '{name}' and its base classes 'owned', or change the field's type.";
+            : DeclarationTiers.Bases(holder).Count == 0 ? $"Declare '{name}' 'owned'{needed}, or change the field's type." : $"Declare '{name}' and its base classes 'owned'{needed}, or change the field's type.";
     }
 }

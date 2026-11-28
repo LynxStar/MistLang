@@ -8,7 +8,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0576"),
         Title: "Not an owning slot",
         Template: "Cannot {operation} '{location}': {reason}. Only an owning slot can: an owned local or parameter, a 'borrowed ref' parameter, or a field reached through 'this' or an owned, 'borrowed' or 'borrowed ref' binding.",
-        Description: "A 'borrowed ref' parameter lends the caller's storage location, so the callee may leave a different value in it. Only a location that owns its contents can be lent that way: the location of a 'borrowed', 'frozen' or 'readonly ref' binding holds a lease of someone else's value, and a static field, an array element, a field of an ordinary type, a property or a call's result owns nothing. Lend a field of the lease instead, or move the value into an owned local and lend that.",
+        Description: "A 'borrowed ref' parameter lends the caller's storage location, so the callee may leave a different value in it. Only a location that owns its contents can be lent that way: the location of a 'borrowed', 'frozen' or 'readonly ref' binding holds a lease of someone else's value, and a static field, an array element, a field of an ordinary type, a property or a call's result owns nothing. Lend a field of a 'borrowed' or 'borrowed ref' binding instead, or move the value into an owned local and lend that.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

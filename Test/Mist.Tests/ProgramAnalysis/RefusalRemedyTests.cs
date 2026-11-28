@@ -6,6 +6,7 @@ using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -73,6 +74,17 @@ public sealed class RefusalRemedyTests
     }
 
     [Theory]
+    [InlineData(true, "Remove 'owned', or declare 'Tally' 'owned' and change the type of field 'Log'.")]
+    [InlineData(false, "Remove 'owned', or declare 'Tally' 'owned'.")]
+    public void DeclaringATypeOwnedIsAdvisedWithEveryFieldAnOwnedTypeCannotHold(bool holdsOrdinary, string remedy)
+    {
+        var tally = Declared("Tally", default);
+        _ = Hold(tally, "Log", holdsOrdinary ? f.Counter : f.Int32);
+
+        Assert.Equal(remedy, DeclarationTierAnalyzer.OrdinaryRemedy(Site(SiteKind.Parameter, tally, Tier.Owned), new CloneDerivation([tally, f.Counter])));
+    }
+
+    [Theory]
     [InlineData("a .NET class", "'ArrayList' cannot be declared owned, so do not derive from it.")]
     [InlineData("a relevant class", "'Lease' cannot be declared owned, so do not derive from it.")]
     [InlineData("a Mist class derived from a .NET class", "'Mid' derives from 'ArrayList', which cannot be declared owned, so do not derive from 'Mid'.")]
@@ -90,6 +102,25 @@ public sealed class RefusalRemedyTests
         };
 
         Assert.Equal(remedy, DeclarationTiers.OrdinaryBaseRemedy(type));
+    }
+
+    [Theory]
+    [InlineData("a field of an unconstrained type parameter", "Declare 'Mid' owned and constrain 'T' 'owned', 'linear' or 'affine', or do not derive from it.")]
+    [InlineData("a field of an ordinary type", "Declare 'Mid' owned and change the type of field 'Tally', or do not derive from it.")]
+    [InlineData("a field of an owned type", "Declare 'Mid' owned, or do not derive from it.")]
+    public void DeclaringABaseOwnedIsAdvisedWithEveryFieldAnOwnedTypeCannotHold(string field, string remedy)
+    {
+        var mid = Declared("Mid<>", default);
+        var item = DeclarationFragments.Parameter(mid, mid.Scope, "T");
+        _ = field switch
+        {
+            "a field of an unconstrained type parameter" => Hold(mid, "Item", item),
+            "a field of an ordinary type" => Hold(mid, "Tally", f.Counter),
+            _ => Hold(mid, "Main", f.Engine),
+        };
+        var closed = f.Model.Interner.GetOrCreateConstructedType(mid, [f.Int32]);
+
+        Assert.Equal(remedy, DeclarationTiers.OrdinaryBaseRemedy(closed, new CloneDerivation([mid, f.Engine, f.Counter])));
     }
 
     [Theory]
@@ -124,8 +155,8 @@ public sealed class RefusalRemedyTests
     [InlineData("a linear class", "Take its value with ':=', or replace it with '=:'.")]
     [InlineData("a type parameter constrained owned", "Replace it with '=:'.")]
     [InlineData("an optional owned class", "Take its value with ':=', replace it with '=:', or copy it with 'Clone()'.")]
-    [InlineData("a task", "Declare it optional and take its value with ':=', or replace it with '=:'.")]
-    [InlineData("a refinement with no default", "Make it optional and take its value with ':=', replace it with '=:', or copy it with 'Clone()'.")]
+    [InlineData("a task", "Declare it optional, take its value with ':=' and narrow what you took with 'is owned ValueTask<Engine>', or replace it with '=:'.")]
+    [InlineData("a refinement with no default", "Make it optional, take its value with ':=' and narrow what you took with 'is owned Engine', replace it with '=:', or copy it with 'Clone()'.")]
     public void AMoveOutOfAnOwningSlotAdvisesOnlyTheExchangesAndCopyThatExist(string slot, string remedy)
     {
         var engine = f.Engine;
@@ -179,6 +210,32 @@ public sealed class RefusalRemedyTests
     }
 
     [Theory]
+    [InlineData(true, "Declare 'Garage' 'owned' and constrain 'T' 'owned', 'linear' or 'affine', or change the field's type.")]
+    [InlineData(false, "Declare 'Garage' 'owned', or change the field's type.")]
+    public void AnOrdinaryHolderIsAdvisedOwnedWithEveryOtherFieldAnOwnedTypeCannotHold(bool holdsParameter, string remedy)
+    {
+        var garage = Declared("Garage<>", default);
+        var item = DeclarationFragments.Parameter(garage, garage.Scope, "T");
+        _ = Hold(garage, "Main", f.Engine);
+        _ = Hold(garage, "Spare", holdsParameter ? item : f.Int32);
+
+        Assert.Equal(remedy, OwnedFieldTypeAnalyzer.Remedy(garage, new CloneDerivation([garage, f.Engine])));
+    }
+
+    [Theory]
+    [InlineData("a member call", "Engine", "Declare a Mist member on 'Engine' that does this instead.")]
+    [InlineData("a member call", "U", "Constrain 'U' to an abstract type that declares a Mist member doing this, and call that member instead.")]
+    [InlineData("an interpolation", "Engine", "Format the fields you need, or have 'System.IFormattable' implemented on 'Engine' by a Mist 'ToString(string format, System.IFormatProvider provider)' that reads 'this'.")]
+    [InlineData("a concatenation", "Engine", "Concatenate the fields you need, or interpolate the value instead, with 'System.IFormattable' implemented on 'Engine' by a Mist 'ToString(string format, System.IFormatProvider provider)' that reads 'this'.")]
+    [InlineData("an interpolation", "U", "Constrain 'U' to an abstract type that declares a Mist member giving the text, and format what that member returns.")]
+    public void AForeignMemberOnAnOwnedValueAdvisesAMistMemberWhereOneCanBeDeclared(string use, string receiver, string remedy)
+    {
+        IMistType type = receiver == "U" ? f.Constrained : f.Engine;
+
+        Assert.Equal(remedy, ClrBoundaryAnalyzer.Remedy(type, formatting: use != "a member call", interpolated: use == "an interpolation"));
+    }
+
+    [Theory]
     [InlineData("owned", false, "Write 'owned' to take the value, or 'borrowed ref' to lend the caller's location.")]
     [InlineData("ordinary", false, "'Counter' is an ordinary type, so write a bare 'ref' to alias the caller's location, or no keyword to pass the object.")]
     [InlineData("ordinary", true, "'Counter' is an ordinary type, so write 'readonly ref' to lend a view of the caller's location, or a bare 'ref' to alias it.")]
@@ -214,6 +271,36 @@ public sealed class RefusalRemedyTests
 
         Assert.NotNull(refusal);
         Assert.Equal(advised, CloneDerivation.Describe(box, refusal).Contains("declare the field's type owned", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("an owned binding", "a field", true)]
+    [InlineData("a borrowed binding", "a field", true)]
+    [InlineData("a frozen binding", "a field", false)]
+    [InlineData("an owned binding", "a readonly field", false)]
+    [InlineData("an owned binding", "a property", false)]
+    [InlineData("a field of this read through a readonly field", "a field", false)]
+    public void AnOwnedMemberBoundByAPatternIsAdvisedATakeOnlyFromASlotThatCanBeExchanged(string scrutinee, string member, bool takes)
+    {
+        var holder = Declared("Holder", new MemberModifiers { IsOwned = true });
+        var main = new Field("Main", f.Engine, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsReadonly = member == "a readonly field" }) { DeclaringType = holder };
+        var inner = new Field("Inner", holder, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsReadonly = true }) { DeclaringType = holder };
+        var local = new LocalVariable("h", holder)
+        {
+            Ownership = scrutinee switch { "a borrowed binding" => OwnershipKind.Borrowed, "a frozen binding" => OwnershipKind.Frozen, _ => OwnershipKind.Owned },
+        };
+        Expression tested = new LocalReferenceExpression(HandBuiltModel.Node(), local);
+        if(scrutinee == "a field of this read through a readonly field")
+        {
+            tested = new MemberAccessExpression(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), holder), inner.Name, holder, member: new FieldResult(inner, holder, []));
+        }
+
+        LookupResult bound = member == "a property"
+            ? new PropertyResult(new Property("Main", f.Engine, DeclarationFragments.Public) { DeclaringType = holder }, holder, [])
+            : new FieldResult(main, holder, []);
+
+        Assert.Equal(takes, PatternOwnershipAnalyzer.MemberRemedy(tested, bound).Contains(":=", StringComparison.Ordinal));
+        Assert.StartsWith("Bind the whole value and reach the member through it", PatternOwnershipAnalyzer.MemberRemedy(tested, bound), StringComparison.Ordinal);
     }
 
     private static ClassType DotNet(string name)

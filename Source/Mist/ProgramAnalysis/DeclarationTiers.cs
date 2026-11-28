@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -188,7 +189,7 @@ internal static class DeclarationTiers
         return bases;
     }
 
-    public static string OrdinaryBaseRemedy(IMistType ordinary)
+    public static string OrdinaryBaseRemedy(IMistType ordinary, CloneDerivation? clones = null)
     {
         var name = TypeDisplay.Mist(ordinary);
 
@@ -197,9 +198,31 @@ internal static class DeclarationTiers
             return $"'{name}' cannot be declared owned, so do not derive from it.";
         }
 
+        var declared = TypeDisplay.Mist(Definition(ordinary)!);
+        var needed = AlsoNeeded(ordinary, clones);
         return UndeclarableBase(ordinary) is { } blocker
             ? $"'{name}' derives from '{TypeDisplay.Mist(blocker)}', which cannot be declared owned, so do not derive from '{name}'."
-            : Bases(ordinary).Count == 0 ? $"Declare '{name}' owned, or do not derive from it." : $"Declare '{name}' and its base classes owned, or do not derive from it.";
+            : Bases(ordinary).Count == 0 ? $"Declare '{declared}' owned{needed}, or do not derive from it." : $"Declare '{declared}' and its base classes owned{needed}, or do not derive from it.";
+    }
+
+    /// <summary>
+    /// What else declaring the type and its bases owned asks for: each field an owned type cannot hold (MIST0237) is named,
+    /// so the advice, followed, is not refused at the next field.
+    /// </summary>
+    public static string AlsoNeeded(IMistType type, CloneDerivation? clones)
+    {
+        if(clones is null)
+        {
+            return "";
+        }
+
+        var needed = new[] { Definition(type) }.Concat(Bases(type).Select(Definition)).OfType<ConcreteType>()
+            .SelectMany(InstanceStorage.Of).Where(slot => OwnedFieldTypes.WhyRefused(slot.Type, clones) is not null)
+            .Select(slot => OwnedTypes.Unwrapped(slot.Type) is TypeParameter parameter
+                ? $"constrain '{parameter.Name}' 'owned', 'linear' or 'affine'"
+                : $"change the type of {(slot.Property is null ? "field" : "property")} '{slot.Name}'")
+            .Distinct(StringComparer.Ordinal).ToList();
+        return needed.Count == 0 ? "" : $" and {string.Join(" and ", needed)}";
     }
 
     public static bool InheritsThroughRefusedBase(IMistType receiver, object member, CloneDerivation clones)

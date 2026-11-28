@@ -63,4 +63,14 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("field", SlotKind.Name), new Slot("tier", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic RefReturnOfOwnedValue = new(
+        DiagnosticNumber.Mint("MIST0585"),
+        Title: "Ref return of an owned value",
+        Template: "'{member}' cannot return '{type}' by reference: it would alias a location holding an owned value. Return it 'owned'.",
+        Description: "A 'ref' or 'readonly ref' result aliases a storage location, and a location holding an owned value is an owning slot: an alias to it carries no tier, so its caller could move the value out, or hold it while the owner replaces it. A 'ref' parameter of an owned value is refused for the same reason. Return the value 'owned', or lend the location through a 'borrowed ref' parameter.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("member", SlotKind.Name), new Slot("type", SlotKind.Type)]);
 }

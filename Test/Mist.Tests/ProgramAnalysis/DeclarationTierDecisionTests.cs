@@ -140,13 +140,19 @@ public sealed class DeclarationTierDecisionTests
         }
     }
 
-    [Theory]
-    [InlineData("Ref", false)]
-    [InlineData("ReadonlyRef", false)]
-    [InlineData("None", true)]
-    public void RefAndAsyncResultsAreNotJudgedHere(string tier, bool isAsync)
+    [Fact]
+    public void AnAsyncResultIsNotJudgedHere()
     {
-        Assert.Null(DeclarationTiers.Judge(Site(SiteKind.Return, f.Engine, T(tier), isAsync), f.Clones));
+        Assert.Null(DeclarationTiers.Judge(Site(SiteKind.Return, f.Engine, T("None"), isAsync: true), f.Clones));
+    }
+
+    [Theory]
+    [InlineData("Ref")]
+    [InlineData("ReadonlyRef")]
+    public void ARefReturnOfAnOwnedValueIsRefused(string tier)
+    {
+        Assert.Equal(TierFault.RefReturnOfOwnedValue, DeclarationTiers.Judge(Site(SiteKind.Return, f.Engine, T(tier)), f.Clones));
+        Assert.Null(DeclarationTiers.Judge(Site(SiteKind.Return, f.Int32, T(tier)), f.Clones));
     }
 
     [Theory]

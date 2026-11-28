@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction;
@@ -25,6 +26,11 @@ internal static class OwnedDeclarations
         }
 
         return false;
+    }
+
+    public static bool Holds(Field field)
+    {
+        return !field.Modifiers.IsStatic && IsOwned(field.DeclaringType);
     }
 
     private static IMistType? DefinitionOf(IMistType? type)

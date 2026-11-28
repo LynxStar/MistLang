@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -406,7 +405,7 @@ internal static partial class PurityJudge
 
         private Slot SlotOf(Field field, Expression? receiver)
         {
-            return new Slot(HolderOf(field, receiver), OwnedSlots.IsV2(field), receiver is null or ThisExpression);
+            return new Slot(HolderOf(field, receiver), OwnedSlots.IsOwned(field, receiver?.Type ?? field.DeclaringType), receiver is null or ThisExpression);
         }
 
         private Slot SlotOf(Property property, Expression? receiver)
@@ -489,7 +488,7 @@ internal static partial class PurityJudge
 
             var owned = entry.Member switch
             {
-                FieldResult { Field: var field } => OwnedSlots.IsV2(field),
+                FieldResult { Field: var field } => OwnedSlots.IsOwned(field, field.DeclaringType),
                 _ => false,
             };
 
@@ -509,14 +508,6 @@ internal static partial class PurityJudge
             }
 
             var origin = origins.Of(value);
-
-            if(slot.Owned && origin is Origin.Own && OwnershipAnalyzer.HeldByAnotherOwner(value, origins.Member as Method) is { } field)
-            {
-                Refuse(
-                    ProgramAnalysisDiagnostics.PureScopeStoresUnowned, value.Node, [value], new NameValue(Spell(value)), new NameValue(scope.Text),
-                    new NameValue($"held by the owned field '{field}', which keeps it,"));
-                return;
-            }
 
             if(origin is Origin.Own || (origin is Origin.External && kind is ScopeKind.Local && slot is { Owned: false, OfThis: true } && IsInput(value)))
             {

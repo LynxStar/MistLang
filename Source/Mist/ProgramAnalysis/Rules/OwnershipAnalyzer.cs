@@ -30,7 +30,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
             var graph = context.GraphOf(root);
             var owning = OwningMethod(root, context.Model.Clones);
             var flow = new OwnershipFlow(context, tiers, DeclaringBlocks(root.Root), WithScopes.Of(root.Root), Parents(root.Root), owning, LocalOwnership.For(root.Root),
-                self: ThisPlaces.Root(root.Member, root.Root, tiers), handOuts: HandOuts.For(root.Root, context));
+                self: ThisPlaces.Root(root.Member, root.Root, tiers), handOuts: RefusedLeaves.For(root.Root, context));
             flow.Judge(graph, flow.Entry(root));
 
             if(owning is { Body: { } body })
@@ -67,7 +67,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            if(child is ReturnStatement { Value: { } value } && !YieldsOwned(value, method, origins))
+            if(child is ReturnStatement { Value: { } value } && !YieldsOwned(value, method, origins) && !Refused(context, value))
             {
                 context.Report(ProgramAnalysisDiagnostics.OwnedReturnNotOwned, value.Node, [value], new NameValue(method.Name), new NameValue(Unowned(value, method)));
             }
@@ -76,11 +76,18 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
         }
     }
 
+    internal static bool Refused(AnalysisContext context, Expression value)
+    {
+        var refused = RefusedLeaves.For(context.RootOf(value) ?? value, context);
+        return refused.Contains(Unwrapped(value)) || LocalOwnership.For(context.RootOf(value) ?? value).Selected(value).All(refused.Contains);
+    }
+
     internal static bool YieldsOwned(Expression value, Method? method, Origins origins)
     {
         if((Origins.IsUnchangeable(value.Type) && !OwnedSlots.IsOwnedValue(value.Type))
             || (Unwrapped(value) is LocalReferenceExpression { Local: var parameter } && DeclarationTiers.RefusesParameter(parameter, OwnedSlots.Clones))
-            || ClrBoundary.RefusedResult(value, OwnedSlots.Clones))
+            || ClrBoundary.RefusedResult(value, OwnedSlots.Clones)
+            || (Unwrapped(value) is InvocationExpression { Signature: { } called } && DeclarationTiers.RefusesRefReturn(called)))
         {
             return true;
         }
@@ -99,8 +106,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
         {
             ThisExpression => method?.DeclaredThisTier == ThisTier.Owned,
             LocalReferenceExpression { Local: var receiver } when ReferenceEquals(receiver, ThisTiers.ExtensionReceiver(method)) => method?.DeclaredThisTier == ThisTier.Owned,
-            FieldReferenceExpression field => OwnedSlots.IsV2(field.Field) || IsOwnDrop(method),
-            MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => OwnedSlots.IsV2(found.Field) || IsOwnDrop(method),
+            FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult } => IsOwnDrop(method),
             _ => false,
         };
     }
@@ -114,28 +120,6 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
     {
         return method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: ConcreteType declaring }
             && (method.DeclaredThisTier == ThisTier.Owned || Substructural(declaring) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine);
-    }
-
-    internal static string? HeldByAnotherOwner(Expression value, Method? method)
-    {
-        return HeldBy(value, method, (field, _) => OwnedSlots.IsV2(field));
-    }
-
-    internal static string? HeldInSlot(Expression value, Method? method)
-    {
-        return HeldBy(value, method, OwnedSlots.IsOwned);
-    }
-
-    private static string? HeldBy(Expression value, Method? method, Func<Field, IMistType?, bool> owned)
-    {
-        var (field, receiver) = Unwrapped(value) switch
-        {
-            FieldReferenceExpression reference when owned(reference.Field, reference.Field.DeclaringType) => (reference.Field.Name, null),
-            MemberAccessExpression { Member: FieldResult found } access when owned(found.Field, access.Receiver.Type) => (found.Field.Name, access.Receiver),
-            _ => (null, null),
-        };
-
-        return field is not null && !(method?.DeclaredThisTier == ThisTier.Owned && receiver is null or ThisExpression) ? field : null;
     }
 
     internal static string Unowned(Expression value, Method? method = null)

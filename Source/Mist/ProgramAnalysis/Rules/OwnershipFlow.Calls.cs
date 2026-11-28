@@ -107,7 +107,7 @@ internal sealed partial class OwnershipFlow
         };
     }
 
-    private static bool Consumes(InvocationExpression invocation, ThisTiers tiers)
+    internal static bool Consumes(InvocationExpression invocation, ThisTiers tiers)
     {
         return invocation.Method is { } method && (tiers.Required(method) == ThisTier.Owned || IsDrop(invocation) || HandsOnThis(method));
     }

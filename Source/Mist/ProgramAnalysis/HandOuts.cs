@@ -211,7 +211,7 @@ internal static class HandOuts
         };
     }
 
-    private static HashSet<Expression> Captured(IEnumerable<object> nodes, AnalysisContext context)
+    internal static HashSet<Expression> Captured(IEnumerable<object> nodes, AnalysisContext context)
     {
         var captured = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
 

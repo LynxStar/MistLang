@@ -269,7 +269,7 @@ internal sealed partial class LocalOwnership
         return Least(expression, leaf => leaf switch
         {
             LocalReferenceExpression reference => Of(reference.Local),
-            FieldReferenceExpression field => OwnedSlots.IsV2(field.Field) ? ThisTier.Owned : ThisTier.None,
+            FieldReferenceExpression field => OwnedSlots.IsOwned(field.Field, field.Field.DeclaringType) ? ThisTier.Owned : ThisTier.None,
             _ => ThisTier.Owned,
         });
     }
@@ -297,9 +297,7 @@ internal sealed partial class LocalOwnership
             FieldReferenceExpression when !lending && Leased(leaf) => Capped(self),
             MemberAccessExpression { Receiver: var holder } when !lending && Leased(leaf) => Capped(Held(holder, lending)),
             LocalReferenceExpression or FieldReferenceExpression => Provided(leaf),
-            MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } when OwnedSlots.IsV2(field)
-                => lending && OwnedSlots.IsOwnedValue(leaf.Type) ? Held(receiver, lending) : Holder(receiver, lending),
-            MemberAccessExpression { Member: FieldResult } when !lending && Place.Of(leaf) is { } slot && OnNewSlot(slot) => Holder(((MemberAccessExpression)leaf).Receiver, lending),
+            MemberAccessExpression { Member: FieldResult } when !lending && Place.Of(leaf) is not null => Holder(((MemberAccessExpression)leaf).Receiver, lending),
             MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } when lending && OwnedSlots.IsOwned(field, receiver.Type)
                 && OwnedSlots.IsOwnedValue(leaf.Type) => Held(receiver, lending),
             MemberAccessExpression { Member: FieldResult } => lending && Unchangeable(leaf.Type) ? ThisTier.Owned : ThisTier.None,
@@ -332,6 +330,7 @@ internal sealed partial class LocalOwnership
             NewExpression creation => !Retains(creation),
             CloneExpression clone => !clone.IsPending,
             DefaultExpression or ReplaceExpression or TupleLiteralExpression => true,
+            CastExpression or ImplicitConversionExpression when CallArguments.Of(leaf, OwnedSlots.Clones) is [{ Converted: true }] => true,
             InvocationExpression call => CloneCalls.YieldsOwned(call) || (call.Signature is { } signature && DeclarationTiers.GivesOwned(signature))
                 || ClrBoundary.RefusedResult(call, OwnedSlots.Clones),
             _ => ClrBoundary.RefusedResult(leaf, OwnedSlots.Clones),
@@ -458,7 +457,7 @@ internal sealed partial class LocalOwnership
                             }
 
                             var needed = required[local] == ThisTier.Owned
-                                ? cloned ? ThisTier.None : source.IsRoot || !OnNewSlot(source) ? ThisTier.Owned : ThisTier.Borrowed
+                                ? cloned ? ThisTier.None : source.IsRoot ? ThisTier.Owned : ThisTier.Borrowed
                                 : source.IsRoot ? required[local] : ThisTier.Borrowed;
                             if(known < needed)
                             {
@@ -564,6 +563,7 @@ internal sealed partial class LocalOwnership
                 => HandOuts.Unproven(scrutinee.Type, bound.Type, OwnedSlots.Clones, interner: null),
             MemberAccessExpression { Member: PropertyResult } or PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression => true,
             InvocationExpression { Method: null } or ErrorExpression or UnresolvedExpression => true,
+            InvocationExpression { Signature: { } refused } when DeclarationTiers.RefusesRefReturn(refused) => true,
             LocalReferenceExpression { Local: var local } => DeclarationTiers.RefusesParameter(local, OwnedSlots.Clones),
             FieldReferenceExpression { Field: var field } => Undeclarable(field),
             MemberAccessExpression { Member: FieldResult { Field: var field } } => Undeclarable(field),
@@ -649,11 +649,6 @@ internal sealed partial class LocalOwnership
     private static bool Unchangeable(IMistType type)
     {
         return Origins.IsUnchangeable(type) && !OwnedSlots.IsOwnedValue(type);
-    }
-
-    private static bool OnNewSlot(Place place)
-    {
-        return place.Path.Any(field => !OwnedSlots.IsV2(field));
     }
 
     private static bool Exclusive(Expression expression)

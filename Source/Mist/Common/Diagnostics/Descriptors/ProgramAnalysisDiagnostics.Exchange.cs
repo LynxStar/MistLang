@@ -55,4 +55,25 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("name", SlotKind.Name), new Slot("declared", SlotKind.Type), new Slot("source", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic ExchangeOperandHoldsTheOther = new(
+        DiagnosticNumber.Mint("MIST0583"),
+        Title: "Exchange operand holds the other",
+        Template: "Cannot {action} '{first}' and '{second}': for an owned value neither operand may hold the other, or an object would own itself.",
+        Description: "An exchange of an owned value moves each operand's value into the other location. When one location is the other, or is reached through the value the other holds, the exchange would leave an object holding itself, or holding the location it was moved out of. Exchange two distinct locations that do not reach one another, or take the inner value into a local first.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("action", SlotKind.Enum), new Slot("first", SlotKind.Name), new Slot("second", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic MoveOutOfOwningSlot = new(
+        DiagnosticNumber.Mint("MIST0584"),
+        Title: "Move out of an owning slot",
+        Template: "Cannot {action} '{location}': a field or a 'borrowed ref' parameter is never left empty. Take its value with ':=', replace it with '=:', or copy it with 'Clone()'.",
+        Description: "An owned value leaves a field, or the location a 'borrowed ref' parameter lends, only by an exchange, which puts another value in its place in the same expression. A plain move would leave the location empty while its holder still names it. Take the value with ':=', which leaves the default behind, replace it with '=:', or pass a copy made with 'Clone()'. A type's own 'Drop()' consumes the whole object, so it may consume its fields.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("action", SlotKind.Enum), new Slot("location", SlotKind.Name)],
+        Related: [DiagnosticNumber.Mint("MIST0227")]);
 }

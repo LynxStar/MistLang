@@ -32,8 +32,7 @@ internal sealed partial class PurityFragments
             "pattern-binding-reassigned-keeps-its-scrutinee-origin" => PatternBindingReassignedKeepsItsScrutineeOrigin(),
             "ref-return-on-an-owned-receiver-points-into-a-frozen-argument" => RefReturnOnAnOwnedReceiverPointsIntoAFrozenArgument(),
             "newtype-copy-conversion-reads-mutable-storage-unjudged" => NewtypeCopyConversionReadsMutableStorage(),
-            "local-readonly-object-initializer-stores-unowned-into-owned-field" => LocalReadonlyObjectInitializer(fromThis: false),
-            "local-readonly-object-initializer-moves-its-own-owned-field" => LocalReadonlyObjectInitializer(fromThis: true),
+            "local-readonly-object-initializer-stores-unowned-into-owned-field" => LocalReadonlyObjectInitializer(),
             "type-pattern-unboxed-struct-copied-into-an-own-local" => TypePatternUnboxedStructCopiedIntoAnOwnLocal(),
             "readonly-struct-local-captured-by-a-pure-lambda-mutated-through-a-local-method" => ReadonlyStructLocalCapturedByAPureLambda(mutates: true),
             "readonly-struct-local-captured-by-a-pure-lambda-read-through-a-local-readonly-method" => ReadonlyStructLocalCapturedByAPureLambda(mutates: false),
@@ -199,14 +198,13 @@ internal sealed partial class PurityFragments
         return Judge(new PurityAnalyzer(), snap);
     }
 
-    private IReadOnlyList<Diagnostic> LocalReadonlyObjectInitializer(bool fromThis)
+    private IReadOnlyList<Diagnostic> LocalReadonlyObjectInitializer()
     {
         var holder = HandBuiltModel.Class("Holder");
         var items = Field(holder, "Items", box, ownership: OwnershipKind.Owned);
         var fresh = PureConstructor(holder);
         var ext = Input("ext", box, OwnershipKind.Borrowed);
-        Expression source = fromThis ? Access(new ThisExpression(Node(), holder), items, 37) : Ref(ext, 37);
-        var entry = new ObjectInitializerAssignment(Node(), "Items", source, box, member: new FieldResult(items, holder, []));
+        var entry = new ObjectInitializerAssignment(Node(), "Items", Ref(ext, 37), box, member: new FieldResult(items, holder, []));
         var wrap = new Method("Wrap", holder, [ext.Parameter!], LocalReadonly)
         {
             DeclaringType = holder,

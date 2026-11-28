@@ -398,7 +398,7 @@ internal sealed class FlowGraphBuilder
                 return current;
 
             case ReplaceExpression replace:
-                current = Expression(replace.Value, TargetParts(replace.Slot, current));
+                current = TargetParts(replace.Slot, Expression(replace.Value, current));
                 current.Steps.Add(Evaluate(replace.Slot));
                 current.Steps.Add(Evaluate(replace));
                 return current;

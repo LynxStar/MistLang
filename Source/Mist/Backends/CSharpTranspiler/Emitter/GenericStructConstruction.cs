@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 
@@ -19,7 +18,7 @@ internal static class GenericStructConstruction
         foreach(var slot in CloneDemand.Constructions(type).SelectMany(copy => copy.Slots))
         {
             var storage = slot.Storage;
-            var owned = storage.Field is { } field ? OwnedProvenance.IsOwned(field) : type.IsOwned;
+            var owned = storage.Field is { } field ? OwnedDeclarations.Holds(field) : type.IsOwned;
             if(!owned && ContainsParameter(TypeNameEmitter.Closed(storage.Type)))
             {
                 slots[storage.Member] = new OwnedCopySlot(storage, new OwnedCopy(storage.Type, OwnedCopyKind.Generic, [], []));

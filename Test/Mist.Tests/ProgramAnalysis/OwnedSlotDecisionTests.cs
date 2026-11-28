@@ -45,7 +45,7 @@ public sealed class OwnedSlotDecisionTests
     [InlineData("linear")]
     [InlineData("affine")]
     [InlineData("unmarked subclass")]
-    public void AnUnmarkedFieldOfANewlyOwnedTypeIsNoSlotTheOtherReadersSee(string shape)
+    public void AnUnmarkedFieldOfANewlyOwnedTypeIsASlotEveryReaderSees(string shape)
     {
         var (field, holder) = shape switch
         {
@@ -55,8 +55,7 @@ public sealed class OwnedSlotDecisionTests
         };
 
         Assert.True(OwnedSlots.IsOwned(field, holder, f.Clones()));
-        Assert.False(OwnedSlots.IsV2(field));
-        Assert.Equal(Origin.External, Origins.Through(Origin.Own, field, holder));
+        Assert.Equal(Origin.Own, Origins.Through(Origin.Own, field, holder));
     }
 
     [Theory]

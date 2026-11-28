@@ -1,7 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -52,9 +51,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
                     break;
 
                 case LocalDeclarationStatement { Initializer: { } initializer } declaration:
-                    var honoured = DeclarationTiers.Honoured(declaration.Local, context.Model.Clones);
-                    _ = JudgeExtraction(context, initializer, honoured, declaration.Local.IsRef);
-                    var required = honoured switch
+                    var required = DeclarationTiers.Honoured(declaration.Local, context.Model.Clones) switch
                     {
                         OwnershipKind.Borrowed => ThisTier.Borrowed,
                         OwnershipKind.Frozen => ThisTier.Frozen,
@@ -68,14 +65,9 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
                     break;
 
                 case AssignmentExpression { IsCoalescing: false } assignment:
-                    foreach(var (target, value) in Deconstructions.Pairs(assignment))
+                    foreach(var (target, _) in Deconstructions.Pairs(assignment))
                     {
                         JudgeSetter(context, tiers, target);
-
-                        if(target is LocalReferenceExpression { Local: var written })
-                        {
-                            _ = JudgeExtraction(context, value, written.IsRef ? OwnershipKind.Unrestricted : DeclarationTiers.Honoured(written, context.Model.Clones), byReference: false);
-                        }
                     }
 
                     break;
@@ -87,7 +79,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
             if(ChainedParameter(root) is { } chained)
             {
                 var argument = (Expression)root.Root;
-                JudgeArgument(context, tiers, argument, argument, chained, chained.Modifier);
+                JudgeArgument(context, tiers, argument, argument, chained);
             }
 
             if(root.Member is Method { DeclaredThisTier: { } declared } method && ReferenceEquals(root.Root, method.Body)
@@ -115,6 +107,11 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
     {
         if(ThisTiers.ReceiverOf(invocation) is { } receiver)
         {
+            if(OwnershipAnalyzer.Refused(context, receiver))
+            {
+                return;
+            }
+
             JudgeReceiver(context, tiers, invocation, receiver, receiver.Type, method.Name, tiers.Required(method));
         }
         else if(CallOperands.OnThis(invocation) && (method.DeclaringType ?? OwningType(context, invocation)) is { } declaring)
@@ -158,7 +155,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
         {
             null => ThisTiers.Source(context.MemberOf(at), context.RootOf(at), tiers),
             ThisExpression or FieldReferenceExpression => tiers.Provided(receiver, context.MemberOf(at), context.RootOf(at)),
-            MemberAccessExpression { Member: FieldResult { Field: var field } } access when OwnedSlots.IsV2(field) || OwnedSlots.IsOwned(field, access.Receiver.Type)
+            MemberAccessExpression { Member: FieldResult { Field: var field } } access when OwnedSlots.IsOwned(field, access.Receiver.Type)
                 => locals.Lends(receiver),
             _ => locals.Provided(receiver),
         };
@@ -191,16 +188,15 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
     private static void JudgeArguments(AnalysisContext context, ThisTiers tiers, Expression call, object? node = null)
     {
-        foreach(var (argument, parameter, taken) in CallArguments.Of(node ?? call, context.Model.Clones) ?? [])
+        foreach(var (argument, parameter) in CallArguments.Of(node ?? call, context.Model.Clones) ?? [])
         {
-            JudgeArgument(context, tiers, call, argument, parameter, taken);
+            JudgeArgument(context, tiers, call, argument, parameter);
         }
     }
 
-    private static void JudgeArgument(AnalysisContext context, ThisTiers tiers, Expression call, Expression argument, Parameter parameter, ParameterModifier taken)
+    private static void JudgeArgument(AnalysisContext context, ThisTiers tiers, Expression call, Expression argument, Parameter parameter)
     {
-        if(!JudgeExtraction(context, argument, taken.Ownership, taken.IsRef)
-            && PassedByBareRef(argument, parameter.Modifier, context.Model.Clones, context.RootOf(argument)) is var (kind, name))
+        if(PassedByBareRef(argument, parameter.Modifier, context.Model.Clones, context.RootOf(argument)) is var (kind, name))
         {
             context.Report(ProgramAnalysisDiagnostics.OwnedPassedByRef, argument.Node, [argument], new EnumValue(kind), new NameValue(name), new NameValue(parameter.Name));
         }
@@ -263,8 +259,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
     {
         var locals = LocalOwnership.For(context.RootOf(call) ?? call);
         if(required == ThisTier.None || !OwnedTypes.IsOwnedType(argument.Type, context.Model.Clones)
-            || (ThisTiers.IsValue(argument.Type) && !OwnedSlots.IsOwnedValue(argument.Type))
-            || (OwnedProvenance.SharedExtraction(argument) is { Holder: var holder } && !locals.IsReceiver(holder)))
+            || (ThisTiers.IsValue(argument.Type) && !OwnedSlots.IsOwnedValue(argument.Type)))
         {
             return;
         }
@@ -295,30 +290,6 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
         return parameter is { IsRef: true, IsReadonly: false, Ownership: OwnershipKind.Unrestricted };
     }
 
-    private static bool JudgeExtraction(AnalysisContext context, Expression value, OwnershipKind destination, bool byReference)
-    {
-        if(OwnedProvenance.SharedExtraction(value) is not var (field, holder))
-        {
-            return false;
-        }
-
-        if(LocalOwnership.For(context.RootOf(value) ?? value).Of(holder) > ThisTier.None)
-        {
-            return false;
-        }
-
-        var refused = byReference
-            || destination is OwnershipKind.Owned or OwnershipKind.Frozen or OwnershipKind.Borrowed
-            || (!ThisTiers.IsValue(field.Type) && !Origins.IsUnchangeable(field.Type)) || OwnedSlots.IsOwnedValue(field.Type);
-
-        if(refused)
-        {
-            context.Report(ProgramAnalysisDiagnostics.SharedExtract, value.Node, [value], new NameValue(field.Name), new NameValue(holder.Name));
-        }
-
-        return refused;
-    }
-
     internal static bool RefusesLend(Expression argument, ThisTier required, LocalOwnership? locals = null)
     {
         return !ThisTiers.IsValue(argument.Type) && (locals is not null ? locals.Provided(argument) < required
@@ -335,7 +306,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
         return receiver switch
         {
             LocalReferenceExpression { Local: var local } => Given(local) < required,
-            FieldReferenceExpression { Field: var field } => !OwnedSlots.IsV2(field) && required > ThisTier.None,
+            FieldReferenceExpression { Field: var field } => !OwnedSlots.IsOwned(field, field.DeclaringType) && required > ThisTier.None,
             _ => false,
         };
     }

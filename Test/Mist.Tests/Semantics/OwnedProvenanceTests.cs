@@ -59,6 +59,21 @@ public sealed class OwnedProvenanceTests
         Assert.Same(conversion, OwnedProvenance.At(NoClones, OwnershipKind.Owned, conversion));
     }
 
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AFieldReadIntoAnOwnedDestinationIsNeverCopiedButALeaseIs()
+    {
+        var gear = HandBuiltModel.OwnedClass("Gear");
+        gear.MethodsList.Add(new Method("Clone", gear, [], new MemberModifiers { IsOwned = true }) { DeclaringType = gear });
+        var holder = HandBuiltModel.OwnedClass("Holder");
+        var field = new Field("Main", gear, OwnershipKind.Unrestricted, default) { DeclaringType = holder };
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), holder), "Main", gear, member: new FieldResult(field, holder, []));
+        var lease = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("g", gear) { Ownership = OwnershipKind.Borrowed });
+
+        Assert.Same(read, OwnedProvenance.At(NoClones, OwnershipKind.Owned, read));
+        Assert.Same(lease, Assert.IsType<CloneExpression>(OwnedProvenance.At(NoClones, OwnershipKind.Owned, lease)).Source);
+    }
+
     [Theory]
     [Trait("Tier", "2")]
     [InlineData("clone-through", null)]

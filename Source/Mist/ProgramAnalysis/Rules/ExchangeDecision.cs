@@ -12,7 +12,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// that does: the operand must be named from this scope, so a path is followed down to the local, parameter,
 /// <c>this</c> or type it starts from. Two operands are the same location only when that follows from their
 /// shape alone, a ref local read as the location it was bound to: an index is compared only when both are one
-/// literal or one local.
+/// literal or one local. One operand holds another when the other is reached through a field or an element of it.
 /// </summary>
 internal static class ExchangeDecision
 {
@@ -53,6 +53,33 @@ internal static class ExchangeDecision
             (MemberAccessExpression { Member: FieldResult a, Receiver: ThisExpression }, FieldReferenceExpression b) => ReferenceEquals(a.Field, b.Field),
             (IndexExpression a, IndexExpression b) when IsElement(a) && IsElement(b) => SameIndex(a.Index, b.Index, referent) && SameLocation(a.Receiver, b.Receiver, referent),
             _ => false,
+        };
+    }
+
+    public static bool Holds(Expression holder, Expression held, Func<LocalVariable, Expression?>? referent = null)
+    {
+        referent ??= _ => null;
+        var current = Normalized(held, referent);
+
+        while(Receiver(current) is { } receiver)
+        {
+            current = Normalized(receiver, referent);
+            if(SameLocation(holder, current, referent))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static Expression? Receiver(Expression operand)
+    {
+        return operand switch
+        {
+            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver } => receiver,
+            IndexExpression element when IsElement(element) => element.Receiver,
+            _ => null,
         };
     }
 

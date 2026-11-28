@@ -17,7 +17,6 @@ public sealed class SameCallOwnershipTests
     [InlineData("readonly-ref-then-borrowed", "MIST0229")]
     [InlineData("receiver-then-owned-argument", "MIST0229")]
     [InlineData("borrowing-receiver-then-frozen-argument", "MIST0229")]
-    [InlineData("owned-field-then-holder", "MIST0234")]
     public void ALaterOperandMeetsWhatAnEarlierOneInTheSameCallTook(string caseName, string expected)
     {
         var diagnostic = Assert.Single(new CallBoundaryFragments().SameCall(caseName));

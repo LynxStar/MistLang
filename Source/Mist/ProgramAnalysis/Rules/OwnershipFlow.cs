@@ -111,7 +111,7 @@ internal sealed partial class OwnershipFlow(
             if(ForeignMembers.Taken(target.ParametersList[i], target, argument, OwnedSlots.Clones).Ownership == OwnershipKind.Owned
                 && !DeclarationTiers.Refuses(target.ParametersList[i], target, OwnedSlots.Clones))
             {
-                state = MovedSources(argument, HandOuts.For(argument, context), locals, self).Where(Tracked)
+                state = MovedSources(argument, RefusedLeaves.For(argument, context), locals, self).Where(Tracked)
                     .Aggregate(state, (current, source) => current with { Moved = current.Moved.SetItem(source, new Moved(argument, Dropped: false)) });
             }
         }
@@ -232,14 +232,9 @@ internal sealed partial class OwnershipFlow(
                 return Tracked(Place.Of(target.Local)) ? BindValue(state, target.Local, compound, compound, assignment: true) : state;
 
             case { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }:
-                return Written(state, step.Node, [.. Exchanges.Stores(step.Node).Select(store => (store.Target, store.Value, (Expression?)null))], coalescing: false);
+                return Overlaps(step.Node) ? state : Written(state, step.Node, [.. Exchanges.Stores(step.Node).Select(store => (store.Target, store.Value, (Expression?)null))], coalescing: false);
 
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }:
-                if(LocalStoragePath.Of(compound.Target) is { Receiver: not null } written)
-                {
-                    state = state with { Moved = state.Moved.Remove(Place.Of(written.Local)) };
-                }
-
                 return Stored(state, compound.Target, compound);
 
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }:
@@ -254,18 +249,11 @@ internal sealed partial class OwnershipFlow(
             case { Kind: FlowStepKind.Evaluate, Node: InvocationExpression invocation }:
                 state = Refreshed(MoveArguments(state, invocation), invocation);
 
-                if(ReceiverPlaces(invocation) is { Count: > 0 } receivers)
+                if(Consumes(invocation))
                 {
-                    foreach(var held in receivers.Where(Tracked))
+                    foreach(var held in ReceiverPlaces(invocation).Where(Tracked))
                     {
-                        if(Consumes(invocation))
-                        {
-                            state = state with { Moved = Without(state.Moved, held).SetItem(held, new Moved(invocation.Node, IsDrop(invocation))) };
-                        }
-                        else if(invocation.Method is { } method)
-                        {
-                            state = Settle(state, held, method);
-                        }
+                        state = state with { Moved = Without(state.Moved, held).SetItem(held, new Moved(invocation.Node, IsDrop(invocation))) };
                     }
                 }
 
@@ -393,13 +381,6 @@ internal sealed partial class OwnershipFlow(
         return Tracked(place)
             ? state with { Moved = Without(state.Moved, place).SetItem(place, new Moved(at, Dropped: false)) }
             : state;
-    }
-
-    private State Settle(State state, Place held, Method method)
-    {
-        var touched = tiers.FieldUses(method).Keys.Where(field => Place.Holds(field, held.Type)).Select(held.Child).ToList();
-
-        return state with { Moved = state.Moved.RemoveRange(state.Moved.Keys.Where(moved => touched.Exists(child => child.Equals(moved) || child.IsAncestorOf(moved)))) };
     }
 
     private static State Forget(State state, LocalVariable local)

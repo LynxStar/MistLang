@@ -1,5 +1,5 @@
 using Mist.ProgramAnalysis;
-using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.Tests.Helpers;
@@ -75,6 +75,6 @@ public sealed class OrdinaryBaseDecisionTests
         holder.BaseType = declaring == "unmarked subclass of an owned type" ? f.Engine : null;
         var field = new Field("Part", f.Counter, OwnershipKind.Owned, default) { DeclaringType = holder };
 
-        Assert.Equal(owned, OwnedProvenance.IsOwned(field));
+        Assert.Equal(owned, OwnedDeclarations.Holds(field));
     }
 }

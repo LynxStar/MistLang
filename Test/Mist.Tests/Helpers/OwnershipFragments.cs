@@ -43,7 +43,7 @@ internal sealed class OwnershipFragments
 
         if(name.StartsWith("this-tier-", StringComparison.Ordinal)
             || name is "frozen-to-borrowed-parameter" or "readonly-ref-to-frozen-parameter"
-                or "unrestricted-to-borrowed-parameter" or "unrestricted-to-frozen-parameter" or "shared-extract")
+                or "unrestricted-to-borrowed-parameter" or "unrestricted-to-frozen-parameter")
         {
             return Tiers(name);
         }
@@ -309,13 +309,6 @@ internal sealed class OwnershipFragments
         if(name == "this-tier-mismatch-bare-field")
         {
             receiver = new FieldReferenceExpression(HandBuiltModel.Node(), new Field("Main", engine, default, default));
-        }
-
-        if(name == "shared-extract")
-        {
-            var access = new MemberAccessExpression(HandBuiltModel.Node(37), new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("car", engine)), "Front", engine,
-                member: new FieldResult(new Field("Front", engine, OwnershipKind.Owned, default) { DeclaringType = engine }, engine, []));
-            return model.Analyze(new TierAnalyzer(), new LocalDeclarationStatement(new LocalVariable("f", engine) { Ownership = OwnershipKind.Owned }, access));
         }
 
         if(name.EndsWith("-parameter", StringComparison.Ordinal) && !name.StartsWith("this-tier-", StringComparison.Ordinal))

@@ -175,6 +175,7 @@ internal sealed partial class OwnershipFlow
         {
             LocalReferenceExpression { Local: { Parameter.Modifier: var modifier } parameter } when modifier.IsRef || modifier.Direction == ByRefDirection.Out
                 => $"in parameter '{parameter.Name}', which its caller holds",
+            LocalReferenceExpression { Local: { IsRef: true } alias } when referent(alias) is { } slot && ThisTiers.OwnedSlot(slot) is not null => null,
             LocalReferenceExpression { Local: { IsRef: true } alias } when referent(alias) is { } storage and not LocalReferenceExpression
                 => $"in '{alias.Name}', which refers to {(Spelled(storage) is { } path ? $"'{path}'" : "storage outside this scope")}",
             LocalReferenceExpression or TupleLiteralExpression => null,

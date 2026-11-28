@@ -63,17 +63,6 @@ public sealed class BareRefRefusalTests
         Assert.Empty(f.Analyze(new TierAnalyzer(), body, owner, member));
     }
 
-    [Fact]
-    public void AnOwnedFieldThroughAnUnrestrictedParentStaysASharedExtraction()
-    {
-        var p = new LocalVariable("p", f.Holder);
-        var body = HandBuiltModel.Block(Declare(p, Fresh(f.Holder)), Pass("Keep", "ref", Access(Ref(p), f.Kept, 37)));
-
-        var diagnostic = Assert.Single(f.Analyze(new TierAnalyzer(), body));
-
-        Assert.Equal("MIST0233", diagnostic.Number.Value);
-    }
-
     private (Block Body, MistType? Owner, object? Member) Program(string program)
     {
         var b = new LocalVariable("b", f.Box) { Ownership = OwnershipKind.Owned };

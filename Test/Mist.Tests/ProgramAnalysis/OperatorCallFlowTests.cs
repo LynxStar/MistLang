@@ -108,7 +108,7 @@ public sealed class OperatorCallFlowTests
     }
 
     [Fact]
-    public void APlainOwnedTypesDropReturningItsFieldStaysRefused()
+    public void APlainOwnedTypesDropReturningItsFieldIsAMoveOutOfIt()
     {
         var drop = new Method("Drop", f.Engine, [], DeclarationFragments.Public with { IsOwned = true })
         {
@@ -117,9 +117,10 @@ public sealed class OperatorCallFlowTests
         };
         f.Dog.MethodsList.Add(drop);
 
-        var diagnostic = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), drop.Body, [f.Dog], f.Dog, drop));
+        var diagnostic = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), drop.Body, [f.Dog], f.Dog, drop)
+            .Concat(f.Model.Analyze(new SlotMoveAnalyzer(), drop.Body, [f.Dog], f.Dog, drop)));
 
-        Assert.Equal("MIST0263", diagnostic.Number.Value);
+        Assert.Equal("MIST0584", diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
     }
 
@@ -150,7 +151,7 @@ public sealed class OperatorCallFlowTests
     }
 
     [Fact]
-    public void AnotherMemberReturningAFieldOfThisOwnedStaysRefused()
+    public void AnotherMemberReturningAFieldOfThisOwnedIsAMoveOutOfIt()
     {
         var take = new Method("Take", f.Engine, [], DeclarationFragments.Public with { IsOwned = true })
         {
@@ -159,9 +160,10 @@ public sealed class OperatorCallFlowTests
         };
         f.Rig.MethodsList.Add(take);
 
-        var diagnostic = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), take.Body, [f.Rig], f.Rig, take));
+        var diagnostic = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), take.Body, [f.Rig], f.Rig, take)
+            .Concat(f.Model.Analyze(new SlotMoveAnalyzer(), take.Body, [f.Rig], f.Rig, take)));
 
-        Assert.Equal("MIST0263", diagnostic.Number.Value);
+        Assert.Equal("MIST0584", diagnostic.Number.Value);
     }
 
     private static Parameter Declared(string name, IMistType type, OwnershipKind ownership)

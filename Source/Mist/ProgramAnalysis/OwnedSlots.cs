@@ -1,6 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -12,9 +11,7 @@ namespace Mist.ProgramAnalysis;
 /// <summary>
 /// Which fields are Owning_Slots (ownership-v3 Requirement 1.5, owned-fields Requirement 3): every instance field of
 /// an Owned_Type, read off the declaration and its bases, and every element of an owned tuple, which needs the holder
-/// because a tuple's element fields declare no type. Ownership rules call <see cref="IsOwned(Field, IMistType?)"/>;
-/// purity, readonly inference, lifetimes, clone derivation and emission keep <see cref="IsV2"/>, the field
-/// modifiers ownership-v2 read, so widening the slots changes no rule outside ownership.
+/// because a tuple's element fields declare no type.
 /// </summary>
 internal static class OwnedSlots
 {
@@ -28,12 +25,7 @@ internal static class OwnedSlots
     public static bool IsOwned(Field field, IMistType? holder, CloneDerivation clones)
     {
         return !field.Modifiers.IsStatic
-            && (IsV2(field) || OwnedDeclarations.IsOwned(field.DeclaringType) || ElementOf(field, holder, clones));
-    }
-
-    public static bool IsV2(Field field)
-    {
-        return OwnedProvenance.IsOwned(field);
+            && (OwnedDeclarations.IsOwned(field.DeclaringType) || ElementOf(field, holder, clones));
     }
 
     public static bool IsOwned(Expression target)

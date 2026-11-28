@@ -122,6 +122,7 @@ internal sealed partial class Origins
             InvocationExpression { Signature.Modifiers.IsRef: true } or IndexExpression { Indexer.Modifiers.IsRef: true }
                 or MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: true } }
                 or PropertyReferenceExpression { Property.Modifiers.IsRef: true } => OfReferent(expression),
+            CastExpression or ImplicitConversionExpression when CallArguments.Of(expression, OwnedSlots.Clones) is [{ Converted: true }] => Origin.Own,
             ImplicitConversionExpression { Operator: null } conversion => Of(conversion.Operand),
             ImplicitConversionExpression { Operator: { } called } conversion when OwnedProvenance.Yields(called) => OfOwnedConversion(called, conversion.Operand),
             CastExpression { Operator: null } cast => Narrows(cast.Operand.Type, cast.Type) ? Origin.External : Of(cast.Operand),
@@ -129,7 +130,7 @@ internal sealed partial class Origins
             AsExpression converted => Narrows(converted.Operand.Type, converted.Type) ? Origin.External : Of(converted.Operand),
             SpreadExpression spread => Of(spread.Operand),
             AssignmentExpression assignment => Of(assignment.Value),
-            ReplaceExpression replace => Of(replace.Slot),
+            ReplaceExpression replace => OwnedSlots.IsOwnedValue(replace.Slot.Type) ? Origin.Own : Of(replace.Slot),
             CoalesceExpression coalesce => Worst(Of(coalesce.Left), Of(coalesce.Right)),
             SwitchExpression chosen => chosen.Arms.Select(arm => Of(arm.Result)).Aggregate(Origin.Own, Worst),
             LocalReferenceExpression local => OfLocal(local.Local),
@@ -155,7 +156,7 @@ internal sealed partial class Origins
             return IsView(field.Type) ? Origin.External : holder;
         }
 
-        return OwnedSlots.IsV2(field) && (holderType is null || !ThisTiers.IsValue(holderType)) ? holder : Origin.External;
+        return OwnedSlots.IsOwned(field, holderType ?? field.DeclaringType) && (holderType is null || !ThisTiers.IsValue(holderType)) ? holder : Origin.External;
     }
 
     public static Origin Through(Origin holder, Property property)
@@ -415,8 +416,8 @@ internal sealed partial class Origins
     {
         return Unwrapped(referent) switch
         {
-            FieldReferenceExpression field => OwnedSlots.IsV2(field.Field),
-            MemberAccessExpression { Member: FieldResult found } => OwnedSlots.IsV2(found.Field),
+            FieldReferenceExpression field => OwnedSlots.IsOwned(field.Field, field.Field.DeclaringType),
+            MemberAccessExpression { Member: FieldResult found } access => OwnedSlots.IsOwned(found.Field, access.Receiver.Type),
             MemberAccessExpression { Member: PropertyResult { Property.Modifiers: var modifiers } } => modifiers.IsRef,
             PropertyReferenceExpression { Property.Modifiers: var modifiers } => modifiers.IsRef,
             InvocationExpression { Signature.Modifiers.IsRef: true } or IndexExpression { Indexer.Modifiers.IsRef: true } => true,

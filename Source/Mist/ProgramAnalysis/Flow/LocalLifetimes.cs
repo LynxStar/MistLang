@@ -412,6 +412,15 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
                 break;
 
+            case { Kind: FlowStepKind.Evaluate, Node: CastExpression or ImplicitConversionExpression }
+                when CallArguments.Of(step.Node, OwnedSlots.Clones) is [{ Taken.Ownership: OwnershipKind.Owned, Argument: var converted }]:
+                foreach(var (source, at) in Moves(converted, state))
+                {
+                    yield return (source, false, at);
+                }
+
+                break;
+
             case { Kind: FlowStepKind.Evaluate, Node: NewExpression creation }:
                 foreach(var passed in Passed(creation.Arguments, creation.Constructor?.ParametersList, creation.Constructor, state))
                 {
@@ -450,7 +459,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
     private static bool Keeps(Field field)
     {
-        return !field.Modifiers.IsStatic && (OwnedSlots.IsV2(field) || IsHeld(field.Type));
+        return !field.Modifiers.IsStatic && (OwnedSlots.IsOwned(field, field.DeclaringType) || IsHeld(field.Type));
     }
 
     private IEnumerable<(object, bool, Expression)> Passed(

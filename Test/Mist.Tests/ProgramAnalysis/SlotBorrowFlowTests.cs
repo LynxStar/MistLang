@@ -157,12 +157,16 @@ public sealed class SlotBorrowFlowTests
     }
 
     [Fact]
-    public void AnUnclonableSlotLeaseIsNotMovedIntoAnOwnedParameter()
+    public void AnUnclonableSlotLeaseMovedIntoAnOwnedParameterIsOneMoveOutOfTheSlot()
     {
         var t = Bound(Slot("t", f.Ticket));
         var keep = Static("Keep", f.Void, Tiered("k", f.Ticket, OwnershipKind.Owned));
+        var body = HandBuiltModel.Block(Run(Pass(keep, Ref(t, 37))));
 
-        Assert.Contains(Flow(Run(Pass(keep, Ref(t, 37)))), found => found.Number.Value == "MIST0264" && Assert.IsType<SourceRange>(found.Location).Offset == 37);
+        var found = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body).Concat(f.Model.Analyze(new SlotMoveAnalyzer(), body)));
+
+        Assert.Equal("MIST0584", found.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(found.Location).Offset);
     }
 
     [Fact]

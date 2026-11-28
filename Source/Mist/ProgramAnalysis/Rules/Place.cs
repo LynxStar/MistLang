@@ -91,8 +91,7 @@ internal sealed class Place : IEquatable<Place>
 
     public static bool Holds(Field field, IMistType? holder)
     {
-        return (OwnedSlots.IsV2(field) && !field.Modifiers.IsStatic && !ThisTiers.IsValue(field.Type) && !Origins.IsUnchangeable(field.Type))
-            || (OwnedSlots.IsOwned(field, holder) && OwnedSlots.IsOwnedValue(field.Type));
+        return OwnedSlots.IsOwned(field, holder) && OwnedSlots.IsOwnedValue(field.Type);
     }
 
     public static bool HoldsPath(IMistType? root, IEnumerable<Field> path)

@@ -36,11 +36,6 @@ internal sealed partial class OwnershipFlow
                 continue;
             }
 
-            if(LocalStoragePath.Of(target) is { Receiver: not null } storage)
-            {
-                state = state with { Moved = state.Moved.Remove(Place.Of(storage.Local)) };
-            }
-
             state = Stored(state, target, value);
         }
 
@@ -80,6 +75,11 @@ internal sealed partial class OwnershipFlow
 
     private void JudgeStores(FlowGraph graph, State state, object node, IReadOnlyList<(Expression Target, Expression Value, Expression? Operand)> stores)
     {
+        if(Overlaps(node))
+        {
+            return;
+        }
+
         var call = CallScope(state);
 
         foreach(var operand in Operands(stores))
@@ -123,9 +123,15 @@ internal sealed partial class OwnershipFlow
         }
     }
 
+    private bool Overlaps(object node)
+    {
+        return node is SwapExpression swap && OwnedSlots.IsOwnedValue(swap.Left.Type) && (ExchangeDecision.SameLocation(swap.Left, swap.Right, Aliased)
+            || ExchangeDecision.Holds(swap.Left, swap.Right, Aliased) || ExchangeDecision.Holds(swap.Right, swap.Left, Aliased));
+    }
+
     private Place? SelfMove(object node, Expression target, Expression value)
     {
-        if(node is not ReplaceExpression && target is not LocalReferenceExpression { Local.IsRef: false })
+        if(node is SwapExpression || (node is not ReplaceExpression && target is not LocalReferenceExpression { Local.IsRef: false }))
         {
             return null;
         }

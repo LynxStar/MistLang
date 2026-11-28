@@ -21,9 +21,7 @@ internal sealed class CallBoundaryFragments
     private readonly ClassType text;
     private readonly ClassType unit;
     private readonly Field n;
-    private readonly Field left;
     private readonly Constructor cellConstructor;
-    private readonly Constructor pairConstructor;
     private readonly Method keep;
     private readonly Method count;
     private readonly Method print;
@@ -38,9 +36,9 @@ internal sealed class CallBoundaryFragments
         text = model.Type("String");
         unit = model.Type("Void");
         n = Field(cell, "N", integer);
-        left = Field(pair, "Left", cell, OwnershipKind.Owned);
+        _ = Field(pair, "Left", cell, OwnershipKind.Owned);
         cellConstructor = Constructor(cell);
-        pairConstructor = Constructor(pair);
+        _ = Constructor(pair);
         keep = new Method("Keep", unit, [new Parameter("c", cell)], new MemberModifiers { IsStatic = true, IsClrProjected = true }) { DeclaringType = probe };
         count = Static("Count", unit, null, new Parameter("n", integer));
         print = Static("Print", unit, null, new Parameter("s", text));
@@ -79,7 +77,6 @@ internal sealed class CallBoundaryFragments
     public IReadOnlyList<Diagnostic> SameCall(string name)
     {
         var c = Owned("c", cell);
-        var p = Owned("p", pair);
         var fresh = Declare(c, New(cell, cellConstructor));
         var owned = new ParameterModifier(false, false, OwnershipKind.Owned);
         var borrowed = new ParameterModifier(false, false, OwnershipKind.Borrowed);
@@ -105,8 +102,6 @@ internal sealed class CallBoundaryFragments
             "receiver-then-owned-argument" => Receiver(c, fresh, ThisTier.None, owned),
             "borrowing-receiver-then-frozen-argument" => Receiver(c, fresh, ThisTier.Borrowed, frozen),
             "receiver-then-frozen-argument" => Receiver(c, fresh, ThisTier.None, frozen),
-            "owned-field-then-holder" =>
-                Body(Declare(p, New(pair, pairConstructor)), Run(Call(Static("Split", unit, null, new Parameter("a", cell, owned), new Parameter("b", pair)), null, 0, Access(Ref(p), left), Ref(p, 37)))),
             "borrowed-then-returned-then-moved" => Body(fresh, Run(Call(borrow, null, 0, Ref(c))), Run(Call(borrow, null, 0, Ref(c))), Run(Call(take, null, 0, Ref(c)))),
             _ => throw new ArgumentException($"no same-call fragment named '{name}'", nameof(name)),
         };

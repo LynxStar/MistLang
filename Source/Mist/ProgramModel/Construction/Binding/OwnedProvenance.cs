@@ -12,9 +12,9 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// <summary>
 /// Where an owned position gets its value, and what to do when the source does not already own one.
 /// An owned reference promises an INDEPENDENT value, so a source that something else still holds has to
-/// be copied -- otherwise the two names alias and mutating either is visible through the other. An
-/// owned field read through a shared holder is the same promise seen from the other side (owned-fields
-/// Requirement 2.3): the holder cannot give the field away, so what it hands out is a copy.
+/// be copied -- otherwise the two names alias and mutating either is visible through the other. A field is never
+/// copied for an owned destination: the move out of it is refused (ownership-v3 Requirement 9.1), and the copy is
+/// written as <c>Clone()</c>. A local whose tier is inferred may still take a pending one.
 /// </summary>
 internal static class OwnedProvenance
 {
@@ -43,7 +43,7 @@ internal static class OwnedProvenance
                     : source;
         }
 
-        return (target == OwnershipKind.Owned && !Owns(source)) || SharedExtraction(source, clones) is not null
+        return target == OwnershipKind.Owned && !Owns(source) && (into is not null || !ReadsField(source))
             ? Pending(new CloneExpression(source.Node, source), into, clones)
             : source
             ;
@@ -65,6 +65,11 @@ internal static class OwnedProvenance
         }
 
         return new CloneExpression(clone.Node, clone.Source, clone.CopiesOwnedFields) { PendingInto = into };
+    }
+
+    private static bool ReadsField(Expression source)
+    {
+        return Unwrapped(source) is FieldReferenceExpression { Field.Modifiers.IsStatic: false } or MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } };
     }
 
     private static Expression Unwrapped(Expression expression)
@@ -133,24 +138,6 @@ internal static class OwnedProvenance
     public static bool IsOwnedSlot(Field field, IMistType? holder, CloneDerivation clones)
     {
         return OwnedSlots.IsOwned(field, holder, clones);
-    }
-
-    public static bool IsOwned(Field field)
-    {
-        return !field.Modifiers.IsStatic
-            && (field.DeclaringType is { Modifiers.IsOwned: true }
-                || ((field.Ownership == OwnershipKind.Owned || field.Modifiers.IsOwned) && OwnedDeclarations.IsOwned(field.DeclaringType)));
-    }
-
-    public static (Field Field, LocalVariable Holder)? SharedExtraction(Expression source, CloneDerivation? clones = null)
-    {
-        return source is MemberAccessExpression
-        {
-            Receiver: LocalReferenceExpression { Local: { Ownership: OwnershipKind.Unrestricted, IsRef: false } holder },
-            Member: FieldResult { Field: var field },
-        } && IsOwned(field) && !LocalOwnership.IsCandidate(holder, clones ?? OwnedSlots.Clones)
-            ? (field, holder)
-            : null;
     }
 
     /// <summary>

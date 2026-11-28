@@ -317,8 +317,8 @@ internal sealed partial class ReadonlyInference(Func<object, Promise>? inferred 
     {
         var owned = target switch
         {
-            FieldReferenceExpression field => OwnedSlots.IsV2(field.Field),
-            MemberAccessExpression { Member: FieldResult found } => OwnedSlots.IsV2(found.Field),
+            FieldReferenceExpression field => OwnedSlots.IsOwned(field.Field, field.Field.DeclaringType),
+            MemberAccessExpression { Member: FieldResult found } access => OwnedSlots.IsOwned(found.Field, access.Receiver.Type),
             LocalReferenceExpression { Local.IsRef: true } local => origins.ReferentOf(local.Local) is { } referent && origins.IsOwnedSlot(referent),
             InvocationExpression { Signature.Modifiers.IsRef: true } => true,
             _ => false,
@@ -331,7 +331,7 @@ internal sealed partial class ReadonlyInference(Func<object, Promise>? inferred 
     {
         var owned = entry.Member switch
         {
-            FieldResult found => OwnedSlots.IsV2(found.Field),
+            FieldResult found => OwnedSlots.IsOwned(found.Field, found.Field.DeclaringType),
             _ => false,
         };
 

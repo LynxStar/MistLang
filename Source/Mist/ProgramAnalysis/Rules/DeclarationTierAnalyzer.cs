@@ -55,6 +55,10 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
                     new NameValue(DeclarationTiers.ValidTiers(site.Kind)));
                 break;
 
+            case TierFault.RefReturnOfOwnedValue:
+                context.Report(ProgramAnalysisDiagnostics.RefReturnOfOwnedValue, at, [], new NameValue(site.Name), DiagnosticSnapshot.Type(site.Type));
+                break;
+
             case TierFault.ResultNotOwned:
                 context.Report(ProgramAnalysisDiagnostics.ResultNotOwned, at, [], new NameValue(site.Name), DiagnosticSnapshot.Type(site.Type));
                 break;

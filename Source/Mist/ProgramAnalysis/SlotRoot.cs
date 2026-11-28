@@ -38,7 +38,8 @@ internal sealed record SlotRoot(
         var place = OwnershipAnalyzer.Unwrapped(SlotBorrowArguments.Location(location));
         var reading = new Reading(OwnershipFlow.Spelled(place) ?? "the argument", locals, tiers, member, root);
 
-        if(StorageLocations.NotALocation(place) is not null || ReadonlyStorage.Of(place, member, leaseRoots: true) is not null)
+        if(StorageLocations.NotALocation(place) is not null || ReadonlyStorage.Of(place, member, leaseRoots: true) is not null
+            || (place is InvocationExpression { Signature: { } refused } && DeclarationTiers.RefusesRefReturn(refused)))
         {
             return new SlotRoot(SlotStart.Computed, reading.Spelled, null, Copyable: false, [], Silent: true);
         }

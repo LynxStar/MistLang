@@ -13,7 +13,8 @@ namespace Mist.ProgramAnalysis;
 /// its declaration's initializer. A call stands for each place its callee's <c>return ref</c> statements name,
 /// with the callee's <c>this</c> read as the call's receiver and a parameter the callee never assigns read as its
 /// argument, through nested ref locals and calls; a place under the caller's own <c>this</c> has no root. A callee
-/// with no body here, or storage the caller cannot name, contributes nothing.
+/// with no body here, one whose <c>ref</c> result <see cref="DeclarationTiers"/> refuses, or storage the caller cannot
+/// name, contributes nothing.
 /// </summary>
 internal static class RefAliases
 {
@@ -65,7 +66,7 @@ internal static class RefAliases
 
     private static IEnumerable<Aliased> Returned(InvocationExpression call, Method method, Frame frame, ImmutableHashSet<object> visiting)
     {
-        if(method.Body is not { } body || visiting.Contains(method))
+        if(method.Body is not { } body || visiting.Contains(method) || DeclarationTiers.RefusesRefReturn(method))
         {
             return [];
         }

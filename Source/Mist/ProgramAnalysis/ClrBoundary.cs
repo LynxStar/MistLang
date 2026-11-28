@@ -136,7 +136,7 @@ internal static class ClrBoundary
         {
             foreach(var pair in CallArguments.Of(node, clones) ?? [])
             {
-                if(pair.Taken != pair.Parameter.Modifier && Obligation(Source(pair.Argument).Type))
+                if(pair.Taken != pair.Parameter.Modifier && !pair.Converted && Obligation(Source(pair.Argument).Type))
                 {
                     var callee = CallArguments.Callee(node);
                     yield return new Obligation(pair.Argument, Source(pair.Argument).Type, Discipline(pair.Argument), pair.Parameter.Name, callee?.Name ?? "a .NET member");

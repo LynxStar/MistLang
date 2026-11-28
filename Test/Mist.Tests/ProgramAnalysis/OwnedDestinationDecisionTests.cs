@@ -138,37 +138,6 @@ public sealed class OwnedDestinationDecisionTests
     }
 
     [Theory]
-    [InlineData(OwnershipKind.Unrestricted, "owned-parameter", true)]
-    [InlineData(OwnershipKind.Unrestricted, "owned-binding", false)]
-    [InlineData(OwnershipKind.Owned, "owned-parameter", false)]
-    public void OnlyAnOwnedBindingMayTakeAValueOutOfAnOwnedFieldOfASharedParent(OwnershipKind parent, string destination, bool refused)
-    {
-        var car = Owned("Car");
-        var front = Field(car, "Front", box, OwnershipKind.Owned);
-        var make = new Constructor(car.Name, car, [], Public) { DeclaringType = car, Body = HandBuiltModel.Block() };
-        car.ConstructorsList.Add(make);
-        declared.Add(car);
-        var holding = new LocalVariable("car", car) { Ownership = parent };
-        var taken = new MemberAccessExpression(HandBuiltModel.Node(37), Ref(holding), front.Name, box, member: new FieldResult(front, car, []));
-        var method = Method("Run", Public, HandBuiltModel.Block(
-            new LocalDeclarationStatement(holding, new NewExpression(HandBuiltModel.Node(), car, [], make, [], [])),
-            destination == "owned-binding"
-                ? new LocalDeclarationStatement(new LocalVariable("mine", box) { Ownership = OwnershipKind.Owned }, taken)
-                : new ExpressionStatement(Call(Taker(), taken))));
-
-        var findings = Judge(method.Body!, method);
-
-        if(refused)
-        {
-            AssertRefused(Assert.Single(findings), "owned parameter 'value'", "owned field 'Front' still holds it, and only an owned binding may take a value out of one");
-        }
-        else
-        {
-            Assert.Empty(findings);
-        }
-    }
-
-    [Theory]
     [InlineData(false, "Kept")]
     [InlineData(true, "Copy")]
     public void ACastCopyingADerivedCloneNamesTheOperandWhenItCannotBeCopiedAndOtherwiseTheTarget(bool operandCopies, string named)
@@ -271,14 +240,6 @@ public sealed class OwnedDestinationDecisionTests
         chaining.ChainArgumentsList.AddRange(arguments);
         holder.ConstructorsList.AddRange([target, chaining]);
         return (chaining, arguments[0]);
-    }
-
-    private Method Taker()
-    {
-        var value = new Parameter("value", box, new ParameterModifier(false, false, OwnershipKind.Owned));
-        var take = new Method("Take", unit, [value], Public with { IsStatic = true }) { DeclaringType = holder };
-        holder.MethodsList.Add(take);
-        return take;
     }
 
     private Method Method(string name, MemberModifiers modifiers, Block? body, params LocalVariable[] inputs)

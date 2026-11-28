@@ -142,7 +142,7 @@ public sealed class ThisRootFlowTests
     [Theory]
     [InlineData("a bare field")]
     [InlineData("a path through this")]
-    public void AConsumingCallOnAnOwnedFieldIsJudgedAgainstWhatThisProvides(string receiver)
+    public void AConsumingCallOnAnOwnedFieldIsOneMoveOutOfIt(string receiver)
     {
         var burn = f.Method(f.Engine, "Burn", ThisTier.Owned);
         Expression field = receiver == "a bare field" ? new FieldReferenceExpression(HandBuiltModel.Node(), f.First) : Access(This(f.Rig), f.First);
@@ -150,10 +150,10 @@ public sealed class ThisRootFlowTests
         var lends = f.Body(f.Rig, "N", null, Run(CallOn(new FieldReferenceExpression(HandBuiltModel.Node(), f.First), f.Rev)));
         using var entered = Entered(f.Rig, f.Engine);
 
-        var refused = Assert.Single(Tiers(consumes.Body!, consumes));
-        Assert.Equal("MIST0231", refused.Number.Value);
-        Assert.Contains("provides borrowed access", refused.Message, StringComparison.Ordinal);
-        Assert.Empty(Tiers(lends.Body!, lends));
+        var refused = Assert.Single(Tiers(consumes.Body!, consumes).Concat(f.Model.Analyze(new SlotMoveAnalyzer(), consumes.Body!, member: consumes)));
+        Assert.Equal("MIST0584", refused.Number.Value);
+        Assert.Contains("Cannot consume", refused.Message, StringComparison.Ordinal);
+        Assert.Empty(Tiers(lends.Body!, lends).Concat(f.Model.Analyze(new SlotMoveAnalyzer(), lends.Body!, member: lends)));
     }
 
     [Theory]

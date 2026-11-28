@@ -1,0 +1,132 @@
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.OwnedSlotFragments;
+
+namespace Mist.Tests.ProgramAnalysis;
+
+/// <summary>
+/// ownership-v3 Requirement 8.3, 8.4, 8.5 and 8.7 over hand-built bodies: an exchange of an owned value takes from and
+/// writes Owning_Slots only, neither operand holds the other, and the value a replace yields is owned. Each refusal is
+/// the one complaint every exchange and ownership rule makes.
+/// </summary>
+[Trait("Tier", "2")]
+public sealed class ExchangeOwnershipRefusalTests
+{
+    private readonly OwnedSlotFragments f = new();
+    private readonly ClassType node = Class("Node", new MemberModifiers { IsOwned = true });
+    private readonly UnionType optional;
+    private readonly Field next;
+
+    public ExchangeOwnershipRefusalTests()
+    {
+        optional = new UnionType([node, f.Void]);
+        next = Hold(node, "Next", optional);
+    }
+
+    [Fact]
+    public void AReplaceOfABorrowedBindingsOwnLocationIsRefusedOnce()
+    {
+        var s = Bound(Parameter("s", node, OwnershipKind.Borrowed));
+        var mine = Local("mine", node, OwnershipKind.Owned);
+        var steal = f.Body(f.Rig, "Steal", null, Declare(mine, new ReplaceExpression(HandBuiltModel.Node(37), Ref(s, 37), New(node), node)));
+
+        var refused = Assert.Single(Everything(steal));
+
+        Assert.Equal("MIST0576", refused.Number.Value);
+        Assert.StartsWith("Cannot replace 's'", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("a field with itself")]
+    [InlineData("a local with itself")]
+    [InlineData("a holder with a field of its own")]
+    public void ASwapWhoseOperandsOverlapIsRefusedOnce(string shape)
+    {
+        var a = Local("a", optional, OwnershipKind.Owned);
+        var holder = Hold(f.Rig, "H", optional);
+        var (left, right, statements) = shape switch
+        {
+            "a field with itself" => ((Expression)Access(This(f.Rig), holder), (Expression)Access(This(f.Rig), holder), Array.Empty<Statement>()),
+            "a local with itself" => (Ref(a), Ref(a), [Declare(a, New(node))]),
+            _ => (Ref(a), Access(Ref(a), next), [Declare(a, New(node))]),
+        };
+        var swap = new SwapExpression(HandBuiltModel.Node(37), left, right, f.Void);
+        var member = f.Body(f.Rig, "M", ThisTier.Borrowed, [.. statements, Run(swap)]);
+
+        var refused = Assert.Single(Everything(member));
+
+        Assert.Equal("MIST0583", refused.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+    }
+
+    [Fact]
+    public void ATakeIntoAFieldOfItsOwnSourceIsRefusedOnce()
+    {
+        var cur = Local("cur", optional, OwnershipKind.Owned);
+        var take = new ReplaceExpression(HandBuiltModel.Node(), Ref(cur), new DefaultExpression(HandBuiltModel.Node(), optional), optional, isTake: true);
+        var into = new AssignmentExpression(HandBuiltModel.Node(37), Access(Ref(cur), next), take, optional);
+        var member = f.Body(f.Rig, "M", ThisTier.Borrowed, Declare(cur, New(node)), Run(into));
+
+        var refused = Assert.Single(Everything(member));
+
+        Assert.Equal("MIST0583", refused.Number.Value);
+    }
+
+    [Theory]
+    [InlineData("a take of a field into an owned binding")]
+    [InlineData("a replace returned owned")]
+    [InlineData("a replace through a borrowed ref parameter")]
+    public void AnExchangeOfAnOwningSlotYieldsAnOwnedValue(string shape)
+    {
+        var head = Hold(f.Rig, "Head", optional);
+        var s = Bound(Parameter("s", node, OwnershipKind.Borrowed, isRef: true));
+        Method member;
+        switch(shape)
+        {
+            case "a take of a field into an owned binding":
+                var take = new ReplaceExpression(HandBuiltModel.Node(), Access(This(f.Rig), head), new DefaultExpression(HandBuiltModel.Node(), optional), optional, isTake: true);
+                member = f.Body(f.Rig, "Push", ThisTier.Borrowed, Declare(Local("rest", optional, OwnershipKind.Owned), take));
+                break;
+            case "a replace returned owned":
+                member = new Method("Rotate", optional, [], DeclarationFragments.Public with { IsOwned = true })
+                {
+                    DeclaringType = f.Rig,
+                    DeclaredThisTier = ThisTier.Borrowed,
+                    Body = DeclarationFragments.Returning(new ReplaceExpression(HandBuiltModel.Node(), Access(This(f.Rig), head), New(node), optional)),
+                };
+                f.Rig.MethodsList.Add(member);
+                break;
+            default:
+                member = f.Body(f.Rig, "Rotate", null, Declare(Local("old", node, OwnershipKind.Owned), new ReplaceExpression(HandBuiltModel.Node(), Ref(s), New(node), node)));
+                break;
+        }
+
+        Assert.Empty(Everything(member));
+    }
+
+    [Fact]
+    public void AReplaceOfAnOwningSlotWithALeaseIsRefusedOnceAsAnUnownedValue()
+    {
+        var head = Hold(f.Rig, "Head", node);
+        var lent = Bound(Parameter("lent", node, OwnershipKind.Borrowed));
+        var member = f.Body(f.Rig, "M", ThisTier.Borrowed, Declare(Local("old", node, OwnershipKind.Owned), new ReplaceExpression(HandBuiltModel.Node(), Access(This(f.Rig), head), Ref(lent, 37), node)));
+
+        var refused = Assert.Single(Everything(member));
+
+        Assert.Equal("MIST0264", refused.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+    }
+
+    private IReadOnlyList<Diagnostic> Everything(Method member)
+    {
+        IProgramAnalyzer[] analyzers = [new ExchangeAnalyzer(), new OwnershipAnalyzer(), new SlotMoveAnalyzer(), new TierAnalyzer(), new HandOutAnalyzer(), new TierInferenceAnalyzer()];
+        return [.. analyzers.SelectMany(analyzer => f.Model.Analyze(analyzer, member.Body!, [.. f.Types, node], f.Rig, member))];
+    }
+}

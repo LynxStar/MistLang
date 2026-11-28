@@ -23,12 +23,6 @@ internal sealed class OwnedFieldFragments
     private readonly Field right;
     private readonly Field name;
     private readonly Constructor engineConstructor;
-    private readonly Method readLeft;
-    private readonly Method readRight;
-    private readonly Method writeLeft;
-    private readonly Method consume;
-    private readonly Method show;
-    private readonly Method takeEngine;
     private readonly LocalVariable p;
 
     public OwnedFieldFragments()
@@ -44,12 +38,12 @@ internal sealed class OwnedFieldFragments
         name = Field(pair, "Name", model.Type("String"), OwnershipKind.Owned);
         _ = Field(pair, "Count", integer);
         pair.ConstructorsList.Add(new Constructor("Pair", pair, [], default) { DeclaringType = pair, Body = HandBuiltModel.Block() });
-        readLeft = Method(pair, "ReadLeft", integer, DeclarationFragments.Returning(Access(Access(This(pair), left), n)));
-        readRight = Method(pair, "ReadRight", integer, DeclarationFragments.Returning(Access(new FieldReferenceExpression(Node(), right), n)));
-        writeLeft = Method(pair, "WriteLeft", unit, HandBuiltModel.Block(new ExpressionStatement(Assign(Access(This(pair), left), Fresh()))));
-        consume = Static("Consume", new Parameter("p", pair, new ParameterModifier(false, false, OwnershipKind.Owned)));
-        show = Static("Show", new Parameter("p", pair));
-        takeEngine = Static("TakeEngine", new Parameter("e", engine, new ParameterModifier(false, false, OwnershipKind.Owned)));
+        _ = Method(pair, "ReadLeft", integer, DeclarationFragments.Returning(Access(Access(This(pair), left), n)));
+        _ = Method(pair, "ReadRight", integer, DeclarationFragments.Returning(Access(new FieldReferenceExpression(Node(), right), n)));
+        _ = Method(pair, "WriteLeft", unit, HandBuiltModel.Block(new ExpressionStatement(Assign(Access(This(pair), left), Fresh()))));
+        _ = Static("Consume", new Parameter("p", pair, new ParameterModifier(false, false, OwnershipKind.Owned)));
+        _ = Static("Show", new Parameter("p", pair));
+        _ = Static("TakeEngine", new Parameter("e", engine, new ParameterModifier(false, false, OwnershipKind.Owned)));
         p = new LocalVariable("p", pair) { Ownership = OwnershipKind.Owned };
     }
 
@@ -69,44 +63,6 @@ internal sealed class OwnedFieldFragments
 
         switch(fragment)
         {
-            case "owned-field-move-then-read":
-                statements.Add(Declare(Owned("taken"), Access(Ref(p), left)));
-                statements.Add(ReadLeftN(37));
-                break;
-            case "owned-field-move-then-sibling-read":
-                statements.Add(Declare(Owned("taken"), Access(Ref(p), left)));
-                statements.Add(Declare(new LocalVariable("k", integer), Access(Access(Ref(p), right), n)));
-                break;
-            case "owned-field-move-then-whole-move":
-                statements.Add(Declare(Owned("taken"), Access(Ref(p), left)));
-                statements.Add(Run(Call(consume, Ref(p, 37))));
-                break;
-            case "owned-field-move-then-whole-read":
-                statements.Add(Declare(Owned("taken"), Access(Ref(p), left)));
-                statements.Add(Run(Call(show, Ref(p, 37))));
-                break;
-            case "owned-field-move-then-restore-then-whole-move":
-                statements.Add(Declare(Owned("taken"), Access(Ref(p), left)));
-                statements.Add(Run(Assign(Access(Ref(p), left), Fresh())));
-                statements.Add(Run(Call(consume, Ref(p))));
-                break;
-            case "owned-field-move-then-method-reading-it":
-                statements.Add(Declare(Owned("taken"), Access(Ref(p), left)));
-                statements.Add(Run(CallOn(readLeft, Ref(p), 37)));
-                break;
-            case "owned-field-move-then-method-reading-sibling":
-                statements.Add(Declare(Owned("taken"), Access(Ref(p), left)));
-                statements.Add(Run(CallOn(readRight, Ref(p))));
-                break;
-            case "owned-field-move-then-method-writing-it":
-                statements.Add(Declare(Owned("taken"), Access(Ref(p), left)));
-                statements.Add(Run(CallOn(writeLeft, Ref(p), 37)));
-                statements.Add(ReadLeftN(0));
-                break;
-            case "owned-field-move-into-owned-parameter-then-read":
-                statements.Add(Run(Call(takeEngine, Access(Ref(p), left))));
-                statements.Add(ReadLeftN(37));
-                break;
             case "owned-field-frozen-then-write":
                 statements.Add(Declare(Frozen("f", engine), Access(Ref(p), left)));
                 statements.Add(Run(Assign(Access(Ref(p), left, 37), Fresh())));
@@ -135,33 +91,9 @@ internal sealed class OwnedFieldFragments
                 statements.Add(Declare(new LocalVariable("b", engine) { Ownership = OwnershipKind.Borrowed }, Access(Ref(p), left)));
                 statements.Add(Declare(new LocalVariable("k", integer), Access(Access(Ref(p), right), n)));
                 break;
-            case "owned-field-moved-in-one-branch-then-read":
-                statements.Add(new IfStatement(Condition(), HandBuiltModel.Block(Run(Call(takeEngine, Access(Ref(p), left)))), null));
-                statements.Add(ReadLeftN(37));
-                break;
-            case "owned-field-moved-inside-loop":
-                statements.Add(new WhileStatement(Condition(), HandBuiltModel.Block(Run(Call(takeEngine, Access(Ref(p), left, 37))))));
-                break;
-            case "owned-field-moved-in-loop-and-restored":
-                statements.Add(new WhileStatement(Condition(), HandBuiltModel.Block(
-                    Run(Call(takeEngine, Access(Ref(p), left))),
-                    Run(Assign(Access(Ref(p), left), Fresh())))));
-                break;
-            case "owned-field-moved-while-holder-frozen":
-                statements.Add(Declare(Frozen("f", pair), Ref(p)));
-                statements.Add(Declare(Owned("t"), Access(Ref(p), left, 37)));
-                break;
-            case "owned-field-read-into-unrestricted-then-read":
-                statements.Add(Declare(new LocalVariable("alias", engine), Access(Ref(p), left)));
-                statements.Add(ReadLeftN(37));
-                break;
             case "owned-field-cloned-into-owned-then-read":
                 statements.Add(Declare(Owned("c"), new CloneExpression(Node(), Access(Ref(p), left))));
                 statements.Add(ReadLeftN(37));
-                break;
-            case "owned-field-readonly-ref-then-move":
-                statements.Add(Declare(new LocalVariable("r", engine) { IsRef = true, IsReadonly = true }, Access(Ref(p), left)));
-                statements.Add(Declare(Owned("m"), Access(Ref(p), left, 37)));
                 break;
             case "owned-string-field-read-then-read":
                 statements.Add(Declare(new LocalVariable("s", name.Type), Access(Ref(p), name)));
@@ -207,25 +139,11 @@ internal sealed class OwnedFieldFragments
 
         switch(fragment)
         {
-            case "shared-extract-frozen":
-                statements.Add(Declare(Frozen("f", engine), Access(Ref(car), left, 37)));
-                break;
-            case "shared-extract-unrestricted-nonclonable":
-                statements.Add(Declare(new LocalVariable("f", engine), Access(Ref(car), left, 37)));
-                break;
             case "shared-extract-unrestricted-string":
                 statements.Add(Declare(new LocalVariable("s", name.Type), Access(Ref(car), name, 37)));
                 break;
-            case "shared-extract-into-owned-parameter":
-                statements.Add(Run(Call(takeEngine, Access(Ref(car), left, 37))));
-                break;
             case "shared-extract-cloned":
                 statements.Add(Declare(new LocalVariable("f", engine), new CloneExpression(Node(), Access(Ref(car), left, 37))));
-                break;
-            case "shared-extract-by-assignment":
-                var f = new LocalVariable("f", engine);
-                statements.Add(Declare(f, Fresh()));
-                statements.Add(Run(Assign(Ref(f), Access(Ref(car), left, 37))));
                 break;
             default:
                 throw new ArgumentException($"no shared-extract fragment named '{fragment}'", nameof(fragment));
@@ -252,11 +170,6 @@ internal sealed class OwnedFieldFragments
     private NewExpression Fresh()
     {
         return new NewExpression(Node(), engine, [], engineConstructor, [], []);
-    }
-
-    private Expression Condition()
-    {
-        return HandBuiltModel.Literal(model.Type("Boolean"));
     }
 
     private Method Static(string method, params Parameter[] parameters)
@@ -307,12 +220,6 @@ internal sealed class OwnedFieldFragments
     {
         var callee = new MethodReferenceExpression(Node(), method);
         return new InvocationExpression(Node(), callee, arguments, method.ReturnType, method, [.. method.ParametersList.Select(parameter => parameter.Type)]);
-    }
-
-    private static InvocationExpression CallOn(Method method, Expression receiver, int offset = 0)
-    {
-        var callee = new MemberAccessExpression(Node(), receiver, method.Name, method.ReturnType);
-        return new InvocationExpression(Node(offset), callee, [], method.ReturnType, method, []);
     }
 
     private static LocalReferenceExpression Ref(LocalVariable local, int offset = 0)

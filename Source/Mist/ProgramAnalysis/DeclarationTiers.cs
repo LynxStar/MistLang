@@ -33,6 +33,7 @@ internal enum TierFault
     LeaseField,
     TierOnOrdinaryType,
     ParameterNeedsTier,
+    RefReturnOfOwnedValue,
     ResultNotOwned,
 }
 
@@ -83,6 +84,11 @@ internal static class DeclarationTiers
             return TierFault.ParameterNeedsTier;
         }
 
+        if(site is { Kind: SiteKind.Return, Tier.Tier: Tier.Ref or Tier.ReadonlyRef } && OwnedTypes.IsOwnedValue(site.Type, clones))
+        {
+            return TierFault.RefReturnOfOwnedValue;
+        }
+
         if(site is { Kind: SiteKind.Return or SiteKind.CastResult, IsAsync: false, Tier.Tier: Tier.None or Tier.Borrowed or Tier.Frozen }
             && OwnedTypes.IsOwnedValue(site.Type, clones))
         {
@@ -110,7 +116,13 @@ internal static class DeclarationTiers
 
     public static bool GivesOwned(Method method)
     {
-        return method.Modifiers.IsOwned || method.ReturnOwnership == OwnershipKind.Owned || Refuses(method, OwnedSlots.Clones);
+        return method.Modifiers.IsOwned || method.ReturnOwnership == OwnershipKind.Owned || (Refuses(method, OwnedSlots.Clones) && !RefusesRefReturn(method));
+    }
+
+    public static bool RefusesRefReturn(Method method)
+    {
+        var declared = method.SourceDeclaration ?? method;
+        return declared.DeclarationNode is not null && Judge(DeclarationSites.Result(declared), OwnedSlots.Clones) == TierFault.RefReturnOfOwnedValue;
     }
 
     public static OwnershipKind Honoured(LocalVariable local, CloneDerivation clones)

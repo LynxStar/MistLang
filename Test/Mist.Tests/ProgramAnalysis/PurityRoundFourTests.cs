@@ -104,12 +104,6 @@ public sealed class PurityRoundFourTests
     }
 
     [Fact]
-    public void LocalReadonlyObjectInitializerMovesItsOwnOwnedField()
-    {
-        Refused("local-readonly-object-initializer-moves-its-own-owned-field", StoresUnowned, "held by the owned field 'Items'");
-    }
-
-    [Fact]
     public void TypePatternUnboxedStructCopiedIntoAnOwnLocal()
     {
         Refused("type-pattern-unboxed-struct-copied-into-an-own-local", ReadsMutable, "boxed in 'b'");

@@ -45,7 +45,7 @@ internal static class OwnedDestinations
         switch(node)
         {
             case LocalDeclarationStatement { Local: var local, Initializer: { } value } when Owned(local) || InferredOwned(context, local, value):
-                Require(context, value, $"owned binding '{local.Name}'", method, origins, extracts: true);
+                Require(context, value, $"owned binding '{local.Name}'", method, origins);
                 break;
 
             case LocalDeclarationStatement { Local: var local, Initializer: { } value }:
@@ -58,8 +58,12 @@ internal static class OwnedDestinations
                     Require(context, operand, "the deconstruction that takes it apart", method, origins);
                 }
 
-                foreach(var (target, value, operand) in node is AssignmentExpression assignment
-                    ? Deconstructions.Elements(assignment) : Exchanges.Stores(node).Select(store => (store.Target, store.Value, (Expression?)null)))
+                foreach(var (target, value, operand) in node switch
+                {
+                    AssignmentExpression assignment => Deconstructions.Elements(assignment),
+                    ReplaceExpression replace => [(replace.Slot, replace.Value, null)],
+                    _ => [],
+                })
                 {
                     if(operand is not null)
                     {
@@ -70,11 +74,11 @@ internal static class OwnedDestinations
                     }
                     else if(target is LocalReferenceExpression { Local: var local } && (Owned(local) || InferredOwned(context, local, value)))
                     {
-                        Require(context, value, $"owned binding '{local.Name}'", method, origins, extracts: true);
+                        Require(context, value, $"owned binding '{local.Name}'", method, origins);
                     }
                     else
                     {
-                        if(target is LocalReferenceExpression { Local: var lease })
+                        if(target is LocalReferenceExpression { Local: var lease } && node is AssignmentExpression)
                         {
                             RequireOwner(context, lease, value, consumed: false);
                         }
@@ -100,7 +104,7 @@ internal static class OwnedDestinations
                     {
                         if(InferredOwned(context, deconstruction.Targets[i], taken.Elements[i]))
                         {
-                            Require(context, taken.Elements[i], $"owned binding '{deconstruction.Targets[i].Name}'", method, origins, extracts: true);
+                            Require(context, taken.Elements[i], $"owned binding '{deconstruction.Targets[i].Name}'", method, origins);
                         }
                     }
                 }
@@ -116,7 +120,7 @@ internal static class OwnedDestinations
                 break;
 
             case CompoundAssignmentExpression { Target: LocalReferenceExpression { Local: var local } } compound when Owned(local):
-                Require(context, compound, $"owned binding '{local.Name}'", method, origins, extracts: true);
+                Require(context, compound, $"owned binding '{local.Name}'", method, origins);
                 break;
 
             case CompoundAssignmentExpression compound when !storesJudgedByPurity && Destination(compound.Target, origins) is { } destination:
@@ -279,7 +283,7 @@ internal static class OwnedDestinations
         AnalysisContext context, IReadOnlyList<CallArgument> arguments, Method? method, Origins origins)
     {
         foreach(var (argument, parameter) in arguments.Where(pair => pair.Taken.Ownership == OwnershipKind.Owned
-            && (pair.Taken == pair.Parameter.Modifier ? !pair.Parameter.IsFlattened : !ClrBoundary.Obligation(pair.Argument.Type))))
+            && (pair.Taken == pair.Parameter.Modifier || pair.Converted ? !pair.Parameter.IsFlattened : !ClrBoundary.Obligation(pair.Argument.Type))))
         {
             Require(context, argument, $"owned parameter '{parameter.Name}'", method, origins);
         }
@@ -334,8 +338,13 @@ internal static class OwnedDestinations
         };
     }
 
-    private static void Require(AnalysisContext context, Expression value, string destination, Method? method, Origins origins, bool extracts = false)
+    private static void Require(AnalysisContext context, Expression value, string destination, Method? method, Origins origins)
     {
+        if(OwnershipAnalyzer.Refused(context, value))
+        {
+            return;
+        }
+
         var locals = LocalOwnership.For(context.RootOf(value) ?? value);
         value = locals.Effective(value);
         var localSource = Unwrapped(value) as LocalReferenceExpression;
@@ -358,13 +367,6 @@ internal static class OwnedDestinations
             context.Report(
                 ProgramAnalysisDiagnostics.OwnedSourceNotOwned, value.Node, [value], new NameValue(destination),
                 new NameValue(OwnershipAnalyzer.Unowned(value, method) + WhyNotCloned(context, value.Type)));
-        }
-        else if(!extracts && !OwnedTypes.IsCopyable(value.Type, context.Model.Clones) && OwnershipAnalyzer.HeldInSlot(value, method) is { } field
-            && Place.Of(Unwrapped(value)) is not { IsRoot: false })
-        {
-            context.Report(
-                ProgramAnalysisDiagnostics.OwnedSourceNotOwned, value.Node, [value], new NameValue(destination),
-                new NameValue($"owned field '{field}' still holds it, and only an owned binding may take a value out of one"));
         }
         else if(Unwrapped(value) is LocalReferenceExpression { Local: var local } && !OwnershipAnalyzer.Tracked(local) && !(LocalOwnership.IsCandidate(local) && locals.Of(local) == ThisTier.Owned) && !locals.OwnsBinding(local)
             && !(locals.IsReceiver(local) && locals.Of(local) == ThisTier.Owned) && OwnershipFlow.Changeable(local.Type))

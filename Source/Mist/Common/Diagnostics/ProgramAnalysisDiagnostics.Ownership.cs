@@ -62,16 +62,6 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("member", SlotKind.Name), new Slot("declared", SlotKind.Enum), new Slot("required", SlotKind.Enum), new Slot("receiver", SlotKind.Name)]);
 
-    public static readonly MistDiagnostic SharedExtract = new(
-        DiagnosticNumber.Mint("MIST0233"),
-        Title: "Extract through shared binding",
-        Template: "Cannot extract owned field '{field}' through unrestricted binding '{holder}': extracting from an owned field requires an owned binding to its holder.",
-        Description: "Moving an owned field out of its holder leaves the holder partially empty, which is sound only when the binding to the holder is owned, and this binding is unrestricted. Hold the owner through an owned binding first, or clone the field instead of extracting it.",
-        Category: DiagnosticCategory.Own,
-        Policy: PolicyClass.Fixed,
-        DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("field", SlotKind.Name), new Slot("holder", SlotKind.Name)]);
-
     public static readonly MistDiagnostic CompositeState = new(
         DiagnosticNumber.Mint("MIST0234"),
         Title: "Composite state conflict",
@@ -533,7 +523,7 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("kind", SlotKind.Enum), new Slot("name", SlotKind.Name), new Slot("parameter", SlotKind.Name)],
-        Related: [IncompatibleLend.Number, SharedExtract.Number]);
+        Related: [IncompatibleLend.Number]);
 
     public static readonly MistDiagnostic StaticOwnedField = new(
         DiagnosticNumber.Mint("MIST0510"),

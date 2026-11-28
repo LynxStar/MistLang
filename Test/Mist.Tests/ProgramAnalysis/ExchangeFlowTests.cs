@@ -11,7 +11,7 @@ public sealed class ExchangeFlowTests
     private readonly HandBuiltRefinements h = new();
 
     [Fact]
-    public void AReplaceEvaluatesTheSlotsPartsThenTheValueThenReadsTheSlotThenStores()
+    public void AReplaceEvaluatesTheValueThenTheSlotsPartsThenReadsTheSlotThenStores()
     {
         var items = HandBuiltRefinements.Local(h.Sequence(), "items");
         var position = Call("Next");
@@ -21,7 +21,7 @@ public sealed class ExchangeFlowTests
 
         var evaluated = Evaluated(replace);
 
-        Assert.Equal(Order(evaluated, items, position, value, slot, replace).Order(), Order(evaluated, items, position, value, slot, replace));
+        Assert.Equal(Order(evaluated, value, items, position, slot, replace).Order(), Order(evaluated, value, items, position, slot, replace));
         _ = Assert.Single(evaluated, node => ReferenceEquals(node, slot));
         _ = Assert.Single(evaluated, node => ReferenceEquals(node, position));
     }

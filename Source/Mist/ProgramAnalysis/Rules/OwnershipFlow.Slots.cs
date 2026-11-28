@@ -32,6 +32,11 @@ internal sealed partial class OwnershipFlow
 
             if(Lives(call, place, lent, inCall: true) && Lives(state, place, lent, inCall: false))
             {
+                if(JudgeGuardEnds(place, argument, Action.SlotBorrow))
+                {
+                    break;
+                }
+
                 continue;
             }
 

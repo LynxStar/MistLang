@@ -1392,7 +1392,7 @@ internal static partial class BodyEmitter
             case AssignmentExpression assignment:
                 if(assignment.Target is LocalReferenceExpression assigned)
                 {
-                    writer.Append(LocalNames.Of(assigned.Local));
+                    writer.Append(Spelled(assigned));
                 }
                 else
                 {
@@ -1566,7 +1566,7 @@ internal static partial class BodyEmitter
                 break;
 
             case LocalReferenceExpression localRef:
-                writer.Append(LocalNames.Of(localRef.Local));
+                writer.Append(OwnerSpelling(localRef, localRef.Local) ?? LocalNames.Of(localRef.Local));
 
                 if(localRef.IsNarrowed
                     && OptionalUnion.IsOptional(TypeNameEmitter.Closed(localRef.Local.Type))
@@ -1833,9 +1833,12 @@ internal static partial class BodyEmitter
     private static void EmitIsPattern(
         IsPatternExpression isPattern, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        var entering = EnteringTests(isPattern) + HoistingTests(isPattern);
         if(TypeNameEmitter.Closed(isPattern.Scrutinee.Type) is UnionType union && !OptionalUnion.IsOptional(union))
         {
+            writer.Append(entering.Length > 0 ? "(" : "");
             EmitUnionNarrowing(isPattern, union, writer, diagnostics);
+            writer.Append(entering.Length > 0 ? $"{entering})" : "");
             return;
         }
 
@@ -1846,7 +1849,6 @@ internal static partial class BodyEmitter
         }
 
         var (patternText, hoisted) = RenderPattern(isPattern.Pattern, diagnostics);
-        var entering = EnteringTests(isPattern);
 
         // Parenthesized only when there are hoisted tests to need it, so an `is` without them keeps the
         // shape and the precedence the surrounding expression was emitted against. With them the whole
@@ -2040,7 +2042,7 @@ internal static partial class BodyEmitter
         if(arm.Guard is { } guard)
         {
             writer.Append(hoisted.Count > 0 ? " && " : " when ");
-            EmitSubExpression(guard, GetPrecedence(BinaryOperatorKind.LogicalAnd), writer, diagnostics);
+            EmitKept(arm, () => EmitSubExpression(guard, GetPrecedence(BinaryOperatorKind.LogicalAnd), writer, diagnostics), writer);
         }
 
         if(EnteringTests(arm) is { Length: > 0 } entering)

@@ -106,7 +106,7 @@ internal static partial class BodyEmitter
     private static string Target(CompoundAssignmentExpression compound, DiagnosticBag diagnostics)
     {
         return compound.Target is LocalReferenceExpression local
-            ? LocalNames.Of(local.Local)
+            ? Spelled(local)
             : RenderAt(compound.Target, PostfixPrecedence, diagnostics);
     }
 

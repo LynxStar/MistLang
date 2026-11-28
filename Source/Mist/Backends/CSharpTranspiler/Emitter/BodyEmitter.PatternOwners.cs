@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -7,10 +8,8 @@ using Mist.ProgramModel.Model.Expressions;
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// A pattern variable that owns what it binds (ownership-v3 Requirements 10.2 and 10.3) takes it from the holder's flag where
-/// its region is entered, through <c>MistOwnership.Handing</c>, which leaves the holder owning nothing; until then the holder
-/// still owns the value, so a test or guard that fails leaves it where it was. The variable releases what it still owns where
-/// its region ends, clearing its flag first, since a loop enters the region again.
+/// Lowers <see cref="LifetimeOwners.Bind"/>'s hand-off: <c>MistOwnership.Handing</c> moves the holder's flag to the variable's,
+/// and every release clears its flag first, since a loop enters the region again.
 /// </summary>
 internal static partial class BodyEmitter
 {
@@ -54,7 +53,8 @@ internal static partial class BodyEmitter
             }
 
             var from = LifetimeLowering.FlagOf(taken.Holder);
-            var to = LifetimeLowering.Flag(binding, owned: false, writer);
+            var hoisted = LifetimeLowering.HeldAs(binding);
+            var to = hoisted is null ? LifetimeLowering.Flag(binding, owned: false, writer) : LifetimeLowering.FlagOf(binding);
             if(to is not null || from is not null)
             {
                 writer.WriteLine($"{LifetimeLowering.Handing(to, from)};");
@@ -62,7 +62,7 @@ internal static partial class BodyEmitter
 
             if(plan.ReleaseOf(binding) is not LifetimeRelease.None)
             {
-                held.Add((to, OwnerRelease(to, LocalNames.Of(binding), binding)));
+                held.Add((to, OwnerRelease(to, hoisted ?? LocalNames.Of(binding), binding)));
             }
         }
 
@@ -91,6 +91,58 @@ internal static partial class BodyEmitter
         }
 
         return tests;
+    }
+
+    private static string HoistingTests(IsPatternExpression test)
+    {
+        var tests = "";
+        foreach(var site in PatternBindings.Sites([test]))
+        {
+            if(LifetimeLowering.HeldAs(site.Binding) is { } held && !(LifetimeLowering.Active.Bound.TryGetValue(test, out var entering) && entering.Contains(site.Binding)))
+            {
+                tests += $" && MistOwnership.Bound({LocalNames.Of(site.Binding)}, out {held})";
+            }
+        }
+
+        return tests;
+    }
+
+    internal static string Spelled(LocalReferenceExpression reference)
+    {
+        return OwnerSpelling(reference, reference.Local) ?? LocalNames.Of(reference.Local);
+    }
+
+    private static string? OwnerSpelling(Expression reference, LocalVariable local)
+    {
+        var plan = LifetimeLowering.Active;
+        var name = LifetimeLowering.HeldAs(local);
+        if(!plan.HandOffs.TryGetValue(reference, out var binding) || !plan.Taken.TryGetValue(binding, out var taken))
+        {
+            return name;
+        }
+
+        return LifetimeLowering.HandingRef(name ?? LocalNames.Of(binding), LifetimeLowering.FlagOf(binding), LifetimeLowering.FlagOf(taken.Holder));
+    }
+
+    private static void EmitKept(SwitchArm arm, Action guard, CSharpWriter writer)
+    {
+        var plan = LifetimeLowering.Active;
+        var kept = plan.Bound.TryGetValue(arm, out var entering)
+            ? entering.Where(binding => plan.HandOffs.Values.Contains(binding) && plan.ReleaseOf(binding) is not LifetimeRelease.None && LifetimeLowering.FlagOf(binding) is not null).ToList()
+            : [];
+
+        foreach(var binding in kept)
+        {
+            writer.Append("MistOwnership.Kept(");
+        }
+
+        guard();
+
+        for(var i = kept.Count - 1; i >= 0; i--)
+        {
+            var released = TemporaryName();
+            writer.Append($", {LocalNames.Of(kept[i])}, ref {LifetimeLowering.FlagOf(kept[i])}, static {released} => {{ {Released(released, kept[i].Type)} }})");
+        }
     }
 
     private static void EmitEndingArm(SwitchArm arm, IMistType type, Action result, CSharpWriter writer)

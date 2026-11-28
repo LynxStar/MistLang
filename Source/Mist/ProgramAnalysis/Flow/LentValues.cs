@@ -168,9 +168,9 @@ internal static class LentValues
     }
 
     /// <summary>
-    /// The temporaries a statement holds for an expression that only reads them: a tested temporary, which a pattern variable
-    /// takes only where its region is entered (<see cref="Temporaries"/>), and the value under a field read, which the read
-    /// leaves whole. Each is released once, when the statement ends.
+    /// The temporaries a statement holds for an expression that only reads them: a tested temporary until a binding takes it
+    /// (<see cref="LifetimeOwners.Bind"/>), and the value under a field read, which the read leaves whole. Each is released once,
+    /// when the statement ends.
     /// </summary>
     public static IEnumerable<Expression> CarriersOf(object node)
     {

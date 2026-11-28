@@ -26,6 +26,9 @@ internal sealed class LifetimeOwners
     private readonly Dictionary<object, (Statement Scope, Block Body, object Owner)> scopes = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, List<LocalVariable>> bound = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, (object Holder, Expression Scrutinee)> taken = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, PatternSite> takers = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Expression, LocalVariable> handOffs = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, List<LocalVariable>> handedAt = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, object> installs = new(ReferenceEqualityComparer.Instance);
 
     private readonly LocalOwnership locals;
@@ -52,6 +55,13 @@ internal sealed class LifetimeOwners
     public IReadOnlyDictionary<object, List<LocalVariable>> Bound => bound;
 
     public IReadOnlyDictionary<LocalVariable, (object Holder, Expression Scrutinee)> Taken => taken;
+
+    public IReadOnlyDictionary<Expression, LocalVariable> HandOffs => handOffs;
+
+    public IReadOnlyList<LocalVariable> HandedAt(object node)
+    {
+        return handedAt.GetValueOrDefault(node) ?? [];
+    }
 
     public static LifetimeOwners Of(object root, Method? method, ConcreteType? holder)
     {
@@ -121,6 +131,17 @@ internal sealed class LifetimeOwners
             }
         }
 
+        foreach(var early in owners.taken.Count == 0 ? [] : PatternHandOffs.Early(root, site => owners.taken.ContainsKey(site.Binding)))
+        {
+            owners.handOffs[early.Reference] = early.Binding;
+            if(!owners.handedAt.TryGetValue(early.At, out var handed))
+            {
+                owners.handedAt[early.At] = handed = [];
+            }
+
+            handed.Add(early.Binding);
+        }
+
         return owners;
     }
 
@@ -175,6 +196,11 @@ internal sealed class LifetimeOwners
             LocalReferenceExpression { Local.Parameter: { } parameter } when homes.ContainsKey(parameter) => parameter,
             _ => FieldOf(expression),
         };
+    }
+
+    public bool TakenAt(LocalVariable binding, Expression use)
+    {
+        return takers.TryGetValue(binding, out var site) && parents is not null && PatternBindings.Entered(site, use, parents);
     }
 
     public object? Replaced(AssignmentExpression assignment)
@@ -358,9 +384,10 @@ internal sealed class LifetimeOwners
 
     /// <summary>
     /// A binding that owns by its role (ownership-v3 Requirements 10.2 and 10.3) takes its value from the scrutinee's holder
-    /// where its region is entered (<see cref="PatternBindings.EnterAt"/>) and owns it to the end of its scope; until then it
-    /// names the holder's value, so a move of it before entry is a move of the holder. A binding of a value that is not owned
-    /// (a task) only ever names its holder's.
+    /// where its region is entered (<see cref="PatternBindings.EnterAt"/>), or earlier where it is changed
+    /// (<see cref="PatternHandOffs"/>), and owns it to the end of its scope; until then it names the holder's value, so a move
+    /// of it before entry is a move of the holder, and a test or guard that fails leaves the value where it was. A binding of
+    /// a value that is not owned (a task) only ever names its holder's.
     /// </summary>
     private void Bind(object test, object root)
     {
@@ -380,6 +407,7 @@ internal sealed class LifetimeOwners
             {
                 homes[site.Binding] = PatternBindings.ScopeEnd(site, parents);
                 taken[site.Binding] = (holder, site.Scrutinee);
+                takers[site.Binding] = site;
                 var at = PatternBindings.EnterAt(site, parents);
                 if(!bound.TryGetValue(at, out var entering))
                 {

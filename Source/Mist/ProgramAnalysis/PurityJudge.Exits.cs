@@ -5,7 +5,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -326,7 +325,7 @@ internal static partial class PurityJudge
         return node switch
         {
             AssignmentExpression assignment => LocalLifetimes.IsTracked(assignment.Target.Type),
-            IsPatternExpression { Pattern: TypeTestPattern { Binding: { } binding } } => LocalLifetimes.IsTracked(binding.Type),
+            IsPatternExpression or SwitchExpression => PatternBindings.Sites([node]).Any(site => !site.Nested && LocalLifetimes.IsTracked(site.Binding.Type)),
             _ => false,
         };
     }

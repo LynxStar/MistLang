@@ -2,7 +2,9 @@ using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -11,9 +13,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// scrutinee's state as a borrow is: each place the scrutinee names is judged for the lease's action and holds the loan until
 /// the pattern's scope is left. Its loans survive a join only where both paths bound it, since a path that never bound it
 /// lends nothing. Those loans lie on what the variable leases, not on the variable, so a lend of it or a call that changes it
-/// is judged at those places too (<see cref="Lenders"/>). A moving binding (10.3) reserves its holder where it binds: the
-/// holder reads as moved from there, and becomes the binding's for good where the binding's region is entered or the binding
-/// is first handed off, while a scope left unentered gives it back.
+/// is judged at those places too (<see cref="Lenders"/>). A moving binding reserves its holder where it binds, reading it as
+/// moved until <see cref="LifetimeOwners.Bind"/>'s hand-off makes the move final or a scope left unentered gives it back.
 /// </summary>
 internal sealed partial class OwnershipFlow
 {
@@ -123,7 +124,14 @@ internal sealed partial class OwnershipFlow
 
     private bool EndsTested(Place place, Expression at, Action action)
     {
-        return SwitchTests.GuardOf(at, parents) is var (choice, arm) && SwitchTests.Ends(choice, arm, PatternBindings.HandsOff(action, at.Type), Tests(choice, place));
+        if(SwitchTests.GuardOf(at, parents) is not var (choice, arm))
+        {
+            return false;
+        }
+
+        var handsOff = PatternBindings.HandsOff(action, at.Type);
+        var tested = handsOff ? Tests(choice, place) : action == Action.Borrow && MovedSources(choice.Scrutinee).Any(place.IsAncestorOf);
+        return SwitchTests.Ends(choice, arm, handsOff || action == Action.Borrow, tested);
     }
 
     private bool Tests(SwitchExpression choice, Place place)
@@ -149,11 +157,31 @@ internal sealed partial class OwnershipFlow
         return false;
     }
 
-    private void JudgeGuardEnds(Place place, Expression at, Action action)
+    private bool JudgeGuardEnds(Place place, Expression at, Action action)
     {
-        if(EndsTested(place, at, action))
+        if(!EndsTested(place, at, action))
         {
-            context.Report(ProgramAnalysisDiagnostics.GuardEndsTestedValue, at.Node, [at], new EnumValue(Verb(action)), new NameValue(place.Display));
+            return false;
+        }
+
+        context.Report(ProgramAnalysisDiagnostics.GuardEndsTestedValue, at.Node, [at], new EnumValue(Verb(action)), new NameValue(place.Display));
+        return true;
+    }
+
+    private void JudgeCalleeWrites(InvocationExpression invocation, Method method, Expression receiver, Place held)
+    {
+        if(ThisTiers.ExtensionReceiver(method) is not null)
+        {
+            _ = tiers.Required(method) >= ThisTier.Borrowed && JudgeGuardEnds(held, receiver, Action.Borrow);
+            return;
+        }
+
+        foreach(var (field, use) in tiers.FieldUses(method))
+        {
+            if(use.HasFlag(FieldUse.Writes) && Place.Holds(field, held.Type) && JudgeGuardEnds(held.Child(field), invocation, Action.Write))
+            {
+                return;
+            }
         }
     }
 
@@ -238,7 +266,7 @@ internal sealed partial class OwnershipFlow
 
         foreach(var lender in ReceiverPlaces(invocation).SelectMany(Lenders).Where(lender => StateOf(state, lender) != Held.Live))
         {
-            JudgeFieldUses(state, invocation, method, receiver, lender);
+            _ = JudgeFieldUses(state, invocation, method, receiver, lender);
         }
     }
 

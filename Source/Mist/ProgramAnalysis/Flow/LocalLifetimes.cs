@@ -102,7 +102,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                 : LifetimePlan.Empty;
         }
 
-        var plan = new LifetimePlan(owners.Declarations) { Ownership = LocalOwnership.For(root), Bound = owners.Bound, Taken = owners.Taken, Overwrites = overwrites };
+        var plan = new LifetimePlan(owners.Declarations) { Ownership = LocalOwnership.For(root), Bound = owners.Bound, Taken = owners.Taken, HandOffs = owners.HandOffs, Overwrites = overwrites };
 
         if(owners.Count > 0)
         {
@@ -141,7 +141,8 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
     public Holdings Transfer(Holdings state, FlowStep step)
     {
-        foreach(var (owner, owned, at) in Changes(state, step))
+        state = HandedEarly(state, step);
+        foreach(var (owner, owned, at) in Changes(state, step).Where(change => state.ContainsKey(change.Owner)))
         {
             state = state.SetItem(owner, owned ? Holding.Owned
                 : partials.Contains(at) && state.TryGetValue(owner, out var held) ? held | Holding.Unowned
@@ -161,8 +162,8 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             case { Kind: FlowStepKind.Introduce or FlowStepKind.Bind, Variable: { } variable } when !owners.Taken.ContainsKey(variable) && owners.Introduced(variable) is { } introduced:
                 return state.SetItem(introduced, Holding.Owned);
 
-            case { Kind: FlowStepKind.Enter, Variable: { } entered } when owners.Taken.TryGetValue(entered, out var taken):
-                return state.TryGetValue(taken.Holder, out var handed) ? state.SetItem(entered, handed).SetItem(taken.Holder, Holding.Unowned) : state.SetItem(entered, Holding.Unowned);
+            case { Kind: FlowStepKind.Enter, Variable: { } entered } when owners.Taken.ContainsKey(entered):
+                return state.ContainsKey(entered) ? state : Handed(state, entered);
 
             case { Kind: FlowStepKind.Leave, Node: var scope }:
                 if(owners.ScopeEndingAt(scope) is { Owner: var released } && state.ContainsKey(released))
@@ -175,6 +176,17 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             default:
                 return state;
         }
+    }
+
+    private Holdings Handed(Holdings state, LocalVariable binding)
+    {
+        var holder = owners.Taken[binding].Holder;
+        return state.TryGetValue(holder, out var handed) ? state.SetItem(binding, handed).SetItem(holder, Holding.Unowned) : state.SetItem(binding, Holding.Unowned);
+    }
+
+    private Holdings HandedEarly(Holdings state, FlowStep step)
+    {
+        return step.Kind == FlowStepKind.Evaluate ? owners.HandedAt(step.Node).Where(binding => !state.ContainsKey(binding)).Aggregate(state, Handed) : state;
     }
 
     private void Solve(FlowGraph graph, LifetimePlan plan, Holdings entry)
@@ -212,6 +224,16 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
     private void Record(Holdings state, FlowStep step, LifetimePlan plan)
     {
+        var entering = step is { Kind: FlowStepKind.Enter, Variable: { } entered } ? [entered]
+            : step.Kind == FlowStepKind.Evaluate ? owners.HandedAt(step.Node) : [];
+        foreach(var binding in entering.Where(owners.Taken.ContainsKey))
+        {
+            plan.Take(binding);
+            plan.Take(owners.Taken[binding].Holder);
+        }
+
+        state = HandedEarly(state, step);
+
         if(step is { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment } && owners.Replaced(assignment) is { } replaced
             && state.TryGetValue(replaced, out var before) && before.HasFlag(Holding.Owned))
         {
@@ -221,12 +243,6 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
         var call = CallOf(step);
         var entry = call is null ? CallEntry.Certain : CallEntries.Of(call, receiver => owners.OwnerOf(receiver) is not null);
-
-        if(step is { Kind: FlowStepKind.Enter, Variable: { } entered } && owners.Taken.TryGetValue(entered, out var taken))
-        {
-            plan.Take(entered);
-            plan.Take(taken.Holder);
-        }
 
         foreach(var (owner, owned, at) in Changes(state, step))
         {
@@ -554,6 +570,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         return owners.OwnerOf(expression) switch
         {
             { } owner when state.ContainsKey(owner) => owner,
+            LocalVariable binding when owners.Taken.ContainsKey(binding) && owners.TakenAt(binding, expression) => binding,
             LocalVariable binding when owners.Taken.TryGetValue(binding, out var taken) && state.ContainsKey(taken.Holder) => taken.Holder,
             _ => null,
         };

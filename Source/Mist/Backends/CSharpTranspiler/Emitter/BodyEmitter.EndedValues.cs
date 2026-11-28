@@ -137,7 +137,7 @@ internal static partial class BodyEmitter
             return $"{holder}.{IdentifierSpelling.Of(access.MemberName)}";
         }
 
-        return target is LocalReferenceExpression { Local: var local } ? LocalNames.Of(local) : Render(target, diagnostics);
+        return target is LocalReferenceExpression reference ? Spelled(reference) : Render(target, diagnostics);
     }
 
     private static bool Named(Expression receiver)
@@ -148,7 +148,7 @@ internal static partial class BodyEmitter
 
     private static void EmitReplacingExpression(AssignmentExpression assignment, object? owner, LifetimeRelease release, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var target = assignment.Target is LocalReferenceExpression { Local: var local } ? LocalNames.Of(local) : Render(assignment.Target, diagnostics);
+        var target = assignment.Target is LocalReferenceExpression reference ? Spelled(reference) : Render(assignment.Target, diagnostics);
         var flag = LifetimeLowering.Replacing(owner);
 
         if(owner is not null && flag is null && release is LifetimeRelease.Guarded)

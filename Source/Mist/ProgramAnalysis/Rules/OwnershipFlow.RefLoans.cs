@@ -138,7 +138,10 @@ internal sealed partial class OwnershipFlow
             return;
         }
 
-        JudgeComposite(state, place, location, Action.Exchange);
+        if(!Composite(state, place, location, Action.Exchange))
+        {
+            _ = JudgeGuardEnds(place, location, Action.Exchange);
+        }
     }
 
     private static bool Complained(State state, Place place)

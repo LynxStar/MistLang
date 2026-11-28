@@ -1,5 +1,7 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
@@ -63,6 +65,21 @@ public sealed class UnionExitDropTests
             exit => exit.Name == "t");
 
         Assert.Same(then.Node, exit.At);
+        Assert.Same(TokenDrop, exit.Drop);
+    }
+
+    [Fact]
+    public void AMovingSwitchArmsVariableIsDroppedAtItsArm()
+    {
+        var u = f.Local("u", f.TokenOrText);
+        var t = f.Local("t");
+        var taking = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Token, t) { MovesScrutinee = true }, null, HandBuiltModel.Literal(f.Int32, 1));
+        var otherwise = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.TokenOrText, null), null, HandBuiltModel.Literal(f.Int32, 0));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), Ref(u), [taking, otherwise], f.Int32);
+
+        var exit = Assert.Single(PurityJudge.ExitDrops(HandBuiltModel.Block(Declare(u, f.New(1)), Return(choice)), member: null), exit => exit.Name == "t");
+
+        Assert.Same(taking.Node, exit.At);
         Assert.Same(TokenDrop, exit.Drop);
     }
 }

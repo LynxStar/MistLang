@@ -1,3 +1,5 @@
+using Mist.Generated;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -41,6 +43,18 @@ public sealed class PatternOwnerEmissionTests
     }
 
     [Fact]
+    public void ATestOfAUnionNoBranchGuardsTakesTheValueAsItMatchesAndLaterUsesNameWhatItTook()
+    {
+        var x = f.Local("x", f.TokenOrText);
+        var t = f.Local("t");
+        var test = f.Both(f.Moving(Ref(x), t), f.Call(f.Peek, Ref(t)));
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(x, f.New(1)), Declare(f.Local("ok", f.Boolean), test)));
+
+        Assert.Matches(@"is Token t && MistOwnership\.Bound\(t, out (?<held>__e\d+)\) && MistOwnership\.Handing\(ref (?<to>__e\d+), ref (?<from>__e\d+)\)\)[\s\S]*Sink\.Peek\(\k<held>\);", emitted);
+    }
+
+    [Fact]
     public void ABindingHandedOnBeforeItsBranchOnlyClearsTheHoldersFlagThere()
     {
         var x = f.Local("x");
@@ -51,5 +65,60 @@ public sealed class PatternOwnerEmissionTests
         var emitted = Emitted(HandBuiltModel.Block(Declare(x, f.New(1)), When(condition, HandBuiltModel.Block())));
 
         Assert.Matches(@"if \(x is Token t && Sink\.Eat\(MistOwnership\.Handed\(t, ref (?<from>__e\d+)\)\)\)\s*\{\s*MistOwnership\.Handed\(true, ref \k<from>\);\s*\}", emitted);
+    }
+
+    [Fact]
+    public void ASlotBorrowBeforeTheBranchHandsTheValueOverWhereItIsMade()
+    {
+        var x = f.Local("x");
+        var t = f.Local("t");
+        var condition = f.Both(f.Moving(Ref(x), t), f.Call(Renew(), Ref(t)));
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(x, f.New(1)), When(condition, HandBuiltModel.Block())));
+
+        Assert.Matches(
+            @"var (?<to>__e\d+) = false;\s*Token (?<held>__e\d+) = default!;\s*try\s*\{\s*if \(\(x is Token t && MistOwnership\.Bound\(t, out \k<held>\)\) && Sink\.Renew\(MistOwnership\.HandingRef\(ref \k<held>, ref \k<to>, ref (?<from>__e\d+)\)\)\)[\s\S]*finally\s*\{\s*if \(\k<to>\)\s*\{\s*\k<to> = false; \k<held>\.Drop\(\);",
+            emitted);
+    }
+
+    [Fact]
+    public void AGuardThatChangesItsArmsBindingReleasesItWhenTheGuardFails()
+    {
+        var x = f.Local("x");
+        var t = f.Local("t");
+        var taking = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Token, t) { MovesScrutinee = true }, f.Call(Renew(), Ref(t)), HandBuiltModel.Literal(f.Int32, 1));
+        var otherwise = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, null), null, HandBuiltModel.Literal(f.Int32, 0));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), Ref(x), [taking, otherwise], f.Int32);
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(x, f.New(1)), Declare(f.Local("r", f.Int32), choice)));
+
+        Assert.Matches(
+            @"Token t when MistOwnership\.Kept\(Sink\.Renew\(MistOwnership\.HandingRef\(ref t, ref (?<to>__e\d+), ref (?<from>__e\d+)\)\), t, ref \k<to>, static (?<v>__e\d+) => \{ \k<v>\.Drop\(\); \}\) && MistOwnership\.Handing\(ref \k<to>, ref \k<from>\) =>",
+            emitted);
+    }
+
+    [Theory]
+    [InlineData("an owned local")]
+    [InlineData("a temporary")]
+    public void AnArmWhoseResultIsItsOwnBindingClearsTheBindingsFlag(string scrutinee)
+    {
+        var x = f.Local("x");
+        var v = f.Local("v");
+        var moving = new TypeTestPattern(HandBuiltModel.Node(), f.Token, v) { MovesScrutinee = scrutinee == "an owned local" };
+        var taking = new SwitchArm(HandBuiltModel.Node(), moving, null, Ref(v));
+        var otherwise = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, null), null, f.New(2));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), scrutinee == "an owned local" ? Ref(x) : f.Call(f.Make), [taking, otherwise], f.Token);
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(x, f.New(1)), Declare(f.Local("y", f.Token, OwnershipKind.Owned), choice), Run(f.Call(f.Take, Ref(x)))));
+
+        Assert.Matches(@"MistOwnership\.Ending<Token, Token>\(MistOwnership\.Handed\(v, ref (?<to>__e\d+)\), v, ref \k<to>, static", emitted);
+    }
+
+    private Method Renew()
+    {
+        var slot = new Parameter("t", f.Token, new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Borrowed)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) };
+        var renew = new Method("Renew", f.Boolean, [slot], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        f.Sink.MethodsList.Add(renew);
+        return renew;
     }
 }

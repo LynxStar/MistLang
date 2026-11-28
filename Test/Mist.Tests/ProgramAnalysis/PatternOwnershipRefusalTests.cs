@@ -2,12 +2,14 @@ using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.OwnedSlotFragments;
 
@@ -244,35 +246,107 @@ public sealed class PatternOwnershipRefusalTests
     }
 
     [Theory]
-    [InlineData("a slot borrow in the condition", "MIST0582")]
-    [InlineData("a write in the condition", "MIST0586")]
-    [InlineData("a slot borrow after a test no branch guards", "MIST0582")]
-    [InlineData("a slot borrow in the branch", null)]
-    [InlineData("a move in the condition", null)]
-    public void AnOwningBindingChangedBeforeItsRegionIsEnteredIsABackendLimit(string change, string? expected)
+    [InlineData("a slot borrow in the condition")]
+    [InlineData("a write in the condition")]
+    [InlineData("an exchange in the condition")]
+    [InlineData("a slot borrow after a test no branch guards")]
+    [InlineData("a slot borrow in the branch")]
+    [InlineData("a move in the condition")]
+    [InlineData("a slot borrow in a guard before a catch-all")]
+    [InlineData("a borrow of a struct binding in the condition")]
+    public void AnOwningBindingChangedBeforeItsRegionIsEnteredTakesItsValueThere(string change)
     {
         f.Ticket.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = f.Ticket });
+        var plate = new StructType("Plate", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
+        {
+            Modifiers = DeclarationFragments.Public with { Discipline = SubstructuralDiscipline.Linear },
+        };
+        plate.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = plate });
+        var structure = change == "a borrow of a struct binding in the condition";
+        var type = structure ? (ProgramModel.Contracts.Types.IMistType)plate : f.Ticket;
         var renew = Static("Renew", f.Model.Type("Boolean"), new Parameter("t", f.Ticket, new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Borrowed)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) });
         var burn = Static("Burn", f.Model.Type("Boolean"), new Parameter("t", f.Ticket, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Owned)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) });
-        var x = Local("x", f.Ticket, OwnershipKind.Owned);
-        var t = Local("t", f.Ticket, OwnershipKind.Owned);
-        var test = Test(Ref(x), new TypeTestPattern(HandBuiltModel.Node(), f.Ticket, t) { MovesScrutinee = true });
+        var bump = Static("Bump", f.Model.Type("Boolean"), new Parameter("p", plate, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Borrowed)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) });
+        var x = Local("x", type, OwnershipKind.Owned);
+        var t = Local("t", type, OwnershipKind.Owned);
+        var moving = new TypeTestPattern(HandBuiltModel.Node(), type, t) { MovesScrutinee = true };
+        var test = Test(Ref(x), moving);
         Expression changed = change switch
         {
-            "a write in the condition" => new AssignmentExpression(HandBuiltModel.Node(37), Ref(t), New(f.Ticket), f.Ticket),
+            "a write in the condition" => Test(new AssignmentExpression(HandBuiltModel.Node(), Ref(t), New(f.Ticket), f.Ticket), new TypeTestPattern(HandBuiltModel.Node(), f.Ticket, null)),
+            "an exchange in the condition" => Call(burn, new ReplaceExpression(HandBuiltModel.Node(), Ref(t), New(f.Ticket), f.Ticket)),
             "a move in the condition" => Call(burn, Ref(t)),
+            "a borrow of a struct binding in the condition" => Call(bump, Ref(t)),
             _ => Call(renew, Ref(t)),
         };
         Statement statement = change switch
         {
             "a slot borrow in the branch" => new IfStatement(test, HandBuiltModel.Block(Run(changed)), null),
             "a slot borrow after a test no branch guards" => Run(And(test, changed)),
+            "a slot borrow in a guard before a catch-all" => Run(new SwitchExpression(HandBuiltModel.Node(), Ref(x),
+                [new SwitchArm(HandBuiltModel.Node(), moving, changed, Number(1)), new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), type, null), null, Number(0))], f.Int32)),
             _ => new IfStatement(And(test, changed), HandBuiltModel.Block(), null),
         };
 
-        var found = f.Model.Analyze(new PatternOwnershipAnalyzer(), HandBuiltModel.Block(Declare(x, New(f.Ticket)), statement));
+        Assert.Empty(Ownership(HandBuiltModel.Block(Declare(x, New(type)), statement)));
+    }
 
-        Assert.Equal(expected is null ? [] : [expected], found.Select(diagnostic => diagnostic.Number.Value));
+    [Theory]
+    [InlineData("a refused move out of a field, then a drop of its holder", "MIST0584")]
+    [InlineData("a move out of a context binding handed on in the branch", "MIST0592")]
+    [InlineData("a move out of a lease-valued local handed on in the branch", "MIST0569")]
+    public void ARefusedMovingPatternIsTheProgramsOneReport(string shape, string expected)
+    {
+        f.Ticket.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = f.Ticket });
+        var drop = new Method("Drop", f.Void, [], default) { DeclaringType = f.Rig };
+        f.Rig.MethodsList.Add(drop);
+        var burn = Static("Burn", f.Void, new Parameter("t", f.Ticket, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Owned)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) });
+        var spend = Static("Spend", f.Void, new Parameter("e", f.Engine, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Owned)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) });
+        var p = Bound(Parameter("p", f.Rig, OwnershipKind.Owned));
+        var b = Bound(Parameter("b", f.Ticket, OwnershipKind.Borrowed));
+        var w = new LocalVariable("w", f.Ticket) { IsContextBound = true };
+        var x = Local("x", f.Ticket, infers: true);
+        var t = Local("t", f.Ticket, OwnershipKind.Owned);
+        var e = Local("e", f.Engine, OwnershipKind.Owned);
+        Statement[] statements = shape switch
+        {
+            "a refused move out of a field, then a drop of its holder" =>
+            [
+                new IfStatement(Test(Access(Ref(p), f.First), new TypeTestPattern(HandBuiltModel.Node(), f.Engine, e) { MovesScrutinee = true }), HandBuiltModel.Block(Run(Call(spend, Ref(e)))), null),
+                Run(CallOn(Ref(p), drop)),
+            ],
+            "a move out of a context binding handed on in the branch" =>
+            [
+                new WithBlockStatement(New(f.Ticket), HandBuiltModel.Block(
+                    new IfStatement(Test(Ref(w), new TypeTestPattern(HandBuiltModel.Node(), f.Ticket, t) { MovesScrutinee = true }), HandBuiltModel.Block(Run(Call(burn, Ref(t)))), null)), w),
+            ],
+            _ =>
+            [
+                Declare(x, Ref(b)),
+                new IfStatement(Test(Ref(x), new TypeTestPattern(HandBuiltModel.Node(), f.Ticket, t) { MovesScrutinee = true }), HandBuiltModel.Block(Run(Call(burn, Ref(t)))), null),
+            ],
+        };
+
+        Assert.Equal(expected, Assert.Single(Ownership(HandBuiltModel.Block(statements))).Number.Value);
+    }
+
+    [Theory]
+    [InlineData("a lease of a field", "MIST0234")]
+    [InlineData("a lease of a field under a lease", "MIST0229")]
+    public void AHolderHandedOnUnderANestedPatternLeaseIsRefusedOnceAtTheMove(string shape, string expected)
+    {
+        var spend = Static("Spend", f.Void, new Parameter("r", f.Rig, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Owned)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) });
+        var x = Local("x", f.Rig, OwnershipKind.Owned);
+        var a = Local("a", f.Rig, infers: true);
+        var e = Local("e", f.Engine, infers: true);
+        var lent = shape == "a lease of a field" ? Ref(x) : Ref(a);
+        var inner = new IfStatement(Test(Access(lent, f.First), new TypeTestPattern(HandBuiltModel.Node(), f.Engine, e)),
+            HandBuiltModel.Block(Run(Call(spend, Ref(x, 37))), Run(CallOn(Ref(e), f.Rev))), null);
+        Statement statement = shape == "a lease of a field" ? inner : new IfStatement(Test(Ref(x), new TypeTestPattern(HandBuiltModel.Node(), f.Rig, a)), HandBuiltModel.Block(inner), null);
+
+        var refused = Assert.Single(Ownership(HandBuiltModel.Block(Declare(x, New(f.Rig)), statement)));
+
+        Assert.Equal((expected, 37), (refused.Number.Value, Assert.IsType<SourceRange>(refused.Location).Offset));
     }
 
     private PropertySubpattern Collar(Pattern pattern)

@@ -23,6 +23,8 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
     private readonly Dictionary<Expression, (Expression Access, Field Field)> accesses = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, IReadOnlyDictionary<Field, FieldUse>> touched = new(ReferenceEqualityComparer.Instance);
     private readonly ThisTiers tiers = new();
+    private readonly HashSet<LocalVariable> patterned;
+    private readonly HashSet<Expression> handOffs = new(ReferenceEqualityComparer.Instance);
 
     private InferenceUses(object root, IReadOnlyDictionary<LocalVariable, IReadOnlyCollection<LocalVariable>> sources, LocalVariable? self,
         IReadOnlyDictionary<LocalVariable, IReadOnlyList<Place>>? places)
@@ -31,8 +33,16 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
         this.self = self;
         this.places = places ?? new Dictionary<LocalVariable, IReadOnlyList<Place>>();
         homes = PatternBindings.Homes(root);
+        patterned = new HashSet<LocalVariable>(homes.Keys, ReferenceEqualityComparer.Instance);
         foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {
+            handOffs.UnionWith((CallArguments.Of(node, OwnedSlots.Clones) ?? []).Where(pair => pair.Taken is { IsRef: false, Ownership: OwnershipKind.Owned })
+                .Select(pair => OwnershipAnalyzer.Unwrapped(pair.Argument)).OfType<LocalReferenceExpression>());
+            if(node is InvocationExpression consuming && LocalLifetimes.ConsumesReceiver(consuming) && ThisTiers.ReceiverOf(consuming) is { } spent)
+            {
+                _ = handOffs.Add(OwnershipAnalyzer.Unwrapped(spent));
+            }
+
             if(node is MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } access)
             {
                 accesses[receiver] = (access, field);
@@ -132,7 +142,7 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
 
                     foreach(var (local, active) in state)
                     {
-                        if(uses.Reaches(local, named, reference))
+                        if(uses.Reaches(local, named, reference) && !(uses.patterned.Contains(local) && uses.handOffs.Contains(reference)))
                         {
                             _ = uses.Later.Add(local);
                             if((active & Active) != 0)

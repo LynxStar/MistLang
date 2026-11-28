@@ -37,6 +37,8 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
 
     public IReadOnlyDictionary<LocalVariable, (object Holder, Expression Scrutinee)> Taken { get; init; } = new Dictionary<LocalVariable, (object, Expression)>();
 
+    public IReadOnlyDictionary<Expression, LocalVariable> HandOffs { get; init; } = new Dictionary<Expression, LocalVariable>();
+
     public IReadOnlyDictionary<object, EndGuard> Overwrites { get; init; } = new Dictionary<object, EndGuard>();
 
     public bool Covers(LocalDeclarationStatement declaration)

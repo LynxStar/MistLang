@@ -24,12 +24,18 @@ internal sealed partial class OwnershipFlow
             }
 
             var inside = BodyWalker.DescendantsAndSelf(loop.Body).ToHashSet(ReferenceEqualityComparer.Instance);
+            var rebound = parents.GetValueOrDefault(loop.Body) switch
+            {
+                WhileStatement repeated => repeated.Condition,
+                ForStatement counted => (object?)counted.Condition ?? counted.Iterator,
+                _ => null,
+            };
             var state = loop.Latch.Steps.Aggregate(solution.At(loop.Latch), Transfer);
 
             foreach(var (place, move) in state.Moved)
             {
                 if(move.Node is Expression { Node: { } at } expression && inside.Contains(expression)
-                    && !(declaringBlocks.TryGetValue(place.Root, out var home) && inside.Contains(home)))
+                    && !(declaringBlocks.TryGetValue(place.Root, out var home) && (inside.Contains(home) || ReferenceEquals(home, rebound))))
                 {
                     context.Report(ProgramAnalysisDiagnostics.LoopMove, at, [expression], new NameValue(place.Display));
                 }
@@ -239,6 +245,7 @@ internal sealed partial class OwnershipFlow
         {
             if(!Complained(state, place))
             {
+                _ = Consumed(read) && refusedInCall.Add(read);
                 context.Report(ProgramAnalysisDiagnostics.LeaseViolation, read.Node, [read], new NameValue(place.Display), new EnumValue("access"), new EnumValue("borrowed"));
             }
         }
@@ -345,9 +352,14 @@ internal sealed partial class OwnershipFlow
 
             foreach(var place in places)
             {
-                if(taken is { } action && RefusedInCall(call, place, argument, action))
+                if(refusedInCall.Contains(argument) || (taken is { } action && RefusedInCall(call, place, argument, action)))
                 {
                     _ = refusedInCall.Add(argument);
+                    continue;
+                }
+
+                if(taken is Action.Borrow or Action.Write && JudgeGuardEnds(place, argument, taken.Value))
+                {
                     continue;
                 }
 
@@ -406,13 +418,13 @@ internal sealed partial class OwnershipFlow
         {
             JudgeAction(state, held, receiver, Action.Move);
         }
-        else if(StateOf(state, held) != Held.Live)
+        else if(StateOf(state, held) == Held.Live || !JudgeFieldUses(state, invocation, method, receiver, held))
         {
-            JudgeFieldUses(state, invocation, method, receiver, held);
+            JudgeCalleeWrites(invocation, method, receiver, held);
         }
     }
 
-    private void JudgeFieldUses(State state, InvocationExpression invocation, Method method, Expression receiver, Place held)
+    private bool JudgeFieldUses(State state, InvocationExpression invocation, Method method, Expression receiver, Place held)
     {
         foreach(var (field, use) in tiers.FieldUses(method))
         {
@@ -435,8 +447,10 @@ internal sealed partial class OwnershipFlow
                 context.Report(
                     ProgramAnalysisDiagnostics.FieldStateCall, invocation.Node, [invocation, receiver],
                     new NameValue(method.Name), new NameValue(held.Display), new EnumValue(use.HasFlag(FieldUse.Writes) ? "writes" : "reads"), new NameValue(field.Name), new EnumValue(Describe(current)));
-                return;
+                return true;
             }
         }
+
+        return false;
     }
 }

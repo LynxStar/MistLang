@@ -45,7 +45,7 @@ internal sealed partial class OwnershipFlow
 
         if(!Composite(state, place, at, action))
         {
-            JudgeGuardEnds(place, at, action);
+            _ = JudgeGuardEnds(place, at, action);
         }
     }
 

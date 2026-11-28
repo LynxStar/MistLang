@@ -4,7 +4,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -53,87 +52,7 @@ internal sealed class PatternOwnershipAnalyzer : IProgramAnalyzer
                         break;
                 }
             }
-
-            JudgeEarlyHandOffs(context, root.Root, nodes, sites, referent);
         }
-    }
-
-    /// <summary>
-    /// A stand-in for what the C# backend cannot yet lower: a variable that owns a tracked value by its role takes it where its
-    /// region is entered, so a change to the variable itself before that, or anywhere after a test outside a branch, would have
-    /// to be released on an exit where the C# pattern variable is out of scope.
-    /// </summary>
-    private static void JudgeEarlyHandOffs(AnalysisContext context, object root, IReadOnlyList<object> nodes, IReadOnlyList<PatternSite> sites, Func<LocalVariable, Expression?> referent)
-    {
-        var owners = new Dictionary<LocalVariable, PatternSite>(ReferenceEqualityComparer.Instance);
-        foreach(var site in sites.Where(site => LocalLifetimes.IsHeld(site.Binding.Type) && PatternBindings.OwnedByRole(site, referent)))
-        {
-            _ = owners.TryAdd(site.Binding, site);
-        }
-
-        if(owners.Count == 0)
-        {
-            return;
-        }
-
-        var parents = OwnershipAnalyzer.Parents(root);
-        foreach(var node in nodes)
-        {
-            foreach(var (use, action) in HandOffs(node))
-            {
-                if(OwnershipAnalyzer.Unwrapped(use) is not { } leaf || RootOf(leaf) is not { } binding || !owners.TryGetValue(binding, out var site)
-                    || (leaf is not LocalReferenceExpression && !ThisTiers.IsValue(binding.Type)) || !PatternBindings.HandsOff(action, binding.Type)
-                    || action == OwnershipFlow.Action.Move || PatternBindings.Entered(site, use, parents))
-                {
-                    continue;
-                }
-
-                var reason = new EnumValue("a pattern variable that owns its value takes it only where its branch, loop body or arm is entered");
-                context.Report(
-                    action is OwnershipFlow.Action.SlotBorrow or OwnershipFlow.Action.Borrow ? ProgramAnalysisDiagnostics.LentLocationUnsupported : ProgramAnalysisDiagnostics.EndingUnsupported,
-                    use.Node, [use], new NameValue(binding.Name), reason);
-            }
-        }
-    }
-
-    private static IEnumerable<(Expression Use, OwnershipFlow.Action Action)> HandOffs(object node)
-    {
-        switch(node)
-        {
-            case AssignmentExpression assignment:
-                yield return (assignment.Target, OwnershipFlow.Action.Write);
-                break;
-            case CompoundAssignmentExpression compound:
-                yield return (compound.Target, OwnershipFlow.Action.Write);
-                break;
-            case SwapExpression or ReplaceExpression:
-                foreach(var written in Exchanges.Written(node))
-                {
-                    yield return (written, OwnershipFlow.Action.Exchange);
-                }
-
-                break;
-            default:
-                foreach(var (argument, _, taken) in CallArguments.Of(node, OwnedSlots.Clones) ?? [])
-                {
-                    if(OwnershipFlow.CallAction(argument, taken) is { } action)
-                    {
-                        yield return (argument, action);
-                    }
-                }
-
-                break;
-        }
-    }
-
-    private static LocalVariable? RootOf(Expression leaf)
-    {
-        return leaf switch
-        {
-            LocalReferenceExpression { Local: var local } => local,
-            MemberAccessExpression { Member: FieldResult, Receiver: var receiver } => RootOf(OwnershipAnalyzer.Unwrapped(receiver)),
-            _ => null,
-        };
     }
 
     internal static HashSet<LocalVariable> Moving(AnalysisContext context, SourceRoot root)

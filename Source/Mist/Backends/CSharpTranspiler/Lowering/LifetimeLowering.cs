@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -125,26 +126,23 @@ internal static class LifetimeLowering
     /// <summary>
     /// The flags of the pattern variables a statement's expressions hand a value to (<see cref="LifetimePlan.Bound"/>): an
     /// arm's, declared ahead of the statement so the arm can take the value and release it, and one a test takes as it
-    /// matches, whose value the statement holds in a temporary and releases as its own, since the C# pattern variable is out
-    /// of reach there.
+    /// matches or before its region is entered, whose value the statement holds in a temporary that every later use names
+    /// and releases as its own, since the C# pattern variable is out of reach there.
     /// </summary>
     private static IEnumerable<(string Temp, string Flag, IMistType Type)> Owners(IEnumerable<object> nodes, CSharpWriter writer)
     {
-        foreach(var region in nodes.Where(node => node is SwitchArm or IsPatternExpression))
+        foreach(var node in nodes.Where(node => node is SwitchArm or IsPatternExpression))
         {
-            if(!Active.Bound.TryGetValue(region, out var entering))
-            {
-                continue;
-            }
-
-            foreach(var binding in entering.Where(binding => flags?.ContainsKey(binding) == false))
+            var entering = Active.Bound.GetValueOrDefault(node) ?? [];
+            var hoisted = node is IsPatternExpression test ? PatternBindings.Sites([test]).Select(site => site.Binding).Where(Hoists) : [];
+            foreach(var binding in entering.Concat(hoisted).Where(binding => flags?.ContainsKey(binding) == false))
             {
                 used = true;
                 var flag = BodyEmitter.TemporaryName();
                 writer.WriteLine($"var {flag} = false;");
                 flags![binding] = flag;
 
-                if(region is IsPatternExpression)
+                if(node is IsPatternExpression)
                 {
                     var temp = BodyEmitter.TemporaryName();
                     writer.WriteLine($"{TypeNameEmitter.EmitInferable(binding.Type)} {temp} = default!;");
@@ -153,6 +151,23 @@ internal static class LifetimeLowering
                 }
             }
         }
+    }
+
+    private static bool Hoists(LocalVariable binding)
+    {
+        return Active.HandOffs.Values.Contains(binding) && !Active.Bound.Any(pair => pair.Key is SwitchArm && pair.Value.Contains(binding));
+    }
+
+    public static string HandingRef(string name, string? to, string? from)
+    {
+        used = true;
+        return (to, from) switch
+        {
+            ({ } owner, { } holder) => $"MistOwnership.HandingRef(ref {name}, ref {owner}, ref {holder})",
+            ({ } owner, null) => $"MistOwnership.HandingRef(ref {name}, ref {owner}, true)",
+            (null, { } holder) => $"MistOwnership.HandingRef(ref {name}, ref {holder}, false)",
+            _ => name,
+        };
     }
 
     public static string? HeldAs(LocalVariable binding)
@@ -507,6 +522,23 @@ internal static class LifetimeLowering
             }
 
             writer.WriteBlankLine();
+            writer.WriteLine("public static ref T HandingRef<T>(ref T slot, scoped ref bool to, scoped ref bool from) where T : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("to |= from;");
+                writer.WriteLine("from = false;");
+                writer.WriteLine("return ref slot;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static ref T HandingRef<T>(ref T slot, scoped ref bool flag, bool owned) where T : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("flag = owned;");
+                writer.WriteLine("return ref slot;");
+            }
+
+            writer.WriteBlankLine();
             writer.WriteLine("public static bool Bound<T>(T value, out T slot)");
             using(writer.Block())
             {
@@ -516,6 +548,20 @@ internal static class LifetimeLowering
 
             writer.WriteBlankLine();
             writer.WriteLine("public delegate void Release<TValue>(TValue value) where TValue : allows ref struct;");
+            writer.WriteBlankLine();
+            writer.WriteLine("public static bool Kept<TValue>(bool guard, TValue value, ref bool owned, Release<TValue> release) where TValue : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("if (!guard && owned)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("owned = false;");
+                    writer.WriteLine("release(value);");
+                }
+
+                writer.WriteLine("return guard;");
+            }
+
             writer.WriteBlankLine();
             writer.WriteLine("public static TResult Ending<TResult, TValue>(TResult result, TValue value, ref bool owned, Release<TValue> release) where TResult : allows ref struct where TValue : allows ref struct");
             using(writer.Block())

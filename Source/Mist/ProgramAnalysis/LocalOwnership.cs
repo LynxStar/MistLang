@@ -517,11 +517,13 @@ internal sealed partial class LocalOwnership
             ? SourceOf(clone.Source) : Held(leaf, lending: false))).Min();
         var places = Places(local).ToList();
         var home = homes.GetValueOrDefault(local);
-        var pinned = places.Any(place => place.Root.IsContextBound) || installed.Any(scope => home is not null && BodyWalker.DescendantsAndSelf(scope.Body).Contains(home)
-            && Sources(scope.Value).Any(place => places.Contains(place)));
-        var later = uses.Later.Contains(local) || pinned;
-        var chosen = Choose(source, places.Count != 0, later, uses.Overlapping.Contains(local), uses.MutatingOverlap.Contains(local));
-        var copy = Choose(source, places.Count != 0, later, uses.Overlapping.Contains(local), uses.MutatingOverlap.Contains(local), copied: true);
+        var scoped = installed.Where(scope => home is not null && BodyWalker.DescendantsAndSelf(scope.Body).Contains(home)).SelectMany(scope => Sources(scope.Value)).ToList();
+        var pinned = places.Any(place => place.Root.IsContextBound) || scoped.Exists(places.Contains);
+        var holds = scoped.Exists(installedField => places.Exists(place => place.IsAncestorOf(installedField)));
+        var later = uses.Later.Contains(local) || pinned || holds;
+        var overlapping = uses.Overlapping.Contains(local) || holds;
+        var chosen = Choose(source, places.Count != 0, later, overlapping, uses.MutatingOverlap.Contains(local));
+        var copy = Choose(source, places.Count != 0, later, overlapping, uses.MutatingOverlap.Contains(local), copied: true);
         var capped = uses.ReadAfterHandOff.Contains(local) || places.Exists(place => !place.IsRoot);
         chosen = capped && chosen > ThisTier.Borrowed ? ThisTier.Borrowed : chosen;
         copy = capped && copy > ThisTier.Borrowed ? ThisTier.Borrowed : copy;

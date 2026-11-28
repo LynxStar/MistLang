@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -219,7 +220,7 @@ internal sealed partial class OwnershipFlow
 
     private Place? WrittenPlace(LocalVariable local)
     {
-        if(!local.IsRef)
+        if(!local.IsRef || local.Parameter is { Modifier: { IsRef: true, IsReadonly: false, Ownership: OwnershipKind.Borrowed } })
         {
             return Place.Of(local);
         }

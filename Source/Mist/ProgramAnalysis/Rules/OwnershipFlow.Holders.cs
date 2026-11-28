@@ -51,7 +51,7 @@ internal sealed partial class OwnershipFlow
             return;
         }
 
-        if(InstalledUnder(state, holder, itself: false, tiers.SetterUses(setter)) is { } installed)
+        if(!ReadsOnly(holder) && InstalledUnder(state, holder, itself: false, tiers.SetterUses(setter)) is { } installed)
         {
             RefuseInstalledConsumption(installed, at, "change");
             return;

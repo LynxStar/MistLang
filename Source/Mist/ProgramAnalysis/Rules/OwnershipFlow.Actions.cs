@@ -54,7 +54,7 @@ internal sealed partial class OwnershipFlow
             return true;
         }
 
-        if(action is Action.Write or Action.Borrow && InstalledUnder(state, place, itself: action == Action.Write && !place.IsRoot) is { } held)
+        if((action == Action.Borrow || (action == Action.Write && !ReadsOnly(place))) && InstalledUnder(state, place, itself: action == Action.Write && !place.IsRoot) is { } held)
         {
             RefuseInstalledConsumption(held, at, action == Action.Borrow ? "borrow" : held.Equals(place) ? "assign" : "replace");
             return true;
@@ -81,6 +81,11 @@ internal sealed partial class OwnershipFlow
 
     private void RefuseInstalledConsumption(Place installed, Expression at, string action)
     {
+        if(PlaceOf(at) is { } captured && CapturedByClosure(captured.Root, at))
+        {
+            return;
+        }
+
         var holding = PlaceOf(at) is { } acted && acted.IsAncestorOf(installed);
         context.Report(ProgramAnalysisDiagnostics.InstalledValueConsumed, at.Node, [at], new EnumValue(holding ? $"{action} the holder of" : action), new NameValue(installed.Display));
     }
@@ -98,6 +103,32 @@ internal sealed partial class OwnershipFlow
             .Where(held => writes is null || (writes.TryGetValue(held.Path[place.Path.Length], out var use) && use.HasFlag(FieldUse.Writes)))
             .OrderBy(held => held.Path.Length).ThenBy(held => held.Display, StringComparer.Ordinal)
             .FirstOrDefault(held => Installed(state, held) && !state.Leases.Values.Any(loans => loans.Any(loan => loan.Lender.Equals(held) || loan.Lender.IsAncestorOf(held) || held.IsAncestorOf(loan.Lender))));
+    }
+
+    private bool ReadsOnly(Place place)
+    {
+        return place.Via.Add(place.Root).Any(holder => NonOwningKind(holder) is "frozen" or "readonly ref");
+    }
+
+    private bool CapturedByClosure(LocalVariable root, object at)
+    {
+        var node = at;
+        while(parents.TryGetValue(node, out var parent))
+        {
+            if(parent is LambdaExpression or LocalFunctionStatement)
+            {
+                return own is not null && !own.Contains(root) && !IsSelf(root) && EscapeAnalyzer.Refused(root, every: true);
+            }
+
+            if(parent is AsyncBlockExpression or AsyncExpression)
+            {
+                return false;
+            }
+
+            node = parent;
+        }
+
+        return false;
     }
 
     private bool Installed(State state, Place candidate)

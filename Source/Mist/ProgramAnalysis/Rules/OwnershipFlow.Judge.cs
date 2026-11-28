@@ -422,7 +422,7 @@ internal sealed partial class OwnershipFlow
             return;
         }
 
-        if(tiers.Required(method) >= ThisTier.Borrowed && !Consumes(invocation) && InstalledUnder(state, held, itself: false, tiers.FieldUses(method)) is { } written)
+        if(tiers.Required(method) >= ThisTier.Borrowed && !Consumes(invocation) && !ReadsOnly(held) && InstalledUnder(state, held, itself: false, tiers.FieldUses(method)) is { } written)
         {
             RefuseInstalledConsumption(written, receiver, "change");
             return;

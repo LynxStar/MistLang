@@ -57,7 +57,7 @@ internal sealed partial class LifetimeFragments
         return shape == "constructed-struct" ? new ConstructedType(definition, [Int32]) : definition;
     }
 
-    public IReadOnlyList<Diagnostic> AnalyzeMoves(Block body)
+    public IReadOnlyList<Diagnostic> AnalyzeMoves(Block body, LocalVariable? self = null)
     {
         var diagnostics = new DiagnosticBag();
         var context = Model.Context(new OwnershipAnalyzer(), diagnostics, body);
@@ -79,7 +79,7 @@ internal sealed partial class LifetimeFragments
             }
         }
 
-        new OwnershipFlow(context, new ThisTiers(), declarations, WithScopes.Of(body), parents, owning: null)
+        new OwnershipFlow(context, new ThisTiers(), declarations, WithScopes.Of(body, self), parents, owning: null, self: self)
             .Judge(FlowGraphBuilder.Build(body), OwnershipFlow.Nothing);
         return diagnostics.ToImmutableArray();
     }

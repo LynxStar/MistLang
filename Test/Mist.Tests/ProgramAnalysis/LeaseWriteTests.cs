@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -29,14 +30,16 @@ public sealed class LeaseWriteTests
     private readonly Field gear;
     private readonly Method inc;
     private readonly Method parse;
+    private readonly Method bump;
 
     public LeaseWriteTests()
     {
         car = Class("Car", new MemberModifiers { IsOwned = true });
         main = Hold(car, "Main", f.Engine);
         gear = Hold(car, "Gear", f.Int32);
-        inc = Static("Inc", f.Void, new Parameter("n", f.Int32, new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Unrestricted, ByRefDirection.Ref)));
-        parse = Static("Parse", f.Void, new Parameter("n", f.Int32, new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Unrestricted, ByRefDirection.Out)));
+        inc = Static("Inc", f.Void, Writable("n", ByRefDirection.Ref));
+        parse = Static("Parse", f.Void, Writable("n", ByRefDirection.Out));
+        bump = Static("Bump", f.Int32, Writable("n", ByRefDirection.Ref));
     }
 
     [Theory]
@@ -47,9 +50,13 @@ public sealed class LeaseWriteTests
     [InlineData("increment")]
     [InlineData("swap of a copyable field")]
     [InlineData("replace of a copyable field")]
+    [InlineData("take from a copyable field")]
+    [InlineData("take into a copyable field")]
     [InlineData("bare ref argument")]
     [InlineData("out argument")]
+    [InlineData("ref argument of a construction")]
     [InlineData("writable ref local")]
+    [InlineData("ref return")]
     public void AWriteThroughAFrozenParameterIsRefusedOnceAndThroughABorrowedOneAdmitted(string form)
     {
         Assert.Equal("MIST0570", Assert.Single(Writes(Through(OwnershipKind.Frozen, form))).Number.Value);
@@ -67,27 +74,44 @@ public sealed class LeaseWriteTests
     }
 
     [Theory]
-    [InlineData(OwnershipKind.Frozen, true)]
-    [InlineData(OwnershipKind.Borrowed, false)]
-    public void ADeclaredLocalLeaseIsJudgedByItsTier(OwnershipKind tier, bool refused)
+    [InlineData("declared local")]
+    [InlineData("type-test pattern")]
+    [InlineData("type-test pattern lending by ref")]
+    [InlineData("var pattern")]
+    [InlineData("property pattern")]
+    [InlineData("field subpattern")]
+    [InlineData("conjunction pattern")]
+    [InlineData("switch arm")]
+    [InlineData("with view of the lease")]
+    [InlineData("with view of a field")]
+    public void AWriteThroughABindingThatNamesALeaseIsJudgedByTheLeasesTier(string binding)
     {
-        var o = Local("o", car, OwnershipKind.Owned);
-        var x = Local("x", car, tier);
-
-        var found = Writes(HandBuiltModel.Block(Declare(o, New(car)), Declare(x, Ref(o)), Run(Assign(Access(Access(Ref(x), main), f.Rpm, 37), Number(4)))));
-
-        Assert.Equal(refused, found.Any(diagnostic => diagnostic.Number.Value == "MIST0570"));
+        Assert.Equal("MIST0570", Assert.Single(Writes(Named(OwnershipKind.Frozen, binding))).Number.Value);
+        Assert.Empty(Writes(Named(OwnershipKind.Borrowed, binding)));
     }
 
     [Fact]
-    public void AReadonlyRefLocalOrParameterOnlyReads()
+    public void AValueTypeBindingIsACopyAndNoView()
+    {
+        var c = Lease("c", OwnershipKind.Frozen);
+        var v = Local("v", f.Vec2);
+        var held = Hold(car, "At", f.Vec2);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), Access(Ref(c), held), new TypeTestPattern(HandBuiltModel.Node(), f.Vec2, v), f.Model.Type("Boolean"));
+
+        Assert.Empty(Writes(HandBuiltModel.Block(Run(test), Run(Assign(Access(Ref(v), f.Vec2.FieldsList[0], 37), Number(3))))));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AReadonlyRefLocalOrParameterOnlyReadsAndAWritableOneWrites(bool isReadonly)
     {
         var o = Local("o", car, OwnershipKind.Owned);
-        var x = new LocalVariable("x", car) { IsRef = true, IsReadonly = true };
-        var p = Bound(new Parameter("p", car, new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(41) });
+        var x = new LocalVariable("x", car) { IsRef = true, IsReadonly = isReadonly };
+        var p = Bound(new Parameter("p", car, new ParameterModifier(IsReadonly: isReadonly, IsRef: true, OwnershipKind.Unrestricted)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(41) });
 
-        _ = Assert.Single(Writes(HandBuiltModel.Block(Declare(o, New(car)), Declare(x, Ref(o)), Run(Assign(Access(Ref(x), gear, 37), Number(4))))));
-        _ = Assert.Single(Writes(HandBuiltModel.Block(Run(Call(inc, Access(Ref(p), gear, 37))))));
+        Assert.Equal(isReadonly ? 1 : 0, Writes(HandBuiltModel.Block(Declare(o, New(car)), Declare(x, Ref(o)), Run(Assign(Access(Ref(x), gear, 37), Number(4))))).Count(Refused));
+        Assert.Equal(isReadonly ? 1 : 0, Writes(HandBuiltModel.Block(Run(Call(inc, Access(Ref(p), gear, 37))))).Count(Refused));
     }
 
     [Fact]
@@ -98,38 +122,33 @@ public sealed class LeaseWriteTests
         Assert.Empty(Writes(HandBuiltModel.Block(Run(Assign(Access(Ref(p), gear, 37), Number(4))))));
     }
 
-    [Theory]
-    [InlineData(OwnershipKind.Frozen, true)]
-    [InlineData(OwnershipKind.Borrowed, false)]
-    public void APatternVariableIsALeaseOfItsScrutinee(OwnershipKind tier, bool refused)
+    [Fact]
+    public void AReadonlyRefOfAnOrdinaryTypeIsNoLease()
     {
-        var c = Lease("c", tier);
-        var k = Local("k", car);
-        var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(c), new TypeTestPattern(HandBuiltModel.Node(), car, k), f.Model.Type("Boolean"));
-        var body = HandBuiltModel.Block(Run(test), Run(Assign(Access(Ref(k), gear, 37), Number(3))));
+        var p = Bound(new Parameter("p", f.Counter, new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(41) });
 
-        Assert.Equal(refused, Writes(body).Count == 1);
+        Assert.Empty(Writes(HandBuiltModel.Block(Run(Call(inc, Access(Ref(p), f.Count, 37))))));
     }
 
     [Theory]
-    [InlineData(OwnershipKind.Frozen, true)]
-    [InlineData(OwnershipKind.Borrowed, false)]
-    public void AWithViewOfAFieldIsALeaseThroughItsHolder(OwnershipKind tier, bool refused)
+    [InlineData(OwnershipKind.Frozen, 1)]
+    [InlineData(OwnershipKind.Borrowed, 0)]
+    public void AWritableRefLocalOverTheLeaseItselfIsThatLease(OwnershipKind tier, int refused)
     {
         var c = Lease("c", tier);
-        var m = Local("m", f.Engine, infers: true);
-        var body = HandBuiltModel.Block(new WithBlockStatement(Access(Ref(c), main), HandBuiltModel.Block(Run(Assign(Access(Ref(m), f.Rpm, 37), Number(4)))), m));
+        var r = new LocalVariable("r", car) { IsRef = true };
 
-        Assert.Equal(refused, Writes(body).Count == 1);
+        Assert.Equal(refused, Writes(HandBuiltModel.Block(Declare(r, Ref(c)), Run(Assign(Access(Ref(r), gear, 37), Number(4))))).Count);
     }
 
     [Fact]
-    public void AWritableRefLocalOverTheLeaseItselfIsThatLease()
+    public void AWritableRefLocalBoundToAReadonlyReferenceIsLeftToThatBindingsRefusal()
     {
-        var c = Lease("c", OwnershipKind.Frozen);
+        var parameter = new Parameter("p", car, new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(41) };
+        var p = new LocalVariable("p", car) { IsRef = true, Parameter = parameter };
         var r = new LocalVariable("r", car) { IsRef = true };
 
-        _ = Assert.Single(Writes(HandBuiltModel.Block(Declare(r, Ref(c)), Run(Assign(Access(Ref(r), gear, 37), Number(4))))));
+        Assert.Empty(Writes(HandBuiltModel.Block(Declare(r, Ref(p)), Run(Assign(Access(Ref(r), gear, 37), Number(4))))));
     }
 
     [Fact]
@@ -139,23 +158,44 @@ public sealed class LeaseWriteTests
         var spare = Local("spare", f.Engine, OwnershipKind.Owned);
         var rotate = Static("Rotate", f.Void, new Parameter("s", f.Engine, new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Borrowed, ByRefDirection.Ref)));
         var peek = f.Body(car, "Peek", ThisTier.Frozen, Run(Assign(Access(This(car), gear, 37), Number(7))));
+        var shift = new Property("Shift", f.Int32, DeclarationFragments.Public) { Setter = new PropertyAccessor { IsAuto = true }, DeclaringType = car };
+        car.PropertiesList.Add(shift);
+        var set = new MemberAccessExpression(HandBuiltModel.Node(37), Ref(c), shift.Name, f.Int32, member: new PropertyResult(shift, car, []));
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = car, Receiver = new LocalVariable("self", car) { IsReceiver = true } };
+        var extended = new Method("Re", f.Void, [], DeclarationFragments.Public)
+        {
+            DeclaringBlock = block,
+            DeclaredThisTier = ThisTier.Frozen,
+            Body = HandBuiltModel.Block(Run(Assign(Access(Ref(block.Receiver!), gear, 37), Number(7)))),
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        block.MethodsList.Add(extended);
 
         Assert.Empty(Writes(HandBuiltModel.Block(Run(Call(rotate, Access(Ref(c), main, 37))))));
         Assert.Empty(Writes(HandBuiltModel.Block(Declare(spare, New(f.Engine)), Run(new SwapExpression(HandBuiltModel.Node(37), Access(Ref(c), main), Ref(spare), f.Void)))));
         Assert.Empty(f.Model.Analyze(new LeaseWriteAnalyzer(), peek.Body!, member: peek));
         Assert.Empty(Writes(HandBuiltModel.Block(Run(Assign(Ref(c), New(car))))));
+        Assert.Empty(Writes(HandBuiltModel.Block(Run(Assign(set, Number(2))))));
+        Assert.Empty(f.Model.Analyze(new LeaseWriteAnalyzer(), extended.Body!, member: extended));
     }
 
-    [Fact]
-    public void AnInferredCopyOfAFrozenLeaseThatIsWrittenIsRefusedOnceByInference()
+    [Theory]
+    [InlineData(OwnershipKind.Frozen, false)]
+    [InlineData(OwnershipKind.Frozen, true)]
+    [InlineData(OwnershipKind.Borrowed, false)]
+    [InlineData(OwnershipKind.Borrowed, true)]
+    public void AnInferredCopyOfAReadingLeaseThatIsWrittenIsRefusedOnceByInference(OwnershipKind tier, bool throughPattern)
     {
-        var c = Lease("c", OwnershipKind.Frozen);
+        var c = Lease("c", tier);
         var s = Local("s", car, infers: true);
-        var body = HandBuiltModel.Block(Declare(s, new CloneExpression(HandBuiltModel.Node(), Ref(c)) { PendingInto = s }), Run(Assign(Access(Ref(s), gear, 37), Number(4))));
+        var k = Local("k", car);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(s), new TypeTestPattern(HandBuiltModel.Node(), car, k), f.Model.Type("Boolean"));
+        Statement[] written = throughPattern ? [Run(test), Run(Assign(Access(Ref(k), gear, 37), Number(4)))] : [Run(Assign(Access(Ref(s), gear, 37), Number(4)))];
+        var body = HandBuiltModel.Block([Declare(s, new CloneExpression(HandBuiltModel.Node(), Ref(c)) { PendingInto = s }), .. written]);
 
-        var found = Writes(body).Concat(f.Model.Analyze(new TierInferenceAnalyzer(), body)).ToList();
+        var found = Writes(body).Concat(f.Model.Analyze(new TierInferenceAnalyzer(), body)).Select(diagnostic => diagnostic.Number.Value);
 
-        Assert.Equal("MIST0569", Assert.Single(found).Number.Value);
+        Assert.Equal(tier == OwnershipKind.Frozen ? ["MIST0569"] : [], found);
     }
 
     private Block Through(OwnershipKind tier, string form)
@@ -164,6 +204,8 @@ public sealed class LeaseWriteTests
         var d = Lease("d", OwnershipKind.Borrowed);
         var n = Local("n", f.Int32);
         var r = new LocalVariable("r", f.Int32) { IsRef = true };
+        var holder = Class("Holder", default);
+        var build = new Constructor("Holder", holder, [Writable("n", ByRefDirection.Ref)], DeclarationFragments.Public) { DeclaringType = holder };
         Statement written = form switch
         {
             "store into a copyable field" => Run(Assign(Access(Ref(c), gear, 37), Number(4))),
@@ -173,12 +215,59 @@ public sealed class LeaseWriteTests
             "increment" => Run(Compound(Access(Ref(c), gear, 37), IncrementForm.Postfix)),
             "swap of a copyable field" => Run(new SwapExpression(HandBuiltModel.Node(), Access(Ref(c), gear, 37), Access(Ref(d), gear), f.Void)),
             "replace of a copyable field" => Declare(n, new ReplaceExpression(HandBuiltModel.Node(), Access(Ref(c), gear, 37), Number(5), f.Int32)),
+            "take from a copyable field" => Declare(n, new ReplaceExpression(HandBuiltModel.Node(), Access(Ref(c), gear, 37), Number(0), f.Int32, isTake: true)),
+            "take into a copyable field" => Run(Assign(Access(Ref(c), gear, 37), new ReplaceExpression(HandBuiltModel.Node(), Ref(n), Number(0), f.Int32, isTake: true))),
             "bare ref argument" => Run(Call(inc, Access(Ref(c), gear, 37))),
             "out argument" => Run(Call(parse, Access(Ref(c), gear, 37))),
+            "ref argument of a construction" => Run(new NewExpression(HandBuiltModel.Node(), holder, [Access(Ref(c), gear, 37)], build, [], [f.Int32])),
+            "ref return" => new ReturnStatement(Access(Ref(c), gear, 37), f.Int32, isRef: true),
             _ => Declare(r, Access(Ref(c), gear, 37)),
         };
 
         return HandBuiltModel.Block(written);
+    }
+
+    private Block Named(OwnershipKind tier, string binding)
+    {
+        var c = Lease("c", tier);
+        var k = Local("k", car);
+        var m = Local("m", f.Engine, infers: true);
+        var store = Run(Assign(Access(Ref(k), gear, 37), Number(3)));
+        var subpattern = new PropertySubpattern(HandBuiltModel.Node(), main.Name, new CatchAllPattern(HandBuiltModel.Node(), f.Engine, m), f.Engine, new FieldResult(main, car, []));
+
+        switch(binding)
+        {
+            case "declared local":
+                var o = Local("o", car, OwnershipKind.Owned);
+                var x = Local("x", car, tier);
+                return HandBuiltModel.Block(Declare(o, New(car)), Declare(x, Ref(o)), Run(Assign(Access(Access(Ref(x), main), f.Rpm, 37), Number(4))));
+            case "type-test pattern":
+                return HandBuiltModel.Block(Run(Test(Ref(c), new TypeTestPattern(HandBuiltModel.Node(), car, k))), store);
+            case "type-test pattern lending by ref":
+                return HandBuiltModel.Block(Run(Test(Ref(c), new TypeTestPattern(HandBuiltModel.Node(), car, k))), Run(Call(inc, Access(Ref(k), gear, 37))));
+            case "var pattern":
+                return HandBuiltModel.Block(Run(Test(Ref(c), new CatchAllPattern(HandBuiltModel.Node(), car, k))), store);
+            case "property pattern":
+                return HandBuiltModel.Block(Run(Test(Ref(c), new PropertyPattern(HandBuiltModel.Node(), car, [], k))), store);
+            case "field subpattern":
+                return HandBuiltModel.Block(Run(Test(Ref(c), new PropertyPattern(HandBuiltModel.Node(), car, [subpattern]))), Run(Assign(Access(Ref(m), f.Rpm, 37), Number(4))));
+            case "conjunction pattern":
+                var both = new ConjunctionPattern(HandBuiltModel.Node(), car, [new TypeTestPattern(HandBuiltModel.Node(), car, null), new CatchAllPattern(HandBuiltModel.Node(), car, k)]);
+                return HandBuiltModel.Block(Run(Test(Ref(c), both)), store);
+            case "switch arm":
+                var arm = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), car, k), null, Call(bump, Access(Ref(k), gear, 37)));
+                return HandBuiltModel.Block(Run(new SwitchExpression(HandBuiltModel.Node(), Ref(c), [arm], f.Int32)));
+            case "with view of the lease":
+                var v = Local("v", car, infers: true);
+                return HandBuiltModel.Block(new WithBlockStatement(Ref(c), HandBuiltModel.Block(Run(Assign(Access(Ref(v), gear, 37), Number(4)))), v));
+            default:
+                return HandBuiltModel.Block(new WithBlockStatement(Access(Ref(c), main), HandBuiltModel.Block(Run(Assign(Access(Ref(m), f.Rpm, 37), Number(4)))), m));
+        }
+    }
+
+    private IsPatternExpression Test(Expression scrutinee, Pattern pattern)
+    {
+        return new IsPatternExpression(HandBuiltModel.Node(), scrutinee, pattern, f.Model.Type("Boolean"));
     }
 
     private IReadOnlyList<Diagnostic> Writes(Block body)
@@ -186,9 +275,19 @@ public sealed class LeaseWriteTests
         return f.Model.Analyze(new LeaseWriteAnalyzer(), body);
     }
 
+    private static bool Refused(Diagnostic diagnostic)
+    {
+        return diagnostic.Number.Value == "MIST0570";
+    }
+
     private LocalVariable Lease(string name, OwnershipKind tier)
     {
         return Bound(new Parameter(name, car, new ParameterModifier(IsReadonly: false, IsRef: false, tier)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(41) });
+    }
+
+    private Parameter Writable(string name, ByRefDirection direction)
+    {
+        return new Parameter(name, f.Int32, new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Unrestricted, direction));
     }
 
     private CompoundAssignmentExpression Compound(Expression target, IncrementForm form)

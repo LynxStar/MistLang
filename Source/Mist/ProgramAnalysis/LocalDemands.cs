@@ -17,9 +17,12 @@ internal sealed class LocalDemands
     private readonly Dictionary<LocalVariable, List<Expression>> values = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> consumed = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> referents = new(ReferenceEqualityComparer.Instance);
+    private readonly LeaseViews views;
 
     private LocalDemands(IReadOnlyList<object> nodes, ThisTiers tiers)
     {
+        views = new LeaseViews(nodes);
+
         foreach(var node in nodes)
         {
             switch(node)
@@ -290,15 +293,28 @@ internal sealed class LocalDemands
             && (writes || OwnedSlots.IsOwnedValue(leaf.Type)))
         {
             var reached = required < ThisTier.Borrowed ? required : ThisTier.Borrowed;
-            if(Referent(receiver) is LocalReferenceExpression { Local: var root } && uses.TryGetValue(root, out var known))
+            var holder = writes ? Viewed(receiver) : Referent(receiver);
+            if(holder is LocalReferenceExpression { Local: var root } && uses.TryGetValue(root, out var known))
             {
                 known.Add((reached, site));
             }
             else
             {
-                Path(receiver, reached, site, writes);
+                Path(holder, reached, site, writes);
             }
         }
+    }
+
+    private Expression Viewed(Expression holder)
+    {
+        var seen = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+        holder = Referent(holder);
+        while(OwnershipAnalyzer.Unwrapped(holder) is LocalReferenceExpression { Local: var view } && !uses.ContainsKey(view) && views.Of(view) is { } named && seen.Add(view))
+        {
+            holder = Referent(named);
+        }
+
+        return holder;
     }
 
     private Expression Referent(Expression expression)

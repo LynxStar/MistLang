@@ -101,6 +101,7 @@ internal sealed partial class ThisTiers
     {
         var body = method.Body!;
         var needed = ThisTier.None;
+        var views = new LeaseViews(BodyWalker.DescendantsAndSelf(body));
 
         foreach(var node in BodyWalker.DescendantsAndSelf(body))
         {
@@ -119,7 +120,7 @@ internal sealed partial class ThisTiers
                 _ => ThisTier.None,
             };
 
-            demand = Max(demand, LendsLocation(node, body, receiver));
+            demand = Max(demand, Max(LendsLocation(node, body, receiver), ThroughView(node, views, method, receiver)));
 
             if(demand > needed)
             {

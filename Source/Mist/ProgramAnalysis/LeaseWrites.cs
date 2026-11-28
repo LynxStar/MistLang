@@ -4,7 +4,6 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
@@ -17,17 +16,18 @@ internal sealed record ReadingLease(string Lease, string Tier);
 /// <summary>
 /// The writes through a reference that a <c>frozen</c> or <c>readonly ref</c> lease forbids (ownership-system: a reading lease
 /// changes nothing it lends): a store, a compound assignment or increment, an exchange operand and a writable <c>ref</c> to a
-/// field at any depth below the lease. A path is followed from the field written to the binding it starts at, through a
-/// type-test pattern variable to its scrutinee, through a <c>with</c> view to the value it installs, and through a writable
-/// <c>ref</c> local to the binding it aliases. What another rule answers is left to it: the declared tier of <c>this</c>
-/// (MIST0232), a setter (MIST0231), a slot borrow (MIST0576), a store through a <c>readonly ref</c> parameter (MIST0252), a
-/// candidate local whose inference failed (MIST0569), and an exchange of an owned value, whose operands must be owning slots.
+/// field at any depth below the lease. A path is followed from the field written to the binding it starts at, through a view
+/// (<see cref="LeaseViews"/>) to the value it names, and through a writable <c>ref</c> local to the binding it aliases unless
+/// binding that alias is itself refused (MIST0208). What another rule answers is left to it: the tier of <c>this</c>, which a
+/// write through a view of it raises (MIST0232), a setter (MIST0231), a slot borrow (MIST0576), a store through a
+/// <c>readonly ref</c> parameter (MIST0252), a candidate local whose inference failed (MIST0569), and an exchange of an owned
+/// value, whose operands must be owning slots.
 /// </summary>
 internal sealed class LeaseWrites
 {
-    private readonly Dictionary<LocalVariable, Expression> views = new(ReferenceEqualityComparer.Instance);
     private readonly LocalOwnership locals;
     private readonly ThisTiers tiers;
+    private readonly LeaseViews views;
     private readonly object? root;
 
     public LeaseWrites(object root, ThisTiers tiers)
@@ -35,26 +35,7 @@ internal sealed class LeaseWrites
         this.root = root;
         this.tiers = tiers;
         locals = LocalOwnership.For(root);
-
-        foreach(var node in BodyWalker.DescendantsAndSelf(root))
-        {
-            switch(node)
-            {
-                case WithBlockStatement { Binding: { } binding, Value: var installed } when locals.IsView(installed):
-                    views[binding] = installed;
-                    break;
-                case IsPatternExpression test:
-                    Bind(test.Scrutinee, test.Pattern);
-                    break;
-                case SwitchExpression choice:
-                    foreach(var arm in choice.Arms)
-                    {
-                        Bind(choice.Scrutinee, arm.Pattern);
-                    }
-
-                    break;
-            }
-        }
+        views = new LeaseViews(BodyWalker.DescendantsAndSelf(root), locals.IsView);
     }
 
     public static IEnumerable<LeaseWrite> Of(object node, object? member, CloneDerivation clones)
@@ -120,37 +101,7 @@ internal sealed class LeaseWrites
 
     public ReadingLease? Through(Expression location)
     {
-        var current = OwnershipAnalyzer.Unwrapped(SlotBorrowArguments.Location(location));
-        var below = false;
-        var seen = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
-
-        while(true)
-        {
-            switch(current)
-            {
-                case MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }:
-                    below = true;
-                    current = OwnershipAnalyzer.Unwrapped(receiver);
-                    continue;
-
-                case LocalReferenceExpression { Local: var local } reference when below && seen.Add(local):
-                    if(Held(local) is { } lease)
-                    {
-                        return lease;
-                    }
-
-                    if(Viewed(local, reference) is not { } viewed)
-                    {
-                        return null;
-                    }
-
-                    current = OwnershipAnalyzer.Unwrapped(viewed);
-                    continue;
-
-                default:
-                    return null;
-            }
-        }
+        return views.Holders(location, Aliased).OfType<LocalReferenceExpression>().Select(holder => Held(holder.Local)).FirstOrDefault(lease => lease is not null);
     }
 
     private ReadingLease? Held(LocalVariable local)
@@ -170,33 +121,12 @@ internal sealed class LeaseWrites
         return tier is null ? null : new ReadingLease($"{tier} {(local.Parameter is null ? "local" : "parameter")} '{local.Name}'", tier);
     }
 
-    private Expression? Viewed(LocalVariable local, LocalReferenceExpression reference)
+    private Expression? Aliased(LocalVariable local, LocalReferenceExpression reference)
     {
-        if(views.TryGetValue(local, out var viewed))
-        {
-            return viewed;
-        }
-
         return local is { IsRef: true, IsReadonly: false, Parameter: null } && RefAliases.Of(reference, root).ToList() is [{ Root: LocalReferenceExpression aliased, Path.Length: 0 }]
+            && PositionDecision.ReadonlyReference(aliased) is null
             ? aliased
             : null;
-    }
-
-    private void Bind(Expression scrutinee, Pattern pattern)
-    {
-        switch(pattern)
-        {
-            case TypeTestPattern { Binding: { } binding, MovesScrutinee: false }:
-                views[binding] = scrutinee;
-                break;
-            case ConjunctionPattern conjunction:
-                foreach(var operand in conjunction.Operands)
-                {
-                    Bind(scrutinee, operand);
-                }
-
-                break;
-        }
     }
 
     private static IEnumerable<LeaseWrite> Lent(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, Method? callee)

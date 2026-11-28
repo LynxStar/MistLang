@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -138,6 +139,11 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                 JudgeReference(
                     context, arguments[i], position, writable: PositionDecision.WritableArgument(parameters[i].Modifier) is not null,
                     leaseRoots: SlotBorrowArguments.IsSlotBorrow(parameters[i], callee));
+            }
+            else if(LendingConvention.ByLocation(parameters[i]) && StorageLocations.NotALocation(arguments[i]) is null && arguments[i] is not ThisExpression
+                && ReadonlyStorage.Of(arguments[i], context.MemberOf(arguments[i]), leaseRoots: true) is { } hit)
+            {
+                hit.Report(context, "lent by location");
             }
         }
     }

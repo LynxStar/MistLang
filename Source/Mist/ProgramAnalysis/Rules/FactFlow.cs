@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -359,7 +360,7 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
         var (arguments, parameters) = BodyHolders.Arguments(expression);
         for(var i = 0; arguments is not null && parameters is not null && i < arguments.Count && i < parameters.Count; i++)
         {
-            if(parameters[i].Modifier.Direction is not (ByRefDirection.Ref or ByRefDirection.Out))
+            if(parameters[i].Modifier.Direction is not (ByRefDirection.Ref or ByRefDirection.Out) && !LendingConvention.ByLocation(parameters[i]))
             {
                 continue;
             }

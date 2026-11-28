@@ -221,6 +221,8 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.SlotBorrowTypeDiffers"] = "Cannot lend 'arg0', declared 'arg1', to 'borrowed ref' parameter 'arg2' of type 'arg3': a slot borrow lends the location itself, so its declared type must be exactly the parameter's.",
         ["ProgramAnalysisDiagnostics.SlotBorrowWithoutRef"] = "Write 'ref' before the argument for 'borrowed ref' parameter 'arg0': the call lends the caller's storage location, and the call site must say so, as in 'ref arg1'.",
         ["ProgramAnalysisDiagnostics.OperandChangedInCall"] = "Cannot arg0 'arg1' while the arguments of 'arg2' are evaluated: 'arg3' is already passed to it and could be ended or replaced. Compute it before the call.",
+        ["ProgramAnalysisDiagnostics.LentLocationInAsync"] = "Cannot lend 'arg0' by location here: arg1. The C# backend cannot hold a storage location across an await.",
+        ["ProgramAnalysisDiagnostics.LentLocationUnsupported"] = "Cannot lend 'arg0' by location: arg1. This is a limit of the C# backend, not a rule of Mist.",
         ["ProgramAnalysisDiagnostics.StructBaseConstructorRequired"] = "Struct 'arg0' requires constructor arguments. Add ': base(...)' to the constructor of 'arg1'.",
         ["ProgramAnalysisDiagnostics.SwitchNotExhaustive"] = "Switch expression is not exhaustive. Missing cases: arg0",
         ["ProgramAnalysisDiagnostics.CastHasNoConversion"] = "No conversion is defined from 'arg0' to 'arg1'. A cast reaches only a type the value already is, or one a declared cast operator reaches; to narrow a value, test it with an 'is' pattern instead.",

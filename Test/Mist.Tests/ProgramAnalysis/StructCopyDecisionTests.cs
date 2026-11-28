@@ -38,15 +38,57 @@ public sealed class StructCopyDecisionTests
         Assert.DoesNotContain(plan.Slots, slot => slot.Storage.Name == "Plain");
     }
 
-    [Theory]
-    [InlineData(OwnershipKind.Borrowed)]
-    [InlineData(OwnershipKind.Frozen)]
-    public void ANonOwnedDestinationKeepsTheExistingCopyBehavior(OwnershipKind destination)
+    [Fact]
+    public void AFrozenLendPassesTheStructByValue()
     {
         var (type, clones) = Mixed("mixed");
         var source = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("m", type));
 
-        Assert.Same(source, OwnedProvenance.At(clones, destination, source));
+        Assert.Same(source, OwnedProvenance.At(clones, OwnershipKind.Frozen, source));
+    }
+
+    [Theory]
+    [InlineData("local")]
+    [InlineData("owned local")]
+    public void AnObjectBorrowOfAStructPassesAClone(string held)
+    {
+        var (type, clones) = Mixed("mixed");
+        var source = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("m", type) { Ownership = held == "owned local" ? OwnershipKind.Owned : OwnershipKind.Unrestricted });
+
+        var lent = Assert.Single(OwnedProvenance.AtParameters(clones, [source], [LendingConventionTests.Declared(type, "borrowed")], callee: null));
+
+        var clone = Assert.IsType<CloneExpression>(lent);
+        Assert.True(clone.CopiesOwnedFields);
+        Assert.Same(source, clone.Source);
+    }
+
+    [Theory]
+    [InlineData("frozen")]
+    [InlineData("readonly ref")]
+    public void OnlyAnObjectBorrowClonesTheStruct(string tier)
+    {
+        var (type, clones) = Mixed("mixed");
+        var source = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("m", type));
+
+        Assert.Same(source, Assert.Single(OwnedProvenance.AtParameters(clones, [source], [LendingConventionTests.Declared(type, tier)], callee: null)));
+    }
+
+    [Fact]
+    public void AStructMadeForTheLendIsNotClonedAgain()
+    {
+        var (type, clones) = Mixed("mixed");
+        var made = new NewExpression(HandBuiltModel.Node(), type, [], constructor: null, initializer: [], parameterTypes: null);
+
+        Assert.Same(made, Assert.Single(OwnedProvenance.AtParameters(clones, [made], [LendingConventionTests.Declared(type, "borrowed")], callee: null)));
+    }
+
+    [Fact]
+    public void ALinearStructIsLentByItsLocationNeverCopied()
+    {
+        var ticket = LendingConventionTests.Type("linear struct");
+        var source = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("t", ticket));
+
+        Assert.Same(source, Assert.Single(OwnedProvenance.AtParameters(new CloneDerivation([]), [source], [LendingConventionTests.Declared(ticket, "borrowed")], callee: null)));
     }
 
     [Fact]

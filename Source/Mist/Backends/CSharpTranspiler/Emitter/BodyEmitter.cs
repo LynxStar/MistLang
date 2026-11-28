@@ -580,6 +580,11 @@ internal static partial class BodyEmitter
         Expression argument, Parameter? parameter, IMistType? closedTarget,
         CSharpWriter writer, DiagnosticBag diagnostics, Method? callee)
     {
+        if(EmitLocated(argument, parameter, writer, diagnostics))
+        {
+            return;
+        }
+
         if(parameter is not null && InvariantCulture.Writes(callee, parameter) && InvariantCulture.WritesText(argument.Type))
         {
             writer.Append(InvariantCulture.Written(RenderAt(argument, PostfixPrecedence, diagnostics), argument.Type));
@@ -624,7 +629,8 @@ internal static partial class BodyEmitter
     {
         using var hoisted = EmitHoisted(localDecl.Initializer, writer, diagnostics);
         var local = localDecl.Local;
-        var refKeyword = RefKeywords.For(local.IsRef, local.IsReadonly);
+        var lease = LeaseLocation(local);
+        var refKeyword = lease ?? RefKeywords.For(local.IsRef, local.IsReadonly);
 
         var typeName = $"{refKeyword}{TypeNameEmitter.EmitInferable(local.Type)}";
 
@@ -634,7 +640,7 @@ internal static partial class BodyEmitter
             // C# marks the alias TWICE, once on the type and once on what is aliased, and Mist writes
             // only the first. The second is reinstated here rather than being bound as part of the
             // initializer, since Mist has no syntax for it to have come from.
-            writer.Append(local.IsRef ? " = ref " : " = ");
+            writer.Append(local.IsRef || lease is not null ? " = ref " : " = ");
             EmitCoerced(localDecl.Initializer, local.Type, writer, diagnostics);
         }
 

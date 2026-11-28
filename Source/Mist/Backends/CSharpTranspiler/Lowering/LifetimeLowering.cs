@@ -31,6 +31,9 @@ internal static class LifetimeLowering
     private static HashSet<Statement>? lending;
 
     [ThreadStatic]
+    private static Dictionary<Expression, string>? located;
+
+    [ThreadStatic]
     private static Dictionary<object, string>? receivers;
 
     [ThreadStatic]
@@ -62,6 +65,7 @@ internal static class LifetimeLowering
         flags = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
         lent = new Dictionary<Expression, (string, string)>(ReferenceEqualityComparer.Instance);
         lending = new HashSet<Statement>(ReferenceEqualityComparer.Instance);
+        located = new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance);
         renewed = new Dictionary<Block, List<(string, string, IMistType)>>(ReferenceEqualityComparer.Instance);
         receivers = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
         released = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
@@ -82,6 +86,7 @@ internal static class LifetimeLowering
 
         var held = LentValues.Once(statement, Active.Ownership).Select(value => Hold(value, writer)).ToList();
         var repeated = LentValues.Repeated(statement).Select(value => Hold(value, writer)).ToList();
+        Locate(LentValues.Located(statement), writer);
 
         if(repeated.Count > 0)
         {
@@ -93,7 +98,30 @@ internal static class LifetimeLowering
 
     public static List<(string Temp, string Flag, IMistType Type)> Lend(Expression root, CSharpWriter writer)
     {
-        return lent is null ? [] : [.. LentValues.Within(root).Select(value => Hold(value, writer))];
+        if(lent is null)
+        {
+            return [];
+        }
+
+        Locate(LentValues.Located([root]), writer);
+        return [.. LentValues.Within(root).Select(value => Hold(value, writer))];
+    }
+
+    private static void Locate(IEnumerable<Expression> values, CSharpWriter writer)
+    {
+        foreach(var value in values.Where(value => located?.ContainsKey(value) == false))
+        {
+            used = true;
+            var temp = BodyEmitter.TemporaryName();
+            writer.WriteLine($"{TypeNameEmitter.EmitInferable(value.Type)} {temp} = default!;");
+            located![value] = temp;
+        }
+    }
+
+    public static string? LocatedAt(Expression value)
+    {
+        used = true;
+        return located?.GetValueOrDefault(value);
     }
 
     private static (string Temp, string Flag, IMistType Type) Hold(Expression value, CSharpWriter writer)
@@ -323,6 +351,23 @@ internal static class LifetimeLowering
             }
 
             writer.WriteBlankLine();
+            writer.WriteLine("public static ref T Lent<T>(ref T slot, T value, scoped ref bool owned) where T : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("slot = value;");
+                writer.WriteLine("owned = true;");
+                writer.WriteLine("return ref slot;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static ref T Lent<T>(ref T slot, T value) where T : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("slot = value;");
+                writer.WriteLine("return ref slot;");
+            }
+
+            writer.WriteBlankLine();
             writer.WriteLine("public static T Present<T>(T value, out T present)");
             using(writer.Block())
             {
@@ -340,6 +385,7 @@ internal static class LifetimeLowering
             flags = null;
             lent = null;
             lending = null;
+            located = null;
             renewed = null;
             receivers = null;
             released = null;

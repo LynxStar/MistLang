@@ -114,7 +114,8 @@ internal sealed partial class LocalOwnership
             {
                 failures[local] = (demands.ValuesOf(local).First(value => Leaves(value, local).Contains(ungranted)), ungranted);
             }
-            else if(uses.Mutation(local) is { } mutation && ThisTiers.IsValue(local.Type) && inferred[local] == ThisTier.ReadonlyRef && !owners.Contains(local))
+            else if(uses.Mutation(local) is { } mutation && ThisTiers.IsValue(local.Type) && inferred[local] == ThisTier.ReadonlyRef && !owners.Contains(local)
+                && !ReadLive(local, homes.GetValueOrDefault(local)))
             {
                 failures[local] = (mutation, null);
             }
@@ -508,13 +509,12 @@ internal sealed partial class LocalOwnership
         var pinned = places.Any(place => place.Root.IsContextBound) || installed.Any(scope => home is not null && BodyWalker.DescendantsAndSelf(scope.Body).Contains(home)
             && Sources(scope.Value).Any(place => places.Contains(place)));
         var later = uses.Later.Contains(local) || pinned;
-        var chosen = Choose(source, places.Count != 0, later, uses.Overlapping.Contains(local), uses.MutatingOverlap.Contains(local), ThisTiers.IsValue(local.Type));
-        if(uses.ReadAfterHandOff.Contains(local) && chosen > ThisTier.Borrowed)
-        {
-            chosen = ThisTier.Borrowed;
-        }
-
-        return places.Exists(place => !place.IsRoot) && chosen > ThisTier.Borrowed ? ThisTier.Borrowed : chosen;
+        var chosen = Choose(source, places.Count != 0, later, uses.Overlapping.Contains(local), uses.MutatingOverlap.Contains(local));
+        var copy = Choose(source, places.Count != 0, later, uses.Overlapping.Contains(local), uses.MutatingOverlap.Contains(local), copied: true);
+        var capped = uses.ReadAfterHandOff.Contains(local) || places.Exists(place => !place.IsRoot);
+        chosen = capped && chosen > ThisTier.Borrowed ? ThisTier.Borrowed : chosen;
+        copy = capped && copy > ThisTier.Borrowed ? ThisTier.Borrowed : copy;
+        return ThisTiers.IsValue(local.Type) ? StructLease(local, chosen, copy, values, home) : chosen;
     }
 
     /// <summary>

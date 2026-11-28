@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -24,8 +25,9 @@ internal static class TaskReleases
         return declaration is not (Constructor or Operator or CastOperator)
             && declaration is not { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false }
             && declaration.DeclaringType is not AbstractType
-            && !declaration.ParametersList.Exists(parameter => parameter.Modifier.IsRef)
-            && !(declaration.DeclaringType is StructType && !declaration.Modifiers.IsStatic);
+            && !declaration.ParametersList.Exists(parameter => parameter.Modifier.IsRef || LendingConvention.ByLocation(parameter))
+            && !(declaration.DeclaringType is StructType && !declaration.Modifiers.IsStatic)
+            && !(declaration.Body is { } body && StructLeases.Holds(body));
     }
 
     public static bool OwesAwait(Block body, Method? method = null)

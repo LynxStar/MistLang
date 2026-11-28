@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -88,7 +89,7 @@ internal sealed partial class FactFlow
                 var (arguments, parameters) = BodyHolders.Arguments(expression);
                 for(var i = 0; arguments is not null && parameters is not null && i < arguments.Count && i < parameters.Count; i++)
                 {
-                    if(parameters[i].Modifier.Direction is ByRefDirection.Ref or ByRefDirection.Out
+                    if((parameters[i].Modifier.Direction is ByRefDirection.Ref or ByRefDirection.Out || LendingConvention.ByLocation(parameters[i]))
                         && (Ends(flow, ref incoming, arguments[i], holder) || flow.holders.Reach(arguments[i]).Covers(holder)))
                     {
                         return true;

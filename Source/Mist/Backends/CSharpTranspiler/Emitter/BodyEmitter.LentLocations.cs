@@ -1,0 +1,58 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+
+namespace Mist.Backends.CSharpTranspiler.Emitter;
+
+internal static partial class BodyEmitter
+{
+    /// <summary>
+    /// An argument lent by location (<see cref="LendingConvention.ByLocation"/>) after the <c>ref</c> its parameter takes: a
+    /// storage location as itself, and a fresh value through the temporary the statement holds it in, so the callee's changes
+    /// reach the value the caller later releases. A fresh value no statement holds lives in an array of one, the only other
+    /// storage C# lets a call make for itself.
+    /// </summary>
+    private static bool EmitLocated(Expression argument, Parameter? parameter, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(parameter is null || !LendingConvention.ByLocation(parameter))
+        {
+            return false;
+        }
+
+        if(!FreshLeaves.All(argument))
+        {
+            EmitExpression(argument, writer, diagnostics);
+            return true;
+        }
+
+        if(LifetimeLowering.LentAt(argument) is var (temp, flag))
+        {
+            writer.Append($"MistOwnership.Lent(ref {temp}, ");
+            EmitMarked(argument, writer, diagnostics);
+            writer.Append($", ref {flag})");
+            return true;
+        }
+
+        writer.Append(LifetimeLowering.LocatedAt(argument) is { } located
+            ? $"MistOwnership.Lent(ref {located}, "
+            : $"MistOwnership.Lent(ref (new {TypeNameEmitter.EmitInferable(argument.Type)}[1])[0], ");
+        EmitMarked(argument, writer, diagnostics);
+        writer.Append(")");
+        return true;
+    }
+
+    private static string? LeaseLocation(LocalVariable local)
+    {
+        return LifetimeLowering.Active.Ownership is { } ownership ? StructLeases.Of(local, ownership) switch
+        {
+            StructLease.Location => "ref ",
+            StructLease.ReadonlyLocation => "ref readonly ",
+            _ => null,
+        } : null;
+    }
+}

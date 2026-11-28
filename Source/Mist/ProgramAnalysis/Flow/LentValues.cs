@@ -25,12 +25,35 @@ internal static class LentValues
         for(var i = 0; i < arguments.Count && parameters is not null && i < parameters.Count; i++)
         {
             if(parameters[i].Modifier is { IsRef: false, Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed }
-                && LocalLifetimes.IsTracked(arguments[i].Type)
-                && (arguments[i] is InvocationExpression or NewExpression || (arguments[i] is CloneExpression clone && !LocalOwnership.IsElided(clone))))
+                && LocalLifetimes.IsTracked(arguments[i].Type) && FreshLeaves.All(arguments[i]))
             {
                 yield return (arguments[i], parameters[i]);
             }
         }
+    }
+
+    /// <summary>
+    /// A fresh value lent by location that no release follows, because its type is never dropped by a statement's end: the
+    /// caller still holds it in a temporary, since a location is what the parameter takes.
+    /// </summary>
+    public static List<Expression> Located(Statement statement)
+    {
+        return Located(statement switch
+        {
+            WhileStatement or ForStatement => [.. Roots(statement), .. RepeatedRoots(statement)],
+            _ => Roots(statement),
+        });
+    }
+
+    public static List<Expression> Located(IReadOnlyList<Expression> roots)
+    {
+        return [.. Walked(roots).SelectMany(Unlent)];
+    }
+
+    private static IEnumerable<Expression> Unlent(object node)
+    {
+        return (CallArguments.Of(node, OwnedSlots.Clones) ?? []).Where(pair => LendingConvention.ByLocation(pair.Parameter)
+            && !LocalLifetimes.IsTracked(pair.Argument.Type) && FreshLeaves.All(pair.Argument)).Select(pair => pair.Argument);
     }
 
     public static List<Expression> Once(Statement statement, LocalOwnership? ownership = null)
@@ -48,8 +71,7 @@ internal static class LentValues
             return [];
         }
 
-        return Rules.OwnershipAnalyzer.Selected(value).Where(leaf => LocalLifetimes.IsTracked(leaf.Type)
-            && (leaf is NewExpression or InvocationExpression || (leaf is CloneExpression clone && !LocalOwnership.IsElided(clone))));
+        return Rules.OwnershipAnalyzer.Selected(value).Where(leaf => LocalLifetimes.IsTracked(leaf.Type) && FreshLeaves.All(leaf));
     }
 
     public static List<Expression> Within(Expression root)
@@ -59,12 +81,17 @@ internal static class LentValues
 
     public static List<Expression> Repeated(Statement statement)
     {
-        return In(statement switch
+        return In(RepeatedRoots(statement));
+    }
+
+    private static IReadOnlyList<Expression> RepeatedRoots(Statement statement)
+    {
+        return statement switch
         {
             WhileStatement loop => [loop.Condition],
             ForStatement loop => [.. new[] { loop.Condition, loop.Iterator }.OfType<Expression>()],
             _ => [],
-        });
+        };
     }
 
     private static IReadOnlyList<Expression> Roots(Statement statement)
@@ -115,9 +142,8 @@ internal static class LentValues
                 ? scrutinee : null;
     }
 
-    private static List<Expression> In(IReadOnlyList<Expression> roots)
+    private static IEnumerable<object> Walked(IReadOnlyList<Expression> roots)
     {
-        var lent = new List<Expression>();
         var pending = new Stack<object>(roots.Reverse());
 
         while(pending.Count > 0)
@@ -134,6 +160,16 @@ internal static class LentValues
                 pending.Push(child);
             }
 
+            yield return node;
+        }
+    }
+
+    private static List<Expression> In(IReadOnlyList<Expression> roots)
+    {
+        var lent = new List<Expression>();
+
+        foreach(var node in Walked(roots))
+        {
             lent.AddRange(Of(node).Select(found => found.Value));
             if((ResultCarrierOf(node) ?? TestedTemporary(node)) is { } carrier && !lent.Contains(carrier))
             {

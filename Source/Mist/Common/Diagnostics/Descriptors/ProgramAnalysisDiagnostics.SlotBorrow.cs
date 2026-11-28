@@ -43,4 +43,24 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("action", SlotKind.Enum), new Slot("place", SlotKind.Name), new Slot("callee", SlotKind.Name), new Slot("operand", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic LentLocationInAsync = new(
+        DiagnosticNumber.Mint("MIST0581"),
+        Title: "Location lent in async code",
+        Template: "Cannot lend '{subject}' by location here: {reason}. The C# backend cannot hold a storage location across an await.",
+        Description: "A 'borrowed ref' parameter, a 'borrowed' parameter of a 'linear' or 'affine' struct, and a lease local of such a struct each hold the caller's storage location rather than a copy of the value. The C# backend cannot keep a location alive across an await, so an async member cannot take such a parameter or hold such a local, and a fresh value lent by location cannot be held while a later argument awaits. Make the member synchronous, pass the value 'owned' and hand it back, or compute the awaiting argument before the call.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("subject", SlotKind.Name), new Slot("reason", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic LentLocationUnsupported = new(
+        DiagnosticNumber.Mint("MIST0582"),
+        Title: "Location lend unsupported by backend",
+        Template: "Cannot lend '{subject}' by location: {reason}. This is a limit of the C# backend, not a rule of Mist.",
+        Description: "A 'borrowed' parameter of a 'linear' or 'affine' struct is lent as the caller's storage location, because a copy would be a second holder of a single-holder value. The C# backend passes such a value by 'ref', so it cannot lend what C# cannot take a reference to, or declare such a parameter where C# allows no 'ref'. Lend a local or a field, or a value made for the call, and declare the parameter on a method.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("subject", SlotKind.Name), new Slot("reason", SlotKind.Enum)]);
 }

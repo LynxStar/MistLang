@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.ProgramAnalysis;
@@ -23,11 +24,11 @@ internal static class CallOperands
             operands.Add(new CallOperand(receiver, acting, Copied: false));
         }
 
-        foreach(var (argument, _, taken) in CallArguments.Of(call, OwnedSlots.Clones) ?? [])
+        foreach(var (argument, parameter, taken) in CallArguments.Of(call, OwnedSlots.Clones) ?? [])
         {
             if(OwnershipFlow.CallAction(argument, taken) is { } action and not OwnershipFlow.Action.Read)
             {
-                operands.Add(new CallOperand(argument, action, Copied(argument, action)));
+                operands.Add(new CallOperand(argument, action, Copied(argument, action), LendingConvention.PassesLocation(parameter)));
             }
         }
 

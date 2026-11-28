@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 
@@ -205,13 +206,13 @@ internal sealed partial class OwnershipFlow
 
         if(IsCall(node))
         {
-            foreach(var (argument, _, taken) in CallArguments.Of(node, OwnedSlots.Clones) ?? [])
+            foreach(var (argument, parameter, taken) in CallArguments.Of(node, OwnedSlots.Clones) ?? [])
             {
                 if(CallAction(argument, taken) is { } action and not Action.Read)
                 {
                     foreach(var place in PinnedPlaces(argument).Where(Stateful))
                     {
-                        yield return (place, action, argument, false);
+                        yield return (place, action, argument, LendingConvention.PassesLocation(parameter));
                     }
                 }
             }

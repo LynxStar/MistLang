@@ -112,10 +112,19 @@ internal static class OwnedProvenance
         {
             var parameter = i < parameters.Count ? parameters[i] : ForeignMembers.Is(callee) ? CallArguments.ParameterAt(parameters, i) : null;
             var taken = parameter is null ? default : ForeignMembers.Taken(parameter, callee, arguments[i], clones);
-            adjusted.Add(parameter is null ? arguments[i] : At(clones, taken.Ownership, arguments[i], taken.IsRef));
+            adjusted.Add(parameter is null ? arguments[i]
+                : LendsClone(clones, parameter, taken, arguments[i]) ? new CloneExpression(arguments[i].Node, arguments[i], copiesOwnedFields: true)
+                : At(clones, taken.Ownership, arguments[i], taken.IsRef));
         }
 
         return adjusted;
+    }
+
+    private static bool LendsClone(CloneDerivation clones, Parameter parameter, ParameterModifier taken, Expression argument)
+    {
+        return taken is { IsRef: false, Ownership: OwnershipKind.Borrowed } && parameter.Modifier.Ownership == OwnershipKind.Borrowed
+            && !LendingConvention.ByLocation(parameter) && LendingConvention.Of(argument.Type, clones) == LendForm.Clone
+            && Unwrapped(argument) is not DefaultExpression && !(Owns(argument) && Unwrapped(argument) is not (LocalReferenceExpression or MemberAccessExpression));
     }
 
     public static OwnershipKind StoreTier(Expression target, Expression value, CloneDerivation clones)

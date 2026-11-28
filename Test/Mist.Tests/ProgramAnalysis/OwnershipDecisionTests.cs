@@ -146,6 +146,18 @@ public sealed class OwnershipDecisionTests : ProgramModelProbe
             }
         }
 
+        public owned struct Gauge
+        {
+            public int X;
+            public Engine E;
+
+            public Gauge(int x)
+            {
+                this.X = x;
+                this.E = new Engine(x);
+            }
+        }
+
         public linear class Handle
         {
             public int Fd;
@@ -297,6 +309,8 @@ public sealed class OwnershipDecisionTests : ProgramModelProbe
             public static void Hand(readonly ref Engine e) { View(e); Consume(e); }
             public static void Borrow2(borrowed Vec2 v) { Console.WriteLine(v.X); }
             public static void Freeze2(frozen Vec2 v) { Console.WriteLine(v.X); }
+            public static void Borrow3(borrowed Gauge g) { g.E.Rev(1); }
+            public static void Freeze3(frozen Gauge g) { Console.WriteLine(g.X); }
             public static void Take(borrowed Handle h) { Console.WriteLine(h.Get()); }
             public static void Read(frozen Account a) { Console.WriteLine(a.Read()); }
             public static void Bump(borrowed Account a) { a.BumpPlain(); }
@@ -350,7 +364,7 @@ public sealed class OwnershipDecisionTests : ProgramModelProbe
     [InlineData("owned var e = new Engine(1); Helpers.Relend(e);")]
     [InlineData("owned var e = new Engine(1); Helpers.Lift(e);")]
     [InlineData("owned var e = new Engine(1); Helpers.Hand(e);")]
-    [InlineData("var v = new Vec2(1); Helpers.Borrow2(v); Helpers.Freeze2(v); Console.WriteLine(v.X);")]
+    [InlineData("var g = new Gauge(1); Helpers.Borrow3(g); Helpers.Freeze3(g); Console.WriteLine(g.X);")]
     public void ALeaseOrLendClassicAdmits_IsAdmitted(string statement)
     {
         AssertSilent(statement);

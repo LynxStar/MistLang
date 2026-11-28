@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -20,9 +21,9 @@ internal sealed partial class OwnershipFlow
 {
     private void JudgeHolderLends(State state, object call)
     {
-        foreach(var (argument, _, modifier) in CallArguments.Of(call, OwnedSlots.Clones) ?? [])
+        foreach(var (argument, parameter, modifier) in CallArguments.Of(call, OwnedSlots.Clones) ?? [])
         {
-            if(CallAction(argument, modifier) is not (Action.Borrow or Action.Write) || ThisTiers.IsValue(argument.Type))
+            if(CallAction(argument, modifier) is not (Action.Borrow or Action.Write) || (ThisTiers.IsValue(argument.Type) && !LendingConvention.PassesLocation(parameter)))
             {
                 continue;
             }

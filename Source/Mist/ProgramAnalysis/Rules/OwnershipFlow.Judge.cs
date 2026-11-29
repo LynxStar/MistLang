@@ -141,7 +141,7 @@ internal sealed partial class OwnershipFlow
                     {
                         JudgeAction(state, source, initializer, Action.View);
                     }
-                    else if(Tracked(source) && MovesInto(declaration.Local, source))
+                    else if(TakesClauseBinding(declaration.Local, source) || (Tracked(source) && MovesInto(declaration.Local, source)))
                     {
                         JudgeAction(state, source, initializer, Action.Move);
                     }
@@ -334,7 +334,7 @@ internal sealed partial class OwnershipFlow
 
         if(TakesStore(target))
         {
-            foreach(var stored in StoredSources(state, target, value).Where(Tracked).ToList())
+            foreach(var stored in StoredSources(state, target, value).Where(stored => Tracked(stored) || TakesClauseBinding(into: null, stored)).ToList())
             {
                 if(!RefusedInCall(call, stored, value, Action.Move))
                 {

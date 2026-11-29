@@ -69,7 +69,7 @@ internal sealed partial class OwnershipFlow
     {
         var places = source is null || TakesLease(local, source) || TakesThroughAlias(local, source)
             ? []
-            : OwnershipAnalyzer.Selected(source).Where(leaf => !refused.Contains(leaf)).SelectMany(LocalOwnership.Sources).Distinct().ToList();
+            : OwnershipAnalyzer.Selected(source).Where(leaf => !refused.Contains(leaf)).SelectMany(LocalOwnership.Sources).Distinct().Where(place => !TakesClauseBinding(local, place)).ToList();
 
         var values = places.Count == 0
             ? ImmutableHashSet.Create(fresh)

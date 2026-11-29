@@ -33,7 +33,9 @@ The design rests on three invariants, and every rule below enforces one of them:
 
 The keywords make each proof local. A caller proves it may grant the level it passes; the callee
 trusts the keyword and does only what that level allows. No rule here walks a call graph or an
-object graph.
+object graph. One rule is not local: what a member reads from context, and the Tier of that read,
+is derived from the whole program (Requirement 20), as structured context's availability already
+is, because a member with no context clause stays transparent.
 
 **What this spec removes:**
 - ownership of ordinary types at the binding level (ownership-v2 Requirements 1 and 2,
@@ -147,6 +149,8 @@ value's whole graph is uniquely held and I can trust it without inspecting how i
     - a property;
     - an indexer;
     - an operator or cast parameter where the grammar takes no ownership specifier.
+
+    A read from context is not covered: Requirement 20 governs it.
 12. THE Compiler SHALL apply none of Requirements 2, 5.2, 7.1, 9, 10, 11 and 12 to a Copyable_Value,
     and SHALL NOT require a Tier on one.
 
@@ -686,7 +690,10 @@ that I know which statement holds.
    | flow-sensitive-refinement-inference | design: the `owned var b = new Box()` example, and "an owned or exclusively held object" | Requirement 1.4 |
    | newtypes | design: a mutable class with owned fields | Requirement 1.6 |
    | structured-context | "Installed value access and cleanup", in the requirements and the design (the plain-parameter policy) | Requirements 1.7 and 3.3 |
-   | structured-context | the introduction ("child tasks inherit the current context") and Requirements 7, 9.3 and 10, for a context value of an owned type | Requirement 20 |
+   | structured-context | for a context value of an owned type: the introduction ("child tasks inherit the current context"); 3.1 (the clause takes no Tier); 7.1 ("read-only local variable": the binding is a Lease whose Tier Requirement 20.4 states, and only the name is not reassignable, as 7.5 says); 8.6 and 9.7 (a call through an abstract type is judged by the abstract signature's clauses); 9.3 and 10 | Requirement 20 |
+   | structured-concurrency | 7.6 (a task may be returned), for a task that holds a Lease | Requirements 12.2 and 20.5 |
+   | first-class-functions | 7.7 (a method group converts to a function value) and 11 (captures), for a member that reads an owned context value | Requirement 20.6 |
+   | drop-semantics | 5.9 (only a linear or affine installed value is protected from being consumed) | Requirement 20.1 |
    | disposable-drop-interop | 5.3 (a type holding an `IDisposable` field and a droppable field) | Requirements 1.6, 4.1 and 4.3 |
    | readonly-locals | 1.5 (`readonly owned var x`) | Requirements 1.4 and 3.1 |
    | top-level-statements | design: "Interaction with Ownership System" (owned variables at top level) | Requirements 1.4 and 13 |
@@ -825,35 +832,69 @@ it.
 
 1. A `with` scope that installs an Owned_Value SHALL hold it for the whole scope and SHALL release it
    when the scope exits, as [drop-semantics](../drop-semantics/requirements.md) Requirement 5 states.
-   Nothing else releases it.
-2. A read of an Owned_Value from context SHALL be a Lease of the installed value. A member reads a
-   context value when it declares a context clause for it, or when it calls a member that reads it,
-   through any number of calls. THE Compiler SHALL treat every call of a reading member, under every
-   rule of this spec, as a call that passes the value in context at that call as a Lease argument.
-   The value in context is the innermost installation of an enclosing `with` scope or, in a member
-   that itself reads the value, the Lease that member holds from its own caller.
+   Nothing else releases it. WHILE the scope lasts, THE Compiler SHALL refuse every operation that
+   moves, drops, exchanges out or replaces the installed value, of any Owned_Type, through the `with`
+   binding, the holder it was taken from or any alias.
+2. A read of an Owned_Value from context SHALL be a Lease of the installed value. THE Compiler SHALL
+   treat every call of a reading member, under every rule of this spec, as a call that passes the
+   value in context at that call as a Lease argument.
+   - A member reads a context value when it declares a context clause for it, or when it calls a
+     reading member at a point where no `with` scope in its own body has that context type installed,
+     through any number of calls.
+   - A call is any operation that runs a member's body: a method invocation, a construction with `new`
+     together with the field initializers it runs, a property or indexer access, an operator, a
+     conversion, and a `Drop()` the compiler inserts. Each is made at the point where the program
+     runs it. The `Drop()` that releases an installed value runs after the scope has taken the value
+     out of context, so it does not read that value from context.
+   - The value in context at a call is the installation in force at that point of the calling member's
+     body: the most recent `with` statement for that context type that precedes the call in the same
+     or an enclosing block, or the innermost `with` block whose body contains the call, whichever was
+     installed later. A `with` statement installs nothing for the calls before it. Where no
+     installation is in force and the calling member itself reads the value, it is the Lease that
+     member holds from its own caller.
 3. THE Compiler SHALL derive what a member reads from context from the whole program. A member with no
    context clause stays transparent, as
    [structured-context](../structured-context/requirements.md) Requirements 9.3 and 10 state: its
    written signature does not change, and what it reads is inferred, as its `this` Tier is. A call
-   through an abstract type's member reads what any filler that can be its receiver reads.
-4. The Lease SHALL have the weakest Tier that admits every use the reading members make of the value:
-   `frozen` when they only read it, `borrowed` when one of them changes it. It SHALL never be `owned`:
-   a read from context cannot move, drop or replace the installed value. So calls that only read may
-   be pending together, and a call that changes the value excludes every other use of it until that
-   call has ended, exactly as two Lease arguments of those Tiers do.
+   dispatched through an abstract type, a type parameter's constraint or a trait's structural match
+   reads what any member it can run reads: every filler of every type that can be its receiver, and
+   any default implementation such a receiver uses.
+4. A context clause of an Owned_Value type SHALL take no written Tier. Requirements 1.7 and 1.11 SHALL
+   NOT refuse it, nor refuse a property, an indexer, an operator, a constructor or a local function
+   for a read it makes from context. Each call of a reading member SHALL pass a Lease that is `frozen`
+   when the members that call can reach only read the value, and `borrowed` when one of them changes
+   it or uses it where only `borrowed` admits it. Each call is judged by what it reaches, not by the
+   program's other readers. The Lease SHALL never be `readonly ref`, which would let the installer
+   change the value while a pending reader reads it, and never `owned`: a read from context cannot
+   move, drop or replace the installed value. So calls that only read may be pending together, and a
+   call that changes the value excludes every other use of it until its Lease ends: at the call's
+   return in a sync context, and when its task is awaited otherwise (Requirement 12.2). Two uses at
+   once are decided exactly as for two Lease arguments of those Tiers.
 5. Requirements 12.2 and 12.3 SHALL apply to that Lease as to a Lease passed as an argument. A task
-   that a call of a reading member produces holds the Lease until the task is awaited, and the
-   installed value stays lent until then. Such a task SHALL NOT outlive the `with` scope that
-   installed the value, nor, inside a reading member, that member's own call.
+   that a call of a reading member produces holds the Lease until the task is awaited. So does a task
+   that an async block or an `async` functor produces, for every Lease its body reads from context.
+   The installed value stays lent until then. A task that holds the Lease and is still pending when
+   the scope that installed the value exits SHALL be awaited there, before the value is released. A
+   task that would leave that scope while it holds the Lease, or, inside a reading member, leave that
+   member's own call, SHALL be refused.
 6. A lambda, a local function used as a value, or a method converted to a function value SHALL be
    treated as capturing that Lease when its body reads an Owned_Value from context. Requirement 2.5
    refuses the capture.
-7. IF a member that fills a slot .NET declares reads an Owned_Value from context, THEN THE Compiler
-   SHALL report a compile error. .NET may call that member when nothing has the value installed.
-8. WHEN a `with` scope installs a Lease instead of an owned value (a `with` over a Lease, a `ref` or a
-   field view), a read from context SHALL be a Lease no stronger than the one installed, and SHALL
-   end no later than it.
+7. IF a member that fills a Native_Slot ([clr-slot-filling](../clr-slot-filling/requirements.md)) or
+   implements a member of a .NET-declared interface reads an Owned_Value from context, THEN THE
+   Compiler SHALL report a compile error. .NET may call that member when nothing has the value
+   installed, or while the value is lent.
+8. WHEN a `with` scope installs a Lease instead of an owned value (a `with` over a Lease, a `ref`, a
+   field view or `this`):
+   - the source SHALL stay lent for the whole scope, and an operation that would move, exchange,
+     replace or drop the value the source holds SHALL be refused;
+   - a read from context SHALL be a Lease no stronger than the one installed, and SHALL end no later.
+     A read that only reads SHALL be admitted under any installed Tier, at the installed Tier where
+     that is weaker than `frozen`. A read that changes the value SHALL be refused unless the installed
+     Lease is `borrowed` or `borrowed ref`;
+   - installing a binding or `this` SHALL count, wherever that binding's or `this`'s Tier is inferred,
+     as a use of it at the Tier the reads under that installation need. For a Lease with a written
+     Tier, a read that needs more SHALL be refused at the call that makes it.
 9. A refusal under this requirement SHALL be reported once, at the operation the cited requirement
    refuses, and SHALL name the context type and a member through which the read is reached.
 10. A context value of an Ordinary_Type is unaffected.
@@ -879,7 +920,7 @@ static async void Run()
     with var conn = new Conn(1);
     var a = Fetch();
     var b = Fetch();                  // accepted: both only read
-    var c = Bump();                   // refused: Bump changes the Conn while a and b are pending
+    await Bump();                     // refused: Bump changes the Conn while a and b are pending
     await a;
     await b;
     var d = Bump();                   // accepted: nothing else is pending

@@ -200,7 +200,8 @@ installed value after its scope had dropped it.
 
 Requirement 20 adds no new kind of rule. A read from context is a Lease argument, and every rule for a Lease
 argument then decides the case: Requirement 12.2 for a task, 12.3 for an async block, 2.5 for a function
-value, Requirement 7 for two uses at once. What a member reads from context is derived from the whole
+value, and the lend states for two uses at once. A reader is lent `frozen`, never `readonly ref`: a live
+view would let the installer change the value under a pending reader. What a member reads from context is derived from the whole
 program, as its `this` Tier is: the facts a member needs from its callees are a least fixpoint over the call
 graph, and a member with no clause carries them without writing them. That keeps structured context's
 transparency, at the cost that a change deep in a callee can make a caller stop compiling, as an unavailable

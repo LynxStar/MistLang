@@ -77,16 +77,21 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
         {
             context.Report(
                 ProgramAnalysisDiagnostics.ClrMemberOnOwnedValue, receiver?.Node ?? at, receiver is null ? [] : [receiver],
-                new NameValue(Name(member)), new NameValue(receiver is null ? "'this'" : Shown(receiver)), DiagnosticSnapshot.Type(type), new TextValue(Remedy(type, formatting: false)));
+                new NameValue(Name(member)), new NameValue(receiver is null ? "'this'" : Shown(receiver)), DiagnosticSnapshot.Type(type), new TextValue(Remedy(type, formatting: false, member: Name(member))));
         }
     }
 
-    internal static string Remedy(IMistType type, bool formatting, bool interpolated = false)
+    internal static string Remedy(IMistType type, bool formatting, bool interpolated = false, string? member = null)
     {
         var owned = UnionMembers.Of(type)?.Where(OwnedSlots.IsOwnedValue).ToList() ?? [];
         var name = string.Join("' or '", (owned.Count == 0 ? new List<IMistType> { type } : owned).Select(TypeDisplay.Mist));
         var formatter = $"'System.IFormattable' implemented on '{name}' by a Mist 'ToString(string format, System.IFormatProvider provider)' that reads 'this'";
-        var mistText = owned.Count == 0 && formatting && DeclaresMistToString(type);
+        if(owned.Count > 0)
+        {
+            return Narrowed(owned, formatting, interpolated, member, formatter);
+        }
+
+        var mistText = formatting && DeclaresMist(type, "ToString", parameterless: true);
         return (OwnedTypes.Unwrapped(type) is TypeParameter, formatting, interpolated) switch
         {
             (true, false, _) => $"Constrain '{name}' to an abstract type that declares a Mist member doing this, and call that member instead.",
@@ -99,12 +104,42 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
         };
     }
 
-    private static bool DeclaresMistToString(IMistType type)
+    private static string Narrowed(List<IMistType> owned, bool formatting, bool interpolated, string? member, string formatter)
+    {
+        var called = formatting ? "ToString" : member is null or "this[]" ? null : member;
+        var shown = called is null ? "member" : $"'{called}'";
+        var patterns = string.Join(" or ", owned.Select(constituent => $"'is {TypeDisplay.Mist(constituent)} x'"));
+        var constrain = owned.Where(constituent => OwnedTypes.Unwrapped(constituent) is TypeParameter).Select(TypeDisplay.Mist).ToList();
+        var lacking = owned.Where(constituent => OwnedTypes.Unwrapped(constituent) is not TypeParameter && (called is null || !DeclaresMist(constituent, called, formatting)))
+            .Select(TypeDisplay.Mist).ToList();
+        var first = new List<string>();
+        if(constrain.Count > 0)
+        {
+            first.Add($"constrain '{string.Join("' and '", constrain)}' to an abstract type that declares a Mist {shown}");
+        }
+
+        if(lacking.Count > 0 && !(formatting && lacking.Count == owned.Count))
+        {
+            first.Add($"declare a Mist {shown} on '{string.Join("' and '", lacking)}'");
+        }
+
+        var narrow = $"{(first.Count == 0 ? "" : $"{string.Join(" and ", first)}, then ")}narrow it with {patterns}";
+        return DeclarationTiers.Capitalised((formatting, interpolated) switch
+        {
+            (true, _) when lacking.Count == owned.Count => $"{narrow} and {(interpolated ? "format" : "concatenate")} the fields of x you need, or {(interpolated ? "have" : "interpolate the value instead, with")} {formatter}.",
+            (true, true) => $"{narrow} and call the Mist 'ToString()' of x in the hole instead, or have {formatter}.",
+            (true, false) => $"{narrow} and concatenate what the Mist 'ToString()' of x returns instead, or interpolate the value with {formatter}.",
+            _ => $"{narrow} and call the Mist {shown} on x instead.",
+        });
+    }
+
+    private static bool DeclaresMist(IMistType type, string member, bool parameterless)
     {
         var visited = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
         for(var current = Definition(OwnedTypes.Unwrapped(type)) as ConcreteType; current is not null && visited.Add(current); current = current.BaseType is { } next ? Definition(next) as ConcreteType : null)
         {
-            if(current.MethodsList.Any(method => method is { Name: "ToString", ParametersList.Count: 0, Modifiers.IsStatic: false } && !ForeignMembers.Is(method)))
+            if(current.MethodsList.Any(method => method.Name == member && method is { Modifiers.IsStatic: false } && (!parameterless || method.ParametersList.Count == 0) && !ForeignMembers.Is(method))
+                || (!parameterless && current.PropertiesList.Any(property => property.Name == member && !property.Modifiers.IsStatic && !ForeignMembers.Is(property))))
             {
                 return true;
             }

@@ -219,8 +219,15 @@ internal static class DeclarationTiers
     /// The declaration that makes the type owned and that the program then accepts. A linear class derives only from
     /// linear classes and has only linear subclasses (MIST0573), so a linear field anywhere in its hierarchy, or a linear
     /// subclass, makes every class of it linear; an affine field asks 'affine' only of the class that holds it (MIST0240).
+    /// A generic type is judged over every closing the program names, and none is advised where no one constraint
+    /// admits them all (MIST0178).
     /// </summary>
     public static string Declaration(IMistType type, CloneDerivation? clones)
+    {
+        return Declaration(type, clones, [type]) ?? "";
+    }
+
+    public static string? Declaration(IMistType type, CloneDerivation? clones, IReadOnlyList<IMistType> closings)
     {
         var named = Definition(type) as ConcreteType;
         var bases = Bases(type).Select(Definition).OfType<ConcreteType>().ToList();
@@ -231,9 +238,14 @@ internal static class DeclarationTiers
         }
 
         var subclasses = clones?.Concretes.Where(candidate => !family.Contains(candidate) && Bases(candidate).Select(Definition).OfType<ConcreteType>().Any(family.Contains)).ToList() ?? [];
+        if(named is not null && InstanceStorage.Of(named).Any(slot => Joined(slot.Type, closings) is null))
+        {
+            return null;
+        }
+
         SubstructuralDiscipline held(ConcreteType holder)
         {
-            return Holds(holder, ReferenceEquals(holder, named) ? type : null);
+            return Holds(holder, ReferenceEquals(holder, named) ? closings : []);
         }
 
         var linear = family.Concat(subclasses).Any(holder => held(holder) == SubstructuralDiscipline.Linear)
@@ -251,7 +263,7 @@ internal static class DeclarationTiers
                 : held(subclass) == SubstructuralDiscipline.Affine && subclass.Discipline is not (SubstructuralDiscipline.Affine or SubstructuralDiscipline.Linear))
             .Select(subclass => ($"'{DeclaredName(subclass)}'", word(subclass))));
         var groups = declared.GroupBy(entry => entry.Word).Select(group => $"{Listed(group.Select(entry => entry.Name).ToList())} '{group.Key}'");
-        return $"declare {string.Join(" and ", groups)}{AlsoNeeded(type, clones)}";
+        return $"declare {string.Join(" and ", groups)}{AlsoNeeded(type, clones, closings)}";
     }
 
     private static string Listed(IReadOnlyList<string> names)
@@ -264,10 +276,18 @@ internal static class DeclarationTiers
         return text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
     }
 
-    private static SubstructuralDiscipline Holds(ConcreteType holder, IMistType? closing)
+    private static SubstructuralDiscipline Holds(ConcreteType holder, IReadOnlyList<IMistType> closings)
     {
-        return UnionMembers.Strictest(InstanceStorage.Of(holder).Select(slot => OwnedTypes.DisciplineOf(Closed(slot.Type, closing)))
+        return UnionMembers.Strictest(InstanceStorage.Of(holder).Select(slot => Joined(slot.Type, closings) ?? SubstructuralDiscipline.None)
             .Where(discipline => discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine));
+    }
+
+    private static SubstructuralDiscipline? Joined(IMistType slot, IReadOnlyList<IMistType> closings)
+    {
+        var found = (closings.Count == 0 ? [OwnedTypes.DisciplineOf(slot)] : closings.Select(closing => OwnedTypes.DisciplineOf(Closed(slot, closing))))
+            .Select(discipline => discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine ? discipline : SubstructuralDiscipline.None)
+            .Distinct().ToList();
+        return found.Count == 1 ? found[0] : found.Contains(SubstructuralDiscipline.None) ? null : SubstructuralDiscipline.Affine;
     }
 
     private static IMistType Closed(IMistType type, IMistType? closing)
@@ -285,7 +305,7 @@ internal static class DeclarationTiers
     /// in those types and in every subclass that becomes owned with them (Requirement 1.2), so the advice, followed, is not
     /// refused at the next field. A type parameter is constrained by the discipline of the argument the type is named with.
     /// </summary>
-    public static string AlsoNeeded(IMistType type, CloneDerivation? clones)
+    public static string AlsoNeeded(IMistType type, CloneDerivation? clones, IReadOnlyList<IMistType> closings)
     {
         if(clones is null)
         {
@@ -299,15 +319,20 @@ internal static class DeclarationTiers
         var needed = owned.SelectMany(holder => InstanceStorage.Of(holder).Select(slot => (Holder: holder, Slot: slot)))
             .Where(held => OwnedFieldTypes.WhyRefused(held.Slot.Type, clones) is not null)
             .Select(held => OwnedTypes.Unwrapped(held.Slot.Type) is TypeParameter parameter
-                ? $"constrain '{parameter.Name}' '{Constraint(ReferenceEquals(held.Holder, named) ? Closed(held.Slot.Type, type) : held.Slot.Type)}'"
+                ? $"constrain '{parameter.Name}' '{Word(Joined(held.Slot.Type, ReferenceEquals(held.Holder, named) ? closings : []))}'"
                 : $"change the type of {(held.Slot.Property is null ? "field" : "property")} '{held.Slot.Name}'{(ReferenceEquals(held.Holder, named) ? "" : $" of '{TypeDisplay.Mist(held.Holder)}'")}")
             .Distinct(StringComparer.Ordinal).ToList();
         return needed.Count == 0 ? "" : $" and {string.Join(" and ", needed)}";
     }
 
-    private static string Constraint(IMistType argument)
+    public static string Constraint(IMistType argument)
     {
-        return OwnedTypes.DisciplineOf(argument) switch
+        return Word(OwnedTypes.DisciplineOf(argument));
+    }
+
+    private static string Word(SubstructuralDiscipline? discipline)
+    {
+        return discipline switch
         {
             SubstructuralDiscipline.Linear => "linear",
             SubstructuralDiscipline.Affine => "affine",

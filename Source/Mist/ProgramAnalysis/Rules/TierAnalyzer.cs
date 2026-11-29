@@ -303,21 +303,40 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.OwnedPassedByRef, argument.Node, [argument], new EnumValue(kind), new NameValue(name), new NameValue(parameter.Name),
-                    new TextValue(BareRefRemedy(ForeignMembers.Is(callee), lease: kind == "lease")));
+                    new TextValue(BareRefRemedy(
+                        ForeignMembers.Is(callee), kind, FrozenLease(argument, context.Model.Clones, context.RootOf(argument)),
+                        OwnedTypes.Unwrapped(parameter.Type) is TypeParameter generic ? $"'{generic.Name}' '{DeclarationTiers.Constraint(argument.Type)}'" : null)));
             }
         }
 
         JudgeLend(context, tiers, call, argument, parameter);
     }
 
-    internal static string BareRefRemedy(bool foreign, bool lease = false)
+    internal static string BareRefRemedy(bool foreign, string kind, bool frozen = false, string? constraint = null)
     {
-        return (foreign, lease) switch
+        var lease = kind == "lease";
+        if(foreign)
         {
-            (true, true) => "A .NET member's 'ref' parameter cannot take an owned value, and a lease has no location to lend, so write a Mist member that takes the value at the lease's own tier, and call it instead.",
-            (true, false) => "A .NET member's 'ref' parameter cannot take an owned value, so write a Mist member that does the same through a 'borrowed ref' parameter, and call it instead.",
-            _ => "Lend it as 'borrowed' to change it in place or as 'borrowed ref' to let the callee replace it, or pass it to an 'owned' parameter and take the replacement from an 'owned' return.",
+            return lease
+                ? "A .NET member's 'ref' parameter cannot take an owned value, and a lease has no location to lend, so write a Mist member that takes the value at the lease's own tier, and call it instead."
+                : "A .NET member's 'ref' parameter cannot take an owned value, so write a Mist member that does the same through a 'borrowed ref' parameter, and call it instead.";
+        }
+
+        var lend = (lease, frozen) switch
+        {
+            (true, true) => "lend it as 'frozen'",
+            (true, false) => "lend it as 'borrowed' to change it in place or as 'frozen' to read it",
+            _ when kind is "owned field" or "slot borrow" => "lend it as 'borrowed' to change it in place or as 'borrowed ref' to let the callee replace it",
+            _ => "lend it as 'borrowed' to change it in place or as 'borrowed ref' to let the callee replace it, or pass it to an 'owned' parameter and take the replacement from an 'owned' return",
         };
+        var advice = $"{(constraint is null ? "" : $"constrain {constraint} and ")}{lend}.";
+        return lease ? $"{(frozen ? "A frozen lease" : "A lease")} has no location to lend, so {advice}" : DeclarationTiers.Capitalised(advice);
+    }
+
+    private static bool FrozenLease(Expression argument, CloneDerivation clones, object? root)
+    {
+        return RefAliases.Of(argument, root).Any(place => place is { Path.IsEmpty: true, Root: LocalReferenceExpression { Local: var local } }
+            && DeclarationTiers.Honoured(local, clones) == OwnershipKind.Frozen);
     }
 
     /// <summary>

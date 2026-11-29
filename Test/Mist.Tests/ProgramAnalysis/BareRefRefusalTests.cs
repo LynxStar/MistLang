@@ -48,7 +48,7 @@ public sealed class BareRefRefusalTests
         Assert.Equal("MIST0509", diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
         Assert.Contains("Cannot pass lease 'x' to bare ref parameter 'x': a bare 'ref' carries no ownership", diagnostic.Message, StringComparison.Ordinal);
-        Assert.EndsWith(TierAnalyzer.BareRefRemedy(foreign: true, lease: true), diagnostic.Message, StringComparison.Ordinal);
+        Assert.EndsWith(TierAnalyzer.BareRefRemedy(foreign: true, "lease", tier == "frozen"), diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public sealed class BareRefRefusalTests
 
         Assert.Equal("MIST0509", diagnostic.Number.Value);
         Assert.Contains("Cannot pass owned binding 'y' to bare ref parameter 'x'", diagnostic.Message, StringComparison.Ordinal);
-        Assert.EndsWith(TierAnalyzer.BareRefRemedy(foreign: true), diagnostic.Message, StringComparison.Ordinal);
+        Assert.EndsWith(TierAnalyzer.BareRefRemedy(foreign: true, "owned binding"), diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -77,7 +77,24 @@ public sealed class BareRefRefusalTests
         var diagnostic = Assert.Single(f.Analyze(new TierAnalyzer(), body));
 
         Assert.Equal("MIST0509", diagnostic.Number.Value);
-        Assert.EndsWith(TierAnalyzer.BareRefRemedy(foreign), diagnostic.Message, StringComparison.Ordinal);
+        Assert.EndsWith(TierAnalyzer.BareRefRemedy(foreign, "owned binding"), diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("owned", "Constrain 'T' 'owned' and lend it as 'borrowed' to change it in place or as 'borrowed ref' to let the callee replace it, or pass it to an 'owned' parameter and take the replacement from an 'owned' return.")]
+    [InlineData("borrowed", "A lease has no location to lend, so constrain 'T' 'owned' and lend it as 'borrowed' to change it in place or as 'frozen' to read it.")]
+    [InlineData("frozen", "A frozen lease has no location to lend, so constrain 'T' 'owned' and lend it as 'frozen'.")]
+    public void AValuePassedByBareRefToAGenericMistParameterIsAdvisedItsConstraintAndItsOwnTier(string tier, string remedy)
+    {
+        var generic = HandBuiltModel.Class("Generic");
+        var parameter = new Parameter("x", DeclarationFragments.Parameter(generic, generic.Scope, "T"), Tier("ref"));
+        var keep = new Method("Keep", f.Model.Type("Void"), [parameter], new MemberModifiers { IsStatic = true });
+        var body = HandBuiltModel.Block(Run(Call(keep, null, 0, Ref(Parameter("b", f.Box, Tier(tier)), 37))));
+
+        var diagnostic = Assert.Single(f.Analyze(new TierAnalyzer(), body));
+
+        Assert.Equal("MIST0509", diagnostic.Number.Value);
+        Assert.EndsWith(remedy, diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Theory]

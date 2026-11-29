@@ -195,9 +195,19 @@ public sealed class RefusalRemedyTests
     [InlineData("an owned class with a derived Clone", true, "It cannot be exchanged where it is read-only, so copy it with 'Clone()'.")]
     [InlineData("a linear class", true, "It cannot be exchanged where it is read-only: remove 'readonly' from field 'Main' and replace it with '=:'.")]
     [InlineData("a linear class", false, "It cannot be exchanged where it is read-only, so it cannot leave its location here.")]
+    [InlineData("an optional owned class", true, "It cannot be exchanged where it is read-only: remove 'readonly' from field 'Main' and replace it with '=:'.")]
+    [InlineData("an optional owned class", false, "It cannot be exchanged where it is read-only, so it cannot leave its location here.")]
+    [InlineData("a union of an owned and a linear class", true, "It cannot be exchanged where it is read-only: remove 'readonly' from field 'Main' and replace it with '=:'.")]
+    [InlineData("a union of an owned and a linear class", false, "It cannot be exchanged where it is read-only, so it cannot leave its location here.")]
     public void AMoveOutOfAReadonlyLocationAdvisesNoExchange(string slot, bool field, string remedy)
     {
-        var type = slot == "a linear class" ? f.Token : f.Engine;
+        var type = slot switch
+        {
+            "a linear class" => f.Token,
+            "an optional owned class" => f.Model.Interner.GetOrCreateUnionType([f.Engine, f.Void]),
+            "a union of an owned and a linear class" => f.Model.Interner.GetOrCreateUnionType([f.Engine, f.Token]),
+            _ => f.Engine,
+        };
         var main = Hold(f.Engine, "Main", type);
         var at = HandBuiltModel.Literal(type);
         var hit = field
@@ -205,6 +215,37 @@ public sealed class RefusalRemedyTests
             : new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyVariableReassigned, at, "this", "receiver");
 
         Assert.Equal(remedy, SlotMoveAnalyzer.Remedy(type, new CloneDerivation([f.Engine, f.Token, f.Counter]), hit));
+    }
+
+    [Theory]
+    [InlineData("an owned class", "this.Main", "'Get' cannot return 'Engine' by reference: it would alias a location holding an owned value. Return it 'owned' instead, leaving its location filled. Take its value with ':=', replace it with '=:', or copy it with 'Clone()'.")]
+    [InlineData("a linear class", "this.Main", "'Get' cannot return 'Token' by reference: it would alias a location holding an owned value. Return it 'owned' instead, leaving its location filled. Take its value with ':=', or replace it with '=:'.")]
+    [InlineData("an optional linear class", "this.Main", "'Get' cannot return 'Token | void' by reference: it would alias a location holding an owned value. Return it 'owned' instead, leaving its location filled. Take its value with ':=', or replace it with '=:'.")]
+    [InlineData("a union of an owned and a linear class", "this.Main", "'Get' cannot return 'Engine | Token' by reference: it would alias a location holding an owned value. Return it 'owned' instead, leaving its location filled. Replace it with '=:'.")]
+    [InlineData("an owned class", "a readonly field", "'Get' cannot return 'Engine' by reference: it would alias a location holding an owned value. Return it 'owned' instead, leaving its location filled. It cannot be exchanged where it is read-only, so copy it with 'Clone()'.")]
+    [InlineData("a linear class", "a readonly field", "'Get' cannot return 'Token' by reference: it would alias a location holding an owned value. Return it 'owned' instead, leaving its location filled. It cannot be exchanged where it is read-only: remove 'readonly' from field 'Main' and replace it with '=:'.")]
+    [InlineData("an owned class", "a 'borrowed ref' parameter", "'Get' cannot return 'Engine' by reference: it would alias a location holding an owned value. Return it 'owned' instead, leaving its location filled. Take its value with ':=', replace it with '=:', or copy it with 'Clone()'.")]
+    [InlineData("an owned class", "a field of a frozen 'this'", "'Get' cannot return 'Engine' by reference: it would alias a location holding an owned value. Return it 'owned' instead, leaving its location filled. Take its value with ':=', replace it with '=:', or copy it with 'Clone()'. To exchange it, remove 'with frozen'.")]
+    public void ARefReturnOfAnOwnedValueAdvisesWhatItsReturnedLocationAllows(string slot, string returned, string message)
+    {
+        var type = slot switch
+        {
+            "a linear class" => f.Token,
+            "an optional linear class" => f.Model.Interner.GetOrCreateUnionType([f.Token, f.Void]),
+            "a union of an owned and a linear class" => f.Model.Interner.GetOrCreateUnionType([f.Engine, f.Token]),
+            _ => f.Engine,
+        };
+        var holder = Declared("Garage", new MemberModifiers { Discipline = SubstructuralDiscipline.Linear });
+        var main = new Field("Main", type, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsReadonly = returned == "a readonly field" }) { DeclaringType = holder };
+        holder.FieldsList.Add(main);
+        var get = new Method("Get", type, [], default) { DeclaringType = holder, DeclaredThisTier = returned == "a field of a frozen 'this'" ? ThisTier.Frozen : null };
+        Expression value = returned == "a 'borrowed ref' parameter"
+            ? LendFragments.Ref(LendFragments.Parameter("slot", type, LendFragments.Tier("borrowed ref")))
+            : new MemberAccessExpression(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), holder), "Main", type, member: new FieldResult(main, holder, []));
+
+        var remedy = DeclarationTierAnalyzer.RefReturnRemedy(type, get, [value], new CloneDerivation([f.Engine, f.Token, holder]));
+
+        Assert.Equal(message, DiagnosticRenderer.Render(ProgramAnalysisDiagnostics.RefReturnOfOwnedValue, [new NameValue("Get"), DiagnosticSnapshot.Type(type), new TextValue(remedy)]));
     }
 
     [Theory]
@@ -246,8 +287,8 @@ public sealed class RefusalRemedyTests
     [InlineData("an interpolation", "Engine", "Format the fields you need, or have 'System.IFormattable' implemented on 'Engine' by a Mist 'ToString(string format, System.IFormatProvider provider)' that reads 'this'.")]
     [InlineData("a concatenation", "Engine", "Concatenate the fields you need, or interpolate the value instead, with 'System.IFormattable' implemented on 'Engine' by a Mist 'ToString(string format, System.IFormatProvider provider)' that reads 'this'.")]
     [InlineData("an interpolation", "U", "Constrain 'U' to an abstract type that declares a Mist member giving the text, and format what that member returns.")]
-    [InlineData("a member call", "Engine?", "Declare a Mist member on 'Engine' that does this instead.")]
-    [InlineData("an interpolation", "Engine?", "Format the fields you need, or have 'System.IFormattable' implemented on 'Engine' by a Mist 'ToString(string format, System.IFormatProvider provider)' that reads 'this'.")]
+    [InlineData("a member call", "Engine?", "Declare a Mist member on 'Engine', then narrow it with 'is Engine x' and call the Mist member on x instead.")]
+    [InlineData("an interpolation", "Engine?", "Narrow it with 'is Engine x' and format the fields of x you need, or have 'System.IFormattable' implemented on 'Engine' by a Mist 'ToString(string format, System.IFormatProvider provider)' that reads 'this'.")]
     public void AForeignMemberOnAnOwnedValueAdvisesAMistMemberWhereOneCanBeDeclared(string use, string receiver, string remedy)
     {
         var type = receiver switch

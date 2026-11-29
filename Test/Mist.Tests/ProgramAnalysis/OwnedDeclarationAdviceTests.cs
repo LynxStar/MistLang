@@ -169,22 +169,76 @@ public sealed class OwnedDeclarationAdviceTests
     }
 
     [Theory]
-    [InlineData("engine", "a field of an owned type is owned")]
-    [InlineData("int", "a field of an owned type is owned")]
-    [InlineData("class", "'Counter' is an ordinary type, which takes no tier")]
-    [InlineData("interface", "'IReader' is an ordinary type, which takes no tier")]
-    public void ALeaseTierOnAFieldGivesTheReasonItsTypeHolds(string shape, string reason)
+    [InlineData("engine", "an owned class", "a field of an owned type is owned")]
+    [InlineData("int", "an owned class", "a field of an owned type is owned")]
+    [InlineData("int", "an ordinary class", "'Counter' is an ordinary type, so its fields take no tier")]
+    [InlineData("int", "an ordinary struct", "'Bx' is an ordinary type, so its fields take no tier")]
+    [InlineData("int", "a static field of an owned class", "a static field is never owned, and takes no tier")]
+    [InlineData("class", "an owned class", "'Counter' is an ordinary type, which takes no tier")]
+    [InlineData("interface", "an ordinary class", "'IReader' is an ordinary type, which takes no tier")]
+    public void ALeaseTierOnAFieldGivesTheReasonItsHolderAndTypeHold(string shape, string holder, string reason)
     {
-        Assert.Equal(reason, DeclarationTierAnalyzer.LeaseFieldReason(Site(SiteKind.Field, f.Of(shape), Tier.Frozen), f.Clones));
+        IMistType held = holder switch
+        {
+            "an ordinary class" => f.Counter,
+            "an ordinary struct" => new StructType("Bx", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()) { Modifiers = DeclarationFragments.Public },
+            _ => f.Engine,
+        };
+        var kind = holder.StartsWith("a static", StringComparison.Ordinal) ? SiteKind.StaticField : SiteKind.Field;
+
+        Assert.Equal(reason, DeclarationTierAnalyzer.LeaseFieldReason(Site(kind, f.Of(shape), Tier.Frozen), held, f.Clones));
     }
 
     [Theory]
-    [InlineData(true, false, "A .NET member's 'ref' parameter cannot take an owned value, so write a Mist member that does the same through a 'borrowed ref' parameter, and call it instead.")]
-    [InlineData(true, true, "A .NET member's 'ref' parameter cannot take an owned value, and a lease has no location to lend, so write a Mist member that takes the value at the lease's own tier, and call it instead.")]
-    [InlineData(false, false, "Lend it as 'borrowed' to change it in place or as 'borrowed ref' to let the callee replace it, or pass it to an 'owned' parameter and take the replacement from an 'owned' return.")]
-    public void AnOwnedValuePassedByBareRefIsAdvisedWhatItsCalleeCanTake(bool foreign, bool lease, string remedy)
+    [InlineData(true, "owned binding", false, null, "A .NET member's 'ref' parameter cannot take an owned value, so write a Mist member that does the same through a 'borrowed ref' parameter, and call it instead.")]
+    [InlineData(true, "owned field", false, null, "A .NET member's 'ref' parameter cannot take an owned value, so write a Mist member that does the same through a 'borrowed ref' parameter, and call it instead.")]
+    [InlineData(true, "lease", false, null, "A .NET member's 'ref' parameter cannot take an owned value, and a lease has no location to lend, so write a Mist member that takes the value at the lease's own tier, and call it instead.")]
+    [InlineData(true, "lease", true, null, "A .NET member's 'ref' parameter cannot take an owned value, and a lease has no location to lend, so write a Mist member that takes the value at the lease's own tier, and call it instead.")]
+    [InlineData(false, "owned binding", false, null, "Lend it as 'borrowed' to change it in place or as 'borrowed ref' to let the callee replace it, or pass it to an 'owned' parameter and take the replacement from an 'owned' return.")]
+    [InlineData(false, "owned binding", false, "'T' 'owned'", "Constrain 'T' 'owned' and lend it as 'borrowed' to change it in place or as 'borrowed ref' to let the callee replace it, or pass it to an 'owned' parameter and take the replacement from an 'owned' return.")]
+    [InlineData(false, "owned value", false, "'T' 'linear'", "Constrain 'T' 'linear' and lend it as 'borrowed' to change it in place or as 'borrowed ref' to let the callee replace it, or pass it to an 'owned' parameter and take the replacement from an 'owned' return.")]
+    [InlineData(false, "owned field", false, "'T' 'owned'", "Constrain 'T' 'owned' and lend it as 'borrowed' to change it in place or as 'borrowed ref' to let the callee replace it.")]
+    [InlineData(false, "slot borrow", false, "'T' 'affine'", "Constrain 'T' 'affine' and lend it as 'borrowed' to change it in place or as 'borrowed ref' to let the callee replace it.")]
+    [InlineData(false, "lease", false, "'T' 'owned'", "A lease has no location to lend, so constrain 'T' 'owned' and lend it as 'borrowed' to change it in place or as 'frozen' to read it.")]
+    [InlineData(false, "lease", true, "'T' 'owned'", "A frozen lease has no location to lend, so constrain 'T' 'owned' and lend it as 'frozen'.")]
+    [InlineData(false, "lease", false, null, "A lease has no location to lend, so lend it as 'borrowed' to change it in place or as 'frozen' to read it.")]
+    public void AnOwnedValuePassedByBareRefIsAdvisedWhatItsCalleeCanTake(bool foreign, string kind, bool frozen, string? constraint, string remedy)
     {
-        Assert.Equal(remedy, TierAnalyzer.BareRefRemedy(foreign, lease));
+        Assert.Equal(remedy, TierAnalyzer.BareRefRemedy(foreign, kind, frozen, constraint));
+    }
+
+    [Theory]
+    [InlineData("a type parameter", "Borrowed", "Remove 'borrowed', or constrain 'T' 'owned', 'affine' or 'linear'.")]
+    [InlineData("a type parameter", "SlotBorrow", "Write a bare 'ref' instead of 'borrowed ref', or constrain 'T' 'owned', 'affine' or 'linear'.")]
+    [InlineData("an optional type parameter", "Frozen", "Remove 'frozen', or constrain 'T' 'owned', 'affine' or 'linear'.")]
+    public void ATierOnAnUnconstrainedTypeParameterAdvisesTheConstraintsThatMakeItOwned(string shape, string tier, string remedy)
+    {
+        var type = shape == "a type parameter" ? f.Unconstrained : f.Model.Interner.GetOrCreateUnionType([f.Unconstrained, f.Void]);
+
+        Assert.Equal(remedy, DeclarationTierAnalyzer.OrdinaryRemedy(Site(SiteKind.Parameter, type, Enum.Parse<Tier>(tier)), f.Clones));
+    }
+
+    [Theory]
+    [InlineData("an affine and a linear closing", "Remove 'borrowed', or declare 'Hold' 'affine' and constrain 'T' 'affine'.")]
+    [InlineData("two linear closings", "Remove 'borrowed', or declare 'Hold' 'linear' and constrain 'T' 'linear'.")]
+    [InlineData("an owned and an unchangeable closing", "Remove 'borrowed', or declare 'Hold' 'owned' and constrain 'T' 'owned'.")]
+    [InlineData("an owned and a linear closing", "Remove 'borrowed'.")]
+    public void AGenericTypeClosedMoreThanOnceIsAdvisedOneDeclarationThatAdmitsEveryClosing(string closings, string remedy)
+    {
+        var hold = Declared("Hold<>", default);
+        _ = Hold(hold, "Item", DeclarationFragments.Parameter(hold, hold.Scope, "T"));
+        var other = Declared("Other", new MemberModifiers { Discipline = SubstructuralDiscipline.Linear });
+        IMistType[] arguments = closings switch
+        {
+            "an affine and a linear closing" => [pass, f.Token],
+            "two linear closings" => [f.Token, other],
+            "an owned and an unchangeable closing" => [f.Engine, f.Int32],
+            _ => [f.Engine, f.Token],
+        };
+        var closed = arguments.Select(argument => (IMistType)f.Model.Interner.GetOrCreateConstructedType(hold, [argument])).ToList();
+        var clones = new CloneDerivation([hold, f.Engine, f.Token, pass, other]);
+
+        Assert.All(closed, site => Assert.Equal(remedy, DeclarationTierAnalyzer.OrdinaryRemedy(Site(SiteKind.Parameter, site, Tier.Borrowed), clones, closed)));
     }
 
     [Theory]
@@ -193,7 +247,9 @@ public sealed class OwnedDeclarationAdviceTests
     [InlineData("a base's Mist ToString", true, "Call its Mist 'ToString()' in the hole instead, or have 'System.IFormattable' implemented on 'Eng' by a Mist 'ToString(string format, System.IFormatProvider provider)' that reads 'this'.")]
     [InlineData("a .NET ToString", true, "Format the fields you need, or have 'System.IFormattable' implemented on 'Eng' by a Mist 'ToString(string format, System.IFormatProvider provider)' that reads 'this'.")]
     [InlineData("a ToString with a parameter", true, "Format the fields you need, or have 'System.IFormattable' implemented on 'Eng' by a Mist 'ToString(string format, System.IFormatProvider provider)' that reads 'this'.")]
-    [InlineData("an optional of its own Mist ToString", true, "Format the fields you need, or have 'System.IFormattable' implemented on 'Eng' by a Mist 'ToString(string format, System.IFormatProvider provider)' that reads 'this'.")]
+    [InlineData("an optional of its own Mist ToString", true, "Narrow it with 'is Eng x' and call the Mist 'ToString()' of x in the hole instead, or have 'System.IFormattable' implemented on 'Eng' by a Mist 'ToString(string format, System.IFormatProvider provider)' that reads 'this'.")]
+    [InlineData("an optional of its own Mist ToString", false, "Narrow it with 'is Eng x' and concatenate what the Mist 'ToString()' of x returns instead, or interpolate the value with 'System.IFormattable' implemented on 'Eng' by a Mist 'ToString(string format, System.IFormatProvider provider)' that reads 'this'.")]
+    [InlineData("an optional of a .NET ToString", true, "Narrow it with 'is Eng x' and format the fields of x you need, or have 'System.IFormattable' implemented on 'Eng' by a Mist 'ToString(string format, System.IFormatProvider provider)' that reads 'this'.")]
     public void FormattingAnOwnedValueAdvisesItsMistToStringWhereItHasOne(string declared, bool interpolated, string remedy)
     {
         var eng = Declared("Eng", new MemberModifiers { IsOwned = true });
@@ -205,9 +261,39 @@ public sealed class OwnedDeclarationAdviceTests
         }
 
         List<Parameter> parameters = declared == "a ToString with a parameter" ? [new Parameter("format", f.Model.Type("String"))] : [];
-        host.MethodsList.Add(new Method("ToString", f.Model.Type("String"), parameters, new MemberModifiers { IsClrProjected = declared == "a .NET ToString" }) { DeclaringType = host });
-        var type = declared == "an optional of its own Mist ToString" ? f.Model.Interner.GetOrCreateUnionType([eng, f.Void]) : eng;
+        host.MethodsList.Add(new Method("ToString", f.Model.Type("String"), parameters, new MemberModifiers { IsClrProjected = declared is "a .NET ToString" or "an optional of a .NET ToString" }) { DeclaringType = host });
+        var type = declared.StartsWith("an optional", StringComparison.Ordinal) ? f.Model.Interner.GetOrCreateUnionType([eng, f.Void]) : eng;
 
         Assert.Equal(remedy, ClrBoundaryAnalyzer.Remedy(type, formatting: true, interpolated));
+    }
+
+    [Theory]
+    [InlineData("an optional of a type with its own Mist member", "Narrow it with 'is Eng x' and call the Mist 'Describe' on x instead.")]
+    [InlineData("an optional of a type with a Mist property", "Narrow it with 'is Eng x' and call the Mist 'Describe' on x instead.")]
+    [InlineData("an optional of a type without one", "Declare a Mist 'Describe' on 'Eng', then narrow it with 'is Eng x' and call the Mist 'Describe' on x instead.")]
+    [InlineData("a union where one member has it", "Declare a Mist 'Describe' on 'Pump', then narrow it with 'is Eng x' or 'is Pump x' and call the Mist 'Describe' on x instead.")]
+    [InlineData("an optional type parameter", "Constrain 'U' to an abstract type that declares a Mist 'Describe', then narrow it with 'is U x' and call the Mist 'Describe' on x instead.")]
+    [InlineData("an optional reached through an indexer", "Declare a Mist member on 'Eng', then narrow it with 'is Eng x' and call the Mist member on x instead.")]
+    public void ADotNetMemberOnAnOptionalOrUnionIsAdvisedToNarrowFirst(string receiver, string remedy)
+    {
+        var eng = Declared("Eng", new MemberModifiers { IsOwned = true });
+        var pump = Declared("Pump", new MemberModifiers { IsOwned = true });
+        if(receiver == "an optional of a type with a Mist property")
+        {
+            eng.PropertiesList.Add(new Property("Describe", f.Model.Type("String"), default) { DeclaringType = eng });
+        }
+        else if(receiver is "an optional of a type with its own Mist member" or "a union where one member has it")
+        {
+            eng.MethodsList.Add(new Method("Describe", f.Model.Type("String"), [], default) { DeclaringType = eng });
+        }
+
+        var type = receiver switch
+        {
+            "a union where one member has it" => f.Model.Interner.GetOrCreateUnionType([eng, pump]),
+            "an optional type parameter" => f.Model.Interner.GetOrCreateUnionType([f.Constrained, f.Void]),
+            _ => f.Model.Interner.GetOrCreateUnionType([eng, f.Void]),
+        };
+
+        Assert.Equal(remedy, ClrBoundaryAnalyzer.Remedy(type, formatting: false, member: receiver == "an optional reached through an indexer" ? "this[]" : "Describe"));
     }
 }

@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -67,6 +68,35 @@ internal sealed partial class ThisTiers
 
         _ = deriving.Remove(clone);
         return needed;
+    }
+
+    public (string Name, ThisTier Tier)? CloneCall(CloneExpression clone)
+    {
+        if(clone.CopiesOwnedFields)
+        {
+            return clone.IsPending ? null : ("Clone", CopyRequired(clone.Source.Type));
+        }
+
+        return PurityJudge.CloneOf(clone.Source.Type) is { } copied ? (copied.Name, Required(copied, clone.Source.Type)) : null;
+    }
+
+    /// <summary>
+    /// The copy a <c>borrowed</c> lend makes of an owned struct (ownership-v3 Requirement 7.1) calls each owned slot's own
+    /// <c>Clone</c> on the source's fields, as <see cref="Derived"/> reads a derived one, so it needs the most <c>this</c> access
+    /// any of those needs, through nested structs, tuples and unions.
+    /// </summary>
+    public ThisTier CopyRequired(IMistType type)
+    {
+        return CopyRequired(OwnedStructCopies.Of(type, OwnedSlots.Clones));
+    }
+
+    private ThisTier CopyRequired(OwnedCopy copy)
+    {
+        var needed = copy.Kind == OwnedCopyKind.Clone && Requirement.Unrefined(copy.Type) is not TypeParameter
+            && OwnedSlots.Clones.Judge(copy.Type).Kind is CloneKind.Declared or CloneKind.Derived && PurityJudge.CloneOf(copy.Type) is { } clone
+                ? Required(clone, copy.Type)
+                : ThisTier.None;
+        return copy.Slots.Select(slot => slot.Copy).Concat(copy.Elements).Aggregate(needed, (tier, part) => Max(tier, CopyRequired(part)));
     }
 
     private ThisTier ClosedBy(TypeParameter parameter)

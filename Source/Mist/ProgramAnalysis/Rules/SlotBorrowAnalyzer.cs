@@ -152,12 +152,12 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
 
             if(node is InvocationExpression { Method: { } callee } changing && StructReceivers.Changed(changing, tiers) is { } receiver)
             {
-                JudgeReceiver(context, receiver, callee, narrowed);
+                JudgeReceiver(context, receiver, callee, narrowed, tiers);
             }
             else if(node is InvocationExpression { Method: { } slot, Receiver: MemberAccessExpression { IsConditional: false, Receiver: var generic } }
                 && SlotFillers.ChangesInPlace(slot, generic.Type, tiers, context.Model.Clones))
             {
-                JudgeReceiver(context, generic, slot, narrowed);
+                JudgeReceiver(context, generic, slot, narrowed, tiers);
             }
             else if(node is InvocationExpression { Method: { } conditional } invocation && StructReceivers.ChangedCopy(invocation, tiers) is { } copied)
             {
@@ -264,9 +264,9 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void JudgeReceiver(AnalysisContext context, Expression receiver, Method callee, IReadOnlyDictionary<LocalVariable, Expression> narrowed)
+    private static void JudgeReceiver(AnalysisContext context, Expression receiver, Method callee, IReadOnlyDictionary<LocalVariable, Expression> narrowed, ThisTiers tiers)
     {
-        if(ReceiverSites.Unsupported(receiver, callee, narrowed) is { } unsupported)
+        if(ReceiverSites.Unsupported(receiver, callee, narrowed, tiers) is { } unsupported)
         {
             context.Report(
                 ProgramAnalysisDiagnostics.LentLocationUnsupported, receiver.Node, [receiver],

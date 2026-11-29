@@ -116,9 +116,9 @@ internal sealed partial class ThisTiers
                     && (OwnedSlots.IsOwnedValue(path.Type) || (IsValue(path.Type) && PathDemand(callee, path.Type) >= ThisTier.Borrowed))
                     => Max(FromPath(Consumes(callee) ? ThisTier.Owned : PathDemand(callee, path.Type)), Lent(invocation, receiver)),
                 InvocationExpression invocation => Lent(invocation, receiver),
-                CloneExpression { CopiesOwnedFields: false, PendingInto: null, PendingFrom: null } clone when !IsOwnClone(method) && PurityJudge.CloneOf(clone.Source.Type) is { } copied
-                    => LocalOwnership.SelectsThis(clone.Source, receiver) ? Required(copied, clone.Source.Type)
-                        : !clone.IsPending && OwnershipAnalyzer.Selected(clone.Source).Any(leaf => IsOwnedPath(OwnershipAnalyzer.Unwrapped(leaf), receiver)) ? FromPath(Required(copied, clone.Source.Type)) : ThisTier.None,
+                CloneExpression { PendingInto: null, PendingFrom: null } clone when !IsOwnClone(method) && CloneCall(clone) is (_, var copied)
+                    => LocalOwnership.SelectsThis(clone.Source, receiver) ? copied
+                        : !clone.IsPending && OwnershipAnalyzer.Selected(clone.Source).Any(leaf => IsOwnedPath(OwnershipAnalyzer.Unwrapped(leaf), receiver)) ? FromPath(copied) : ThisTier.None,
                 NewExpression creation => Lent(creation, receiver),
                 MemberAccessExpression or IndexExpression when GetterHolder(node) is { } read && IsOwnedPath(read, receiver) => ThisTier.Borrowed,
                 _ => ThisTier.None,
@@ -219,9 +219,9 @@ internal sealed partial class ThisTiers
     {
         return target switch
         {
-            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false, Setter: not null } }, Receiver: var holder } => IsSelf(holder, receiver) || SetsPath(holder, receiver),
+            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false, Setter: not null } }, Receiver: var holder } => IsSelf(Through(holder), receiver) || SetsPath(holder, receiver),
             PropertyReferenceExpression { Property: { Modifiers.IsStatic: false, Setter: not null } } => receiver is null,
-            IndexExpression { Indexer.Setter: not null, Receiver: var holder } => IsSelf(holder, receiver) || SetsPath(holder, receiver),
+            IndexExpression { Indexer.Setter: not null, Receiver: var holder } => IsSelf(Through(holder), receiver) || SetsPath(holder, receiver),
             _ => false,
         };
     }
@@ -601,9 +601,10 @@ internal sealed partial class ThisTiers
         {
             FieldReferenceExpression { Field: var field } => OwnedSlots.IsOwned(field, field.DeclaringType),
             MemberAccessExpression { Receiver: var receiver, Member: FieldResult { Field: var field } }
-                => (OwnedSlots.IsOwned(field, receiver.Type) && IsSelf(receiver, self))
+                => (OwnedSlots.IsOwned(field, receiver.Type) && IsSelf(shared ? OwnershipAnalyzer.Unwrapped(receiver) : Through(receiver), self))
                 || ((OwnedSlots.IsOwned(field, receiver.Type) || IsValueHolder(receiver.Type)) && IsOwnedPath(receiver, self, shared || Shares(receiver))),
             _ when IsSelection(expression, shared) => OwnershipAnalyzer.Selected(expression).Any(leaf => IsOwnedPath(leaf, self, shared)),
+            _ when(shared ? OwnershipAnalyzer.Unwrapped(expression) : Through(expression)) is var operand && !ReferenceEquals(operand, expression) => IsOwnedPath(operand, self, shared),
             _ => false,
         };
     }

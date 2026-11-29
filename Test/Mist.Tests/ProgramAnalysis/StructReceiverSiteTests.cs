@@ -126,6 +126,49 @@ public sealed class StructReceiverSiteTests
     }
 
     [Theory]
+    [InlineData("punch", "cast of a local", "MIST0582")]
+    [InlineData("punch", "switch of locals", "MIST0582")]
+    [InlineData("punch", "local", null)]
+    [InlineData("punch", "identity as of a local", null)]
+    [InlineData("punch", "cast of a fresh value", null)]
+    [InlineData("take", "cast of a local", "MIST0582")]
+    [InlineData("take", "field of a cast of a local", "MIST0582")]
+    [InlineData("take", "switch of locals", "MIST0582")]
+    [InlineData("take", "identity as of a local", null)]
+    [InlineData("take", "local", null)]
+    [InlineData("bump", "cast of a local", null)]
+    [InlineData("peek", "cast of a local", null)]
+    public void AReceiverAMemberChangesInPlaceIsNotACopyOfAPlace(string change, string shape, string? expected)
+    {
+        var type = change == "punch" ? ticket : gauge;
+        var member = change switch
+        {
+            "punch" => punch,
+            "take" => Changing(gauge, "Take", Assign(Access(This(gauge), gauge.FieldsList.Single(field => field.Name == "E")), New(f.Engine))),
+            "bump" => Changing(gauge, "Bump", Assign(Access(This(gauge), gaugeCount), HandBuiltModel.Literal(f.Int32, 1L))),
+            _ => f.Method(gauge, "Peek", ThisTier.Frozen),
+        };
+        var outer = Struct("Outer", DeclarationFragments.Public with { IsOwned = true });
+        var inner = Hold(outer, "G", gauge);
+        var a = Local("a", shape == "field of a cast of a local" ? outer : type, OwnershipKind.Owned);
+        var b = Local("b", type, OwnershipKind.Owned);
+        Expression receiver = shape switch
+        {
+            "cast of a local" => Cast(Ref(a)),
+            "switch of locals" => new SwitchExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(f.Int32, 1L), [Arm(Ref(a)), Arm(Ref(b))], type),
+            "identity as of a local" => new AsExpression(HandBuiltModel.Node(), Ref(a), type, AsConversionKind.Identity, null, type),
+            "cast of a fresh value" => Cast(New(type)),
+            "field of a cast of a local" => Access(Cast(Ref(a)), inner),
+            _ => Ref(a),
+        };
+        var body = HandBuiltModel.Block(Declare(a, New(a.Type)), Declare(b, New(type)), Run(CallOn(receiver, member, 37)));
+
+        var found = f.Model.Analyze(new SlotBorrowAnalyzer(), body);
+
+        Assert.Equal(expected, found.SingleOrDefault()?.Number.Value);
+    }
+
+    [Theory]
     [InlineData("lambda reaching this", "MIST0582")]
     [InlineData("async local function reaching this", "MIST0581")]
     [InlineData("local function reaching this used as a value", "MIST0582")]
@@ -321,6 +364,23 @@ public sealed class StructReceiverSiteTests
         var made = New(pos);
 
         Assert.Contains(made, LentValues.Located([CallOn(made, grow)]));
+    }
+
+    private static CastExpression Cast(Expression operand)
+    {
+        return new CastExpression(HandBuiltModel.Node(), operand, operand.Type, [], operand.Type);
+    }
+
+    private SwitchArm Arm(Expression result)
+    {
+        return new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Int32, null), null, result);
+    }
+
+    private Method Changing(StructType owner, string name, Expression change)
+    {
+        var method = new Method(name, f.Void, [], DeclarationFragments.Public) { DeclaringType = owner, DeclaredThisTier = ThisTier.Borrowed, Body = HandBuiltModel.Block(Run(change)) };
+        owner.MethodsList.Add(method);
+        return method;
     }
 
     private CompoundAssignmentExpression Increment(Expression target, IncrementForm form)

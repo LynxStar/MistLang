@@ -34,7 +34,7 @@ internal static class ReceiverSites
                 : null;
     }
 
-    public static string? Unsupported(Expression receiver, Method callee, IReadOnlyDictionary<LocalVariable, Expression> narrowed)
+    public static string? Unsupported(Expression receiver, Method callee, IReadOnlyDictionary<LocalVariable, Expression> narrowed, ThisTiers tiers)
     {
         if(FreshLeaves.All(receiver))
         {
@@ -46,7 +46,31 @@ internal static class ReceiverSites
             return $"{what} is not a storage location";
         }
 
+        if(CopiesPlace(receiver) && Duplicates(receiver.Type, callee, tiers) && StorageLocations.NotALocation(receiver) is { } copy)
+        {
+            return $"{copy} is not a storage location";
+        }
+
         return Copied(receiver, narrowed);
+    }
+
+    private static bool CopiesPlace(Expression receiver)
+    {
+        var current = receiver;
+        while(current is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder } && ThisTiers.IsValue(Requirement.Unrefined(holder.Type)))
+        {
+            current = holder;
+        }
+
+        return (current is CastExpression { Operator: null } || OwnershipAnalyzer.Unwrapped(current) is SwitchExpression or CoalesceExpression)
+            && ThisTiers.IsValue(Requirement.Unrefined(current.Type))
+            && OwnershipAnalyzer.Selected(current).Any(leaf => StorageLocations.NotALocation(leaf) is null);
+    }
+
+    private static bool Duplicates(IMistType type, Method callee, ThisTiers tiers)
+    {
+        return !ThisTiers.DropsReceiver(callee) && (LendingConvention.Located(type) || (OwnedSlots.IsOwnedValue(type)
+            && tiers.FieldUses(callee.SourceDeclaration ?? callee).Any(use => use.Value.HasFlag(FieldUse.Writes) && OwnedSlots.IsOwned(use.Key, use.Key.DeclaringType) && OwnedSlots.IsOwnedValue(use.Key.Type))));
     }
 
     public static IReadOnlyDictionary<LocalVariable, Expression> PatternCopies(IEnumerable<object> nodes)

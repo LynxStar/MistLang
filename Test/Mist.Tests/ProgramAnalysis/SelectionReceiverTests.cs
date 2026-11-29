@@ -169,6 +169,87 @@ public sealed class SelectionReceiverTests
         Assert.Equal(["MIST0571"], found.Select(diagnostic => diagnostic.Number.Value));
     }
 
+    [Theory]
+    [InlineData("cast", "frozen parameter", "MIST0231")]
+    [InlineData("as", "frozen parameter", "MIST0231")]
+    [InlineData("cast", "readonly ref parameter", "MIST0231")]
+    [InlineData("as", "readonly ref parameter", "MIST0231")]
+    [InlineData("cast", "frozen this", "MIST0231 MIST0232")]
+    [InlineData("as", "frozen this", "MIST0231 MIST0232")]
+    [InlineData("cast", "owned local", "")]
+    [InlineData("as", "owned local", "")]
+    public void ACallThroughAWrapperNeedsTheTierOfThePlaceItDenotes(string form, string root, string expected)
+    {
+        var (holder, onThis, declarations) = Root(root);
+        var call = CallOn(Wrapped(form, Access(holder, f.First)), f.Rev, 37);
+
+        var found = Judged(onThis, [.. declarations, Run(call)]);
+
+        Assert.Equal(expected.Split(' ', StringSplitOptions.RemoveEmptyEntries), found.Select(diagnostic => diagnostic.Number.Value).Order());
+        if(found.FirstOrDefault(diagnostic => diagnostic.Number.Value == "MIST0231") is { } mismatch)
+        {
+            Assert.Contains($"the receiver '{(root == "frozen this" ? "this" : "c")}.First'", mismatch.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData("frozen parameter", "MIST0231")]
+    [InlineData("owned local", "")]
+    public void ASetterThroughAWrapperNeedsTheTierOfThePlaceItDenotes(string root, string expected)
+    {
+        var (holder, onThis, declarations) = Root(root);
+        var target = new MemberAccessExpression(HandBuiltModel.Node(37), Wrapped("cast", Access(holder, f.First)), "Q", f.Int32, member: new PropertyResult(Settable(), f.Engine, []));
+
+        var found = Judged(onThis, [.. declarations, Run(Assign(target, HandBuiltModel.Literal(f.Int32, 7L)))]);
+
+        Assert.Equal(expected.Split(' ', StringSplitOptions.RemoveEmptyEntries), found.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Theory]
+    [InlineData("readonly ref parameter", "MIST0231")]
+    [InlineData("frozen parameter", "")]
+    public void AFrozenCallThroughAWrapperNeedsFrozenOfThePlaceItDenotes(string root, string expected)
+    {
+        var look = f.Method(f.Engine, "Look", ThisTier.Frozen);
+        var (holder, onThis, declarations) = Root(root);
+
+        var found = Judged(onThis, [.. declarations, Run(CallOn(Wrapped("cast", Access(holder, f.First)), look, 37))]);
+
+        Assert.Equal(expected.Split(' ', StringSplitOptions.RemoveEmptyEntries), found.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Theory]
+    [InlineData("a cast of this's field", ThisTier.Borrowed)]
+    [InlineData("an as of this's field", ThisTier.Borrowed)]
+    [InlineData("a field of a cast of this", ThisTier.Borrowed)]
+    [InlineData("a cast of an owned local's field", ThisTier.None)]
+    public void AMemberThatChangesThroughAWrapperOfThisNeedsBorrowed(string change, ThisTier expected)
+    {
+        var other = Local("o", f.Rig, OwnershipKind.Owned);
+        var receiver = change switch
+        {
+            "an as of this's field" => Wrapped("as", Access(This(f.Rig), f.First)),
+            "a field of a cast of this" => Access(new CastExpression(HandBuiltModel.Node(), This(f.Rig), f.Rig, [], f.Rig), f.First),
+            "a cast of an owned local's field" => Wrapped("cast", Access(Ref(other), f.First)),
+            _ => Wrapped("cast", Access(This(f.Rig), f.First)),
+        };
+        Statement[] body = change == "a cast of an owned local's field" ? [Declare(other, New(f.Rig)), Run(CallOn(receiver, f.Rev))] : [Run(CallOn(receiver, f.Rev))];
+
+        Assert.Equal(expected, new ThisTiers().Inferred(f.Body(f.Rig, "Use", null, body)));
+    }
+
+    [Fact]
+    public void ACallThroughACastOfAStructIsOnTheCopyAndNotReadThroughToItsPlace()
+    {
+        var peek = f.Method(f.Margin, "Peek", ThisTier.Frozen);
+        var (holder, onThis, declarations) = Root("readonly ref parameter");
+        var left = Access(holder, f.Rig.FieldsList.Find(field => field.Name == "Left") ?? Hold(f.Rig, "Left", f.Margin));
+
+        var found = Judged(onThis, [.. declarations, Run(CallOn(new CastExpression(HandBuiltModel.Node(), left, f.Margin, [], f.Margin), peek, 37))]);
+
+        Assert.Empty(found);
+    }
+
     private (Expression Holder, bool OnThis, Statement[] Declarations) Root(string root)
     {
         switch(root)
@@ -226,6 +307,13 @@ public sealed class SelectionReceiverTests
 
         var arms = new[] { new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Int32, null), null, first), new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Int32, null), null, second) };
         return new SwitchExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(f.Int32, 1L), arms, f.Engine);
+    }
+
+    private static Expression Wrapped(string form, Expression place)
+    {
+        return form == "cast"
+            ? new CastExpression(HandBuiltModel.Node(), place, place.Type, [], place.Type)
+            : new AsExpression(HandBuiltModel.Node(), place, place.Type, AsConversionKind.Identity, null, place.Type);
     }
 
     private Field Edge => f.Margin.FieldsList.Single();

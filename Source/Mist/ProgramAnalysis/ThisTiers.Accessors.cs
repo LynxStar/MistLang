@@ -94,7 +94,16 @@ internal sealed partial class ThisTiers
 
     private static IEnumerable<Expression> Leaves(Expression path, Func<Expression, bool> kept)
     {
-        return IsSelection(path) ? OwnershipAnalyzer.Selected(path).Where(kept) : [path];
+        return IsSelection(path) ? OwnershipAnalyzer.Selected(path).Where(kept) : [Through(path)];
+    }
+
+    /// <summary>
+    /// A reference behind a conversion that converts nothing is the operand's own object, so a call or a write through it is
+    /// one through the operand; a struct behind one is a copy, which <see cref="ReceiverSites.Unsupported"/> judges.
+    /// </summary>
+    internal static Expression Through(Expression path)
+    {
+        return OwnershipAnalyzer.Unwrapped(path) is var operand && Shares(operand) ? operand : path;
     }
 
     /// <summary>

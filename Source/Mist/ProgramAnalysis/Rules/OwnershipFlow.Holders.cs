@@ -21,7 +21,12 @@ internal sealed partial class OwnershipFlow
 {
     private void JudgeHolderLends(State state, object call)
     {
-        foreach(var (argument, parameter, modifier) in CallArguments.Of(call, OwnedSlots.Clones) ?? [])
+        JudgeHolderLends(state, call, CallArguments.WithContext(call, OwnedSlots.Clones));
+    }
+
+    private void JudgeHolderLends(State state, object call, IReadOnlyList<CallArgument> pairs)
+    {
+        foreach(var (argument, parameter, modifier) in pairs)
         {
             if(CallAction(argument, modifier) is not (Action.Borrow or Action.Write) || (ThisTiers.IsValue(argument.Type) && !LendingConvention.PassesLocation(parameter)))
             {

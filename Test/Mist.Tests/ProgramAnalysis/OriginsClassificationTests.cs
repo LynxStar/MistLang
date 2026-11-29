@@ -117,6 +117,21 @@ public sealed class OriginsClassificationTests
         Assert.Equal(Enum.Parse<Origin>(expected), enclosing.OfCaptures(lambda));
     }
 
+    [Theory]
+    [InlineData(SubstructuralDiscipline.Linear, "External")]
+    [InlineData(SubstructuralDiscipline.Affine, "External")]
+    [InlineData(SubstructuralDiscipline.None, "Own")]
+    public void AClauseBindingOfAStructLentByLocationComesFromOutside(SubstructuralDiscipline discipline, string expected)
+    {
+        var seat = HandBuiltModel.Struct("Seat");
+        seat.Modifiers = new MemberModifiers { Discipline = discipline, IsOwned = discipline == SubstructuralDiscipline.None };
+        _ = Declare(seat, "Kept", item, OwnershipKind.Owned);
+        var clause = new LocalVariable("c", seat) { IsContextBound = true, IsClauseBound = true };
+        var origins = new Origins(HandBuiltModel.Block(new ExpressionStatement(Reference(clause))), null, ScopeKind.Readonly);
+
+        Assert.Equal(Enum.Parse<Origin>(expected), origins.Of(Reference(clause)));
+    }
+
     private static Field Declare(MemberType holder, string name, IMistType type, OwnershipKind ownership)
     {
         var field = new Field(name, type, ownership, default) { DeclaringType = holder };

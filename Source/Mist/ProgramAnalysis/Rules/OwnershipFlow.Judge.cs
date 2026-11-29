@@ -95,6 +95,7 @@ internal sealed partial class OwnershipFlow
         foreach(var anchor in ContextAnchors(step))
         {
             JudgeArguments(state, CallScope(state), anchor, FlowGraphs.Shared.Reads.ArgumentsOf(anchor));
+            JudgeHolderLends(state, anchor, FlowGraphs.Shared.Reads.ArgumentsOf(anchor));
         }
 
         switch(step)
@@ -256,6 +257,18 @@ internal sealed partial class OwnershipFlow
         }
     }
 
+    private void JudgeLender(State state, Expression lender, Place place)
+    {
+        if(place.AncestorsAndSelf().Reverse().FirstOrDefault(held => Has(state, held, Lease.Borrowed)) is { } borrowed)
+        {
+            context.Report(ProgramAnalysisDiagnostics.LeaseViolation, lender.Node, [lender], new NameValue(borrowed.Display), new EnumValue("access"), new EnumValue("borrowed"), Reading(state, borrowed, lender));
+        }
+        else
+        {
+            JudgeComposite(state, place, lender, Action.Read);
+        }
+    }
+
     private void JudgeSelfRead(State state, Expression at, Place place)
     {
         if(state.Moved.TryGetValue(place, out var move))
@@ -340,6 +353,11 @@ internal sealed partial class OwnershipFlow
         foreach(var (argument, _, modifier) in pairs)
         {
             var taken = CallAction(argument, modifier);
+
+            if(FlowGraphs.Shared.Reads.ReadOf(argument) is not null && PlaceOf(argument) is { } lent && Installed(state, lent))
+            {
+                JudgeLender(state, argument, lent);
+            }
 
             if(taken is { } lending && RequiresLive(lending))
             {

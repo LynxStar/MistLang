@@ -184,6 +184,34 @@ public sealed class ClauseBindingLeaseTests
         Assert.Equal(expected is null ? [] : [expected], f.Model.Analyze(new OwnershipAnalyzer(), body).Select(diagnostic => diagnostic.Number.Value));
     }
 
+    [Theory]
+    [InlineData("passes it owned after an inner with over it", "MIST0479 MIST0264")]
+    [InlineData("swaps it after an inner with over it", "MIST0479")]
+    [InlineData("lends its own slot after an inner with over it", "MIST0479")]
+    [InlineData("replaces a field of it inside an inner with over it", null)]
+    [InlineData("lends the slot of a field of it after an inner with over it", null)]
+    public void AClauseBindingStaysTheInstalledValueAfterAnInnerWithOverIt(string use, string? expected)
+    {
+        var ctx = Clause(f.Rig);
+        var other = Local("other", f.Rig, OwnershipKind.Owned);
+        var eat = Static("Eat", f.Void, Tiered("r", OwnershipKind.Owned, f.Rig));
+        var turn = Static("Turn", f.Void, Parameter("e", f.Engine, OwnershipKind.Borrowed, isRef: true));
+        var replace = Static("Replace", f.Void, Parameter("r", f.Rig, OwnershipKind.Borrowed, isRef: true));
+        Statement[] inner = use == "replaces a field of it inside an inner with over it" ? [Run(Assign(Access(Ref(ctx), f.First, 37), New(f.Engine)))] : [];
+        Statement[] after = use switch
+        {
+            "passes it owned after an inner with over it" => [Run(Pass(eat, Ref(ctx, 37)))],
+            "swaps it after an inner with over it" => [Declare(other, New(f.Rig)), Run(new SwapExpression(HandBuiltModel.Node(), Ref(ctx, 37), Ref(other), f.Rig))],
+            "lends its own slot after an inner with over it" => [Run(Pass(replace, Ref(ctx, 37)))],
+            "lends the slot of a field of it after an inner with over it" => [Run(Pass(turn, Access(Ref(ctx), f.First, 37)))],
+            _ => [],
+        };
+        var body = HandBuiltModel.Block([new WithBlockStatement(Ref(ctx), HandBuiltModel.Block(inner)), .. after]);
+        FlowGraphs.Shared.Register(body);
+
+        Assert.Equal(expected is null ? [] : expected.Split(' '), f.Model.Analyze(new OwnershipAnalyzer(), body).Select(diagnostic => diagnostic.Number.Value));
+    }
+
     private IReadOnlyList<Diagnostic> Diagnose(Block body)
     {
         return [.. f.Model.Analyze(new OwnershipAnalyzer(), body), .. f.Model.Analyze(new TierAnalyzer(), body), .. f.Model.Analyze(new TierInferenceAnalyzer(), body)];

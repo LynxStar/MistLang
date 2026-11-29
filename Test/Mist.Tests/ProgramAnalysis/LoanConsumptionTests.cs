@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -83,6 +84,39 @@ public sealed class LoanConsumptionTests
             Declare(lease, Ref(r)), With(Ref(lease), HandBuiltModel.Block(Run(Assign(r, f.New(2))))), Run(Ref(lease)))));
 
         Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body));
+    }
+
+    [Theory]
+    [InlineData("assigns the local the ref names", "MIST0479")]
+    [InlineData("assigns through the ref", "MIST0479")]
+    [InlineData("assigns the local once the scope ends", null)]
+    public void AWithOverARefLocalKeepsTheValueItsSourceHoldsInstalled(string act, string? expected)
+    {
+        var r = f.Local("r");
+        var lease = new LocalVariable("lease", f.Token) { IsRef = true };
+        Statement[] inside = act switch
+        {
+            "assigns the local the ref names" => [Run(Assign(r, f.New(2)))],
+            "assigns through the ref" => [Run(Assign(lease, f.New(2)))],
+            _ => [],
+        };
+        Statement[] after = inside.Length == 0 ? [Run(Assign(r, f.New(2)))] : [];
+        var body = HandBuiltModel.Block([Declare(r, f.New(1)), Declare(lease, Ref(r)), With(Ref(lease), HandBuiltModel.Block(inside)), .. after]);
+
+        Assert.Equal(expected is null ? [] : [expected], f.Model.Analyze(new OwnershipAnalyzer(), body).Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Theory]
+    [InlineData(true, "MIST0479")]
+    [InlineData(false, null)]
+    public void AWithOverABorrowedRefParameterKeepsTheValueItHoldsInstalled(bool inside, string? expected)
+    {
+        var parameter = new Parameter("s", f.Token, new ParameterModifier(false, true, OwnershipKind.Borrowed)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) };
+        var s = new LocalVariable("s", f.Token) { Parameter = parameter };
+        var assign = Run(Assign(s, f.New(2)));
+        var body = inside ? HandBuiltModel.Block(With(Ref(s), HandBuiltModel.Block(assign))) : HandBuiltModel.Block(With(Ref(s), HandBuiltModel.Block()), assign);
+
+        Assert.Equal(expected is null ? [] : [expected], f.Model.Analyze(new OwnershipAnalyzer(), body).Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Theory]

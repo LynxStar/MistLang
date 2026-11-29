@@ -133,28 +133,17 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
         FlowSolution<ImmutableDictionary<LocalVariable, int>>.Solve(graph, uses, ImmutableDictionary<LocalVariable, int>.Empty)
             .Replay((state, step) =>
             {
+                foreach(var (lender, _, taken) in Lenders(step))
+                {
+                    foreach(var used in BodyWalker.DescendantsAndSelf(lender).OfType<Expression>().Where(uses.Names))
+                    {
+                        uses.Used(state, uses.Named(used)!, used, taken.Ownership == OwnershipKind.Borrowed || mutating.Contains(used));
+                    }
+                }
+
                 if(step is { Kind: FlowStepKind.Evaluate, Node: Expression reference } && uses.Named(reference) is { } named && !rebound.Contains(reference))
                 {
-                    if((state.GetValueOrDefault(named) & HandedOff) != 0)
-                    {
-                        _ = uses.ReadAfterHandOff.Add(named);
-                    }
-
-                    foreach(var (local, active) in state)
-                    {
-                        if(uses.Reaches(local, named, reference) && !(uses.patterned.Contains(local) && uses.handOffs.Contains(reference)))
-                        {
-                            _ = uses.Later.Add(local);
-                            if((active & Active) != 0)
-                            {
-                                _ = uses.Overlapping.Add(local);
-                                if(mutating.Contains(reference))
-                                {
-                                    uses.Mutated(local, reference);
-                                }
-                            }
-                        }
-                    }
+                    uses.Used(state, named, reference, mutating.Contains(reference));
                 }
                 else if(step.Kind == FlowStepKind.Evaluate)
                 {
@@ -185,6 +174,36 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
         {
             Walk(nested, mutating, rebound);
         }
+    }
+
+    private void Used(ImmutableDictionary<LocalVariable, int> state, LocalVariable named, Expression reference, bool mutates)
+    {
+        if((state.GetValueOrDefault(named) & HandedOff) != 0)
+        {
+            _ = ReadAfterHandOff.Add(named);
+        }
+
+        foreach(var (local, active) in state)
+        {
+            if(Reaches(local, named, reference) && !(patterned.Contains(local) && handOffs.Contains(reference)))
+            {
+                _ = Later.Add(local);
+                if((active & Active) != 0)
+                {
+                    _ = Overlapping.Add(local);
+                    if(mutates)
+                    {
+                        Mutated(local, reference);
+                    }
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<CallArgument> Lenders(FlowStep step)
+    {
+        var nodes = step.Kind == FlowStepKind.Evaluate ? OwnershipFlow.ContextAnchors(step).Prepend(step.Node) : OwnershipFlow.ContextAnchors(step);
+        return nodes.Distinct(ReferenceEqualityComparer.Instance).SelectMany(FlowGraphs.Shared.Reads.ArgumentsOf);
     }
 
     private bool Names(Expression expression)

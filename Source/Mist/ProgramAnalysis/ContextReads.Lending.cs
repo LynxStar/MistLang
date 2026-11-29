@@ -191,6 +191,8 @@ internal sealed partial class ContextReads
             LocalDeclarationStatement { Local: { IsRef: true, IsReadonly: false }, Initializer: { } initializer } => Rooted(initializer, local),
             InvocationExpression { Method: { } method } call when ThisTiers.ReceiverOf(call) is { } receiver && Rooted(receiver, local)
                 && (ThisTiers.DropsReceiver(method) || tiers.Required(method, receiver.Type) >= ThisTier.Borrowed) => true,
+            CloneExpression { CopiesOwnedFields: false } clone when !LocalOwnership.IsElided(clone) && Rooted(clone.Source, local)
+                && PurityJudge.CloneOf(clone.Source.Type) is { } copied && tiers.Required(copied, clone.Source.Type) >= ThisTier.Borrowed => true,
             _ => CallArguments.WithContext(node, OwnedSlots.Clones).Any(pair => Rooted(pair.Argument, local)
                 && pair.Taken is { Ownership: OwnershipKind.Borrowed or OwnershipKind.Owned } or { IsRef: true, IsReadonly: false }),
         }));

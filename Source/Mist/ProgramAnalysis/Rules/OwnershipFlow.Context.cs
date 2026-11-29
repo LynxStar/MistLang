@@ -12,7 +12,7 @@ internal sealed partial class OwnershipFlow
     /// it is evaluated, a setter where its assignment stores, a loop's enumerator where each iteration starts, the state there
     /// joining the one before the first, and at a block's exit each local the block drops and the value its <c>with</c> releases.
     /// </summary>
-    private static IEnumerable<object> ContextAnchors(FlowStep step)
+    internal static IEnumerable<object> ContextAnchors(FlowStep step)
     {
         var reads = FlowGraphs.Shared.Reads;
         IEnumerable<object> candidates = step switch

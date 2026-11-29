@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -37,6 +38,19 @@ internal static class PendingLoans
         foreach(var call in calls)
         {
             Lent(call, tiers, enclosing, own, operands);
+        }
+
+        if(producer is not InvocationExpression)
+        {
+            var listed = new HashSet<object>(calls, ReferenceEqualityComparer.Instance);
+            foreach(var (argument, _, taken) in LiftOperands.Held(producer, tiers).Where(node => !listed.Contains(node)).SelectMany(FlowGraphs.Shared.Reads.ArgumentsOf)
+                .Where(pair => OwnedTypes.IsOwnedValue(pair.Argument.Type, OwnedSlots.Clones) && !Declared(pair.Argument, own)))
+            {
+                if(OwnershipFlow.CallAction(argument, taken) is { } action && Kind(action, argument.Type) is { } kind)
+                {
+                    operands.Add(new PendingOperand(argument, kind));
+                }
+            }
         }
 
         if(parents is not null)

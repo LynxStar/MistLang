@@ -34,7 +34,7 @@ internal sealed partial class OwnershipFlow
             return true;
         }
 
-        if((action == Action.Borrow || action == Action.Write) && InstalledUnder(state, place, itself: action == Action.Write && !place.IsRoot) is { } held)
+        if((action == Action.Borrow || action == Action.Write) && InstalledUnder(state, place, itself: action == Action.Write && (!place.IsRoot || InstalledOverRef(state, place))) is { } held)
         {
             RefuseInstalledConsumption(held, at, action == Action.Borrow ? "borrow" : held.Equals(place) ? "assign" : "replace");
             return true;
@@ -105,9 +105,17 @@ internal sealed partial class OwnershipFlow
     /// </summary>
     private bool Installed(State state, Place candidate, bool whole = true)
     {
-        return ValuesOf(state.Values, candidate).Any(value =>
+        return (whole && candidate.IsRoot && candidate.Root.IsClauseBound && OwnershipAnalyzer.IsInstalledContext(candidate.Root))
+            || ValuesOf(state.Values, candidate).Any(value =>
             (value is LocalVariable contextLocal && OwnershipAnalyzer.IsInstalledContext(contextLocal) && (!contextLocal.IsClauseBound || (whole && candidate.IsRoot)))
             || state.Installed.Values.Any(installed => installed.Contains(value)));
+    }
+
+    private bool InstalledOverRef(State state, Place place)
+    {
+        return ValuesOf(state.Values, place).Any(value => (value is Block pinned ? [pinned] : state.Installed.Where(pair => pair.Value.Contains(value)).Select(pair => pair.Key))
+            .Any(body => state.Installed.ContainsKey(body) && scopes.Leaving(body) is { } scope
+                && OwnershipAnalyzer.Unwrapped(scope.Value) is LocalReferenceExpression { Local: var source } && (source.IsRef || source.Parameter?.Modifier.IsRef == true)));
     }
 
     private readonly HashSet<(Expression, Place)> composites = [];

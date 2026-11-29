@@ -43,7 +43,7 @@ internal static class PendingLoans
         if(producer is not InvocationExpression)
         {
             var listed = new HashSet<object>(calls, ReferenceEqualityComparer.Instance);
-            foreach(var (argument, _, taken) in LiftOperands.Held(producer, tiers).Where(node => !listed.Contains(node)).SelectMany(FlowGraphs.Shared.Reads.ArgumentsOf)
+            foreach(var (argument, _, taken) in Runs(producer, tiers).Where(node => !listed.Contains(node)).SelectMany(FlowGraphs.Shared.Reads.ArgumentsOf)
                 .Where(pair => OwnedTypes.IsOwnedValue(pair.Argument.Type, OwnedSlots.Clones) && !Declared(pair.Argument, own)))
             {
                 if(OwnershipFlow.CallAction(argument, taken) is { } action && Kind(action, argument.Type) is { } kind)
@@ -139,6 +139,17 @@ internal static class PendingLoans
         {
             operands.Add(new PendingOperand(null, lent));
         }
+    }
+
+    private static IEnumerable<object> Runs(Expression producer, ThisTiers tiers)
+    {
+        return LiftOperands.Held(producer, tiers).SelectMany(Within);
+    }
+
+    private static IEnumerable<object> Within(object node)
+    {
+        return BodyWalker.ChildrenOf(node).Where(child => child is AsyncBlockExpression or AsyncExpression { IsLift: true })
+            .SelectMany(inner => AsyncUses.Own(AsyncUses.Body(inner)!)).SelectMany(Within).Prepend(node);
     }
 
     private static bool Declared(Expression operand, HashSet<LocalVariable> own)

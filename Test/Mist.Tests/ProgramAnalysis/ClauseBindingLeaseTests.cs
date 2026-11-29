@@ -212,6 +212,22 @@ public sealed class ClauseBindingLeaseTests
         Assert.Equal(expected is null ? [] : expected.Split(' '), f.Model.Analyze(new OwnershipAnalyzer(), body).Select(diagnostic => diagnostic.Number.Value));
     }
 
+    [Theory]
+    [InlineData(SubstructuralDiscipline.Linear, "MIST0264")]
+    [InlineData(SubstructuralDiscipline.None, null)]
+    public void AClauseBindingOfAStructLentByLocationIsNeverCopiedIntoAnOwnedLocal(SubstructuralDiscipline discipline, string? expected)
+    {
+        var seat = HandBuiltModel.Struct("Seat");
+        seat.Modifiers = new MemberModifiers { Discipline = discipline, IsOwned = discipline == SubstructuralDiscipline.None };
+        seat.FieldsList.Add(new Field("E", f.Engine, OwnershipKind.Owned, default) { DeclaringType = seat });
+        var ctx = Clause(seat);
+        var d = Local("d", seat, infers: true);
+        var body = HandBuiltModel.Block(Declare(d, Ref(ctx, 37)), Run(Assign(Ref(d), New(seat))));
+        FlowGraphs.Shared.Register(body);
+
+        Assert.Equal(expected is null ? [] : [expected], f.Model.Analyze(new OwnershipAnalyzer(), body).Select(diagnostic => diagnostic.Number.Value).Distinct());
+    }
+
     private IReadOnlyList<Diagnostic> Diagnose(Block body)
     {
         return [.. f.Model.Analyze(new OwnershipAnalyzer(), body), .. f.Model.Analyze(new TierAnalyzer(), body), .. f.Model.Analyze(new TierInferenceAnalyzer(), body)];

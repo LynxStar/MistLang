@@ -137,7 +137,7 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
                 {
                     foreach(var used in BodyWalker.DescendantsAndSelf(lender).OfType<Expression>().Where(uses.Names))
                     {
-                        uses.Used(state, uses.Named(used)!, used, taken.Ownership == OwnershipKind.Borrowed || mutating.Contains(used));
+                        uses.Used(state, uses.Named(used)!, used, taken.Ownership == OwnershipKind.Borrowed || mutating.Contains(used), local => uses.LiveAfter(graph, step, local, []));
                     }
                 }
 
@@ -176,7 +176,7 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
         }
     }
 
-    private void Used(ImmutableDictionary<LocalVariable, int> state, LocalVariable named, Expression reference, bool mutates)
+    private void Used(ImmutableDictionary<LocalVariable, int> state, LocalVariable named, Expression reference, bool mutates, Func<LocalVariable, bool>? live = null)
     {
         if((state.GetValueOrDefault(named) & HandedOff) != 0)
         {
@@ -185,7 +185,7 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
 
         foreach(var (local, active) in state)
         {
-            if(Reaches(local, named, reference) && !(patterned.Contains(local) && handOffs.Contains(reference)))
+            if(Reaches(local, named, reference) && !(patterned.Contains(local) && handOffs.Contains(reference)) && (live is null || live(local)))
             {
                 _ = Later.Add(local);
                 if((active & Active) != 0)
@@ -198,6 +198,12 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
                 }
             }
         }
+    }
+
+    private bool LiveAfter(FlowGraph graph, FlowStep step, LocalVariable local, HashSet<LocalVariable> visiting)
+    {
+        return visiting.Add(local) && (LaterUses.After(graph, step, local)
+            || sources.Where(pair => pair.Value.Contains(local)).Any(pair => LiveAfter(graph, step, pair.Key, visiting)));
     }
 
     private static IEnumerable<CallArgument> Lenders(FlowStep step)

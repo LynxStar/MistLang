@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
@@ -21,10 +22,16 @@ internal sealed partial class OwnershipFlow
 {
     private void JudgeHolderLends(State state, object call)
     {
-        JudgeHolderLends(state, call, CallArguments.WithContext(call, OwnedSlots.Clones));
+        JudgeHolderPairs(state, CallArguments.Of(call, OwnedSlots.Clones) ?? []);
+        JudgeHolderPairs(Live(state), FlowGraphs.Shared.Reads.ArgumentsOf(call));
+
+        if(call is InvocationExpression invocation)
+        {
+            JudgeLenderUses(state, invocation);
+        }
     }
 
-    private void JudgeHolderLends(State state, object call, IReadOnlyList<CallArgument> pairs)
+    private void JudgeHolderPairs(State state, IReadOnlyList<CallArgument> pairs)
     {
         foreach(var (argument, parameter, modifier) in pairs)
         {
@@ -41,11 +48,6 @@ internal sealed partial class OwnershipFlow
                     JudgeLenders(state, holder, argument, CallAction(argument, modifier)!.Value);
                 }
             }
-        }
-
-        if(call is InvocationExpression invocation)
-        {
-            JudgeLenderUses(state, invocation);
         }
     }
 

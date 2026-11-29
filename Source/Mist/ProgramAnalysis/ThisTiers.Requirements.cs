@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -21,7 +20,9 @@ internal sealed partial class ThisTiers
 
     public ThisTier Required(Method method, IMistType? receiver)
     {
-        return method.DeclaredThisTier ?? (SlotFillers.IsSlot(method) ? Neediest(method, receiver)?.Tier ?? ThisTier.None : Inferred(method));
+        return SlotFillers.IsSlot(method)
+            ? Max(method.DeclaredThisTier ?? ThisTier.None, Neediest(method, receiver)?.Tier ?? ThisTier.None)
+            : method.DeclaredThisTier ?? Inferred(method);
     }
 
     /// <summary>
@@ -32,7 +33,7 @@ internal sealed partial class ThisTiers
     /// </summary>
     public (Method Filler, ConcreteType Type, ThisTier Tier)? Neediest(Method slot, IMistType? receiver = null)
     {
-        return SlotFillers.Of(slot, OwnedSlots.Clones).Where(each => !open.ContainsKey(each.Filler) && (receiver is null || SlotFillers.CanBe(receiver, each.Type, OwnedSlots.Clones)))
+        return SlotFillers.Of(slot, OwnedSlots.Clones).Where(each => receiver is null || SlotFillers.CanBe(receiver, each.Type, OwnedSlots.Clones))
             .Select(each => (each.Filler, each.Type, Tier: Required(each.Filler))).Where(each => each.Tier is not (ThisTier.Owned or ThisTier.None))
             .OrderByDescending(each => each.Tier).Select(each => ((Method, ConcreteType, ThisTier)?)each).FirstOrDefault();
     }

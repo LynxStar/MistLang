@@ -43,7 +43,7 @@ public sealed class ThisTierCycleTests
     }
 
     [Theory]
-    [InlineData("an owned filler that hands this on", ThisTier.Owned)]
+    [InlineData("an owned filler that hands this on", ThisTier.None)]
     [InlineData("an owned filler that only reads", ThisTier.None)]
     [InlineData("an ordinary filler that takes this owned", ThisTier.None)]
     public void ACallOfAnAbstractMemberNeedsWhatItsOwnedFillersNeed(string filler, ThisTier needed)
@@ -67,6 +67,24 @@ public sealed class ThisTierCycleTests
         using var entered = Enter(giving, f.Counter, f.Ticket);
 
         Assert.Equal(needed, new ThisTiers().Required(slot));
+    }
+
+    [Fact]
+    public void AFillerStillBeingInferredCountsAtItsRunningTierForTheMembersItReaches()
+    {
+        var giving = new AbstractType("IGive", "Probe", new Scope(null), null, null);
+        var slot = new Method("Give", f.Void, [], DeclarationFragments.Public) { DeclaringType = giving };
+        giving.MethodsList.Add(slot);
+        f.Ticket.BaseAbstractTypes.Add(giving);
+        var set = f.Body(f.Ticket, "Set", ThisTier.Borrowed);
+        var through = f.Body(f.Ticket, "Through", null, Run(CallOn(This(f.Ticket), slot)));
+        var give = f.Body(f.Ticket, "Give", null, Run(CallOn(This(f.Ticket), through)), Run(CallOn(This(f.Ticket), set)));
+        f.Model.Model.Clones = new CloneDerivation([.. f.Types, giving]);
+        using var entered = Enter(giving, f.Counter, f.Ticket);
+        var tiers = new ThisTiers();
+
+        Assert.Equal(ThisTier.Borrowed, tiers.Inferred(give));
+        Assert.Equal(ThisTier.Borrowed, tiers.Inferred(through));
     }
 
     private IDisposable Enter(params DeclaredType[] more)

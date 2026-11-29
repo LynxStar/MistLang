@@ -156,9 +156,9 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
             }
 
             var required = ThisTiers.IsValue(Requirement.Unrefined(receiver.Type)) && tiers.ChangesOrdinary(method) ? ThisTier.Borrowed : tiers.Required(method, receiver.Type);
-            var filler = method.DeclaredThisTier is null && SlotFillers.IsSlot(method) ? tiers.Neediest(method, receiver.Type) : null;
+            var filler = SlotFillers.IsSlot(method) ? tiers.Neediest(method, receiver.Type) : null;
             JudgeReceiver(context, tiers, invocation, receiver, receiver.Type, method.Name, required,
-                because: filler is { } found ? $", which may be a '{TypeDisplay.Mist(found.Type)}' whose '{found.Filler.Name}' needs it," : "");
+                because: filler is { } found && found.Tier > (method.DeclaredThisTier ?? ThisTier.None) ? $", which may be a '{TypeDisplay.Mist(found.Type)}' whose '{found.Filler.Name}' needs it," : "");
         }
         else if(CallOperands.OnThis(invocation) && (method.DeclaringType ?? OwningType(context, invocation)) is { } declaring && !InConstructor(context, invocation, method))
         {

@@ -199,6 +199,25 @@ public sealed class SlotFillerTierTests
         Assert.Equal(needed, new ThisTiers().Required(called, held));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(ThisTier.Borrowed, ThisTier.Borrowed)]
+    [InlineData(ThisTier.Frozen, ThisTier.Frozen)]
+    [InlineData(ThisTier.ReadonlyRef, ThisTier.ReadonlyRef)]
+    [InlineData(ThisTier.Owned, ThisTier.ReadonlyRef)]
+    public void ASlotWrittenWithATierStillNeedsWhatItsNeediestOwnedFillerNeeds(ThisTier filler, ThisTier needed)
+    {
+        var look = new Method("Look", f.Void, [], DeclarationFragments.Public) { DeclaringType = rev, DeclaredThisTier = ThisTier.ReadonlyRef };
+        rev.MethodsList.Add(look);
+        var motor = Class("Motor", new MemberModifiers { IsOwned = true });
+        motor.BaseAbstractTypes.Add(rev);
+        _ = f.Method(motor, "Look", filler);
+        f.Model.Model.Clones = new CloneDerivation([motor, f.Engine]);
+        using var entered = FlowGraphs.Enter(f.Model.Model);
+
+        Assert.Equal(needed, new ThisTiers().Required(look));
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void ADefaultImplementationThatCallsASlotOnThisNeedsNothingFromItsReceiver()

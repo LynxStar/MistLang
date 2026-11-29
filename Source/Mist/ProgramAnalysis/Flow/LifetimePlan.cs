@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -43,6 +44,18 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
     public IReadOnlyDictionary<Expression, LocalVariable> HandOffs { get; init; } = new Dictionary<Expression, LocalVariable>();
 
     public IReadOnlyDictionary<object, EndGuard> Overwrites { get; init; } = new Dictionary<object, EndGuard>();
+
+    public IReadOnlySet<LocalVariable> Leases { get; init; } = new HashSet<LocalVariable>();
+
+    /// <summary>
+    /// A local that leases its value owns nothing, so nothing releases it (ownership-v3 Glossary, Lease): a ref, borrowed or
+    /// frozen one, one inference makes a loan, and one whose source is a view no owner of this body holds
+    /// (<see cref="LifetimeOwners.Leases"/>).
+    /// </summary>
+    public bool Lends(LocalVariable local)
+    {
+        return local.IsRef || local.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen || Ownership?.IsLoan(local) == true || Leases.Contains(local);
+    }
 
     public bool Covers(LocalDeclarationStatement declaration)
     {

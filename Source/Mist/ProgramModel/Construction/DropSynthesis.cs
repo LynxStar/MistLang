@@ -108,7 +108,7 @@ internal static class DropSynthesis
         {
             return OptionalUnion.InnerType(union) is { } inner
                 ? Releases(inner)
-                : union.Constituents.Any(member => Releases(member) || TaskResult.IsTask(member));
+                : union.Constituents.Any(member => Droppable(member) || TaskResult.IsTask(member));
         }
 
         return Definition(type) is ConcreteType concrete

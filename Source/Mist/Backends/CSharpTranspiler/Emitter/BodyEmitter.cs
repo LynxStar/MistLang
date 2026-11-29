@@ -1829,6 +1829,7 @@ internal static partial class BodyEmitter
         writer.Append(lambda.IsAsync ? "async " : "");
         writer.Append(lambda.IsStatic ? "static (" : "(");
         writer.Append($"{string.Join(", ", parameters)}) => ");
+        using var hosted = LifetimeLowering.Enter(lambda);
         var owned = DropInsertion.ReleasedParameters(lambda, LifetimeLowering.Active);
 
         if(lambda.Result is { } result)
@@ -1838,7 +1839,7 @@ internal static partial class BodyEmitter
 
             var slot = lambda.IsAsync ? TaskResult.Of(ResultTypeOf(lambda)) : ResultTypeOf(lambda);
 
-            if(!NeedsStatements(result, discarded) && LentValues.Within(result).Count == 0 && discard is null && owned.Count == 0)
+            if(!NeedsStatements(result, discarded) && LentValues.Within(result, discarded).Count == 0 && discard is null && owned.Count == 0)
             {
                 EmitEntering(result, slot, writer, diagnostics);
                 return;
@@ -1848,7 +1849,7 @@ internal static partial class BodyEmitter
 
             using(writer.Block())
             {
-                List<(string?, string)> held = [.. HeldParameters(owned, writer), .. LifetimeLowering.Lend(result, writer).Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
+                List<(string?, string)> held = [.. HeldParameters(owned, writer), .. LifetimeLowering.Lend(result, writer, discarded).Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
                 EmitWrapped(held, 0, () => EmitSequenced(result, discarded ? discard : "return ", writer, diagnostics, slot: slot), writer);
             }
 

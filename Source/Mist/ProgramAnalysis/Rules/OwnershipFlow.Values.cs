@@ -67,7 +67,7 @@ internal sealed partial class OwnershipFlow
 
     private State BindValue(State state, LocalVariable local, Expression? source, object fresh, bool assignment = false, State? from = null)
     {
-        var places = source is null || TakesLease(local, source)
+        var places = source is null || TakesLease(local, source) || TakesThroughAlias(local, source)
             ? []
             : OwnershipAnalyzer.Selected(source).Where(leaf => !refused.Contains(leaf)).SelectMany(LocalOwnership.Sources).Distinct().ToList();
 
@@ -95,6 +95,13 @@ internal sealed partial class OwnershipFlow
         var leaves = locals.Selected(source).ToList();
         return !local.IsRef && !LocalOwnership.IsCandidate(local) && Honoured(local) == OwnershipKind.Owned && OwnedSlots.IsOwnedValue(source.Type) && leaves.Count > 0
             && leaves.All(leaf => OwnershipAnalyzer.Unwrapped(leaf) is LocalReferenceExpression { Local: var lent } && DeclaredLease(lent));
+    }
+
+    private bool TakesThroughAlias(LocalVariable local, Expression source)
+    {
+        var leaves = locals.Selected(source).ToList();
+        return !local.IsRef && Honoured(local) == OwnershipKind.Owned && leaves.Count > 0
+            && leaves.All(leaf => OwnershipAnalyzer.Unwrapped(leaf) is LocalReferenceExpression { Local.IsRef: true });
     }
 
     private bool DeclaredLease(LocalVariable local)

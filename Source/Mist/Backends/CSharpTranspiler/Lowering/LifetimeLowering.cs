@@ -103,8 +103,8 @@ internal static class LifetimeLowering
             return [];
         }
 
-        var held = LentValues.Once(statement, Active.Ownership).Select(value => Hold(value, writer)).ToList();
-        var repeated = LentValues.Repeated(statement).Select(value => Hold(value, writer)).ToList();
+        var held = LentValues.Once(statement, Active.Ownership, Active.Taken.ContainsKey).Select(value => Hold(value, writer)).ToList();
+        var repeated = LentValues.Repeated(statement, Active.Taken.ContainsKey).Select(value => Hold(value, writer)).ToList();
         Locate(LentValues.Located(statement), writer);
         var retaken = Owners(LentValues.RepeatedNodes(statement), writer).ToList();
         held.AddRange(Owners(LentValues.Nodes(statement), writer));
@@ -122,7 +122,7 @@ internal static class LifetimeLowering
         return [.. held, .. repeated];
     }
 
-    public static List<(string Temp, string Flag, IMistType Type)> Lend(Expression root, CSharpWriter writer)
+    public static List<(string Temp, string Flag, IMistType Type)> Lend(Expression root, CSharpWriter writer, bool discarded = false)
     {
         if(lent is null)
         {
@@ -130,7 +130,7 @@ internal static class LifetimeLowering
         }
 
         Locate(LentValues.Located([root]), writer);
-        List<(string Temp, string Flag, IMistType Type)> held = [.. LentValues.Within(root).Select(value => Hold(value, writer))];
+        List<(string Temp, string Flag, IMistType Type)> held = [.. LentValues.Within(root, discarded, Active.Taken.ContainsKey).Select(value => Hold(value, writer))];
         held.AddRange(Owners(LentValues.Nodes([root]), writer));
         return held;
     }

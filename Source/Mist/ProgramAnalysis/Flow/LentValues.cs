@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -16,6 +17,17 @@ internal static class LentValues
 {
     public static IEnumerable<(Expression Value, Parameter Parameter)> Of(object node)
     {
+        foreach(var (argument, parameter) in Lending(node))
+        {
+            foreach(var made in Made(argument, FreshLeaves.All))
+            {
+                yield return (made, parameter);
+            }
+        }
+    }
+
+    private static IEnumerable<(Expression Argument, Parameter Parameter)> Lending(object node)
+    {
         var (arguments, parameters) = node switch
         {
             InvocationExpression invocation => (invocation.Arguments, invocation.Parameters),
@@ -29,27 +41,102 @@ internal static class LentValues
         {
             if(parameters[i].Modifier is { IsRef: false, Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed })
             {
-                foreach(var made in Made(arguments[i], FreshLeaves.All))
-                {
-                    yield return (made, parameters[i]);
-                }
+                yield return (arguments[i], parameters[i]);
             }
         }
     }
 
     public static Expression? Receiver(object node)
     {
-        if(node is MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsStatic: false }, IsConditional: false, Receiver: var read }
-            && (FreshLeaves.All(read) || Made(read, FreshLeaves.All).Any()))
+        return ReceiverSlot(node) is { } receiver && (FreshLeaves.All(receiver) || Made(receiver, FreshLeaves.All).Any()) ? receiver : null;
+    }
+
+    private static Expression? ReceiverSlot(object node)
+    {
+        if(node is MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsStatic: false }, IsConditional: false, Receiver: var read })
         {
             return read;
         }
 
         return node is InvocationExpression { Method: { Modifiers.IsStatic: false } callee, Receiver: MemberAccessExpression { IsConditional: false, Receiver: var receiver } } invocation
-            && callee is not { Name: "Drop", ParametersList.Count: 0 } && (FreshLeaves.All(receiver) || Made(receiver, FreshLeaves.All).Any()) && !ReferenceEquals(ResultCarrierOf(node), receiver)
+            && callee is not { Name: "Drop", ParametersList.Count: 0 } && !ReferenceEquals(ResultCarrierOf(node), receiver)
             && !LocalLifetimes.ConsumesReceiver(invocation)
                 ? receiver
                 : null;
+    }
+
+    /// <summary>
+    /// The arms of a lent selection that yield their own owning pattern variable (ownership-v3 Requirements 10.2 and 10.3), which
+    /// the statement holds once the arm hands it over and releases after the lend, as it does a fresh arm; the variable's own
+    /// release at the arm's end then finds it handed (<see cref="LocalLifetimes"/>).
+    /// </summary>
+    private static IEnumerable<Expression> ArmOwners(Expression value, Func<LocalVariable, bool> yields)
+    {
+        switch(Rules.OwnershipAnalyzer.Unwrapped(value))
+        {
+            case SwitchExpression choice:
+                var sites = PatternBindings.Sites([choice]);
+                foreach(var arm in choice.Arms)
+                {
+                    if(Rules.OwnershipAnalyzer.Unwrapped(arm.Result) is LocalReferenceExpression { Local: var bound } reference && yields(bound)
+                        && LocalLifetimes.IsTracked(reference.Type) && sites.Any(site => ReferenceEquals(site.Test, arm) && ReferenceEquals(site.Binding, bound)))
+                    {
+                        yield return reference;
+                    }
+
+                    foreach(var nested in ArmOwners(arm.Result, yields))
+                    {
+                        yield return nested;
+                    }
+                }
+
+                break;
+
+            case CoalesceExpression coalesce:
+                foreach(var leaf in ArmOwners(coalesce.Left, yields).Concat(ArmOwners(coalesce.Right, yields)))
+                {
+                    yield return leaf;
+                }
+
+                break;
+        }
+    }
+
+    private static IEnumerable<Expression> Positions(object node)
+    {
+        foreach(var (argument, _) in Lending(node))
+        {
+            yield return argument;
+        }
+
+        if(ReceiverSlot(node) is { } receiver)
+        {
+            yield return receiver;
+        }
+
+        foreach(var slot in LendingSlots.Of(node).Where(slot => !slot.Passed))
+        {
+            yield return slot.Value;
+        }
+    }
+
+    public static IReadOnlySet<Expression> Yielded(object root, LocalOwnership? ownership, Func<LocalVariable, bool> yields)
+    {
+        var found = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        foreach(var node in BodyWalker.DescendantsAndSelf(root))
+        {
+            var held = node switch
+            {
+                Statement statement => [.. Once(statement, ownership, yields), .. Repeated(statement, yields)],
+                LambdaExpression { Result: { } result } => Within(result, yields: yields),
+                Expression expression when ReferenceEquals(expression, root) => Within(expression, yields: yields),
+                _ => [],
+            };
+
+            found.UnionWith(held.Where(value => value is LocalReferenceExpression { Local: var bound } && yields(bound)));
+        }
+
+        return found;
     }
 
     public static List<Expression> Located(Statement statement)
@@ -76,32 +163,64 @@ internal static class LentValues
                 : located;
     }
 
-    public static List<Expression> Once(Statement statement, LocalOwnership? ownership = null)
+    public static List<Expression> Once(Statement statement, LocalOwnership? ownership = null, Func<LocalVariable, bool>? yields = null)
     {
-        return statement is LocalDeclarationStatement declaration
-            ? [.. In(Roots(statement), statement), .. LoanedBy(declaration, ownership)]
-            : In(Roots(statement), statement);
+        var lent = In(Roots(statement), statement, yields);
+        var extra = statement switch
+        {
+            LocalDeclarationStatement declaration => [.. LoanedBy(declaration, ownership),
+                .. yields is not null && IsLoaned(declaration, ownership) ? ArmOwners(declaration.Initializer!, yields) : []],
+            ExpressionStatement or ForEachStatement => [.. Slotted(statement),
+                .. yields is null ? [] : LendingSlots.Of(statement).SelectMany(slot => ArmOwners(slot.Value, yields))],
+            _ => Array.Empty<Expression>(),
+        };
+
+        return [.. lent, .. extra.Where(value => !lent.Contains(value)).Distinct()];
+    }
+
+    public static IEnumerable<Expression> Slotted(object node)
+    {
+        var held = new HashSet<Expression>(Of(node).Select(found => found.Value).Concat(CarriersOf(node)), ReferenceEqualityComparer.Instance);
+        if(Receiver(node) is { } receiver && LocalLifetimes.IsTracked(receiver.Type))
+        {
+            held.UnionWith(Made(receiver, FreshLeaves.All));
+        }
+
+        return LendingSlots.Of(node).SelectMany(slot => Made(slot.Value, FreshLeaves.All, leaf => LocalLifetimes.IsOwed(leaf.Type)
+                && !(slot.Tested && LocalLifetimes.IsTracked(leaf.Type)) && (!slot.Passed || LocalLifetimes.StaysWithCaller(leaf.Type, slot.Callee))))
+            .Where(held.Add);
+    }
+
+    public static List<Expression> Discarded(Expression value)
+    {
+        return [.. Made(value, FreshLeaves.All, leaf => LocalLifetimes.IsOwed(leaf.Type))];
     }
 
     public static IEnumerable<Expression> LoanedBy(LocalDeclarationStatement declaration, LocalOwnership? ownership)
     {
-        if(declaration.Initializer is not { } value || !(ownership?.IsLoan(declaration.Local) == true
-            || declaration.Local.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen))
+        if(!IsLoaned(declaration, ownership))
         {
             return [];
         }
 
-        return Rules.OwnershipAnalyzer.Selected(value).Where(leaf => LocalLifetimes.IsTracked(leaf.Type) && FreshLeaves.All(leaf));
+        return Rules.OwnershipAnalyzer.Selected(declaration.Initializer!).Where(leaf => LocalLifetimes.IsTracked(leaf.Type) && FreshLeaves.All(leaf));
     }
 
-    public static List<Expression> Within(Expression root)
+    private static bool IsLoaned(LocalDeclarationStatement declaration, LocalOwnership? ownership)
     {
-        return In([root]);
+        return declaration.Initializer is not null && (ownership?.IsLoan(declaration.Local) == true
+            || declaration.Local.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen);
     }
 
-    public static List<Expression> Repeated(Statement statement)
+    public static List<Expression> Within(Expression root, bool discarded = false, Func<LocalVariable, bool>? yields = null)
     {
-        return In(RepeatedRoots(statement));
+        var lent = In([root], yields: yields);
+        return discarded ? [.. lent, .. Discarded(root).Where(value => !lent.Contains(value))] : lent;
+    }
+
+    public static List<Expression> Repeated(Statement statement, Func<LocalVariable, bool>? yields = null)
+    {
+        return In(RepeatedRoots(statement), yields: yields);
     }
 
     /// <summary>
@@ -195,15 +314,16 @@ internal static class LentValues
     /// What a lent value makes for itself: the whole value where it is made there, or else each arm of a selection that is,
     /// which is the caller's to hold until the lend ends; an arm that names storage stays with its holder.
     /// </summary>
-    private static IEnumerable<Expression> Made(Expression value, Func<Expression, bool> fresh)
+    private static IEnumerable<Expression> Made(Expression value, Func<Expression, bool> fresh, Func<Expression, bool>? owed = null)
     {
+        owed ??= static made => LocalLifetimes.IsTracked(made.Type);
         if(fresh(value))
         {
-            return LocalLifetimes.IsTracked(value.Type) ? [value] : [];
+            return owed(value) ? [value] : Rules.OwnershipAnalyzer.Unwrapped(value) is var inner && !ReferenceEquals(inner, value) && owed(inner) ? [inner] : [];
         }
 
         return Rules.OwnershipAnalyzer.Unwrapped(value) is SwitchExpression or CoalesceExpression
-            ? Rules.OwnershipAnalyzer.Selected(value).Where(leaf => fresh(leaf) && LocalLifetimes.IsTracked(leaf.Type))
+            ? Rules.OwnershipAnalyzer.Selected(value).Where(leaf => fresh(leaf) && owed(leaf))
             : [];
     }
 
@@ -235,7 +355,7 @@ internal static class LentValues
         }
     }
 
-    private static List<Expression> In(IReadOnlyList<Expression> roots, Statement? statement = null)
+    private static List<Expression> In(IReadOnlyList<Expression> roots, Statement? statement = null, Func<LocalVariable, bool>? yields = null)
     {
         var lent = new List<Expression>();
         Dictionary<object, object>? parents = null;
@@ -254,6 +374,11 @@ internal static class LentValues
 
             lent.AddRange(Of(node).Select(found => found.Value));
             lent.AddRange(CarriersOf(node).Where(carrier => !lent.Contains(carrier)).ToList());
+            lent.AddRange(Slotted(node).Where(value => !lent.Contains(value)).ToList());
+            if(yields is not null)
+            {
+                lent.AddRange(Positions(node).SelectMany(position => ArmOwners(position, yields)).Where(value => !lent.Contains(value)).Distinct().ToList());
+            }
         }
 
         return lent;

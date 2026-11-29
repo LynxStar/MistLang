@@ -233,7 +233,7 @@ internal static partial class DropInsertion
     public static LifetimeRelease ReleaseOf(
         LocalDeclarationStatement declaration, IReadOnlyList<Statement> remainder, LifetimePlan lifetimes)
     {
-        if(!Releases(declaration.Local.Type))
+        if(!Releases(declaration.Local.Type) || lifetimes.Lends(declaration.Local))
         {
             return LifetimeRelease.None;
         }
@@ -251,6 +251,11 @@ internal static partial class DropInsertion
 
     public static LifetimeRelease ReleaseOf(LocalVariable target, IReadOnlyList<Statement> remainder, LifetimePlan lifetimes)
     {
+        if(lifetimes.Lends(target))
+        {
+            return LifetimeRelease.None;
+        }
+
         if(lifetimes.Covers(target))
         {
             return lifetimes.ReleaseOf(target);
@@ -491,7 +496,7 @@ internal static partial class DropInsertion
                 ReturnStatement { Value: { } returned } => IsReference(returned, isTarget),
                 InvocationExpression invocation => MovesThroughArguments(invocation, isTarget) || IsExplicitDrop(invocation, isTarget)
                     || (ThisTiers.ReceiverOf(invocation) is { } receiver && IsReference(receiver, isTarget) && LocalLifetimes.ConsumesReceiver(invocation)),
-                NewExpression creation => creation.Arguments.Any(argument => IsReference(argument, isTarget)),
+                NewExpression creation => creation.Arguments.Any(argument => IsReference(argument, isTarget) && !LocalLifetimes.StaysWithCaller(argument.Type, creation.Constructor)),
                 _ => false,
             };
 
@@ -524,7 +529,7 @@ internal static partial class DropInsertion
 
         for(var i = 0; i < invocation.Arguments.Count; i++)
         {
-            if(!IsReference(invocation.Arguments[i], isTarget))
+            if(!IsReference(invocation.Arguments[i], isTarget) || LocalLifetimes.StaysWithCaller(invocation.Arguments[i].Type, invocation.Method))
             {
                 continue;
             }

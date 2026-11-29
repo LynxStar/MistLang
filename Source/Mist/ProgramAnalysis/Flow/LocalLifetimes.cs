@@ -34,10 +34,12 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
     private readonly Dictionary<object, List<(Statement Scope, Block Body)>> enclosing = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> partials = new(ReferenceEqualityComparer.Instance);
     private readonly ThisTiers tiers = new();
+    private readonly IReadOnlySet<Expression> yielded;
 
     private LocalLifetimes(LifetimeOwners owners, object root)
     {
         this.owners = owners;
+        yielded = owners.Taken.Count == 0 ? new HashSet<Expression>() : LentValues.Yielded(root, LocalOwnership.For(root), owners.Taken.ContainsKey);
         callees = BodyWalker.DescendantsAndSelf(root)
             .OfType<InvocationExpression>()
             .Select(invocation => invocation.Receiver)
@@ -71,6 +73,12 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                 && PurityJudge.Drops(type, awaitable: false).Any();
     }
 
+    public static bool IsOwed(IMistType type)
+    {
+        return IsTracked(type) || (OwnedTypes.DisciplineOf(type) == SubstructuralDiscipline.Relevant && !TaskResult.Awaits(type)
+            && ResultTypes.Of(type) is null && PurityJudge.Drops(type, awaitable: false).Any());
+    }
+
     public static bool IsHeld(IMistType type)
     {
         return IsTracked(type) || TaskResult.Awaits(type);
@@ -99,12 +107,21 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
         if(owners.Count == 0 && owners.Declarations.Count == 0)
         {
-            return overwrites.Count > 0 || method is Constructor || BodyWalker.DescendantsAndSelf(root).OfType<WithBlockStatement>().Any()
-                ? new LifetimePlan(owners.Declarations) { Ownership = LocalOwnership.For(root), Overwrites = overwrites, Member = method }
+            return overwrites.Count > 0 || owners.Leases.Count > 0 || method is Constructor || BodyWalker.DescendantsAndSelf(root).OfType<WithBlockStatement>().Any()
+                ? new LifetimePlan(owners.Declarations) { Ownership = LocalOwnership.For(root), Overwrites = overwrites, Member = method, Leases = owners.Leases }
                 : LifetimePlan.Empty;
         }
 
-        var plan = new LifetimePlan(owners.Declarations) { Ownership = LocalOwnership.For(root), Bound = owners.Bound, Taken = owners.Taken, HandOffs = owners.HandOffs, Overwrites = overwrites, Member = method };
+        var plan = new LifetimePlan(owners.Declarations)
+        {
+            Ownership = LocalOwnership.For(root),
+            Bound = owners.Bound,
+            Taken = owners.Taken,
+            HandOffs = owners.HandOffs,
+            Overwrites = overwrites,
+            Member = method,
+            Leases = owners.Leases,
+        };
 
         if(owners.Count > 0)
         {
@@ -342,6 +359,11 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             yield return (previous, false, expression);
         }
 
+        if(step is { Kind: FlowStepKind.Evaluate, Node: Expression held } && yielded.Contains(held) && Source(held, state) is { } handed)
+        {
+            yield return (handed, false, held);
+        }
+
         switch(step)
         {
             case { Kind: FlowStepKind.Evaluate, Node: Expression installed }
@@ -542,7 +564,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         {
             var taken = parameters is not null && i < parameters.Count ? ForeignMembers.Taken(parameters[i], callee, arguments[i], OwnedSlots.Clones) : (ParameterModifier?)null;
 
-            if(Lends(taken) || (IsScoped(arguments[i].Type) && taken?.Ownership != OwnershipKind.Owned) || (callee is null && Shares(arguments[i].Type)))
+            if(Lends(taken) || (IsScoped(arguments[i].Type) && taken?.Ownership != OwnershipKind.Owned) || StaysWithCaller(arguments[i].Type, callee))
             {
                 continue;
             }
@@ -561,6 +583,18 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
     internal static bool Shares(IMistType type)
     {
         return TaskResult.Awaits(type) && !IsTracked(type) && OwnedTypes.DisciplineOf(type) == SubstructuralDiscipline.Relevant;
+    }
+
+    /// <summary>
+    /// A relevant value cannot be moved away from its obligation (drop-semantics 6.3), so one passed to a delegate or a .NET
+    /// parameter is still released by the caller's scope; a Mist parameter's body releases what it is given. Two kinds keep the
+    /// hand-off: a task given to .NET, whose completion .NET takes over, and a relevant type parameter given to a delegate,
+    /// whose lambda's parameter is one of its owners (<see cref="LifetimeOwners"/>).
+    /// </summary>
+    internal static bool StaysWithCaller(IMistType type, object? callee)
+    {
+        return OwnedTypes.DisciplineOf(type) == SubstructuralDiscipline.Relevant
+            && (callee is null ? Shares(type) || !IsHeld(type) : ForeignMembers.Is(callee) && !TaskResult.Awaits(type));
     }
 
     private static Expression Settled(IReadOnlyList<Expression> arguments, int handed, IReadOnlyList<Parameter>? parameters)

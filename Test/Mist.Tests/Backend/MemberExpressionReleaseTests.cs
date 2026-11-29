@@ -4,6 +4,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
@@ -48,9 +49,35 @@ public sealed class MemberExpressionReleaseTests
         Assert.Equal(drops, writer.ToString().Split(".Drop();").Length - 1);
     }
 
-    private MemberAccessExpression Read()
+    [Theory]
+    [InlineData("an initializer", "linear")]
+    [InlineData("an initializer", "relevant")]
+    [InlineData("an expression-bodied getter", "linear")]
+    [InlineData("an expression-bodied getter", "relevant")]
+    public void ALambdaInAMemberLevelExpressionReleasesWhatItsBodyMakesToRead(string host, string discipline)
     {
-        var id = new Field("Id", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = f.Token };
-        return new MemberAccessExpression(HandBuiltModel.Node(), f.New(1), "Id", f.Int32, member: new FieldResult(id, f.Token, []));
+        var made = discipline == "linear" ? f.Token : f.Shared;
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], Read(made), null, false, f.Model.Interner.GetOrCreateFunctionType([], f.Int32));
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.ResetTemporaries();
+
+        if(host == "an initializer")
+        {
+            Assert.Null(StatementHost.Emit(lambda, "__InitializeF", lambda.Type, [], writer, diagnostics));
+        }
+        else
+        {
+            AccessorEmitter.Emit(new PropertyAccessor { ExpressionBody = lambda }, isSetter: false, isReadonly: false, writer, diagnostics, lambda.Type);
+        }
+
+        Assert.Equal(1, writer.ToString().Split(".Drop();").Length - 1);
+    }
+
+    private MemberAccessExpression Read(ClassType? type = null)
+    {
+        var made = type ?? f.Token;
+        var id = new Field("Id", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = made };
+        return new MemberAccessExpression(HandBuiltModel.Node(), f.New(1, made), "Id", f.Int32, member: new FieldResult(id, made, []));
     }
 }

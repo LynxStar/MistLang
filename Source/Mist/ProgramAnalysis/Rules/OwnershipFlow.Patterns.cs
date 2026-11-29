@@ -67,7 +67,7 @@ internal sealed partial class OwnershipFlow
             return BindValue(state, bound, null, pattern);
         }
 
-        state = BindValue(state, bound, holders.IsEmpty ? null : site!.Scrutinee, pattern);
+        state = BindValue(state, bound, holders.IsEmpty || holders.All(holder => !holder.Via.IsEmpty) ? null : site!.Scrutinee, pattern);
         if(holders.IsEmpty)
         {
             return state;

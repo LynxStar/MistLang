@@ -160,6 +160,14 @@ internal static partial class PurityJudge
                     yield return new ExitDrop($"lent {parameter.Name}", drop, value.Node, isAwait);
                 }
             }
+
+            foreach(var value in LentValues.Slotted(node))
+            {
+                foreach(var (drop, isAwait) in Drops(value.Type, awaitable: false, []))
+                {
+                    yield return new ExitDrop("lent value", drop, value.Node, isAwait);
+                }
+            }
         }
 
         var scoped = nodes.ToHashSet(ReferenceEqualityComparer.Instance);
@@ -274,7 +282,7 @@ internal static partial class PurityJudge
             {
                 ReturnStatement { Value: { } returned } => isTarget(returned),
                 InvocationExpression invocation => MovesThroughArguments(invocation, isTarget) || IsExplicitDrop(invocation, isTarget),
-                NewExpression creation => creation.Arguments.Any(isTarget),
+                NewExpression creation => creation.Arguments.Any(argument => isTarget(argument) && !LocalLifetimes.StaysWithCaller(argument.Type, creation.Constructor)),
                 _ => false,
             };
 
@@ -293,7 +301,7 @@ internal static partial class PurityJudge
 
         for(var i = 0; i < invocation.Arguments.Count; i++)
         {
-            if(isTarget(invocation.Arguments[i])
+            if(isTarget(invocation.Arguments[i]) && !LocalLifetimes.StaysWithCaller(invocation.Arguments[i].Type, invocation.Method)
                 && (parameters is null || i >= parameters.Count || !parameters[i].Modifier.IsRef))
             {
                 return true;

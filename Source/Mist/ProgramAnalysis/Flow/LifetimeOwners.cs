@@ -31,6 +31,7 @@ internal sealed class LifetimeOwners
     private readonly Dictionary<Expression, LocalVariable> handOffs = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, List<LocalVariable>> handedAt = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, object> installs = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<LocalVariable> leases = new(ReferenceEqualityComparer.Instance);
 
     private readonly LocalOwnership locals;
 
@@ -58,6 +59,8 @@ internal sealed class LifetimeOwners
     public IReadOnlyDictionary<LocalVariable, (object Holder, Expression Scrutinee)> Taken => taken;
 
     public IReadOnlyDictionary<Expression, LocalVariable> HandOffs => handOffs;
+
+    public IReadOnlySet<LocalVariable> Leases => leases;
 
     public IReadOnlyList<LocalVariable> HandedAt(object node)
     {
@@ -205,6 +208,7 @@ internal sealed class LifetimeOwners
             LocalReferenceExpression { Local: var local } when homes.ContainsKey(local) => local,
             LocalReferenceExpression { Local: var local } when aliases.TryGetValue(local, out var viewed) => viewed,
             LocalReferenceExpression { Local.Parameter: { } parameter } when homes.ContainsKey(parameter) => parameter,
+            LocalReferenceExpression { Local: var local } when references.TryGetValue(local, out var aliased) => OwnerOf(aliased),
             _ => FieldOf(expression),
         };
     }
@@ -328,7 +332,11 @@ internal sealed class LifetimeOwners
                     {
                         for(var i = 0; i < tuple.Elements.Count; i++)
                         {
-                            if(Owns(deconstruction.Targets[i]))
+                            if(Leased(deconstruction.Targets[i], tuple.Elements[i]))
+                            {
+                                _ = leases.Add(deconstruction.Targets[i]);
+                            }
+                            else if(Owns(deconstruction.Targets[i]))
                             {
                                 homes[deconstruction.Targets[i]] = block;
                                 elements[deconstruction.Targets[i]] = tuple.Elements[i];
@@ -359,10 +367,20 @@ internal sealed class LifetimeOwners
             references[declaration.Local] = storage;
         }
 
-        if(Owns(declaration.Local))
+        if(declaration.Initializer is { } source && Leased(declaration.Local, source))
+        {
+            _ = leases.Add(declaration.Local);
+        }
+        else if(Owns(declaration.Local))
         {
             homes[declaration.Local] = home;
         }
+    }
+
+    private bool Leased(LocalVariable local, Expression source)
+    {
+        return local is { IsRef: false, WrittenOwnership: not OwnershipKind.Owned } && OwnerOf(source) is null
+            && (IsView(source) || (OwnershipAnalyzer.Resolved(source) is LocalReferenceExpression { Local: var lender } && leases.Contains(lender)));
     }
 
     private void Scope(WithBlockStatement scope)

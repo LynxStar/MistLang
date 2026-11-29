@@ -388,6 +388,14 @@ internal static class OwnedDestinations
             return;
         }
 
+        if(localSource is { Local: { Parameter: null, IsContextBound: false, IsRef: false, Ownership: OwnershipKind.Borrowed } } && OwnedTypes.IsOwnedValue(value.Type, context.Model.Clones))
+        {
+            context.Report(
+                ProgramAnalysisDiagnostics.OwnedSourceNotOwned, value.Node, [value], new NameValue(destination),
+                new NameValue(OwnershipAnalyzer.Unowned(value, method) + WhyNotCloned(context, value.Type)));
+            return;
+        }
+
         if(method is Constructor && Unwrapped(value) is ThisExpression && OwnedTypes.IsOwnedValue(value.Type, context.Model.Clones))
         {
             context.Report(

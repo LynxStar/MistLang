@@ -31,7 +31,7 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
         {
             var stores = node switch
             {
-                AssignmentExpression assignment when Exchanges.TakeOf(assignment) is null => Deconstructions.Pairs(assignment),
+                AssignmentExpression assignment when Exchanges.TakeOf(assignment) is null && StorageLocations.NotAssignable(assignment.Target) is null => Deconstructions.Pairs(assignment),
                 ReplaceExpression { IsTake: false } replace => [(replace.Slot, replace.Value)],
                 _ => [],
             };

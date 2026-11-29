@@ -69,7 +69,11 @@ internal sealed partial class OwnershipFlow
 
         if(Blocking(call, place, action) is var (child, state))
         {
-            context.Report(ProgramAnalysisDiagnostics.CompositeState, at.Node, [at], new EnumValue(Verb(action)), new NameValue(place.Display), new NameValue(child.RelativeTo(place)), new EnumValue(Describe(state)));
+            if(composites.Add((at, place)))
+            {
+                context.Report(ProgramAnalysisDiagnostics.CompositeState, at.Node, [at], new EnumValue(Verb(action)), new NameValue(place.Display), new NameValue(child.RelativeTo(place)), new EnumValue(Describe(state)));
+            }
+
             return true;
         }
 

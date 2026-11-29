@@ -58,7 +58,7 @@ public sealed class ThisLendInferenceTests
         var uses = new ThisTiers().FieldUses(reader);
 
         Assert.Equal(FieldUse.Reads, uses[left]);
-        Assert.Equal(FieldUse.Writes, uses[right]);
+        Assert.Equal(FieldUse.Writes | FieldUse.Replaces, uses[right]);
     }
 
     [Fact]
@@ -79,8 +79,8 @@ public sealed class ThisLendInferenceTests
         var uses = tiers.FieldUses(rotate);
 
         Assert.Equal(ThisTier.Borrowed, tiers.Inferred(rotate));
-        Assert.Equal(FieldUse.Reads | FieldUse.Writes, uses[left]);
-        Assert.Equal(FieldUse.Reads | FieldUse.Writes, uses[right]);
+        Assert.Equal(FieldUse.Reads | FieldUse.Writes | FieldUse.Replaces, uses[left]);
+        Assert.Equal(FieldUse.Reads | FieldUse.Writes | FieldUse.Replaces, uses[right]);
     }
 
     private Method Lending(ConcreteType type, OwnershipKind lent)

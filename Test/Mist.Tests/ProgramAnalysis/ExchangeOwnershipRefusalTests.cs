@@ -246,6 +246,23 @@ public sealed class ExchangeOwnershipRefusalTests
         Assert.Equal("MIST0252", refused.Number.Value);
     }
 
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 2)]
+    public void ASwapThroughReadonlyRefParametersIsOneReportPerParameter(bool oneParameter, int reports)
+    {
+        var other = Hold(node, "Other", optional);
+        var s = Bound(new Parameter("s", node, new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted)));
+        var u = Bound(new Parameter("u", node, new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted)));
+        var swap = new SwapExpression(HandBuiltModel.Node(), Access(Ref(s), next), Access(Ref(oneParameter ? s : u), other), optional);
+        var member = f.Body(f.Rig, "M", ThisTier.Borrowed, Run(swap));
+        IProgramAnalyzer[] analyzers = [new ExchangeAnalyzer(), new ReadonlyAnalyzer()];
+
+        var found = analyzers.SelectMany(analyzer => f.Model.Analyze(analyzer, member.Body!, [.. f.Types, node], f.Rig, member)).ToList();
+
+        Assert.Equal(Enumerable.Repeat("MIST0252", reports), found.Select(diagnostic => diagnostic.Number.Value));
+    }
+
     [Fact]
     public void AnOwnedBindingOfAReplaceThroughAReadonlyRefParameterIsTheReadonlyRulesOneRefusal()
     {

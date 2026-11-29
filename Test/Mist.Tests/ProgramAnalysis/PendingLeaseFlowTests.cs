@@ -404,8 +404,11 @@ public sealed class PendingLeaseFlowTests
     [InlineData("a declared frozen lease", true)]
     [InlineData("a readonly ref local", false)]
     [InlineData("a readonly ref local", true)]
+    [InlineData("a copy of a lease", false)]
+    [InlineData("a copy of a lease", true)]
     public void ALoanHandedToATaskThroughAnAliasIsALoanOfItsRootUntilTheTaskIsAwaited(string alias, bool awaited)
     {
+        var copy = Local("l2", f.Engine, OwnershipKind.Frozen);
         var t = Local("t", task);
         var m = Local("m", f.Engine, infers: true);
         var lease = alias == "a readonly ref local" ? new LocalVariable("r", f.Engine) { IsRef = true, IsReadonly = true } : Local("l", f.Engine, OwnershipKind.Frozen);
@@ -416,6 +419,7 @@ public sealed class PendingLeaseFlowTests
                 new IsPatternExpression(HandBuiltModel.Node(), Ref(e), new TypeTestPattern(HandBuiltModel.Node(), f.Engine, m), boolean), HandBuiltModel.Block(Run(Assign(Ref(t), Pass(peek, Ref(m))))), null),
             "a switch-expression arm variable" => Run(Assign(Ref(t), new SwitchExpression(
                 HandBuiltModel.Node(), Ref(e), [new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Engine, m), null, Pass(peek, Ref(m)))], task))),
+            "a copy of a lease" => HandBuiltModel.Block(Declare(lease, Ref(e)), Declare(copy, Ref(lease)), Run(Assign(Ref(t), Pass(peek, Ref(copy))))),
             _ => HandBuiltModel.Block(Declare(lease, Ref(e)), Run(Assign(Ref(t), Pass(peek, Ref(lease))))),
         };
         Statement[] body = awaited
@@ -438,7 +442,7 @@ public sealed class PendingLeaseFlowTests
     [InlineData(false)]
     public void AwaitingTheNarrowedVariableOfAHeldTaskEndsItsLoans(bool awaited)
     {
-        var held = Local("held", task);
+        var held = Local("held", new UnionType([task, f.Void]));
         var k = Local("k", task);
         var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(held), new TypeTestPattern(HandBuiltModel.Node(), task, k), f.Model.Type("Boolean"));
         Statement[] inside = awaited ? [Run(Await(Ref(k))), Run(CallOn(Ref(e, 37), f.Rev, 37))] : [Run(CallOn(Ref(e, 37), f.Rev, 37)), Run(Await(Ref(k)))];
@@ -455,28 +459,112 @@ public sealed class PendingLeaseFlowTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AwaitingTheVariableOfASwitchArmOverAHeldTaskEndsItsLoans(bool awaited)
+    {
+        var held = Local("held", new UnionType([task, f.Void]));
+        var k = Local("k", task);
+        var r = Local("r", f.Int32);
+        var arms = new[]
+        {
+            new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), task, k), null, awaited ? Await(Ref(k)) : HandBuiltModel.Literal(f.Int32, 1L)),
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), held.Type, null), null, HandBuiltModel.Literal(f.Int32, 0L)),
+        };
+        Statement[] after = awaited ? [] : [Run(CallOn(Ref(e, 37), f.Rev, 37)), Run(Await(Ref(held)))];
+
+        var found = Flow([Declare(e, New(f.Engine)), Declare(held, Pass(work, Ref(e))), Declare(r, new SwitchExpression(HandBuiltModel.Node(), Ref(held), arms, f.Int32)), .. after]);
+        if(awaited)
+        {
+            Assert.Empty(found);
+        }
+        else
+        {
+            AssertLeaseAt37(found);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, OwnershipKind.Borrowed)]
+    [InlineData(true, OwnershipKind.Borrowed)]
+    [InlineData(false, OwnershipKind.Frozen)]
+    [InlineData(true, OwnershipKind.Frozen)]
+    public void AWithBindingLentToATaskIsALoanOfItsLenderUntilTheTaskIsAwaited(bool awaited, OwnershipKind declared)
+    {
+        var holder = Class("Holder", new MemberModifiers { IsOwned = true });
+        var slot = Hold(holder, "T", f.Ticket);
+        var stamp = Async("Stamp", task, Tiered("t", f.Ticket, declared));
+        var h = Local("h", holder, OwnershipKind.Owned);
+        var t = Local("t", task);
+        var x = Local("x", f.Ticket, declared);
+        var scope = new WithBlockStatement(Access(Ref(h), slot), HandBuiltModel.Block(Run(Assign(Ref(t), Pass(stamp, Ref(x))))), x);
+        var replace = Run(Assign(Access(Ref(h), slot, 37), New(f.Ticket)));
+        Statement[] after = awaited ? [Run(Await(Ref(t))), replace] : [replace, Run(Await(Ref(t)))];
+
+        var found = Flow([Declare(h, New(holder)), Declare(t, Pass(idle)), scope, .. after]);
+        if(awaited)
+        {
+            Assert.Empty(found);
+        }
+        else
+        {
+            AssertLeaseAt37(found);
+        }
+    }
+
+    [Fact]
+    public void LendingAHolderWhoseFieldATaskStillLeasesIsOneReport()
+    {
+        var holder = Class("Holder", new MemberModifiers { IsOwned = true });
+        var slot = Hold(holder, "E", f.Engine);
+        var h = Local("h", holder, OwnershipKind.Owned);
+        var t = Local("t", task);
+        var lendHolder = Static("LendHolder", f.Void, Tiered("h", holder, OwnershipKind.Borrowed));
+
+        var found = Flow(Declare(h, New(holder)), Declare(t, Pass(peek, Access(Ref(h), slot))), Run(Pass(lendHolder, Ref(h, 37))), Run(Await(Ref(t))));
+        Assert.Equal("MIST0234", Assert.Single(found).Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(found[0].Location).Offset);
+    }
+
+    [Theory]
     [InlineData("a named binding", false)]
     [InlineData("a named binding", true)]
     [InlineData("an unnamed construction", false)]
     [InlineData("an unnamed construction", true)]
+    [InlineData("a sync member returning a task", false)]
+    [InlineData("a sync member returning a task", true)]
+    [InlineData("a generic clause", false)]
+    [InlineData("a generic clause", true)]
     public void ACallWhoseContextClauseReadsAnInstalledValueLendsItToItsTask(string installed, bool escapes)
     {
         var ticket = f.Ticket;
-        var reads = Async("Reads", task);
-        reads.ContextBindingsList.Add(new ContextBinding(ticket, "t"));
+        var reads = installed == "a sync member returning a task"
+            ? new Method("Reads", task, [], new MemberModifiers { IsStatic = true, Accessibility = Accessibility.Public })
+            : Async("Reads", task);
+        var clause = new TypeParameter("T", 0, new Scope(null), null);
+        reads.ContextBindingsList.Add(new ContextBinding(installed == "a generic clause" ? clause : ticket, "t"));
+        InvocationExpression read(int offset = 0)
+        {
+            var call = Pass(reads, offset);
+            return installed == "a generic clause"
+                ? new InvocationExpression(call.Node, call.Receiver, [], task, reads, []) { InAsyncContext = true, ContextTypes = [ticket] }
+                : call;
+        }
+
         var tk = Local("tk", ticket);
         var stash = Local("stash", task);
-        Statement[] inside = escapes ? [Run(Await(Pass(keep, Pass(reads, 37))))]
-            : installed == "a named binding" ? [Declare(stash, Pass(reads)), Run(Assign(Access(Ref(tk, 37), f.Id), HandBuiltModel.Literal(f.Int32, 9L))), Run(Await(Ref(stash)))]
-            : [Declare(stash, Pass(reads)), Run(Await(Ref(stash)))];
-        var scope = installed == "a named binding" ? new WithBlockStatement(New(ticket), HandBuiltModel.Block(inside), tk) : new WithBlockStatement(New(ticket), HandBuiltModel.Block(inside));
+        var named = installed != "an unnamed construction";
+        Statement[] inside = escapes ? [Run(Await(Pass(keep, read(37))))]
+            : named ? [Declare(stash, read()), Run(Assign(Access(Ref(tk, 37), f.Id), HandBuiltModel.Literal(f.Int32, 9L))), Run(Await(Ref(stash)))]
+            : [Declare(stash, read()), Run(Await(Ref(stash)))];
+        var scope = named ? new WithBlockStatement(New(ticket), HandBuiltModel.Block(inside), tk) : new WithBlockStatement(New(ticket), HandBuiltModel.Block(inside));
 
         var found = Flow(scope);
         if(escapes)
         {
             AssertEscapeAt37(found, "pass");
         }
-        else if(installed == "a named binding")
+        else if(named)
         {
             AssertLeaseAt37(found);
         }

@@ -20,6 +20,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// </summary>
 internal sealed partial class OwnershipFlow
 {
+    private Dictionary<LocalVariable, WithBlockStatement>? withsOf;
+
     private static IEnumerable<Loan> AllLoans(State state)
     {
         return state.Leases.Values.Concat(state.Awaiting.Values).SelectMany(loans => loans);
@@ -126,9 +128,11 @@ internal sealed partial class OwnershipFlow
 
         while(pending.TryPop(out var current))
         {
-            var lenders = !IsSelf(current.Root) && seen.Add(current.Root) && state.Leases.TryGetValue(current.Root, out var loans)
-                ? loans.Select(loan => loan.Lender).Where(lender => !ReferenceEquals(lender.Root, current.Root)).Distinct().ToList()
+            var lenders = IsSelf(current.Root) || !seen.Add(current.Root) ? []
+                : state.Leases.TryGetValue(current.Root, out var loans) ? loans.Select(loan => loan.Lender).Distinct().ToList()
+                : WithOf(current.Root) is { } scope && !Takes(scope, current.Root) ? MovedSources(scope.Value).Where(Stateful).ToList()
                 : [];
+            _ = lenders.RemoveAll(lender => ReferenceEquals(lender.Root, current.Root));
 
             if(lenders.Count == 0)
             {
@@ -141,6 +145,13 @@ internal sealed partial class OwnershipFlow
                 pending.Push(current.Path.Aggregate(lender, (holder, field) => holder.Child(field)));
             }
         }
+    }
+
+    private WithBlockStatement? WithOf(LocalVariable binding)
+    {
+        withsOf ??= parents.Keys.Concat(parents.Values).OfType<WithBlockStatement>().Where(scope => scope.Binding is not null)
+            .DistinctBy(scope => scope.Binding).ToDictionary(scope => scope.Binding!, scope => scope, (IEqualityComparer<LocalVariable>)ReferenceEqualityComparer.Instance);
+        return withsOf.GetValueOrDefault(binding);
     }
 
     private bool Exchanged(Expression read)

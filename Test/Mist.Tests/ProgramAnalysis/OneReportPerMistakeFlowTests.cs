@@ -12,9 +12,9 @@ using static Mist.Tests.Helpers.OwnedSlotFragments;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// Shapes the second review found admitted wrongly or reported twice, over hand-built bodies: a <c>with</c> binding declared in a
-/// loop body is created and released within one iteration, a local function that reaches a move of <c>this</c> through another
-/// is that one move, and an exchange whose operands are refused for one reason through one root is one report.
+/// A <c>with</c> binding declared in a loop body is created and released within one iteration; a local function that reaches a
+/// move of <c>this</c> through another is that one move; an exchange whose operands are refused for one reason through one root
+/// is one report.
 /// </summary>
 public sealed class OneReportPerMistakeFlowTests
 {
@@ -36,7 +36,7 @@ public sealed class OneReportPerMistakeFlowTests
     }
 
     [Theory]
-    [Trait("Tier", "1")]
+    [Trait("Tier", "2")]
     [InlineData("hands this on", true)]
     [InlineData("calls one that hands this on", true)]
     [InlineData("calls one that reads this", false)]
@@ -56,16 +56,21 @@ public sealed class OneReportPerMistakeFlowTests
         Assert.Equal(moves, OwnershipFlow.Consumes(Bare(called), new ThisTiers()));
     }
 
-    [Fact]
+    [Theory]
     [Trait("Tier", "2")]
-    public void ALocalFunctionCallingAnotherThatMovesThisCapturesNothing()
+    [InlineData("one call", new string[0])]
+    [InlineData("two calls", new[] { "MIST0227" })]
+    public void ALocalFunctionCallingAnotherThatMovesThisCapturesNothing(string calling, string[] expected)
     {
         var take = Static("Take", f.Void, Parameter("p", f.Pass, OwnershipKind.Owned));
         var hands = LocalFunction("K", Run(FieldLeaseFragments.Pass(take, This(f.Pass))));
         var calls = LocalFunction("K2", Run(Bare(hands)));
-        var member = f.Body(f.Pass, "M", ThisTier.Owned, Declaration(hands), Declaration(calls), Run(Bare(calls)));
+        Statement[] uses = calling == "one call" ? [Run(Bare(calls))] : [Run(Bare(calls)), Run(Bare(calls, 37))];
+        var member = f.Body(f.Pass, "M", ThisTier.Owned, [Declaration(hands), Declaration(calls), .. uses]);
 
-        Assert.Empty(f.Model.Analyze(new EscapeAnalyzer(), member.Body!, member: member));
+        var found = new IProgramAnalyzer[] { new EscapeAnalyzer(), new OwnershipAnalyzer() }.SelectMany(analyzer => f.Model.Analyze(analyzer, member.Body!, member: member)).ToList();
+        Assert.Equal(expected, found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
     }
 
     [Theory]
@@ -98,8 +103,8 @@ public sealed class OneReportPerMistakeFlowTests
         return new LocalFunctionStatement(function, []);
     }
 
-    private static InvocationExpression Bare(Method method)
+    private static InvocationExpression Bare(Method method, int offset = 0)
     {
-        return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method), [], method.ReturnType, method, []);
+        return new InvocationExpression(HandBuiltModel.Node(offset), new MethodReferenceExpression(HandBuiltModel.Node(offset), method), [], method.ReturnType, method, []);
     }
 }

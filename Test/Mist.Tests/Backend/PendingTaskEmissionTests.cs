@@ -191,6 +191,29 @@ public sealed class PendingTaskEmissionTests
         Assert.Matches(@"(if \(__e\d+\) \{ )?await t;( \})? e\.Drop\(\);", EmittedMethod(method));
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("an unnamed construction", true)]
+    [InlineData("an unnamed construction", false)]
+    [InlineData("a local the with takes", true)]
+    [InlineData("a local the with takes", false)]
+    public void ATaskLentAValueAWithReleasesIsSettledBeforeTheReleaseWhenItsHolderOutlivesTheWith(string installed, bool heldOutside)
+    {
+        var e = f.Local("e");
+        var t = f.Local("t", f.Task);
+        var reads = Async("Reads");
+        reads.ContextBindingsList.Add(new ContextBinding(f.Token, "c"));
+        var unnamed = installed == "an unnamed construction";
+        var produced = unnamed ? Invoke(reads, inAsync: true) : Invoke(work, inAsync: true, Ref(e));
+        var scope = new WithBlockStatement(unnamed ? f.New(1) : Ref(e), HandBuiltModel.Block(heldOutside ? Run(Assign(t, produced)) : Declare(t, produced), Run(f.Call(f.Risky))));
+        Statement[] statements = [.. unnamed ? [] : new Statement[] { Declare(e, f.New(1)) }, .. heldOutside ? new Statement[] { Declare(t, Invoke(idle, inAsync: true)) } : [], scope];
+        var body = HandBuiltModel.Block(statements);
+
+        using var pending = PendingTasks.Enter([], [(body, null)], new([]));
+
+        Assert.Equal(heldOutside, PendingTasks.Settles(produced));
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void ABodyThatCannotAwaitSettlesALendingProducerByBlocking()

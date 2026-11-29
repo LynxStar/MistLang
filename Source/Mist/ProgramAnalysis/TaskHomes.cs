@@ -26,7 +26,7 @@ internal sealed record TaskSplit(TupleDeconstructionStatement Statement, int Ind
 /// only through parents that forward the same task: a conversion with no operator, a suppression, a selection, and an
 /// element of the array a <c>Task.WhenAll</c> waits on. The task is completed now by an await of it, or by a sync context
 /// settling a producer it does not suppress; held by a non-<c>ref</c> local it initializes, is assigned to or is split
-/// into, or by the pattern variable that takes it, while a test that only lends it leaves it with the local it tests; awaited at the end of its block when it is discarded where tasks are not awaited at once; and anywhere else it
+/// into, or by the pattern variable that takes it, while a test or a switch that only lends it leaves it with the local it tests; awaited at the end of its block when it is discarded where tasks are not awaited at once; and anywhere else it
 /// escapes the body's view, whether returned, stored, passed or put in a value. A home's node is the await or the settled
 /// producer, the declaration, assignment or split that stores the task, the block whose exit awaits it, or what takes it.
 /// </summary>
@@ -63,6 +63,9 @@ internal static class TaskHomes
         {
             IsPatternExpression { Pattern: TypeTestPattern { Binding: { IsRef: false } bound } pattern } test when ReferenceEquals(test.Scrutinee, current) && TaskResult.Awaits(bound.Type)
                 => current is LocalReferenceExpression { Local: var tested } && !pattern.MovesScrutinee ? new TaskHome(TaskHomeKind.Holder, test, tested) : new TaskHome(TaskHomeKind.Holder, pattern, bound),
+            SwitchExpression { Scrutinee: LocalReferenceExpression { Local: { IsRef: false } tested } } selection when ReferenceEquals(selection.Scrutinee, current)
+                && TaskResult.Awaits(tested.Type) && selection.Arms.All(arm => arm.Pattern is not TypeTestPattern { MovesScrutinee: true } and not TuplePattern { MovesScrutinee: true })
+                => new TaskHome(TaskHomeKind.Holder, selection, tested),
             LocalDeclarationStatement { Local: { IsRef: false } local } declaration when ReferenceEquals(declaration.Initializer, current) && TaskResult.Awaits(local.Type)
                 => new TaskHome(TaskHomeKind.Holder, declaration, local),
             AssignmentExpression { Target: LocalReferenceExpression { Local: { IsRef: false } local } } assignment

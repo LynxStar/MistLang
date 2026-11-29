@@ -162,6 +162,8 @@ internal sealed partial class OwnershipFlow
             || state.Installed.Values.Any(installed => installed.Contains(value)));
     }
 
+    private readonly HashSet<(Expression, Place)> composites = [];
+
     private void JudgeComposite(State state, Place place, Expression at, Action action)
     {
         _ = Composite(state, place, at, action);
@@ -172,6 +174,11 @@ internal sealed partial class OwnershipFlow
         if(Blocking(state, place, action) is not var (child, held))
         {
             return false;
+        }
+
+        if(!composites.Add((at, place)))
+        {
+            return true;
         }
 
         context.Report(ProgramAnalysisDiagnostics.CompositeState, at.Node, [at], new EnumValue(Verb(action)), new NameValue(place.Display), new NameValue(child.RelativeTo(place)), new EnumValue(Describe(held)));

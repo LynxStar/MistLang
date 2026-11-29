@@ -52,6 +52,8 @@ public sealed class LeaseWriteTests
     [InlineData("replace of a copyable field")]
     [InlineData("take from a copyable field")]
     [InlineData("take into a copyable field")]
+    [InlineData("take between two copyable fields of the lease")]
+    [InlineData("swap of two copyable fields of the lease")]
     [InlineData("bare ref argument")]
     [InlineData("out argument")]
     [InlineData("ref argument of a construction")]
@@ -217,6 +219,8 @@ public sealed class LeaseWriteTests
             "replace of a copyable field" => Declare(n, new ReplaceExpression(HandBuiltModel.Node(), Access(Ref(c), gear, 37), Number(5), f.Int32)),
             "take from a copyable field" => Declare(n, new ReplaceExpression(HandBuiltModel.Node(), Access(Ref(c), gear, 37), Number(0), f.Int32, isTake: true)),
             "take into a copyable field" => Run(Assign(Access(Ref(c), gear, 37), new ReplaceExpression(HandBuiltModel.Node(), Ref(n), Number(0), f.Int32, isTake: true))),
+            "take between two copyable fields of the lease" => Run(Assign(Access(Ref(c), gear, 37), new ReplaceExpression(HandBuiltModel.Node(), Access(Ref(c), gear), Number(0), f.Int32, isTake: true))),
+            "swap of two copyable fields of the lease" => Run(new SwapExpression(HandBuiltModel.Node(), Access(Ref(c), gear, 37), Access(Ref(c), gear), f.Void)),
             "bare ref argument" => Run(Call(inc, Access(Ref(c), gear, 37))),
             "out argument" => Run(Call(parse, Access(Ref(c), gear, 37))),
             "ref argument of a construction" => Run(new NewExpression(HandBuiltModel.Node(), holder, [Access(Ref(c), gear, 37)], build, [], [f.Int32])),

@@ -2,7 +2,9 @@ using System.Runtime.CompilerServices;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -44,25 +46,80 @@ internal static class PendingLoans
             }
         }
 
+        if(parents is not null)
+        {
+            operands.AddRange(operands.Select(operand => Taken(operand.Operand, producer, parents)).OfType<Expression>().ToList()
+                .Select(installation => new PendingOperand(installation, OwnershipFlow.Lease.Borrowed)));
+        }
+
         return operands;
+    }
+
+    /// <summary>
+    /// The installation a loan of a local made inside a <c>with</c> that takes that local without a binding is also a loan of:
+    /// the scope ends the local's value at its exit, so the task holds what the scope releases, as it would hold a binding.
+    /// </summary>
+    private static Expression? Taken(Expression? operand, Expression producer, IReadOnlyDictionary<object, object> parents)
+    {
+        if(operand is null || Root(operand) is not { } lender)
+        {
+            return null;
+        }
+
+        for(var current = (object)producer; parents.TryGetValue(current, out var parent); current = parent)
+        {
+            if(parent is WithBlockStatement { Binding: null } scope && ReferenceEquals(scope.Body, current)
+                && OwnershipAnalyzer.Resolved(scope.Value) is LocalReferenceExpression { Local: var taken } && ReferenceEquals(taken, lender) && Owns(taken))
+            {
+                return new LocalReferenceExpression(scope.Value.Node, Installation(scope));
+            }
+        }
+
+        return null;
+    }
+
+    private static bool Owns(LocalVariable local)
+    {
+        return OwnedTypes.IsOwnedValue(local.Type, OwnedSlots.Clones) && !local.IsRef && !local.IsContextBound
+            && local.Ownership is not (OwnershipKind.Frozen or OwnershipKind.Borrowed)
+            && local.Parameter is not { Modifier: { IsRef: true } or { Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed } };
+    }
+
+    private static LocalVariable? Root(Expression operand)
+    {
+        var current = OwnershipAnalyzer.Unwrapped(operand);
+
+        while(current is MemberAccessExpression { Member: FieldResult, Receiver: var receiver })
+        {
+            current = OwnershipAnalyzer.Unwrapped(receiver);
+        }
+
+        return current is LocalReferenceExpression { Local: var local } && !Temporaries.TryGetValue(local, out _) ? local : null;
     }
 
     public static IEnumerable<Expression> Installed(Expression call, IReadOnlyDictionary<object, object> parents)
     {
-        if(call is not InvocationExpression { Method: { } callee })
+        if(call is not InvocationExpression { Method: { } callee } invocation)
         {
             yield break;
         }
 
-        foreach(var binding in (callee.SourceDeclaration ?? callee).ContextBindingsList.Where(binding => OwnedTypes.IsOwnedValue(binding.ContextType, OwnedSlots.Clones)))
+        foreach(var key in Keys(invocation, callee))
         {
-            if(Installing(call, binding.ContextType, parents) is { } scope)
+            if(Installing(call, key, parents) is { } scope)
             {
                 yield return scope.Binding is { } named ? new LocalReferenceExpression(scope.Value.Node, named)
                     : OwnershipAnalyzer.Unwrapped(scope.Value) is LocalReferenceExpression or MemberAccessExpression or FieldReferenceExpression or ThisExpression ? scope.Value
                     : new LocalReferenceExpression(scope.Value.Node, Installation(scope));
             }
         }
+    }
+
+    public static IEnumerable<IMistType> Keys(InvocationExpression call, Method callee)
+    {
+        var bindings = (callee.SourceDeclaration ?? callee).ContextBindingsList;
+        return bindings.Select((binding, index) => index < call.ContextTypes.Count ? call.ContextTypes[index] : binding.ContextType)
+            .Where(key => OwnedTypes.IsOwnedValue(key, OwnedSlots.Clones));
     }
 
     public static WithBlockStatement? Temporary(Expression? operand)

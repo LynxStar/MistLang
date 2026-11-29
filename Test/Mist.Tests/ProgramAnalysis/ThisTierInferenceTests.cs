@@ -99,7 +99,7 @@ public sealed class ThisTierInferenceTests
         var target = throughThis ? Access(This(), field) : (Expression)Read(field);
         var bump = new CompoundAssignmentExpression(HandBuiltModel.Node(), target, BinaryOperatorKind.Add, HandBuiltModel.Literal(field.Type, 1L), field.Type, null, IncrementForm.None);
 
-        Assert.Equal(FieldUse.Reads | FieldUse.Writes, new ThisTiers().FieldUses(Body("Bump", bump))[field]);
+        Assert.Equal(FieldUse.Reads | FieldUse.Writes | FieldUse.Replaces, new ThisTiers().FieldUses(Body("Bump", bump))[field]);
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public sealed class ThisTierInferenceTests
                 new ExpressionStatement(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), helper), [], Void, helper, []))),
         };
 
-        Assert.Equal(FieldUse.Reads | FieldUse.Writes, new ThisTiers().FieldUses(caller)[field]);
+        Assert.Equal(FieldUse.Reads | FieldUse.Writes | FieldUse.Replaces, new ThisTiers().FieldUses(caller)[field]);
     }
 
     [Fact]

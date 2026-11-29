@@ -64,11 +64,12 @@ internal sealed partial class OwnershipFlow
                 continue;
             }
 
-            if(Unavailable(state, holder.Child(field), FieldUse.Writes) is { } current)
+            if(Unavailable(state, holder.Child(field), use) is var (lent, current))
             {
+                _ = EnclosingFunction(at) is { } function && refusedInside.Add(function);
                 context.Report(
                     ProgramAnalysisDiagnostics.FieldStateCall, at.Node, [at],
-                    new NameValue(setter is Property property ? property.Name : "this[]"), new NameValue(holder.Display), new EnumValue("writes"), new NameValue(field.Name),
+                    new NameValue(setter is Property property ? property.Name : "this[]"), new NameValue(holder.Display), new EnumValue("writes"), new NameValue(lent.RelativeTo(holder)),
                     new EnumValue(Describe(current)));
                 return;
             }

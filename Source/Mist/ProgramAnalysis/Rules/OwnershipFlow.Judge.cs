@@ -98,6 +98,7 @@ internal sealed partial class OwnershipFlow
         if(step is { Kind: FlowStepKind.Evaluate, Node: var operation } && CallArguments.IsOperatorCall(operation))
         {
             JudgeArguments(state, CallScope(state), operation);
+            JudgeHolderLends(state, operation);
         }
 
         switch(step)
@@ -491,12 +492,13 @@ internal sealed partial class OwnershipFlow
                 continue;
             }
 
-            if(Unavailable(state, held.Child(field), use) is { } current)
+            if(Unavailable(state, held.Child(field), use) is var (lent, current))
             {
                 _ = refusedCalls.Add(method);
+                _ = EnclosingFunction(invocation) is { } function && refusedInside.Add(function);
                 context.Report(
                     ProgramAnalysisDiagnostics.FieldStateCall, invocation.Node, [invocation, receiver],
-                    new NameValue(method.Name), new NameValue(held.Display), new EnumValue(use.HasFlag(FieldUse.Writes) ? "writes" : "reads"), new NameValue(field.Name), new EnumValue(Describe(current)));
+                    new NameValue(method.Name), new NameValue(held.Display), new EnumValue(use.HasFlag(FieldUse.Writes) ? "writes" : "reads"), new NameValue(lent.RelativeTo(held)), new EnumValue(Describe(current)));
                 return true;
             }
         }
@@ -504,10 +506,6 @@ internal sealed partial class OwnershipFlow
         return false;
     }
 
-    /// <summary>
-    /// The state of a field that a member's use of it meets. A write replaces the field's value whole, so a view of anything
-    /// inside it would outlive what it views: every loan below the field blocks it, as it blocks a direct store of the field.
-    /// </summary>
     private Method? EnclosingFunction(object node)
     {
         for(var current = node; parents.TryGetValue(current, out var parent); current = parent)
@@ -521,14 +519,19 @@ internal sealed partial class OwnershipFlow
         return null;
     }
 
-    private Held? Unavailable(State state, Place child, FieldUse use)
+    /// <summary>
+    /// The state of a field that a member's use of it meets. A use that replaces the field's value ends everything inside it,
+    /// so a loan of anything below the field blocks it, as it blocks a direct store of the field; a write in place below it
+    /// ends no owned value there.
+    /// </summary>
+    private (Place Lent, Held Held)? Unavailable(State state, Place child, FieldUse use)
     {
         var current = StateOf(state, child);
         if(current is Held.Moved or Held.Borrowed || (use.HasFlag(FieldUse.Writes) && current is Held.Frozen or Held.Copied))
         {
-            return current;
+            return (child, current);
         }
 
-        return use.HasFlag(FieldUse.Writes) && Blocking(state, child, Action.Write) is var (_, below) ? below : null;
+        return use.HasFlag(FieldUse.Replaces) ? Blocking(state, child, Action.Write) : null;
     }
 }

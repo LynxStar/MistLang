@@ -60,6 +60,8 @@ internal sealed class LocalVariable(string name, IMistType type)
 
     public Expression? FailureSource { get; init; }
 
+    public Expression? Referent { get; init; }
+
     public Parameter? Parameter { get; init; }
 
     /// <summary>

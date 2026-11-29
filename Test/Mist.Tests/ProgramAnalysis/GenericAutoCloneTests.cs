@@ -92,6 +92,38 @@ public sealed class GenericAutoCloneTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALeaseOfATypeParameterBoundToAClassIsClonedAsTheParameterOnlyWhereTheClassDerivesItsClone(bool derived)
+    {
+        var gear = CloneFragments.Class("Gear", owned: true);
+        gear.FieldsList.Add(new Field("Teeth", f.Model.Type("Int32"), OwnershipKind.Unrestricted, CloneFragments.Public) { DeclaringType = gear });
+        var clone = new Method("Clone", gear, [], CloneFragments.Public with { IsOwned = true }) { DeclaringType = gear, IsDerivedClone = derived };
+        if(derived)
+        {
+            gear.DerivedClone = clone;
+        }
+        else
+        {
+            gear.MethodsList.Add(clone);
+        }
+
+        var t = new TypeParameter("T", 0, new Scope(null), HandBuiltModel.Class("Holder"));
+        t.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+        t.ConstraintsList.Add(new TypeConstraint(gear));
+        var lease = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("x", t)
+        {
+            Ownership = OwnershipKind.Frozen,
+            Parameter = new Parameter("x", t, new ParameterModifier(false, false, OwnershipKind.Frozen)),
+        });
+
+        var bound = OwnedProvenance.At(new CloneDerivation([gear]), OwnershipKind.Owned, lease);
+
+        Assert.Equal(derived, bound is CloneExpression { Source: var source } && ReferenceEquals(source, lease));
+        Assert.Equal(derived ? clone : null, PurityJudge.CloneOf(t));
+    }
+
+    [Theory]
     [InlineData(ThisTier.Borrowed, ThisTier.Borrowed)]
     [InlineData(ThisTier.Frozen, ThisTier.Frozen)]
     [InlineData(ThisTier.Owned, ThisTier.None)]

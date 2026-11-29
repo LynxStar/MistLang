@@ -37,6 +37,7 @@ internal static class OwningUses
     {
         var uses = new List<OwningUse>();
         var parents = OwnershipAnalyzer.Parents(root);
+        var referents = OwnedTargets.Referents(root);
 
         foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {
@@ -60,7 +61,7 @@ internal static class OwningUses
                 case AssignmentExpression assignment:
                     foreach(var (target, value) in Deconstructions.Pairs(assignment))
                     {
-                        if(Destination(target, locals, clones) is { } destination)
+                        if(Destination(target, locals, referents, clones) is { } destination)
                         {
                             uses.Add(new OwningUse(value, UseKind.Store, destination));
                         }
@@ -117,12 +118,12 @@ internal static class OwningUses
         return uses;
     }
 
-    private static string? Destination(Expression target, LocalOwnership locals, CloneDerivation clones)
+    private static string? Destination(Expression target, LocalOwnership locals, Func<LocalVariable, Expression?> referents, CloneDerivation clones)
     {
         return target switch
         {
             LocalReferenceExpression { Local: { IsRef: false } local } when Owns(local, locals, clones) => $"owned binding '{local.Name}'",
-            LocalReferenceExpression { Local: { IsRef: false, Parameter.Modifier: { IsRef: true, Ownership: OwnershipKind.Borrowed } } slot } => $"the slot '{slot.Name}' lends",
+            LocalReferenceExpression { Local.IsRef: true } => OwnedTargets.Of(target, local => Owns(local, locals, clones), referents, clones)?.Destination,
             FieldReferenceExpression or MemberAccessExpression when OwnedSlots.IsOwned(target) => $"owned field '{OwnershipFlow.Spelled(target) ?? "it"}'",
             ThisExpression when OwnedTypes.IsOwnedValue(target.Type, clones) => "'this'",
             _ when ThisTiers.OwnedSlot(target) is not null || ForeignMembers.Setter(target) is not null => $"'{OwnershipFlow.Spelled(target) ?? "the location"}'",

@@ -82,12 +82,13 @@ internal static class OwnedDestinations
                     }
                     else
                     {
-                        if(target is LocalReferenceExpression { Local: var lease } && node is AssignmentExpression assigned && Exchanges.TakeOf(assigned) is null)
+                        if(OwnedProvenance.Referred(target, origins.ReferentOf) is LocalReferenceExpression { Local: var lease } && node is AssignmentExpression assigned && Exchanges.TakeOf(assigned) is null)
+
                         {
                             RequireOwner(context, lease, value, consumed: false);
                         }
 
-                        if(!storesJudgedByPurity && Destination(target, origins) is { } destination)
+                        if(!storesJudgedByPurity && Destination(context, target, value, origins) is { } destination)
                         {
                             Require(context, value, destination, method, origins);
                         }
@@ -127,7 +128,7 @@ internal static class OwnedDestinations
                 Require(context, compound, $"owned binding '{local.Name}'", method, origins);
                 break;
 
-            case CompoundAssignmentExpression compound when !storesJudgedByPurity && Destination(compound.Target, origins) is { } destination:
+            case CompoundAssignmentExpression compound when !storesJudgedByPurity && Destination(context, compound.Target, compound, origins) is { } destination:
                 Require(context, compound, destination, method, origins);
                 break;
 
@@ -328,28 +329,19 @@ internal static class OwnedDestinations
         return DeclarationTiers.Honoured(local, OwnedSlots.Clones) == OwnershipKind.Owned;
     }
 
-    private static string? Destination(Expression target, Origins origins)
+    private static string? Destination(AnalysisContext context, Expression target, Expression value, Origins origins)
     {
         return target switch
         {
-            FieldReferenceExpression { Field: var field } when OwnedSlots.IsOwned(field, field.DeclaringType) && !OwnedFieldTypes.RefusedType(field, OwnedSlots.Clones)
-                => $"owned field '{field.Name}'",
-            MemberAccessExpression { Member: var member, Receiver: var receiver } => Destination(member, receiver.Type),
-            LocalReferenceExpression { Local: { IsRef: true } local } when origins.ReferentOf(local) is { } referent && IsOwningSlot(referent, origins) => $"the owned slot '{local.Name}' refers to",
             InvocationExpression { Signature: { Modifiers.IsRef: true } called } => $"the slot '{called.Name}' returns a reference to",
-            _ => null,
+            _ => OwnedTargets.Of(target, local => Owned(local) || inferred(local), origins.ReferentOf, OwnedSlots.Clones) is { Kind: not (OwnedTarget.This or OwnedTarget.Setter) } store
+                ? store.Destination : null,
         };
-    }
 
-    private static bool IsOwningSlot(Expression referent, Origins origins)
-    {
-        return Unwrapped(referent) switch
+        bool inferred(LocalVariable local)
         {
-            FieldReferenceExpression { Field: var field } => OwnedSlots.IsOwned(field, field.DeclaringType),
-            MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } => OwnedSlots.IsOwned(field, receiver.Type),
-            LocalReferenceExpression { Local: { IsRef: true } local } => origins.ReferentOf(local) is { } inner && IsOwningSlot(inner, origins),
-            _ => origins.IsOwnedSlot(referent),
-        };
+            return LocalOwnership.IsCandidate(local) && LocalOwnership.For(context.RootOf(value) ?? value) is var locals && !locals.Failed(local) && locals.Of(local) == ThisTier.Owned;
+        }
     }
 
     private static string? Destination(LookupResult? member, IMistType? holder)
@@ -367,6 +359,16 @@ internal static class OwnedDestinations
         if(OwnershipAnalyzer.Unrefused(context, value) is not [var judged] || !ReferenceEquals(judged, value) || selected)
         {
             foreach(var leaf in OwnershipAnalyzer.Unrefused(context, value).SelectMany(kept => ReferenceEquals(kept, value) ? LocalOwnership.For(context.RootOf(value) ?? value).Selected(value) : [kept]))
+            {
+                Require(context, leaf, destination, method, origins);
+            }
+
+            return;
+        }
+
+        if(Unwrapped(value) is SwitchExpression or CoalesceExpression)
+        {
+            foreach(var leaf in LocalOwnership.For(context.RootOf(value) ?? value).Selected(value))
             {
                 Require(context, leaf, destination, method, origins);
             }
@@ -393,7 +395,8 @@ internal static class OwnedDestinations
             return;
         }
 
-        if(localSource is { Local: { Parameter: null, IsContextBound: false, IsRef: false, Ownership: OwnershipKind.Borrowed } } && OwnedTypes.IsOwnedValue(value.Type, context.Model.Clones))
+        if(localSource is { Local: var lease } && OwnershipAnalyzer.IsDeclaredLease(lease) && lease.Ownership != OwnershipKind.Frozen && OwnedTypes.IsOwnedValue(value.Type, context.Model.Clones))
+
         {
             context.Report(
                 ProgramAnalysisDiagnostics.OwnedSourceNotOwned, value.Node, [value], new NameValue(destination),

@@ -98,6 +98,7 @@ internal sealed partial class ThisTiers
         var needed = ThisTier.None;
         var views = new LeaseViews(BodyWalker.DescendantsAndSelf(body));
         var locals = LocalDemands.Of(body, this);
+        var referents = OwnedTargets.Referents(body);
 
         foreach(var node in BodyWalker.DescendantsAndSelf(body))
         {
@@ -123,7 +124,7 @@ internal sealed partial class ThisTiers
             };
 
             demand = Max(demand, Max(LendsLocation(node, body, receiver), ThroughView(node, views, method, receiver)));
-            if(method.DeclaredThisTier is null && HandsOff(node, receiver, locals))
+            if(method.DeclaredThisTier is null && (HandsOff(node, receiver, locals) || StoresSelf(node, receiver, locals, referents)))
             {
                 demand = ThisTier.Owned;
             }
@@ -164,6 +165,13 @@ internal sealed partial class ThisTiers
             LocalDeclarationStatement { Local: { Ownership: OwnershipKind.Owned, IsRef: false }, Initializer: { } value } => GivesSelf(value, receiver, locals),
             _ => false,
         };
+    }
+
+    private static bool StoresSelf(object node, LocalVariable? receiver, LocalDemands locals, Func<LocalVariable, Expression?> referents)
+    {
+        return node is AssignmentExpression { IsCoalescing: false } assignment && Deconstructions.Pairs(assignment).Any(pair
+            => OwnedTargets.Of(pair.Target, local => local.Ownership == OwnershipKind.Owned, referents, OwnedSlots.Clones) is { Kind: OwnedTarget.Binding or OwnedTarget.Field or OwnedTarget.Slot }
+                && GivesSelf(pair.Value, receiver, locals));
     }
 
     private static bool GivesSelf(Expression value, LocalVariable? receiver, LocalDemands locals)

@@ -313,6 +313,7 @@ internal static class StatementBinder
             InfersOwnership = specifier is null,
             IsFailed = declared?.IsFailed == true || (initializer is not null && PriorFailure.Of(initializer)),
             FailureSource = initializer,
+            Referent = MemberTypeBuilder.IsRefSpecifier(specifier) ? initializer : null,
         };
         ctx.Scope.DeclareLocal(local, node, context.Diagnostics, name.Span);
 

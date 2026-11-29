@@ -122,7 +122,7 @@ internal static class OwnedProvenance
 
     private static CloneExpression Pending(CloneExpression clone, LocalVariable? into, CloneDerivation clones)
     {
-        if(Unwrapped(clone.Source) is LocalReferenceExpression { Local: var from } && (LocalOwnership.IsCandidate(from, clones)
+        if(Unwrapped(Referred(clone.Source)) is LocalReferenceExpression { Local: var from } && (LocalOwnership.IsCandidate(from, clones)
             || (from is { IsContextBound: true, IsRef: false, Ownership: OwnershipKind.Unrestricted } && OwnedTypes.IsOwnedValue(from.Type, clones))))
         {
             return new CloneExpression(clone.Node, clone.Source, clone.CopiesOwnedFields) { PendingInto = into, PendingFrom = from };
@@ -225,7 +225,27 @@ internal static class OwnedProvenance
             : OwnershipOf(target, clones);
     }
 
-    public static OwnershipKind EntryTier(LookupResult? found, Expression value, CloneDerivation clones)
+    /// <summary>
+    /// What a store through a <c>ref</c> local writes: the local, field or field path its declaration names, through any
+    /// number of ref locals, so the store clones exactly when the same store written there would. A referent of any other
+    /// shape, a ref-returning member's place, stays the ref local, which holds an owned value.
+    /// </summary>
+    public static Expression Referred(Expression target, Func<LocalVariable, Expression?>? referentOf = null)
+    {
+        var seen = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+        var current = target;
+
+        while(Unwrapped(current) is LocalReferenceExpression { Local: { IsRef: true, IsReadonly: false, Parameter: null } alias } && seen.Add(alias)
+            && (referentOf?.Invoke(alias) ?? alias.Referent) is { } named && Unwrapped(named) is LocalReferenceExpression or FieldReferenceExpression or MemberAccessExpression { Member: FieldResult })
+        {
+            current = Unwrapped(named);
+        }
+
+        return current;
+    }
+
+    public static OwnershipKind EntryTier(
+LookupResult? found, Expression value, CloneDerivation clones)
     {
         return found is PropertyResult { Property: var property } && ForeignMembers.Is(property) && ForeignMembers.Moves(value, clones)
             ? OwnershipKind.Owned
@@ -238,6 +258,7 @@ internal static class OwnedProvenance
         {
             LocalReferenceExpression { Local: { IsRef: false } local } => local.Ownership,
             LocalReferenceExpression { Local: { IsRef: true, IsReadonly: false, Parameter: null } alias } when OwnedTypes.IsOwnedValue(alias.Type, clones) => OwnershipKind.Owned,
+            LocalReferenceExpression { Local: { IsRef: true, Parameter.Modifier: { IsRef: true, Ownership: OwnershipKind.Borrowed } } slot } when OwnedTypes.IsOwnedValue(slot.Type, clones) => OwnershipKind.Owned,
             FieldReferenceExpression { Field: var field } => IsOwnedSlot(field, field.DeclaringType, clones) ? OwnershipKind.Owned : OwnershipKind.Unrestricted,
             MemberAccessExpression { Member: var member, Receiver: var receiver } => OwnershipOf(member, receiver.Type, clones),
             _ => OwnershipKind.Unrestricted,
@@ -280,6 +301,7 @@ internal static class OwnedProvenance
             CastExpression { Operator: { } called } => Yields(called),
             ImplicitConversionExpression { Operator: { } called } => Yields(called),
             LocalReferenceExpression { Local.Ownership: OwnershipKind.Owned } => true,
+            LocalReferenceExpression { Local: { IsRef: true, IsReadonly: false, Parameter: null } } when Referred(source) is var named && !ReferenceEquals(named, source) => Owns(named),
             MemberAccessExpression { Member: null, IsFailed: false, Receiver: LocalReferenceExpression { Local.Ownership: OwnershipKind.Owned } } spread
                 when !ReferenceEquals(spread.Node, spread.Receiver.Node) => true,
             _ => false,
@@ -317,7 +339,8 @@ internal static class OwnedProvenance
             ConcreteType { IsIntrinsic: true } => false,
             ConcreteType { DerivedClone: not null } => ResultTransfers.Discipline(type) == SubstructuralDiscipline.None && clones.Judge(type).Kind == CloneKind.Derived,
             MemberType member => CloneDerivation.DeclaresClone(member),
-            TypeParameter parameter => OwnedTypes.ConstrainedOwned(parameter) && CloneDerivation.ClonableBound(parameter) is not null,
+            TypeParameter parameter => OwnedTypes.ConstrainedOwned(parameter)
+                && (CloneDerivation.ClonableBound(parameter) is not null || (OwnedTypes.ClassBound(parameter) is { } bound && Clonable(clones, bound))),
             _ => false,
         };
     }

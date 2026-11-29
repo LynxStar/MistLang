@@ -486,7 +486,8 @@ internal static partial class PurityJudge
         return DefinitionOf(OptionalUnion.InnerType(type) ?? type) switch
         {
             MemberType member => Parameterless(member, "Clone") ?? (member as ConcreteType)?.DerivedClone,
-            TypeParameter parameter => CloneDerivation.ClonableBound(parameter) is { } bound ? Parameterless(bound, "Clone") : null,
+            TypeParameter parameter => CloneDerivation.ClonableBound(parameter) is { } bound ? Parameterless(bound, "Clone")
+                : OwnedTypes.ClassBound(parameter) is { } owner ? CloneOf(owner) : null,
             _ => null,
         };
     }

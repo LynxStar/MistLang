@@ -74,7 +74,9 @@ internal static class ExpressionBinder
                 }
 
                 value = ImplicitConversions.At(value, valueTarget, context.ProgramModel.TypeInterner);
-                value = OwnedProvenance.At(context.ProgramModel.Clones, OwnedProvenance.StoreTier(target, value, context.ProgramModel.Clones), value, into: (target as LocalReferenceExpression)?.Local);
+
+                var stored = OwnedProvenance.Referred(target);
+                value = OwnedProvenance.At(context.ProgramModel.Clones, OwnedProvenance.StoreTier(stored, value, context.ProgramModel.Clones), value, into: (stored as LocalReferenceExpression)?.Local);
 
                 return new AssignmentExpression(expression, target, value, AssignmentResultType(target, value, isCoalescing), isCoalescing);
             }

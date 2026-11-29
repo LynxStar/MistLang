@@ -21,9 +21,9 @@ namespace Mist.Tests.ProgramAnalysis;
 /// Over hand-built bodies: a copy of <c>this</c> that a use needs owned is a clone, which only reads <c>this</c>, except in the
 /// type's own <c>Clone()</c>, where that clone would be the member calling itself; a member with no clause handing an
 /// unclonable <c>this</c>, a class or a struct the binder could not copy, to an owned parameter, a Mist one or a .NET one
-/// that may take it, takes <c>this</c> owned, and so does an extension member handing its receiver; a declared lease of a
-/// field of <c>this</c> raises the inferred tier; a local assigned after its declaration infers as an initialized one; and
-/// one mistake is reported once.
+/// that may take it, or storing it into an Owning_Slot, takes <c>this</c> owned, and so does an extension member handing its
+/// receiver; a declared lease of a field of <c>this</c> raises the inferred tier; a local assigned after its declaration infers
+/// as an initialized one; and one mistake is reported once.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class SelfCopyInferenceTests
@@ -163,6 +163,31 @@ public sealed class SelfCopyInferenceTests
             "a selection" => [Run(Pass(burn, Switch(This(type))))],
             "a construction" => [Run(new NewExpression(HandBuiltModel.Node(), holder, [This(type)], made, [], [type]))],
             _ => [Declare(Local("me", type, taken), This(type))],
+        };
+        var give = f.Body(type, "Give", null, body);
+
+        Assert.Equal(owned, new ThisTiers().Inferred(give) == ThisTier.Owned);
+    }
+
+    [Theory]
+    [InlineData(true, "a borrowed ref slot", true)]
+    [InlineData(true, "an owned field of a borrowed holder", true)]
+    [InlineData(true, "a ref local naming an owned local", true)]
+    [InlineData(true, "a ref local naming a borrowed local", false)]
+    [InlineData(false, "a borrowed ref slot", true)]
+    [InlineData(false, "a ref local naming an owned local", true)]
+    public void AnUnclonableThisStoredIntoAnOwningSlotTakesItOwned(bool linear, string slot, bool owned)
+    {
+        var type = linear ? f.Ticket : f.Engine;
+        var holder = Class("Nest", linear ? new MemberModifiers { Discipline = SubstructuralDiscipline.Linear } : new MemberModifiers { IsOwned = true });
+        var held = Hold(holder, "C", type);
+        var named = Local("k", type, slot == "a ref local naming a borrowed local" ? OwnershipKind.Borrowed : OwnershipKind.Owned);
+        var alias = new LocalVariable("r", type) { IsRef = true, Referent = Ref(named) };
+        Statement[] body = slot switch
+        {
+            "a borrowed ref slot" => [Run(Assign(Ref(new LocalVariable("slot", type) { IsRef = true, Ownership = OwnershipKind.Borrowed, Parameter = Parameter("slot", type, OwnershipKind.Borrowed, isRef: true) }), This(type)))],
+            "an owned field of a borrowed holder" => [Run(Assign(Access(Ref(Bound(Parameter("n", holder, OwnershipKind.Borrowed))), held), This(type)))],
+            _ => [Declare(named, New(type)), Declare(alias, Ref(named)), Run(Assign(Ref(alias), This(type)))],
         };
         var give = f.Body(type, "Give", null, body);
 
@@ -310,7 +335,7 @@ public sealed class SelfCopyInferenceTests
 
     [Theory]
     [InlineData("returned", false, new[] { "MIST0263" })]
-    [InlineData("passed", false, new[] { "MIST0569" })]
+    [InlineData("passed", false, new[] { "MIST0264" })]
     [InlineData("returned", true, new[] { "MIST0263" })]
     [InlineData("passed", true, new[] { "MIST0264" })]
     public void ACopyOfAReadingLeaseThatCannotBeOwnedIsReportedOnce(string use, bool generic, string[] expected)

@@ -183,7 +183,8 @@ internal sealed partial class OwnershipFlow
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: ReturnStatement { Value: { } value, IsRef: false } }:
-                foreach(var returned in MovedSources(value))
+                foreach(var returned in owning is null ? MovedSources(value)
+                    : locals.Selected(value).Where(leaf => OwnershipAnalyzer.Unwrapped(leaf) is not LocalReferenceExpression { Local: var lease } || !OwnershipAnalyzer.IsDeclaredLease(lease)).SelectMany(MovedSources).Distinct())
                 {
                     if(InstalledHit(state, returned) is { } installed)
                     {

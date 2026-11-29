@@ -3,6 +3,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
@@ -21,13 +22,51 @@ internal sealed class TierInferenceAnalyzer : IProgramAnalyzer
             var reading = locals.Failures.Any(failure => locals.PatternOf(failure.Local) is not null) ? ReadingWrites(root.Root, context) : [];
             var returned = locals.Failures.Any() ? OwnershipAnalyzer.UnownedReturns(context, root).Select(pair => pair.Returned).ToHashSet<Expression>(ReferenceEqualityComparer.Instance) : [];
             var reported = locals.Failures.Any() ? ReportedElsewhere(root.Root) : [];
+            var takers = locals.Failures.Any() ? Takers(root.Root, locals, context) : [];
             foreach(var (local, site, initializer) in locals.Failures.Where(failure => !refused.Contains(failure.Site) && !returned.Contains(failure.Site) && !reported.Contains(failure.Site)
                 && !(failure.Site is InvocationExpression call && ThisTiers.ReceiverOf(call) is { } receiver && refused.Contains(receiver))
                 && !(locals.PatternOf(failure.Local) is not null && reading.Contains(failure.Site))))
             {
+                if(initializer is null && locals.Unproven(local) is null && locals.Of(local) == ThisTier.Owned && takers.TryGetValue(OwnershipAnalyzer.Unwrapped(site), out var taker))
+                {
+                    ReportTaken(context, locals.Selected(site).FirstOrDefault(leaf => OwnershipAnalyzer.Unwrapped(leaf) is LocalReferenceExpression { Local: var read } && ReferenceEquals(read, local)) ?? site, taker);
+                    continue;
+                }
+
                 context.Report(ProgramAnalysisDiagnostics.NoTierFits, site.Node, [site], new NameValue(local.Name), new NameValue(Reason(locals, local, initializer)));
             }
         }
+    }
+
+    /// <summary>
+    /// A local that can only be a lease (a pattern variable, or one whose lender is used again) and is moved into an owned
+    /// destination is refused as every lease there is (ownership-v3 Requirement 6.5): the destination cannot take it.
+    /// </summary>
+    private static Dictionary<Expression, OwningUse> Takers(object root, LocalOwnership locals, AnalysisContext context)
+    {
+        var takers = new Dictionary<Expression, OwningUse>(ReferenceEqualityComparer.Instance);
+
+        foreach(var use in OwningUses.Of(root, locals, new ThisTiers(), context.Model.Clones, context.Model.TypeInterner)
+            .Where(use => use.Kind is UseKind.Store or UseKind.Argument or UseKind.Element or UseKind.Split or UseKind.Return))
+        {
+            foreach(var leaf in locals.Selected(use.Value).Prepend(use.Value))
+            {
+                _ = takers.TryAdd(OwnershipAnalyzer.Unwrapped(leaf), use);
+            }
+        }
+
+        return takers;
+    }
+
+    private static void ReportTaken(AnalysisContext context, Expression site, OwningUse taker)
+    {
+        if(taker.Kind == UseKind.Return && context.MemberOf(site) is Method method)
+        {
+            context.Report(ProgramAnalysisDiagnostics.OwnedReturnNotOwned, site.Node, [site], new NameValue(method.Name), new NameValue(OwnershipAnalyzer.Unowned(site, method)));
+            return;
+        }
+
+        context.Report(ProgramAnalysisDiagnostics.OwnedSourceNotOwned, site.Node, [site], new NameValue(taker.Destination), new NameValue(OwnershipAnalyzer.Unowned(site)));
     }
 
     /// <summary>

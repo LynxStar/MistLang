@@ -454,6 +454,11 @@ internal sealed partial class OwnershipFlow(
         return self is not null && ReferenceEquals(local, self);
     }
 
+    private static bool ThroughLease(Place place)
+    {
+        return place.Via.Any(alias => alias is { IsRef: true, IsReadonly: true, Parameter: null });
+    }
+
     private State Settled(State state, Place place)
     {
         if(state.Moved.TryGetValue(place, out var moved))
@@ -466,7 +471,7 @@ internal sealed partial class OwnershipFlow(
 
     private State Move(State state, Place place, Expression at, State? judged = null)
     {
-        return Tracked(place) && !EndsTested(place, at, Action.Move) && !(place is { IsRoot: true, Via.IsEmpty: true } && DeclaredLease(place.Root)) && !MoveRefused(judged ?? state, place)
+        return Tracked(place) && !EndsTested(place, at, Action.Move) && !(place is { IsRoot: true, Via.IsEmpty: true } && DeclaredLease(place.Root)) && !ThroughLease(place) && !MoveRefused(judged ?? state, place)
             ? state with { Moved = Without(state.Moved, place).SetItem(place, new Moved(at, Dropped: false)) }
             : state;
     }
@@ -542,7 +547,13 @@ internal sealed partial class OwnershipFlow(
             return locals.Of(recipient) == ThisTier.Owned && (IsSelf(source.Root) ? Tracked(source) : locals.Of(source.Root) == ThisTier.Owned);
         }
 
-        return Place.Tracked(source) || DeclarationTiers.Honoured(recipient, OwnedSlots.Clones) == OwnershipKind.Owned;
+        return Place.Tracked(source) || DeclarationTiers.Honoured(recipient, OwnedSlots.Clones) == OwnershipKind.Owned || OwningSlot(recipient);
+    }
+
+    private bool OwningSlot(LocalVariable recipient)
+    {
+        return recipient.Parameter?.Modifier is { IsRef: true, Ownership: OwnershipKind.Borrowed }
+            || (recipient is { IsRef: true, Parameter: null } && Aliased(recipient) is { } named && OwnedTargets.Of(named, OwnsBinding, Aliased, OwnedSlots.Clones) is not null);
     }
 
     private bool Takes(WithBlockStatement scope, LocalVariable binding)

@@ -145,6 +145,16 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
             return true;
         }
 
+        if(Unwrapped(value) is SwitchExpression or CoalesceExpression)
+        {
+            return Selected(value).All(leaf => YieldsOwned(leaf, method, origins));
+        }
+
+        if(Unwrapped(value) is LocalReferenceExpression { Local: var held } && IsDeclaredLease(held))
+        {
+            return false;
+        }
+
         if(origins.Of(value) is Origin.Own)
         {
             return Unwrapped(value) is not LocalReferenceExpression { Local: { Ownership: not OwnershipKind.Owned } local } || !origins.Escapes(local);
@@ -162,6 +172,16 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
             FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult } => IsOwnDrop(method),
             _ => false,
         };
+    }
+
+    /// <summary>
+    /// A local declared <c>borrowed</c>, <c>frozen</c> or <c>readonly ref</c>: a Lease (ownership-v3 glossary), which never
+    /// hands over the value it names, whatever destination it reaches.
+    /// </summary>
+    internal static bool IsDeclaredLease(LocalVariable local)
+    {
+        return local is { Parameter: null, IsContextBound: false }
+            && (local.IsRef ? local.IsReadonly : local.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen);
     }
 
     /// <summary>

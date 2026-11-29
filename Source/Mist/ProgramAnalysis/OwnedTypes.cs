@@ -92,6 +92,18 @@ internal static class OwnedTypes
         });
     }
 
+    /// <summary>
+    /// The class a type parameter is bound to when that class's <c>Clone()</c> is derived, which copies the actual object as
+    /// its own class (ownership-v2 Requirement 8.10), so a clone of a value of the parameter is a value of the parameter. A
+    /// declared <c>Clone()</c> (8.11) returns whatever its author builds, so a bound that declares one gives no clone typed
+    /// as the parameter.
+    /// </summary>
+    public static IMistType? ClassBound(TypeParameter parameter)
+    {
+        return parameter.ConstraintsList.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType)
+            .FirstOrDefault(bound => (bound is ConstructedType constructed ? constructed.Definition : bound) is ClassType { DerivedClone: not null });
+    }
+
     private static IEnumerable<ConcreteType> Declarations(IMistType type)
     {
         var visited = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);

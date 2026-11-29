@@ -81,7 +81,7 @@ public sealed class InferredTierTests
         var body = HandBuiltModel.Block(Declare(u, Ref(p)), Run(Pass(burn, Ref(u, 37))));
 
         var found = Diagnose(body);
-        Assert.Equal("MIST0569", Assert.Single(found).Number.Value);
+        Assert.Equal("MIST0264", Assert.Single(found).Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(found[0].Location).Offset);
     }
 
@@ -419,7 +419,7 @@ public sealed class InferredTierTests
         var (body, split, _) = TupleCopy(readLater: "the lender", cloned: false);
 
         Assert.Same(split.Initializer, LocalOwnership.Taken(split));
-        Assert.Equal("MIST0569", Assert.Single(Diagnose(body)).Number.Value);
+        Assert.Equal("MIST0264", Assert.Single(Diagnose(body)).Number.Value);
     }
 
     private IReadOnlyList<Diagnostic> Diagnose(Block body)

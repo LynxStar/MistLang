@@ -82,7 +82,7 @@ public sealed class CallerSlotExchangeTests
 
         var refused = Assert.Single(Everything(member));
 
-        Assert.Equal("MIST0508", refused.Number.Value);
+        Assert.Equal("MIST0264", refused.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
     }
 

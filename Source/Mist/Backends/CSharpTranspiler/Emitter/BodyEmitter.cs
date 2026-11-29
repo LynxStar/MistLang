@@ -4,6 +4,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -1162,25 +1163,8 @@ internal static partial class BodyEmitter
                 EmitAsyncBlock(asyncBlock, writer, diagnostics);
                 break;
 
-            case CloneExpression pending when LocalOwnership.IsElided(pending):
-                EmitExpression(pending.Source, writer, diagnostics);
-                break;
-
-            case CloneExpression { CopiesOwnedFields: true } copy:
-                StructCopyEmitter.EmitExpression(copy, writer, diagnostics);
-                break;
-
-            case CloneExpression lifted when lifted.IsLifted:
-                writer.Append(LiftedCloneEmitter.Render(lifted, diagnostics));
-                break;
-
-            case CloneExpression clone when IntrinsicCalls.ClonesAsItself(clone.Source.Type):
-                EmitExpression(clone.Source, writer, diagnostics);
-                break;
-
             case CloneExpression clone:
-                EmitSubExpression(clone.Source, PrefixPrecedence, writer, diagnostics);
-                writer.Append(".Clone()");
+                EmitClone(clone, writer, diagnostics);
                 break;
 
             case InvocationExpression celled when LendsCells(celled):
@@ -2722,7 +2706,7 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(target);
-        var declaration = ProgramModel.Construction.Defaultability.DeclarationOf(newExpression.Type);
+        var declaration = Defaultability.DeclarationOf(newExpression.Type);
         var witnesses = declaration is null ? [] : DefaultWitnesses.ConstructionArguments(declaration, newExpression.Type);
         witnesses?.AddRange(newExpression.Constructor is { } entered ? ContextKeyWitnesses.Arguments(entered, newExpression.ContextTypes) : []);
 

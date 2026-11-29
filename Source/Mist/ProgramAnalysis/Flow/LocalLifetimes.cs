@@ -400,7 +400,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
                         yield return (target, true, assignment);
                     }
-                    else if(Keeps(written))
+                    else if(Keeps(owners.Referred(written)))
                     {
                         foreach(var (stored, at) in Moves(value, state))
                         {
@@ -412,7 +412,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { IsCoalescing: true } filling }
-                when(owners.TargetOf(filling.Target) is { } filled && state.ContainsKey(filled)) || Keeps(filling.Target):
+                when(owners.TargetOf(filling.Target) is { } filled && state.ContainsKey(filled)) || Keeps(owners.Referred(filling.Target)):
                 foreach(var (moved, at) in Moves(filling.Value, state))
                 {
                     _ = partials.Add(at);

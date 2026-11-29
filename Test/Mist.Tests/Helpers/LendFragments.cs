@@ -16,7 +16,6 @@ internal sealed class LendFragments
     public LendFragments()
     {
         V = Member(Box, "V", Int32);
-        S = Member(Statics, "S", Box, isStatic: true);
         Name = Member(Hook, "Name", Model.Type("String"), isStatic: true);
         In = Member(Holder, "In", Box);
         Kept = Member(Holder, "Kept", Box, OwnershipKind.Owned);
@@ -29,8 +28,6 @@ internal sealed class LendFragments
 
     public ClassType Hook { get; } = HandBuiltModel.Class("Hook");
 
-    public ClassType Statics { get; } = HandBuiltModel.Class("Hook");
-
     public ClassType Holder { get; } = HandBuiltModel.OwnedClass("P");
 
     public ClassType Boxes { get; } = HandBuiltModel.Class("Boxes");
@@ -38,8 +35,6 @@ internal sealed class LendFragments
     public ClassType Int32 => Model.Type("Int32");
 
     public Field V { get; }
-
-    public Field S { get; }
 
     public Field Name { get; }
 

@@ -13,7 +13,8 @@ namespace Mist.Tests.ProgramAnalysis;
 /// <summary>
 /// A write of a field changes its holder whether the field is copyable or not, so a candidate written through asks for
 /// borrowed access (ownership-v3 Requirement 7.5 and 13), by a store, a writable <c>ref</c> or a slot borrow, directly or
-/// through a writable <c>ref</c> local naming it; a read of a copyable field asks nothing.
+/// through a writable <c>ref</c> local naming it; a read of a copyable field asks nothing; and a candidate stored into a
+/// <c>borrowed ref</c> slot, an Owning_Slot, is asked to be owned (6.5).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class CandidateWriteDemandTests
@@ -56,6 +57,22 @@ public sealed class CandidateWriteDemandTests
         Assert.Equal(ThisTier.Borrowed, Demanded((_, r) => Run(Assign(Access(Ref(r), count), HandBuiltModel.Literal(f.Int32, 8)))));
         Assert.Equal(ThisTier.Borrowed, Demanded((_, r) => Run(Assign(Access(Ref(r), next), New(session)))));
         Assert.Equal(ThisTier.None, Demanded((_, r) => Run(Pass(Look(), Access(Ref(r), count)))));
+    }
+
+    [Theory]
+    [InlineData("borrowed", true, ThisTier.Owned)]
+    [InlineData("borrowed", false, ThisTier.Borrowed)]
+    [InlineData("unrestricted", true, ThisTier.None)]
+    public void ACandidateStoredIntoAParameterIsAskedForWhatThatPlaceHoldsAndABorrowedRefSlotHoldsOwned(string slotTier, bool isRef, ThisTier demanded)
+    {
+        var slot = new LocalVariable("slot", session)
+        {
+            IsRef = isRef,
+            Ownership = slotTier == "borrowed" ? OwnershipKind.Borrowed : OwnershipKind.Unrestricted,
+            Parameter = Parameter("slot", session, slotTier == "borrowed" ? OwnershipKind.Borrowed : OwnershipKind.Unrestricted, isRef),
+        };
+
+        Assert.Equal(demanded, Demanded((t, _) => Run(Assign(Ref(slot), Ref(t)))));
     }
 
     private Method Look()

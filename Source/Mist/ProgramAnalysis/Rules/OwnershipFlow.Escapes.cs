@@ -16,7 +16,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// parameter carries no ownership, so neither its value nor a pass to one is judged here. Nothing is lent to a .NET
 /// parameter: an owned value passed there is moved, so a lease is cloned or refused as for an owned parameter. A swap stores
 /// no lease: each operand is an Owning_Slot whose own value moves (<see cref="ExchangeAnalyzer"/> refuses any other operand).
-/// A lease stored in an owned local is the owned destination's refusal (<see cref="OwnedDestinations"/>), not an escape.
+/// A lease stored in an Owning_Slot, a <c>borrowed ref</c> parameter and a ref local naming one included (<see cref="OwnedTargets"/>), is the
+/// owned destination's clone or refusal (<see cref="OwnedDestinations"/>), not an escape.
 /// </summary>
 internal sealed partial class OwnershipFlow
 {
@@ -102,8 +103,12 @@ internal sealed partial class OwnershipFlow
 
     private bool OwnedBinding(Expression target)
     {
-        return OwnershipAnalyzer.Unwrapped(target) is LocalReferenceExpression { Local: { IsRef: false, Parameter: null } local }
-            && (Honoured(local) == OwnershipKind.Owned || (LocalOwnership.IsCandidate(local) && locals.Of(local) == ThisTier.Owned && !locals.Failed(local)));
+        return OwnedTargets.Of(target, OwnsBinding, Aliased, OwnedSlots.Clones) is { Kind: OwnedTarget.Binding or OwnedTarget.Slot };
+    }
+
+    private bool OwnsBinding(LocalVariable local)
+    {
+        return local.Parameter is null && (Honoured(local) == OwnershipKind.Owned || (LocalOwnership.IsCandidate(local) && locals.Of(local) == ThisTier.Owned && !locals.Failed(local)));
     }
 
     private LocalVariable? Written(Expression target)
@@ -187,7 +192,7 @@ internal sealed partial class OwnershipFlow
     {
         return target switch
         {
-            LocalReferenceExpression { Local: { Parameter.Modifier: var modifier } parameter } when modifier.IsRef || modifier.Direction == ByRefDirection.Out
+            LocalReferenceExpression { Local: { Parameter.Modifier: var modifier } parameter } when(modifier.IsRef && modifier.Ownership != OwnershipKind.Borrowed) || modifier.Direction == ByRefDirection.Out
                 => $"in parameter '{parameter.Name}', which its caller holds",
             LocalReferenceExpression { Local: { IsRef: true } alias } when referent(alias) is { } slot && ThisTiers.OwnedSlot(slot) is not null => null,
             LocalReferenceExpression { Local: { IsRef: true } alias } when referent(alias) is { } storage and not LocalReferenceExpression

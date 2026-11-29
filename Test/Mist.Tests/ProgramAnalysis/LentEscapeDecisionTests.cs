@@ -57,28 +57,36 @@ public sealed class LentEscapeDecisionTests
     }
 
     [Theory]
-    [InlineData("static field", "in 'Hook.S'")]
-    [InlineData("ref parameter", "in parameter 'y', which its caller holds")]
-    [InlineData("ref local naming a field", "in 'r', which refers to 'Hook.S'")]
+    [InlineData("borrowed ref parameter", null)]
+    [InlineData("ref local naming a borrowed ref parameter", null)]
+    [InlineData("bare ref parameter", "in parameter 'y', which its caller holds")]
+    [InlineData("ref local naming a static field", "in 'r', which refers to 'Hook.Shared'")]
     [InlineData("ref local naming a local", null)]
     [InlineData("local", null)]
     [InlineData("owned field", null)]
     public void AStoreLetsALentValueOutOnlyWhereTheStorageOutlivesTheScope(string target, string? destination)
     {
-        var alias = new LocalVariable("r", f.Box) { IsRef = true };
+        var shared = Member(f.Hook, "Shared", f.Hook, isStatic: true);
+        var alias = new LocalVariable("r", target == "ref local naming a static field" ? f.Hook : f.Box) { IsRef = true };
         var named = new LocalVariable("n", f.Box);
+        var slot = Parameter("slot", f.Box, Tier("borrowed ref"));
         Expression written = target switch
         {
-            "static field" => Static(f.S),
-            "ref parameter" => Ref(Parameter("y", f.Box, Tier("ref"))),
-            "ref local naming a field" or "ref local naming a local" => Ref(alias),
+            "borrowed ref parameter" => Ref(slot),
+            "bare ref parameter" => Ref(Parameter("y", f.Hook, Tier("ref"))),
+            "ref local naming a borrowed ref parameter" or "ref local naming a local" or "ref local naming a static field" => Ref(alias),
             "local" => Ref(named),
             _ => Access(Ref(new LocalVariable("p", f.Holder)), f.Kept),
         };
 
         Expression? referent(LocalVariable local)
         {
-            return ReferenceEquals(local, alias) ? target == "ref local naming a field" ? Static(f.S) : Ref(named) : null;
+            return !ReferenceEquals(local, alias) ? null : target switch
+            {
+                "ref local naming a borrowed ref parameter" => Ref(slot),
+                "ref local naming a static field" => Static(shared),
+                _ => Ref(named),
+            };
         }
 
         Assert.Equal(destination, OwnershipFlow.StoredIn(written, referent));

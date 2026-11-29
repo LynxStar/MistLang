@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -50,7 +51,7 @@ public sealed class InferredLoanTests
     }
 
     [Fact]
-    public void AConsumingUseOfAnAliasWhoseSourceIsUsedLaterFitsNoTier()
+    public void AConsumingUseOfAnAliasWhoseSourceIsUsedLaterIsRefusedOnceAsALease()
     {
         var original = f.Local("original", ownership: OwnershipKind.Owned);
         var alias = Inferred("alias");
@@ -58,8 +59,40 @@ public sealed class InferredLoanTests
             HandBuiltModel.Block(Declare(alias, Ref(original)), Run(f.Call(f.Take, Ref(alias)))), Run(Ref(original)));
 
         Assert.True(LocalOwnership.For(body).Failed(alias));
-        Assert.Equal("MIST0569", Assert.Single(f.Model.Analyze(new TierInferenceAnalyzer(), body)).Number.Value);
+        Assert.Equal("MIST0264", Assert.Single(f.Model.Analyze(new TierInferenceAnalyzer(), body)).Number.Value);
         Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body));
+    }
+
+    [Theory]
+    [InlineData(false, ThisTier.Borrowed, new string[0])]
+    [InlineData(true, ThisTier.Owned, new[] { "MIST0264" })]
+    public void AnAliasOfARefLocalIsJudgedAsAnAliasOfWhatTheRefLocalNames(bool consumes, ThisTier tier, string[] reported)
+    {
+        foreach(var throughRef in new[] { false, true })
+        {
+            var original = f.Local("original", ownership: OwnershipKind.Owned);
+            var alias = Inferred("alias");
+            var named = new LocalVariable("r", original.Type) { IsRef = true, Referent = Ref(original) };
+            Statement[] aliased = [Declare(alias, Ref(throughRef ? named : original)), Run(f.Call(consumes ? f.Take : Lend(OwnershipKind.Borrowed), Ref(alias)))];
+            var body = HandBuiltModel.Block([Declare(original, f.New(1)), .. throughRef ? [Declare(named, Ref(original))] : Array.Empty<Statement>(),
+                HandBuiltModel.Block(aliased), Run(Ref(original))]);
+
+            Assert.Equal(tier, LocalOwnership.For(body).Of(alias));
+            Assert.Equal(reported, f.Model.Analyze(new TierInferenceAnalyzer(), body).Select(diagnostic => diagnostic.Number.Value));
+            Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body));
+        }
+    }
+
+    [Theory]
+    [InlineData(true, new[] { "MIST0227" })]
+    [InlineData(false, new string[0])]
+    public void AMoveThroughARefLocalOfAnOwnedLocalMovesTheOwner(bool readAfter, string[] reported)
+    {
+        var original = f.Local("original", ownership: OwnershipKind.Owned);
+        var named = new LocalVariable("r", original.Type) { IsRef = true, Referent = Ref(original) };
+        var body = HandBuiltModel.Block([Declare(original, f.New(1)), Declare(named, Ref(original)), Run(f.Call(f.Take, Ref(named))), .. readAfter ? new[] { Run(Ref(original)) } : []]);
+
+        Assert.Equal(reported, f.Model.Analyze(new OwnershipAnalyzer(), body).Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Fact]

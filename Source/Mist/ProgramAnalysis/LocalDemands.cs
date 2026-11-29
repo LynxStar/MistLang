@@ -257,9 +257,9 @@ internal sealed class LocalDemands
             {
                 known.Add(value);
             }
-            else if(local is { IsRef: false })
+            else if(local is { IsRef: false } || local.Parameter?.Modifier is { IsRef: true, Ownership: OwnershipKind.Borrowed })
             {
-                Demand(value, Declared(local), value);
+                Demand(value, local.IsRef ? ThisTier.Owned : Declared(local), value);
             }
 
             return;

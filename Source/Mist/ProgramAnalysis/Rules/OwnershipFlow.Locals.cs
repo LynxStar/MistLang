@@ -26,6 +26,7 @@ internal sealed partial class OwnershipFlow
         }
 
         var before = state;
+        stores = Retargeted(stores);
 
         foreach(var operand in Operands(stores))
         {
@@ -46,13 +47,71 @@ internal sealed partial class OwnershipFlow
 
         foreach(var (target, value, _) in stores)
         {
-            if(target is LocalReferenceExpression { Local: var local })
+            if(target is LocalReferenceExpression { Local: var local } && !StoreRefused(before, target, value))
             {
                 state = Rebound(state, before, local, value, node, coalescing);
             }
         }
 
         return state;
+    }
+
+    private List<(Expression Target, Expression Value, Expression? Operand)> Retargeted(IReadOnlyList<(Expression Target, Expression Value, Expression? Operand)> stores)
+    {
+        return [.. stores.Select(store => (Retargeted(store.Target), store.Value, store.Operand))];
+    }
+
+    private Expression Retargeted(Expression target)
+    {
+        var seen = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+        var current = target;
+
+        while(current is LocalReferenceExpression { Local: { IsRef: true, Parameter: null } alias } && seen.Add(alias) && Aliased(alias) is LocalReferenceExpression named)
+        {
+            current = named;
+        }
+
+        return current;
+    }
+
+    private bool StoreRefused(State state, Expression target, Expression value)
+
+    {
+        var owning = OwnedBinding(target);
+        return locals.Selected(value).Where(leaf => !refused.Contains(leaf) && OwnedSlots.IsOwnedValue(leaf.Type)).Any(leaf =>
+            (owning && OwnershipAnalyzer.Unwrapped(leaf) is LocalReferenceExpression { Local: var lease } && NonOwningKind(lease) is "borrowed" or "frozen" or "readonly ref")
+            || Placed(leaf).Any(source => owning ? InstalledHit(state, source) is not null : target is LocalReferenceExpression { Local: var into } && LeavesInstallation(state, into, source)));
+    }
+
+    /// <summary>
+    /// A lease stored into an Owning_Slot is refused there (<see cref="OwnedDestinations"/>), and an installed value stored into an
+    /// Owning_Slot, or into any local declared outside the <c>with</c> block that installed it and not declared a lease, is taken
+    /// out of the scope that owns it whatever tier the local is inferred (ownership-v3 Requirement 13.4), the move MIST0479
+    /// refuses; a declared lease is lent the value, and the lifetime rules refuse a use of it once the scope ends. A refused store moves nothing, so
+    /// the local keeps the value it held and a later use of it is not refused a second time.
+    /// </summary>
+    private bool LeavesInstallation(State state, LocalVariable into, Place source)
+    {
+        if(OwnershipAnalyzer.IsDeclaredLease(into) || InstalledHit(state, source) is not { } installed)
+        {
+            return false;
+        }
+
+        var values = ValuesOf(state.Values, installed);
+        foreach(var block in state.Installed.Where(pair => pair.Value.Overlaps(values)).Select(pair => pair.Key))
+        {
+            for(var node = declaringBlocks.GetValueOrDefault(into); node is not null; node = parents.GetValueOrDefault(node))
+            {
+                if(ReferenceEquals(node, block))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     private State Rebound(State state, State before, LocalVariable local, Expression value, object node, bool coalescing)
@@ -91,6 +150,7 @@ internal sealed partial class OwnershipFlow
             return;
         }
 
+        stores = Retargeted(stores);
         var call = CallScope(state);
 
         foreach(var operand in Operands(stores))
@@ -110,7 +170,7 @@ internal sealed partial class OwnershipFlow
             {
                 call = JudgeWrite(StoredInPlace(target) ? Live(state, graph, node) : state, call, target, value);
             }
-            else if(operand is null && !local.IsRef && LeaseOf(local) is { } lease)
+            else if(operand is null && !local.IsRef && LeaseOf(local) is { } lease && !MovedSources(value).Any(source => LeavesInstallation(state, local, source)))
             {
                 foreach(var source in MovedSources(value))
                 {
@@ -205,7 +265,7 @@ internal sealed partial class OwnershipFlow
 
     private State JudgeMoves(State state, State call, Expression value, LocalVariable? into)
     {
-        foreach(var moved in MovedSources(value).Where(source => Tracked(source) && (into is null || MovesInto(into, source))).ToList())
+        foreach(var moved in MovedSources(value).Where(source => Tracked(source) && (into is null || MovesInto(into, source) || LeavesInstallation(state, into, source))).ToList())
         {
             if(!RefusedInCall(call, moved, value, Action.Move))
             {

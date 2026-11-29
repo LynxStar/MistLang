@@ -206,6 +206,7 @@ internal sealed class LifetimeOwners
         {
             ThisExpression when Self is not null => Self,
             LocalReferenceExpression { Local: var local } when homes.ContainsKey(local) => local,
+            LocalReferenceExpression { Local: { IsReadonly: false } local } when references.TryGetValue(local, out var storage) && local.Parameter is null => OwnerOf(storage),
             LocalReferenceExpression { Local: var local } when aliases.TryGetValue(local, out var viewed) => viewed,
             LocalReferenceExpression { Local.Parameter: { } parameter } when homes.ContainsKey(parameter) => parameter,
             LocalReferenceExpression { Local: var local } when references.TryGetValue(local, out var aliased) => OwnerOf(aliased),
@@ -228,6 +229,17 @@ internal sealed class LifetimeOwners
         return homes.ContainsKey(variable) ? variable
             : variable.Parameter is { } parameter && homes.ContainsKey(parameter) ? parameter
             : null;
+    }
+
+    public Expression Referred(Expression target)
+    {
+        var seen = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+        while(target is LocalReferenceExpression { Local: { Parameter: null } local } && seen.Add(local) && references.TryGetValue(local, out var storage))
+        {
+            target = OwnershipAnalyzer.Unwrapped(storage);
+        }
+
+        return target;
     }
 
     public object? TargetOf(Expression target)

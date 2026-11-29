@@ -14,7 +14,10 @@ internal sealed partial class OwnershipFlow
 
     private void JudgeAction(State state, Place place, Expression at, Action action, bool evaluated = true, bool stored = false)
     {
-        _ = Refuses(state, place, at, action, evaluated, stored);
+        if(action != Action.Move || !ThroughLease(place))
+        {
+            _ = Refuses(state, place, at, action, evaluated, stored);
+        }
     }
 
     private void JudgeLending(State state, LocalVariable lease, Place source, Expression at, Action action)

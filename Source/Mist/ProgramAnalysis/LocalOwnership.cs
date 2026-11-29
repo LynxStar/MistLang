@@ -27,6 +27,7 @@ internal sealed partial class LocalOwnership
     private readonly Dictionary<LocalVariable, Expression> unproven = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> quiet = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> narrowed = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, Expression> named = new(ReferenceEqualityComparer.Instance);
     private readonly LocalDemands? demands;
     private readonly ThisTier self = ThisTier.Owned;
     private readonly LocalVariable? receiver;
@@ -53,6 +54,11 @@ internal sealed partial class LocalOwnership
         foreach(var scope in nodes.OfType<WithBlockStatement>().Where(scope => scope.Binding is not null))
         {
             bindings[scope.Binding!] = scope.Value;
+        }
+
+        foreach(var declaration in nodes.OfType<LocalDeclarationStatement>().Where(declaration => declaration is { Local: { IsRef: true, IsReadonly: false, Parameter: null }, Initializer: not null }))
+        {
+            named[declaration.Local] = declaration.Initializer!;
         }
 
         foreach(var (binding, scrutinee) in Narrowings(nodes))
@@ -304,10 +310,19 @@ internal sealed partial class LocalOwnership
     {
         return Least(expression, leaf => leaf switch
         {
+            LocalReferenceExpression { Local: var alias } when named.TryGetValue(alias, out var referent) && resolving.Add(alias) => Through(alias, referent),
             LocalReferenceExpression reference => Of(reference.Local),
             FieldReferenceExpression field => OwnedSlots.IsOwned(field.Field, field.Field.DeclaringType) ? ThisTier.Owned : ThisTier.None,
             _ => ThisTier.Owned,
         });
+    }
+
+    // A ref local is the storage its declaration names, so it grants that storage's tier, never a shared reference's.
+    private ThisTier Through(LocalVariable alias, Expression referent)
+    {
+        var tier = Lends(referent);
+        _ = resolving.Remove(alias);
+        return tier;
     }
 
     public ThisTier Lends(Expression expression)
@@ -474,7 +489,8 @@ internal sealed partial class LocalOwnership
 
     private IEnumerable<Place> Places(LocalVariable local)
     {
-        return demands!.ValuesOf(local).SelectMany(value => Leaves(value, local)).SelectMany(leaf => Leased(leaf) ? Sources(leaf, selfRoot) : Sources(leaf))
+        return demands!.ValuesOf(local).SelectMany(value => Leaves(value, local)).SelectMany(leaf => Leased(leaf) ? Sources(leaf, selfRoot)
+                : OwnershipAnalyzer.Unwrapped(leaf) is LocalReferenceExpression { Local: { IsRef: true, Parameter: null, Referent: not null } } ? Sources(leaf, null, alias => alias.Referent) : Sources(leaf))
             .Where(place => !IsReceiver(place.Root)).Distinct();
     }
 

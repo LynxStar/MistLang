@@ -1,5 +1,7 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -208,11 +210,69 @@ internal static class DeclarationTiers
             return $"'{name}' cannot be declared owned, so do not derive from it.";
         }
 
-        var declared = DeclaredName(ordinary);
-        var needed = AlsoNeeded(ordinary, clones);
         return UndeclarableBase(ordinary) is { } blocker
             ? $"'{name}' derives from '{TypeDisplay.Mist(blocker)}', which cannot be declared owned, so do not derive from '{name}'."
-            : Bases(ordinary).Count == 0 ? $"Declare '{declared}' owned{needed}, or do not derive from it." : $"Declare '{declared}' and its base classes owned{needed}, or do not derive from it.";
+            : $"{Capitalised(Declaration(ordinary, clones))}, or do not derive from it.";
+    }
+
+    /// <summary>
+    /// The declaration that makes the type owned and that the program then accepts. A linear class derives only from
+    /// linear classes and has only linear subclasses (MIST0573), so a linear field anywhere in its hierarchy, or a linear
+    /// subclass, makes every class of it linear; an affine field asks 'affine' only of the class that holds it (MIST0240).
+    /// </summary>
+    public static string Declaration(IMistType type, CloneDerivation? clones)
+    {
+        var named = Definition(type) as ConcreteType;
+        var bases = Bases(type).Select(Definition).OfType<ConcreteType>().ToList();
+        var family = new HashSet<ConcreteType>(bases, ReferenceEqualityComparer.Instance);
+        if(named is not null)
+        {
+            _ = family.Add(named);
+        }
+
+        var subclasses = clones?.Concretes.Where(candidate => !family.Contains(candidate) && Bases(candidate).Select(Definition).OfType<ConcreteType>().Any(family.Contains)).ToList() ?? [];
+        SubstructuralDiscipline held(ConcreteType holder)
+        {
+            return Holds(holder, ReferenceEquals(holder, named) ? type : null);
+        }
+
+        var linear = family.Concat(subclasses).Any(holder => held(holder) == SubstructuralDiscipline.Linear)
+            || subclasses.Any(subclass => subclass.Discipline == SubstructuralDiscipline.Linear);
+        string word(ConcreteType holder)
+        {
+            return linear ? "linear" : held(holder) == SubstructuralDiscipline.Affine ? "affine" : "owned";
+        }
+
+        var own = named is null ? "owned" : word(named);
+        var declared = new List<(string Name, string Word)> { ($"'{DeclaredName(type)}'", own) };
+        declared.AddRange(bases.All(ancestor => word(ancestor) == own) ? bases.Count == 0 ? [] : [("its base classes", own)]
+            : bases.Select(ancestor => ($"'{DeclaredName(ancestor)}'", word(ancestor))));
+        declared.AddRange(subclasses.Where(subclass => linear ? subclass.Discipline != SubstructuralDiscipline.Linear
+                : held(subclass) == SubstructuralDiscipline.Affine && subclass.Discipline is not (SubstructuralDiscipline.Affine or SubstructuralDiscipline.Linear))
+            .Select(subclass => ($"'{DeclaredName(subclass)}'", word(subclass))));
+        var groups = declared.GroupBy(entry => entry.Word).Select(group => $"{Listed(group.Select(entry => entry.Name).ToList())} '{group.Key}'");
+        return $"declare {string.Join(" and ", groups)}{AlsoNeeded(type, clones)}";
+    }
+
+    private static string Listed(IReadOnlyList<string> names)
+    {
+        return names.Count == 1 ? names[0] : $"{string.Join(", ", names.Take(names.Count - 1))} and {names[^1]}";
+    }
+
+    public static string Capitalised(string text)
+    {
+        return text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
+    }
+
+    private static SubstructuralDiscipline Holds(ConcreteType holder, IMistType? closing)
+    {
+        return UnionMembers.Strictest(InstanceStorage.Of(holder).Select(slot => OwnedTypes.DisciplineOf(Closed(slot.Type, closing)))
+            .Where(discipline => discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine));
+    }
+
+    private static IMistType Closed(IMistType type, IMistType? closing)
+    {
+        return closing is ConstructedType constructed ? TypeSubstitution.ForReceiver(constructed).Apply(type, interner: null) : type;
     }
 
     public static string DeclaredName(IMistType type)
@@ -223,7 +283,7 @@ internal static class DeclarationTiers
     /// <summary>
     /// What else declaring the type and its bases owned asks for: each field an owned type cannot hold (MIST0237) is named,
     /// in those types and in every subclass that becomes owned with them (Requirement 1.2), so the advice, followed, is not
-    /// refused at the next field. A plain owned holder takes a type parameter only when it is constrained 'owned'.
+    /// refused at the next field. A type parameter is constrained by the discipline of the argument the type is named with.
     /// </summary>
     public static string AlsoNeeded(IMistType type, CloneDerivation? clones)
     {
@@ -239,10 +299,20 @@ internal static class DeclarationTiers
         var needed = owned.SelectMany(holder => InstanceStorage.Of(holder).Select(slot => (Holder: holder, Slot: slot)))
             .Where(held => OwnedFieldTypes.WhyRefused(held.Slot.Type, clones) is not null)
             .Select(held => OwnedTypes.Unwrapped(held.Slot.Type) is TypeParameter parameter
-                ? $"constrain '{parameter.Name}' 'owned'"
+                ? $"constrain '{parameter.Name}' '{Constraint(ReferenceEquals(held.Holder, named) ? Closed(held.Slot.Type, type) : held.Slot.Type)}'"
                 : $"change the type of {(held.Slot.Property is null ? "field" : "property")} '{held.Slot.Name}'{(ReferenceEquals(held.Holder, named) ? "" : $" of '{TypeDisplay.Mist(held.Holder)}'")}")
             .Distinct(StringComparer.Ordinal).ToList();
         return needed.Count == 0 ? "" : $" and {string.Join(" and ", needed)}";
+    }
+
+    private static string Constraint(IMistType argument)
+    {
+        return OwnedTypes.DisciplineOf(argument) switch
+        {
+            SubstructuralDiscipline.Linear => "linear",
+            SubstructuralDiscipline.Affine => "affine",
+            _ => "owned",
+        };
     }
 
     public static bool InheritsThroughRefusedBase(IMistType receiver, object member, CloneDerivation clones)

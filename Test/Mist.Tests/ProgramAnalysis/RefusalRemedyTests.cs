@@ -96,8 +96,8 @@ public sealed class RefusalRemedyTests
     [InlineData("a .NET class", "'ArrayList' cannot be declared owned, so do not derive from it.")]
     [InlineData("a relevant class", "'Lease' cannot be declared owned, so do not derive from it.")]
     [InlineData("a Mist class derived from a .NET class", "'Mid' derives from 'ArrayList', which cannot be declared owned, so do not derive from 'Mid'.")]
-    [InlineData("a Mist class", "Declare 'Mid' owned, or do not derive from it.")]
-    [InlineData("a Mist class derived from a Mist class", "Declare 'Mid' and its base classes owned, or do not derive from it.")]
+    [InlineData("a Mist class", "Declare 'Mid' 'owned', or do not derive from it.")]
+    [InlineData("a Mist class derived from a Mist class", "Declare 'Mid' and its base classes 'owned', or do not derive from it.")]
     public void AnOrdinaryBaseOfAnOwnedTypeIsAdvisedOwnedOnlyWhereItsWholeChainCanBe(string ordinary, string remedy)
     {
         var type = ordinary switch
@@ -113,10 +113,10 @@ public sealed class RefusalRemedyTests
     }
 
     [Theory]
-    [InlineData("a field of an unconstrained type parameter", "Declare 'Mid' owned and constrain 'T' 'owned', or do not derive from it.")]
-    [InlineData("a field of an ordinary type", "Declare 'Mid' owned and change the type of field 'Tally', or do not derive from it.")]
-    [InlineData("a field of an owned type", "Declare 'Mid' owned, or do not derive from it.")]
-    [InlineData("a field of an ordinary type in another subclass", "Declare 'Mid' owned and change the type of field 'Tally' of 'Side', or do not derive from it.")]
+    [InlineData("a field of an unconstrained type parameter", "Declare 'Mid' 'owned' and constrain 'T' 'owned', or do not derive from it.")]
+    [InlineData("a field of an ordinary type", "Declare 'Mid' 'owned' and change the type of field 'Tally', or do not derive from it.")]
+    [InlineData("a field of an owned type", "Declare 'Mid' 'owned', or do not derive from it.")]
+    [InlineData("a field of an ordinary type in another subclass", "Declare 'Mid' 'owned' and change the type of field 'Tally' of 'Side', or do not derive from it.")]
     public void DeclaringABaseOwnedIsAdvisedWithEveryFieldAnOwnedTypeCannotHold(string field, string remedy)
     {
         var mid = Declared("Mid<>", default);
@@ -166,10 +166,12 @@ public sealed class RefusalRemedyTests
     [InlineData("an owned class with a derived Clone", "Take its value with ':=', replace it with '=:', or copy it with 'Clone()'.")]
     [InlineData("a linear class", "Take its value with ':=', or replace it with '=:'.")]
     [InlineData("a type parameter constrained owned", "Replace it with '=:'.")]
-    [InlineData("an optional owned class", "Take its value with ':=', replace it with '=:', or copy it with 'Clone()'.")]
+    [InlineData("an optional owned class", "Take its value with ':=', or replace it with '=:'.")]
+    [InlineData("an optional linear class", "Take its value with ':=', or replace it with '=:'.")]
+    [InlineData("a union of an owned class and a string", "Replace it with '=:'.")]
     [InlineData("a task", "Declare it optional, take its value with ':=' and narrow what you took with 'is owned ValueTask<Engine>', or replace it with '=:'.")]
     [InlineData("a refinement with no default", "Make it optional, take its value with ':=' and narrow what you took with 'is owned Engine', replace it with '=:', or copy it with 'Clone()'.")]
-    [InlineData("a union with no default", "Make it optional, take its value with ':=', replace it with '=:', or copy it with 'Clone()'.")]
+    [InlineData("a union with no default", "Replace it with '=:'.")]
     public void AMoveOutOfAnOwningSlotAdvisesOnlyTheExchangesAndCopyThatExist(string slot, string remedy)
     {
         var engine = f.Engine;
@@ -178,6 +180,8 @@ public sealed class RefusalRemedyTests
             "a linear class" => f.Token,
             "a type parameter constrained owned" => f.Constrained,
             "an optional owned class" => f.Model.Interner.GetOrCreateUnionType([engine, f.Void]),
+            "an optional linear class" => f.Model.Interner.GetOrCreateUnionType([f.Token, f.Void]),
+            "a union of an owned class and a string" => f.Model.Interner.GetOrCreateUnionType([engine, f.Model.Type("String")]),
             "a task" => Task(engine),
             "a refinement with no default" => HandBuiltModel.Refined(engine),
             "a union with no default" => f.Model.Interner.GetOrCreateUnionType([engine, f.Token]),

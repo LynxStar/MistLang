@@ -527,12 +527,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic OwnedPassedByRef = new(
         DiagnosticNumber.Mint("MIST0509"),
         Title: "Owned value passed by bare ref",
-        Template: "Cannot pass {kind} '{name}' to bare ref parameter '{parameter}': a bare 'ref' carries no ownership, so the callee could keep the object or store a shared one in its place, and the object would gain a holder no tier accounts for. Lend it as 'borrowed' to change it in place or as 'borrowed ref' to let the callee replace it, or pass it to an 'owned' parameter and take the replacement from an 'owned' return.",
-        Description: "An owned binding, an owned field and a local of an owned type with no tier are each their value's sole owner, a borrowed or frozen lease stands for that owner, and a bare 'ref' parameter, a projected CLR 'ref' or 'out' included, promises nothing about ownership: the callee may keep the object or write a shared one back. Only a copyable value may be passed by bare 'ref': one whose type cannot change, is neither linear nor affine and has no 'Drop()'. Lend the value as 'borrowed' to change it in place or as 'borrowed ref' to let the callee leave another value in its slot, or move it to an 'owned' parameter and receive its replacement from an 'owned' return.",
+        Template: "Cannot pass {kind} '{name}' to bare ref parameter '{parameter}': a bare 'ref' carries no ownership, so the callee could keep the object or store a shared one in its place, and the object would gain a holder no tier accounts for. {remedy}",
+        Description: "An owned binding, an owned field and a local of an owned type with no tier are each their value's sole owner, a borrowed or frozen lease stands for that owner, and a bare 'ref' parameter, a projected CLR 'ref' or 'out' included, promises nothing about ownership: the callee may keep the object or write a shared one back. Only a copyable value may be passed by bare 'ref': one whose type cannot change, is neither linear nor affine and has no 'Drop()'. Lend the value as 'borrowed' to change it in place or as 'borrowed ref' to let the callee leave another value in its slot, or move it to an 'owned' parameter and receive its replacement from an 'owned' return. A .NET member's parameter cannot be changed, so write a Mist member that does the same through a 'borrowed ref' parameter, and call it instead.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("kind", SlotKind.Enum), new Slot("name", SlotKind.Name), new Slot("parameter", SlotKind.Name)],
+        Slots: [new Slot("kind", SlotKind.Enum), new Slot("name", SlotKind.Name), new Slot("parameter", SlotKind.Name), new Slot("remedy", SlotKind.Text)],
         Related: [IncompatibleLend.Number]);
 
     public static readonly MistDiagnostic StaticOwnedField = new(

@@ -86,14 +86,31 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
         var owned = UnionMembers.Of(type)?.Where(OwnedSlots.IsOwnedValue).ToList() ?? [];
         var name = string.Join("' or '", (owned.Count == 0 ? new List<IMistType> { type } : owned).Select(TypeDisplay.Mist));
         var formatter = $"'System.IFormattable' implemented on '{name}' by a Mist 'ToString(string format, System.IFormatProvider provider)' that reads 'this'";
+        var mistText = owned.Count == 0 && formatting && DeclaresMistToString(type);
         return (OwnedTypes.Unwrapped(type) is TypeParameter, formatting, interpolated) switch
         {
             (true, false, _) => $"Constrain '{name}' to an abstract type that declares a Mist member doing this, and call that member instead.",
             (true, true, _) => $"Constrain '{name}' to an abstract type that declares a Mist member giving the text, and format what that member returns.",
+            (false, true, true) when mistText => $"Call its Mist 'ToString()' in the hole instead, or have {formatter}.",
+            (false, true, false) when mistText => $"Concatenate what its Mist 'ToString()' returns instead, or interpolate the value with {formatter}.",
             (false, true, true) => $"Format the fields you need, or have {formatter}.",
             (false, true, false) => $"Concatenate the fields you need, or interpolate the value instead, with {formatter}.",
             _ => $"Declare a Mist member on '{name}' that does this instead.",
         };
+    }
+
+    private static bool DeclaresMistToString(IMistType type)
+    {
+        var visited = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+        for(var current = Definition(OwnedTypes.Unwrapped(type)) as ConcreteType; current is not null && visited.Add(current); current = current.BaseType is { } next ? Definition(next) as ConcreteType : null)
+        {
+            if(current.MethodsList.Any(method => method is { Name: "ToString", ParametersList.Count: 0, Modifiers.IsStatic: false } && !ForeignMembers.Is(method)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static Expression? ReceiverOf(InvocationExpression call)

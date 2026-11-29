@@ -47,7 +47,6 @@ internal sealed class OwnedFieldTypeAnalyzer : IProgramAnalyzer
     internal static string Remedy(ConcreteType holder, CloneDerivation? clones = null)
     {
         var name = TypeDisplay.Mist(holder);
-        var needed = DeclarationTiers.AlsoNeeded(holder, clones);
 
         if(!DeclarationTiers.DeclarableAlone(holder))
         {
@@ -56,6 +55,6 @@ internal sealed class OwnedFieldTypeAnalyzer : IProgramAnalyzer
 
         return DeclarationTiers.UndeclarableBase(holder) is { } blocker
             ? $"Change the field's type: '{name}' derives from '{TypeDisplay.Mist(blocker)}', which cannot be declared owned."
-            : DeclarationTiers.Bases(holder).Count == 0 ? $"Declare '{name}' 'owned'{needed}, or change the field's type." : $"Declare '{name}' and its base classes 'owned'{needed}, or change the field's type.";
+            : $"{DeclarationTiers.Capitalised(DeclarationTiers.Declaration(holder, clones))}, or change the field's type.";
     }
 }

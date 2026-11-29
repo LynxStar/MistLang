@@ -19,7 +19,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0592"),
         Title: "Moving pattern source not an owner",
         Template: "'is owned' moves only an owned local, an owned parameter or a temporary; the tested value{scrutinee? '{scrutinee}'} is {kind}.",
-        Description: "A moving type pattern 'x is owned T name' moves the tested value into 'name' on a match, so the value must be one this body owns outright: an owned local, an owned parameter, or a temporary nothing else holds. A lease, 'this', a context binding or a selection between values reaches a value its holder keeps, and a field leaves its object only by an exchange, except in its type's own 'Drop()', which consumes the whole object and so may move a field with 'is owned' too. Test without 'owned' to lend the value instead, or clone it and move the clone.",
+        Description: "A moving type pattern 'x is owned T name' moves the tested value into 'name' on a match, so the value must be one this body owns outright: an owned local, an owned parameter, or a temporary nothing else holds. A lease, 'this', a context binding or a selection between values reaches a value its holder keeps, and a field leaves its object only by an exchange, except in its type's own 'Drop()', which consumes the whole object and so may move a field with 'is owned' too. Test without 'owned' to lend the value instead, or, where its type has a 'Clone()', clone it and move the clone.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

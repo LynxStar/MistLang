@@ -43,7 +43,7 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
                 break;
 
             case TierFault.LeaseField:
-                context.Report(ProgramAnalysisDiagnostics.LeaseField, at, [], new NameValue(site.Name), new EnumValue(site.Tier.Display));
+                context.Report(ProgramAnalysisDiagnostics.LeaseField, at, [], new NameValue(site.Name), new EnumValue(site.Tier.Display), new TextValue(LeaseFieldReason(site, context.Model.Clones)));
                 break;
 
             case TierFault.TierOnOrdinaryType:
@@ -61,7 +61,9 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
                 break;
 
             case TierFault.RefReturnOfOwnedValue:
-                context.Report(ProgramAnalysisDiagnostics.RefReturnOfOwnedValue, at, [], new NameValue(site.Name), DiagnosticSnapshot.Type(site.Type));
+                context.Report(
+                    ProgramAnalysisDiagnostics.RefReturnOfOwnedValue, at, [], new NameValue(site.Name), DiagnosticSnapshot.Type(site.Type),
+                    new TextValue(SlotMoveAnalyzer.Remedy(site.Type, context.Model.Clones)));
                 break;
 
             case TierFault.ResultNotOwned:
@@ -78,6 +80,11 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
         return type is ClassType derived && DisciplineAnalyzer.ObligationDiffers(derived, ordinary) is not null;
     }
 
+    internal static string LeaseFieldReason(DeclarationSite site, CloneDerivation clones)
+    {
+        return OwnedTypes.IsOwnedType(site.Type, clones) ? "a field of an owned type is owned" : $"'{TypeDisplay.Mist(site.Type)}' is an ordinary type, which takes no tier";
+    }
+
     internal static string ResultRemedy(DeclarationSite site)
     {
         return site.Kind == SiteKind.CastResult ? "write 'owned' among its modifiers, before 'implicit' or 'explicit'" : $"write 'owned {TypeDisplay.Mist(site.Type)}'";
@@ -87,7 +94,7 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
     {
         var remove = site.Tier.Tier == Tier.SlotBorrow ? "Write a bare 'ref' instead of 'borrowed ref'" : $"Remove '{site.Tier.Display}'";
 
-        return DeclarationTiers.Declarable(site.Type) ? $"{remove}, or declare '{DeclarationTiers.DeclaredName(site.Type)}' 'owned'{DeclarationTiers.AlsoNeeded(site.Type, clones)}." : $"{remove}.";
+        return DeclarationTiers.Declarable(site.Type) ? $"{remove}, or {DeclarationTiers.Declaration(site.Type, clones)}." : $"{remove}.";
     }
 
     private static string Display(SiteKind kind)

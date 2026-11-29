@@ -96,7 +96,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
             if(ChainedParameter(root) is { } chained)
             {
                 var argument = (Expression)root.Root;
-                JudgeArgument(context, tiers, argument, argument, chained);
+                JudgeArgument(context, tiers, argument, argument, chained, ((Constructor)root.Member!).ChainedConstructor);
             }
 
             if(root.Member is Method { DeclaredThisTier: { } declared } method && ReferenceEquals(root.Root, method.Body)
@@ -283,15 +283,15 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
     private static void JudgeArguments(AnalysisContext context, ThisTiers tiers, Expression call, object? node = null)
     {
-        var callee = CallArguments.Callee(node ?? call);
-
+        var method = CallArguments.Callee(node ?? call);
+        var callee = method ?? (object?)((node ?? call) as IndexExpression)?.Indexer;
         foreach(var pair in CallArguments.Of(node ?? call, context.Model.Clones) ?? [])
         {
-            JudgeArgument(context, tiers, call, pair.Argument, pair.Parameter, ForeignMembers.Is(callee) && pair.Taken is { IsRef: true, IsReadonly: true } ? callee : null);
+            JudgeArgument(context, tiers, call, pair.Argument, pair.Parameter, callee, ForeignMembers.Is(method) && pair.Taken is { IsRef: true, IsReadonly: true } ? method : null);
         }
     }
 
-    private static void JudgeArgument(AnalysisContext context, ThisTiers tiers, Expression call, Expression argument, Parameter parameter, Method? foreignRef = null)
+    private static void JudgeArgument(AnalysisContext context, ThisTiers tiers, Expression call, Expression argument, Parameter parameter, object? callee, Method? foreignRef = null)
     {
         if(PassedByBareRef(argument, parameter.Modifier, context.Model.Clones, context.RootOf(argument), foreignRef is not null) is var (kind, name))
         {
@@ -301,11 +301,23 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
             }
             else
             {
-                context.Report(ProgramAnalysisDiagnostics.OwnedPassedByRef, argument.Node, [argument], new EnumValue(kind), new NameValue(name), new NameValue(parameter.Name));
+                context.Report(
+                    ProgramAnalysisDiagnostics.OwnedPassedByRef, argument.Node, [argument], new EnumValue(kind), new NameValue(name), new NameValue(parameter.Name),
+                    new TextValue(BareRefRemedy(ForeignMembers.Is(callee), lease: kind == "lease")));
             }
         }
 
         JudgeLend(context, tiers, call, argument, parameter);
+    }
+
+    internal static string BareRefRemedy(bool foreign, bool lease = false)
+    {
+        return (foreign, lease) switch
+        {
+            (true, true) => "A .NET member's 'ref' parameter cannot take an owned value, and a lease has no location to lend, so write a Mist member that takes the value at the lease's own tier, and call it instead.",
+            (true, false) => "A .NET member's 'ref' parameter cannot take an owned value, so write a Mist member that does the same through a 'borrowed ref' parameter, and call it instead.",
+            _ => "Lend it as 'borrowed' to change it in place or as 'borrowed ref' to let the callee replace it, or pass it to an 'owned' parameter and take the replacement from an 'owned' return.",
+        };
     }
 
     /// <summary>

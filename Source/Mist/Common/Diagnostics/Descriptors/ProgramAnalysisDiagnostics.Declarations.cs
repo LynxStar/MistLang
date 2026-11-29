@@ -57,20 +57,20 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic LeaseField = new(
         DiagnosticNumber.Mint("MIST0558"),
         Title: "Lease tier on field",
-        Template: "Field '{field}' is written '{tier}'; a field is never a lease. Remove '{tier}': a field of an owned type is owned.",
-        Description: "A 'borrowed' or 'frozen' tier is a lease: a binding or parameter that refers to a value another place owns, for as long as a call or a block runs. A field outlives any such lease, so it cannot hold one. Remove the tier; every field of an owned type is owned without the keyword.",
+        Template: "Field '{field}' is written '{tier}'; a field is never a lease. Remove '{tier}': {reason}.",
+        Description: "A 'borrowed' or 'frozen' tier is a lease: a binding or parameter that refers to a value another place owns, for as long as a call or a block runs. A field outlives any such lease, so it cannot hold one. Remove the tier; a field of an owned type is owned without the keyword, and a field of an ordinary type takes no tier.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("field", SlotKind.Name), new Slot("tier", SlotKind.Enum)]);
+        Slots: [new Slot("field", SlotKind.Name), new Slot("tier", SlotKind.Enum), new Slot("reason", SlotKind.Text)]);
 
     public static readonly MistDiagnostic RefReturnOfOwnedValue = new(
         DiagnosticNumber.Mint("MIST0585"),
         Title: "Ref return of an owned value",
-        Template: "'{member}' cannot return '{type}' by reference: it would alias a location holding an owned value. Return it 'owned'.",
-        Description: "A 'ref' or 'readonly ref' result aliases a storage location, and a location holding an owned value is an owning slot: an alias to it carries no tier, so its caller could move the value out, or hold it while the owner replaces it. A 'ref' parameter of an owned value is refused for the same reason. Return the value 'owned', or lend the location through a 'borrowed ref' parameter.",
+        Template: "'{member}' cannot return '{type}' by reference: it would alias a location holding an owned value. Return it 'owned' instead, leaving its location filled. {remedy}",
+        Description: "A 'ref' or 'readonly ref' result aliases a storage location, and a location holding an owned value is an owning slot: an alias to it carries no tier, so its caller could move the value out, or hold it while the owner replaces it. A 'ref' parameter of an owned value is refused for the same reason. Return the value 'owned', taken out of its location by an exchange or copied where its type has a 'Clone()', or lend the location through a 'borrowed ref' parameter.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("member", SlotKind.Name), new Slot("type", SlotKind.Type)]);
+        Slots: [new Slot("member", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("remedy", SlotKind.Text)]);
 }

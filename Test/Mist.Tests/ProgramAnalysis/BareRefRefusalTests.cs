@@ -48,6 +48,7 @@ public sealed class BareRefRefusalTests
         Assert.Equal("MIST0509", diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
         Assert.Contains("Cannot pass lease 'x' to bare ref parameter 'x': a bare 'ref' carries no ownership", diagnostic.Message, StringComparison.Ordinal);
+        Assert.EndsWith(TierAnalyzer.BareRefRemedy(foreign: true, lease: true), diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -62,6 +63,21 @@ public sealed class BareRefRefusalTests
 
         Assert.Equal("MIST0509", diagnostic.Number.Value);
         Assert.Contains("Cannot pass owned binding 'y' to bare ref parameter 'x'", diagnostic.Message, StringComparison.Ordinal);
+        Assert.EndsWith(TierAnalyzer.BareRefRemedy(foreign: true), diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheAdviceForAnOwnedValuePassedByBareRefIsWhatItsCalleeCanTake(bool foreign)
+    {
+        var b = new LocalVariable("b", f.Box) { Ownership = OwnershipKind.Owned };
+        var body = HandBuiltModel.Block(Declare(b, Fresh(f.Box)), Pass("Keep", "ref", Ref(b, 37), native: foreign));
+
+        var diagnostic = Assert.Single(f.Analyze(new TierAnalyzer(), body));
+
+        Assert.Equal("MIST0509", diagnostic.Number.Value);
+        Assert.EndsWith(TierAnalyzer.BareRefRemedy(foreign), diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Theory]

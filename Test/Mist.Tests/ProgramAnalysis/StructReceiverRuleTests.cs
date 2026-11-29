@@ -385,6 +385,8 @@ public sealed class StructReceiverRuleTests
 
         Assert.Equal(expected, found.SingleOrDefault()?.Number.Value);
         Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+        Assert.All(found, diagnostic => Assert.EndsWith(
+            "Change its fields instead, or write a static member that takes the struct as a 'borrowed ref' parameter and leaves another value there.", diagnostic.Message, StringComparison.Ordinal));
     }
 
     [Theory]

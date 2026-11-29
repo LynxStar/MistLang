@@ -9,8 +9,9 @@ namespace Mist.ProgramAnalysis.Rules;
 /// <summary>
 /// Which operands an exchange operator may name (ownership-v3 Requirement 8.2 to 8.4), and for an owned value that each
 /// location it takes from or writes is an Owning_Slot (8.7, through <see cref="OwningSlots"/>) and that neither operand
-/// holds the other (<see cref="ExchangeDecision.Holds"/>, which reads a pattern variable as the place it binds). A location a
-/// readonly rule already refuses is left to it.
+/// holds the other (<see cref="ExchangeDecision.Holds"/>, which reads a pattern variable as the place it binds). A location
+/// <see cref="PositionDecision"/> refuses as readonly, a local the member may not reassign or a readonly reference, is not
+/// judged as an Owning_Slot.
 /// </summary>
 internal sealed class ExchangeAnalyzer : IProgramAnalyzer
 {

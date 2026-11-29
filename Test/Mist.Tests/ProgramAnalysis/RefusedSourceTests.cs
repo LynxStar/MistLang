@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -31,7 +30,6 @@ public sealed class RefusedSourceTests
         var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(scrutinee), new TypeTestPattern(HandBuiltModel.Node(), f.Engine, gear), f.Model.Type("Boolean"));
         var body = HandBuiltModel.Block(new IfStatement(test, HandBuiltModel.Block(Run(CallOn(Ref(gear), f.Rev, 37))), null));
 
-        Assert.False(LocalOwnership.For(body).RefusedSource(gear));
         Assert.Equal("MIST0231", f.Model.Analyze(new TierAnalyzer(), body).SingleOrDefault()?.Number.Value);
     }
 
@@ -47,7 +45,6 @@ public sealed class RefusedSourceTests
         var loop = new ForEachStatement(x, Ref(engines), HandBuiltModel.Block(Run(CallOn(Ref(x), f.Rev, 37))));
         var body = HandBuiltModel.Block(loop);
 
-        Assert.False(LocalOwnership.For(body).RefusedSource(x));
         Assert.Equal("MIST0231", f.Model.Analyze(new TierAnalyzer(), body).SingleOrDefault()?.Number.Value);
     }
 

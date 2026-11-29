@@ -29,7 +29,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
             var graph = context.GraphOf(root);
             var self = ThisPlaces.Root(root.Member, root.Root);
             var flow = new OwnershipFlow(context, tiers, DeclaringBlocks(root.Root), WithScopes.Of(root.Root, self), Parents(root.Root), LocalOwnership.For(root.Root),
-                self: self, handOuts: RefusedLeaves.For(root.Root, context), moving: PatternOwnershipAnalyzer.Moving(context, root));
+                self: self, handOuts: new HashSet<Expression>(RefusedLeaves.For(root.Root, context).Concat(HandOuts.Kept(root.Root, context)), ReferenceEqualityComparer.Instance), moving: PatternOwnershipAnalyzer.Moving(context, root));
             flow.Judge(graph, flow.Entry(root));
 
             foreach(var (returned, method) in UnownedReturns(context, root))

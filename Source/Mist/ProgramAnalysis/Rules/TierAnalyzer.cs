@@ -201,21 +201,26 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
             }
         }
 
-        var provided = holder switch
+        var (least, provided) = holder is null ? (null, ThisTiers.Source(context.MemberOf(at), context.RootOf(at), tiers)) : Selections(holder).Select(leaf => (leaf, leaf switch
         {
-            null => ThisTiers.Source(context.MemberOf(at), context.RootOf(at), tiers),
-            ThisExpression or FieldReferenceExpression => tiers.Provided(holder, context.MemberOf(at), context.RootOf(at)),
+            ThisExpression or FieldReferenceExpression => tiers.Provided(leaf, context.MemberOf(at), context.RootOf(at)),
             MemberAccessExpression { Member: FieldResult { Field: var field } } access when OwnedSlots.IsOwned(field, access.Receiver.Type)
-                => locals.Lends(holder),
-            _ => locals.Provided(holder),
-        };
+                => locals.Lends(leaf),
+            _ => locals.Provided(leaf),
+        })).MinBy(found => found.Item2);
 
         if(required > provided)
         {
+            var shown = receiver is null ? "this" : Display(least is null || ReferenceEquals(least, holder) ? receiver : least);
             context.Report(
                 ProgramAnalysisDiagnostics.ThisTierMismatch, at.Node, receiver is null ? [at] : [at, receiver],
-                new EnumValue(action), new NameValue(member), new EnumValue(ThisTiers.Display(required)), new TextValue($"the receiver '{(receiver is null ? "this" : Display(receiver))}'{because}"), new EnumValue(ThisTiers.Display(provided)));
+                new EnumValue(action), new NameValue(member), new EnumValue(ThisTiers.Display(required)), new TextValue($"the receiver '{shown}'{because}"), new EnumValue(ThisTiers.Display(provided)));
         }
+    }
+
+    private static IEnumerable<Expression> Selections(Expression holder)
+    {
+        return OwnershipAnalyzer.Unwrapped(holder) is SwitchExpression or CoalesceExpression ? OwnershipAnalyzer.Selected(holder) : [holder];
     }
 
     /// <summary>

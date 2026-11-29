@@ -40,11 +40,15 @@ internal sealed class LeaseViews
         return views.GetValueOrDefault(binding);
     }
 
-    public IEnumerable<Expression> Holders(Expression location, Func<LocalVariable, LocalReferenceExpression, Expression?>? alias = null)
+    public IEnumerable<IReadOnlyList<Expression>> Holders(Expression location, Func<LocalVariable, LocalReferenceExpression, Expression?>? alias = null)
     {
-        var current = OwnershipAnalyzer.Unwrapped(SlotBorrowArguments.Location(location));
-        var below = false;
-        var seen = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+        return Holders(OwnershipAnalyzer.Unwrapped(SlotBorrowArguments.Location(location)), below: false, [], alias);
+    }
+
+    private IEnumerable<IReadOnlyList<Expression>> Holders(
+        Expression current, bool below, IReadOnlyList<Expression> held, Func<LocalVariable, LocalReferenceExpression, Expression?>? alias)
+    {
+        var chain = held.ToList();
 
         while(true)
         {
@@ -55,25 +59,36 @@ internal sealed class LeaseViews
                     current = OwnershipAnalyzer.Unwrapped(receiver);
                     continue;
 
-                case LocalReferenceExpression { Local: var local } reference when below && seen.Add(local):
-                    yield return reference;
+                case LocalReferenceExpression { Local: var local } reference when below && !chain.OfType<LocalReferenceExpression>().Any(seen => ReferenceEquals(seen.Local, local)):
+                    chain.Add(reference);
                     if((Of(local) ?? alias?.Invoke(local, reference)) is not { } next)
                     {
+                        yield return chain;
                         yield break;
                     }
 
                     current = OwnershipAnalyzer.Unwrapped(next);
                     continue;
 
+                case Expression selection when below && ThisTiers.IsSelection(selection):
+                    foreach(var found in OwnershipAnalyzer.Selected(current).SelectMany(leaf => Holders(leaf, below, chain, alias)))
+                    {
+                        yield return found;
+                    }
+
+                    yield break;
+
                 case LocalReferenceExpression:
+                    yield return chain;
                     yield break;
 
                 default:
                     if(below)
                     {
-                        yield return current;
+                        chain.Add(current);
                     }
 
+                    yield return chain;
                     yield break;
             }
         }

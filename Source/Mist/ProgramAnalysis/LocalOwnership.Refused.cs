@@ -7,16 +7,11 @@ namespace Mist.ProgramAnalysis;
 
 internal sealed partial class LocalOwnership
 {
-    private readonly HashSet<LocalVariable> refusedSources = new(ReferenceEqualityComparer.Instance);
-
     /// <summary>
     /// An owned member a pattern binds apart from its parent, which <see cref="PatternRole.Member"/> refuses (MIST0591), counts
     /// as owned for its users.
     /// </summary>
-    public bool RefusedSource(LocalVariable local)
-    {
-        return refusedSources.Contains(local);
-    }
+    private readonly HashSet<LocalVariable> refusedSources = new(ReferenceEqualityComparer.Instance);
 
     private void Refuse(IReadOnlyList<object> nodes)
     {

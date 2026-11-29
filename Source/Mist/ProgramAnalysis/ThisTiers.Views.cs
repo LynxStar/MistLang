@@ -1,5 +1,4 @@
 using Mist.ProgramAnalysis.Refinements;
-using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -27,38 +26,12 @@ internal sealed partial class ThisTiers
             _ => null,
         };
 
-        return changed is not null && views.Holders(changed).ToList() is [_, _, ..] holders && IsSelf(holders[^1], receiver);
+        return changed is not null && views.Holders(changed).Any(holders => holders is [_, _, ..] && IsSelf(holders[^1], receiver));
     }
 
     private static bool IsStructHolder(Expression? holder)
     {
         return holder is not null && IsValue(Requirement.Unrefined(holder.Type));
-    }
-
-    public static bool ReachesSelf(Expression path, LocalVariable? receiver, LeaseViews views)
-    {
-        var current = OwnershipAnalyzer.Unwrapped(path);
-        var seen = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
-
-        while(true)
-        {
-            switch(current)
-            {
-                case MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder }:
-                    current = OwnershipAnalyzer.Unwrapped(holder);
-                    continue;
-
-                case FieldReferenceExpression { Field.Modifiers.IsStatic: false }:
-                    return receiver is null;
-
-                case LocalReferenceExpression { Local: var local } when !IsSelf(current, receiver) && seen.Add(local) && views.Of(local) is { } named:
-                    current = OwnershipAnalyzer.Unwrapped(named);
-                    continue;
-
-                default:
-                    return IsSelf(current, receiver);
-            }
-        }
     }
 
     private static Expression? SetterHolder(Expression target)
@@ -79,7 +52,7 @@ internal sealed partial class ThisTiers
         }
 
         var written = LeaseWrites.Of(node, member).Select(write => write.Location).Concat(Exchanges.Written(node));
-        return written.Where(location => views.Holders(location).ToList() is [_, _, ..] holders && IsSelf(holders[^1], receiver));
+        return written.Where(location => views.Holders(location).Any(holders => holders is [_, _, ..] && IsSelf(holders[^1], receiver)));
     }
 
     private static MemberType? DeclaringOf(object member)

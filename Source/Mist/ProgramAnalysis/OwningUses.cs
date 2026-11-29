@@ -27,11 +27,11 @@ internal sealed record OwningUse(Expression Value, UseKind Kind, string Destinat
 /// Each place in a body where a value is taken to be owned, so that what it names moves into its destination
 /// (ownership-v3 Requirements 2, 8.7 and 9): a binding, slot or replace that owns what it is given, an argument an
 /// <c>owned</c> or .NET parameter takes, a receiver <see cref="Consumers"/> consumes, a return, an element of an owned
-/// tuple, a tuple a deconstruction or spread takes apart, a value a <c>with</c> binding takes, and a scrutinee <c>is owned</c> moves. Locals whose tier is inferred count once inference has made them owned.
+/// tuple, a tuple a deconstruction or spread takes apart (unless <see cref="HandOuts.Kept"/> keeps it), a value a <c>with</c> binding takes, and a scrutinee <c>is owned</c> moves. Locals whose tier is inferred count once inference has made them owned.
 /// </summary>
 internal static class OwningUses
 {
-    public static IReadOnlyList<OwningUse> Of(object root, LocalOwnership locals, ThisTiers tiers, CloneDerivation clones)
+    public static IReadOnlyList<OwningUse> Of(object root, LocalOwnership locals, ThisTiers tiers, CloneDerivation clones, IReadOnlySet<Expression> kept)
     {
         var uses = new List<OwningUse>();
         var parents = OwnershipAnalyzer.Parents(root);
@@ -101,14 +101,14 @@ internal static class OwningUses
                     break;
             }
 
-            uses.AddRange(Deconstructions.Splits(node).Where(split => OwnedTypes.IsOwnedValue(split.Type, clones))
+            uses.AddRange(Deconstructions.Splits(node).Where(split => OwnedTypes.IsOwnedValue(split.Type, clones) && !kept.Contains(split))
                 .Select(split => new OwningUse(split, UseKind.Split, "the deconstruction that takes it apart")));
 
             if(CallArguments.Of(node, clones) is { } pairs)
             {
                 uses.AddRange(pairs.Where(pair => pair.Taken is { Ownership: OwnershipKind.Owned, IsRef: false })
                     .Select(pair => new OwningUse(pair.Argument, UseKind.Argument, pair.Converted ? "the copy its conversion makes" : $"owned parameter '{pair.Parameter.Name}'")));
-                uses.AddRange(OwnedDestinations.ConsumedSpreads(pairs)
+                uses.AddRange(OwnedDestinations.ConsumedSpreads(pairs).Where(spread => !kept.Contains(spread.Operand))
                     .Select(spread => new OwningUse(spread.Operand, UseKind.Split, "the call its spread fills")));
             }
         }

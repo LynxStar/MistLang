@@ -5,9 +5,9 @@ using Mist.ProgramModel.Model.Statements;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// The values a body's ownership flow, destinations and owned returns leave alone because another rule refuses them
-/// outright: a hand-out (<see cref="HandOuts"/>), a move out of an owning slot (<see cref="SlotMoves"/>), or a coalescing
-/// assignment used as a value.
+/// The leaves of a body that HandOutAnalyzer or ClrBoundaryAnalyzer (<see cref="HandOuts.For"/>), SlotMoveAnalyzer
+/// (<see cref="SlotMoves"/>) or PositionAnalyzer (a coalescing assignment used as a value) reports, which the ownership flow,
+/// destinations and owned returns read as unmoved.
 /// </summary>
 internal static class RefusedLeaves
 {

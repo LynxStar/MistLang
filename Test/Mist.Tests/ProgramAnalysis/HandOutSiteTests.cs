@@ -107,7 +107,54 @@ public sealed class HandOutSiteTests
 
         var found = f.Model.Analyze(new OwnershipAnalyzer(), body).Concat(f.Model.Analyze(new HandOutAnalyzer(), body)).ToList();
 
-        Assert.Equal(site is "deconstruction" or "spread filling an owned slot" ? ["MIST0227", "MIST0486"] : new[] { "MIST0486" }, found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal(["MIST0486"], found.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Theory]
+    [InlineData("deconstruction")]
+    [InlineData("spread")]
+    [InlineData("deconstructing assignment")]
+    public void AnOperandNoElementOfWhichIsHandedOutIsTakenApart(string form)
+    {
+        var pair = Tuple(f.Engine, f.Engine);
+        var whole = Local("whole", pair, OwnershipKind.Owned);
+        var a = new LocalVariable("a", f.Engine);
+        var b = new LocalVariable("b", f.Engine);
+        var take = Static("Take", f.Void, Declared("a", f.Engine, OwnershipKind.Owned), Declared("b", f.Engine, OwnershipKind.Owned));
+        var keep = Static("Keep", f.Void, Declared("whole", pair, OwnershipKind.Owned));
+        var spread = Ref(whole);
+        Statement[] split = form switch
+        {
+            "deconstruction" => [new TupleDeconstructionStatement([a, b], Ref(whole))],
+            "spread" => [Run(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), take),
+                [Spread(spread, 1), Spread(spread, 2)], f.Void, take, [f.Engine, f.Engine]))],
+            _ => [Declare(a, null), Declare(b, null), Run(Assign(Literal(pair, Ref(a), Ref(b)), Ref(whole)))],
+        };
+        var body = HandBuiltModel.Block([
+            Declare(whole, Literal(pair, New(f.Engine), New(f.Engine))), .. split,
+            Run(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), keep), [Ref(whole)], f.Void, keep, [pair]))]);
+
+        var found = f.Model.Analyze(new OwnershipAnalyzer(), body).Concat(f.Model.Analyze(new HandOutAnalyzer(), body));
+
+        Assert.Equal(["MIST0227"], found.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Fact]
+    public void ADeconstructingAssignmentHandsNothingOutSoItTakesItsOperandApart()
+    {
+        var pair = Tuple(f.Engine, f.Int32);
+        var whole = Local("whole", pair, OwnershipKind.Owned);
+        var s = new LocalVariable("s", shape);
+        var n = new LocalVariable("n", f.Int32);
+        var keep = Static("Keep", f.Void, Declared("whole", pair, OwnershipKind.Owned));
+        var body = HandBuiltModel.Block(
+            Declare(whole, Literal(pair, New(f.Engine), One())), Declare(s, null), Declare(n, null),
+            Run(Assign(Literal(Tuple(shape, f.Int32), Ref(s), Ref(n)), Ref(whole, 37))),
+            Run(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), keep), [Ref(whole)], f.Void, keep, [pair])));
+
+        var found = f.Model.Analyze(new OwnershipAnalyzer(), body).Concat(f.Model.Analyze(new HandOutAnalyzer(), body));
+
+        Assert.Equal(["MIST0227"], found.Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Fact]
@@ -123,7 +170,7 @@ public sealed class HandOutSiteTests
 
         var found = f.Model.Analyze(new OwnershipAnalyzer(), body).Concat(f.Model.Analyze(new HandOutAnalyzer(), body));
 
-        Assert.Equal(["MIST0227", "MIST0486"], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal("MIST0486", Assert.Single(found).Number.Value);
     }
 
     [Fact]

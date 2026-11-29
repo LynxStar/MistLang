@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -45,11 +46,11 @@ internal sealed partial class ThisTiers
     {
         if(call is InvocationExpression { Method: { } callee } invocation)
         {
-            if(invocation.Receiver is MemberAccessExpression { Receiver: var self } && IsSelf(self, receiver))
+            if(invocation.Receiver is MemberAccessExpression { Receiver: var self } && SelectsSelf(self, receiver))
             {
                 if((DropsReceiver(callee) ? ThisTier.Owned : Required(callee, receiver?.Type ?? held)) >= ThisTier.Borrowed)
                 {
-                    yield return self;
+                    yield return Leaves(self, leaf => IsSelf(leaf, receiver)).First();
                 }
             }
             else if(IsImplicit(invocation))
@@ -62,7 +63,7 @@ internal sealed partial class ThisTiers
             else if(ReceiverOf(invocation) is { } path && IsOwnedPath(path, receiver) && (OwnedSlots.IsOwnedValue(path.Type) || IsValue(path.Type))
                 && FromPath(Consumes(callee) ? ThisTier.Owned : PathDemand(callee, path.Type)) >= ThisTier.Borrowed)
             {
-                yield return path;
+                yield return OwnedLeaves(path, receiver).First();
             }
         }
 
@@ -70,11 +71,34 @@ internal sealed partial class ThisTiers
         {
             var demand = taken is { Ownership: OwnershipKind.Owned, IsRef: false } ? ThisTier.Owned : LendTier(parameter);
             var path = OwnershipAnalyzer.Unwrapped(argument);
-            if(demand >= ThisTier.Borrowed && ((IsSelf(argument, receiver) && (!IsValue(argument.Type) || OwnedSlots.IsOwnedValue(argument.Type)))
-                || (IsOwnedPath(path, receiver) && OwnedSlots.IsOwnedValue(path.Type))))
+            if(demand >= ThisTier.Borrowed && IsSelf(argument, receiver) && (!IsValue(argument.Type) || OwnedSlots.IsOwnedValue(argument.Type)))
             {
                 yield return argument;
             }
+            else if(demand >= ThisTier.Borrowed && IsOwnedPath(path, receiver) && OwnedSlots.IsOwnedValue(path.Type))
+            {
+                yield return OwnedLeaves(argument, receiver).First();
+            }
         }
+    }
+
+    private static IEnumerable<Expression> OwnedLeaves(Expression path, LocalVariable? receiver)
+    {
+        return Leaves(path, leaf => IsOwnedPath(leaf, receiver));
+    }
+
+    private static bool SelectsSelf(Expression path, LocalVariable? receiver)
+    {
+        return Leaves(path, leaf => IsSelf(leaf, receiver)).Any(leaf => IsSelf(leaf, receiver));
+    }
+
+    private static IEnumerable<Expression> Leaves(Expression path, Func<Expression, bool> kept)
+    {
+        return IsSelection(path) ? OwnershipAnalyzer.Selected(path).Where(kept) : [path];
+    }
+
+    internal static bool IsSelection(Expression expression)
+    {
+        return OwnershipAnalyzer.Unwrapped(expression) is SwitchExpression or CoalesceExpression && !IsValue(Requirement.Unrefined(expression.Type));
     }
 }

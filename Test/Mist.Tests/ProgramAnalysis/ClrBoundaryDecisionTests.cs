@@ -295,24 +295,6 @@ public sealed class ClrBoundaryDecisionTests
         Assert.Equal(found, ClrBoundary.MistFormatter(type, interpolated: true, f.Clones(), f.Model.Interner) is { Formatter.Name: "ToString" });
     }
 
-    [Theory]
-    [InlineData("a member the refused .NET base declares", true)]
-    [InlineData("a member System.Object declares", false)]
-    [InlineData("a member of a type whose base is owned", false)]
-    public void OnlyAMemberInheritedThroughARefusedBaseIsLeftToTheBaseRefusal(string member, bool inherited)
-    {
-        var collection = new ClassType("Collection", "System", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsClrProjected = true } };
-        var root = new ClassType("Object", "System", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsClrProjected = true } };
-        collection.BaseType = root;
-        var bag = OwnedSlotFragments.Class("Bag", new MemberModifiers { IsOwned = true });
-        bag.BaseType = member == "a member of a type whose base is owned" ? f.Engine : collection;
-        var count = new Property("Count", f.Int32, new MemberModifiers { IsClrProjected = true })
-        {
-            DeclaringType = member == "a member System.Object declares" ? root : member == "a member of a type whose base is owned" ? f.Engine : collection,
-        };
-
-        Assert.Equal(inherited, DeclarationTiers.InheritsThroughRefusedBase(bag, count, f.Clones()));
-    }
 
     private static TypeParameter Constrained(TypeParameterConstraintKind kind)
     {

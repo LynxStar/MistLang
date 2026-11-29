@@ -44,7 +44,7 @@ internal sealed class TierInferenceAnalyzer : IProgramAnalyzer
     {
         var takers = new Dictionary<Expression, OwningUse>(ReferenceEqualityComparer.Instance);
 
-        foreach(var use in OwningUses.Of(root, locals, new ThisTiers(), context.Model.Clones)
+        foreach(var use in OwningUses.Of(root, locals, new ThisTiers(), context.Model.Clones, HandOuts.Kept(root, context))
             .Where(use => use.Kind is UseKind.Store or UseKind.Argument or UseKind.Element or UseKind.Split or UseKind.Return))
         {
             foreach(var leaf in locals.Selected(use.Value).Prepend(use.Value))

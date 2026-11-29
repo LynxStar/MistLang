@@ -96,7 +96,7 @@ internal sealed class LeaseWrites
 
     public ReadingLease? Through(Expression location)
     {
-        return views.Holders(location, Aliased).OfType<LocalReferenceExpression>().Select(holder => Held(holder.Local)).FirstOrDefault(lease => lease is not null);
+        return views.Holders(location, Aliased).SelectMany(holders => holders).OfType<LocalReferenceExpression>().Select(holder => Held(holder.Local)).FirstOrDefault(lease => lease is not null);
     }
 
     private ReadingLease? Held(LocalVariable local)

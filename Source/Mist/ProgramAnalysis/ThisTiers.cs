@@ -110,7 +110,7 @@ internal sealed partial class ThisTiers
                 SwapExpression or ReplaceExpression when Exchanges.Written(node).Any(written => IsOwnedPath(written, receiver) || WritesSelf(written, receiver)) => ThisTier.Borrowed,
                 LocalDeclarationStatement declaration when RefBound(declaration) is { } bound && (IsOwnedPath(bound, receiver) || WritesSelf(bound, receiver)) => ThisTier.Borrowed,
                 LocalDeclarationStatement declaration when method.DeclaredThisTier is null && DeclaredLease(declaration, receiver) is { } leased => leased,
-                InvocationExpression { Method: { } callee } invocation when(invocation.Receiver is MemberAccessExpression { Receiver: var self } && IsSelf(self, receiver)) || IsImplicit(invocation)
+                InvocationExpression { Method: { } callee } invocation when(invocation.Receiver is MemberAccessExpression { Receiver: var self } && SelectsSelf(self, receiver)) || IsImplicit(invocation)
                     => Max(DropsReceiver(callee) ? ThisTier.Owned : Required(callee, receiver?.Type ?? method.DeclaringType), Lent(invocation, receiver)),
                 InvocationExpression { Method: { } callee } invocation when ReceiverOf(invocation) is { } path && IsOwnedPath(path, receiver)
                     && (OwnedSlots.IsOwnedValue(path.Type) || (IsValue(path.Type) && PathDemand(callee, path.Type) >= ThisTier.Borrowed))
@@ -592,6 +592,7 @@ internal sealed partial class ThisTiers
             FieldReferenceExpression { Field: var field } => OwnedSlots.IsOwned(field, field.DeclaringType),
             MemberAccessExpression { Receiver: var receiver, Member: FieldResult { Field: var field } }
                 => (OwnedSlots.IsOwned(field, receiver.Type) && IsSelf(receiver, self)) || ((OwnedSlots.IsOwned(field, receiver.Type) || IsValueHolder(receiver.Type)) && IsOwnedPath(receiver, self)),
+            _ when IsSelection(expression) => OwnershipAnalyzer.Selected(expression).Any(leaf => IsOwnedPath(leaf, self)),
             _ => false,
         };
     }

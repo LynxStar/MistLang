@@ -8,6 +8,7 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -24,8 +25,9 @@ internal sealed record HandOut(MistDiagnostic Descriptor, Expression? Value, IMi
 /// ownership-v3 Requirement 2: an Owned_Value is never bound, assigned, passed, returned, stored or captured where a
 /// Shared_Reference is expected, nor made the receiver of a member whose <c>this</c> is one (2.3). Each decision
 /// reads types only. A refused hand-out never runs, so it changes no state (2.4): <see cref="For"/> names the values
-/// the ownership flow leaves alone. A .NET-declared parameter or setter takes what it is given (11.1, which 2.6 puts first), and a .NET
-/// member called on an owned value is <see cref="ClrBoundary"/>'s refusal (11.2).
+/// the ownership flow leaves alone, and <see cref="Kept"/> the operands of the deconstructions and spreads that hand one of
+/// their elements out, which are therefore not taken apart. A .NET-declared parameter or setter takes what it is given
+/// (11.1, which 2.6 puts first), and a .NET member called on an owned value is <see cref="ClrBoundary"/>'s refusal (11.2).
 /// </summary>
 internal static class HandOuts
 {
@@ -120,6 +122,39 @@ internal static class HandOuts
 
             return refused;
         });
+    }
+
+    public static IReadOnlySet<Expression> Kept(object root, AnalysisContext context)
+    {
+        return FlowGraphs.Shared.KeptOf(root, body =>
+        {
+            var nodes = BodyWalker.DescendantsAndSelf(body).ToList();
+            var shared = Of(nodes, context).Where(found => ReferenceEquals(found.Descriptor, ProgramAnalysisDiagnostics.OwnedValueShared)).ToList();
+            var values = new HashSet<Expression>(shared.Select(found => found.Value).OfType<Expression>(), ReferenceEqualityComparer.Instance);
+            var about = new HashSet<Expression>(shared.Where(found => found.Value is null).SelectMany(found => found.About), ReferenceEqualityComparer.Instance);
+            var kept = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+
+            foreach(var node in nodes)
+            {
+                foreach(var operand in Split(node, values, about, context.Model.Clones))
+                {
+                    _ = kept.Add(operand);
+                    kept.UnionWith(OwnershipAnalyzer.Selected(operand));
+                }
+            }
+
+            return kept;
+        });
+    }
+
+    private static IEnumerable<Expression> Split(object node, HashSet<Expression> values, HashSet<Expression> about, CloneDerivation clones)
+    {
+        if(node is TupleDeconstructionStatement deconstruction)
+        {
+            return about.Contains(deconstruction.Initializer) ? [deconstruction.Initializer] : [];
+        }
+
+        return Deconstructions.Spreads(CallArguments.Of(node, clones) ?? []).Where(spread => spread.Slots.Any(slot => values.Contains(slot.Argument))).Select(spread => spread.Operand);
     }
 
     public static IEnumerable<HandOut> Of(IEnumerable<object> nodes, AnalysisContext context)

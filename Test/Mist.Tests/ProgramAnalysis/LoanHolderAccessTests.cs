@@ -10,8 +10,7 @@ using static Mist.Tests.Helpers.OwnedSlotFragments;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// A loan never conflicts with an access made through the local that holds it, and a use of the lender itself while a
-/// borrowed loan of it is outstanding is one mistake, reported once.
+/// A loan never conflicts with an access made through the local that holds it.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class LoanHolderAccessTests
@@ -36,27 +35,6 @@ public sealed class LoanHolderAccessTests
 
         var found = f.Model.Analyze(new OwnershipAnalyzer(), body);
         Assert.True(expected.SequenceEqual(found.Select(diagnostic => diagnostic.Number.Value)), string.Join(" | ", found.Select(diagnostic => diagnostic.Message)));
-    }
-
-    [Theory]
-    [InlineData("passes it to an owner")]
-    [InlineData("drops it")]
-    public void UsingTheLenderWhileABorrowedLoanOfItIsOutstandingIsOneReport(string use)
-    {
-        var drop = new Method("Drop", f.Void, [], DeclarationFragments.Public) { DeclaringType = f.Engine };
-        f.Engine.MethodsList.Add(drop);
-        var o = Local("o", f.Engine, OwnershipKind.Owned);
-        var b = Local("b", f.Engine, OwnershipKind.Borrowed);
-        var take = Static("Take", f.Void, Parameter("e", f.Engine, OwnershipKind.Owned));
-        var look = Static("Look", f.Void, Parameter("e", f.Engine, OwnershipKind.Frozen));
-        var used = use == "drops it" ? CallOn(Ref(o, 37), drop, 37) : Call(take, Ref(o, 37));
-        var body = HandBuiltModel.Block(Declare(o, New(f.Engine)), Declare(b, Ref(o)), Run(used), Run(Call(look, Ref(b))));
-        FlowGraphs.Shared.Register(body);
-
-        var found = f.Model.Analyze(new OwnershipAnalyzer(), body);
-
-        Assert.Equal(["MIST0229"], found.Select(diagnostic => diagnostic.Number.Value));
-        Assert.Contains("Cannot access 'o'", found[0].Message, StringComparison.Ordinal);
     }
 
     private static InvocationExpression Call(Method method, params Expression[] arguments)

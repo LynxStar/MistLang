@@ -400,11 +400,14 @@ internal sealed partial class OwnershipFlow(
         return self is not null && ReferenceEquals(local, self);
     }
 
+    // A with scope's installation belongs to the scope, not to the name (see ValuesOf), so a place settled after a move
+    // keeps naming the value a scope installed in it: a later move out of it is still the installed value's.
     private static State Settled(State state, Place place)
     {
         if(state.Moved.TryGetValue(place, out var moved))
         {
-            return state with { Moved = state.Moved.Remove(place), Values = state.Values.SetItem(place, [new Refresh(moved, place)]) };
+            var installed = (state.Values.GetValueOrDefault(place) ?? [place.Root]).Where(value => state.Installed.Values.Any(held => held.Contains(value)));
+            return state with { Moved = state.Moved.Remove(place), Values = state.Values.SetItem(place, [new Refresh(moved, place), .. installed]) };
         }
 
         return state;

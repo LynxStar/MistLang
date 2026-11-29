@@ -43,6 +43,11 @@ internal sealed partial class OwnershipFlow
         };
     }
 
+    /// <summary>
+    /// The loan an owning use of a place meets. A loan held by a local the place is reached through is that holder's own
+    /// access, so it never conflicts with it; and a borrowed loan of the place itself is judged where every such use first
+    /// reads the place (<see cref="JudgeRead"/>).
+    /// </summary>
     private string? LoanAccess(State state, Place place)
     {
         if(!Tracked(place))
@@ -67,7 +72,7 @@ internal sealed partial class OwnershipFlow
                 }
             }
 
-            foreach(var loan in LoansOutside(state, place.Via))
+            foreach(var loan in LoansOutside(state, place.Via).Where(loan => !(loan.Kind == Lease.Borrowed && candidate.Equals(place) && loan.Lender.Equals(place))))
             {
                 var reaches = loan.Kind is Lease.ReadonlyRef or Lease.Ref
                     ? values.Overlaps(ValuesOf(state.Values, loan.Lender))

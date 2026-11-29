@@ -25,12 +25,12 @@ internal sealed partial class ThisTiers
         {
             var written = node switch
             {
-                AssignmentExpression assignment => Deconstructions.Pairs(assignment).Select(pair => pair.Target).Where(target => IsOwnedPath(target, receiver) || Sets(target, receiver)),
-                CompoundAssignmentExpression compound when IsOwnedPath(compound.Target, receiver) || Sets(compound.Target, receiver) => [compound.Target],
-                SwapExpression or ReplaceExpression => Exchanges.Written(node).Where(location => IsOwnedPath(location, receiver)),
-                LocalDeclarationStatement declaration when RefBound(declaration) is { } bound && IsOwnedPath(bound, receiver) => [bound],
+                AssignmentExpression assignment => Deconstructions.Pairs(assignment).Select(pair => pair.Target).Where(target => IsOwnedLocation(target, receiver) || Sets(target, receiver)),
+                CompoundAssignmentExpression compound when IsOwnedLocation(compound.Target, receiver) || Sets(compound.Target, receiver) => [compound.Target],
+                SwapExpression or ReplaceExpression => Exchanges.Written(node).Where(location => IsOwnedLocation(location, receiver)),
+                LocalDeclarationStatement declaration when RefBound(declaration) is { } bound && IsOwnedLocation(bound, receiver) => [bound],
                 InvocationExpression or NewExpression => (CallArguments.Of(node, OwnedSlots.Clones) ?? [])
-                    .Where(pair => pair.Taken is { IsRef: true, IsReadonly: false } && Locations(SlotBorrowArguments.Location(pair.Argument), body).Any(location => IsOwnedPath(location, receiver)))
+                    .Where(pair => pair.Taken is { IsRef: true, IsReadonly: false } && Locations(SlotBorrowArguments.Location(pair.Argument), body).Any(location => IsOwnedLocation(location, receiver)))
                     .Select(pair => pair.Argument).Concat(Changing(node, receiver, held)),
                 _ => [],
             };
@@ -97,8 +97,18 @@ internal sealed partial class ThisTiers
         return IsSelection(path) ? OwnershipAnalyzer.Selected(path).Where(kept) : [path];
     }
 
-    internal static bool IsSelection(Expression expression)
+    /// <summary>
+    /// A selection of a value type yields a copy of the value it selects, but a reference read out of that copy is the
+    /// selected value's own, so a path through it continues into what it selects only where it is <paramref name="shared"/>:
+    /// below a reference-typed value on the path.
+    /// </summary>
+    internal static bool IsSelection(Expression expression, bool shared = false)
     {
-        return OwnershipAnalyzer.Unwrapped(expression) is SwitchExpression or CoalesceExpression && !IsValue(Requirement.Unrefined(expression.Type));
+        return OwnershipAnalyzer.Unwrapped(expression) is SwitchExpression or CoalesceExpression && (shared || Shares(expression));
+    }
+
+    internal static bool Shares(Expression value)
+    {
+        return !IsValue(Requirement.Unrefined(value.Type));
     }
 }

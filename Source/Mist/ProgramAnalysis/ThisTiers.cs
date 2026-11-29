@@ -105,10 +105,10 @@ internal sealed partial class ThisTiers
         {
             var demand = node switch
             {
-                AssignmentExpression assignment when Deconstructions.Pairs(assignment).Any(pair => IsOwnedPath(pair.Target, receiver) || Sets(pair.Target, receiver) || WritesSelf(pair.Target, receiver)) => ThisTier.Borrowed,
-                CompoundAssignmentExpression compound when IsOwnedPath(compound.Target, receiver) || Sets(compound.Target, receiver) || WritesSelf(compound.Target, receiver) => ThisTier.Borrowed,
-                SwapExpression or ReplaceExpression when Exchanges.Written(node).Any(written => IsOwnedPath(written, receiver) || WritesSelf(written, receiver)) => ThisTier.Borrowed,
-                LocalDeclarationStatement declaration when RefBound(declaration) is { } bound && (IsOwnedPath(bound, receiver) || WritesSelf(bound, receiver)) => ThisTier.Borrowed,
+                AssignmentExpression assignment when Deconstructions.Pairs(assignment).Any(pair => IsOwnedLocation(pair.Target, receiver) || Sets(pair.Target, receiver) || WritesSelf(pair.Target, receiver)) => ThisTier.Borrowed,
+                CompoundAssignmentExpression compound when IsOwnedLocation(compound.Target, receiver) || Sets(compound.Target, receiver) || WritesSelf(compound.Target, receiver) => ThisTier.Borrowed,
+                SwapExpression or ReplaceExpression when Exchanges.Written(node).Any(written => IsOwnedLocation(written, receiver) || WritesSelf(written, receiver)) => ThisTier.Borrowed,
+                LocalDeclarationStatement declaration when RefBound(declaration) is { } bound && (IsOwnedLocation(bound, receiver) || WritesSelf(bound, receiver)) => ThisTier.Borrowed,
                 LocalDeclarationStatement declaration when method.DeclaredThisTier is null && DeclaredLease(declaration, receiver) is { } leased => leased,
                 InvocationExpression { Method: { } callee } invocation when(invocation.Receiver is MemberAccessExpression { Receiver: var self } && SelectsSelf(self, receiver)) || IsImplicit(invocation)
                     => Max(DropsReceiver(callee) ? ThisTier.Owned : Required(callee, receiver?.Type ?? method.DeclaringType), Lent(invocation, receiver)),
@@ -202,7 +202,7 @@ internal sealed partial class ThisTiers
     private static ThisTier LendsLocation(object node, object body, LocalVariable? receiver)
     {
         return node is InvocationExpression or NewExpression && (CallArguments.Of(node, OwnedSlots.Clones) ?? [])
-            .Any(pair => pair.Taken is { IsRef: true, IsReadonly: false } && Locations(SlotBorrowArguments.Location(pair.Argument), body).Any(location => IsOwnedPath(location, receiver)))
+            .Any(pair => pair.Taken is { IsRef: true, IsReadonly: false } && Locations(SlotBorrowArguments.Location(pair.Argument), body).Any(location => IsOwnedLocation(location, receiver)))
             ? ThisTier.Borrowed
             : ThisTier.None;
     }
@@ -329,7 +329,7 @@ internal sealed partial class ThisTiers
         }
 
         var lent = BodyWalker.DescendantsAndSelf(body).SelectMany(node => LentPaths(node, receiver))
-            .Concat(BodyWalker.DescendantsAndSelf(body).OfType<LocalDeclarationStatement>().Select(RefBound).OfType<Expression>().Where(path => IsOwnedPath(path, receiver)))
+            .Concat(BodyWalker.DescendantsAndSelf(body).OfType<LocalDeclarationStatement>().Select(RefBound).OfType<Expression>().Where(path => IsOwnedLocation(path, receiver)))
             .Concat(LeasedPaths(body, method is not null && OwnershipAnalyzer.IsOwnDrop(method), receiver))
             .Concat(BodyWalker.DescendantsAndSelf(body).OfType<LocalDeclarationStatement>().Where(declaration => DeclaredLease(declaration, receiver) == ThisTier.Borrowed)
                 .SelectMany(declaration => OwnershipAnalyzer.Selected(declaration.Initializer!)).Select(OwnershipAnalyzer.Unwrapped).Where(path => IsOwnedPath(path, receiver)));
@@ -587,12 +587,23 @@ internal sealed partial class ThisTiers
 
     private static bool IsOwnedPath(Expression expression, LocalVariable? self = null)
     {
+        return IsOwnedPath(expression, self, Shares(expression));
+    }
+
+    private static bool IsOwnedLocation(Expression location, LocalVariable? self)
+    {
+        return IsOwnedPath(location, self, shared: false);
+    }
+
+    private static bool IsOwnedPath(Expression expression, LocalVariable? self, bool shared)
+    {
         return expression switch
         {
             FieldReferenceExpression { Field: var field } => OwnedSlots.IsOwned(field, field.DeclaringType),
             MemberAccessExpression { Receiver: var receiver, Member: FieldResult { Field: var field } }
-                => (OwnedSlots.IsOwned(field, receiver.Type) && IsSelf(receiver, self)) || ((OwnedSlots.IsOwned(field, receiver.Type) || IsValueHolder(receiver.Type)) && IsOwnedPath(receiver, self)),
-            _ when IsSelection(expression) => OwnershipAnalyzer.Selected(expression).Any(leaf => IsOwnedPath(leaf, self)),
+                => (OwnedSlots.IsOwned(field, receiver.Type) && IsSelf(receiver, self))
+                || ((OwnedSlots.IsOwned(field, receiver.Type) || IsValueHolder(receiver.Type)) && IsOwnedPath(receiver, self, shared || Shares(receiver))),
+            _ when IsSelection(expression, shared) => OwnershipAnalyzer.Selected(expression).Any(leaf => IsOwnedPath(leaf, self, shared)),
             _ => false,
         };
     }

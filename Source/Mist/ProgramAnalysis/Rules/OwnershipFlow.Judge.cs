@@ -406,6 +406,7 @@ internal sealed partial class OwnershipFlow
     {
         var member = context.MemberOf(invocation);
         if(invocation.Method is not { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false } method || member is null
+            || !(ThisTiers.DropsReceiver(method) || tiers.Required(method) == ThisTier.Owned)
             || !(ThisTiers.ReceiverOf(invocation) is { } receiver ? OwnershipAnalyzer.Unwrapped(receiver) is ThisExpression : CallOperands.OnThis(invocation)))
         {
             return;

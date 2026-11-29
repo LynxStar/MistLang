@@ -16,11 +16,11 @@ internal sealed partial class ReadonlyAnalyzer
 
             return root.Member switch
             {
-                Constructor constructor => new Frame(constructor, origins, modifiers, modifiers is { IsReadonly: true }, true, false, false),
-                Method method => new Frame(method, origins, modifiers, modifiers is { IsReadonly: true }, false, false, false),
+                Constructor constructor => new Frame(constructor, origins, modifiers, JudgedHere(modifiers), true, false, false),
+                Method method => new Frame(method, origins, modifiers, JudgedHere(modifiers), false, false, false),
                 Property property => new Frame(
-                    property, origins, modifiers, modifiers is { IsReadonly: true }, false, IsSetterBody(property.Setter, root.Root), false),
-                Indexer indexer => new Frame(indexer, origins, modifiers, modifiers is { IsReadonly: true }, false, false, false),
+                    property, origins, modifiers, JudgedHere(modifiers), false, IsSetterBody(property.Setter, root.Root), false),
+                Indexer indexer => new Frame(indexer, origins, modifiers, JudgedHere(modifiers), false, false, false),
                 _ => new Frame(root.Member, origins, modifiers, false, false, false, false),
             };
         }
@@ -36,9 +36,19 @@ internal sealed partial class ReadonlyAnalyzer
             };
         }
 
+        private static bool JudgedHere(MemberModifiers? modifiers)
+        {
+            return modifiers is { IsReadonly: true } && !JudgedByPurity(modifiers);
+        }
+
+        private static bool JudgedByPurity(MemberModifiers? modifiers)
+        {
+            return modifiers is { IsPure: true } or { IsLocal: true, IsReadonly: true };
+        }
+
         public Frame InsideReadonlyBlock()
         {
-            return this with { IsReadonly = true, Privileged = false, InReadonlyBlock = true };
+            return this with { IsReadonly = IsReadonly || !JudgedByPurity(Modifiers), Privileged = false, InReadonlyBlock = true };
         }
 
         public bool SuspendedPrivilege(Field field)

@@ -211,6 +211,41 @@ public sealed class OwnedProvenanceTests
         Assert.Same(viewed, Assert.IsType<CloneExpression>(OwnedProvenance.At(NoClones, OwnershipKind.Owned, viewed)).Source);
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("fields of one frozen local", true)]
+    [InlineData("a field of a frozen local and of a readonly ref parameter", true)]
+    [InlineData("a field of a frozen local and of an owned local", false)]
+    [InlineData("fields of one owned local", false)]
+    [InlineData("two frozen locals", true)]
+    public void AFieldReadOutOfASelectionIsALeaseOnlyWhereEverySelectedValueIsReachedThroughAView(string selected, bool cloned)
+    {
+        var gear = HandBuiltModel.OwnedClass("Gear");
+        gear.MethodsList.Add(new Method("Clone", gear, [], new MemberModifiers { IsOwned = true }) { DeclaringType = gear });
+        var position = MistStruct("Position");
+        var part = new Field("Part", gear, OwnershipKind.Unrestricted, default) { DeclaringType = position };
+        position.FieldsList.Add(part);
+        var holder = HandBuiltModel.OwnedClass("Holder");
+        var main = new Field("Main", gear, OwnershipKind.Unrestricted, default) { DeclaringType = holder };
+        var first = new Field("First", position, OwnershipKind.Unrestricted, default) { DeclaringType = holder };
+        var second = new Field("Second", position, OwnershipKind.Unrestricted, default) { DeclaringType = holder };
+        holder.FieldsList.AddRange([main, first, second]);
+        var readonlyRef = new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted);
+        var frozen = Named("c", holder, OwnershipKind.Frozen);
+        var owned = Named("o", holder, OwnershipKind.Owned);
+        var source = selected switch
+        {
+            "fields of one frozen local" => Read(Choice(Read(frozen, first), Read(frozen, second)), part),
+            "a field of a frozen local and of a readonly ref parameter" => Read(Choice(Read(frozen, first),
+                Read(new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("r", holder) { IsRef = true, IsReadonly = true, Parameter = new Parameter("r", holder, readonlyRef) }), second)), part),
+            "a field of a frozen local and of an owned local" => Read(Choice(Read(frozen, first), Read(owned, second)), part),
+            "fields of one owned local" => Read(Choice(Read(owned, first), Read(owned, second)), part),
+            _ => Read(Choice(frozen, Named("d", holder, OwnershipKind.Frozen)), main),
+        };
+
+        Assert.Equal(cloned, OwnedProvenance.At(NoClones, OwnershipKind.Owned, source) is CloneExpression);
+    }
+
     [Fact]
     [Trait("Tier", "1")]
     public void AStoreThroughARefLocalOfAnOwnedValueIsAStoreIntoTheOwnedSlotItAliases()
@@ -451,6 +486,23 @@ public sealed class OwnedProvenanceTests
 
         Assert.Equal(copied, bound is CloneExpression);
         Assert.Equal(!copied, ReferenceEquals(bound, value));
+    }
+
+    private static LocalReferenceExpression Named(string name, IMistType type, OwnershipKind tier)
+    {
+        return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable(name, type) { Ownership = tier });
+    }
+
+    private static MemberAccessExpression Read(Expression receiver, Field field)
+    {
+        return new MemberAccessExpression(HandBuiltModel.Node(), receiver, field.Name, field.Type, member: new FieldResult(field, receiver.Type, []));
+    }
+
+    private static SwitchExpression Choice(Expression left, Expression right)
+    {
+        return new SwitchExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(left.Type, 0), [
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), left.Type, null), null, left),
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), left.Type, null), null, right)], left.Type);
     }
 
     private static bool Clones(Expression bound)

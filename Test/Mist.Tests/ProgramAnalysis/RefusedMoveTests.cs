@@ -15,7 +15,7 @@ public sealed class RefusedMoveTests
 
     [Theory]
     [InlineData("a frozen lease of it", "MIST0229")]
-    [InlineData("a borrowed lease of it", "MIST0229 MIST0229")]
+    [InlineData("a borrowed lease of it", "MIST0229")]
     [InlineData("a field of it lent frozen", "MIST0234")]
     [InlineData("the receiver of the same call", "MIST0229")]
     [InlineData("a readonly ref view of it", "MIST0229")]

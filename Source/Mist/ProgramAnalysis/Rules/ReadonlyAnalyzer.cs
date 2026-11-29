@@ -15,7 +15,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// (readonly-contexts Requirement 11.13). Constructors can assign their instance fields and call readonly
 /// setters; a readonly setter can write its backing field. <see cref="Origins"/> also permits writes and
 /// local calls on owned values (purity Requirement 11). <see cref="PurityInference"/> alone supplies
-/// readonly/local promises.
+/// readonly/local promises. A body declared <c>pure</c> or <c>local readonly</c> is <see cref="PurityAnalyzer"/>'s, so
+/// its calls and writes are judged by purity and not here.
 /// </summary>
 internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 {

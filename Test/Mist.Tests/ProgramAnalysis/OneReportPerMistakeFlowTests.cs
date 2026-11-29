@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -33,6 +34,23 @@ public sealed class OneReportPerMistakeFlowTests
 
         var found = f.Model.Analyze(new OwnershipAnalyzer(), HandBuiltModel.Block(Declare(outer, New(f.Ticket)), loop));
         Assert.Equal(expected is null ? [] : [expected], found.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StoringAWithBindingInAnOuterOwnedLocalIsAMoveOfTheInstalledValueOnEveryPassOfALoop(bool loop)
+    {
+        var d = Local("d", f.Engine, OwnershipKind.Owned);
+        var x = new LocalVariable("x", f.Engine) { IsContextBound = true };
+        Statement store = Run(Assign(Ref(d), Ref(x, 37)));
+        var inside = loop ? new WhileStatement(Ref(Local("go", f.Model.Type("Boolean"))), HandBuiltModel.Block(store)) : store;
+        var body = HandBuiltModel.Block(Declare(d, New(f.Engine)), new WithBlockStatement(New(f.Engine), HandBuiltModel.Block(inside), x));
+
+        var found = f.Model.Analyze(new OwnershipAnalyzer(), body);
+
+        Assert.Contains(found, diagnostic => diagnostic.Number.Value == "MIST0479" && Assert.IsType<SourceRange>(diagnostic.Location).Offset == 37);
     }
 
     [Theory]

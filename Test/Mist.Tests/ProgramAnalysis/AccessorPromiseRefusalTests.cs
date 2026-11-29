@@ -12,20 +12,18 @@ public sealed class AccessorPromiseRefusalTests
     private const string ReadsMutable = "MIST0138";
     private const string CallsImpure = "MIST0139";
     private const string SetsProperty = "MIST0259";
-    private const string WritesInReadonly = "MIST0251";
-    private const string CallsChanging = "MIST0257";
 
     [Theory]
     [InlineData("pure-method-reads-a-local-readonly-indexer-of-a-frozen-input", null)]
-    [InlineData("pure-method-sets-a-local-indexer-of-a-frozen-input", Writes + " " + SetsProperty)]
+    [InlineData("pure-method-sets-a-local-indexer-of-a-frozen-input", Writes)]
     [InlineData("pure-method-sets-and-reads-a-local-indexer-it-owns", null)]
     [InlineData("pure-method-reads-a-local-readonly-indexer-through-an-unrestricted-input", CallsImpure)]
-    [InlineData("pure-method-reads-a-writing-getter-of-a-frozen-input", CallsImpure + " " + CallsChanging)]
+    [InlineData("pure-method-reads-a-writing-getter-of-a-frozen-input", CallsImpure)]
     [InlineData("pure-method-reads-a-writing-getter-it-owns", null)]
     [InlineData("pure-method-reads-a-local-readonly-getter-of-a-frozen-input", null)]
     [InlineData("pure-method-reads-a-local-readonly-getter-through-an-unrestricted-input", CallsImpure)]
     [InlineData("pure-method-sets-a-local-setter-it-owns", null)]
-    [InlineData("pure-method-sets-a-local-setter-of-a-frozen-input", Writes + " " + SetsProperty)]
+    [InlineData("pure-method-sets-a-local-setter-of-a-frozen-input", Writes)]
     [InlineData("readonly-method-reads-a-local-readonly-getter-through-an-unrestricted-input", null)]
     [InlineData("readonly-method-sets-a-local-setter-through-an-unrestricted-input", SetsProperty)]
     [InlineData("readonly-method-sets-a-local-setter-it-owns", null)]
@@ -47,9 +45,9 @@ public sealed class AccessorPromiseRefusalTests
     [Theory]
     [InlineData("pure-getter-reads-a-mutable-field", ReadsMutable, "pure property 'P'")]
     [InlineData("pure-getter-reads-a-static", ReadsMutable, "pure property 'P'")]
-    [InlineData("local-readonly-getter-writes-its-instance", Writes + " " + WritesInReadonly, "local readonly property 'P'")]
-    [InlineData("local-readonly-getter-of-a-local-property-writes-its-instance", Writes + " " + WritesInReadonly, "local readonly property 'P'")]
-    [InlineData("local-readonly-indexer-getter-writes-its-instance", Writes + " " + WritesInReadonly, "local readonly indexer")]
+    [InlineData("local-readonly-getter-writes-its-instance", Writes, "local readonly property 'P'")]
+    [InlineData("local-readonly-getter-of-a-local-property-writes-its-instance", Writes, "local readonly property 'P'")]
+    [InlineData("local-readonly-indexer-getter-writes-its-instance", Writes, "local readonly indexer")]
     [InlineData("local-setter-writes-a-static", Writes, "local property 'P'")]
     public void AnAccessorsBody_IsHeldToItsOwnPromise(string caseName, string expected, string scope)
     {

@@ -140,6 +140,24 @@ public sealed class OwnedThisReleaseTests
     }
 
     [Theory]
+    [InlineData(SubstructuralDiscipline.None, null, new string[0])]
+    [InlineData(SubstructuralDiscipline.None, ThisTier.Borrowed, new string[0])]
+    [InlineData(SubstructuralDiscipline.Relevant, ThisTier.ReadonlyRef, new string[0])]
+    [InlineData(SubstructuralDiscipline.Linear, ThisTier.Borrowed, new[] { "MIST0231" })]
+    [InlineData(SubstructuralDiscipline.Affine, ThisTier.Borrowed, new[] { "MIST0231" })]
+    public void OnlyADropThatConsumesItsReceiverIsRefusedToAMemberThatDoesNotOwnThis(SubstructuralDiscipline discipline, ThisTier? declared, string[] expected)
+    {
+        var job = HandBuiltModel.OwnedClass("Job");
+        job.Modifiers = job.Modifiers with { Discipline = discipline };
+        job.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = job, Body = HandBuiltModel.Block() });
+        var finish = Dropping(job, "this.Drop()", declared);
+
+        var found = f.Model.Analyze(new OwnershipAnalyzer(), finish.Body!, owner: job, member: finish);
+
+        Assert.Equal(expected, found.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Theory]
     [InlineData("this.Drop()")]
     [InlineData("Drop()")]
     public void AReadOfTheReceiverAfterItsDropIsAUseAfterDrop(string call)

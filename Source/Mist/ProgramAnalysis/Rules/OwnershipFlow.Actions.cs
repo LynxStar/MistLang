@@ -88,7 +88,7 @@ internal sealed partial class OwnershipFlow
     // end the installed value while the scope still reads it.
     private Place? InstalledHit(State state, Place place)
     {
-        return place.AncestorsAndSelf().FirstOrDefault(candidate => Installed(state, candidate)) ?? InstalledUnder(state, place, itself: false);
+        return place.AncestorsAndSelf().FirstOrDefault(candidate => Installed(state, candidate, whole: candidate.Equals(place))) ?? InstalledUnder(state, place, itself: false);
     }
 
     private Place? InstalledUnder(State state, Place place, bool itself, IReadOnlyDictionary<Field, FieldUse>? writes = null)
@@ -99,10 +99,14 @@ internal sealed partial class OwnershipFlow
             .FirstOrDefault(held => Installed(state, held));
     }
 
-    private bool Installed(State state, Place candidate)
+    /// <summary>
+    /// A member's clause binding is the value its caller's scope installed only as a whole (ownership-v3 20.1): a place under
+    /// it, or reached through it, is changed under the rules of the <c>borrowed</c> lease the binding is (20.4).
+    /// </summary>
+    private bool Installed(State state, Place candidate, bool whole = true)
     {
         return ValuesOf(state.Values, candidate).Any(value =>
-            (value is LocalVariable contextLocal && OwnershipAnalyzer.IsInstalledContext(contextLocal))
+            (value is LocalVariable contextLocal && OwnershipAnalyzer.IsInstalledContext(contextLocal) && (!contextLocal.IsClauseBound || (whole && candidate.IsRoot)))
             || state.Installed.Values.Any(installed => installed.Contains(value)));
     }
 

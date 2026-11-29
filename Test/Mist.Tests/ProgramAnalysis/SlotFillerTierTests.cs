@@ -286,11 +286,11 @@ public sealed class SlotFillerTierTests
 
     [Fact]
     [Trait("Tier", "1")]
-    public void ADefaultImplementationIsASlot()
+    public void ADefaultImplementationIsNoSlot()
     {
         var defaulted = new Method("Spin", f.Void, [], DeclarationFragments.Public) { DeclaringType = rev, Body = HandBuiltModel.Block() };
 
-        Assert.True(SlotFillers.IsSlot(defaulted));
+        Assert.False(SlotFillers.IsSlot(defaulted));
         Assert.True(SlotFillers.IsSlot(slot));
     }
 
@@ -337,7 +337,7 @@ public sealed class SlotFillerTierTests
     [InlineData("declared borrowed", false)]
     [InlineData("inferred borrowed", false)]
     [InlineData("declared owned on an ordinary type", false)]
-    [InlineData("declared owned for a slot with a default body", true)]
+    [InlineData("declared owned for a slot with a default body", false)]
     [InlineData("declared owned for a slot .NET declares", false)]
     public void AFillerOfAnOwnedTypeMayLendThisButNeverConsumeIt(string filler, bool refused)
     {

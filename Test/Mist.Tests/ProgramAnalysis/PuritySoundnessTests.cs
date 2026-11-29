@@ -96,10 +96,10 @@ public sealed class PuritySoundnessTests
     }
 
     [Fact]
-    public void AReadonlyBlockInsideAPureBody_IsReportedByThePurityAndTheReadonlyRules()
+    public void AReadonlyBlockInsideAPureBody_IsReportedOnce()
     {
         Assert.Equal(Writes, Assert.Single(Analyze("readonly-block-inside-a-pure-body")).Number.Value);
-        Assert.Equal("MIST0255", Assert.Single(Analyze("readonly-block-inside-a-pure-body-under-the-readonly-rules")).Number.Value);
+        Assert.Empty(Analyze("readonly-block-inside-a-pure-body-under-the-readonly-rules"));
     }
 
     private static IReadOnlyList<Diagnostic> Analyze(string fragment)

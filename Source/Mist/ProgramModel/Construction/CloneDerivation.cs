@@ -511,8 +511,7 @@ internal sealed class CloneDerivation
             if(!IsInMist(definition))
             {
                 return definition is StructType { IsRef: false } structType && !(structType.IsIntrinsic && !structType.Modifiers.IsReadonly)
-                    ? ((type as ConstructedType)?.TypeArguments.All(argument => Unchangeable(argument, visiting)) ?? true)
-                        && ImportedStorageUnchangeable(structType, type as ConstructedType, visiting)
+                    ? ArgumentsUnchangeable(structType, type as ConstructedType, visiting) && ImportedStorageUnchangeable(structType, type as ConstructedType, visiting)
                     : definition is { IsIntrinsic: true, Modifiers.IsReadonly: true } and not StructType;
             }
 
@@ -537,6 +536,21 @@ internal sealed class CloneDerivation
 
             return definition is StructType || world.subclasses.GetValueOrDefault(definition) is not { Count: > 0 } descendants
                 || descendants.TrueForAll(subclass => Unchangeable(Itself(subclass), visiting));
+        }
+
+        /// <summary>
+        /// A .NET struct's storage is not listed, so each type argument may reach it; a newtype a Mist source declares over an
+        /// intrinsic stores its listed storage and nothing of its arguments.
+        /// </summary>
+        private bool ArgumentsUnchangeable(StructType definition, ConstructedType? receiver, HashSet<string> visiting)
+        {
+            if(definition.CloneSource is not null && definition.DeclarationNode is not null)
+            {
+                var substitution = TypeSubstitution.ForReceiver(receiver);
+                return InstanceStorage.Of(definition).All(slot => Unchangeable(substitution.Apply(slot.Type, interner: null), visiting));
+            }
+
+            return receiver?.TypeArguments.All(argument => Unchangeable(argument, visiting)) ?? true;
         }
 
         /// <summary>

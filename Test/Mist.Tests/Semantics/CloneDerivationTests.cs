@@ -174,6 +174,22 @@ public sealed class CloneDerivationTests
     }
 
     [Theory]
+    [InlineData(true, nameof(CloneKind.Unchangeable))]
+    [InlineData(false, nameof(CloneKind.Refused))]
+    public void ANewtypeOverAnIntrinsicIsJudgedByItsStorageAndADotNetStructByItsTypeArguments(bool newtype, string expected)
+    {
+        var id = new StructType("Id<>", "Probe", new Scope(null), null, newtype ? DeclarationFragments.At<BodyTypeTypeDeclarationNode>() : null)
+        {
+            Modifiers = DeclarationFragments.Public with { IsIntrinsic = true, IsReadonly = true },
+            CloneSource = newtype ? int32 : null,
+        };
+        _ = DeclarationFragments.Parameter(id, id.Scope, "T");
+        Hold(id, "Value", int32);
+
+        Assert.Equal(expected, Judge(model.Interner.GetOrCreateConstructedType(id, [Style()])).Kind.ToString());
+    }
+
+    [Theory]
     [InlineData(false, false, nameof(CloneKind.Refused))]
     [InlineData(true, false, nameof(CloneKind.Refused))]
     [InlineData(true, true, nameof(CloneKind.Derived))]

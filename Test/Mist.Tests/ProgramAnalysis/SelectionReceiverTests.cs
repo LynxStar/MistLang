@@ -17,7 +17,8 @@ namespace Mist.Tests.ProgramAnalysis;
 /// <summary>
 /// A receiver that selects among several values, a coalesce or a switch, is each of them: a call, a setter or a field write
 /// through it needs every value it selects to provide the tier, and a member that changes one of its own fields through a
-/// selection needs borrowed of <c>this</c>, as it does through the field itself.
+/// selection needs borrowed of <c>this</c>, as it does through the field itself. A selection of structs is a copy, so only
+/// what is reached through a reference read out of it is a selected value's.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class SelectionReceiverTests
@@ -98,6 +99,76 @@ public sealed class SelectionReceiverTests
         Assert.Equal(expected, new ThisTiers().Inferred(f.Body(f.Rig, "Use", null, body)));
     }
 
+    [Theory]
+    [InlineData("coalesce", "frozen parameter", "MIST0570")]
+    [InlineData("switch", "frozen parameter", "MIST0570")]
+    [InlineData("coalesce", "readonly ref parameter", "MIST0570")]
+    [InlineData("switch", "readonly ref parameter", "MIST0570")]
+    [InlineData("coalesce", "frozen this", "MIST0232")]
+    [InlineData("switch", "frozen this", "MIST0232")]
+    [InlineData("coalesce", "owned local", "")]
+    [InlineData("switch", "owned local", "")]
+    public void AWriteBelowAReferenceReadOutOfASelectionOfStructsNeedsTheTierOfEveryValueItSelects(string form, string root, string expected)
+    {
+        var (holder, onThis, declarations) = Root(root);
+        var target = Access(Access(Gauges(form, holder), Edge), f.Rpm, 37);
+
+        var found = Judged(onThis, [.. declarations, Run(Assign(target, HandBuiltModel.Literal(f.Int32, 7L)))]);
+
+        Assert.Equal(expected.Split(' ', StringSplitOptions.RemoveEmptyEntries), found.Select(diagnostic => diagnostic.Number.Value).Order());
+    }
+
+    [Theory]
+    [InlineData("frozen parameter")]
+    [InlineData("readonly ref parameter")]
+    [InlineData("frozen this")]
+    public void AWriteIntoTheCopyASelectionOfStructsYieldsChangesNoValueItSelects(string root)
+    {
+        var (holder, onThis, declarations) = Root(root);
+        var target = Access(Gauges("switch", holder), Edge, 37);
+
+        var found = Judged(onThis, [.. declarations, Run(Assign(target, New(f.Engine)))]);
+
+        Assert.Empty(found);
+    }
+
+    [Theory]
+    [InlineData("a call below a selection of this's struct fields", ThisTier.Borrowed)]
+    [InlineData("a write below a selection of this's struct fields", ThisTier.Borrowed)]
+    [InlineData("a borrowed lend below a selection of this's struct fields", ThisTier.Borrowed)]
+    [InlineData("a call below a selection of an owned local's struct fields", ThisTier.None)]
+    public void AMemberThatChangesAReferenceReadOutOfASelectionOfItsStructFieldsNeedsBorrowed(string change, ThisTier expected)
+    {
+        var other = Local("o", f.Rig, OwnershipKind.Owned);
+        var bump = Static("Bump", f.Void, Parameter("e", f.Engine, OwnershipKind.Borrowed));
+        var edge = Access(Gauges("switch", change.EndsWith("owned local's struct fields", StringComparison.Ordinal) ? Ref(other) : This(f.Rig)), Edge);
+        Statement[] body = change switch
+        {
+            "a write below a selection of this's struct fields" => [Run(Assign(Access(edge, f.Rpm), HandBuiltModel.Literal(f.Int32, 7L)))],
+            "a borrowed lend below a selection of this's struct fields"
+                => [Run(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), bump), [edge], f.Void, bump, [f.Engine]))],
+            "a call below a selection of an owned local's struct fields" => [Declare(other, New(f.Rig)), Run(CallOn(edge, f.Rev))],
+            _ => [Run(CallOn(edge, f.Rev))],
+        };
+
+        Assert.Equal(expected, new ThisTiers().Inferred(f.Body(f.Rig, "Use", null, body)));
+    }
+
+    [Fact]
+    public void AGetterThatWritesBelowASelectionOfItsStructFieldsIsRefusedAtTheChange()
+    {
+        var getter = HandBuiltModel.Block(
+            Run(Assign(Access(Access(Gauges("switch", This(f.Rig)), Edge), f.Rpm, 37), HandBuiltModel.Literal(f.Int32, 7L))),
+            new ReturnStatement(HandBuiltModel.Literal(f.Int32, 1L), f.Int32));
+        var peek = new Property("Peek", f.Int32, DeclarationFragments.Public) { DeclaringType = f.Rig, Getter = new PropertyAccessor { Body = getter } };
+        f.Rig.PropertiesList.Add(peek);
+
+        using var entered = Entered();
+        var found = f.Model.Analyze(new TierAnalyzer(), getter, owner: f.Rig, member: peek);
+
+        Assert.Equal(["MIST0571"], found.Select(diagnostic => diagnostic.Number.Value));
+    }
+
     private (Expression Holder, bool OnThis, Statement[] Declarations) Root(string root)
     {
         switch(root)
@@ -155,6 +226,21 @@ public sealed class SelectionReceiverTests
 
         var arms = new[] { new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Int32, null), null, first), new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Int32, null), null, second) };
         return new SwitchExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(f.Int32, 1L), arms, f.Engine);
+    }
+
+    private Field Edge => f.Margin.FieldsList.Single();
+
+    private Expression Gauges(string form, Expression holder)
+    {
+        var first = Access(holder, f.Rig.FieldsList.Find(field => field.Name == "Left") ?? Hold(f.Rig, "Left", f.Margin));
+        var second = Access(holder, f.Rig.FieldsList.Find(field => field.Name == "Right") ?? Hold(f.Rig, "Right", f.Margin));
+        if(form == "coalesce")
+        {
+            return new CoalesceExpression(HandBuiltModel.Node(), first, second, f.Margin);
+        }
+
+        var arms = new[] { new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Int32, null), null, first), new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Int32, null), null, second) };
+        return new SwitchExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(f.Int32, 1L), arms, f.Margin);
     }
 
     private Property Settable()

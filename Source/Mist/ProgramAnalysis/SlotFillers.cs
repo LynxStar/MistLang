@@ -13,8 +13,9 @@ namespace Mist.ProgramAnalysis;
 /// <summary>
 /// The members of the program's Owned_Types that answer each abstract slot. Generic code calls a slot on a value of a
 /// type parameter constrained <c>owned</c>, <c>linear</c> or <c>affine</c>, and the whole program is compiled at once, so
-/// those members are every body such a call can run (ownership-v3 Requirement 5.1), with a default implementation's own body.
-/// Fillers on ordinary types never meet an Owned_Value (2.2), so they are not counted. A call counts only the
+/// those members are every body such a call can run (ownership-v3 Requirement 5.1). A slot with a default implementation is
+/// not one: 2.3 refuses its call on an Owned_Value, so no such call reaches a filler. Fillers on ordinary types never meet an
+/// Owned_Value (2.2), so they are not counted. A call counts only the
 /// fillers its receiver can be: those that satisfy a type parameter's discipline and closed constraints, or the receiver's own
 /// type, never an abstract one; and one that may change a struct in place needs writable storage, as the struct's own member
 /// does (<see cref="StructReceivers"/>).
@@ -87,7 +88,7 @@ internal sealed class SlotFillers
 
     public static bool IsSlot(Method method)
     {
-        return Definition(method) is { Modifiers.IsStatic: false, DeclaringType: AbstractType };
+        return Definition(method) is { Body: null, Modifiers.IsStatic: false, DeclaringType: AbstractType };
     }
 
     public static IEnumerable<(Method Slot, Method Filler)> Answers(ConcreteType type)

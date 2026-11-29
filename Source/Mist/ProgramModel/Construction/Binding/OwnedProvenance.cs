@@ -141,16 +141,28 @@ internal static class OwnedProvenance
 
     public static bool ThroughView(Expression source)
     {
-        var current = Unwrapped(source);
+        var root = HolderRoot(source);
+        return !ReferenceEquals(root, Unwrapped(source)) && IsView(root);
+    }
+
+    private static Expression HolderRoot(Expression path)
+    {
+        var current = Unwrapped(path);
 
         while(current is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver })
         {
             current = Unwrapped(receiver);
         }
 
-        return !ReferenceEquals(current, Unwrapped(source)) && current switch
+        return current;
+    }
+
+    private static bool IsView(Expression root)
+    {
+        return root switch
         {
-            LocalReferenceExpression { Local: var root } => root.Ownership == OwnershipKind.Frozen || root is { IsRef: true, IsReadonly: true } || root.Parameter is { Modifier: { IsRef: true, IsReadonly: true } },
+            SwitchExpression or CoalesceExpression => OwnershipAnalyzer.Selected(root).All(leaf => IsView(HolderRoot(leaf))),
+            LocalReferenceExpression { Local: var local } => local.Ownership == OwnershipKind.Frozen || local is { IsRef: true, IsReadonly: true } || local.Parameter is { Modifier: { IsRef: true, IsReadonly: true } },
             ThisExpression { DeclaredTier: ThisTier.Frozen or ThisTier.ReadonlyRef } => true,
             _ => false,
         };

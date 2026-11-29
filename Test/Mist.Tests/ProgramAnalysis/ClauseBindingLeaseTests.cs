@@ -159,6 +159,31 @@ public sealed class ClauseBindingLeaseTests
         Assert.Equal(expected is null ? [] : expected.Split(' '), f.Model.Analyze(new OwnershipAnalyzer(), member.Body!, owner: f.Counter, member: member).Select(diagnostic => diagnostic.Number.Value));
     }
 
+    [Theory]
+    [InlineData("lends the slot of a field of it", null)]
+    [InlineData("swaps a field of it with an owned local", null)]
+    [InlineData("lends its own slot", "MIST0479")]
+    [InlineData("swaps it with an owned local", "MIST0479")]
+    public void AClauseBindingIsTheInstalledValueOnlyAsAWhole(string use, string? expected)
+    {
+        var ctx = Clause(f.Rig);
+        var spare = Local("spare", f.Engine, OwnershipKind.Owned);
+        var other = Local("other", f.Rig, OwnershipKind.Owned);
+        var turn = Static("Turn", f.Void, Parameter("e", f.Engine, OwnershipKind.Borrowed, isRef: true));
+        var replace = Static("Replace", f.Void, Parameter("r", f.Rig, OwnershipKind.Borrowed, isRef: true));
+        Statement[] statements = use switch
+        {
+            "lends the slot of a field of it" => [Run(Pass(turn, Access(Ref(ctx), f.First, 37)))],
+            "swaps a field of it with an owned local" => [Declare(spare, New(f.Engine)), Run(new SwapExpression(HandBuiltModel.Node(), Access(Ref(ctx), f.First, 37), Ref(spare), f.Engine))],
+            "lends its own slot" => [Run(Pass(replace, Ref(ctx, 37)))],
+            _ => [Declare(other, New(f.Rig)), Run(new SwapExpression(HandBuiltModel.Node(), Ref(ctx, 37), Ref(other), f.Rig))],
+        };
+        var body = HandBuiltModel.Block(statements);
+        FlowGraphs.Shared.Register(body);
+
+        Assert.Equal(expected is null ? [] : [expected], f.Model.Analyze(new OwnershipAnalyzer(), body).Select(diagnostic => diagnostic.Number.Value));
+    }
+
     private IReadOnlyList<Diagnostic> Diagnose(Block body)
     {
         return [.. f.Model.Analyze(new OwnershipAnalyzer(), body), .. f.Model.Analyze(new TierAnalyzer(), body), .. f.Model.Analyze(new TierInferenceAnalyzer(), body)];

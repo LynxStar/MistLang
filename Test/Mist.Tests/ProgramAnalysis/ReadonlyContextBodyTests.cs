@@ -178,6 +178,32 @@ public sealed class ReadonlyContextBodyTests
         Assert.Equal(message is null ? [] : [message], findings.Select(finding => finding.Message));
     }
 
+    [Theory]
+    [InlineData("readonly", "MIST0259")]
+    [InlineData("pure", null)]
+    [InlineData("local readonly", null)]
+    public void APureOrLocalReadonlyBodyIsPuritysToJudgeAndNotTheReadonlyRules(string declared, string? expected)
+    {
+        var level = new Property("Level", integer, default)
+        {
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+            DeclaringType = counter,
+        };
+        var body = HandBuiltModel.Block(Run(Write(new ExtensionPropertyAccessExpression(HandBuiltModel.Node(37), Handed(), level, "CounterExtensions", integer))));
+        var modifiers = declared switch
+        {
+            "pure" => new MemberModifiers { IsReadonly = true, IsPure = true },
+            "local readonly" => new MemberModifiers { IsReadonly = true, IsLocal = true },
+            _ => new MemberModifiers { IsReadonly = true },
+        };
+        var method = new Method("Peek", integer, [], modifiers) { Body = body, DeclaringType = counter };
+
+        var findings = model.Analyze(new ReadonlyAnalyzer(), body, owner: counter, member: method);
+
+        Assert.Equal(expected is null ? [] : [expected], findings.Select(finding => finding.Number.Value));
+    }
+
     private IReadOnlyList<Diagnostic> Analyze(bool isReadonly, params Statement[] statements)
     {
         var body = HandBuiltModel.Block(statements);

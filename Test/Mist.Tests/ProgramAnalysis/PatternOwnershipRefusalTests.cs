@@ -350,7 +350,7 @@ public sealed class PatternOwnershipRefusalTests
 
     [Theory]
     [InlineData("a lease of a field", "MIST0234")]
-    [InlineData("a lease of a field under a lease", "MIST0229 MIST0229")]
+    [InlineData("a lease of a field under a lease", "MIST0229 MIST0234")]
     public void AHolderHandedOnUnderANestedPatternLeaseIsRefusedAtTheMove(string shape, string expected)
     {
         var spend = Static("Spend", f.Void, new Parameter("r", f.Rig, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Owned)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) });

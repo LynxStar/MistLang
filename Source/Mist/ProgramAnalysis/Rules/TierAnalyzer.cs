@@ -358,7 +358,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
     {
         var locals = LocalOwnership.For(context.RootOf(call) ?? call);
         if(required == ThisTier.None || !OwnedTypes.IsOwnedType(argument.Type, context.Model.Clones)
-            || (ThisTiers.IsValue(argument.Type) && !OwnedSlots.IsOwnedValue(argument.Type)))
+            || (ThisTiers.IsValue(Requirement.Unrefined(argument.Type)) && !OwnedSlots.IsOwnedValue(argument.Type)))
         {
             return;
         }

@@ -54,15 +54,15 @@ public sealed class PatternLeaseFlowTests
     }
 
     [Fact]
-    public void MovingTheLenderWhileThePatternLeaseIsLiveIsRefusedAsItsReadAndAsItsPass()
+    public void MovingTheLenderWhileThePatternLeaseIsLiveIsRefusedOnce()
     {
         var x = Local("x", f.Engine, OwnershipKind.Owned);
         var n = Local("n", f.Engine, infers: true);
 
-        var refused = Everything(Declare(x, New(f.Engine)), Test(Ref(x), n, Run(Pass(take, Ref(x, 37))), Run(CallOn(Ref(n), look))));
+        var refused = Assert.Single(Everything(Declare(x, New(f.Engine)), Test(Ref(x), n, Run(Pass(take, Ref(x, 37))), Run(CallOn(Ref(n), look)))));
 
-        Assert.Equal(["MIST0229", "MIST0229"], refused.Select(diagnostic => diagnostic.Number.Value));
-        Assert.All(refused, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+        Assert.Equal("MIST0229", refused.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
     }
 
     [Theory]
@@ -196,17 +196,17 @@ public sealed class PatternLeaseFlowTests
     }
 
     [Fact]
-    public void MovingTheLenderInASwitchArmsGuardIsRefusedAsItsReadAndAsItsPass()
+    public void MovingTheLenderInASwitchArmsGuardIsRefusedOnce()
     {
         var x = Local("x", f.Engine, OwnershipKind.Owned);
         var n = Local("n", f.Engine, infers: true);
         var k = Local("k", f.Int32);
         var arm = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Engine, n), Pass(grab, Ref(x, 37)), Pass(peek, Ref(n)));
 
-        var refused = Everything(Declare(x, New(f.Engine)), Declare(k, new SwitchExpression(HandBuiltModel.Node(), Ref(x), [arm], f.Int32)));
+        var refused = Assert.Single(Everything(Declare(x, New(f.Engine)), Declare(k, new SwitchExpression(HandBuiltModel.Node(), Ref(x), [arm], f.Int32))));
 
-        Assert.Equal(["MIST0229", "MIST0229"], refused.Select(diagnostic => diagnostic.Number.Value));
-        Assert.All(refused, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+        Assert.Equal("MIST0229", refused.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
     }
 
     [Fact]

@@ -44,11 +44,16 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
             {
                 switch(node)
                 {
-                    case AssignmentExpression { IsCoalescing: false } assignment when Exchanges.TakeOf(assignment) is null:
+                    case AssignmentExpression assignment when Exchanges.TakeOf(assignment) is null:
                         var writes = Writes(assignment.Value, tiers, []);
                         foreach(var (target, _) in Deconstructions.Pairs(assignment))
                         {
                             Judge(context, assignment, target, writes, referent);
+                        }
+
+                        if(assignment.IsCoalescing)
+                        {
+                            break;
                         }
 
                         if(EndedValues.EndsProperty(assignment, root.Member) && !(parents.TryGetValue(assignment, out var statement) && statement is ExpressionStatement))
@@ -156,10 +161,13 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
 
             foreach(var pair in CallArguments.Of(node, OwnedSlots.Clones) ?? [])
             {
-                if(pair.Taken is { IsRef: true, IsReadonly: false }
-                    || (pair.Taken.Ownership is OwnershipKind.Owned && OwnershipAnalyzer.Unwrapped(pair.Argument) is LocalReferenceExpression))
+                if(pair.Taken is { IsRef: true, IsReadonly: false })
                 {
                     writes.Add(new WrittenPath(pair.Argument, null, Inclusive: true, $"the call that takes '{pair.Parameter.Name}'"));
+                }
+                else if(pair.Taken.Ownership is OwnershipKind.Owned && MovedLocal(pair.Argument) is { } moved)
+                {
+                    writes.Add(new WrittenPath(moved, null, Inclusive: true, $"the call that takes '{pair.Parameter.Name}'"));
                 }
                 else if(pair.Taken is { IsRef: false, Ownership: OwnershipKind.Borrowed })
                 {
@@ -169,6 +177,17 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
         }
 
         return writes;
+    }
+
+    private static Expression? MovedLocal(Expression argument)
+    {
+        var moved = OwnershipAnalyzer.Unwrapped(argument);
+        if(moved is CloneExpression clone && LocalOwnership.IsElided(clone))
+        {
+            moved = OwnershipAnalyzer.Unwrapped(clone.Source);
+        }
+
+        return moved as LocalReferenceExpression;
     }
 
     private static IEnumerable<WrittenPath> Setter(Expression target, ThisTiers tiers)

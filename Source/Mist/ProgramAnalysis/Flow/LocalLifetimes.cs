@@ -422,9 +422,9 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: ReplaceExpression replace }:
-                if(Source(replace.Value, state) is { } replacing)
+                foreach(var (owner, at) in Replacing(replace, state))
                 {
-                    yield return (replacing, false, replace.Value);
+                    yield return (owner, false, at);
                 }
 
                 if(owners.TargetOf(replace.Slot) is { } slot && state.ContainsKey(slot))
@@ -526,6 +526,16 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
                 break;
         }
+    }
+
+    private IEnumerable<(object Owner, Expression At)> Replacing(ReplaceExpression replace, Holdings state)
+    {
+        if(!LifetimeOwners.IsRelevantParameter(replace.Value.Type))
+        {
+            return Moves(replace.Value, state);
+        }
+
+        return Source(replace.Value, state) is { } whole ? [(whole, replace.Value)] : [];
     }
 
     private static bool Keeps(Expression target)

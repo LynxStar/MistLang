@@ -51,6 +51,38 @@ public sealed class StaleTargetTests
     }
 
     [Fact]
+    public void AStoreIsRefusedWhenAnElidedCloneHandsItsReceiverAwayAndAdmittedWhenTheCloneIsMade()
+    {
+        var eat = Static("Eat", f.Int32, Parameter("e", f.Engine, OwnershipKind.Owned));
+        var g = Local("g", f.Engine, infers: true);
+        var elided = f.Body(session, "Elided", null, Declare(g, New(f.Engine)), Run(Assign(Access(Ref(g), f.Rpm), Call(eat, Pending(g)))));
+        var p = Bound(Parameter("p", f.Engine, OwnershipKind.Borrowed));
+        var y = Local("y", f.Engine, infers: true);
+        var made = f.Body(session, "Made", null,
+            Declare(y, new CloneExpression(HandBuiltModel.Node(), Ref(p)) { PendingInto = y }), Run(Assign(Access(Ref(y), f.Rpm), Call(eat, Pending(y)))), Run(CallOn(Ref(y), f.Rev)));
+
+        FlowGraphs.Shared.Register(elided.Body!);
+        FlowGraphs.Shared.Register(made.Body!);
+
+        var refused = Assert.Single(Stale(elided));
+        Assert.Equal("MIST0587", refused.Number.Value);
+        Assert.Contains("'g.Rpm' is reached through 'g', which the call that takes 'e' replaces", refused.Message, StringComparison.Ordinal);
+        Assert.Empty(Stale(made));
+    }
+
+    [Fact]
+    public void ACoalescingStoreIsRefusedWhenItsValueEndsTheReceiverAndAdmittedWhenTheValueIsFresh()
+    {
+        var eat = Static("Eat", f.Int32, Parameter("e", f.Engine, OwnershipKind.Owned));
+        var o = Local("o", f.Engine, OwnershipKind.Owned);
+        var ending = f.Body(session, "Ending", null, Declare(o, New(f.Engine)), Run(Filling(Access(Ref(o), f.Rpm), Call(eat, Ref(o)))));
+        var fresh = f.Body(session, "Fresh", null, Declare(o, New(f.Engine)), Run(Filling(Access(Ref(o), f.Rpm), HandBuiltModel.Literal(f.Int32, 1))), Run(Call(eat, Ref(o))));
+
+        Assert.Equal("MIST0587", Assert.Single(Stale(ending)).Number.Value);
+        Assert.Empty(Stale(fresh));
+    }
+
+    [Fact]
     public void ALocalFunctionWritesWhatItsBodyWrites()
     {
         var local = new Method("L", f.Int32, [], default) { Body = HandBuiltModel.Block(Run(Assign(Access(This(session), next), New(session)))) };
@@ -256,6 +288,16 @@ public sealed class StaleTargetTests
 
         Assert.Contains(Constructed(Run(replace), Run(Assign(Read(next), New(session)))), found => found.Number.Value == "MIST0222");
         Assert.DoesNotContain(Constructed(Run(Assign(Read(next), New(session))), Run(replace)), found => found.Number.Value == "MIST0222");
+    }
+
+    private static CloneExpression Pending(LocalVariable from)
+    {
+        return new CloneExpression(HandBuiltModel.Node(), Ref(from)) { PendingFrom = from };
+    }
+
+    private AssignmentExpression Filling(Expression target, Expression value)
+    {
+        return new AssignmentExpression(HandBuiltModel.Node(), target, value, f.Int32, isCoalescing: true);
     }
 
     private IReadOnlyList<Diagnostic> Stale(Method member)

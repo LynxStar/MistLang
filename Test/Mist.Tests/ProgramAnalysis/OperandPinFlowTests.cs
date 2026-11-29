@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.OwnedSlotFragments;
@@ -15,7 +16,8 @@ namespace Mist.Tests.ProgramAnalysis;
 /// <summary>
 /// An operand already evaluated for a call is pinned until the call runs (ownership-v3 Requirement 7), so a later operand
 /// that writes or replaces the pinned place, directly or through a <c>ref</c> local naming it, is refused, as is a later
-/// argument of a construction that moves its holder; a sibling place stays free.
+/// argument of a construction that moves its holder; a sibling place stays free. An accessor's receiver is pinned until
+/// the accessor runs (Requirement 20.2), against an ending or a replacement of it or of a holder on its path.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class OperandPinFlowTests
@@ -25,6 +27,12 @@ public sealed class OperandPinFlowTests
     private readonly Method num;
     private readonly Method count;
     private readonly LocalVariable r;
+    private readonly Property load;
+    private readonly Property power;
+    private readonly Indexer slot;
+    private readonly Method takeRig;
+    private readonly Method lendRig;
+    private readonly Method peekRig;
 
     public OperandPinFlowTests()
     {
@@ -32,6 +40,145 @@ public sealed class OperandPinFlowTests
         num = Static("Num", f.Int32, Tiered("e", f.Engine, OwnershipKind.Frozen));
         count = Static("Count", f.Int32, Tiered("n", f.Int32, OwnershipKind.Unrestricted));
         r = Local("r", f.Rig);
+        load = Settable(f.Rig, "Load");
+        power = Settable(f.Engine, "Power");
+        slot = new Indexer(f.Int32, [Tiered("i", f.Int32, OwnershipKind.Unrestricted)], DeclarationFragments.Public)
+        {
+            DeclaringType = f.Rig,
+            Getter = new PropertyAccessor { Body = HandBuiltModel.Block() },
+            Setter = new PropertyAccessor { Body = HandBuiltModel.Block() },
+        };
+        f.Rig.IndexersList.Add(slot);
+        takeRig = Static("TakeRig", f.Int32, Tiered("r", f.Rig, OwnershipKind.Owned));
+        lendRig = Static("LendRig", f.Int32, Tiered("r", f.Rig, OwnershipKind.Borrowed));
+        peekRig = Static("PeekRig", f.Int32, Tiered("r", f.Rig, OwnershipKind.Frozen));
+    }
+
+    [Theory]
+    [InlineData("a property set")]
+    [InlineData("an indexer set")]
+    [InlineData("an indexer read")]
+    [InlineData("a compound assignment")]
+    public void AnAccessorsReceiverIsNotMovedByALaterOperand(string form)
+    {
+        var found = Flow(Declare(r, New(f.Rig)), Run(Accessing(form, Pass(takeRig, Ref(r, 37)))));
+
+        AssertPinnedAt37(found);
+        Assert.Contains(form.Contains("indexer", StringComparison.Ordinal) ? "the arguments of 'this[]'" : "the arguments of 'Load'", found[0].Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("a property set")]
+    [InlineData("an indexer set")]
+    [InlineData("an indexer read")]
+    [InlineData("a compound assignment")]
+    public void AnAccessorsReceiverIsNotReplacedByALaterOperand(string form)
+    {
+        var later = Pass(peekRig, new ReplaceExpression(HandBuiltModel.Node(), Ref(r, 37), New(f.Rig), f.Rig));
+
+        AssertPinnedAt37(Flow(Declare(r, New(f.Rig)), Run(Accessing(form, later))));
+    }
+
+    [Theory]
+    [InlineData("a property set")]
+    [InlineData("an indexer set")]
+    [InlineData("an indexer read")]
+    [InlineData("a compound assignment")]
+    public void AnAccessorsReceiverMayBeLentOrLeftAloneByALaterOperand(string form)
+    {
+        var other = Local("o", f.Rig);
+
+        Assert.Empty(Flow(Declare(r, New(f.Rig)), Run(Accessing(form, Pass(lendRig, Ref(r))))));
+        Assert.Empty(Flow(Declare(r, New(f.Rig)), Run(Accessing(form, Pass(peekRig, Ref(r))))));
+        Assert.Empty(Flow(Declare(r, New(f.Rig)), Declare(other, New(f.Rig)), Run(Accessing(form, Pass(takeRig, Ref(other))))));
+    }
+
+    [Theory]
+    [InlineData("a property set")]
+    [InlineData("an indexer set")]
+    [InlineData("an indexer read")]
+    [InlineData("a compound assignment")]
+    public void AnAccessorsHoldEndsWhereItRunsSoALaterStatementMayMoveTheReceiver(string form)
+    {
+        Assert.Empty(Flow(Declare(r, New(f.Rig)), Run(Accessing(form, HandBuiltModel.Literal(f.Int32, 1))), Run(Pass(takeRig, Ref(r)))));
+    }
+
+    [Fact]
+    public void AHolderOnAnAccessorsPathIsEndedByAMoveOrByACallThatWritesTheHeldField()
+    {
+        var swap = f.Body(f.Rig, "Swap", ThisTier.Borrowed, Run(Assign(Access(This(f.Rig), f.First), New(f.Engine))));
+        var touch = f.Body(f.Rig, "Touch", ThisTier.Borrowed, Run(Assign(Access(This(f.Rig), f.Second), New(f.Engine))));
+
+        AssertPinnedAt37(Flow(Declare(r, New(f.Rig)), Run(Assign(Set(Access(Ref(r), f.First), power), Pass(takeRig, Ref(r, 37))))));
+        AssertPinnedAt37(Flow(Declare(r, New(f.Rig)), Run(Assign(Set(Access(Ref(r), f.First), power), CallOn(Ref(r, 37), swap)))));
+        Assert.Empty(Flow(Declare(r, New(f.Rig)), Run(Assign(Set(Access(Ref(r), f.First), power), CallOn(Ref(r), touch)))));
+        Assert.Empty(Flow(Declare(r, New(f.Rig)), Run(Assign(Set(Access(Ref(r), f.First), power), Pass(lendRig, Ref(r))))));
+    }
+
+    [Fact]
+    public void AnAccessorsReceiverIsHeldThroughARefLocalThatNamesIt()
+    {
+        var alias = new LocalVariable("a", f.Rig) { IsRef = true };
+
+        var found = Flow(Declare(r, New(f.Rig)), Declare(alias, Ref(r)), Run(Assign(Set(Ref(alias), load), Pass(takeRig, Ref(r, 37)))));
+
+        Assert.Contains(found, diagnostic => diagnostic.Number.Value == "MIST0579" && Assert.IsType<SourceRange>(diagnostic.Location).Offset == 37);
+    }
+
+    [Fact]
+    public void AnOrdinaryReceiverIsNotHeld()
+    {
+        var size = Settable(f.Counter, "Size");
+        var k = Local("k", f.Counter);
+
+        Assert.Empty(Flow(Declare(k, New(f.Counter)), Run(Assign(Set(Ref(k), size), Pass(count, Access(Assign(Ref(k), New(f.Counter)), f.Count))))));
+    }
+
+    [Fact]
+    public void AValueTypedReceiverIsEndedOnlyByAMove()
+    {
+        var cell = HandBuiltModel.Struct("Cell");
+        cell.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear, Accessibility = Accessibility.Public };
+        var level = Settable(cell, "Level");
+        var c = Local("c", cell);
+        var takeCell = Static("TakeCell", f.Int32, Tiered("c", cell, OwnershipKind.Owned));
+        var peekCell = Static("PeekCell", f.Int32, Tiered("c", cell, OwnershipKind.Frozen));
+
+        AssertPinnedAt37(Flow(Declare(c, New(cell)), Run(Assign(Set(Ref(c), level), Pass(takeCell, Ref(c, 37))))));
+        Assert.Empty(Flow(Declare(c, New(cell)), Run(Assign(Set(Ref(c), level), Pass(peekCell, new ReplaceExpression(HandBuiltModel.Node(), Ref(c), New(cell), cell))))));
+    }
+
+    private Expression Accessing(string form, Expression later)
+    {
+        return form switch
+        {
+            "a property set" => Assign(Set(Ref(r), load), later),
+            "an indexer set" => Assign(Indexed(Ref(r), HandBuiltModel.Literal(f.Int32, 0)), later),
+            "an indexer read" => Pass(Static("Use", f.Int32, Tiered("n", f.Int32, OwnershipKind.Unrestricted)), Indexed(Ref(r), later)),
+            _ => new CompoundAssignmentExpression(HandBuiltModel.Node(), Set(Ref(r), load), BinaryOperatorKind.Add, later, f.Int32, null, IncrementForm.None),
+        };
+    }
+
+    private IndexExpression Indexed(Expression receiver, Expression index)
+    {
+        return new IndexExpression(HandBuiltModel.Node(), receiver, index, f.Int32) { Indexer = slot };
+    }
+
+    private static MemberAccessExpression Set(Expression receiver, Property property)
+    {
+        return new MemberAccessExpression(HandBuiltModel.Node(), receiver, property.Name, property.Type, member: new PropertyResult(property, receiver.Type, []));
+    }
+
+    private Property Settable(ProgramModel.Model.Types.ConcreteType holder, string name)
+    {
+        var property = new Property(name, f.Int32, DeclarationFragments.Public)
+        {
+            DeclaringType = holder,
+            Getter = new PropertyAccessor { Body = HandBuiltModel.Block() },
+            Setter = new PropertyAccessor { Body = HandBuiltModel.Block() },
+        };
+        holder.PropertiesList.Add(property);
+        return property;
     }
 
     [Theory]

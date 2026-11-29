@@ -74,6 +74,31 @@ public sealed class OperandPinDecisionTests
         Assert.Equal(refused, OwnershipFlow.Changes(Pin(copied: true), PlaceOf(acted), Enum.Parse<Action>(action), byLocation));
     }
 
+    [Theory]
+    [InlineData("class", "sibling", "Move", true)]
+    [InlineData("class", "sibling", "Write", true)]
+    [InlineData("class", "sibling", "SlotBorrow", true)]
+    [InlineData("class", "sibling", "Exchange", true)]
+    [InlineData("class", "holder", "Move", true)]
+    [InlineData("class", "holder", "Write", true)]
+    [InlineData("class", "holder", "Borrow", false)]
+    [InlineData("class", "sibling", "Borrow", false)]
+    [InlineData("class", "sibling", "Freeze", false)]
+    [InlineData("class", "pinned", "Move", false)]
+    [InlineData("value", "pinned", "Move", true)]
+    [InlineData("value", "holder", "Move", true)]
+    [InlineData("value", "pinned", "Write", false)]
+    [InlineData("value", "pinned", "SlotBorrow", false)]
+    [InlineData("value", "holder", "Write", false)]
+    [InlineData("value", "holder", "Borrow", false)]
+    [InlineData("value", "deep", "Move", false)]
+    public void AnAccessorsReceiverIsChangedOnlyWhenItOrAHolderIsEndedOrReplaced(string receiver, string acted, string action, bool refused)
+    {
+        var pin = new OwnershipFlow.Pin(receiver == "class" ? sibling : pinned, Action.View, Copied: false, ByLocation: false, Call: new object(), OnAccessor: true);
+
+        Assert.Equal(refused, OwnershipFlow.Changes(pin, PlaceOf(acted), Enum.Parse<Action>(action), byLocation: false));
+    }
+
     private OwnershipFlow.Pin Pin(bool copied)
     {
         return new OwnershipFlow.Pin(pinned, Action.Freeze, copied, ByLocation: false, Call: new object());

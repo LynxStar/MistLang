@@ -132,6 +132,40 @@ public sealed class PatternOwnerEmissionTests
         Assert.Matches(@"MistOwnership\.Ending<Token, Token>\(MistOwnership\.Handed\(v, ref (?<to>__e\d+)\), v, ref \k<to>, static", emitted);
     }
 
+    [Theory]
+    [InlineData("a replace value")]
+    [InlineData("an unused replace value")]
+    [InlineData("a with value")]
+    [InlineData("a named with value")]
+    public void AnArmWhoseResultIsItsOwnBindingHandsItToTheReplaceOrWithThatTakesIt(string position)
+    {
+        var x = f.Local("x");
+        var slot = f.Local("s", f.Token, OwnershipKind.Owned);
+        var v = f.Local("v");
+        var taking = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Token, v) { MovesScrutinee = true }, null, Ref(v));
+        var otherwise = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, null), null, f.New(2));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), Ref(x), [taking, otherwise], f.Token);
+        var replace = new ReplaceExpression(HandBuiltModel.Node(), Ref(slot), choice, f.Token);
+        Statement taker = position switch
+        {
+            "a replace value" => Declare(f.Local("old", f.Token, OwnershipKind.Owned), replace),
+            "an unused replace value" => Run(replace),
+            "a with value" => With(choice, HandBuiltModel.Block()),
+            _ => With(choice, HandBuiltModel.Block(), f.Local("c", f.Token)),
+        };
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(x, f.New(1)), Declare(slot, f.New(3)), taker, Run(f.Call(f.Take, Ref(x))), Run(f.Call(f.Take, Ref(slot)))));
+
+        if(position.Contains("replace", StringComparison.Ordinal))
+        {
+            Assert.Matches(@"MistOwnership\.Ending<Token, Token>\(MistOwnership\.Handed\(v, ref (?<to>__e\d+)\), v, ref \k<to>, static", emitted);
+        }
+        else
+        {
+            Assert.Matches(@"Token v when true && MistOwnership\.Handing\(ref __e\d+, ref __e\d+\) => v, var _ => new Token\(2\) \};\s*MistContext\.Push<Token>\((?<held>\w+)\);[\s\S]*MistContext\.Pop<Token>\(\);\s*\k<held>\.Drop\(\);", emitted);
+        }
+    }
+
     private Method Renew()
     {
         var slot = new Parameter("t", f.Token, new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Borrowed)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) };

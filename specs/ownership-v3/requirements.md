@@ -577,6 +577,7 @@ concurrency never duplicates an owner.
 3. An async block, or an expression under the `async` functor, SHALL NOT use an owned local or a
    Lease of the enclosing scope except as an argument under criterion 2. Requirement 2.5 already
    refuses a capture.
+4. Criteria 2 and 3 SHALL apply to an Owned_Value read from context as Requirement 20 states.
 
 ### Requirement 13: Ownership Inference on Locals and Context Bindings
 
@@ -685,6 +686,7 @@ that I know which statement holds.
    | flow-sensitive-refinement-inference | design: the `owned var b = new Box()` example, and "an owned or exclusively held object" | Requirement 1.4 |
    | newtypes | design: a mutable class with owned fields | Requirement 1.6 |
    | structured-context | "Installed value access and cleanup", in the requirements and the design (the plain-parameter policy) | Requirements 1.7 and 3.3 |
+   | structured-context | the introduction ("child tasks inherit the current context") and Requirements 7, 9.3 and 10, for a context value of an owned type | Requirement 20 |
    | disposable-drop-interop | 5.3 (a type holding an `IDisposable` field and a droppable field) | Requirements 1.6, 4.1 and 4.3 |
    | readonly-locals | 1.5 (`readonly owned var x`) | Requirements 1.4 and 3.1 |
    | top-level-statements | design: "Interaction with Ownership System" (owned variables at top level) | Requirements 1.4 and 13 |
@@ -811,6 +813,80 @@ public static void Use()
         Console.WriteLine(token.Id);
     }                                 // token is dropped here, once
 }                                     // on the other path opened holds a string: nothing is dropped
+```
+
+### Requirement 20: An Owned Value in Context Is Lent to Every Reader
+
+**User Story:** As a Mist developer, I want an owned value I install with `with` to be lent to
+everything that reads it from context, so that nothing can use it once the `with` scope has released
+it.
+
+#### Acceptance Criteria
+
+1. A `with` scope that installs an Owned_Value SHALL hold it for the whole scope and SHALL release it
+   when the scope exits, as [drop-semantics](../drop-semantics/requirements.md) Requirement 5 states.
+   Nothing else releases it.
+2. A read of an Owned_Value from context SHALL be a Lease of the installed value. A member reads a
+   context value when it declares a context clause for it, or when it calls a member that reads it,
+   through any number of calls. THE Compiler SHALL treat every call of a reading member, under every
+   rule of this spec, as a call that passes the value in context at that call as a Lease argument.
+   The value in context is the innermost installation of an enclosing `with` scope or, in a member
+   that itself reads the value, the Lease that member holds from its own caller.
+3. THE Compiler SHALL derive what a member reads from context from the whole program. A member with no
+   context clause stays transparent, as
+   [structured-context](../structured-context/requirements.md) Requirements 9.3 and 10 state: its
+   written signature does not change, and what it reads is inferred, as its `this` Tier is. A call
+   through an abstract type's member reads what any filler that can be its receiver reads.
+4. The Lease SHALL have the weakest Tier that admits every use the reading members make of the value:
+   `frozen` when they only read it, `borrowed` when one of them changes it. It SHALL never be `owned`:
+   a read from context cannot move, drop or replace the installed value. So calls that only read may
+   be pending together, and a call that changes the value excludes every other use of it until that
+   call has ended, exactly as two Lease arguments of those Tiers do.
+5. Requirements 12.2 and 12.3 SHALL apply to that Lease as to a Lease passed as an argument. A task
+   that a call of a reading member produces holds the Lease until the task is awaited, and the
+   installed value stays lent until then. Such a task SHALL NOT outlive the `with` scope that
+   installed the value, nor, inside a reading member, that member's own call.
+6. A lambda, a local function used as a value, or a method converted to a function value SHALL be
+   treated as capturing that Lease when its body reads an Owned_Value from context. Requirement 2.5
+   refuses the capture.
+7. IF a member that fills a slot .NET declares reads an Owned_Value from context, THEN THE Compiler
+   SHALL report a compile error. .NET may call that member when nothing has the value installed.
+8. WHEN a `with` scope installs a Lease instead of an owned value (a `with` over a Lease, a `ref` or a
+   field view), a read from context SHALL be a Lease no stronger than the one installed, and SHALL
+   end no later than it.
+9. A refusal under this requirement SHALL be reported once, at the operation the cited requirement
+   refuses, and SHALL name the context type and a member through which the read is reached.
+10. A context value of an Ordinary_Type is unaffected.
+
+#### Example
+
+```mist
+public linear class Conn
+{
+    public int Id;
+    public Conn(int id) { this.Id = id; }
+    public void Drop() { Console.WriteLine($"closed {this.Id}"); }
+}
+
+static async int Fetch() with Conn c { await Task.Delay(30); return c.Id; }                 // reads the Conn
+static async int Bump() with Conn c { await Task.Delay(30); c.Id = c.Id + 1; return c.Id; } // changes it
+
+static Task<int> Later() { return async Fetch(); }  // refused: Later reads the Conn through Fetch,
+                                                    // and the task would outlive Later's call
+
+static async void Run()
+{
+    with var conn = new Conn(1);
+    var a = Fetch();
+    var b = Fetch();                  // accepted: both only read
+    var c = Bump();                   // refused: Bump changes the Conn while a and b are pending
+    await a;
+    await b;
+    var d = Bump();                   // accepted: nothing else is pending
+    conn.Id = 9;                      // refused: d is pending and changes the Conn
+    await d;
+    func<int> f = () => Fetch();      // refused: the lambda would capture the Lease
+}                                     // the Conn is closed here, once, after every reader has ended
 ```
 
 ### Out of Scope

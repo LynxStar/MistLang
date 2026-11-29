@@ -190,6 +190,22 @@ let the task follow its result's discipline (Gap G3).
 A lease passed to an async member lives as long as the task does. Structured concurrency guarantees
 the task completes before its parent scope exits, so the lease ends no later than that.
 
+## Owned values in context
+
+Three specs met here with nothing joining them. Structured context lets a child task inherit the current
+context and keeps a member with no clause transparent. Drop semantics releases an installed value when its
+`with` scope exits. This spec kept a Lease alive until its task is awaited, but only for a Lease passed as an
+argument, and a read from context is neither an argument nor a capture. So a task or a lambda could read an
+installed value after its scope had dropped it.
+
+Requirement 20 adds no new kind of rule. A read from context is a Lease argument, and every rule for a Lease
+argument then decides the case: Requirement 12.2 for a task, 12.3 for an async block, 2.5 for a function
+value, Requirement 7 for two uses at once. What a member reads from context is derived from the whole
+program, as its `this` Tier is: the facts a member needs from its callees are a least fixpoint over the call
+graph, and a member with no clause carries them without writing them. That keeps structured context's
+transparency, at the cost that a change deep in a callee can make a caller stop compiling, as an unavailable
+context already does.
+
 ## Generic arguments
 
 An unconstrained type parameter's code treats its values as shared, so an owned argument is refused

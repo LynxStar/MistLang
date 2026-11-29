@@ -59,14 +59,14 @@ public sealed class ContextBindingReportTests
     }
 
     [Theory]
-    [InlineData(true, "MIST0479")]
-    [InlineData(false, "MIST0479")]
+    [InlineData(true, "MIST0264")]
+    [InlineData(false, "MIST0264")]
     public void AContextBindingHandedToAnOwnedParameterIsReportedOnce(bool linear, string expected)
     {
         var held = linear ? Seal() : Class("Engine", new MemberModifiers { IsOwned = true });
         var holder = Holder();
         var burn = new Method("Burn", Void, [Parameter("t", held, OwnershipKind.Owned)], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = holder };
-        var t = new LocalVariable("t", held) { IsContextBound = true };
+        var t = new LocalVariable("t", held) { IsContextBound = true, IsClauseBound = true };
         var passed = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), burn), [Ref(t)], Void, burn, [held]);
         var body = HandBuiltModel.Block(Run(passed));
         var use = new Method("Use", Void, [], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = holder, Body = body };
@@ -77,15 +77,15 @@ public sealed class ContextBindingReportTests
     }
 
     [Theory]
-    [InlineData(true, false, "here: it is a context binding, which the caller's with scope installed and still owns")]
-    [InlineData(false, false, "once a with scope has taken it")]
-    [InlineData(true, true, "here: it is a context binding, which the caller's with scope installed and still owns")]
-    public void AConsumedContextBindingSaysWhichScopeOwnsIt(bool clause, bool laterScope, string standing)
+    [InlineData(true, false, "MIST0264", "context binding 't' is lent by the caller's with scope, which still owns its value")]
+    [InlineData(false, false, "MIST0479", "Cannot pass 't' once a with scope has taken it")]
+    [InlineData(true, true, "MIST0264", "context binding 't' is lent by the caller's with scope, which still owns its value")]
+    public void AConsumedContextBindingSaysWhichScopeOwnsIt(bool clause, bool laterScope, string number, string said)
     {
         var seal = Seal();
         var holder = Holder();
         var burn = new Method("Burn", Void, [Parameter("t", seal, OwnershipKind.Owned)], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = holder };
-        var t = new LocalVariable("t", seal) { IsContextBound = true };
+        var t = new LocalVariable("t", seal) { IsContextBound = true, IsClauseBound = clause };
         var passed = Run(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), burn), [Ref(t)], Void, burn, [seal]));
         var body = !clause ? HandBuiltModel.Block(new WithBlockStatement(New(seal), HandBuiltModel.Block(passed), t))
             : laterScope ? HandBuiltModel.Block(passed, new WithBlockStatement(Ref(t), HandBuiltModel.Block()))
@@ -99,8 +99,8 @@ public sealed class ContextBindingReportTests
         holder.MethodsList.AddRange([burn, use]);
 
         var found = Assert.Single(new HandBuiltModel().Analyze(new OwnershipAnalyzer(), body, types: [holder, seal], member: use));
-        Assert.Equal("MIST0479", found.Number.Value);
-        Assert.Contains($"Cannot pass 't' {standing}", found.Message, StringComparison.Ordinal);
+        Assert.Equal(number, found.Number.Value);
+        Assert.Contains(said, found.Message, StringComparison.Ordinal);
     }
 
     private static ClassType Seal()

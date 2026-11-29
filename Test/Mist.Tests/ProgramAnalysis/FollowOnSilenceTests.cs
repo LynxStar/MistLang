@@ -27,11 +27,11 @@ public sealed class FollowOnSilenceTests
     private readonly OwnedSlotFragments f = new();
 
     [Theory]
-    [InlineData("an affine context binding", "MIST0479")]
-    [InlineData("an owned context binding", "MIST0479")]
+    [InlineData("an affine context binding", "MIST0264")]
+    [InlineData("an owned context binding", "MIST0264")]
     public void AContextBindingGivenToAnOwnedParameterIsRefusedOnce(string binding, string number)
     {
-        var ctx = new LocalVariable("ctx", binding == "an affine context binding" ? f.Pass : f.Engine) { IsContextBound = true };
+        var ctx = new LocalVariable("ctx", binding == "an affine context binding" ? f.Pass : f.Engine) { IsContextBound = true, IsClauseBound = true };
         var keep = Static("Keep", f.Void, Declared("p", ctx.Type, OwnershipKind.Owned));
         var body = HandBuiltModel.Block(Run(Call(keep, Ref(ctx, 37))));
 

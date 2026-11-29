@@ -484,7 +484,8 @@ internal sealed partial class OwnershipFlow(
     /// </summary>
     private bool MoveRefused(State state, Place place)
     {
-        return InstalledHit(state, place) is not null || LoanAccess(state, place) is not null || place.AncestorsAndSelf().Any(candidate => Has(state, candidate, Lease.Borrowed))
+        return (place is { IsRoot: true, Via.IsEmpty: true } && DeclaredLease(place.Root)) || InstalledHit(state, place) is not null || LoanAccess(state, place) is not null
+            || place.AncestorsAndSelf().Any(candidate => Has(state, candidate, Lease.Borrowed))
             || Lent(state, place, Action.Move, evaluated: true) is not null || Blocking(state, place, Action.Move) is not null;
     }
 

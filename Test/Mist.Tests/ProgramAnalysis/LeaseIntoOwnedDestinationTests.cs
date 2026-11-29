@@ -15,7 +15,7 @@ namespace Mist.Tests.ProgramAnalysis;
 /// <summary>
 /// A lease that reaches an owned destination has one verdict whatever holds it and whatever names the destination
 /// (ownership-v3 Requirement 6.5): a lease the binder could not clone is refused once where it is read, MIST0264 (MIST0263 at
-/// an owned return), and a with binding or a member's clause binding, which a with scope owns, is MIST0479; the clone the binder gives a clonable lease is
+/// an owned return), and a with binding, which its scope owns, is MIST0479; the clone the binder gives a clonable lease is
 /// admitted at the same place. Every <see cref="UseKind"/> and every <see cref="OwnedTarget"/> a store names is a column here
 /// or named in <see cref="JudgedElsewhere"/>, so a kind added later fails <see cref="EveryOwnedDestinationIsAColumnOrJudgedElsewhere"/>.
 /// </summary>
@@ -108,7 +108,7 @@ public sealed class LeaseIntoOwnedDestinationTests
 
         var diagnostic = Assert.Single(Judged(holder, destination, hops, cloned: false));
 
-        Assert.Equal(holder is Holder.WithBinding or Holder.ClauseBinding ? "MIST0479" : destination == Destination.Return ? "MIST0263" : "MIST0264", diagnostic.Number.Value);
+        Assert.Equal(holder == Holder.WithBinding ? "MIST0479" : destination == Destination.Return ? "MIST0263" : "MIST0264", diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
     }
 

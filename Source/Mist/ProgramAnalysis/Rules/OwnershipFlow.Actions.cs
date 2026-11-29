@@ -160,7 +160,7 @@ internal sealed partial class OwnershipFlow
     private bool Installed(State state, Place candidate)
     {
         return ValuesOf(state.Values, candidate).Any(value =>
-            (value is LocalVariable contextLocal && OwnershipAnalyzer.IsInstalledContext(contextLocal))
+            (value is LocalVariable contextLocal && OwnershipAnalyzer.IsInstalledContext(contextLocal) && !LocalOwnership.IsClauseLease(contextLocal))
             || state.Installed.Values.Any(installed => installed.Contains(value)));
     }
 

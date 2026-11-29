@@ -106,32 +106,21 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
 
     internal static bool Refused(AnalysisContext context, Expression value)
     {
-        return Unrefused(context, value, consumed: false) is [];
+        return Unrefused(context, value) is [];
     }
 
-    /// <summary>
-    /// A consumed value also leaves out a context binding of an owned value: its <c>with</c> scope keeps the value, so the ownership
-    /// flow refuses every use that would consume it (MIST0479, ownership-v3 20.1).
-    /// </summary>
-    internal static IReadOnlyList<Expression> Unrefused(AnalysisContext context, Expression value, bool consumed = true)
+    internal static IReadOnlyList<Expression> Unrefused(AnalysisContext context, Expression value)
     {
         var root = context.RootOf(value) ?? value;
         var refused = RefusedLeaves.For(root, context);
 
-        if(refused.Contains(Unwrapped(value)) || (consumed && IsInstalledContext(value)))
+        if(refused.Contains(Unwrapped(value)))
         {
             return [];
         }
 
         var leaves = LocalOwnership.For(root).Selected(value).ToList();
-        return leaves.Exists(leaf => refused.Contains(leaf) || (consumed && IsInstalledContext(leaf)))
-            ? [.. leaves.Where(leaf => !refused.Contains(leaf) && !(consumed && IsInstalledContext(leaf)))]
-            : [value];
-    }
-
-    private static bool IsInstalledContext(Expression value)
-    {
-        return Unwrapped(value) is LocalReferenceExpression { Local: var bound } && IsInstalledContext(bound);
+        return leaves.Exists(refused.Contains) ? [.. leaves.Where(leaf => !refused.Contains(leaf))] : [value];
     }
 
     internal static bool IsInstalledContext(LocalVariable local)
@@ -208,6 +197,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
             LocalReferenceExpression { Local: var local } when ReferenceEquals(local, ThisTiers.ExtensionReceiver(method))
                 => $"'{local.Name}' is the receiver, which the caller still holds",
             LocalReferenceExpression { Local: { Parameter: not null } parameter } => $"parameter '{parameter.Name}' is not owned, so the caller may still hold its value",
+            LocalReferenceExpression { Local: { IsClauseBound: true } bound } => $"context binding '{bound.Name}' is lent by the caller's with scope, which still owns its value",
             LocalReferenceExpression { Local: var local } => $"local '{local.Name}' is neither owned nor a fresh value nothing else keeps",
             FieldReferenceExpression field => $"field '{field.Field.Name}' is storage other references reach",
             MemberAccessExpression { Member: FieldResult found } => $"field '{found.Field.Name}' is storage other references reach",

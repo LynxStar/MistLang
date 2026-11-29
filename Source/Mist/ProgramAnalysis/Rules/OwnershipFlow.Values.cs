@@ -69,7 +69,7 @@ internal sealed partial class OwnershipFlow
     {
         var places = source is null || TakesLease(local, source) || TakesThroughAlias(local, source)
             ? []
-            : OwnershipAnalyzer.Selected(source).Where(leaf => !refused.Contains(leaf)).SelectMany(LocalOwnership.Sources).Distinct().Where(place => !TakesClauseBinding(local, place)).ToList();
+            : OwnershipAnalyzer.Selected(source).Where(leaf => !refused.Contains(leaf)).SelectMany(LocalOwnership.Sources).Distinct().ToList();
 
         var values = places.Count == 0
             ? ImmutableHashSet.Create(fresh)
@@ -106,7 +106,8 @@ internal sealed partial class OwnershipFlow
 
     private bool DeclaredLease(LocalVariable local)
     {
-        return local is { IsRef: false } && local.Parameter is not { Modifier.IsRef: true } && !IsSelf(local) && Honoured(local) is OwnershipKind.Frozen or OwnershipKind.Borrowed;
+        return LocalOwnership.IsClauseLease(local)
+            || (local is { IsRef: false } && local.Parameter is not { Modifier.IsRef: true } && !IsSelf(local) && Honoured(local) is OwnershipKind.Frozen or OwnershipKind.Borrowed);
     }
 
     private static State WriteReference(State state, Place storage, ImmutableHashSet<object> values, HashSet<Place> visiting)

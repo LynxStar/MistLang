@@ -35,7 +35,7 @@ public sealed class ClauseBindingLeaseTests
 
     [Theory]
     [InlineData("a plain owned class", ThisTier.Borrowed)]
-    [InlineData("a linear class", ThisTier.Owned)]
+    [InlineData("a linear class", ThisTier.Borrowed)]
     [InlineData("an ordinary class", ThisTier.None)]
     public void AClauseBindingOfAnOwnedValueIsABorrowedLeaseOfTheInstalledValue(string kind, ThisTier tier)
     {
@@ -47,7 +47,7 @@ public sealed class ClauseBindingLeaseTests
         });
 
         Assert.Equal(tier, LocalOwnership.For(HandBuiltModel.Block()).Of(ctx));
-        Assert.Equal(kind == "a plain owned class", LocalOwnership.IsClauseLease(ctx));
+        Assert.Equal(kind != "an ordinary class", LocalOwnership.IsClauseLease(ctx));
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public sealed class ClauseBindingLeaseTests
     }
 
     [Theory]
-    [InlineData("returns it as owned", "MIST0479")]
+    [InlineData("returns it as owned", "MIST0263")]
     [InlineData("returns a clone of it as owned", null)]
     public void AClauseBindingIsNeverReturnedAsAnOwner(string use, string? expected)
     {

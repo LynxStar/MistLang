@@ -141,7 +141,7 @@ internal sealed partial class OwnershipFlow
                     {
                         JudgeAction(state, source, initializer, Action.View);
                     }
-                    else if(TakesClauseBinding(declaration.Local, source) || (Tracked(source) && MovesInto(declaration.Local, source)))
+                    else if(Tracked(source) && MovesInto(declaration.Local, source))
                     {
                         JudgeAction(state, source, initializer, Action.Move);
                     }
@@ -334,7 +334,7 @@ internal sealed partial class OwnershipFlow
 
         if(TakesStore(target))
         {
-            foreach(var stored in StoredSources(state, target, value).Where(stored => Tracked(stored) || TakesClauseBinding(into: null, stored)).ToList())
+            foreach(var stored in StoredSources(state, target, value).Where(Tracked).ToList())
             {
                 if(!RefusedInCall(call, stored, value, Action.Move))
                 {
@@ -463,7 +463,7 @@ internal sealed partial class OwnershipFlow
             return;
         }
 
-        if((IsDrop(invocation) ? InstalledHit(state, held) : method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false } ? DroppedInstalled(state, held) : null) is { } installed)
+        if((IsDrop(invocation) || method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false } ? DroppedInstalled(state, held) : null) is { } installed)
         {
             RefuseInstalledConsumption(installed, receiver, "drop");
             return;

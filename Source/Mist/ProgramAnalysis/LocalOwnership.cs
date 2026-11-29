@@ -249,13 +249,12 @@ internal sealed partial class LocalOwnership
 
     /// <summary>
     /// A member's context-clause binding of an owned value is a borrowed lease of the value its caller's <c>with</c> scope
-    /// installed and still owns (ownership-v3 13.4): the member may change it but never move, drop or replace it. A linear
-    /// or affine one is held as owned, and the flow refuses every use that would consume it (MIST0479).
+    /// installed and still owns (ownership-v3 13.4, 20.2): the member may change it but never move, drop or replace it,
+    /// whatever its discipline, exactly as a <c>borrowed</c> parameter of that type.
     /// </summary>
     public static bool IsClauseLease(LocalVariable local)
     {
-        return local.IsClauseBound && OwnedSlots.IsOwnedValue(local.Type)
-            && OwnershipAnalyzer.Substructural(local.Type) is not (SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine);
+        return local.IsClauseBound && OwnedSlots.IsOwnedValue(local.Type);
     }
 
     public bool Applies(CloneExpression clone)

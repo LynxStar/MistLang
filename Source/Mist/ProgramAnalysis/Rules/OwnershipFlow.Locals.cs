@@ -263,21 +263,9 @@ internal sealed partial class OwnershipFlow
         return false;
     }
 
-    /// <summary>
-    /// A member's clause binding of an owned value leases what its caller's <c>with</c> scope installed and still owns
-    /// (ownership-v3 Requirement 20.1), so a store that would make an Owning_Slot or an owning local its holder is a move of the
-    /// installed value, the one MIST0479 refuses, although the binding is not an owner the flow tracks.
-    /// </summary>
-    private bool TakesClauseBinding(LocalVariable? into, Place source)
-    {
-        return source is { IsRoot: true, Root: { IsClauseBound: true } bound } && OwnershipAnalyzer.IsInstalledContext(bound)
-            && (into is null || OwningSlot(into) || (!into.IsRef && LeaseOf(into) is null && !locals.Failed(into)
-                && (LocalOwnership.IsCandidate(into) ? locals.Of(into) == ThisTier.Owned : DeclarationTiers.Honoured(into, OwnedSlots.Clones) == OwnershipKind.Owned)));
-    }
-
     private State JudgeMoves(State state, State call, Expression value, LocalVariable? into)
     {
-        foreach(var moved in MovedSources(value).Where(source => TakesClauseBinding(into, source) || (Tracked(source) && (into is null || MovesInto(into, source) || LeavesInstallation(state, into, source)))).ToList())
+        foreach(var moved in MovedSources(value).Where(source => Tracked(source) && (into is null || MovesInto(into, source) || LeavesInstallation(state, into, source))).ToList())
         {
             if(!RefusedInCall(call, moved, value, Action.Move))
             {

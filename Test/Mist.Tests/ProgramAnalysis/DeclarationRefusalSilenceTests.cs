@@ -1,5 +1,4 @@
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -65,16 +64,5 @@ public sealed class DeclarationRefusalSilenceTests
         var local = new LocalVariable(declared.Name, declared.Type) { Parameter = declared, Ownership = declared.Modifier.Ownership, IsRef = declared.Modifier.IsRef };
 
         Assert.Equal(refused, DeclarationTiers.RefusesParameter(local, f.Clones));
-    }
-
-    [Theory]
-    [InlineData("a linear context binding", true)]
-    [InlineData("an owned context binding", true)]
-    [InlineData("a linear local", false)]
-    public void OnlyAContextBindingTheFlowRefusesToMoveIsLeftToTheFlow(string binding, bool installed)
-    {
-        var local = new LocalVariable("ctx", binding == "an owned context binding" ? f.Engine : f.Token) { IsContextBound = binding != "a linear local" };
-
-        Assert.Equal(installed, OwnedDestinations.InstalledContext(local));
     }
 }

@@ -65,7 +65,7 @@ internal static class LendingConvention
             return LendForm.Location;
         }
 
-        if(!ThisTiers.IsValue(type))
+        if(!ThisTiers.IsValueHolder(type))
         {
             return type is TypeParameter ? LendForm.Copy : LendForm.Reference;
         }

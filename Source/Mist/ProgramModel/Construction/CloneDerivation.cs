@@ -53,6 +53,23 @@ internal sealed class CloneDerivation
 
     public bool IsEmpty => subclasses.Count == 0;
 
+    public IEnumerable<ConcreteType> SubclassesOf(ConcreteType definition)
+    {
+        var visited = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
+        var queue = new Queue<ConcreteType>([definition]);
+        while(queue.Count > 0)
+        {
+            foreach(var subclass in subclasses.GetValueOrDefault(queue.Dequeue()) ?? [])
+            {
+                if(visited.Add(subclass))
+                {
+                    queue.Enqueue(subclass);
+                    yield return subclass;
+                }
+            }
+        }
+    }
+
     public IReadOnlyList<ConcreteType> Concretes => concretes;
 
     public CloneVerdict Judge(IMistType type)

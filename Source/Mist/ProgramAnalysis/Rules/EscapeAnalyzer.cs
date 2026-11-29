@@ -124,6 +124,7 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
             OwnershipKind.Borrowed => ("borrowed", "its lease is bounded to the current scope"),
             OwnershipKind.Frozen => ("frozen", "its lease is bounded to the current scope"),
             _ when local.IsRef => ("readonly ref", "a reference cannot outlive its frame"),
+            _ when LocalOwnership.IsClauseLease(local) => ("borrowed", "its lease is bounded to the current scope"),
             _ when OwnedSlots.IsOwnedValue(local.Type) => ("owned", OwnedValue),
             _ => (null, ""),
         };

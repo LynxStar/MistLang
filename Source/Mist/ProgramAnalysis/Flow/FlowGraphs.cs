@@ -30,6 +30,8 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     private Dictionary<CloneExpression, object>? modelPending;
 
+    private IReadOnlySet<Storm.Runtime.SyntaxNode>? refusedClosings;
+
     private ConditionalWeakTable<object, Body>? Loose { get; init; }
 
     private ConditionalWeakTable<CloneExpression, object>? LoosePending { get; init; }
@@ -94,6 +96,16 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
         var found = refused(root);
 
         return Interlocked.CompareExchange(ref body.Refused, found, null) ?? found;
+    }
+
+    /// <summary>
+    /// Whether the instantiation written or inferred at the node is refused (MIST0536 and its kin), so that a value it yields is
+    /// counted as owned by its users and the refusal is the only report.
+    /// </summary>
+    public bool RefusesClosing(Storm.Runtime.SyntaxNode? node)
+    {
+        return node is not null && Model is not null && LazyInitializer.EnsureInitialized(ref refusedClosings,
+            () => Rules.OwnedTypeArguments.RefusedAt(Model.ConstructorConstraintClosures.Closings.Concat(Model.ConstructorConstraintClosures.OpenClosings), Clones)).Contains(node);
     }
 
     public object? MemberOf(object root)

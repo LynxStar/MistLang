@@ -42,6 +42,12 @@ internal static class OwnedProvenance
             return Leafwise(clones, source, into);
         }
 
+        if(target == OwnershipKind.Owned && Bare(source) is var operand && !ReferenceEquals(operand, source) && operand is not (SwitchExpression or CoalesceExpression)
+            && !Owns(operand) && Clonable(clones, operand.Type))
+        {
+            return Rewrapped(source, At(clones, target, operand, into: into));
+        }
+
         var copied = OptionalUnion.InnerType(source.Type) is { } held && Clonable(clones, held) ? held : source.Type;
         if(!Clonable(clones, copied) && !(LeafType(source) is { } leaf && Clonable(clones, leaf)))
         {
@@ -52,7 +58,7 @@ internal static class OwnedProvenance
                     : source;
         }
 
-        return target == OwnershipKind.Owned && !Selects(source, Owns) && (into is not null || !ReadsSlot(source) || ThisTiers.IsValue(copied))
+        return target == OwnershipKind.Owned && !Selects(Bare(source), Owns) && (into is not null || !ReadsSlot(source) || ThisTiers.IsValue(copied))
             ? Pending(new CloneExpression(source.Node, source), into, clones)
             : source
             ;

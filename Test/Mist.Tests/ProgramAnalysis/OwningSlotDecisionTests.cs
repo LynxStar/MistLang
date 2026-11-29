@@ -121,6 +121,17 @@ public sealed class OwningSlotDecisionTests
         Assert.Null(OwningSlots.Why(Of(Access(Ref(b), next))));
     }
 
+    [Theory]
+    [InlineData("a member's context-clause binding", false)]
+    [InlineData("a member's context-clause binding", true)]
+    [InlineData("a with-block binding", false)]
+    public void AContextBindingIsLeftToTheRuleThatRefusesRebindingItButLendsItsFields(string binding, bool throughField)
+    {
+        var ctx = new LocalVariable("ctx", session) { IsContextBound = true, IsClauseBound = binding == "a member's context-clause binding" };
+
+        Assert.Null(OwningSlots.Why(Of(throughField ? Access(Ref(ctx), next) : Ref(ctx))));
+    }
+
     [Fact]
     public void AFrozenParametersFieldIsNoOwningSlot()
     {

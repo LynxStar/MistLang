@@ -439,6 +439,14 @@ internal sealed partial class OwnershipFlow
             new TextValue("the receiver 'this'"), new EnumValue(ThisTiers.Display(provided)));
     }
 
+    // A plain owned value's Drop() consumes nothing, but a with scope still runs it when it ends, so an explicit one on the
+    // installed value, or through a lease of it, would release it twice.
+    private Place? DroppedInstalled(State state, Place held)
+    {
+        return InstalledHit(state, held) ?? locals.ContextLenders(held.Root).Prepend(held.Root).Select(lender => LocalOwnership.IsClauseLease(lender) ? Place.Of(lender) : InstalledHit(state, Place.Of(lender)))
+            .FirstOrDefault(installed => installed is not null);
+    }
+
     private void JudgeReceiver(State state, InvocationExpression invocation, Expression receiver, Place held)
     {
         if(invocation.Method is not { } method)
@@ -446,7 +454,7 @@ internal sealed partial class OwnershipFlow
             return;
         }
 
-        if(IsDrop(invocation) && InstalledHit(state, held) is { } installed)
+        if((IsDrop(invocation) ? InstalledHit(state, held) : method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false } ? DroppedInstalled(state, held) : null) is { } installed)
         {
             RefuseInstalledConsumption(installed, receiver, "drop");
             return;

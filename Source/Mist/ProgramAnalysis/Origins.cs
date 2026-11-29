@@ -391,7 +391,7 @@ internal sealed partial class Origins
             return Of(clone.Source);
         }
 
-        if(IsOwnCopy(clone.Type))
+        if(clone.CopiesOwnedFields || IsOwnCopy(clone.Type))
         {
             return Origin.Own;
         }

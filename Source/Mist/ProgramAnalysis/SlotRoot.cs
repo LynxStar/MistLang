@@ -119,7 +119,7 @@ internal sealed record SlotRoot(
 
         private SlotRoot Local(LocalVariable local, List<SlotStep> steps)
         {
-            return Locals.Failed(local) || DeclarationTiers.RefusesParameter(local, OwnedSlots.Clones)
+            return Locals.Failed(local) || DeclarationTiers.RefusesParameter(local, OwnedSlots.Clones) || (local.IsContextBound && steps.Count == 0)
                 ? new SlotRoot(SlotStart.Local, Spelled, null, Copyable: false, steps, Silent: true)
                 : new SlotRoot(SlotStart.Local, Spelled, RootTiers.Of(local, Locals, Tiers), Untiered(local), Held(steps, local.Type));
         }

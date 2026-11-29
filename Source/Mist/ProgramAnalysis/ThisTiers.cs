@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -136,7 +137,8 @@ internal sealed partial class ThisTiers
         foreach(var local in locals.Candidates.Where(local => locals.ValuesOf(local).Any(value => LocalOwnership.SelectsThis(value, receiver))))
         {
             var reached = locals.Reached(local);
-            needed = Max(needed, reached == ThisTier.Owned && !IsOwnClone(method) && locals.ValuesOf(local).All(value => Cloned(value, local))
+            var copy = IsValue(Requirement.Unrefined(local.Type)) && !LendingConvention.Located(Requirement.Unrefined(local.Type));
+            needed = Max(needed, (reached == ThisTier.Owned || (copy && reached > ThisTier.Frozen) || (reached > ThisTier.Frozen && locals.ValuesOf(local).Any(value => !Cloned(value, local)))) && !IsOwnClone(method) && locals.ValuesOf(local).All(value => ClonesSelf(value, local, receiver))
                 ? Max(ThisTier.ReadonlyRef, PurityJudge.CloneOf(local.Type) is { } copied ? Required(copied, local.Type) : ThisTier.None)
                 : FromPath(reached));
         }

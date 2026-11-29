@@ -1,4 +1,6 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -11,6 +13,8 @@ internal sealed partial class ThisTiers
     private readonly Dictionary<Method, ThisTier> inferred = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Method, (int Depth, ThisTier Tier)> open = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Method, (ThisTier Tier, int Lowest)> tentative = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<TypeParameter, IReadOnlyList<Method>> closings = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Method> deriving = new(ReferenceEqualityComparer.Instance);
     private int lowest = int.MaxValue;
 
     public ThisTier Required(Method method)
@@ -38,6 +42,59 @@ internal sealed partial class ThisTiers
             .OrderByDescending(each => each.Tier).Select(each => ((Method, ConcreteType, ThisTier)?)each).FirstOrDefault();
     }
 
+    /// <summary>
+    /// A derived <c>Clone</c> calls each slot's own <c>Clone</c> on the receiver's fields, as a declared one with that body
+    /// does, so it needs the most <c>this</c> access any of those needs, through every level (ownership-v2 8.13): the bases'
+    /// fields, the fields of every subclass whose override the receiver's runtime type may run, and, for a field of a type
+    /// parameter, the <c>Clone</c> of every owned type that can close it, whether or not that type names <c>IClonable</c>.
+    /// </summary>
+    private ThisTier Derived(Method clone, ConcreteType type)
+    {
+        if(!deriving.Add(clone))
+        {
+            return ThisTier.None;
+        }
+
+        var needed = ThisTier.None;
+        foreach(var held in Lineage(type).Concat(OwnedSlots.Clones.SubclassesOf(type)).SelectMany(current => current.FieldsList.Where(field => !field.Modifiers.IsStatic).Select(field => field.Type)
+            .Concat(current.PropertiesList.Where(property => !property.Modifiers.IsStatic).Select(property => property.Type))).SelectMany(CloneDerivation.Copied))
+        {
+            if(Requirement.Unrefined(held) is TypeParameter parameter)
+            {
+                needed = Max(needed, ClosedBy(parameter));
+            }
+            else if(OwnedSlots.Clones.Judge(held).Kind is CloneKind.Declared or CloneKind.Derived && PurityJudge.CloneOf(held) is { } copied)
+            {
+                needed = Max(needed, Required(copied, held));
+            }
+        }
+
+        _ = deriving.Remove(clone);
+        return needed;
+    }
+
+    private ThisTier ClosedBy(TypeParameter parameter)
+    {
+        if(!closings.TryGetValue(parameter, out var found))
+        {
+            var clones = OwnedSlots.Clones;
+            found = [.. clones.Concretes.Where(type => CloneDerivation.IsInMist(type) && OwnedTypes.IsOwnedType(type, clones) && SlotFillers.CanBe(parameter, type, clones))
+                .Select(PurityJudge.CloneOf).OfType<Method>()];
+            closings[parameter] = found;
+        }
+
+        return found.Select(Required).Where(tier => tier != ThisTier.Owned).DefaultIfEmpty(ThisTier.None).Max();
+    }
+
+    private static IEnumerable<ConcreteType> Lineage(ConcreteType type)
+    {
+        var seen = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
+        for(var current = type; current is not null && seen.Add(current); current = (current.BaseType is ConstructedType constructed ? constructed.Definition : current.BaseType) as ConcreteType)
+        {
+            yield return current;
+        }
+    }
+
     public ThisTier Inferred(Method method)
     {
         method = method.ClosedBlock is not null ? method.SourceDeclaration ?? method : method;
@@ -56,6 +113,11 @@ internal sealed partial class ThisTiers
         {
             lowest = Math.Min(lowest, guess.Lowest);
             return guess.Tier;
+        }
+
+        if(method is { Body: null, IsDerivedClone: true, DeclaringType: ConcreteType derived })
+        {
+            return Derived(method, derived);
         }
 
         if(method.Body is null)

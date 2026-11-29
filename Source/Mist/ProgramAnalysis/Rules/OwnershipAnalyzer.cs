@@ -61,17 +61,24 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
     internal static IEnumerable<(Expression Returned, Method Method)> UnownedReturns(AnalysisContext context, SourceRoot root)
     {
         return OwningMethod(root, context.Model.Clones) is { Body: { } body } owning
-            ? UnownedReturns(context, owning, body, new Origins(body, owning, ScopeKind.Readonly)).Where(returned => !InferredOwner(returned, root.Root)).Select(returned => (returned, owning))
+            ? UnownedReturns(context, owning, body, body, new Origins(body, owning, ScopeKind.Readonly)).Select(returned => (returned, owning))
             : [];
     }
 
-    private static bool InferredOwner(Expression returned, object root)
+    /// <summary>
+    /// A local whose tier is inferred owns what it returns only when its inference made it owned: purity's reading of a struct
+    /// local as the scope's own copy is field-blind, and a copy of <c>this</c> in a type's own <c>Clone()</c> is never cloned,
+    /// so it shares the receiver's owned fields.
+    /// </summary>
+    private static bool? InferredOwner(Expression returned, object root)
     {
-        return Unwrapped(returned) is LocalReferenceExpression { Local: var local } && LocalOwnership.IsCandidate(local) && LocalOwnership.For(root) is var locals
-            && !locals.Failed(local) && locals.Of(local) == ThisTier.Owned;
+        var leaf = Unwrapped(returned) is CloneExpression clone && LocalOwnership.IsElided(clone) ? Unwrapped(clone.Source) : Unwrapped(returned);
+        return leaf is LocalReferenceExpression { Local: var local } && LocalOwnership.IsCandidate(local) && LocalOwnership.For(root) is var locals && !locals.Failed(local)
+            ? locals.Of(local) == ThisTier.Owned
+            : null;
     }
 
-    private static IEnumerable<Expression> UnownedReturns(AnalysisContext context, Method method, object node, Origins origins)
+    private static IEnumerable<Expression> UnownedReturns(AnalysisContext context, Method method, object body, object node, Origins origins)
     {
         foreach(var child in BodyWalker.ChildrenOf(node))
         {
@@ -82,13 +89,15 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
 
             if(child is ReturnStatement { Value: { } value })
             {
-                foreach(var returned in Unrefused(context, value).Where(returned => !YieldsOwned(returned, method, origins)))
+                var locals = LocalOwnership.For(body);
+                foreach(var returned in Unrefused(context, value).SelectMany(kept => Unwrapped(locals.Effective(kept)) is SwitchExpression or CoalesceExpression ? locals.Selected(kept) : [kept])
+                    .Where(returned => !(InferredOwner(returned, body) ?? YieldsOwned(returned, method, origins))))
                 {
                     yield return returned;
                 }
             }
 
-            foreach(var returned in UnownedReturns(context, method, child, origins))
+            foreach(var returned in UnownedReturns(context, method, body, child, origins))
             {
                 yield return returned;
             }
@@ -170,6 +179,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
     {
         return Unwrapped(value) switch
         {
+            CloneExpression clone when LocalOwnership.IsElided(clone) => Unowned(clone.Source, method),
             ThisExpression => "'this' is the receiver, which the caller still holds",
             LocalReferenceExpression { Local: var local } when ReferenceEquals(local, ThisTiers.ExtensionReceiver(method))
                 => $"'{local.Name}' is the receiver, which the caller still holds",

@@ -115,7 +115,11 @@ internal sealed partial class LocalOwnership
 
         foreach(var local in candidates)
         {
-            if(demands.ValuesOf(local).SelectMany(value => Leaves(value, local)).FirstOrDefault(leaf => Ungranted(leaf, [])) is { } ungranted)
+            if(SourceRefused(local, new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance)))
+            {
+                _ = quiet.Add(local);
+            }
+            else if(demands.ValuesOf(local).SelectMany(value => Leaves(value, local)).FirstOrDefault(leaf => Ungranted(leaf, [])) is { } ungranted)
             {
                 failures[local] = (demands.ValuesOf(local).First(value => Leaves(value, local).Contains(ungranted)), ungranted);
             }
@@ -127,6 +131,11 @@ internal sealed partial class LocalOwnership
             else if(inferred[local] > ThisTier.None && inferred[local] < required[local]
                 && demands.UsesOf(local).FirstOrDefault(use => use.Tier > ThisTier.ReadonlyRef) is { Site: { } site })
             {
+                if(Destined(local))
+                {
+                    continue;
+                }
+
                 if(member is Method { DeclaredThisTier: { } declared } && declared < ThisTier.Borrowed && StandsForThis(local, []))
                 {
                     _ = quiet.Add(local);
@@ -209,6 +218,11 @@ internal sealed partial class LocalOwnership
             return ThisTier.Owned;
         }
 
+        if(IsClauseLease(local))
+        {
+            return ThisTier.Borrowed;
+        }
+
         if(bindings.TryGetValue(local, out var installed) && resolving.Add(local))
         {
             var provided = OwnedSlots.IsOwnedValue(local.Type) && !IsView(installed) ? ThisTier.Owned : SourceOf(installed);
@@ -225,6 +239,17 @@ internal sealed partial class LocalOwnership
         }
 
         return ThisTiers.Declared(local);
+    }
+
+    /// <summary>
+    /// A member's context-clause binding of an owned value is a borrowed lease of the value its caller's <c>with</c> scope
+    /// installed and still owns (ownership-v3 13.4): the member may change it but never move, drop or replace it. A linear
+    /// or affine one is held as owned, and the flow refuses every use that would consume it (MIST0479).
+    /// </summary>
+    public static bool IsClauseLease(LocalVariable local)
+    {
+        return local.IsClauseBound && OwnedSlots.IsOwnedValue(local.Type)
+            && OwnershipAnalyzer.Substructural(local.Type) is not (SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine);
     }
 
     public bool Applies(CloneExpression clone)
@@ -260,7 +285,8 @@ internal sealed partial class LocalOwnership
 
     private bool Decides(CloneExpression clone)
     {
-        return (clone.PendingInto is null || inferred.ContainsKey(clone.PendingInto)) && (clone.PendingFrom is null || inferred.ContainsKey(clone.PendingFrom) || LeasesField(clone.PendingFrom));
+        return (clone.PendingInto is null || inferred.ContainsKey(clone.PendingInto))
+            && (clone.PendingFrom is null || inferred.ContainsKey(clone.PendingFrom) || clone.PendingFrom.IsContextBound || LeasesField(clone.PendingFrom));
     }
 
     public Expression Effective(Expression expression)
@@ -354,7 +380,8 @@ internal sealed partial class LocalOwnership
 
     public static bool SelectsThis(Expression value, LocalVariable? receiver = null)
     {
-        return OwnershipAnalyzer.Selected(value).Any(leaf => ThisTiers.IsSelf(OwnershipAnalyzer.Unwrapped(leaf is CloneExpression { IsPending: true } clone ? clone.Source : leaf), receiver));
+        return OwnershipAnalyzer.Selected(value).SelectMany(leaf => leaf is CloneExpression { IsPending: true } clone ? OwnershipAnalyzer.Selected(clone.Source) : [leaf])
+            .Any(leaf => ThisTiers.IsSelf(OwnershipAnalyzer.Unwrapped(leaf), receiver));
     }
 
     private static ThisTier Least(Expression expression, Func<Expression, ThisTier> tier)
@@ -527,7 +554,7 @@ internal sealed partial class LocalOwnership
         var capped = uses.ReadAfterHandOff.Contains(local) || places.Exists(place => !place.IsRoot);
         chosen = capped && chosen > ThisTier.Borrowed ? ThisTier.Borrowed : chosen;
         copy = capped && copy > ThisTier.Borrowed ? ThisTier.Borrowed : copy;
-        return Patterned(local, chosen) ?? (ThisTiers.IsValue(local.Type) ? StructLease(local, chosen, copy, values, home, uses.MutatingOverlap.Contains(local)) : chosen);
+        return Patterned(local, chosen) ?? (ThisTiers.IsValueHolder(local.Type) ? StructLease(local, chosen, copy, values, home, uses.MutatingOverlap.Contains(local)) : chosen);
     }
 
     private bool ByClone(LocalVariable local, ThisTier required)
@@ -594,10 +621,11 @@ internal sealed partial class LocalOwnership
             LocalReferenceExpression { Local: var bound } when narrowed.TryGetValue(bound, out var scrutinee)
                 => HandOuts.Unproven(scrutinee.Type, bound.Type, OwnedSlots.Clones, interner: null),
             MemberAccessExpression { Member: PropertyResult } or PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression => true,
-            InvocationExpression { Method: null } or ErrorExpression or UnresolvedExpression => true,
+            InvocationExpression { Method: null } or ErrorExpression or UnresolvedExpression or AssignmentExpression { IsCoalescing: true } => true,
+            InvocationExpression call when FlowGraphs.Shared.RefusesClosing(call.Node) => true,
             InvocationExpression awaited when TaskSources.AwaitsRefused(awaited) => true,
             InvocationExpression { Signature: { } refused } when DeclarationTiers.RefusesRefReturn(refused) => true,
-            LocalReferenceExpression { Local: var local } => DeclarationTiers.RefusesParameter(local, OwnedSlots.Clones),
+            LocalReferenceExpression { Local: var local } => DeclarationTiers.RefusesParameter(local, OwnedSlots.Clones) || quiet.Contains(local) || refusedSources.Contains(local),
             FieldReferenceExpression { Field: var field } => Undeclarable(field),
             MemberAccessExpression { Member: FieldResult { Field: var field } } => Undeclarable(field),
             _ => false,

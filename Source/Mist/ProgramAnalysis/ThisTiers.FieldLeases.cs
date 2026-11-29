@@ -100,7 +100,18 @@ internal sealed partial class ThisTiers
 
     private static bool Cloned(Expression value, LocalVariable local)
     {
-        return OwnershipAnalyzer.Selected(value).All(leaf => leaf is CloneExpression { IsPending: true, PendingInto: var into } && ReferenceEquals(into, local));
+        return OwnershipAnalyzer.Selected(value).All(leaf => IsClone(leaf, local));
+    }
+
+    private static bool ClonesSelf(Expression value, LocalVariable local, LocalVariable? receiver)
+    {
+        return OwnershipAnalyzer.Selected(value).All(leaf => IsClone(leaf, local)
+            || (OwnershipAnalyzer.Unwrapped(leaf) is var bare && !IsSelf(bare, receiver) && !IsOwnedPath(bare, receiver) && bare is not LocalReferenceExpression));
+    }
+
+    private static bool IsClone(Expression leaf, LocalVariable local)
+    {
+        return leaf is CloneExpression { IsPending: true, PendingInto: var into } && ReferenceEquals(into, local);
     }
 
     private static IEnumerable<Expression> Leaves(Expression value)

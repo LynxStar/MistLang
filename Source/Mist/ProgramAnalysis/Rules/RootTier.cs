@@ -44,6 +44,11 @@ internal static class RootTiers
             return From(locals.Of(local));
         }
 
+        if(LocalOwnership.IsClauseLease(local))
+        {
+            return RootTier.Borrowed;
+        }
+
         if(locals.IsLoan(local))
         {
             return locals.Of(local) switch

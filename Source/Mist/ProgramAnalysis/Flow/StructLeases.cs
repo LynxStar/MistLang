@@ -21,7 +21,10 @@ internal enum StructLease
 /// <summary>
 /// What a struct-typed lease local is (ownership-v3 Requirement 7.1). A <c>linear</c> or <c>affine</c> struct is never copied,
 /// so a borrowed lease of one, inferred or declared, is its lender's storage location, and an inferred readonly-ref lease whose
-/// lender changes while it is live reads that location too. Any other struct is a copy: a lease that needs more than its copy
+/// lender changes while it is live reads that location too. A declared <c>borrowed</c> local of any other struct or tuple that
+/// holds an owned value is its lender's location as well, since a copy would be a second holder of every owned field it can
+/// exchange; a declared <c>frozen</c> one may stay a copy, since nothing changes either while it is live. Any other struct
+/// local is a copy: a lease that needs more than its copy
 /// grants, or whose lender changes under it, is an owned clone, a construction (6.6), so its writes stay on the copy. A location
 /// form is Capped where the C# backend cannot hold the location in a <c>ref</c> local: one initializer naming storage by
 /// fields, outside any closure, and not a field of a struct's own <c>this</c>, which is the receiver's location only under
@@ -63,8 +66,8 @@ internal static class StructLeases
 
     public static bool IsDeclaredLease(LocalVariable local)
     {
-        return local is { InfersOwnership: false, Ownership: OwnershipKind.Borrowed, IsRef: false, Parameter: null } && ThisTiers.IsValue(Requirement.Unrefined(local.Type))
-            && LendingConvention.Located(local.Type);
+        return local is { InfersOwnership: false, Ownership: OwnershipKind.Borrowed, IsRef: false, Parameter: null } && ThisTiers.IsValueHolder(local.Type)
+            && (LendingConvention.Located(local.Type) || OwnedTypes.IsOwnedValue(local.Type, OwnedSlots.Clones));
     }
 
     public static bool DeclaredCapped(LocalDeclarationStatement declaration, LocalOwnership ownership)

@@ -170,7 +170,7 @@ public sealed class LocalWriteFlowTests
     [Theory]
     [InlineData("a construction", true)]
     [InlineData("a construction assigned", true)]
-    [InlineData("an element of a consumed tuple", true)]
+    [InlineData("an element of a tuple whose deconstruction is not assignable", false)]
     [InlineData("an owned local", false)]
     public void ADeclaredLeaseNeverHoldsAValueNothingOwns(string value, bool refused)
     {
@@ -183,7 +183,7 @@ public sealed class LocalWriteFlowTests
         {
             "a construction" => [Declare(lease, New(f.Engine))],
             "a construction assigned" => [Declare(e, New(f.Engine)), Declare(lease, Ref(e)), Run(Assign(Ref(lease), New(f.Engine)))],
-            "an element of a consumed tuple" => [Declare(e, New(f.Engine)), Declare(lease, Ref(e)), Declare(n, HandBuiltModel.Literal(f.Int32, 1L)),
+            "an element of a tuple whose deconstruction is not assignable" => [Declare(e, New(f.Engine)), Declare(lease, Ref(e)), Declare(n, HandBuiltModel.Literal(f.Int32, 1L)),
                 Declare(pair, Literal(pairType, New(f.Engine), HandBuiltModel.Literal(f.Int32, 1L))), Run(Assign(Literal(pairType, Ref(lease), Ref(n)), Ref(pair)))],
             _ => [Declare(e, New(f.Engine)), Declare(lease, Ref(e))],
         };

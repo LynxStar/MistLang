@@ -44,6 +44,18 @@ internal sealed partial class LocalOwnership
         return IsLoan(local) && !Failed(local) ? Roots(local, settled: true, new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance)) ?? [] : [];
     }
 
+    public IEnumerable<LocalVariable> ContextLenders(LocalVariable local)
+    {
+        return ContextLenders(local, new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance));
+    }
+
+    private IEnumerable<LocalVariable> ContextLenders(LocalVariable local, HashSet<LocalVariable> visiting)
+    {
+        return demands is null || !IsLoan(local) || !visiting.Add(local) ? []
+            : demands.ValuesOf(local).SelectMany(value => Leaves(value, local)).Select(OwnershipAnalyzer.Unwrapped).OfType<LocalReferenceExpression>()
+                .SelectMany(leaf => leaf.Local.IsContextBound ? [leaf.Local] : ContextLenders(leaf.Local, visiting)).ToList();
+    }
+
     private Expression? Alias(LocalVariable local, bool settled, HashSet<LocalVariable> visiting)
     {
         return Roots(local, settled, visiting) is [var single] ? single : null;

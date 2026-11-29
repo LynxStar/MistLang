@@ -24,6 +24,12 @@ internal sealed class LocationLimitAnalyzer : IProgramAnalyzer
                     ProgramAnalysisDiagnostics.LentLocationUnsupported, at, [scope.Value],
                     new NameValue(scope.Binding?.Name ?? OwnershipFlow.Spelled(scope.Value) ?? scope.KeyType.Name), new EnumValue(reason));
             }
+
+            if(node is Expression held && LentLocationDecision.InPlaceAwaited(held, context.Model.Clones) is var (subject, awaited) && held.Node is { } site
+                && !(LocalOwnership.For(context.RootOf(held) ?? held).IsCaptured(subject) && EscapeAnalyzer.Refused(subject, every: false)))
+            {
+                context.Report(ProgramAnalysisDiagnostics.LentLocationInAsync, site, [held], new NameValue(subject.Name), new EnumValue(awaited));
+            }
         }
 
         foreach(var root in context.Bodies)

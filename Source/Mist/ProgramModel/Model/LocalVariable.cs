@@ -70,6 +70,8 @@ internal sealed class LocalVariable(string name, IMistType type)
     /// </summary>
     public bool IsContextBound { get; init; }
 
+    public bool IsClauseBound { get; init; }
+
     /// <summary>
     /// The pack a <c>TArgs is Type[N] fixed</c> guard proved the size of, for the binding that guard
     /// declares. Kept because the binding's own type, <c>Type[N]</c>, says how many elements there are

@@ -118,7 +118,7 @@ public sealed class OwnedDestinationDecisionTests
     }
 
     [Fact]
-    public void EachOwnedBindingADeconstructionFillsIsJudgedAgainstItsOwnElement()
+    public void ADeconstructionWhoseTargetIsNotAssignableJudgesNoOwnedBinding()
     {
         var ext = Input("ext");
         var first = new LocalVariable("first", box) { Ownership = OwnershipKind.Owned };
@@ -130,7 +130,7 @@ public sealed class OwnedDestinationDecisionTests
             new LocalDeclarationStatement(first, New()), new LocalDeclarationStatement(second, New()),
             new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), targets, values, tuple))), ext);
 
-        AssertRefused(Assert.Single(Judge(method.Body!, method)), "owned binding 'second'", ParameterNotOwned);
+        Assert.Empty(Judge(method.Body!, method));
     }
 
     [Theory]

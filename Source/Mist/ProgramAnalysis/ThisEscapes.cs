@@ -263,8 +263,8 @@ internal static class ThisEscapes
                     _ = aliases.Add(written);
                     return OwnershipAnalyzer.Selected(value).Where(leaf => !Aliases(leaf)).Any(leaf => Leaks(leaf, node));
 
-                case CloneExpression { PendingInto: null, PendingFrom: null } copy when IsThisOrAlias(OwnershipAnalyzer.Unwrapped(copy.Source)):
-                    return false;
+                case CloneExpression { PendingInto: null, PendingFrom: null } copy when OwnershipAnalyzer.Selected(copy.Source).Any(leaf => IsThisOrAlias(OwnershipAnalyzer.Unwrapped(leaf))):
+                    return OwnershipAnalyzer.Selected(copy.Source).Where(leaf => !IsThisOrAlias(OwnershipAnalyzer.Unwrapped(leaf))).Any(leaf => Leaks(leaf, copy));
 
                 case IsPatternExpression { Scrutinee: var scrutinee } test when IsThisOrAlias(OwnershipAnalyzer.Unwrapped(scrutinee)):
                     aliases.UnionWith(BodyWalker.DescendantsAndSelf(test.Pattern).OfType<Pattern>().Select(pattern => pattern.Binding).OfType<LocalVariable>());
@@ -279,9 +279,10 @@ internal static class ThisEscapes
                 case LocalFunctionStatement:
                     return BodyWalker.ChildrenOf(node).Any(child => Leaks(child, node));
 
-                case Expression argument when Aliases(OwnershipAnalyzer.Unwrapped(argument)) && Passed(parent, argument) is { } pair:
+                case Expression argument when OwnershipAnalyzer.Selected(argument).Any(leaf => Aliases(OwnershipAnalyzer.Unwrapped(leaf))) && Passed(parent, argument) is { } pair:
                     return !(pair.Taken is { Ownership: OwnershipKind.Borrowed or OwnershipKind.Frozen or OwnershipKind.Owned } or { IsRef: true, IsReadonly: true }
-                        || HandOuts.Refuses(owned!, pair.Parameter.Type, OwnedSlots.Clones, interner: null));
+                        || HandOuts.Refuses(owned!, pair.Parameter.Type, OwnedSlots.Clones, interner: null))
+                        || OwnershipAnalyzer.Selected(argument).Where(leaf => !Aliases(OwnershipAnalyzer.Unwrapped(leaf))).Any(leaf => Leaks(leaf, argument));
 
                 default:
                     return null;
@@ -290,8 +291,8 @@ internal static class ThisEscapes
 
         private static CallArgument? Passed(object? parent, Expression argument)
         {
-            return parent is InvocationExpression or NewExpression
-                ? CallArguments.Of(parent, OwnedSlots.Clones)?.FirstOrDefault(pair => ReferenceEquals(pair.Argument, argument)) is { Argument: not null } pair ? pair : null
+            return parent is not null && CallArguments.Of(parent, OwnedSlots.Clones)?.FirstOrDefault(pair => ReferenceEquals(pair.Argument, argument)) is { Argument: not null } pair
+                ? pair
                 : null;
         }
     }

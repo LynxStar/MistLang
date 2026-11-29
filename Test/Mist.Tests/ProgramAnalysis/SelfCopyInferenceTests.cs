@@ -312,7 +312,7 @@ public sealed class SelfCopyInferenceTests
     [InlineData("returned", false, new[] { "MIST0263" })]
     [InlineData("passed", false, new[] { "MIST0569" })]
     [InlineData("returned", true, new[] { "MIST0263" })]
-    [InlineData("passed", true, new[] { "MIST0569" })]
+    [InlineData("passed", true, new[] { "MIST0264" })]
     public void ACopyOfAReadingLeaseThatCannotBeOwnedIsReportedOnce(string use, bool generic, string[] expected)
     {
         IMistType type = f.Ticket;

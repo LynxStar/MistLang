@@ -109,12 +109,19 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
         }
 
         var refused = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+        var copies = ReceiverSites.PatternCopies(context.Nodes);
         foreach(var declaration in context.Nodes.OfType<LocalDeclarationStatement>().Where(declaration => StructLeases.IsDeclaredLease(declaration.Local)
             && (declaration.Initializer is not { } initializer || !FreshLeaves.All(initializer))))
         {
-            if(StructLeases.DeclaredCapped(declaration, LocalOwnership.For(context.RootOf(declaration) ?? declaration)))
+            if(LocalOwnership.For(context.RootOf(declaration) ?? declaration) is var ownership && StructLeases.DeclaredCapped(declaration, ownership)
+                && !(ownership.IsCaptured(declaration.Local) && EscapeAnalyzer.Refused(declaration.Local, every: false)))
             {
                 ReportLease(context, ProgramAnalysisDiagnostics.LentLocationUnsupported, declaration, "the backend cannot hold the lender's location in this lease");
+                _ = refused.Add(declaration.Local);
+            }
+            else if(declaration.Initializer is { } lender && ReceiverSites.Copied(lender is CloneExpression { IsPending: true } clone ? clone.Source : lender, copies) is { } copied)
+            {
+                ReportLease(context, ProgramAnalysisDiagnostics.LentLocationUnsupported, declaration, copied);
                 _ = refused.Add(declaration.Local);
             }
         }

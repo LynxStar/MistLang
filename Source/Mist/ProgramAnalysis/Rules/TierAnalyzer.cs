@@ -150,7 +150,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
     {
         if(ThisTiers.ReceiverOf(invocation) is { } receiver)
         {
-            if(OwnershipAnalyzer.Refused(context, receiver))
+            if(OwnershipAnalyzer.Refused(context, receiver) || (method.IsDerivedClone && context.Model.Clones.Judge(receiver.Type).Refusal is not null))
             {
                 return;
             }

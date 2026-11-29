@@ -35,7 +35,7 @@ internal static class BodyBinder
         foreach(var binding in method.ContextBindingsList)
         {
             bodyScope.DeclareLocal(
-                new LocalVariable(binding.Identifier, binding.ContextType) { IsContextBound = true },
+                new LocalVariable(binding.Identifier, binding.ContextType) { IsContextBound = true, IsClauseBound = true },
                 binding.Node ?? method.DeclarationNode ?? method.Body!.Node, context.Diagnostics,
                 (binding.Node as ContextWithClauseWithClauseNode)?.Name.Span);
         }

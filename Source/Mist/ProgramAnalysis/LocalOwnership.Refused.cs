@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
@@ -19,6 +20,33 @@ internal sealed partial class LocalOwnership
     public bool RefusedSource(LocalVariable local)
     {
         return refusedSources.Contains(local);
+    }
+
+    private bool SourceRefused(LocalVariable local, HashSet<LocalVariable> visiting)
+    {
+        return visiting.Add(local) && demands!.ValuesOf(local) is { Count: > 0 } values && values.SelectMany(value => Copied(value, local) is AssignmentExpression { IsCoalescing: true } refused
+                ? [refused] : Leaves(value, local).Select(OwnershipAnalyzer.Unwrapped))
+            .All(leaf => leaf is LocalReferenceExpression { Local: var source }
+                ? quiet.Contains(source) || refusedSources.Contains(source) || DeclarationTiers.RefusesParameter(source, OwnedSlots.Clones)
+                    || (IsCandidate(source) && SourceRefused(source, visiting))
+                : OwnedTypes.IsOwnedType(leaf.Type, OwnedSlots.Clones) && leaf is not (MemberAccessExpression or PropertyReferenceExpression or ExtensionPropertyAccessExpression
+                    or IndexExpression or FieldReferenceExpression) && RefusedAtSource(leaf));
+    }
+
+    /// <summary>
+    /// A lease copy that a use hands to an owned destination needs a clone there, and when the binder could make none the
+    /// destination's own refusal (MIST0264) names why, so no tier failure is reported beside it.
+    /// </summary>
+    private bool Destined(LocalVariable local)
+    {
+        return !OwnedSlots.Clones.Judge(local.Type).IsClonable && demands!.ValuesOf(local).SelectMany(OwnershipAnalyzer.Selected).All(leaf => leaf is not CloneExpression && Held(leaf, lending: false) is > ThisTier.None and < ThisTier.Owned)
+            && demands.UsesOf(local).Where(use => use.Tier > inferred[local]).ToList() is { Count: > 0 } failing
+            && failing.TrueForAll(use => use.Tier == ThisTier.Owned && OwnershipAnalyzer.Unwrapped(use.Site) is LocalReferenceExpression { Local: var named } && ReferenceEquals(named, local));
+    }
+
+    private static Expression Copied(Expression value, LocalVariable local)
+    {
+        return OwnershipAnalyzer.Unwrapped(value) is CloneExpression { PendingInto: var into } clone && ReferenceEquals(into, local) ? OwnershipAnalyzer.Unwrapped(clone.Source) : OwnershipAnalyzer.Unwrapped(value);
     }
 
     private void Refuse(IReadOnlyList<object> nodes)

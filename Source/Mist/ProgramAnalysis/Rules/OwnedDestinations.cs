@@ -53,6 +53,9 @@ internal static class OwnedDestinations
                 RequireOwner(context, local, value, consumed: false);
                 break;
 
+            case AssignmentExpression refused when StorageLocations.NotAssignable(refused.Target) is not null:
+                break;
+
             case AssignmentExpression or SwapExpression or ReplaceExpression:
                 foreach(var operand in Deconstructions.Splits(node).Where(operand => OwnedTypes.IsOwnedValue(operand.Type, context.Model.Clones) && !RefusedSplit(context, node, operand)))
                 {
@@ -360,9 +363,10 @@ internal static class OwnedDestinations
 
     private static void Require(AnalysisContext context, Expression value, string destination, Method? method, Origins origins)
     {
-        if(OwnershipAnalyzer.Unrefused(context, value) is not [var judged] || !ReferenceEquals(judged, value))
+        var selected = Unwrapped(LocalOwnership.For(context.RootOf(value) ?? value).Effective(value)) is SwitchExpression or CoalesceExpression;
+        if(OwnershipAnalyzer.Unrefused(context, value) is not [var judged] || !ReferenceEquals(judged, value) || selected)
         {
-            foreach(var leaf in OwnershipAnalyzer.Unrefused(context, value))
+            foreach(var leaf in OwnershipAnalyzer.Unrefused(context, value).SelectMany(kept => ReferenceEquals(kept, value) ? LocalOwnership.For(context.RootOf(value) ?? value).Selected(value) : [kept]))
             {
                 Require(context, leaf, destination, method, origins);
             }

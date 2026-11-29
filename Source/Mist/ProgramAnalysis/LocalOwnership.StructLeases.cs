@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -38,7 +39,8 @@ internal sealed partial class LocalOwnership
         copy = copy == ThisTier.Borrowed ? ThisTier.Frozen : copy;
         if(copy is > ThisTier.None and < ThisTier.Owned && (demands!.Required(local) > copy || lenderChanges) && values.All(value => Leaves(value, local).Any()
             && OwnershipAnalyzer.Selected(value).All(leaf => leaf is CloneExpression { PendingInto: var into } clone && ReferenceEquals(into, local)
-                && SourceOf(clone.Source) > ThisTier.None)))
+                && SourceOf(clone.Source) > ThisTier.None && !CallsItself(clone)
+                && (ThisTiers.IsValue(Requirement.Unrefined(local.Type)) || (clone.CopiesOwnedFields && OwnedStructCopies.Of(local.Type, OwnedSlots.Clones).Refusal is null)))))
         {
             _ = constructed.Add(local);
             return ThisTier.Owned;

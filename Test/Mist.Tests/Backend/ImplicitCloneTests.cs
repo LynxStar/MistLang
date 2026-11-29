@@ -2,6 +2,7 @@
 // because the question is whether a copy happens at all -- and an omitted clone reads as correct
 // output until something mutates the source and reads the binding.
 
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -123,7 +124,7 @@ public sealed class ImplicitCloneTests : ProgramModelProbe
     [InlineData("Sink.TakesOwned((Config)e);")]
     public void AnUntieredLocalHandedToAnOwnerThroughAnyWrapperIsMarkedForItsTierToDecide(string statement)
     {
-        var handed = Assert.IsType<CloneExpression>(Assert.Single(ArgumentsIn("var e = new Config();\n" + statement)));
+        var handed = Assert.IsType<CloneExpression>(OwnershipAnalyzer.Unwrapped(Assert.Single(ArgumentsIn("var e = new Config();\n" + statement))));
 
         Assert.Equal("e", handed.PendingFrom?.Name);
     }

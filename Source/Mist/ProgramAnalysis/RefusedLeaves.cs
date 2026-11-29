@@ -28,6 +28,9 @@ internal static class RefusedLeaves
 
             var nodes = BodyWalker.DescendantsAndSelf(body).ToList();
             refused.UnionWith(ExchangeAnalyzer.HolderStores(nodes, _ => LocalOwnership.For(body)).Select(store => store.Holder));
+            refused.UnionWith(nodes.OfType<InvocationExpression>().Where(call => OwnedTypes.IsOwnedValue(call.Type, context.Model.Clones) && FlowGraphs.Shared.RefusesClosing(call.Node)));
+            var statements = nodes.OfType<ExpressionStatement>().Select(statement => statement.Expression).ToHashSet(ReferenceEqualityComparer.Instance);
+            refused.UnionWith(nodes.OfType<AssignmentExpression>().Where(assignment => assignment.IsCoalescing && !statements.Contains(assignment)));
             var aliases = new HashSet<LocalVariable>(
                 nodes.OfType<LocalDeclarationStatement>()
                     .Where(declaration => declaration is { Local.IsRef: true, Initializer: { } initializer }

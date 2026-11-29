@@ -220,6 +220,61 @@ internal static partial class LentLocationDecision
                 : null;
     }
 
+    /// <summary>
+    /// A context value read in place is the box the context holds it in, unboxed by reference, and C# keeps no reference across
+    /// an await, which a member the backend makes async holds at every call of an async member: so a call cannot take it as its
+    /// struct receiver while any argument awaits, nor by location while a later one does, and a compound or coalescing assignment
+    /// cannot update a field of it while its value awaits.
+    /// </summary>
+    public static (LocalVariable Subject, string Reason)? InPlaceAwaited(Expression node, CloneDerivation clones)
+    {
+        switch(node)
+        {
+            case CompoundAssignmentExpression compound when ReadInPlace(compound.Target, clones) is { } updated && AwaitedCall(compound.Value) is { } awaited:
+                return (updated, Remedied(awaited, "the update holds the context value it changes in place", "the update"));
+
+            case AssignmentExpression { IsCoalescing: true } coalescing when ReadInPlace(coalescing.Target, clones) is { } updated && AwaitedCall(coalescing.Value) is { } awaited:
+                return (updated, Remedied(awaited, "the assignment holds the context value it changes in place", "the assignment"));
+
+            case InvocationExpression call:
+                var arguments = CallArguments.Of(call, clones) ?? [];
+                if(ThisTiers.ReceiverOf(call) is { } receiver && ThisTiers.IsValue(Requirement.Unrefined(receiver.Type)) && ReadInPlace(receiver, clones) is { } held
+                    && arguments.Select(pair => AwaitedCall(pair.Argument)).FirstOrDefault(awaited => awaited is not null) is { } first)
+                {
+                    return (held, Remedied(first, "the call holds the context value it changes in place", "the call"));
+                }
+
+                for(var i = 0; i < arguments.Count; i++)
+                {
+                    if(LendingConvention.ByLocation(arguments[i].Parameter) && ReadInPlace(SlotBorrowArguments.Location(arguments[i].Argument), clones) is { } lent
+                        && arguments.Skip(i + 1).Select(pair => AwaitedCall(pair.Argument)).FirstOrDefault(awaited => awaited is not null) is { } later)
+                    {
+                        return (lent, Remedied(later, "the call holds the context value it lends in place", "the call"));
+                    }
+                }
+
+                return null;
+
+            default:
+                return null;
+        }
+    }
+
+    private static string Remedied(string awaited, string holding, string site)
+    {
+        return $"the call of '{awaited}' awaits while {holding}; compute that value into a local before {site}";
+    }
+
+    private static string? AwaitedCall(Expression value)
+    {
+        return Awaits(value) ? BodyWalker.DescendantsAndSelf(value).OfType<InvocationExpression>().First(call => call.Method is { Modifiers.IsAsync: true }).Method!.Name : null;
+    }
+
+    private static LocalVariable? ReadInPlace(Expression location, CloneDerivation clones)
+    {
+        return Root(location) is { IsContextBound: true } bound && InstalledByLocation(bound.Type, clones) ? bound : null;
+    }
+
     private static bool Awaits(Expression argument)
     {
         return BodyWalker.DescendantsAndSelf(argument).OfType<InvocationExpression>().Any(call => call.Method is { Modifiers.IsAsync: true })

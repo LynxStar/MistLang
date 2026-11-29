@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -48,7 +49,7 @@ internal static class OwnedStructCopies
 
         if(type is ITupleType tuple)
         {
-            return Aggregate(type, OwnedCopyKind.Tuple, tuple.ElementTypes.Select(element => Read(element, clones, owned, visiting)).ToArray());
+            return Aggregate(type, OwnedCopyKind.Tuple, tuple.ElementTypes.Select(element => Read(element, clones, owned || OwnedTypes.IsOwnedValue(element, clones), visiting)).ToArray());
         }
 
         if(type is UnionType union)

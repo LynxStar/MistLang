@@ -3,6 +3,7 @@ using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -128,40 +129,63 @@ public sealed class StructReceiverSiteTests
     [Theory]
     [InlineData("punch", "cast of a local", "MIST0582")]
     [InlineData("punch", "switch of locals", "MIST0582")]
+    [InlineData("punch", "as over a cast of a local", "MIST0582")]
+    [InlineData("punch", "bang over a switch of locals", "MIST0582")]
     [InlineData("punch", "local", null)]
     [InlineData("punch", "identity as of a local", null)]
+    [InlineData("punch", "bang of a local", null)]
     [InlineData("punch", "cast of a fresh value", null)]
+    [InlineData("drop", "cast of a local", null)]
     [InlineData("take", "cast of a local", "MIST0582")]
     [InlineData("take", "field of a cast of a local", "MIST0582")]
     [InlineData("take", "switch of locals", "MIST0582")]
+    [InlineData("take", "as over a cast of a local", "MIST0582")]
+    [InlineData("take", "bang over a cast of a local", "MIST0582")]
+    [InlineData("take", "bang over a switch of locals", "MIST0582")]
+    [InlineData("take", "field of a bang over a cast of a local", "MIST0582")]
+    [InlineData("take", "element of a switch of tuple locals", "MIST0582")]
+    [InlineData("take", "element of a cast of a tuple local", "MIST0582")]
+    [InlineData("take", "element of a tuple local", null)]
     [InlineData("take", "identity as of a local", null)]
+    [InlineData("take", "bang of a local", null)]
     [InlineData("take", "local", null)]
     [InlineData("bump", "cast of a local", null)]
     [InlineData("peek", "cast of a local", null)]
     public void AReceiverAMemberChangesInPlaceIsNotACopyOfAPlace(string change, string shape, string? expected)
     {
-        var type = change == "punch" ? ticket : gauge;
+        var type = change is "punch" or "drop" ? ticket : gauge;
         var member = change switch
         {
             "punch" => punch,
+            "drop" => Changing(ticket, "Drop", Assign(Access(This(ticket), ticketCount), HandBuiltModel.Literal(f.Int32, 0L))),
             "take" => Changing(gauge, "Take", Assign(Access(This(gauge), gauge.FieldsList.Single(field => field.Name == "E")), New(f.Engine))),
             "bump" => Changing(gauge, "Bump", Assign(Access(This(gauge), gaugeCount), HandBuiltModel.Literal(f.Int32, 1L))),
             _ => f.Method(gauge, "Peek", ThisTier.Frozen),
         };
         var outer = Struct("Outer", DeclarationFragments.Public with { IsOwned = true });
         var inner = Hold(outer, "G", gauge);
-        var a = Local("a", shape == "field of a cast of a local" ? outer : type, OwnershipKind.Owned);
-        var b = Local("b", type, OwnershipKind.Owned);
+        var pair = Tuple(gauge, f.Int32);
+        IMistType held = shape.StartsWith("field of", StringComparison.Ordinal) ? outer : shape.StartsWith("element of", StringComparison.Ordinal) ? pair : type;
+        var a = Local("a", held, OwnershipKind.Owned);
+        var b = Local("b", held, OwnershipKind.Owned);
         Expression receiver = shape switch
         {
             "cast of a local" => Cast(Ref(a)),
-            "switch of locals" => new SwitchExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(f.Int32, 1L), [Arm(Ref(a)), Arm(Ref(b))], type),
+            "switch of locals" => Switch(Ref(a), Ref(b)),
             "identity as of a local" => new AsExpression(HandBuiltModel.Node(), Ref(a), type, AsConversionKind.Identity, null, type),
+            "as over a cast of a local" => new AsExpression(HandBuiltModel.Node(), Cast(Ref(a)), type, AsConversionKind.Identity, null, type),
+            "bang over a cast of a local" => new ResultIdentityExpression(HandBuiltModel.Node(), Cast(Ref(a))),
+            "bang over a switch of locals" => new ResultIdentityExpression(HandBuiltModel.Node(), Switch(Ref(a), Ref(b))),
+            "bang of a local" => new ResultIdentityExpression(HandBuiltModel.Node(), Ref(a)),
             "cast of a fresh value" => Cast(New(type)),
             "field of a cast of a local" => Access(Cast(Ref(a)), inner),
+            "field of a bang over a cast of a local" => Access(new ResultIdentityExpression(HandBuiltModel.Node(), Cast(Ref(a))), inner),
+            "element of a switch of tuple locals" => Access(Switch(Ref(a), Ref(b)), pair.PositionalFields[0]),
+            "element of a cast of a tuple local" => Access(Cast(Ref(a)), pair.PositionalFields[0]),
+            "element of a tuple local" => Access(Ref(a), pair.PositionalFields[0]),
             _ => Ref(a),
         };
-        var body = HandBuiltModel.Block(Declare(a, New(a.Type)), Declare(b, New(type)), Run(CallOn(receiver, member, 37)));
+        var body = HandBuiltModel.Block(Declare(a, Made(held, pair)), Declare(b, Made(held, pair)), Run(CallOn(receiver, member, 37)));
 
         var found = f.Model.Analyze(new SlotBorrowAnalyzer(), body);
 
@@ -369,6 +393,16 @@ public sealed class StructReceiverSiteTests
     private static CastExpression Cast(Expression operand)
     {
         return new CastExpression(HandBuiltModel.Node(), operand, operand.Type, [], operand.Type);
+    }
+
+    private Expression Made(IMistType type, TupleType pair)
+    {
+        return ReferenceEquals(type, pair) ? Literal(pair, New(gauge), HandBuiltModel.Literal(f.Int32, 1L)) : New(type);
+    }
+
+    private SwitchExpression Switch(Expression first, Expression second)
+    {
+        return new SwitchExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(f.Int32, 1L), [Arm(first), Arm(second)], first.Type);
     }
 
     private SwitchArm Arm(Expression result)

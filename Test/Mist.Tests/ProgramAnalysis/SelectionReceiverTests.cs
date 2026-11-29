@@ -178,6 +178,10 @@ public sealed class SelectionReceiverTests
     [InlineData("as", "frozen this", "MIST0231 MIST0232")]
     [InlineData("cast", "owned local", "")]
     [InlineData("as", "owned local", "")]
+    [InlineData("bang", "frozen parameter", "MIST0231")]
+    [InlineData("bang", "readonly ref parameter", "MIST0231")]
+    [InlineData("bang", "frozen this", "MIST0231 MIST0232")]
+    [InlineData("bang", "owned local", "")]
     public void ACallThroughAWrapperNeedsTheTierOfThePlaceItDenotes(string form, string root, string expected)
     {
         var (holder, onThis, declarations) = Root(root);
@@ -206,6 +210,26 @@ public sealed class SelectionReceiverTests
     }
 
     [Theory]
+    [InlineData("indexer setter", "frozen parameter", "MIST0231")]
+    [InlineData("indexer setter", "owned local", "")]
+    [InlineData("compound on a property", "frozen parameter", "MIST0231")]
+    [InlineData("compound on a property", "owned local", "")]
+    public void AnIndexerSetterOrACompoundThroughAWrapperNeedsTheTierOfThePlaceItDenotes(string write, string root, string expected)
+    {
+        var (holder, onThis, declarations) = Root(root);
+        var wrapped = Wrapped("cast", Access(holder, f.First));
+        Expression change = write == "indexer setter"
+            ? Assign(new IndexExpression(HandBuiltModel.Node(37), wrapped, HandBuiltModel.Literal(f.Int32, 0L), f.Int32) { Indexer = SettableIndexer() }, HandBuiltModel.Literal(f.Int32, 7L))
+            : new CompoundAssignmentExpression(
+                HandBuiltModel.Node(37), new MemberAccessExpression(HandBuiltModel.Node(37), wrapped, "Q", f.Int32, member: new PropertyResult(Settable(), f.Engine, [])),
+                BinaryOperatorKind.Add, HandBuiltModel.Literal(f.Int32, 1L), f.Int32, null, IncrementForm.None);
+
+        var found = Judged(onThis, [.. declarations, Run(change)]);
+
+        Assert.Equal(expected.Split(' ', StringSplitOptions.RemoveEmptyEntries), found.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Theory]
     [InlineData("readonly ref parameter", "MIST0231")]
     [InlineData("frozen parameter", "")]
     public void AFrozenCallThroughAWrapperNeedsFrozenOfThePlaceItDenotes(string root, string expected)
@@ -222,6 +246,7 @@ public sealed class SelectionReceiverTests
     [InlineData("a cast of this's field", ThisTier.Borrowed)]
     [InlineData("an as of this's field", ThisTier.Borrowed)]
     [InlineData("a field of a cast of this", ThisTier.Borrowed)]
+    [InlineData("a bang of this's field", ThisTier.Borrowed)]
     [InlineData("a cast of an owned local's field", ThisTier.None)]
     public void AMemberThatChangesThroughAWrapperOfThisNeedsBorrowed(string change, ThisTier expected)
     {
@@ -229,6 +254,7 @@ public sealed class SelectionReceiverTests
         var receiver = change switch
         {
             "an as of this's field" => Wrapped("as", Access(This(f.Rig), f.First)),
+            "a bang of this's field" => Wrapped("bang", Access(This(f.Rig), f.First)),
             "a field of a cast of this" => Access(new CastExpression(HandBuiltModel.Node(), This(f.Rig), f.Rig, [], f.Rig), f.First),
             "a cast of an owned local's field" => Wrapped("cast", Access(Ref(other), f.First)),
             _ => Wrapped("cast", Access(This(f.Rig), f.First)),
@@ -311,9 +337,24 @@ public sealed class SelectionReceiverTests
 
     private static Expression Wrapped(string form, Expression place)
     {
-        return form == "cast"
-            ? new CastExpression(HandBuiltModel.Node(), place, place.Type, [], place.Type)
-            : new AsExpression(HandBuiltModel.Node(), place, place.Type, AsConversionKind.Identity, null, place.Type);
+        return form switch
+        {
+            "cast" => new CastExpression(HandBuiltModel.Node(), place, place.Type, [], place.Type),
+            "bang" => new ResultIdentityExpression(HandBuiltModel.Node(), place),
+            _ => new AsExpression(HandBuiltModel.Node(), place, place.Type, AsConversionKind.Identity, null, place.Type),
+        };
+    }
+
+    private Indexer SettableIndexer()
+    {
+        var indexer = new Indexer(f.Int32, [new Parameter("at", f.Int32)], DeclarationFragments.Public)
+        {
+            DeclaringType = f.Engine,
+            Getter = new PropertyAccessor { Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(f.Int32, 1L), f.Int32)) },
+            Setter = new PropertyAccessor { Body = HandBuiltModel.Block() },
+        };
+        f.Engine.IndexersList.Add(indexer);
+        return indexer;
     }
 
     private Field Edge => f.Margin.FieldsList.Single();

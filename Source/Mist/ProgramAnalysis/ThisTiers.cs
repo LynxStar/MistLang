@@ -117,7 +117,7 @@ internal sealed partial class ThisTiers
                     => Max(FromPath(Consumes(callee) ? ThisTier.Owned : PathDemand(callee, path.Type)), Lent(invocation, receiver)),
                 InvocationExpression invocation => Lent(invocation, receiver),
                 CloneExpression { PendingInto: null, PendingFrom: null } clone when !IsOwnClone(method) && CloneCall(clone) is (_, var copied)
-                    => LocalOwnership.SelectsThis(clone.Source, receiver) ? copied
+                    => LocalOwnership.SelectsThis(Through(clone.Source), receiver) ? copied
                         : !clone.IsPending && OwnershipAnalyzer.Selected(clone.Source).Any(leaf => IsOwnedPath(OwnershipAnalyzer.Unwrapped(leaf), receiver)) ? FromPath(copied) : ThisTier.None,
                 NewExpression creation => Lent(creation, receiver),
                 MemberAccessExpression or IndexExpression when GetterHolder(node) is { } read && IsOwnedPath(read, receiver) => ThisTier.Borrowed,
@@ -601,8 +601,9 @@ internal sealed partial class ThisTiers
         {
             FieldReferenceExpression { Field: var field } => OwnedSlots.IsOwned(field, field.DeclaringType),
             MemberAccessExpression { Receiver: var receiver, Member: FieldResult { Field: var field } }
-                => (OwnedSlots.IsOwned(field, receiver.Type) && IsSelf(shared ? OwnershipAnalyzer.Unwrapped(receiver) : Through(receiver), self))
+                => (OwnedSlots.IsOwned(field, receiver.Type) && IsSelf(shared ? OwnershipAnalyzer.Unwrapped(Through(receiver)) : Through(receiver), self))
                 || ((OwnedSlots.IsOwned(field, receiver.Type) || IsValueHolder(receiver.Type)) && IsOwnedPath(receiver, self, shared || Shares(receiver))),
+            ResultIdentityExpression identity => IsOwnedPath(identity.Operand, self, shared),
             _ when IsSelection(expression, shared) => OwnershipAnalyzer.Selected(expression).Any(leaf => IsOwnedPath(leaf, self, shared)),
             _ when(shared ? OwnershipAnalyzer.Unwrapped(expression) : Through(expression)) is var operand && !ReferenceEquals(operand, expression) => IsOwnedPath(operand, self, shared),
             _ => false,

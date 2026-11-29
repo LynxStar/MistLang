@@ -219,7 +219,8 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
     private static IEnumerable<Expression> Selections(Expression holder)
     {
-        return OwnershipAnalyzer.Unwrapped(holder) is SwitchExpression or CoalesceExpression ? OwnershipAnalyzer.Selected(holder) : [ThisTiers.Through(holder)];
+        var through = ThisTiers.Through(holder);
+        return OwnershipAnalyzer.Unwrapped(through) is SwitchExpression or CoalesceExpression ? OwnershipAnalyzer.Selected(through) : [through];
     }
 
     /// <summary>

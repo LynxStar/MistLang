@@ -98,12 +98,28 @@ internal sealed partial class ThisTiers
     }
 
     /// <summary>
-    /// A reference behind a conversion that converts nothing is the operand's own object, so a call or a write through it is
-    /// one through the operand; a struct behind one is a copy, which <see cref="ReceiverSites.Unsupported"/> judges.
+    /// A reference behind a conversion that converts nothing, and any value behind an identity <c>!</c>, is the operand's own
+    /// object, so a call, a write or a copy through it is one through the operand; a struct behind a cast is a copy, which
+    /// <see cref="ReceiverSites.Unsupported"/> judges.
     /// </summary>
     internal static Expression Through(Expression path)
     {
-        return OwnershipAnalyzer.Unwrapped(path) is var operand && Shares(operand) ? operand : path;
+        var current = path;
+        while(true)
+        {
+            if(current is ResultIdentityExpression identity)
+            {
+                current = identity.Operand;
+            }
+            else if(OwnershipAnalyzer.Unwrapped(current) is var operand && !ReferenceEquals(operand, current) && Shares(operand))
+            {
+                current = operand;
+            }
+            else
+            {
+                return current;
+            }
+        }
     }
 
     /// <summary>

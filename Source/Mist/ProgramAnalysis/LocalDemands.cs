@@ -226,7 +226,7 @@ internal sealed class LocalDemands
 
                 break;
             case CloneExpression { CopiesOwnedFields: true, IsPending: false } copy:
-                Demand(copy.Source, tiers.CopyRequired(copy.Source.Type), copy);
+                Demand(ThisTiers.Through(copy.Source), tiers.CopyRequired(copy.Source.Type), copy);
                 break;
             case MemberAccessExpression or IndexExpression when tiers.GetterHolder(node) is { } read:
                 Changed(read, (Expression)node);

@@ -74,7 +74,7 @@ internal sealed partial class ThisTiers
     {
         if(clone.CopiesOwnedFields)
         {
-            return clone.IsPending ? null : ("Clone", CopyRequired(clone.Source.Type));
+            return ("Clone", CopyRequired(clone.Source.Type));
         }
 
         return PurityJudge.CloneOf(clone.Source.Type) is { } copied ? (copied.Name, Required(copied, clone.Source.Type)) : null;

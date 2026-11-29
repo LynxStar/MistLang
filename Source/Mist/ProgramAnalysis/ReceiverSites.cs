@@ -46,7 +46,7 @@ internal static class ReceiverSites
             return $"{what} is not a storage location";
         }
 
-        if(CopiesPlace(receiver) && Duplicates(receiver.Type, callee, tiers) && StorageLocations.NotALocation(receiver) is { } copy)
+        if(CopiedPlace(receiver) is { } copy && Duplicates(receiver.Type, callee, tiers))
         {
             return $"{copy} is not a storage location";
         }
@@ -54,19 +54,53 @@ internal static class ReceiverSites
         return Copied(receiver, narrowed);
     }
 
-    private static bool CopiesPlace(Expression receiver)
+    private static string? CopiedPlace(Expression receiver)
     {
+        var fields = 0;
         var current = receiver;
-        while(current is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder } && ThisTiers.IsValue(Requirement.Unrefined(holder.Type)))
+        while(true)
         {
-            current = holder;
+            if(current is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder } && ThisTiers.IsValueHolder(holder.Type))
+            {
+                fields++;
+                current = holder;
+            }
+            else if(Transparent(current) is { } bare)
+            {
+                current = bare;
+            }
+            else
+            {
+                break;
+            }
         }
 
-        return (current is CastExpression { Operator: null } || OwnershipAnalyzer.Unwrapped(current) is SwitchExpression or CoalesceExpression)
-            && ThisTiers.IsValue(Requirement.Unrefined(current.Type))
-            && OwnershipAnalyzer.Selected(current).Any(leaf => StorageLocations.NotALocation(leaf) is null);
+        var copies = (current is CastExpression { Operator: null } || OwnershipAnalyzer.Unwrapped(current) is SwitchExpression or CoalesceExpression)
+            && ThisTiers.IsValueHolder(current.Type)
+            && OwnershipAnalyzer.Selected(current).Any(leaf => StorageLocations.NotALocation(Denoted(leaf)) is null);
+        return copies ? string.Concat(Enumerable.Repeat("a field of ", fields)) + "a computed value" : null;
     }
 
+    private static Expression? Transparent(Expression wrapper)
+    {
+        return wrapper switch
+        {
+            ResultIdentityExpression identity => identity.Operand,
+            AsExpression converted => converted.Operand,
+            ImplicitConversionExpression { Operator: null } conversion => conversion.Operand,
+            _ => null,
+        };
+    }
+
+    private static Expression Denoted(Expression leaf)
+    {
+        return leaf is ResultIdentityExpression { Operand: var operand } ? Denoted(OwnershipAnalyzer.Unwrapped(operand)) : leaf;
+    }
+
+    /// <summary>
+    /// A consuming <c>Drop</c> ends the value the copy was read from as well, so it leaves no second holder:
+    /// <c>((TS)t).Drop()</c> on a linear struct runs its Drop once.
+    /// </summary>
     private static bool Duplicates(IMistType type, Method callee, ThisTiers tiers)
     {
         return !ThisTiers.DropsReceiver(callee) && (LendingConvention.Located(type) || (OwnedSlots.IsOwnedValue(type)

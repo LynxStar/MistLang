@@ -434,11 +434,11 @@ internal static class OwnedDestinations
         }
     }
 
-    // The flow's MIST0479 refuses the move of a linear or affine context binding (OwnershipFlow.Installed); any other
+    // The flow's MIST0479 refuses the move of a context binding of an owned value (OwnershipFlow.Installed); any other
     // context binding is judged here like a local that is not owned.
     internal static bool InstalledContext(LocalVariable local)
     {
-        return local.IsContextBound && OwnershipAnalyzer.Substructural(local.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine;
+        return OwnershipAnalyzer.IsInstalledContext(local);
     }
 
     private static bool RefusedConversion(Expression value)

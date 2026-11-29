@@ -110,8 +110,8 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
     }
 
     /// <summary>
-    /// A consumed value also leaves out a context binding of a <c>linear</c> or <c>affine</c> type: its <c>with</c> scope keeps the
-    /// value, so the ownership flow refuses every use that would consume it (MIST0479).
+    /// A consumed value also leaves out a context binding of an owned value: its <c>with</c> scope keeps the value, so the ownership
+    /// flow refuses every use that would consume it (MIST0479, ownership-v3 20.1).
     /// </summary>
     internal static IReadOnlyList<Expression> Unrefused(AnalysisContext context, Expression value, bool consumed = true)
     {
@@ -131,8 +131,12 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
 
     private static bool IsInstalledContext(Expression value)
     {
-        return Unwrapped(value) is LocalReferenceExpression { Local: { IsContextBound: true } bound }
-            && Substructural(bound.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine;
+        return Unwrapped(value) is LocalReferenceExpression { Local: var bound } && IsInstalledContext(bound);
+    }
+
+    internal static bool IsInstalledContext(LocalVariable local)
+    {
+        return local.IsContextBound && OwnedSlots.IsOwnedValue(local.Type);
     }
 
     internal static bool YieldsOwned(Expression value, Method? method, Origins origins)

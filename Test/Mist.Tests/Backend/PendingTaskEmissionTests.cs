@@ -1,6 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -209,9 +211,30 @@ public sealed class PendingTaskEmissionTests
         Statement[] statements = [.. unnamed ? [] : new Statement[] { Declare(e, f.New(1)) }, .. heldOutside ? new Statement[] { Declare(t, Invoke(idle, inAsync: true)) } : [], scope];
         var body = HandBuiltModel.Block(statements);
 
+        using var graphs = FlowGraphs.Enter(new FlowGraphs { Reads = ContextReads.Of(new AnalysisScope([], [new SourceRoot(body, null, MistAssembly.Synthetic, null)], [], []), f.Model.Interner, new([])) });
         using var pending = PendingTasks.Enter([], [(body, null)], new([]));
 
         Assert.Equal(heldOutside, PendingTasks.Settles(produced));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ATaskLentTheValueAReaderHoldsFromItsCallerIsNotSettledByTheLowering()
+    {
+        var t = f.Local("t", f.Task);
+        var reads = Async("Reads");
+        reads.ContextBindingsList.Add(new ContextBinding(f.Token, "c"));
+        var produced = Invoke(reads, inAsync: true);
+        var body = HandBuiltModel.Block(Declare(t, Invoke(idle, inAsync: true)), Run(Assign(t, produced)), Run(f.Call(f.Risky)));
+        var mid = new Method("Mid", f.Void, [], new MemberModifiers { IsStatic = true, IsAsync = true }) { DeclaringType = f.Sink, Body = body, DeclarationNode = HandBuiltModel.Node() };
+        mid.ContextBindingsList.Add(new ContextBinding(f.Token, "c"));
+
+        var summary = ContextReads.Of(new AnalysisScope([], [new SourceRoot(body, f.Sink, MistAssembly.Synthetic, mid)], [], []), f.Model.Interner, new([]));
+        using var graphs = FlowGraphs.Enter(new FlowGraphs { Reads = summary });
+        using var pending = PendingTasks.Enter([mid], [(body, null)], new([]));
+
+        Assert.True(summary.HoldsForItsCall(Assert.Single(summary.ArgumentsOf(produced)).Argument));
+        Assert.False(PendingTasks.Settles(produced));
     }
 
     [Fact]

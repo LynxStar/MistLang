@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -150,6 +151,11 @@ internal static class PendingTasks
     {
         foreach(var operand in lent)
         {
+            if(operand.Operand is { } lease && FlowGraphs.Shared.Reads.HoldsForItsCall(lease))
+            {
+                continue;
+            }
+
             if(PendingLoans.Temporary(operand.Operand) is { } scope)
             {
                 _ = !Within(holder, scope.Body, scopes, parents) && decided.Settled.Add(producer);

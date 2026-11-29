@@ -64,7 +64,7 @@ internal sealed partial class OwnershipFlow
 
         foreach(var call in parents.Values.Distinct(ReferenceEqualityComparer.Instance).Where(IsCall))
         {
-            foreach(var operand in CallOperands.Of(call, tiers))
+            foreach(var operand in CallOperands.Of(call, tiers).Where(operand => FlowGraphs.Shared.Reads.ReadOf(operand.Operand) is null))
             {
                 _ = sites.TryAdd(operand.Operand, (call, operand));
             }

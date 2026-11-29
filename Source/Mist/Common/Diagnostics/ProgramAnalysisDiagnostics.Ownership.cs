@@ -25,12 +25,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic LeaseViolation = new(
         DiagnosticNumber.Mint("MIST0229"),
         Title: "Lease violation",
-        Template: "Cannot {action} '{variable}' while a {lease} lease of it is outstanding.",
-        Description: "A lease of this variable is still outstanding, and the operation would conflict with the access the lease grants. Perform the operation after the lease ends, or take a lease of a compatible kind.",
+        Template: "Cannot {action} '{variable}' while a {lease} lease of it is outstanding.{reading? {reading}.}",
+        Description: "A lease of this variable is still outstanding, and the operation would conflict with the access the lease grants. A call of a member that reads an owned value from context lends that value too, frozen when the members it reaches only read it and borrowed when one changes it, until the call returns or its task is awaited. Perform the operation after the lease ends, or take a lease of a compatible kind.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("variable", SlotKind.Name), new Slot("action", SlotKind.Enum), new Slot("lease", SlotKind.Enum)]);
+        Slots: [new Slot("variable", SlotKind.Name), new Slot("action", SlotKind.Enum), new Slot("lease", SlotKind.Enum), new Slot("reading", SlotKind.Optional, SlotKind.Text)]);
 
     public static readonly MistDiagnostic IncompatibleLend = new(
         DiagnosticNumber.Mint("MIST0230"),

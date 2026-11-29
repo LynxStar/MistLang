@@ -1,9 +1,11 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -24,19 +26,27 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
         {
             switch(node)
             {
-                case LambdaExpression { IsStatic: false } lambda:
-                    JudgeCaptures(context, lambda, "lambda", Captures.OwnNames(lambda.Parameters, Captures.Inside(lambda)), Captures.Inside(lambda), every: true);
+                case LambdaExpression lambda:
+                    if(lambda.IsStatic || !JudgeCaptures(context, lambda, "lambda", Captures.OwnNames(lambda.Parameters, Captures.Inside(lambda)), Captures.Inside(lambda), every: true))
+                    {
+                        JudgeContextCapture(context, lambda);
+                    }
+
+                    break;
+
+                case FunctionReferenceExpression reference:
+                    JudgeContextCapture(context, reference);
                     break;
 
                 case LocalFunctionStatement { Function.Modifiers.IsStatic: false } function:
-                    JudgeCaptures(context, null, "local function", Captures.OwnNames(function.Parameters, Captures.Inside(function)), Captures.Inside(function), every: true);
+                    _ = JudgeCaptures(context, null, "local function", Captures.OwnNames(function.Parameters, Captures.Inside(function)), Captures.Inside(function), every: true);
                     JudgeSpentThis(context, function, tiers);
                     break;
 
                 case AsyncBlockExpression or AsyncExpression:
                     var task = (Expression)node;
                     var body = BodyWalker.DescendantsAndSelf(AsyncUses.Body(task)!).ToList();
-                    JudgeCaptures(context, task, "task body", Captures.OwnNames([], body), body, every: false, AsyncUses.Admitted(task, tiers));
+                    _ = JudgeCaptures(context, task, "task body", Captures.OwnNames([], body), body, every: false, AsyncUses.Admitted(task, tiers));
                     break;
             }
         }
@@ -49,10 +59,11 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
     /// where the member that holds it cannot see it. A task body may use what its task lends (<see cref="AsyncUses"/>). One
     /// capture is one mistake, so each captured local is reported once per closure.
     /// </summary>
-    private static void JudgeCaptures(
+    private static bool JudgeCaptures(
         AnalysisContext context, Expression? closure, string kind, HashSet<LocalVariable> own, IReadOnlyList<object> inside, bool every,
         IReadOnlySet<object>? admitted = null)
     {
+        var reported = false;
         foreach(var reference in inside.OfType<LocalReferenceExpression>().Where(reference => !own.Contains(reference.Local) && admitted?.Contains(reference) != true)
             .DistinctBy(reference => reference.Local))
         {
@@ -61,12 +72,29 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
             if(discipline is not null && Refused(reference.Local, every))
             {
                 context.Report(ProgramAnalysisDiagnostics.CapturedBinding, reference.Node, [reference], new EnumValue(discipline), new NameValue(reference.Local.Name), new EnumValue(kind), new NameValue(reason));
+                reported = true;
             }
         }
 
         if(closure is not null && context.OwnerOf(closure) is { } owner && OwnedTypes.IsOwnedValue(owner, context.Model.Clones) && ReachesThis(closure, inside, admitted))
         {
             context.Report(ProgramAnalysisDiagnostics.CapturedBinding, closure.Node, [closure], new EnumValue("owned"), new NameValue("this"), new EnumValue(kind), new NameValue(OwnedValue));
+            reported = true;
+        }
+
+        return reported;
+    }
+
+    /// <summary>
+    /// A function value whose body reads an Owned_Value from context captures the Lease that read is (ownership-v3
+    /// Requirement 20.6), which Requirement 2.5 refuses where the value is made, whenever it would be called.
+    /// </summary>
+    private static void JudgeContextCapture(AnalysisContext context, Expression closure)
+    {
+        if(FlowGraphs.Shared.Reads.CaptureAt(closure) is { } capture)
+        {
+            context.Report(ProgramAnalysisDiagnostics.CapturedBinding, closure.Node, [closure], new EnumValue(ThisTiers.Display(capture.Tier)), new NameValue(capture.Lender),
+                new EnumValue(capture.Closure), new NameValue($"'{capture.Read.Through}' reads it from context as a {TypeDisplay.Mist(capture.Read.Key)}, and the {capture.Closure} would hold that lease wherever it is called"));
         }
     }
 

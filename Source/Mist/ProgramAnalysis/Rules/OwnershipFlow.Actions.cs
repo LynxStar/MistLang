@@ -73,7 +73,7 @@ internal sealed partial class OwnershipFlow
         {
             if(kind != Lease.Borrowed || !Complained(state, place))
             {
-                context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(lent.Display), new EnumValue(Verb(action)), new EnumValue(Display(kind)));
+                context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(lent.Display), new EnumValue(Verb(action)), new EnumValue(Display(kind)), Reading(state, lent, at));
             }
 
             return true;
@@ -160,8 +160,7 @@ internal sealed partial class OwnershipFlow
     private bool Installed(State state, Place candidate)
     {
         return ValuesOf(state.Values, candidate).Any(value =>
-            (value is LocalVariable { IsContextBound: true } contextLocal
-                && OwnershipAnalyzer.Substructural(contextLocal.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine)
+            (value is LocalVariable contextLocal && OwnershipAnalyzer.IsInstalledContext(contextLocal))
             || state.Installed.Values.Any(installed => installed.Contains(value)));
     }
 

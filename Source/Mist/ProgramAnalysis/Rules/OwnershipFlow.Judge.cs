@@ -101,6 +101,11 @@ internal sealed partial class OwnershipFlow
             JudgeHolderLends(state, operation);
         }
 
+        foreach(var anchor in ContextAnchors(step))
+        {
+            JudgeArguments(state, CallScope(state), anchor, FlowGraphs.Shared.Reads.ArgumentsOf(anchor));
+        }
+
         switch(step)
         {
             case { Kind: FlowStepKind.Evaluate, Node: Expression read } when PlaceOf(read) is { } place:
@@ -258,7 +263,7 @@ internal sealed partial class OwnershipFlow
             if(!Complained(state, place))
             {
                 _ = Consumed(read) && refusedInCall.Add(read);
-                context.Report(ProgramAnalysisDiagnostics.LeaseViolation, read.Node, [read], new NameValue(place.Display), new EnumValue("access"), new EnumValue("borrowed"));
+                context.Report(ProgramAnalysisDiagnostics.LeaseViolation, read.Node, [read], new NameValue(place.Display), new EnumValue("access"), new EnumValue("borrowed"), Reading(state, place, read));
             }
         }
         else if(Whole(read) && !Consumed(read))
@@ -278,7 +283,7 @@ internal sealed partial class OwnershipFlow
         }
         else if(Has(state, place, Lease.Borrowed) && !state.Complained.Contains(place))
         {
-            context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(place.Display), new EnumValue("access"), new EnumValue("borrowed"));
+            context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(place.Display), new EnumValue("access"), new EnumValue("borrowed"), Reading(state, place, at));
         }
     }
 
@@ -319,7 +324,7 @@ internal sealed partial class OwnershipFlow
         {
             if((kind != Lease.Borrowed || !Complained(state, lent)) && !ThroughRefusedLease(written))
             {
-                context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(lent.Display), new EnumValue("mutate"), new EnumValue(Display(kind)));
+                context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(lent.Display), new EnumValue("mutate"), new EnumValue(Display(kind)), Reading(state, lent, at));
             }
         }
         else
@@ -345,8 +350,11 @@ internal sealed partial class OwnershipFlow
 
     private void JudgeArguments(State state, State call, object node)
     {
-        var pairs = CallArguments.Of(node, OwnedSlots.Clones) ?? [];
+        JudgeArguments(state, call, node, CallArguments.WithContext(node, OwnedSlots.Clones));
+    }
 
+    private void JudgeArguments(State state, State call, object node, IReadOnlyList<CallArgument> pairs)
+    {
         foreach(var operand in ConsumedSpreads(node, pairs))
         {
             call = JudgeMoves(state, call, operand, into: null);
@@ -390,7 +398,7 @@ internal sealed partial class OwnershipFlow
                     continue;
                 }
 
-                if(!Tracked(place))
+                if(!Tracked(place) && !(taken == Action.Move && place.Root.IsContextBound && !OwnedDestinations.UnclonableOnlyThroughRefusedFields(place.Type, OwnedSlots.Clones)))
                 {
                     continue;
                 }
@@ -475,7 +483,8 @@ internal sealed partial class OwnershipFlow
 
         if(tiers.Required(method) >= ThisTier.Borrowed && !Complained(state, held) && Lent(state, held, Action.Write, evaluated: true) is var (lent, kind))
         {
-            context.Report(ProgramAnalysisDiagnostics.LeaseViolation, receiver.Node, [receiver], new NameValue(lent.Display), new EnumValue("mutate"), new EnumValue(Display(kind)));
+            context.Report(ProgramAnalysisDiagnostics.LeaseViolation, receiver.Node, [receiver], new NameValue(lent.Display), new EnumValue("mutate"), new EnumValue(Display(kind)),
+                Reading(state, lent, receiver, FlowGraphs.Shared.Reads.InstalledThrough(method)));
         }
         else if(Consumes(invocation) && Tracked(held))
         {

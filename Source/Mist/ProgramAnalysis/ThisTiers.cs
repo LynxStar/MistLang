@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
@@ -123,7 +124,7 @@ internal sealed partial class ThisTiers
                 _ => ThisTier.None,
             };
 
-            demand = Max(demand, Max(LendsLocation(node, body, receiver), ThroughView(node, views, method, receiver)));
+            demand = Max(demand, Max(Max(LendsLocation(node, body, receiver), ThroughView(node, views, method, receiver)), Lent(FlowGraphs.Shared.Reads.ArgumentsOf(node), receiver)));
             if(method.DeclaredThisTier is null && (HandsOff(node, receiver, locals) || StoresSelf(node, receiver, locals, referents)))
             {
                 demand = ThisTier.Owned;
@@ -534,9 +535,14 @@ internal sealed partial class ThisTiers
 
     private static ThisTier Lent(object call, LocalVariable? receiver = null)
     {
+        return Lent(CallArguments.WithContext(call, OwnedSlots.Clones), receiver);
+    }
+
+    private static ThisTier Lent(IReadOnlyList<CallArgument> pairs, LocalVariable? receiver)
+    {
         var lent = ThisTier.None;
 
-        foreach(var (argument, parameter, taken) in CallArguments.Of(call, OwnedSlots.Clones) ?? [])
+        foreach(var (argument, parameter, taken) in pairs)
         {
             var demand = taken is { Ownership: OwnershipKind.Owned, IsRef: false } ? ThisTier.Owned : LendTier(parameter);
 

@@ -99,6 +99,8 @@ internal sealed partial class OwnershipFlow(
         public bool Interior { get; init; }
 
         public bool Pending { get; init; }
+
+        public ContextRead? Reading { get; init; }
     }
 
     internal sealed record State(
@@ -377,7 +379,7 @@ internal sealed partial class OwnershipFlow(
 
     private State MoveArguments(State state, object call)
     {
-        var pairs = CallArguments.Of(call, OwnedSlots.Clones) ?? [];
+        var pairs = CallArguments.WithContext(call, OwnedSlots.Clones);
         var lent = call is InvocationExpression invocation && ReceiverAction(invocation, tiers) is Action.Borrow or Action.Freeze or Action.View
             ? ReceiverPlaces(invocation).ToList() : [];
 

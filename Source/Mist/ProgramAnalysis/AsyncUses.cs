@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -35,7 +36,7 @@ internal static class AsyncUses
         return operand is InvocationExpression || CallArguments.Of(operand, OwnedSlots.Clones) is not null ? operand : null;
     }
 
-    public static IEnumerable<Expression> Calls(object task)
+    public static IEnumerable<object> Calls(object task)
     {
         if(task is AsyncExpression lifted)
         {
@@ -51,8 +52,8 @@ internal static class AsyncUses
         var own = Own(block.Body).ToList();
         var nested = own.SelectMany(BodyWalker.ChildrenOf).OfType<AsyncExpression>().Where(lift => lift.IsLift && Completes(lift, parents)).Select(Call).OfType<Expression>();
 
-        return own.OfType<Expression>().Where(node => (node is InvocationExpression || CallArguments.Of(node, OwnedSlots.Clones) is not null)
-            && (!Producers.Is(node) || Completes(node, parents))).Concat(nested);
+        return own.Where(node => (node is InvocationExpression || (node is Expression && CallArguments.Of(node, OwnedSlots.Clones) is not null) || FlowGraphs.Shared.Reads.ArgumentsOf(node).Count > 0)
+            && (node is not Expression call || !Producers.Is(call) || Completes(call, parents))).Concat(nested);
     }
 
     private static bool Completes(Expression producer, IReadOnlyDictionary<object, object> parents)

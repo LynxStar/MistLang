@@ -28,6 +28,7 @@ internal sealed partial class ContextCalls
         var declared = new Dictionary<LocalDeclarationStatement, Frame>(ReferenceEqualityComparer.Instance);
         var written = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
         var readBack = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        var scrutinees = new Dictionary<object, Expression>(ReferenceEqualityComparer.Instance);
         pending.Push((root.Root, entered));
 
         while(pending.TryPop(out var visit))
@@ -39,21 +40,22 @@ internal sealed partial class ContextCalls
                 case WithBlockStatement scope:
                     if(!LifetimeOwners.IsView(scope.Value))
                     {
-                        Drop(scope.Value, frame);
+                        Drop(scope, frame);
                     }
 
-                    pending.Push((scope.Body, frame with { Held = new ContextHeld(scope.KeyType, frame.Held) }));
+                    pending.Push((scope.Body, frame with { Held = new ContextHeld(scope.KeyType, frame.Held) { Owner = frame.Within, Scope = scope, Closure = frame.Closure } }));
                     pending.Push((scope.Value, frame));
                     continue;
 
                 case LocalFunctionStatement function:
                     _ = local.Add(function.Function);
-                    var inner = frame with { Within = function.Function };
+                    var inner = frame with { Within = function.Function, Closure = null };
                     scopes.Add((function, inner));
                     pending.Push((function.Body, inner));
                     continue;
 
                 case LambdaExpression lambda:
+                    frame = frame with { Closure = lambda };
                     scopes.Add((lambda, frame));
                     break;
 
@@ -115,18 +117,30 @@ internal sealed partial class ContextCalls
                     {
                         if(called is not null)
                         {
-                            Record(loop.Collection.Node, loop.Collection, called, ContextBinding.TypesOf(called as Method), frame);
+                            Record(loop.Collection.Node, loop.Collection, called, ContextBinding.TypesOf(called as Method), frame, loop);
                         }
                     }
 
                     break;
 
                 case ObjectInitializerAssignment { Add: { } add } element:
-                    Record(element.Node, element.Value, add, ContextBinding.TypesOf(add), frame);
+                    Record(element.Node, element.Value, add, ContextBinding.TypesOf(add), frame, element);
                     break;
 
                 case ObjectInitializerAssignment { IsTargetFailed: false, Member: PropertyResult { Property.Setter: { } setter } } element:
-                    Record(element.Node, element.Value, setter, [], frame);
+                    Record(element.Node, element.Value, setter, [], frame, element);
+                    break;
+
+                case IsPatternExpression test:
+                    Scrutinize(scrutinees, test.Pattern, test.Scrutinee);
+                    break;
+
+                case SwitchExpression choice:
+                    foreach(var arm in choice.Arms)
+                    {
+                        Scrutinize(scrutinees, arm.Pattern, choice.Scrutinee);
+                    }
+
                     break;
 
                 case MemberAccessExpression { Member: PropertyResult { Property: var property } } access:
@@ -156,7 +170,7 @@ internal sealed partial class ContextCalls
                     break;
 
                 case PropertySubpattern { IsMemberFailed: false, Member: PropertyResult { Property.Getter: { } getter } } subpattern:
-                    Record(subpattern.Node, about: null, getter, [], frame);
+                    Record(subpattern.Node, about: null, getter, [], frame, scrutinees.GetValueOrDefault(subpattern));
                     break;
 
                 case ListPattern list:
@@ -164,11 +178,11 @@ internal sealed partial class ContextCalls
                     {
                         if(read is not null)
                         {
-                            Record(list.Node, about: null, read, [], frame);
+                            Record(list.Node, about: null, read, [], frame, scrutinees.GetValueOrDefault(list));
                         }
                     }
 
-                    RecordSlice(list.Node, about: null, list.Slice, frame);
+                    RecordSlice(list.Node, about: null, list.Slice, frame, scrutinees.GetValueOrDefault(list));
                     break;
 
                 case BinaryExpression { Operator: { } applied } binary:
@@ -196,28 +210,49 @@ internal sealed partial class ContextCalls
 
         foreach(var (scope, frame) in scopes)
         {
+            Dictionary<SyntaxNode, Expression>? spelled = null;
             foreach(var exit in PurityJudge.ExitDrops(scope, root.Member))
             {
-                Record(exit.At, about: null, exit.Drop, ContextBinding.TypesOf(exit.Drop), exit.Declaration is { } declaration ? declared.GetValueOrDefault(declaration, frame) : frame);
+                var anchor = (object?)exit.Declaration ?? (spelled ??= Spelled(scope)).GetValueOrDefault(exit.At);
+                Record(exit.At, about: null, exit.Drop, ContextBinding.TypesOf(exit.Drop), exit.Declaration is { } declaration ? declared.GetValueOrDefault(declaration, frame) : frame, anchor);
             }
         }
     }
 
-    private void Drop(Expression value, Frame frame)
+    private static void Scrutinize(Dictionary<object, Expression> scrutinees, Pattern pattern, Expression scrutinee)
     {
-        foreach(var (drop, _) in PurityJudge.Drops(value.Type, awaitable: false))
+        foreach(var node in BodyWalker.DescendantsAndSelf(pattern).Where(node => node is PropertySubpattern or ListPattern))
         {
-            Record(value.Node, value, drop, ContextBinding.TypesOf(drop), frame);
+            scrutinees[node] = scrutinee;
         }
     }
 
-    private void RecordSlice(SyntaxNode node, Expression? about, CountedSlice? slice, Frame frame)
+    private static Dictionary<SyntaxNode, Expression> Spelled(object scope)
+    {
+        var spelled = new Dictionary<SyntaxNode, Expression>(ReferenceEqualityComparer.Instance);
+        foreach(var expression in PurityJudge.ScopeNodes(scope).OfType<Expression>())
+        {
+            _ = spelled.TryAdd(expression.Node, expression);
+        }
+
+        return spelled;
+    }
+
+    private void Drop(WithBlockStatement scope, Frame frame)
+    {
+        foreach(var (drop, _) in PurityJudge.Drops(scope.Value.Type, awaitable: false))
+        {
+            Record(scope.Value.Node, scope.Value, drop, ContextBinding.TypesOf(drop), frame, scope);
+        }
+    }
+
+    private void RecordSlice(SyntaxNode node, Expression? about, CountedSlice? slice, Frame frame, object? anchor = null)
     {
         foreach(var called in new object?[] { slice?.Count.Getter, slice?.Indexer?.Getter, slice?.Method })
         {
             if(called is not null)
             {
-                Record(node, about, called, ContextBinding.TypesOf(called as Method), frame);
+                Record(node, about, called, ContextBinding.TypesOf(called as Method), frame, anchor);
             }
         }
     }

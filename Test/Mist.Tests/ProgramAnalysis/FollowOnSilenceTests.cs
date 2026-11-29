@@ -28,7 +28,7 @@ public sealed class FollowOnSilenceTests
 
     [Theory]
     [InlineData("an affine context binding", "MIST0479")]
-    [InlineData("an owned context binding", "MIST0264")]
+    [InlineData("an owned context binding", "MIST0479")]
     public void AContextBindingGivenToAnOwnedParameterIsRefusedOnce(string binding, string number)
     {
         var ctx = new LocalVariable("ctx", binding == "an affine context binding" ? f.Pass : f.Engine) { IsContextBound = true };
@@ -53,7 +53,7 @@ public sealed class FollowOnSilenceTests
             sub.MethodsList.Add(new Method("Clone", sub, [], DeclarationFragments.Public with { IsOwned = true }) { DeclaringType = sub });
         }
 
-        var ctx = new LocalVariable("ctx", res) { IsContextBound = true };
+        var ctx = new LocalVariable("ctx", res) { Ownership = OwnershipKind.Frozen };
         var keep = Static("Keep", f.Void, Declared("p", res, OwnershipKind.Owned));
         var body = HandBuiltModel.Block(Run(Call(keep, Ref(ctx, 37))));
 

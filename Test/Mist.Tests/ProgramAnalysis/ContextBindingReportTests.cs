@@ -60,7 +60,7 @@ public sealed class ContextBindingReportTests
 
     [Theory]
     [InlineData(true, "MIST0479")]
-    [InlineData(false, "MIST0264")]
+    [InlineData(false, "MIST0479")]
     public void AContextBindingHandedToAnOwnedParameterIsReportedOnce(bool linear, string expected)
     {
         var held = linear ? Seal() : Class("Engine", new MemberModifiers { IsOwned = true });

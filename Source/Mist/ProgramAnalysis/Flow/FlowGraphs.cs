@@ -27,6 +27,7 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
     private readonly ConcurrentDictionary<CloneExpression, object> walkedPending = new(ReferenceEqualityComparer.Instance);
 
     private Dictionary<object, object>? members;
+    private bool building;
 
     private Dictionary<CloneExpression, object>? modelPending;
 
@@ -41,6 +42,40 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
     public static FlowGraphs Shared => entered ?? Unowned;
 
     public CloneDerivation Clones => Model?.Clones ?? NoClones;
+
+    public ContextReads Reads
+    {
+        get
+        {
+            if(field is null && !building)
+            {
+                building = true;
+                try
+                {
+                    field = Model is null ? ContextReads.Empty : ContextReads.Of(Model);
+                }
+                finally
+                {
+                    building = false;
+                    Forget();
+                }
+            }
+
+            return ContextReads.Provisional ?? field ?? ContextReads.Empty;
+        }
+
+        init;
+    }
+
+    private void Forget()
+    {
+        foreach(var body in held.Values)
+        {
+            body.Ownership = null;
+            body.HandOuts = null;
+            body.Refused = null;
+        }
+    }
 
     public static IDisposable Enter(ProgramModelClass model)
     {

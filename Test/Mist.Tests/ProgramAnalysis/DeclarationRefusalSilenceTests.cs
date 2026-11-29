@@ -69,7 +69,7 @@ public sealed class DeclarationRefusalSilenceTests
 
     [Theory]
     [InlineData("a linear context binding", true)]
-    [InlineData("an owned context binding", false)]
+    [InlineData("an owned context binding", true)]
     [InlineData("a linear local", false)]
     public void OnlyAContextBindingTheFlowRefusesToMoveIsLeftToTheFlow(string binding, bool installed)
     {

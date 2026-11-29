@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -43,6 +44,12 @@ internal static class CallArguments
             IndexExpression { Indexer: { } indexer } index when ForeignMembers.Is(indexer) => Paired([index.Index], indexer.ParametersList, owner: null, indexer, clones),
             _ => null,
         };
+    }
+
+    public static IReadOnlyList<CallArgument> WithContext(object node, CloneDerivation clones)
+    {
+        var implicitly = FlowGraphs.Shared.Reads.ArgumentsOf(node);
+        return Of(node, clones) is { } written ? implicitly.Count == 0 ? written : [.. written, .. implicitly] : implicitly;
     }
 
     public static Method? Callee(object node)

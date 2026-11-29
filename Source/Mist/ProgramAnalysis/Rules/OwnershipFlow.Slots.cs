@@ -100,7 +100,7 @@ internal sealed partial class OwnershipFlow
             {
                 if(!(readJudged && kind == Lease.Borrowed && located.Equals(lender) && !IsSelf(lender.Root)))
                 {
-                    context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(located.Display), new EnumValue(Verb(Action.SlotBorrow)), new EnumValue(Display(kind)));
+                    context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(located.Display), new EnumValue(Verb(Action.SlotBorrow)), new EnumValue(Display(kind)), Reading(state, located, at));
                 }
 
                 return false;
@@ -166,7 +166,7 @@ internal sealed partial class OwnershipFlow
         if(written is not null && (Lent(call, written, Action.Write, evaluated: true) ?? Lent(state, written, Action.Write, evaluated: true)) is var (lent, kind))
         {
             var at = through ?? spelled;
-            context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(lent.Display), new EnumValue("mutate"), new EnumValue(Display(kind)));
+            context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(lent.Display), new EnumValue("mutate"), new EnumValue(Display(kind)), Reading(state, lent, location));
         }
     }
 

@@ -4,6 +4,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -38,7 +39,8 @@ internal sealed partial class OwnershipFlow
             return call;
         }
 
-        var loans = ValuesOf(call.Values, place).Select(value => new Loan(place, kind, value));
+        var reading = FlowGraphs.Shared.Reads.ReadOf(at);
+        var loans = ValuesOf(call.Values, place).Select(value => new Loan(place, kind, value) { Reading = reading });
         var held = call.Leases.TryGetValue(place.Root, out var prior) ? prior : [];
         return call with { Leases = call.Leases.SetItem(place.Root, held.Union(loans)) };
     }
@@ -55,7 +57,7 @@ internal sealed partial class OwnershipFlow
         {
             if(!Complained(call, borrowed))
             {
-                context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(borrowed.Display), new EnumValue("access"), new EnumValue("borrowed"));
+                context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(borrowed.Display), new EnumValue("access"), new EnumValue("borrowed"), Reading(call, borrowed, at));
             }
 
             return true;
@@ -63,7 +65,7 @@ internal sealed partial class OwnershipFlow
 
         if(Lent(call, place, action, evaluated: true) is var (lent, kind))
         {
-            context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(lent.Display), new EnumValue(Verb(action)), new EnumValue(Display(kind)));
+            context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(lent.Display), new EnumValue(Verb(action)), new EnumValue(Display(kind)), Reading(call, lent, at));
             return true;
         }
 
@@ -78,6 +80,18 @@ internal sealed partial class OwnershipFlow
         }
 
         return false;
+    }
+
+    // The member through which a context read conflicts, named whichever side of the conflict it is on (ownership-v3 20.9).
+    private static OptionalValue Reading(State? state, Place place, Expression at, ContextRead? installed = null)
+    {
+        return Reading(FlowGraphs.Shared.Reads.ReadOf(at) ?? (state is null ? null : AllLoans(state)
+            .Where(loan => loan.Lender.Equals(place) || loan.Lender.IsAncestorOf(place) || place.IsAncestorOf(loan.Lender)).Select(loan => loan.Reading).OfType<ContextRead>().FirstOrDefault()) ?? installed);
+    }
+
+    private static OptionalValue Reading(ContextRead? read)
+    {
+        return new OptionalValue(SlotKind.Text, read is null ? null : new TextValue($"'{read.Through}' reads it from context as a {TypeDisplay.Mist(read.Key)}"));
     }
 
     internal static Action? CallAction(Expression argument, ParameterModifier taken)

@@ -164,6 +164,10 @@ internal sealed class LocalDemands
         {
             Arguments(node);
         }
+        else if(node is not (InvocationExpression or NewExpression or ObjectInitializerAssignment))
+        {
+            Arguments(FlowGraphs.Shared.Reads.ArgumentsOf(node));
+        }
 
         switch(node)
         {
@@ -306,7 +310,12 @@ internal sealed class LocalDemands
 
     private void Arguments(object call)
     {
-        foreach(var (value, _, taken) in CallArguments.Of(call, OwnedSlots.Clones) ?? [])
+        Arguments(CallArguments.WithContext(call, OwnedSlots.Clones));
+    }
+
+    private void Arguments(IReadOnlyList<CallArgument> pairs)
+    {
+        foreach(var (value, _, taken) in pairs)
         {
             var required = taken switch
             {

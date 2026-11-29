@@ -53,4 +53,14 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("member", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("abstractType", SlotKind.Type), new Slot("differences", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic OwnedContextReadBySlotFill = new(
+        DiagnosticNumber.Mint("MIST0612"),
+        Title: "Owned context read by slot fill",
+        Template: "'{member}' fills .NET slot '{slot}' and reads a '{contextType}' from context through '{through}': .NET may call it when no with scope has that value installed, or while it is lent.",
+        Description: "A member that fills a slot of a .NET base class is called by .NET code, which holds no lease of an owned value in context, so the member may run when nothing installs the value, after the with scope has released it, or while another use of it is pending. Pass the value as a parameter instead, install it with a with scope inside the member, or keep the read out of the member .NET calls.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("member", SlotKind.Name), new Slot("slot", SlotKind.Name), new Slot("contextType", SlotKind.Type), new Slot("through", SlotKind.Name)]);
 }

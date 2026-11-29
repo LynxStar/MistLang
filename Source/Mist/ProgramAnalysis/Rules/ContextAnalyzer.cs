@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -54,6 +55,7 @@ internal sealed class ContextAnalyzer : IProgramAnalyzer
             if(type is ConcreteType concrete)
             {
                 JudgeContract(context, concrete);
+                JudgeNativeFills(context, concrete);
             }
         }
 
@@ -93,6 +95,30 @@ internal sealed class ContextAnalyzer : IProgramAnalyzer
                 context.Report(
                     ProgramAnalysisDiagnostics.ContextContractNotMet, node, [],
                     new NameValue(answer.Member.Name), DiagnosticSnapshot.Type(concrete), DiagnosticSnapshot.Type(abstractType), new NameValue(differences));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Ownership-v3 Requirement 20.7 for a fill of a .NET class's slot. A fill of a .NET-declared interface member that reads
+    /// context is refused where it reads, by availability, which counts that slot's caller as unseen.
+    /// </summary>
+    private static void JudgeNativeFills(AnalysisContext context, ConcreteType concrete)
+    {
+        var reads = FlowGraphs.Shared.Reads;
+        foreach(var fill in NativeSlotFills.Of(concrete, context.Model.TypeInterner))
+        {
+            object[] callables = fill.Filler.Member switch
+            {
+                Property property => [.. new object?[] { property.Getter, property.Setter }.OfType<object>()],
+                Indexer indexer => [.. new object?[] { indexer.Getter, indexer.Setter }.OfType<object>()],
+                var member => [member],
+            };
+
+            if(callables.SelectMany(reads.OwnedReadsOf).FirstOrDefault() is { } read && fill.Filler.DeclarationNode is { } at)
+            {
+                context.Report(ProgramAnalysisDiagnostics.OwnedContextReadBySlotFill, at, [], new NameValue(fill.Filler.Name), new NameValue(fill.Slot.Name),
+                    DiagnosticSnapshot.Type(read.Key), new NameValue(read.Through));
             }
         }
     }

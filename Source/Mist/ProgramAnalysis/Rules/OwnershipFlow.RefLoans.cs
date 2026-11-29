@@ -134,7 +134,7 @@ internal sealed partial class OwnershipFlow
                 return;
             }
 
-            context.Report(ProgramAnalysisDiagnostics.LeaseViolation, location.Node, [location], new NameValue(lent.Display), new EnumValue(Verb(Action.Exchange)), new EnumValue(Display(kind)));
+            context.Report(ProgramAnalysisDiagnostics.LeaseViolation, location.Node, [location], new NameValue(lent.Display), new EnumValue(Verb(Action.Exchange)), new EnumValue(Display(kind)), Reading(state, lent, location));
             return;
         }
 

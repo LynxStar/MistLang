@@ -78,7 +78,7 @@ internal sealed partial class OwnershipFlow
 
             foreach(var place in places.SelectMany(place => Rooted(state, place)).Where(Stateful).Where(place => !CapturedLender(place.Root)).Distinct())
             {
-                loans = loans.Union(ValuesOf(state.Values, place).Select(value => new Loan(place, kind, value) { Pending = true }));
+                loans = loans.Union(ValuesOf(state.Values, place).Select(value => new Loan(place, kind, value) { Pending = true, Reading = FlowGraphs.Shared.Reads.ReadOf(operand) }));
             }
         }
 
@@ -249,7 +249,7 @@ internal sealed partial class OwnershipFlow
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { Target: LocalReferenceExpression { Local: var written } target } }
                 when own is not null && !own.Contains(written) && state.Awaiting.TryGetValue(written, out var held) && !held.IsEmpty:
                 context.Report(ProgramAnalysisDiagnostics.PendingTaskEscapes, target.Node, [target], new EnumValue("replace"),
-                    new NameValue($"task '{written.Name}' inside a closure"), new NameValue(held.First().Lender.Display));
+                    new NameValue($"task '{written.Name}' inside a closure"), new NameValue(held.First().Lender.Display), Reading(state, held.First().Lender, target));
                 break;
 
             case { Kind: FlowStepKind.Leave, Node: Block block }:
@@ -282,7 +282,8 @@ internal sealed partial class OwnershipFlow
             _ => "store",
         };
 
-        context.Report(ProgramAnalysisDiagnostics.PendingTaskEscapes, task.Node, [task], new EnumValue(action), new NameValue(described), new NameValue(loan.Lender.Display));
+        context.Report(ProgramAnalysisDiagnostics.PendingTaskEscapes, task.Node, [task], new EnumValue(action), new NameValue(described), new NameValue(loan.Lender.Display),
+            Reading(loan.Reading));
     }
 
     private static string Named(Expression producer)

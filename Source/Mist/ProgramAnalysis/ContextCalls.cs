@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -16,8 +17,9 @@ namespace Mist.ProgramAnalysis;
 /// remain unseen callers. Uncalled members have no boundary to refuse.
 /// Lambdas are judged where written and method values where named: function values carry no
 /// context clause. Open keys stop at their declaration because callers determine their types.
-/// Instance initializers and default entries are excluded: <see cref="PurityAnalyzer"/>
-/// refuses their reachable ambient reads, so this graph would duplicate those findings.
+/// An instance initializer runs inside each constructor that does not chain to another of its
+/// type, so it is walked as part of each; a type with no constructor has none to walk it in, and
+/// <see cref="PurityAnalyzer"/> refuses its reachable ambient reads, as it does a default entry's.
 /// </summary>
 internal sealed partial class ContextCalls
 {
@@ -33,6 +35,11 @@ internal sealed partial class ContextCalls
         {
             if(IsDefault(root))
             {
+                foreach(var constructor in InitializingConstructors(root))
+                {
+                    Walk(root, new Frame(constructor, HeldBy(constructor), root.Root));
+                }
+
                 continue;
             }
 
@@ -62,6 +69,16 @@ internal sealed partial class ContextCalls
     }
 
     public IReadOnlyList<ContextSite> Sites => sites;
+
+    public IEnumerable<(object Slot, object Filler)> Dispatch()
+    {
+        return answered.SelectMany(pair => pair.Value.Select(slot => (slot, pair.Key)));
+    }
+
+    public static object DeclarationOf(object callable)
+    {
+        return Declared(callable);
+    }
 
     public static bool Owes(object node)
     {
@@ -136,6 +153,13 @@ internal sealed partial class ContextCalls
         };
     }
 
+    private static IEnumerable<Constructor> InitializingConstructors(SourceRoot root)
+    {
+        return root is { Member: Field or Property, Owner: ConcreteType type }
+            ? type.ConstructorsList.Where(constructor => !constructor.Modifiers.IsStatic && constructor.ChainKind != ConstructorChainKind.This)
+            : [];
+    }
+
     private static object? CallableOf(SourceRoot root)
     {
         return root.Member switch
@@ -194,9 +218,9 @@ internal sealed partial class ContextCalls
                 || method is { Modifiers.IsStatic: false, Name: "Clone", ParametersList.Count: 0 });
     }
 
-    private void Record(SyntaxNode? node, Expression? about, object callee, IReadOnlyList<IMistType> keys, Frame frame)
+    private void Record(SyntaxNode? node, Expression? about, object callee, IReadOnlyList<IMistType> keys, Frame frame, object? anchor = null)
     {
-        var site = new ContextSite(node, about, Declared(callee), keys, frame.Within, frame.Held, frame.Home);
+        var site = new ContextSite(node, about, Declared(callee), keys, frame.Within, frame.Held, frame.Home) { Closure = frame.Closure, Anchor = anchor ?? about };
 
         if(!callers.TryGetValue(site.Callee, out var known))
         {
@@ -219,20 +243,38 @@ internal sealed partial class ContextCalls
 
         foreach(var binding in member?.ContextBindingsList ?? [])
         {
-            held = new ContextHeld(binding.ContextType, held);
+            held = new ContextHeld(binding.ContextType, held) { Owner = member };
         }
 
         return held;
     }
 
-    private sealed record Frame(object? Within, ContextHeld? Held, object Home);
+    private sealed record Frame(object? Within, ContextHeld? Held, object Home)
+    {
+        public LambdaExpression? Closure { get; init; }
+    }
 }
 
-internal sealed record ContextHeld(IMistType Key, ContextHeld? Outer);
+/// <summary>
+/// One key in force at a site: a clause of <see cref="Owner"/> when <see cref="Scope"/> is null, or what a <c>with</c> in
+/// <see cref="Owner"/>'s body installs, inside <see cref="Closure"/> when one encloses that <c>with</c>.
+/// </summary>
+internal sealed record ContextHeld(IMistType Key, ContextHeld? Outer)
+{
+    public object? Owner { get; init; }
+
+    public WithBlockStatement? Scope { get; init; }
+
+    public LambdaExpression? Closure { get; init; }
+}
 
 internal sealed record ContextSite(
     SyntaxNode? Node, Expression? About, object Callee, IReadOnlyList<IMistType> Keys, object? Within, ContextHeld? Held, object Home)
 {
+    public LambdaExpression? Closure { get; init; }
+
+    public object? Anchor { get; init; }
+
     public bool Holds(IMistType key)
     {
         for(var held = Held; held is not null; held = held.Outer)

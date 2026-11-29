@@ -106,6 +106,6 @@ internal sealed partial class OwnershipFlow
             }
         }
 
-        context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(place.Display), new EnumValue(action), new EnumValue(kind));
+        context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(place.Display), new EnumValue(action), new EnumValue(kind), Reading(null, place, at));
     }
 }

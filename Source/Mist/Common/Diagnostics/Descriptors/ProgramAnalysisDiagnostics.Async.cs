@@ -17,12 +17,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic PendingTaskEscapes = new(
         DiagnosticNumber.Mint("MIST0601"),
         Title: "Pending task escapes its lease",
-        Template: "Cannot {action} {task}: it holds a lease of '{lender}' until it is awaited, and the lease ends where '{lender}' does, so the task cannot leave the scope that awaits it.",
-        Description: "A lease passed to an async member lasts until the task the call produces is awaited, and the lender stays lent until then. The compiler follows that task only while a local of this body holds it, so a task that still holds a lease cannot be returned, stored, passed to another member or captured by a closure: nothing would prove it is awaited before the lender is used again or goes out of scope. Await the task in the scope that made it, or pass the async member a value it may keep.",
+        Template: "Cannot {action} {task}: it holds a lease of '{lender}' until it is awaited, and the lease ends where '{lender}' does, so the task cannot leave the scope that awaits it.{reading? {reading}.}",
+        Description: "A lease passed to an async member lasts until the task the call produces is awaited, and the lender stays lent until then. A call of a member that reads an owned value from context passes such a lease of the value in context too. The compiler follows that task only while a local of this body holds it, so a task that still holds a lease cannot be returned, stored, passed to another member or captured by a closure: nothing would prove it is awaited before the lender is used again or goes out of scope. Await the task in the scope that made it, or pass the async member a value it may keep.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("action", SlotKind.Enum), new Slot("task", SlotKind.Name), new Slot("lender", SlotKind.Name)]);
+        Slots: [new Slot("action", SlotKind.Enum), new Slot("task", SlotKind.Name), new Slot("lender", SlotKind.Name), new Slot("reading", SlotKind.Optional, SlotKind.Text)]);
 
     public static readonly MistDiagnostic LinearTaskOutlivesLender = new(
         DiagnosticNumber.Mint("MIST0602"),

@@ -144,7 +144,7 @@ public sealed class ClauseBindingLeaseTests
     }
 
     [Theory]
-    [InlineData("returns it as owned", "MIST0263")]
+    [InlineData("returns it as owned", "MIST0479")]
     [InlineData("returns a clone of it as owned", null)]
     public void AClauseBindingIsNeverReturnedAsAnOwner(string use, string? expected)
     {

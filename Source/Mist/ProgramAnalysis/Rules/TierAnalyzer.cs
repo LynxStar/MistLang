@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -158,7 +159,8 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
             var required = ThisTiers.IsValue(Requirement.Unrefined(receiver.Type)) && tiers.ChangesOrdinary(method) ? ThisTier.Borrowed : tiers.Required(method, receiver.Type);
             var filler = SlotFillers.IsSlot(method) ? tiers.Neediest(method, receiver.Type) : null;
             JudgeReceiver(context, tiers, invocation, receiver, receiver.Type, method.Name, required,
-                because: filler is { } found && found.Tier > (method.DeclaredThisTier ?? ThisTier.None) ? $", which may be a '{TypeDisplay.Mist(found.Type)}' whose '{found.Filler.Name}' needs it," : "");
+                because: filler is { } found && found.Tier > (method.DeclaredThisTier ?? ThisTier.None) ? $", which may be a '{TypeDisplay.Mist(found.Type)}' whose '{found.Filler.Name}' needs it,"
+                    : FlowGraphs.Shared.Reads.InstalledThrough(method) is { } read ? $", which '{method.Name}' installs for '{read.Through}' to read from context as a {TypeDisplay.Mist(read.Key)}," : "");
         }
         else if(CallOperands.OnThis(invocation) && (method.DeclaringType ?? OwningType(context, invocation)) is { } declaring && !InConstructor(context, invocation, method))
         {
@@ -285,7 +287,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
     {
         var method = CallArguments.Callee(node ?? call);
         var callee = method ?? (object?)((node ?? call) as IndexExpression)?.Indexer;
-        foreach(var pair in CallArguments.Of(node ?? call, context.Model.Clones) ?? [])
+        foreach(var pair in CallArguments.WithContext(node ?? call, context.Model.Clones))
         {
             JudgeArgument(context, tiers, call, pair.Argument, pair.Parameter, callee, ForeignMembers.Is(method) && pair.Taken is { IsRef: true, IsReadonly: true } ? method : null);
         }

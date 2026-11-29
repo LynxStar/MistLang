@@ -1,5 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -559,7 +561,7 @@ public sealed class PendingLeaseFlowTests
             : [Declare(stash, read()), Run(Await(Ref(stash)))];
         var scope = named ? new WithBlockStatement(New(ticket), HandBuiltModel.Block(inside), tk) : new WithBlockStatement(New(ticket), HandBuiltModel.Block(inside));
 
-        var found = Flow(scope);
+        var found = FlowReading(scope);
         if(escapes)
         {
             AssertEscapeAt37(found, "pass");
@@ -580,7 +582,7 @@ public sealed class PendingLeaseFlowTests
         var reads = Async("Reads", task);
         reads.ContextBindingsList.Add(new ContextBinding(f.Ticket, "t"));
 
-        Assert.Empty(Flow(Run(Await(Pass(keep, Pass(reads, 37))))));
+        Assert.Empty(FlowReading(Run(Await(Pass(keep, Pass(reads, 37))))));
     }
 
     private IMistType ValueTask()
@@ -609,6 +611,13 @@ public sealed class PendingLeaseFlowTests
     private IReadOnlyList<Diagnostic> Flow(params Statement[] statements)
     {
         return f.Model.Analyze(new OwnershipAnalyzer(), HandBuiltModel.Block(statements));
+    }
+
+    private IReadOnlyList<Diagnostic> FlowReading(params Statement[] statements)
+    {
+        var body = HandBuiltModel.Block(statements);
+        using var graphs = FlowGraphs.Enter(new FlowGraphs { Reads = ContextReads.Of(new AnalysisScope([], [new SourceRoot(body, null, MistAssembly.Synthetic, null)], [], []), f.Model.Interner, new([])) });
+        return f.Model.Analyze(new OwnershipAnalyzer(), body);
     }
 
     private IReadOnlyList<Diagnostic> FlowOnThis(params Statement[] statements)

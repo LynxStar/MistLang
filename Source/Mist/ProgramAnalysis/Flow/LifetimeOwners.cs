@@ -32,6 +32,7 @@ internal sealed class LifetimeOwners
     private readonly Dictionary<object, List<LocalVariable>> handedAt = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, object> installs = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> leases = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<object> tested = new(ReferenceEqualityComparer.Instance);
 
     private readonly LocalOwnership locals;
 
@@ -111,6 +112,11 @@ internal sealed class LifetimeOwners
             switch(node)
             {
                 case WithBlockStatement scope:
+                    foreach(var test in BodyWalker.DescendantsAndSelf(scope.Value).Where(test => test is IsPatternExpression or SwitchExpression))
+                    {
+                        owners.Bind(test, root);
+                    }
+
                     owners.Scope(scope);
                     break;
 
@@ -435,7 +441,7 @@ internal sealed class LifetimeOwners
     /// A relevant value a with installs keeps its holder's own release at scope exit (drop-semantics 5.10), as a closed
     /// relevant type's does, so the scope releases its installed instance without taking the holder's over.
     /// </summary>
-    private static bool IsRelevantParameter(IMistType type)
+    internal static bool IsRelevantParameter(IMistType type)
     {
         return (OptionalUnion.InnerType(type) ?? type) is TypeParameter parameter && OwnedTypes.DisciplineOf(parameter) is SubstructuralDiscipline.Relevant;
     }
@@ -449,6 +455,11 @@ internal sealed class LifetimeOwners
     /// </summary>
     private void Bind(object test, object root)
     {
+        if(!tested.Add(test))
+        {
+            return;
+        }
+
         parents ??= OwnershipAnalyzer.Parents(root);
         foreach(var site in PatternBindings.Sites([test]))
         {

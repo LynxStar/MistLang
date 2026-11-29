@@ -81,9 +81,8 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
                     break;
 
-                case CloneExpression { CopiesOwnedFields: false } clone when !LocalOwnership.IsElided(clone) && PurityJudge.CloneOf(clone.Source.Type) is { } copied
-                    && !ThisTiers.IsOwnClone(context.MemberOf(clone)):
-                    JudgeReceiver(context, tiers, clone, clone.Source, clone.Source.Type, copied.Name, tiers.Required(copied, clone.Source.Type));
+                case CloneExpression clone when !LocalOwnership.IsElided(clone) && tiers.CloneCall(clone) is (var name, var needed) && !ThisTiers.IsOwnClone(context.MemberOf(clone)):
+                    JudgeReceiver(context, tiers, clone, clone.Source, clone.Source.Type, name, needed);
                     break;
 
                 case MemberAccessExpression or IndexExpression when !assigned.Contains(node) && tiers.GetterHolder(node) is { } read:
@@ -220,7 +219,8 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
     private static IEnumerable<Expression> Selections(Expression holder)
     {
-        return OwnershipAnalyzer.Unwrapped(holder) is SwitchExpression or CoalesceExpression ? OwnershipAnalyzer.Selected(holder) : [holder];
+        var through = ThisTiers.Through(holder);
+        return OwnershipAnalyzer.Unwrapped(through) is SwitchExpression or CoalesceExpression ? OwnershipAnalyzer.Selected(through) : [through];
     }
 
     /// <summary>

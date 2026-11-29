@@ -94,7 +94,32 @@ internal sealed partial class ThisTiers
 
     private static IEnumerable<Expression> Leaves(Expression path, Func<Expression, bool> kept)
     {
-        return IsSelection(path) ? OwnershipAnalyzer.Selected(path).Where(kept) : [path];
+        return IsSelection(path) ? OwnershipAnalyzer.Selected(path).Where(kept) : [Through(path)];
+    }
+
+    /// <summary>
+    /// A reference behind a conversion that converts nothing, and any value behind an identity <c>!</c>, is the operand's own
+    /// object, so a call, a write or a copy through it is one through the operand; a struct behind a cast is a copy, which
+    /// <see cref="ReceiverSites.Unsupported"/> judges.
+    /// </summary>
+    internal static Expression Through(Expression path)
+    {
+        var current = path;
+        while(true)
+        {
+            if(current is ResultIdentityExpression identity)
+            {
+                current = identity.Operand;
+            }
+            else if(OwnershipAnalyzer.Unwrapped(current) is var operand && !ReferenceEquals(operand, current) && Shares(operand))
+            {
+                current = operand;
+            }
+            else
+            {
+                return current;
+            }
+        }
     }
 
     /// <summary>

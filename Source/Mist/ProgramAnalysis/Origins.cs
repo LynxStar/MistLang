@@ -498,6 +498,7 @@ internal sealed partial class Origins
         {
             { Ownership: OwnershipKind.Owned } => Origin.Own,
             { Parameter: { } parameter } when LendingConvention.ByLocation(parameter) => Origin.External,
+            _ when LocalOwnership.IsClauseLease(local) && LendingConvention.Located(local.Type) => Origin.External,
             _ when ReferenceEquals(local, ThisTiers.ExtensionReceiver(Member)) || StructReceivers.IsLocated(local, Member) => Origin.External,
             _ when local.Ownership == OwnershipKind.Unrestricted && ResultTransfers.Payloads(local.Type).Count > 0
                 && ResultTransfers.Discipline(local.Type) != SubstructuralDiscipline.None => Origin.Own,

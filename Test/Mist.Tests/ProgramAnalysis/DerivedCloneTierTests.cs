@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
@@ -5,6 +6,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.OwnedSlotFragments;
@@ -25,6 +27,8 @@ public sealed class DerivedCloneTierTests
     private readonly ClassType car = Class("Car", new MemberModifiers { IsOwned = true });
     private readonly ClassType middle = Class("Middle", new MemberModifiers { IsOwned = true });
     private readonly ClassType parent = Class("Parent", new MemberModifiers { IsOwned = true });
+    private readonly StructType copied = Struct("Copied");
+    private readonly StructType inner = Struct("Inner");
     private readonly List<ClassType> derived = [];
     private readonly List<ClassType> missing = [];
 
@@ -72,6 +76,29 @@ public sealed class DerivedCloneTierTests
         Assert.Equal(needed, new ThisTiers().Required(car.DerivedClone!));
     }
 
+    [Theory]
+    [InlineData("a slot whose Clone changes it", ThisTier.Borrowed)]
+    [InlineData("a slot whose Clone only reads it", ThisTier.Frozen)]
+    [InlineData("a slot of a nested struct whose Clone changes it", ThisTier.Borrowed)]
+    [InlineData("a tuple element whose Clone changes it", ThisTier.Borrowed)]
+    [InlineData("no owned slot", ThisTier.None)]
+    [InlineData("a slot of a type parameter", ThisTier.None)]
+    public void TheCopyALendMakesNeedsTheMostAnySlotsCloneNeeds(string holding, ThisTier needed)
+    {
+        _ = holding switch
+        {
+            "a slot whose Clone changes it" => Hold(copied, "E", counted),
+            "a slot whose Clone only reads it" => Hold(copied, "E", read),
+            "a slot of a nested struct whose Clone changes it" => Hold(copied, "I", Nested()),
+            "a tuple element whose Clone changes it" => Hold(copied, "E", Tuple(counted, f.Int32)),
+            "a slot of a type parameter" => Hold(copied, "Item", Owned(copied)),
+            _ => Hold(copied, "N", f.Int32),
+        };
+        using var entered = Entered();
+
+        Assert.Equal(needed, new ThisTiers().CopyRequired(copied));
+    }
+
     [Fact]
     public void ADerivedCloneOfATypeThatHoldsItselfIsJudgedOnce()
     {
@@ -80,6 +107,25 @@ public sealed class DerivedCloneTierTests
         using var entered = Entered();
 
         Assert.Equal(ThisTier.Borrowed, new ThisTiers().Required(car.DerivedClone!));
+    }
+
+    private StructType Nested()
+    {
+        _ = Hold(inner, "E", counted);
+        Derives(inner);
+        return inner;
+    }
+
+    private static TypeParameter Owned(ConcreteType holder)
+    {
+        var held = DeclarationFragments.Parameter(holder, holder.Scope, "T");
+        held.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+        return held;
+    }
+
+    private static StructType Struct(string name)
+    {
+        return new StructType(name, "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()) { Modifiers = DeclarationFragments.Public with { IsOwned = true } };
     }
 
     private Field Inherit()
@@ -116,14 +162,14 @@ public sealed class DerivedCloneTierTests
         type.MethodsList.Add(new Method("Clone", type, [], DeclarationFragments.Public with { IsOwned = true }) { DeclaringType = type, DeclaredThisTier = tier });
     }
 
-    private static void Derives(ClassType type)
+    private static void Derives(ConcreteType type)
     {
         type.DerivedClone = new Method("Clone", type, [], DeclarationFragments.Public with { IsOwned = true, IsReadonly = true }) { DeclaringType = type, IsDerivedClone = true };
     }
 
     private IDisposable Entered()
     {
-        IReadOnlyList<MistType> types = [.. new MistType[] { counted, read, car, middle, parent }.Except(missing), .. derived, .. f.Types];
+        IReadOnlyList<MistType> types = [.. new MistType[] { counted, read, car, middle, parent, copied, inner }.Except(missing), .. derived, .. f.Types];
         f.Model.Model.Clones = new CloneDerivation(types);
         var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
         unit.Types.AddRange(types.OfType<DeclaredType>());

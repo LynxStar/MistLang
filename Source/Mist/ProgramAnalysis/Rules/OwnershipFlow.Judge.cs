@@ -46,6 +46,7 @@ internal sealed partial class OwnershipFlow
 
     private void Judge(FlowGraph graph, State state, FlowStep step)
     {
+        judged = (graph, step);
         JudgeEscapes(state, step);
         JudgeGrant(state, step);
         JudgeBind(state, step);
@@ -95,6 +96,7 @@ internal sealed partial class OwnershipFlow
         foreach(var anchor in ContextAnchors(step))
         {
             JudgeArguments(state, CallScope(state), anchor, FlowGraphs.Shared.Reads.ArgumentsOf(anchor));
+            JudgeHolderPairs(Live(state), FlowGraphs.Shared.Reads.ArgumentsOf(anchor));
         }
 
         switch(step)
@@ -256,6 +258,49 @@ internal sealed partial class OwnershipFlow
         }
     }
 
+    private (FlowGraph Graph, FlowStep Step)? judged;
+
+    /// <summary>
+    /// The state a context read is judged in: a lease local's loans count only while some path from this step still uses it
+    /// (<see cref="LaterUses"/>), or a live lease or a pending task holds a loan of it, or a <c>with</c> installs it.
+    /// </summary>
+    private State Live(State state)
+    {
+        if(judged is not var (graph, step))
+        {
+            return state;
+        }
+
+        var live = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+        var pending = new Stack<LocalVariable>(state.Leases.Keys.Where(holder => OwnershipAnalyzer.IsInstalledContext(holder) || LaterUses.After(graph, step, holder))
+            .Concat(state.Awaiting.Values.SelectMany(loans => loans).Select(loan => loan.Lender.Root)));
+
+        while(pending.TryPop(out var holder))
+        {
+            if(live.Add(holder) && state.Leases.TryGetValue(holder, out var loans))
+            {
+                foreach(var loan in loans)
+                {
+                    pending.Push(loan.Lender.Root);
+                }
+            }
+        }
+
+        return state with { Leases = state.Leases.RemoveRange(state.Leases.Keys.Where(holder => !live.Contains(holder))) };
+    }
+
+    private void JudgeLender(State state, Expression lender, Place place)
+    {
+        if(place.AncestorsAndSelf().Reverse().FirstOrDefault(held => Has(state, held, Lease.Borrowed)) is { } borrowed)
+        {
+            context.Report(ProgramAnalysisDiagnostics.LeaseViolation, lender.Node, [lender], new NameValue(borrowed.Display), new EnumValue("access"), new EnumValue("borrowed"), Reading(state, borrowed, lender));
+        }
+        else
+        {
+            JudgeComposite(state, place, lender, Action.Read);
+        }
+    }
+
     private void JudgeSelfRead(State state, Expression at, Place place)
     {
         if(state.Moved.TryGetValue(place, out var move))
@@ -340,6 +385,11 @@ internal sealed partial class OwnershipFlow
         foreach(var (argument, _, modifier) in pairs)
         {
             var taken = CallAction(argument, modifier);
+
+            if(FlowGraphs.Shared.Reads.ReadOf(argument) is not null && PlaceOf(argument) is { } lent && Installed(state, lent))
+            {
+                JudgeLender(Live(state), argument, lent);
+            }
 
             if(taken is { } lending && RequiresLive(lending))
             {

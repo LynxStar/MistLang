@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -48,6 +49,102 @@ public sealed class StaleTargetTests
 
         Assert.Equal("MIST0587", refused.Number.Value);
         Assert.Contains("'this.Next.Count' is reached through 'this.Next', which 'Refresh' replaces", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AStoreIsRefusedWhenAnElidedCloneHandsItsReceiverAwayAndAdmittedWhenTheCloneIsMade()
+    {
+        var eat = Static("Eat", f.Int32, Parameter("e", f.Engine, OwnershipKind.Owned));
+        var g = Local("g", f.Engine, infers: true);
+        var elided = f.Body(session, "Elided", null, Declare(g, New(f.Engine)), Run(Assign(Access(Ref(g), f.Rpm), Call(eat, Pending(g)))));
+        var p = Bound(Parameter("p", f.Engine, OwnershipKind.Borrowed));
+        var y = Local("y", f.Engine, infers: true);
+        var made = f.Body(session, "Made", null,
+            Declare(y, new CloneExpression(HandBuiltModel.Node(), Ref(p)) { PendingInto = y }), Run(Assign(Access(Ref(y), f.Rpm), Call(eat, Pending(y)))), Run(CallOn(Ref(y), f.Rev)));
+
+        FlowGraphs.Shared.Register(elided.Body!);
+        FlowGraphs.Shared.Register(made.Body!);
+
+        var refused = Assert.Single(Stale(elided));
+        Assert.Equal("MIST0587", refused.Number.Value);
+        Assert.Contains("'g.Rpm' is reached through 'g', which the call that takes 'e' replaces", refused.Message, StringComparison.Ordinal);
+        Assert.Empty(Stale(made));
+    }
+
+    [Fact]
+    public void ACoalescingStoreIsRefusedWhenItsValueEndsTheReceiverAndAdmittedWhenTheValueIsFresh()
+    {
+        var eat = Static("Eat", f.Int32, Parameter("e", f.Engine, OwnershipKind.Owned));
+        var o = Local("o", f.Engine, OwnershipKind.Owned);
+        var ending = f.Body(session, "Ending", null, Declare(o, New(f.Engine)), Run(Filling(Access(Ref(o), f.Rpm), Call(eat, Ref(o)))));
+        var fresh = f.Body(session, "Fresh", null, Declare(o, New(f.Engine)), Run(Filling(Access(Ref(o), f.Rpm), HandBuiltModel.Literal(f.Int32, 1))), Run(Call(eat, Ref(o))));
+
+        Assert.Equal("MIST0587", Assert.Single(Stale(ending)).Number.Value);
+        Assert.Empty(Stale(fresh));
+    }
+
+    [Theory]
+    [InlineData("a selected owned argument")]
+    [InlineData("an owned tuple element")]
+    [InlineData("an initializer entry")]
+    [InlineData("an assignment into an owned field")]
+    [InlineData("a moving pattern")]
+    public void AStoreIsRefusedWhenItsValueMovesTheReceiverIntoAnyOwningPosition(string position)
+    {
+        var o = Local("o", session, OwnershipKind.Owned);
+
+        var refused = Assert.Single(Stale(f.Body(session, "Moving", null, Declare(o, New(session)), Run(Assign(Access(Ref(o), count), Owning(position, Ref(o)))))));
+
+        Assert.Equal("MIST0587", refused.Number.Value);
+        Assert.Contains("'o.Count' is reached through 'o'", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("a selected owned argument")]
+    [InlineData("an owned tuple element")]
+    [InlineData("an initializer entry")]
+    [InlineData("an assignment into an owned field")]
+    [InlineData("a moving pattern")]
+    public void AStoreIsAdmittedWhenTheOwningPositionTakesAnotherValueOrAPatternOnlyLends(string position)
+    {
+        var o = Local("o", session, OwnershipKind.Owned);
+        var other = Local("p", session, OwnershipKind.Owned);
+
+        Assert.Empty(Stale(f.Body(session, "Other", null, Declare(o, New(session)), Declare(other, New(session)), Run(Assign(Access(Ref(o), count), Owning(position, Ref(other)))))));
+        Assert.Empty(Stale(f.Body(session, "Lending", null, Declare(o, New(session)), Run(Assign(Access(Ref(o), count), Choice(Ref(o), moves: false))))));
+    }
+
+    [Fact]
+    public void ACoalescingStoreIsJudgedOnlyAgainstAValueThatEndsAPlaceOnItsPath()
+    {
+        var lend = Static("Lend", f.Int32, Parameter("s", session, OwnershipKind.Borrowed));
+        var o = Local("o", session, OwnershipKind.Owned);
+        var target = Access(Access(Ref(o), next), count);
+
+        Assert.Empty(Stale(f.Body(session, "Filling", null, Declare(o, New(session)), Run(Filling(target, Call(lend, Ref(o)))))));
+        Assert.Equal("MIST0587", Assert.Single(Stale(f.Body(session, "Storing", null, Declare(o, New(session)), Run(Assign(target, Call(lend, Ref(o))))))).Number.Value);
+    }
+
+    private Expression Owning(string position, Expression value)
+    {
+        var eat = Static("Eat", f.Int32, Parameter("s", session, OwnershipKind.Owned));
+        var pair = Tuple(session, f.Int32);
+        return position switch
+        {
+            "a selected owned argument" => Call(eat, new CoalesceExpression(HandBuiltModel.Node(), New(session), value, session)),
+            "an owned tuple element" => Call(Static("EatPair", f.Int32, Parameter("p", pair, OwnershipKind.Owned)), Literal(pair, value, HandBuiltModel.Literal(f.Int32, 1))),
+            "an initializer entry" => Call(eat, new NewExpression(HandBuiltModel.Node(), session, [], null, [new ObjectInitializerAssignment(HandBuiltModel.Node(), "Next", value, session, member: new FieldResult(next, session, []))], null)),
+            "an assignment into an owned field" => Access(Assign(Access(New(session), next), value), count),
+            _ => Choice(value, moves: true),
+        };
+    }
+
+    private SwitchExpression Choice(Expression scrutinee, bool moves)
+    {
+        var m = Local("m", session, moves ? OwnershipKind.Owned : OwnershipKind.Unrestricted);
+        Expression result = moves ? Call(Static("Eat", f.Int32, Parameter("s", session, OwnershipKind.Owned)), Ref(m)) : Access(Ref(m), count);
+        var arm = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), session, m) { MovesScrutinee = moves }, null, result);
+        return new SwitchExpression(HandBuiltModel.Node(), scrutinee, [arm], f.Int32);
     }
 
     [Fact]
@@ -256,6 +353,16 @@ public sealed class StaleTargetTests
 
         Assert.Contains(Constructed(Run(replace), Run(Assign(Read(next), New(session)))), found => found.Number.Value == "MIST0222");
         Assert.DoesNotContain(Constructed(Run(Assign(Read(next), New(session))), Run(replace)), found => found.Number.Value == "MIST0222");
+    }
+
+    private static CloneExpression Pending(LocalVariable from)
+    {
+        return new CloneExpression(HandBuiltModel.Node(), Ref(from)) { PendingFrom = from };
+    }
+
+    private AssignmentExpression Filling(Expression target, Expression value)
+    {
+        return new AssignmentExpression(HandBuiltModel.Node(), target, value, f.Int32, isCoalescing: true);
     }
 
     private IReadOnlyList<Diagnostic> Stale(Method member)

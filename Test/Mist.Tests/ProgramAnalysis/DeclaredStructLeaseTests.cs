@@ -129,7 +129,7 @@ public sealed class DeclaredStructLeaseTests
     }
 
     [Fact]
-    public void ADeclaredBorrowedLocalCapturedByALambdaIsTheCapturesOneReport()
+    public void ADeclaredBorrowedLocalCapturedByALambdaIsReportedByTheCaptureAndTheBackend()
     {
         var o = Local("o", plain, OwnershipKind.Owned);
         var b = Local("b", plain, OwnershipKind.Borrowed);
@@ -139,7 +139,7 @@ public sealed class DeclaredStructLeaseTests
 
         var found = new IProgramAnalyzer[] { new Mist.ProgramAnalysis.Rules.SlotBorrowAnalyzer(), new Mist.ProgramAnalysis.Rules.EscapeAnalyzer() }
             .SelectMany(analyzer => f.Model.Analyze(analyzer, body)).Select(diagnostic => diagnostic.Number.Value);
-        Assert.Equal(["MIST0269"], found);
+        Assert.Equal(["MIST0269", "MIST0582"], found.Order());
     }
 
     private IDisposable Entered(params MistType[] more)

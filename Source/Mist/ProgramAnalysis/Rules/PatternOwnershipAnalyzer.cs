@@ -13,8 +13,7 @@ namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
 /// Reports what a pattern over an owned value may not bind (ownership-v3 Requirement 10), once per site: an owned member
-/// bound apart from its parent (10.4), and a moving pattern over a value the body does not own (10.3). A move out of a slot
-/// is <see cref="SlotMoves"/>' through its pattern use, and a site another rule refuses is left to it.
+/// bound apart from its parent (10.4), and a moving pattern over a value the body does not own (10.3).
 /// </summary>
 internal sealed class PatternOwnershipAnalyzer : IProgramAnalyzer
 {
@@ -42,14 +41,14 @@ internal sealed class PatternOwnershipAnalyzer : IProgramAnalyzer
             foreach(var site in sites)
             {
                 var scrutiny = Temporaries.Of(site.Scrutinee, referent);
-                switch(PatternBindings.Role(site, scrutiny, PatternBindings.DeclarationRefused(site)))
+                switch(PatternBindings.Role(site, scrutiny))
                 {
                     case PatternRole.Member:
                         context.Report(
                             ProgramAnalysisDiagnostics.OwnedMemberBoundByPattern, site.Pattern.Node, [site.Scrutinee],
                             new NameValue(site.Binding.Name), Spelled(site.Scrutinee), new TextValue(MemberRemedy(site.Scrutinee, members.GetValueOrDefault(site.Pattern))));
                         break;
-                    case PatternRole.Move when PatternBindings.MoveSource(site, scrutiny, rights) is { Slot: false } fault:
+                    case PatternRole.Move when PatternBindings.MoveSource(site, scrutiny, rights) is { } fault:
                         context.Report(
                             ProgramAnalysisDiagnostics.MovingPatternSourceNotOwner, site.Pattern.Node, [site.Scrutinee],
                             Spelled(fault.Source ?? site.Scrutinee), new EnumValue(fault.Kind));
@@ -105,7 +104,7 @@ internal sealed class PatternOwnershipAnalyzer : IProgramAnalyzer
         foreach(var site in sites)
         {
             var scrutiny = Temporaries.Of(site.Scrutinee, local => referents.GetValueOrDefault(local));
-            if(PatternBindings.Role(site, scrutiny, PatternBindings.DeclarationRefused(site), PatternBindings.MoveSource(site, scrutiny, rights)) == PatternRole.Move)
+            if(PatternBindings.Role(site, scrutiny, PatternBindings.MoveSource(site, scrutiny, rights)) == PatternRole.Move)
             {
                 _ = moving.Add(site.Binding);
             }
@@ -132,7 +131,7 @@ internal sealed class PatternOwnershipAnalyzer : IProgramAnalyzer
         return new MoveRights(
             RefusedLeaves.For(root.Root, context),
             local => !local.IsContextBound && (DeclarationTiers.Honoured(local, context.Model.Clones) == OwnershipKind.Owned || moving.Contains(local)
-                || (LocalOwnership.IsCandidate(local, context.Model.Clones) && (locals.Of(local) == ThisTier.Owned || locals.Failed(local)))),
+                || (LocalOwnership.IsCandidate(local, context.Model.Clones) && locals.Of(local) == ThisTier.Owned)),
             leaf => drop is not null && SlotMoves.Consumable(leaf, drop),
             lending.Contains,
             locals.IsReceiver);

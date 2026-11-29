@@ -62,16 +62,17 @@ public sealed class HandOutRefusalTests
     [InlineData("extension property of an abstract type")]
     [InlineData("argument of a specialized extension member")]
     [InlineData("initializer entry")]
-    public void AnOwnedValueHandedOutAsASharedReferenceIsOneReportAndStaysLive(string site)
+    public void AnOwnedValueHandedOutAsASharedReferenceIsReportedAsAHandOut(string site)
     {
         var e = Written("e", f.Engine, OwnershipKind.Owned);
         var look = Static("Look", f.Void, Declared("e", f.Engine, OwnershipKind.Frozen));
         var body = HandBuiltModel.Block(
             Declare(e, New(f.Engine)), HandOut(site, Ref(e, 37)), Run(CallOn(Ref(e), f.Rev)), Run(Pass(look, Ref(e))), Run(Pass(keep, Ref(e))));
 
-        var diagnostic = Assert.Single(AllOwnershipRules(body));
+        var found = AllOwnershipRules(body);
+        var diagnostic = Assert.Single(found, reported => reported.Number.Value == "MIST0486");
 
-        Assert.Equal("MIST0486", diagnostic.Number.Value);
+        Assert.Equal(site == "result payload" ? ["MIST0227", "MIST0486"] : ["MIST0486"], found.Select(reported => reported.Number.Value).Order());
         Assert.Contains(site == "tuple" ? "this value" : "'e'", diagnostic.Message);
     }
 
@@ -262,10 +263,10 @@ public sealed class HandOutRefusalTests
             ? HandBuiltModel.Block(Declare(owned, New(f.Engine)), task, Run(Pass(measure, Ref(owned))))
             : HandBuiltModel.Block(task, Run(Pass(read, Ref(lent))));
 
-        var diagnostic = Assert.Single(AllOwnershipRules(body));
+        var found = AllOwnershipRules(body);
 
-        Assert.Equal("MIST0269", diagnostic.Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+        Assert.Equal(captured.StartsWith("an owned", StringComparison.Ordinal) ? ["MIST0269"] : ["MIST0486", "MIST0269"], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
     }
 
     [Theory]
@@ -280,10 +281,10 @@ public sealed class HandOutRefusalTests
             : Run(new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(Run(Pass(measure, Ref(owned)))), f.Int32, false));
         var body = HandBuiltModel.Block(Declare(owned, New(f.Engine)), task, Run(Pass(keep, Ref(owned, 37))));
 
-        var diagnostic = Assert.Single(AllOwnershipRules(body));
+        var found = AllOwnershipRules(body);
 
-        Assert.Equal("MIST0229", diagnostic.Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+        Assert.Equal(2, found.Count);
+        Assert.All(found, diagnostic => Assert.Equal(("MIST0229", 37), (diagnostic.Number.Value, Assert.IsType<SourceRange>(diagnostic.Location).Offset)));
     }
 
     [Theory]

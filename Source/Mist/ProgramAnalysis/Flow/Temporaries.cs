@@ -18,7 +18,7 @@ internal static class Temporaries
     }
 
     /// <summary>
-    /// Each leaf is held, a temporary only the test holds, neutral (no Owned_Value) or refused by another rule. An assignment
+    /// Each leaf is held, a temporary only the test holds, neutral (no Owned_Value) or not known to be any of them. An assignment
     /// stands for its target, and a field path over a temporary is held by that temporary, its carrier: only a scrutinee
     /// whose temporary leaves are carriers themselves, with nothing held, is <see cref="Scrutiny.Whole"/>.
     /// </summary>

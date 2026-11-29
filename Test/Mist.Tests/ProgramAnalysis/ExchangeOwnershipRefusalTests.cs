@@ -120,8 +120,10 @@ public sealed class ExchangeOwnershipRefusalTests
         var head = Hold(f.Rig, "Head", node);
         var lent = Bound(Parameter("lent", node, OwnershipKind.Borrowed));
         var member = f.Body(f.Rig, "M", ThisTier.Borrowed, Declare(Local("old", node, OwnershipKind.Owned), new ReplaceExpression(HandBuiltModel.Node(), Access(This(f.Rig), head), Ref(lent, 37), node)));
+        var found = Everything(member);
 
-        var refused = Assert.Single(Everything(member));
+        Assert.Equal(["MIST0508", "MIST0264"], found.Select(diagnostic => diagnostic.Number.Value));
+        var refused = found.Single(diagnostic => diagnostic.Number.Value == "MIST0264");
 
         Assert.Equal("MIST0264", refused.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
@@ -130,7 +132,7 @@ public sealed class ExchangeOwnershipRefusalTests
     [Theory]
     [InlineData("the pattern variable itself")]
     [InlineData("a ref local over the pattern variable")]
-    public void AReplaceOfAPatternVariablesOwnLocationIsRefusedOnce(string shape)
+    public void AReplaceOfAPatternVariablesOwnLocationIsRefusedByTheSlotRuleAndItsTier(string shape)
     {
         var top = Local("top", optional, OwnershipKind.Owned);
         var r = Local("r", node, infers: true);
@@ -140,10 +142,10 @@ public sealed class ExchangeOwnershipRefusalTests
             : [Declare(alias, Ref(r)), Declare(Local("x", node, OwnershipKind.Owned), new ReplaceExpression(HandBuiltModel.Node(), Ref(alias, 37), New(node), node))];
         var member = f.Body(f.Rig, "Steal", ThisTier.Borrowed, Declare(top, New(node)), Matching(Ref(top), r, inside));
 
-        var refused = Assert.Single(Everything(member));
+        var refused = Everything(member);
 
-        Assert.Equal("MIST0576", refused.Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+        Assert.Equal(["MIST0576", "MIST0569"], refused.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused[0].Location).Offset);
     }
 
     [Fact]
@@ -159,7 +161,7 @@ public sealed class ExchangeOwnershipRefusalTests
 
     [Theory]
     [InlineData("a field of the pattern variable", null)]
-    [InlineData("the pattern variable itself", "MIST0576")]
+    [InlineData("the pattern variable itself", "MIST0576 MIST0569")]
     public void AReplaceThroughAPatternVariableOverAFieldOfThisIsJudgedAtItsTier(string slot, string? expected)
     {
         var head = Hold(f.Rig, "Head", optional);
@@ -172,7 +174,7 @@ public sealed class ExchangeOwnershipRefusalTests
 
         var found = Everything(member);
 
-        Assert.Equal(expected, found.SingleOrDefault()?.Number.Value);
+        Assert.Equal(expected?.Split(' ') ?? [], found.Select(diagnostic => diagnostic.Number.Value));
         Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
     }
 
@@ -191,7 +193,7 @@ public sealed class ExchangeOwnershipRefusalTests
     }
 
     [Fact]
-    public void AReplaceOfAFieldReachedThroughAPatternVariableOfAFrozenValueIsRefusedOnce()
+    public void AReplaceOfAFieldReachedThroughAPatternVariableOfAFrozenValueIsRefusedByTheSlotRuleAndTheLeaseWriteRule()
     {
         var head = Hold(f.Rig, "Head", optional);
         var h = Bound(Parameter("h", f.Rig, OwnershipKind.Frozen));
@@ -199,10 +201,10 @@ public sealed class ExchangeOwnershipRefusalTests
         var replace = new ReplaceExpression(HandBuiltModel.Node(), Access(Ref(r), next, 37), New(node), optional);
         var member = f.Body(f.Rig, "Pop", ThisTier.Borrowed, Matching(Access(Ref(h), head), r, [Declare(Local("x", optional, OwnershipKind.Owned), replace)]));
 
-        var refused = Assert.Single(Everything(member));
+        var refused = Everything(member).Concat(f.Model.Analyze(new LeaseWriteAnalyzer(), member.Body!, [.. f.Types, node], f.Rig, member)).ToList();
 
-        Assert.Equal("MIST0576", refused.Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+        Assert.Equal(["MIST0576", "MIST0570"], refused.Select(diagnostic => diagnostic.Number.Value));
+        Assert.All(refused, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
     }
 
     [Fact]
@@ -220,17 +222,18 @@ public sealed class ExchangeOwnershipRefusalTests
     }
 
     [Fact]
-    public void ATakeIntoALeaseIsRefusedOnce()
+    public void ATakeIntoALeaseIsRefusedAsNoOwningSlotAndAsALeaseOfAFreshValue()
     {
         var head = Hold(f.Rig, "Head", optional);
         var y = Bound(Parameter("y", optional, OwnershipKind.Frozen));
         var take = new ReplaceExpression(HandBuiltModel.Node(), Access(This(f.Rig), head), new DefaultExpression(HandBuiltModel.Node(), optional), optional, isTake: true);
         var member = f.Body(f.Rig, "M", ThisTier.Borrowed, Run(new AssignmentExpression(HandBuiltModel.Node(), Ref(y, 37), take, optional)));
 
-        var refused = Assert.Single(Everything(member));
+        var found = Everything(member);
 
-        Assert.Equal("MIST0576", refused.Number.Value);
-        Assert.StartsWith("Cannot take into 'y'", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(["MIST0576", "MIST0568"], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.StartsWith("Cannot take into 'y'", found[0].Message, StringComparison.Ordinal);
+        Assert.StartsWith("Cannot give frozen 'y' a fresh value", found[1].Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -247,9 +250,9 @@ public sealed class ExchangeOwnershipRefusalTests
     }
 
     [Theory]
-    [InlineData(true, 1)]
-    [InlineData(false, 2)]
-    public void ASwapThroughReadonlyRefParametersIsOneReportPerParameter(bool oneParameter, int reports)
+    [InlineData(true, "MIST0252 MIST0576")]
+    [InlineData(false, "MIST0252 MIST0252 MIST0576 MIST0576")]
+    public void ASwapThroughReadonlyRefParametersIsReportedByTheReadonlyRuleAndTheSlotRule(bool oneParameter, string expected)
     {
         var other = Hold(node, "Other", optional);
         var s = Bound(new Parameter("s", node, new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted)));
@@ -260,20 +263,20 @@ public sealed class ExchangeOwnershipRefusalTests
 
         var found = analyzers.SelectMany(analyzer => f.Model.Analyze(analyzer, member.Body!, [.. f.Types, node], f.Rig, member)).ToList();
 
-        Assert.Equal(Enumerable.Repeat("MIST0252", reports), found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal(expected, string.Join(' ', found.Select(diagnostic => diagnostic.Number.Value).Order()));
     }
 
     [Fact]
-    public void AnOwnedBindingOfAReplaceThroughAReadonlyRefParameterIsTheReadonlyRulesOneRefusal()
+    public void AnOwnedBindingOfAReplaceThroughAReadonlyRefParameterIsReportedByTheReadonlyRuleAndTheSlotRule()
     {
         var s = Bound(new Parameter("s", node, new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted)));
         var replace = new ReplaceExpression(HandBuiltModel.Node(), Access(Ref(s), next), New(node), optional);
         var member = f.Body(f.Rig, "M", ThisTier.Borrowed, Declare(Local("o", optional, OwnershipKind.Owned), replace));
         IProgramAnalyzer[] analyzers = [new ExchangeAnalyzer(), new ReadonlyAnalyzer(), new OwnershipAnalyzer()];
 
-        var refused = Assert.Single(analyzers.SelectMany(analyzer => f.Model.Analyze(analyzer, member.Body!, [.. f.Types, node], f.Rig, member)));
+        var found = analyzers.SelectMany(analyzer => f.Model.Analyze(analyzer, member.Body!, [.. f.Types, node], f.Rig, member));
 
-        Assert.Equal("MIST0252", refused.Number.Value);
+        Assert.Equal(["MIST0252", "MIST0576"], found.Select(diagnostic => diagnostic.Number.Value).Order());
     }
 
     [Fact]

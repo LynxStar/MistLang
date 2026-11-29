@@ -31,7 +31,7 @@ public sealed class ConstructionFreshnessTests
     [InlineData("stores an owned parameter into this whole and then hands this out", true)]
     [InlineData("moves this into an owned parameter inside a local function it calls", false)]
     [InlineData("runs a member with no body on this inside a local function it calls", true)]
-    [InlineData("swaps this with an owned parameter", false)]
+    [InlineData("swaps this with an owned parameter", true)]
     [InlineData("calls its synthesized Drop on this", false)]
     [InlineData("calls a member with no body on this", true)]
     public void AConstructionIsFreshWhereItsConstructorKeepsThisPrivate(string constructor, bool retains)

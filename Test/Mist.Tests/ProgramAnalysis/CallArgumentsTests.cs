@@ -72,12 +72,12 @@ public sealed class CallArgumentsTests
     }
 
     [Theory]
-    [InlineData("untiered owned value", false)]
-    [InlineData("tier on an ordinary type", false)]
-    [InlineData("ref with owned", false)]
-    [InlineData("untiered .NET parameter", true)]
-    [InlineData("borrowed owned value", true)]
-    public void AParameterTheDeclarationRulesRefuseIsFilledByNothing(string shape, bool kept)
+    [InlineData("untiered owned value")]
+    [InlineData("tier on an ordinary type")]
+    [InlineData("ref with owned")]
+    [InlineData("untiered .NET parameter")]
+    [InlineData("borrowed owned value")]
+    public void AParameterIsFilledByItsArgumentWhetherOrNotTheDeclarationRulesRefuseIt(string shape)
     {
         var parameter = shape switch
         {
@@ -92,7 +92,7 @@ public sealed class CallArgumentsTests
 
         var pairs = CallArguments.Of(OwnedSlotFragments.Call(method, argument), f.Clones)!;
 
-        IReadOnlyList<(Expression, Parameter)> expected = kept ? [(argument, parameter)] : [];
+        IReadOnlyList<(Expression, Parameter)> expected = [(argument, parameter)];
         Assert.Equal(expected, pairs.Select(pair => (pair.Argument, pair.Parameter)));
     }
 

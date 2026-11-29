@@ -128,7 +128,7 @@ public sealed class OperatorCallFlowTests
     [InlineData("binary")]
     [InlineData("unary")]
     [InlineData("compound")]
-    public void AnOperatorResultTheDeclarationRulesRefuseIsTrustedAsOwned(string shape)
+    public void AnOperatorResultNotDeclaredOwnedIsRefusedIntoAnOwnedBinding(string shape)
     {
         var a = Local("a", f.Engine, OwnershipKind.Owned);
         var b = Local("b", f.Engine, OwnershipKind.Owned);
@@ -147,7 +147,7 @@ public sealed class OperatorCallFlowTests
         };
         var body = HandBuiltModel.Block(Declare(a, New(f.Engine)), Declare(b, New(f.Engine)), use);
 
-        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body));
+        Assert.Equal(["MIST0264"], f.Model.Analyze(new OwnershipAnalyzer(), body).Select(found => found.Number.Value));
     }
 
     [Fact]

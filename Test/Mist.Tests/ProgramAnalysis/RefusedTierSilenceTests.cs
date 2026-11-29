@@ -15,8 +15,8 @@ using static Mist.Tests.Helpers.OwnedSlotFragments;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// A tier the declaration rules refuse is honoured by no other rule, so each of these mistakes is reported only at its
-/// declaration (ownership-v3 Requirements 1.4, 1.7, 3.1 and 3.4).
+/// What the other rules make of a tier the declaration rules refuse (ownership-v3 Requirements 1.4, 1.7, 3.1 and 3.4): most
+/// of these mistakes are reported only at the declaration, and a call is judged against the parameter as it is declared.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class RefusedTierSilenceTests
@@ -38,13 +38,13 @@ public sealed class RefusedTierSilenceTests
     }
 
     [Fact]
-    public void ASharedValuePassedToAnOwnedParameterOfAnOrdinaryTypeIsNotJudgedAtTheCall()
+    public void ASharedValuePassedToAnOwnedParameterOfAnOrdinaryTypeIsJudgedAtEachCall()
     {
         var x = new LocalVariable("x", f.Counter);
         var take = Static("Take", f.Void, Declared("c", f.Counter, OwnershipKind.Owned));
         var body = HandBuiltModel.Block(Declare(x, New(f.Counter)), Run(Call(take, Ref(x))), Run(Call(take, Ref(x))));
 
-        Assert.Empty(AllOwnershipRules(body));
+        Assert.Equal(["MIST0264", "MIST0264"], AllOwnershipRules(body).Select(found => found.Number.Value));
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public sealed class RefusedTierSilenceTests
     }
 
     [Fact]
-    public void AnOwnedValueGivenToAnUntieredParameterIsJudgedOnlyAtThatParameter()
+    public void AnOwnedValueGivenToAnUntieredParameterIsJudgedAtThatParameterAsDeclared()
     {
         var t = Written("t", f.Ticket, OwnershipKind.Owned);
         var inspect = Static("Inspect", f.Void, Declared("t", f.Ticket, OwnershipKind.Unrestricted));
@@ -71,11 +71,11 @@ public sealed class RefusedTierSilenceTests
             HandBuiltModel.Block(Declare(frozen, Ref(t)), Run(Call(inspect, Ref(frozen)))),
             Run(Call(finish, Ref(t))));
 
-        Assert.Empty(AllOwnershipRules(body));
+        Assert.Equal(["MIST0229"], AllOwnershipRules(body).Select(found => found.Number.Value));
     }
 
     [Fact]
-    public void AnOwnedResultOfAnOrdinaryTypeIsNotJudgedAsAnOwnedReturn()
+    public void AnOwnedResultOfAnOrdinaryTypeIsJudgedAsAnOwnedReturn()
     {
         var cache = Class("Cache", default);
         var items = Hold(cache, "Items", f.Counter);
@@ -87,25 +87,27 @@ public sealed class RefusedTierSilenceTests
         };
         cache.MethodsList.Add(snapshot);
 
-        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), snapshot.Body, [cache], cache, snapshot));
+        var found = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), snapshot.Body, [cache], cache, snapshot));
+
+        Assert.Equal(("MIST0263", 40), (found.Number.Value, Assert.IsType<SourceRange>(found.Location).Offset));
     }
 
     [Fact]
-    public void AnUntieredOwnedValueResultIsTrustedByItsCallers()
+    public void AnUntieredOwnedValueResultIsRefusedWhereItsCallersNeedOwnershipOrALease()
     {
         var make = new Method("Make", f.Engine, [], DeclarationFragments.Public with { IsStatic = true }) { DeclarationNode = HandBuiltModel.Node(37) };
         var lend = Static("Lend", f.Void, Declared("e", f.Engine, OwnershipKind.Borrowed));
         var mine = Written("mine", f.Engine, OwnershipKind.Owned);
         var body = HandBuiltModel.Block(Declare(mine, Call(make)), Run(Call(lend, Call(make))));
 
-        Assert.Empty(AllOwnershipRules(body));
+        Assert.Equal(["MIST0230", "MIST0264"], AllOwnershipRules(body).Select(found => found.Number.Value).Order(StringComparer.Ordinal));
     }
 
     [Theory]
-    [InlineData("untiered")]
-    [InlineData("bare ref")]
-    [InlineData("ref frozen")]
-    public void AnOwnedValueParameterWithNoTierGivesEveryAccessItsBodyAsksFor(string spelling)
+    [InlineData("untiered", "MIST0230 MIST0230 MIST0231")]
+    [InlineData("bare ref", "MIST0230 MIST0230 MIST0231")]
+    [InlineData("ref frozen", "MIST0230 MIST0231")]
+    public void AnOwnedValueParameterWithNoTierIsJudgedAtTheTierItGives(string spelling, string expected)
     {
         var e = Bound(spelling switch
         {
@@ -117,11 +119,11 @@ public sealed class RefusedTierSilenceTests
         var freeze = Static("Freeze", f.Void, Declared("e", f.Engine, OwnershipKind.Frozen));
         var body = HandBuiltModel.Block(Run(CallOn(Ref(e), f.Rev)), Run(Call(lend, Ref(e))), Run(Call(freeze, Ref(e))));
 
-        Assert.Empty(AllOwnershipRules(body));
+        Assert.Equal(expected.Split(' '), AllOwnershipRules(body).Select(diagnostic => diagnostic.Number.Value).Order());
     }
 
     [Fact]
-    public void AnUntieredOwnedValueParameterReturnedOwnedIsNotJudgedAgain()
+    public void AnUntieredOwnedValueParameterReturnedOwnedIsJudgedAtTheReturn()
     {
         var e = Bound(Declared("e", f.Engine, OwnershipKind.Unrestricted));
         var pass = new Method("Pass", f.Engine, [e.Parameter!], DeclarationFragments.Public with { IsStatic = true, IsOwned = true })
@@ -130,7 +132,7 @@ public sealed class RefusedTierSilenceTests
             Body = DeclarationFragments.Returning(Ref(e, 37)),
         };
 
-        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), pass.Body, member: pass));
+        Assert.Equal("MIST0263", Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), pass.Body, member: pass)).Number.Value);
     }
 
     [Fact]
@@ -168,19 +170,21 @@ public sealed class RefusedTierSilenceTests
     }
 
     [Fact]
-    public void AnOwnedValuePassedToAMalformedRefOwnedParameterIsNotMoved()
+    public void AnOwnedValuePassedToAMisorderedRefOwnedParameterIsMoved()
     {
         var e = Written("e", f.Engine, OwnershipKind.Owned);
         var steal = Static("Steal", f.Void, Declared("e", f.Engine, OwnershipKind.Owned, isRef: true, refFirst: true));
         var body = HandBuiltModel.Block(Declare(e, New(f.Engine)), Run(Call(steal, Ref(e))), Run(CallOn(Ref(e, 37), f.Rev)));
 
-        Assert.Empty(AllOwnershipRules(body));
+        var moved = Assert.Single(AllOwnershipRules(body));
+        Assert.Equal("MIST0227", moved.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(moved.Location).Offset);
     }
 
     [Theory]
     [InlineData("a borrowed parameter of an abstract type")]
     [InlineData("a frozen local of an abstract type")]
-    public void AnOwnedValueHandedToADestinationWhoseTierIsRefusedIsReportedOnlyAtTheTier(string destination)
+    public void AnOwnedValueHandedToADestinationWhoseTierIsRefusedIsReportedAtTheTierAndAsAHandOut(string destination)
     {
         var shape = new AbstractType("IShape", "Probe", new Scope(null), null, null);
         f.Engine.BaseAbstractTypes.Add(shape);
@@ -191,9 +195,9 @@ public sealed class RefusedTierSilenceTests
             ? HandBuiltModel.Block(new LocalFunctionStatement(look, []), Declare(e, New(f.Engine)), Run(new InvocationExpression(HandBuiltModel.Node(), new FunctionReferenceExpression(HandBuiltModel.Node(), null, look, f.Void), [view], f.Void, look, [shape])))
             : HandBuiltModel.Block(Declare(e, New(f.Engine)), Declare(Written("s", shape, OwnershipKind.Frozen), view));
 
-        var diagnostic = Assert.Single([.. f.Model.Analyze(new DeclarationTierAnalyzer(), body), .. AllOwnershipRules(body)]);
+        List<Diagnostic> found = [.. f.Model.Analyze(new DeclarationTierAnalyzer(), body), .. AllOwnershipRules(body)];
 
-        Assert.Equal("MIST0554", diagnostic.Number.Value);
+        Assert.Equal(["MIST0554", "MIST0486"], found.Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Fact]

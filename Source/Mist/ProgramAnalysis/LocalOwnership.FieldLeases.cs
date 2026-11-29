@@ -41,7 +41,7 @@ internal sealed partial class LocalOwnership
 
     public IReadOnlyList<Expression> AliasesOf(LocalVariable local)
     {
-        return IsLoan(local) && !Failed(local) ? Roots(local, settled: true, new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance)) ?? [] : [];
+        return IsLoan(local) ? Roots(local, settled: true, new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance)) ?? [] : [];
     }
 
     public IEnumerable<LocalVariable> ContextLenders(LocalVariable local)

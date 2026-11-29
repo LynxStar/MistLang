@@ -14,8 +14,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// implies or excludes it, `ref` on a class, and the containment matrix -- a linear container holds anything but
 /// a relevant value, an affine one affine or unrestricted, a relevant one relevant or unrestricted, and every
 /// other container only unrestricted, a type parameter counting as what its constraint says and as nothing at all when it says nothing inside a
-/// disciplined container. The matrix applies on top of <see cref="OwnedFieldTypes"/> (Requirement 4.3), so a slot
-/// that rule refuses is not judged again. An array is such an other container, judged where it is made.
+/// disciplined container. The matrix applies on top of <see cref="OwnedFieldTypes"/> (Requirement 4.3). An array is
+/// such an other container, judged where it is made.
 /// </summary>
 internal sealed class DisciplineAnalyzer : IProgramAnalyzer
 {
@@ -112,14 +112,9 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
                 new NameValue(discipline == SubstructuralDiscipline.Relevant ? "a relevant value is aliasable" : $"'{Display(discipline)}' already implies 'owned'"));
         }
 
-        var clones = context.Model.Clones;
-        var owned = OwnedTypes.IsOwnedType(container, clones);
-
         foreach(var slot in InstanceStorage.Of(container))
         {
-            var at = slot.DeclarationNode ?? node;
-
-            if(at is null || (owned ? OwnedFieldTypes.WhyRefused(slot.Type, clones) is not null : slot.Field is not null && OwnedTypes.IsOwnedValue(slot.Type, clones)))
+            if((slot.DeclarationNode ?? node) is not { } at)
             {
                 continue;
             }

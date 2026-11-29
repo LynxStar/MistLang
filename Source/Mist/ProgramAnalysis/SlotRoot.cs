@@ -22,10 +22,7 @@ internal sealed record SlotStep(Field Field, IMistType? Holder);
 
 /// <summary>
 /// Where a location lent as <c>borrowed ref</c> starts and which fields it passes through, read through <see cref="RefAliases"/>:
-/// a <c>ref</c> local is the location it aliases, and a <c>ref</c>-returning call each location its returns name. A location
-/// another rule refuses (not a location, readonly storage, a candidate inference failed, a parameter whose tier the declaration
-/// rules refuse, a field of <c>this</c> where the member's declared tier is the one at fault) is <see cref="Silent"/>, so it
-/// draws one complaint.
+/// a <c>ref</c> local is the location it aliases, and a <c>ref</c>-returning call each location its returns name.
 /// </summary>
 internal sealed record SlotRoot(
     SlotStart Start, string Location, RootTier? Tier, bool Copyable, IReadOnlyList<SlotStep> Steps, bool Silent = false)
@@ -38,12 +35,6 @@ internal sealed record SlotRoot(
     {
         var place = OwnershipAnalyzer.Unwrapped(SlotBorrowArguments.Location(location));
         var reading = new Reading(OwnershipFlow.Spelled(place) ?? "the argument", locals, tiers, member, root);
-
-        if(StorageLocations.NotALocation(place) is not null || ReadonlyStorage.Of(place, member, leaseRoots: true) is not null
-            || (place is InvocationExpression { Signature: { } refused } && DeclarationTiers.RefusesRefReturn(refused)))
-        {
-            return new SlotRoot(SlotStart.Computed, reading.Spelled, null, Copyable: false, [], Silent: true);
-        }
 
         return place is InvocationExpression { Signature.Modifiers.IsRef: true }
             ? reading.Aliased([.. RefAliases.Of(place, root)], [])
@@ -119,14 +110,11 @@ internal sealed record SlotRoot(
 
         private SlotRoot Local(LocalVariable local, List<SlotStep> steps)
         {
-            return Locals.Failed(local) || DeclarationTiers.RefusesParameter(local, OwnedSlots.Clones) || (local.IsContextBound && steps.Count == 0)
-                ? new SlotRoot(SlotStart.Local, Spelled, null, Copyable: false, steps, Silent: true)
-                : new SlotRoot(SlotStart.Local, Spelled, RootTiers.Of(local, Locals, Tiers), Untiered(local), Held(steps, local.Type));
+            return new SlotRoot(SlotStart.Local, Spelled, Locals.Failed(local) ? null : RootTiers.Of(local, Locals, Tiers), Untiered(local), Held(steps, local.Type));
         }
 
         private SlotRoot This(List<SlotStep> steps)
         {
-            var silent = steps.Count > 0 && Member is Method { DeclaredThisTier: < ThisTier.Borrowed };
             var tier = ThisTiers.Source(Member, Root, Tiers) switch
             {
                 ThisTier.Owned => RootTier.Owned,
@@ -136,7 +124,7 @@ internal sealed record SlotRoot(
                 _ => (RootTier?)null,
             };
 
-            return new SlotRoot(SlotStart.This, Spelled, tier, Copyable: false, Held(steps, steps.FirstOrDefault()?.Holder), silent);
+            return new SlotRoot(SlotStart.This, Spelled, tier, Copyable: false, Held(steps, steps.FirstOrDefault()?.Holder));
         }
 
         private static List<SlotStep> Held(List<SlotStep> steps, IMistType? root)

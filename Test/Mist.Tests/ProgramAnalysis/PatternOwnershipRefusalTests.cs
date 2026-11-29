@@ -89,10 +89,10 @@ public sealed class PatternOwnershipRefusalTests
     }
 
     [Theory]
-    [InlineData("the payload", null)]
+    [InlineData("the payload", "MIST0591")]
     [InlineData("a member inside the payload", "MIST0591")]
     [InlineData("a move of a borrowed inspection", "MIST0592")]
-    public void AResultInspectionHandsOutItsPayloadAloneAndEveryOtherSiteIsJudged(string shape, string? expected)
+    public void EverySiteOfAResultInspectionIsJudged(string shape, string? expected)
     {
         var results = new ResultModel();
         var inspection = results.Inspection(f.Rig, results.Text);
@@ -174,16 +174,18 @@ public sealed class PatternOwnershipRefusalTests
     [InlineData("a field of this", "this.First")]
     [InlineData("a field of this in a switch arm", "this.First")]
     [InlineData("a field of a borrowed parameter", "p.First")]
-    public void AMovingPatternOverAFieldIsOneMoveOutOfIt(string source, string location)
+    public void AMovingPatternOverAFieldIsAMoveOutOfItAndAMoveFromNoOwner(string source, string location)
     {
         var p = Bound(Parameter("p", f.Rig, OwnershipKind.Borrowed));
         var field = source == "a field of a borrowed parameter" ? Access(Ref(p), f.First, 37) : Access(This(f.Rig), f.First, 37);
         var moving = new TypeTestPattern(HandBuiltModel.Node(), f.Engine, Local("e", f.Engine)) { MovesScrutinee = true };
         var member = f.Body(f.Rig, "M", ThisTier.Borrowed, Run(source.EndsWith("a switch arm", StringComparison.Ordinal) ? Arm(field, moving) : Test(field, moving)));
 
-        var refused = Assert.Single(Ownership(member.Body!, member));
+        var found = Ownership(member.Body!, member);
 
-        Assert.Equal(("MIST0584", 37), (refused.Number.Value, Assert.IsType<SourceRange>(refused.Location).Offset));
+        Assert.Equal(["MIST0584", "MIST0592"], found.Select(diagnostic => diagnostic.Number.Value));
+        var refused = found[0];
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
         Assert.StartsWith($"Cannot move into a pattern '{location}'", refused.Message, StringComparison.Ordinal);
     }
 
@@ -217,20 +219,20 @@ public sealed class PatternOwnershipRefusalTests
     }
 
     [Fact]
-    public void AMovingPatternOverALeaseValuedLocalIsOneFailedInference()
+    public void AMovingPatternOverALeaseValuedLocalIsAFailedInferenceAndALeaseViolation()
     {
         var b = Bound(Parameter("b", f.Ticket, OwnershipKind.Borrowed));
         var x = Local("x", f.Ticket, infers: true);
         var moving = new TypeTestPattern(HandBuiltModel.Node(), f.Ticket, Local("t", f.Ticket)) { MovesScrutinee = true };
         var body = HandBuiltModel.Block(Declare(x, Ref(b)), Run(Test(Ref(x, 37), moving)));
 
-        var refused = Assert.Single(Ownership(body));
+        var refused = Ownership(body);
 
-        Assert.Equal(("MIST0569", 37), (refused.Number.Value, Assert.IsType<SourceRange>(refused.Location).Offset));
+        Assert.Equal([("MIST0229", 37), ("MIST0264", 0), ("MIST0569", 37)], refused.Select(diagnostic => (diagnostic.Number.Value, Assert.IsType<SourceRange>(diagnostic.Location).Offset)));
     }
 
     [Fact]
-    public void AMovingPatternOverAnAssignmentToALeaseValuedLocalIsOneFailedInference()
+    public void AMovingPatternOverAnAssignmentToALeaseValuedLocalIsAFailedInferenceAndALeaseViolation()
     {
         var b = Bound(Parameter("b", f.Ticket, OwnershipKind.Borrowed));
         var c = Bound(Parameter("c", f.Ticket, OwnershipKind.Borrowed));
@@ -238,9 +240,7 @@ public sealed class PatternOwnershipRefusalTests
         var moving = new TypeTestPattern(HandBuiltModel.Node(), f.Ticket, Local("t", f.Ticket)) { MovesScrutinee = true };
         var body = HandBuiltModel.Block(Declare(y, Ref(b)), Run(Test(Assign(Ref(y, 37), Ref(c)), moving)));
 
-        var refused = Assert.Single(Ownership(body));
-
-        Assert.Equal("MIST0569", refused.Number.Value);
+        Assert.Equal(["MIST0229", "MIST0264", "MIST0264", "MIST0569"], Ownership(body).Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Theory]
@@ -310,10 +310,10 @@ public sealed class PatternOwnershipRefusalTests
     }
 
     [Theory]
-    [InlineData("a refused move out of a field, then a drop of its holder", "MIST0584")]
+    [InlineData("a refused move out of a field, then a drop of its holder", "MIST0584 MIST0592")]
     [InlineData("a move out of a context binding handed on in the branch", "MIST0592")]
-    [InlineData("a move out of a lease-valued local handed on in the branch", "MIST0569")]
-    public void ARefusedMovingPatternIsTheProgramsOneReport(string shape, string expected)
+    [InlineData("a move out of a lease-valued local handed on in the branch", "MIST0229 MIST0229 MIST0264 MIST0569")]
+    public void ARefusedMovingPatternIsJudgedByEachRuleItBreaks(string shape, string expected)
     {
         f.Ticket.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = f.Ticket });
         var drop = new Method("Drop", f.Void, [], default) { DeclaringType = f.Rig };
@@ -345,13 +345,13 @@ public sealed class PatternOwnershipRefusalTests
             ],
         };
 
-        Assert.Equal(expected, Assert.Single(Ownership(HandBuiltModel.Block(statements))).Number.Value);
+        Assert.Equal(expected, string.Join(' ', Ownership(HandBuiltModel.Block(statements)).Select(diagnostic => diagnostic.Number.Value).Order()));
     }
 
     [Theory]
     [InlineData("a lease of a field", "MIST0234")]
-    [InlineData("a lease of a field under a lease", "MIST0229")]
-    public void AHolderHandedOnUnderANestedPatternLeaseIsRefusedOnceAtTheMove(string shape, string expected)
+    [InlineData("a lease of a field under a lease", "MIST0229 MIST0234")]
+    public void AHolderHandedOnUnderANestedPatternLeaseIsRefusedAtTheMove(string shape, string expected)
     {
         var spend = Static("Spend", f.Void, new Parameter("r", f.Rig, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Owned)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) });
         var x = Local("x", f.Rig, OwnershipKind.Owned);
@@ -362,9 +362,10 @@ public sealed class PatternOwnershipRefusalTests
             HandBuiltModel.Block(Run(Call(spend, Ref(x, 37))), Run(CallOn(Ref(e), f.Rev))), null);
         Statement statement = shape == "a lease of a field" ? inner : new IfStatement(Test(Ref(x), new TypeTestPattern(HandBuiltModel.Node(), f.Rig, a)), HandBuiltModel.Block(inner), null);
 
-        var refused = Assert.Single(Ownership(HandBuiltModel.Block(Declare(x, New(f.Rig)), statement)));
+        var refused = Ownership(HandBuiltModel.Block(Declare(x, New(f.Rig)), statement));
 
-        Assert.Equal((expected, 37), (refused.Number.Value, Assert.IsType<SourceRange>(refused.Location).Offset));
+        Assert.Equal(expected.Split(' '), refused.Select(diagnostic => diagnostic.Number.Value));
+        Assert.All(refused, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
     }
 
     private PropertySubpattern Collar(Pattern pattern)

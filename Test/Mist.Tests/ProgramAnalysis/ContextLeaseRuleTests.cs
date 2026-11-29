@@ -318,7 +318,7 @@ public sealed class ContextLeaseRuleTests
     }
 
     [Fact]
-    public void AFillOfADotNetInterfaceMemberThatReadsContextIsRefusedOnceWhereItReads()
+    public void AFillOfADotNetInterfaceMemberThatReadsAnOwnedValueFromContextIsRefusedAtItsDeclarationAndWhereItReads()
     {
         var declarations = new DeclarationFragments();
         var contract = new AbstractType("IHook", "Clr", new Scope(null), null, null) { Assembly = MistAssembly.Ambient, Modifiers = DeclarationFragments.Public };
@@ -329,6 +329,7 @@ public sealed class ContextLeaseRuleTests
         mine.MethodsList.Add(reader);
         var filler = new Method("Hook", f.Int32, [], DeclarationFragments.Public)
         {
+            DeclarationNode = HandBuiltModel.Node(30),
             DeclaringType = mine,
             Scope = new Scope(mine.Scope),
             Body = HandBuiltModel.Block(new ReturnStatement(Invoke(reader, 37), f.Int32)),
@@ -339,11 +340,36 @@ public sealed class ContextLeaseRuleTests
         using var graphs = FlowGraphs.Enter(new FlowGraphs { Reads = summary });
         var found = f.Model.Analyze(new ContextAnalyzer(), filler.Body, [mine], mine, filler);
 
-        Assert.Equal("MIST0129", Assert.Single(found).Number.Value);
+        Assert.Equal([("MIST0612", 30), ("MIST0129", 37)], found.Select(diagnostic => (diagnostic.Number.Value, Assert.IsType<SourceRange>(diagnostic.Location).Offset)));
     }
 
     [Fact]
-    public void ALambdaWhoseReadHasNoValueInContextIsRefusedOnceForTheMissingContext()
+    public void ADisposeOfAStandardEnumeratorConformerThatReadsAnOwnedValueFromContextIsRefusedAtItsDeclaration()
+    {
+        var declarations = new DeclarationFragments();
+        var enumerator = new AbstractType("IEnumerator<>", "Standard", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public };
+        var mine = declarations.Class("Mine");
+        mine.BaseAbstractTypes.Add(enumerator);
+        var reader = Reader("PeekNow", f.Ticket, f.Id, f.Int32, writes: false, isAsync: false, mine);
+        mine.MethodsList.Add(reader);
+        var dispose = new Method("Dispose", f.Void, [], DeclarationFragments.Public)
+        {
+            DeclarationNode = HandBuiltModel.Node(30),
+            DeclaringType = mine,
+            Scope = new Scope(mine.Scope),
+            Body = HandBuiltModel.Block(new ExpressionStatement(Invoke(reader, 37))),
+        };
+        mine.MethodsList.Add(dispose);
+        var summary = ContextReads.Of(new AnalysisScope([mine], [new SourceRoot(dispose.Body!, mine, MistAssembly.Synthetic, dispose)], [], []), f.Model.Interner, new([]));
+
+        using var graphs = FlowGraphs.Enter(new FlowGraphs { Reads = summary });
+        var found = f.Model.Analyze(new ContextAnalyzer(), dispose.Body, [mine], mine, dispose);
+
+        Assert.Equal([("MIST0612", 30)], found.Select(diagnostic => (diagnostic.Number.Value, Assert.IsType<SourceRange>(diagnostic.Location).Offset)));
+    }
+
+    [Fact]
+    public void ALambdaWhoseReadHasNoValueInContextIsRefusedForTheMissingContextAndForTheCapture()
     {
         var holder = Class("Holder", default);
         var reader = Reader("PeekNow", f.Ticket, f.Id, f.Int32, writes: false, isAsync: false, holder);
@@ -354,7 +380,7 @@ public sealed class ContextLeaseRuleTests
 
         var found = f.Model.Analyze(new ContextAnalyzer(), body, [holder]).Concat(f.Model.Analyze(new EscapeAnalyzer(), body, [holder]));
 
-        Assert.Equal("MIST0129", Assert.Single(found).Number.Value);
+        Assert.Equal(["MIST0129", "MIST0269"], found.Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Fact]

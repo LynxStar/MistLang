@@ -88,22 +88,13 @@ internal sealed partial class OwnershipFlow
         return null;
     }
 
-    // A declared lease moved whole into an owning destination is that destination's refusal (OwnedDestinations), not a loan's.
     private void RefuseLoanConsumption(Place place, Expression at, string action, string kind)
     {
-        if(place is { IsRoot: true, Via.IsEmpty: true } && !IsSelf(place.Root) && !locals.IsLoan(place.Root) && NonOwningKind(place.Root) == kind)
+        if(action == "drop" && place is { IsRoot: true, Via.IsEmpty: true } && !IsSelf(place.Root) && !locals.IsLoan(place.Root) && NonOwningKind(place.Root) == kind)
         {
-            if(action == "drop")
-            {
-                context.Report(
-                    ProgramAnalysisDiagnostics.ThisTierMismatch, at.Node, [at], new EnumValue("call"), new NameValue("Drop"), new EnumValue("owned"),
-                    new TextValue($"the receiver '{place.Display}'"), new EnumValue(kind));
-            }
-
-            if(action != "install")
-            {
-                return;
-            }
+            context.Report(
+                ProgramAnalysisDiagnostics.ThisTierMismatch, at.Node, [at], new EnumValue("call"), new NameValue("Drop"), new EnumValue("owned"),
+                new TextValue($"the receiver '{place.Display}'"), new EnumValue(kind));
         }
 
         context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(place.Display), new EnumValue(action), new EnumValue(kind), Reading(null, place, at));

@@ -15,8 +15,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// it, and are released where it completes: at its await, when its holder is overwritten or leaves scope, or at the end of
 /// the block that awaits a discarded task. When the lender leaves scope first the task is completed there, which a linear
 /// task cannot survive (<see cref="ProgramAnalysisDiagnostics.LinearTaskOutlivesLender"/>). A task still holding loans that
-/// goes anywhere the body cannot follow is <see cref="ProgramAnalysisDiagnostics.PendingTaskEscapes"/>, and that use
-/// releases its loans, so a later use of the lender is not a second report of the same mistake.
+/// goes anywhere the body cannot follow is <see cref="ProgramAnalysisDiagnostics.PendingTaskEscapes"/>.
 /// </summary>
 internal sealed partial class OwnershipFlow
 {
@@ -55,7 +54,6 @@ internal sealed partial class OwnershipFlow
             { Kind: FlowStepKind.Evaluate, Node: Expression produced } when Producers.Is(produced) => Followed(state, produced, Lent(state, produced)),
             { Kind: FlowStepKind.Evaluate, Node: LocalReferenceExpression read } when Moving(state, read) is { } loans
                 && Home(read) is { Kind: not TaskHomeKind.Escapes } home && !ReferenceEquals(home.Holder, read.Local) => Followed(Without(state, Holding(state, read.Local)), read, loans),
-            { Kind: FlowStepKind.Evaluate, Node: LocalReferenceExpression read } when Moving(state, read) is not null && Home(read) is { Kind: TaskHomeKind.Escapes } => Without(state, Holding(state, read.Local)),
             { Kind: FlowStepKind.Evaluate, Node: InvocationExpression awaited } when state.Awaiting.ContainsKey(awaited) => state with { Awaiting = state.Awaiting.Remove(awaited) },
             { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement declaration } => Rehomed(state, declaration, declaration.Local),
             { Kind: FlowStepKind.Bind, Node: var pattern, Variable: { } bound } => Rehomed(state, pattern, bound),
@@ -76,24 +74,13 @@ internal sealed partial class OwnershipFlow
         {
             var places = operand is null ? self is null ? [] : [Place.Of(self)] : MovedSources(operand);
 
-            foreach(var place in places.SelectMany(place => Rooted(state, place)).Where(Stateful).Where(place => !CapturedLender(place.Root)).Distinct())
+            foreach(var place in places.SelectMany(place => Rooted(state, place)).Where(Stateful).Distinct())
             {
                 loans = loans.Union(ValuesOf(state.Values, place).Select(value => new Loan(place, kind, value) { Pending = true, Reading = FlowGraphs.Shared.Reads.ReadOf(operand) }));
             }
         }
 
         return loans;
-    }
-
-    private bool CapturedLender(LocalVariable root)
-    {
-        return own is not null && !own.Contains(root) && !IsSelf(root) && EscapeAnalyzer.Refused(root, every: false);
-    }
-
-    private bool Mistyped(Expression task, TaskHome home)
-    {
-        return home.At is MemberAccessExpression { IsFailed: true } || (home.At is { } taker && ValueTargets.Of(taker, context.Model.TypeInterner)
-            .Any(target => target.Value is { } value && BodyWalker.DescendantsAndSelf(value).Contains(task) && Assignability.Judge(value, target.To, context.Model.TypeInterner) is not null));
     }
 
     private ImmutableHashSet<Loan>? Moving(State state, LocalReferenceExpression read)
@@ -166,12 +153,12 @@ internal sealed partial class OwnershipFlow
 
     private State Followed(State state, Expression task, ImmutableHashSet<Loan> loans)
     {
-        if(loans.IsEmpty || Home(task) is not { Kind: not TaskHomeKind.Escapes } home || (home.Kind == TaskHomeKind.Now && ReferenceEquals(home.At, task)))
+        if(loans.IsEmpty || Home(task) is not { } home || (home.Kind == TaskHomeKind.Now && ReferenceEquals(home.At, task)))
         {
             return state;
         }
 
-        var key = home.At!;
+        var key = home.At ?? task;
         return state with { Awaiting = state.Awaiting.SetItem(key, state.Awaiting.TryGetValue(key, out var prior) ? prior.Union(loans) : loans) };
     }
 
@@ -268,11 +255,6 @@ internal sealed partial class OwnershipFlow
 
     private void Escaped(Expression task, TaskHome home, string described, Loan loan)
     {
-        if(Mistyped(task, home))
-        {
-            return;
-        }
-
         var action = home.At switch
         {
             ReturnStatement => "return",

@@ -106,10 +106,39 @@ public sealed class LeaseIntoOwnedDestinationTests
         var holder = Enum.Parse<Holder>(holding);
         var destination = Enum.Parse<Destination>(named);
 
-        var diagnostic = Assert.Single(Judged(holder, destination, hops, cloned: false));
+        var verdict = holder == Holder.WithBinding ? "MIST0479" : destination == Destination.Return ? "MIST0263" : "MIST0264";
+        var found = Judged(holder, destination, hops, cloned: false);
 
-        Assert.Equal(holder == Holder.WithBinding ? "MIST0479" : destination == Destination.Return ? "MIST0263" : "MIST0264", diagnostic.Number.Value);
+        var diagnostic = Assert.Single(found, diagnostic => diagnostic.Number.Value == verdict);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+        Assert.Equal(AlsoReported(holder, destination, hops).Concat(new[] { FollowOn(holder, destination) }.OfType<string>()).Order(), found.Where(other => other.Number.Value != verdict).Select(other => other.Number.Value).Order());
+    }
+
+    private static string? FollowOn(Holder holder, Destination destination)
+    {
+        return (holder, destination) switch
+        {
+            (Holder.ClauseBinding, Destination.Argument or Destination.Return or Destination.InferredBinding) => "MIST0479",
+            (Holder.DeclaredReadonlyRefLocal, not Destination.Return) or (Holder.InferredLease, not Destination.InferredBinding) => "MIST0227",
+            _ => null,
+        };
+    }
+
+    private static string[] AlsoReported(Holder holder, Destination destination, int hops)
+    {
+        if(holder == Holder.PatternVariable)
+        {
+            return (destination == Destination.Field && hops < 2) || destination is Destination.Return or Destination.InferredBinding ? ["MIST0229", "MIST0508"] : ["MIST0229"];
+        }
+
+        var lease = holder is not (Holder.WithBinding or Holder.ClauseBinding or Holder.This or Holder.InferredLease);
+        return destination switch
+        {
+            Destination.Field when hops < 2 && lease => ["MIST0508"],
+            Destination.Return when lease => ["MIST0508"],
+            Destination.InferredBinding when lease || holder == Holder.InferredLease => ["MIST0229"],
+            _ => [],
+        };
     }
 
     [Theory]
@@ -122,7 +151,7 @@ public sealed class LeaseIntoOwnedDestinationTests
     [Theory]
     [InlineData("declared owned", false, "MIST0479")]
     [InlineData("inferred", false, "MIST0479")]
-    [InlineData("inferred", true, "MIST0479")]
+    [InlineData("inferred", true, "MIST0479 MIST0227")]
     [InlineData("declared frozen", false, null)]
     [InlineData("declared borrowed", false, null)]
     [InlineData("declared frozen", true, "MIST0227")]
@@ -150,7 +179,7 @@ public sealed class LeaseIntoOwnedDestinationTests
 
         var found = analyzers.SelectMany(analyzer => f.Analyze(analyzer, body, f.Box, method)).Select(diagnostic => diagnostic.Number.Value).ToList();
 
-        Assert.Equal(reported is null ? [] : [reported], found);
+        Assert.Equal(reported is null ? [] : reported.Split(' '), found);
     }
 
     [Theory]
@@ -188,9 +217,10 @@ public sealed class LeaseIntoOwnedDestinationTests
 
         if(leaseLeaf)
         {
-            var diagnostic = Assert.Single(found);
-            Assert.Equal(destination == "owned return" ? "MIST0263" : "MIST0264", diagnostic.Number.Value);
+            var verdict = destination == "owned return" ? "MIST0263" : "MIST0264";
+            var diagnostic = Assert.Single(found, diagnostic => diagnostic.Number.Value == verdict);
             Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+            Assert.Equal(destination == "owned return" ? ["MIST0508"] : [], found.Where(other => other.Number.Value != verdict).Select(other => other.Number.Value));
         }
         else
         {

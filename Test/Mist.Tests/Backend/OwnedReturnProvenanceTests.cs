@@ -14,11 +14,14 @@ public sealed class OwnedReturnProvenanceTests
     private const string NotOwned = "MIST0263";
 
     [Theory]
-    [InlineData("owned-return-of-this")]
-    [InlineData("owned-return-of-a-borrowed-parameter")]
-    public void AnOwnedReturnOfWhatTheBodyDoesNotOwn_IsRefused(string member)
+    [InlineData("owned-return-of-this", new string[0])]
+    [InlineData("owned-return-of-a-borrowed-parameter", new[] { "MIST0508" })]
+    public void AnOwnedReturnOfWhatTheBodyDoesNotOwn_IsRefused(string member, string[] alsoReported)
     {
-        Assert.Equal(NotOwned, Assert.Single(new PuritySpecFragments().Analyze(member)).Number.Value);
+        var found = new PuritySpecFragments().Analyze(member).ToList();
+
+        _ = Assert.Single(found, diagnostic => diagnostic.Number.Value == NotOwned);
+        Assert.Equal(alsoReported, found.Where(diagnostic => diagnostic.Number.Value != NotOwned).Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Theory]

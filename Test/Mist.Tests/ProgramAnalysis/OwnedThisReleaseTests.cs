@@ -114,16 +114,16 @@ public sealed class OwnedThisReleaseTests
     }
 
     [Theory]
-    [InlineData(ThisTier.Borrowed, "MIST0232")]
-    [InlineData(ThisTier.Owned, null)]
-    public void AMemberDeclaredBelowOwnedThatDropsItsReceiverIsReportedOnceByItsClause(ThisTier declared, string? expected)
+    [InlineData(ThisTier.Borrowed, new[] { "MIST0232", "MIST0231" })]
+    [InlineData(ThisTier.Owned, new string[0])]
+    public void AMemberDeclaredBelowOwnedThatDropsItsReceiverIsReportedByItsClauseAndAtTheDrop(ThisTier declared, string[] expected)
     {
         var finish = Dropping(f.Token, "this.Drop()", declared);
 
         var found = new IProgramAnalyzer[] { new TierAnalyzer(), new OwnershipAnalyzer() }
             .SelectMany(analyzer => f.Model.Analyze(analyzer, finish.Body!, owner: f.Token, member: finish)).Select(diagnostic => diagnostic.Number.Value);
 
-        Assert.Equal(expected is null ? [] : [expected], found);
+        Assert.Equal(expected, found);
     }
 
     [Theory]

@@ -16,10 +16,10 @@ using static Mist.Tests.Helpers.OwnedSlotFragments;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// One mistake, one report, for a local whose source another rule already refuses, at any depth of copies and narrowings -- an
-/// instantiation refused where it is closed, a local whose own inference was silenced, a coalescing assignment used as a value,
-/// a .NET result in a selection, a narrowing of <c>unknown</c> -- and for a selection into an owned binding,
-/// which is judged leaf by leaf, so a lease beside a fresh value is refused at that leaf and never becomes a second owner.
+/// A local whose source another rule refuses is judged itself, at any depth of copies and narrowings -- an instantiation refused
+/// where it is closed, a local whose own source is refused, a coalescing assignment used as a value, a .NET result in a
+/// selection, a narrowing of <c>unknown</c> -- and a selection into an owned binding is judged leaf by leaf, so a lease beside a
+/// fresh value is refused at that leaf and never becomes a second owner.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class RefusedSourceSilenceTests
@@ -27,14 +27,14 @@ public sealed class RefusedSourceSilenceTests
     private readonly OwnedSlotFragments f = new();
 
     [Theory]
-    [InlineData("a call whose instantiation is refused")]
-    [InlineData("a local whose own source is refused")]
-    [InlineData("a pattern over a local whose own source is refused")]
-    [InlineData("a coalescing assignment used as a value")]
-    [InlineData("a pattern over a coalescing assignment used as a value")]
-    [InlineData("a coalescing whose fallback is a refused .NET result")]
-    [InlineData("a pattern over a refused narrowing of unknown")]
-    public void ALocalWhoseSourceIsRefusedElsewhereTakesNoReportOfItsOwn(string source)
+    [InlineData("a call whose instantiation is refused", "MIST0569")]
+    [InlineData("a local whose own source is refused", "MIST0569 MIST0569")]
+    [InlineData("a pattern over a local whose own source is refused", "MIST0569 MIST0569")]
+    [InlineData("a coalescing assignment used as a value", "MIST0229")]
+    [InlineData("a pattern over a coalescing assignment used as a value", "MIST0229 MIST0569")]
+    [InlineData("a coalescing whose fallback is a refused .NET result", "MIST0569 MIST0569")]
+    [InlineData("a pattern over a refused narrowing of unknown", "MIST0569 MIST0569")]
+    public void ALocalWhoseSourceIsRefusedElsewhereIsJudgedItself(string source, string expected)
     {
         if(source.Contains("coalescing assignment", StringComparison.Ordinal))
         {
@@ -67,7 +67,7 @@ public sealed class RefusedSourceSilenceTests
         var body = HandBuiltModel.Block(statements);
         using var entered = Entered();
 
-        Assert.Empty(Diagnose(body));
+        Assert.Equal(expected.Split(' ', StringSplitOptions.RemoveEmptyEntries), Diagnose(body).Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Theory]

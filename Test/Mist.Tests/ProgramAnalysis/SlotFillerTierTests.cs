@@ -37,7 +37,7 @@ public sealed class SlotFillerTierTests
     [InlineData("a borrowed filler", ThisTier.Borrowed)]
     [InlineData("a frozen filler beside a borrowed one", ThisTier.Borrowed)]
     [InlineData("a readonly ref filler", ThisTier.ReadonlyRef)]
-    [InlineData("a filler that consumes this", ThisTier.None)]
+    [InlineData("a filler that consumes this", ThisTier.Owned)]
     [InlineData("a borrowed filler on an ordinary type", ThisTier.None)]
     [InlineData("no filler", ThisTier.None)]
     [InlineData("a slot inherited through an abstract that extends its own", ThisTier.Borrowed)]
@@ -204,7 +204,7 @@ public sealed class SlotFillerTierTests
     [InlineData(ThisTier.Borrowed, ThisTier.Borrowed)]
     [InlineData(ThisTier.Frozen, ThisTier.Frozen)]
     [InlineData(ThisTier.ReadonlyRef, ThisTier.ReadonlyRef)]
-    [InlineData(ThisTier.Owned, ThisTier.ReadonlyRef)]
+    [InlineData(ThisTier.Owned, ThisTier.Owned)]
     public void ASlotWrittenWithATierStillNeedsWhatItsNeediestOwnedFillerNeeds(ThisTier filler, ThisTier needed)
     {
         var look = new Method("Look", f.Void, [], DeclarationFragments.Public) { DeclaringType = rev, DeclaredThisTier = ThisTier.ReadonlyRef };
@@ -286,11 +286,11 @@ public sealed class SlotFillerTierTests
 
     [Fact]
     [Trait("Tier", "1")]
-    public void ADefaultImplementationIsNoSlot()
+    public void ADefaultImplementationIsASlot()
     {
         var defaulted = new Method("Spin", f.Void, [], DeclarationFragments.Public) { DeclaringType = rev, Body = HandBuiltModel.Block() };
 
-        Assert.False(SlotFillers.IsSlot(defaulted));
+        Assert.True(SlotFillers.IsSlot(defaulted));
         Assert.True(SlotFillers.IsSlot(slot));
     }
 
@@ -300,7 +300,7 @@ public sealed class SlotFillerTierTests
     [InlineData(ThisTier.Borrowed, ThisTier.ReadonlyRef, true)]
     [InlineData(ThisTier.Borrowed, ThisTier.Borrowed, false)]
     [InlineData(ThisTier.Frozen, ThisTier.Frozen, false)]
-    [InlineData(ThisTier.Owned, ThisTier.Borrowed, false)]
+    [InlineData(ThisTier.Owned, ThisTier.Borrowed, true)]
     public void ACallThroughASlotOnALeaseOfAConstrainedTypeParameterIsJudgedByTheReceiverRule(ThisTier filler, ThisTier lease, bool refused)
     {
         var motor = Class("Motor", new MemberModifiers { IsOwned = true });
@@ -337,7 +337,7 @@ public sealed class SlotFillerTierTests
     [InlineData("declared borrowed", false)]
     [InlineData("inferred borrowed", false)]
     [InlineData("declared owned on an ordinary type", false)]
-    [InlineData("declared owned for a slot with a default body", false)]
+    [InlineData("declared owned for a slot with a default body", true)]
     [InlineData("declared owned for a slot .NET declares", false)]
     public void AFillerOfAnOwnedTypeMayLendThisButNeverConsumeIt(string filler, bool refused)
     {

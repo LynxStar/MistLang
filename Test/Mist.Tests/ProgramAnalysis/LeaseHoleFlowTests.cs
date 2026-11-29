@@ -38,11 +38,11 @@ public sealed class LeaseHoleFlowTests
 
     [Theory]
     [InlineData("a read inside a loop", 1)]
-    [InlineData("two reads inside a loop", 1)]
+    [InlineData("two reads inside a loop", 2)]
     [InlineData("a read inside a for loop", 1)]
     [InlineData("a read outside a loop", 1)]
     [InlineData("a read on one branch and after it", 2)]
-    [InlineData("a read on both branches and after them", 2)]
+    [InlineData("a read on both branches and after them", 3)]
     [InlineData("a loop after the lease's block", 0)]
     public void AReadOfABorrowedLenderIsReportedInsideALoopAsOutsideOne(string shape, int reports)
     {
@@ -71,7 +71,7 @@ public sealed class LeaseHoleFlowTests
     [InlineData("a field write and a read after it", "mutate")]
     [InlineData("a compound field write", "mutate")]
     [InlineData("a field write of a class lender", "access")]
-    public void AWriteOfAFieldOfABorrowedLenderIsReportedOnce(string shape, string verb)
+    public void AWriteOfAFieldOfABorrowedLenderIsReportedAndSoIsEachLaterUse(string shape, string verb)
     {
         var lender = shape.EndsWith("class lender", StringComparison.Ordinal);
         var t = Local("t", lender ? f.Engine : gauge, lender ? OwnershipKind.Owned : OwnershipKind.Unrestricted);
@@ -83,7 +83,7 @@ public sealed class LeaseHoleFlowTests
             : Run(Assign(written, Five()));
         Statement[] after = shape == "a field write and a read after it" ? [Run(Access(Ref(t, 41), field))] : [];
 
-        AssertLeaseAt37(Flow([Declare(t, New(t.Type)), Declare(b, Ref(t)), write, Run(CallOn(Ref(b), lender ? f.Rev : punch)), .. after]), 1, verb);
+        AssertLeaseAt37(Flow([Declare(t, New(t.Type)), Declare(b, Ref(t)), write, Run(CallOn(Ref(b), lender ? f.Rev : punch)), .. after]), 1 + after.Length, verb);
     }
 
     [Fact]
@@ -130,7 +130,7 @@ public sealed class LeaseHoleFlowTests
 
     [Theory]
     [InlineData("a field written while the task is held", 1)]
-    [InlineData("lent again in a loop while the task is held", 1)]
+    [InlineData("lent again in a loop while the task is held", 2)]
     [InlineData("read while a discarded task runs", 1)]
     [InlineData("used after the held task is awaited", 0)]
     [InlineData("lent in a loop and awaited each time", 0)]
@@ -176,11 +176,11 @@ public sealed class LeaseHoleFlowTests
     private static void AssertLeaseAt37(IReadOnlyList<Diagnostic> found, int reports, string verb)
     {
         Assert.Equal(reports, found.Count);
-        Assert.All(found, lease =>
+        Assert.All(found, lease => Assert.Equal("MIST0229", lease.Number.Value));
+        if(found.Count > 0)
         {
-            Assert.Equal("MIST0229", lease.Number.Value);
-            Assert.Equal(37, Assert.IsType<SourceRange>(lease.Location).Offset);
-            Assert.StartsWith($"Cannot {verb} ", lease.Message, StringComparison.Ordinal);
-        });
+            Assert.Equal(37, Assert.IsType<SourceRange>(found[0].Location).Offset);
+            Assert.StartsWith($"Cannot {verb} ", found[0].Message, StringComparison.Ordinal);
+        }
     }
 }

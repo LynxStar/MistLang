@@ -1,6 +1,5 @@
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -11,8 +10,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// <summary>
 /// A field type is judged by the standing its own declaration settled (ownership-v3 Requirement 4.1), so nothing
 /// here walks the owner's graph. An owned union or tuple passes at the field and its other members are judged where
-/// it is written; a base of an owned type is owned (Requirement 1.2) and judges its own storage. A type inside which
-/// <see cref="OwnedTypeArguments"/> refuses an instantiation, or that holds <c>unknown</c>, is reported by that rule, and not again.
+/// it is written; a base of an owned type is owned (Requirement 1.2) and judges its own storage.
 /// </summary>
 internal static class OwnedFieldTypes
 {
@@ -20,7 +18,7 @@ internal static class OwnedFieldTypes
     {
         foreach(var slot in InstanceStorage.Of(owned))
         {
-            if(WhyRefused(slot.Type, clones) is { } reason && !OwnedTypeArguments.RefusesWithin(slot.Type, clones) && !StorageTypeValidation.ContainsUnknown(slot.Type))
+            if(WhyRefused(slot.Type, clones) is { } reason)
             {
                 yield return new Violation(slot, slot.Type, reason);
             }
@@ -48,7 +46,7 @@ internal static class OwnedFieldTypes
     public static bool RefusedType(Field field, CloneDerivation clones)
     {
         return !field.Modifiers.IsStatic && field.DeclaringType is ConcreteType declaring && OwnedTypes.IsOwnedType(declaring, clones)
-            && WhyRefused(field.Type, clones) is not null && !OwnedTypeArguments.RefusesWithin(field.Type, clones) && !StorageTypeValidation.ContainsUnknown(field.Type);
+            && WhyRefused(field.Type, clones) is not null;
     }
 
     public static CompositeMember? CompositeRefusal(CompositeKind kind, IReadOnlyList<IMistType> parts, CloneDerivation clones)
@@ -58,7 +56,7 @@ internal static class OwnedFieldTypes
             return null;
         }
 
-        foreach(var part in parts.Where(part => !ReferenceEquals(part, owned) && !OwnedTypeArguments.RefusesWithin(part, clones)))
+        foreach(var part in parts.Where(part => !ReferenceEquals(part, owned)))
         {
             if(Refusal(part, clones) is var (member, predicate))
             {

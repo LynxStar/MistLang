@@ -92,7 +92,7 @@ public sealed class SlotBorrowDecisionTests
             WrittenRef = [false, true, false],
         };
 
-        var site = Assert.Single(SlotBorrowArguments.Of(call, f.Clones()));
+        var site = Assert.Single(SlotBorrowArguments.Of(call));
         Assert.Equal("s", site.Parameter.Name);
         Assert.False(site.WrittenRef);
         Assert.Same(session, site.ParameterType);

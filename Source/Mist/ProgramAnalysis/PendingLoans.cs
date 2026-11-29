@@ -73,7 +73,7 @@ internal static class PendingLoans
 
     private static bool Owns(LocalVariable local)
     {
-        return OwnedTypes.IsOwnedValue(local.Type, OwnedSlots.Clones) && !local.IsRef && !local.IsContextBound
+        return OwnedTypes.IsOwnedValue(local.Type, OwnedSlots.Clones) && !local.IsRef
             && local.Ownership is not (OwnershipKind.Frozen or OwnershipKind.Borrowed)
             && local.Parameter is not { Modifier: { IsRef: true } or { Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed } };
     }

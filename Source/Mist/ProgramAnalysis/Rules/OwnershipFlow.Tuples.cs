@@ -6,15 +6,14 @@ namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
 /// A tuple literal that is not taken apart where it is written builds an owned tuple, so each owned value it holds
-/// moves into it (ownership-v3 Requirement 4.4). One that holds a value whose discipline a tuple cannot keep
-/// (<see cref="TupleDisciplineAnalyzer"/>), or a member 4.4 refuses, is refused and changes nothing. A deconstruction declaration gives each target its
+/// moves into it (ownership-v3 Requirement 4.4). A deconstruction declaration gives each target its
 /// element as a declaration gives its local a value; one over a tuple not written as a literal consumes it whole.
 /// </summary>
 internal sealed partial class OwnershipFlow
 {
     private bool Builds(TupleLiteralExpression tuple)
     {
-        return OwnedDestinations.Builds(tuple, parents, OwnedSlots.Clones);
+        return OwnedSlots.IsOwnedValue(tuple.Type) && !Deconstructions.IsSplit(tuple, parents);
     }
 
     private State Built(State state, TupleLiteralExpression tuple)
@@ -35,11 +34,8 @@ internal sealed partial class OwnershipFlow
         {
             foreach(var moved in MovedSources(element).Where(Tracked).ToList())
             {
-                if(!RefusedInCall(call, moved, element, Action.Move))
-                {
-                    JudgeAction(state, moved, element, Action.Move);
-                }
-
+                _ = RefusedInCall(call, moved, element, Action.Move);
+                JudgeAction(state, moved, element, Action.Move);
                 call = Hold(call, moved, element, Action.Move);
             }
         }
@@ -57,7 +53,7 @@ internal sealed partial class OwnershipFlow
         if(SplitLiteral(deconstruction) is not { } literal)
         {
             state = Forget(state, target) with { Values = state.Values.Remove(Place.Of(target)) };
-            return index == 0 && Consumes(deconstruction) ? MovedSources(deconstruction.Initializer).Aggregate(state, (current, source) => Move(current, source, deconstruction.Initializer)) : state;
+            return index == 0 ? MovedSources(deconstruction.Initializer).Aggregate(state, (current, source) => Move(current, source, deconstruction.Initializer)) : state;
         }
 
         if(index < 0)
@@ -82,7 +78,7 @@ internal sealed partial class OwnershipFlow
 
         if(SplitLiteral(deconstruction) is not { } literal)
         {
-            if(index == 0 && Consumes(deconstruction))
+            if(index == 0)
             {
                 foreach(var source in MovedSources(deconstruction.Initializer).Where(Tracked))
                 {
@@ -115,12 +111,6 @@ internal sealed partial class OwnershipFlow
                 JudgeAction(state, source, element, Action.Move);
             }
         }
-    }
-
-    private bool Consumes(TupleDeconstructionStatement deconstruction)
-    {
-        return !(ValueTargets.Elements(deconstruction.Initializer.Type) is { } elements && elements.Count == deconstruction.Targets.Count
-            && HandOuts.RefusesAny(elements.Select((element, i) => (element, deconstruction.Targets[i].Type)), OwnedSlots.Clones, context.Model.TypeInterner));
     }
 
     private static TupleLiteralExpression? SplitLiteral(TupleDeconstructionStatement deconstruction)

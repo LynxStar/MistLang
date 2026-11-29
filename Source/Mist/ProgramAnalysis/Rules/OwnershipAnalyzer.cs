@@ -1,6 +1,5 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -29,7 +28,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
         {
             var graph = context.GraphOf(root);
             var self = ThisPlaces.Root(root.Member, root.Root);
-            var flow = new OwnershipFlow(context, tiers, DeclaringBlocks(root.Root), WithScopes.Of(root.Root, self), Parents(root.Root), OwningMethod(root, context.Model.Clones), LocalOwnership.For(root.Root),
+            var flow = new OwnershipFlow(context, tiers, DeclaringBlocks(root.Root), WithScopes.Of(root.Root, self), Parents(root.Root), LocalOwnership.For(root.Root),
                 self: self, handOuts: RefusedLeaves.For(root.Root, context), moving: PatternOwnershipAnalyzer.Moving(context, root));
             flow.Judge(graph, flow.Entry(root));
 
@@ -47,10 +46,9 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static Method? OwningMethod(SourceRoot root, CloneDerivation clones)
+    private static Method? OwningMethod(SourceRoot root)
     {
-        return root.Member is Method { Body: { } body } method && ReferenceEquals(body, root.Root) && ReturnsOwned(method)
-            && !FreshReturns.Judged(method, clones) && !DeclarationTiers.Refuses(method, clones) ? method : null;
+        return root.Member is Method { Body: { } body } method && ReferenceEquals(body, root.Root) && ReturnsOwned(method) ? method : null;
     }
 
     internal static bool ReturnsOwned(Method method)
@@ -60,7 +58,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
 
     internal static IEnumerable<(Expression Returned, Method Method)> UnownedReturns(AnalysisContext context, SourceRoot root)
     {
-        return OwningMethod(root, context.Model.Clones) is { Body: { } body } owning
+        return OwningMethod(root) is { Body: { } body } owning
             ? UnownedReturns(context, owning, body, body, new Origins(body, owning, ScopeKind.Readonly)).Select(returned => (returned, owning))
             : [];
     }
@@ -73,8 +71,8 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
     private static bool? InferredOwner(Expression returned, object root)
     {
         var leaf = Unwrapped(returned) is CloneExpression clone && LocalOwnership.IsElided(clone) ? Unwrapped(clone.Source) : Unwrapped(returned);
-        return leaf is LocalReferenceExpression { Local: var local } && LocalOwnership.IsCandidate(local) && LocalOwnership.For(root) is var locals && !locals.Failed(local)
-            ? locals.Of(local) == ThisTier.Owned
+        return leaf is LocalReferenceExpression { Local: var local } && LocalOwnership.IsCandidate(local)
+            ? LocalOwnership.For(root).Of(local) == ThisTier.Owned
             : null;
     }
 
@@ -130,10 +128,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
 
     internal static bool YieldsOwned(Expression value, Method? method, Origins origins)
     {
-        if((Origins.IsUnchangeable(value.Type) && !OwnedSlots.IsOwnedValue(value.Type))
-            || (Unwrapped(value) is LocalReferenceExpression { Local: var parameter } && DeclarationTiers.RefusesParameter(parameter, OwnedSlots.Clones))
-            || ClrBoundary.RefusedResult(value, OwnedSlots.Clones)
-            || (Unwrapped(value) is InvocationExpression { Signature: { } called } && DeclarationTiers.RefusesRefReturn(called)))
+        if(Origins.IsUnchangeable(value.Type) && !OwnedSlots.IsOwnedValue(value.Type))
         {
             return true;
         }

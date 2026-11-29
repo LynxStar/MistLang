@@ -95,7 +95,7 @@ public sealed class MovingPatternFlowTests
         var body = HandBuiltModel.Block(
             Declare(x, f.New(1)), Declare(lent, Ref(x)), When(f.Moving(Ref(x), t), HandBuiltModel.Block(Run(f.Call(f.Take, Ref(t))))), Run(f.Call(f.Peek, Ref(lent))));
 
-        AssertOnly("MIST0229", f.AnalyzeMoves(body));
+        Assert.Equal(["MIST0229", "MIST0229"], f.AnalyzeMoves(body).Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Fact]

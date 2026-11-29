@@ -142,8 +142,8 @@ internal static class PatternBindings
 
     public static bool OwnedByRole(PatternSite site, Func<LocalVariable, Expression?> referent)
     {
-        return site is { Nested: false, Payload: false, Binding.IsFailed: false } && site.Binding.Type is not ErrorType && OwnedSlots.IsOwnedValue(site.Binding.Type)
-            && (site.Moves || Temporaries.Of(site.Scrutinee, referent) is { Whole: true, Refused: false });
+        return site is { Nested: false, Binding.IsFailed: false } && site.Binding.Type is not ErrorType && OwnedSlots.IsOwnedValue(site.Binding.Type)
+            && (site.Moves || Temporaries.Of(site.Scrutinee, referent).Whole);
     }
 
     public static Dictionary<object, List<LocalVariable>> Entries(object root)
@@ -198,9 +198,9 @@ internal static class PatternBindings
         return true;
     }
 
-    public static PatternRole Role(PatternSite site, Scrutiny scrutiny, bool declarationRefused, MoveFault? fault = null)
+    public static PatternRole Role(PatternSite site, Scrutiny scrutiny, MoveFault? fault = null)
     {
-        if(site.Binding.IsFailed || site.Binding.Type is ErrorType || declarationRefused || scrutiny.Refused || site.Payload || fault is not null)
+        if(site.Binding.IsFailed || site.Binding.Type is ErrorType || fault is not null)
         {
             return PatternRole.Unjudged;
         }
@@ -223,21 +223,11 @@ internal static class PatternBindings
         return scrutiny.Whole ? PatternRole.Owner : PatternRole.Lease;
     }
 
-    public static bool DeclarationRefused(PatternSite site)
-    {
-        return DeclarationSites.MovingPattern(site.Pattern) is { } declared && DeclarationTiers.Judge(declared, OwnedSlots.Clones) is not null;
-    }
-
     public static MoveFault? MoveSource(PatternSite site, Scrutiny scrutiny, MoveRights rights)
     {
         if(scrutiny.Whole)
         {
             return null;
-        }
-
-        if(OwnershipAnalyzer.Selected(site.Scrutinee).Any(rights.Refused.Contains) || rights.Refused.Contains(OwnershipAnalyzer.Unwrapped(site.Scrutinee)))
-        {
-            return new MoveFault(Slot: true, "a slot");
         }
 
         if(scrutiny.Held.Count == 0)
@@ -247,7 +237,7 @@ internal static class PatternBindings
 
         if(scrutiny.Held.Count + scrutiny.Carriers.Count + scrutiny.Neutral.Count > 1)
         {
-            return new MoveFault(Slot: false, "a selection, which names one of several values");
+            return new MoveFault(Slot: false, "a selection, which names one of several values", site.Scrutinee);
         }
 
         var held = scrutiny.Held[0];

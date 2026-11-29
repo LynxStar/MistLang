@@ -50,20 +50,20 @@ public sealed class OwnedCompositeTests
     }
 
     [Fact]
-    public void AnAliasWhoseOwnBodyIsRefusedIsNotReportedAgainAtItsClosings()
+    public void AnAliasWhoseOwnBodyIsRefusedIsReportedAtItsClosings()
     {
         var alias = fragment.Alias("Pairing", builder);
         var t = DeclarationFragments.Parameter(alias, alias.Scope, "T");
         alias.AliasedType = new TupleType([engine, builder, t]);
         fragment.Built.Model.ConstructorConstraintClosures.RecordType(alias, [engine], HandBuiltModel.Node(37));
 
-        Assert.Empty(fragment.Run(new OwnedCompositeAnalyzer()));
+        Assert.Equal("MIST0532", Assert.Single(fragment.Run(new OwnedCompositeAnalyzer())).Number.Value);
     }
 
     [Theory]
-    [InlineData(false, 1)]
-    [InlineData(true, 0)]
-    public void ATupleLiteralIsJudgedUnlessAWrittenTargetGaveItsType(bool targetTyped, int expected)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATupleLiteralIsJudgedWhateverGaveItsType(bool targetTyped)
     {
         var tuple = new TupleLiteralExpression(
             HandBuiltModel.Node(37), [HandBuiltModel.Literal(engine), HandBuiltModel.Literal(builder)], [null, null], new TupleType([engine, builder]))
@@ -74,8 +74,7 @@ public sealed class OwnedCompositeTests
 
         var diagnostics = fragment.Run(new OwnedCompositeAnalyzer());
 
-        Assert.Equal(expected, diagnostics.Count);
-        Assert.All(diagnostics, diagnostic => Assert.Equal("MIST0532", diagnostic.Number.Value));
+        Assert.Equal("MIST0532", Assert.Single(diagnostics).Number.Value);
     }
 
     [Fact]

@@ -58,7 +58,7 @@ public sealed class OwnedJudgmentAgreementTests
     }
 
     [Fact]
-    public void AFieldTypeAnInstantiationIsRefusedWithinIsReportedOnlyAsThatInstantiation()
+    public void AFieldTypeAnInstantiationIsRefusedWithinIsAlsoRefusedAsAFieldType()
     {
         var garage = new ClassType("Garage", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
         {
@@ -70,15 +70,16 @@ public sealed class OwnedJudgmentAgreementTests
         Hold(garage, "Bytes", s.ArrayOf(s.Int32));
         Hold(garage, "Either", new UnionType([s.Engine, s.ListOf(s.Engine)]));
 
-        Assert.Equal(["Counts", "Bytes"], OwnedFieldTypes.Of(garage, s.Clones).Select(violation => violation.Slot.Name));
+        Assert.Equal(["Engines", "Counts", "Spares", "Bytes"], OwnedFieldTypes.Of(garage, s.Clones).Select(violation => violation.Slot.Name));
     }
 
     [Fact]
-    public void ACompositeMemberAnInstantiationIsRefusedWithinIsLeftToThatInstantiation()
+    public void ACompositeMemberAnInstantiationIsRefusedWithinIsAlsoRefusedAsAMember()
     {
         var counts = s.ListOf(s.Int32);
+        var engines = s.ListOf(s.Engine);
 
-        Assert.Null(OwnedFieldTypes.CompositeRefusal(CompositeKind.Union, [s.Engine, s.ListOf(s.Engine)], s.Clones));
+        Assert.Same(engines, OwnedFieldTypes.CompositeRefusal(CompositeKind.Union, [s.Engine, engines], s.Clones)?.Member);
         Assert.Same(counts, OwnedFieldTypes.CompositeRefusal(CompositeKind.Tuple, [s.Engine, counts], s.Clones)?.Member);
     }
 

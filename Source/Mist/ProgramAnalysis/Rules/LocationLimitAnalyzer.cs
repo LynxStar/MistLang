@@ -25,8 +25,7 @@ internal sealed class LocationLimitAnalyzer : IProgramAnalyzer
                     new NameValue(scope.Binding?.Name ?? OwnershipFlow.Spelled(scope.Value) ?? scope.KeyType.Name), new EnumValue(reason));
             }
 
-            if(node is Expression held && LentLocationDecision.InPlaceAwaited(held, context.Model.Clones) is var (subject, awaited) && held.Node is { } site
-                && !(LocalOwnership.For(context.RootOf(held) ?? held).IsCaptured(subject) && EscapeAnalyzer.Refused(subject, every: false)))
+            if(node is Expression held && LentLocationDecision.InPlaceAwaited(held, context.Model.Clones) is var (subject, awaited) && held.Node is { } site)
             {
                 context.Report(ProgramAnalysisDiagnostics.LentLocationInAsync, site, [held], new NameValue(subject.Name), new EnumValue(awaited));
             }
@@ -37,7 +36,7 @@ internal sealed class LocationLimitAnalyzer : IProgramAnalyzer
             JudgeAsync(context, root.Root, root.Member is Method { Modifiers.IsAsync: true });
         }
 
-        var methods = context.Types.OfType<MemberType>().Where(type => type is not ConcreteType { CloneSource: not null }).SelectMany(type => type.EnumerateDelegates())
+        var methods = context.Types.OfType<MemberType>().SelectMany(type => type.EnumerateDelegates())
             .Concat(context.Extensions.SelectMany(block => block.MethodsList))
             .Concat(context.Nodes.OfType<LocalFunctionStatement>().Select(local => local.Function));
 

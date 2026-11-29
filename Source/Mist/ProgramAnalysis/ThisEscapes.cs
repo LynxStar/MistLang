@@ -33,9 +33,8 @@ internal static class ThisEscapes
     /// <summary>
     /// Whether a construction of an owned value type can leave <c>this</c> with another holder (ownership-v3 Requirement 1.3).
     /// <see cref="Of"/> counts every use of <c>this</c> that is not a receiver. Here a use that hands nothing out does not
-    /// count: a lend to a Mist lease parameter, a scrutinee, or an alias whose own uses are walked as <c>this</c>. Neither
-    /// does a use a rule already refuses, since a refused hand-out never runs: a hand-out to a shared destination, and a
-    /// move into an owned or .NET-declared parameter, which needs <c>this</c> owned and an object under construction is not.
+    /// count: a lend to a Mist lease parameter, a hand-off to an owned parameter, which takes a clone of a lease of
+    /// <c>this</c>, a scrutinee, or an alias whose own uses are walked as <c>this</c>.
     /// </summary>
     public static bool Retains(NewExpression allocation)
     {
@@ -208,9 +207,9 @@ internal static class ThisEscapes
                 case FunctionReferenceExpression { Method.Modifiers.IsStatic: false, Receiver: var receiver } when receiver is null || IsThisOrAlias(receiver):
                     return true;
 
-                // A store into, or an exchange of, the whole of this hands nothing out: what it stores is a fresh value, a move or a lease, storing a lease is MIST0508, and an exchange of this is MIST0576.
-                case Expression whole when OtherThanWholeThis(whole) is { } other:
-                    return Leaks(other, whole);
+                // A store into the whole of this hands nothing out: it moves its source into this (ownership-v3 Requirement 1.3).
+                case AssignmentExpression store when OwnershipAnalyzer.Unwrapped(store.Target) is ThisExpression:
+                    return Leaks(store.Value, store);
 
                 // A local function's body is walked where it is declared, by this walker, so its uses of this are judged as this member's.
                 case InvocationExpression { Receiver: MethodReferenceExpression, Method: { DeclaringType: null, DeclaringBlock: null, Body: not null } }:
@@ -270,18 +269,11 @@ internal static class ThisEscapes
                     aliases.UnionWith(BodyWalker.DescendantsAndSelf(test.Pattern).OfType<Pattern>().Select(pattern => pattern.Binding).OfType<LocalVariable>());
                     return Leaks(test.Pattern, test);
 
-                case LambdaExpression when BodyWalker.DescendantsAndSelf(node).Any(inner => ReachesThis(inner, self)):
-                    return false;
-
-                case FunctionReferenceExpression { Method.Modifiers.IsStatic: false, Receiver: var receiver } when receiver is null || IsThisOrAlias(receiver):
-                    return false;
-
                 case LocalFunctionStatement:
                     return BodyWalker.ChildrenOf(node).Any(child => Leaks(child, node));
 
                 case Expression argument when OwnershipAnalyzer.Selected(argument).Any(leaf => Aliases(OwnershipAnalyzer.Unwrapped(leaf))) && Passed(parent, argument) is { } pair:
-                    return !(pair.Taken is { Ownership: OwnershipKind.Borrowed or OwnershipKind.Frozen or OwnershipKind.Owned } or { IsRef: true, IsReadonly: true }
-                        || HandOuts.Refuses(owned!, pair.Parameter.Type, OwnedSlots.Clones, interner: null))
+                    return pair.Taken is not ({ Ownership: OwnershipKind.Borrowed or OwnershipKind.Frozen or OwnershipKind.Owned } or { IsRef: true, IsReadonly: true })
                         || OwnershipAnalyzer.Selected(argument).Where(leaf => !Aliases(OwnershipAnalyzer.Unwrapped(leaf))).Any(leaf => Leaks(leaf, argument));
 
                 default:
@@ -295,18 +287,6 @@ internal static class ThisEscapes
                 ? pair
                 : null;
         }
-    }
-
-    private static Expression? OtherThanWholeThis(Expression node)
-    {
-        return node switch
-        {
-            AssignmentExpression store when OwnershipAnalyzer.Unwrapped(store.Target) is ThisExpression => store.Value,
-            SwapExpression swap when OwnershipAnalyzer.Unwrapped(swap.Left) is ThisExpression => swap.Right,
-            SwapExpression swap when OwnershipAnalyzer.Unwrapped(swap.Right) is ThisExpression => swap.Left,
-            ReplaceExpression replace when OwnershipAnalyzer.Unwrapped(replace.Slot) is ThisExpression => replace.Value,
-            _ => null,
-        };
     }
 
     private static bool IsReceiverOf(object? parent, object node)

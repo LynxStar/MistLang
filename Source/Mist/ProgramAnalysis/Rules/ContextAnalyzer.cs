@@ -1,5 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -10,7 +12,7 @@ namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
 /// <see cref="ContextCalls"/> supplies call obligations and <see cref="ContextKeys"/> defines key identity.
-/// An unnameable type cannot key a clause; the binder reports other untyped expressions.
+/// An unnameable type cannot key a clause.
 /// </summary>
 internal sealed class ContextAnalyzer : IProgramAnalyzer
 {
@@ -100,25 +102,59 @@ internal sealed class ContextAnalyzer : IProgramAnalyzer
     }
 
     /// <summary>
-    /// Ownership-v3 Requirement 20.7 for a fill of a .NET class's slot. A fill of a .NET-declared interface member that reads
-    /// context is refused where it reads, by availability, which counts that slot's caller as unseen.
+    /// Ownership-v3 Requirement 20.7 for a fill of a .NET class's slot or of a .NET-declared interface's member. Standard's
+    /// <c>IEnumerable</c> and <c>IEnumerator</c> are the .NET pair they project onto, which inherits <c>IDisposable</c> and
+    /// the non-generic <c>IEnumerator</c>, so a conformer's <c>Dispose</c> and <c>Reset</c> fill those members though
+    /// Standard's declaration names neither.
     /// </summary>
     private static void JudgeNativeFills(AnalysisContext context, ConcreteType concrete)
     {
         var reads = FlowGraphs.Shared.Reads;
-        foreach(var fill in NativeSlotFills.Of(concrete, context.Model.TypeInterner))
+        var interner = context.Model.TypeInterner;
+        var judged = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var fills = NativeSlotFills.Of(concrete, interner).Select(fill => (fill.Filler, Slot: fill.Slot.Name))
+            .Concat(ContextCalls.Answers(concrete, interner).Where(answer => IsDotNet(answer.Abstract))
+                .Select(answer => (Filler: new SlotMember(answer.Answer.Member), Slot: answer.Slot.Name)))
+            .Concat(ContextCalls.PropertyAnswers(concrete, interner).Where(answer => IsDotNet(answer.Abstract))
+                .Select(answer => (Filler: new SlotMember(answer.Member), Slot: new SlotMember(answer.Slot).Name)))
+            .Concat(ProjectedEnumeratorFills(concrete));
+
+        foreach(var (filler, slot) in fills)
         {
-            object[] callables = fill.Filler.Member switch
+            object[] callables = filler.Member switch
             {
                 Property property => [.. new object?[] { property.Getter, property.Setter }.OfType<object>()],
                 Indexer indexer => [.. new object?[] { indexer.Getter, indexer.Setter }.OfType<object>()],
                 var member => [member],
             };
 
-            if(callables.SelectMany(reads.OwnedReadsOf).FirstOrDefault() is { } read && fill.Filler.DeclarationNode is { } at)
+            if(callables.SelectMany(reads.OwnedReadsOf).FirstOrDefault() is { } read && filler.DeclarationNode is { } at && judged.Add(filler.Member))
             {
-                context.Report(ProgramAnalysisDiagnostics.OwnedContextReadBySlotFill, at, [], new NameValue(fill.Filler.Name), new NameValue(fill.Slot.Name),
+                context.Report(ProgramAnalysisDiagnostics.OwnedContextReadBySlotFill, at, [], new NameValue(filler.Name), new NameValue(slot),
                     DiagnosticSnapshot.Type(read.Key), new NameValue(read.Through));
+            }
+        }
+    }
+
+    private static bool IsDotNet(AbstractType abstractType)
+    {
+        return abstractType.Assembly.Kind == MistAssemblyKind.Ambient
+            || abstractType.FullyQualifiedName == WellKnownTypes.IEnumerable.FullyQualifiedName
+            || abstractType.FullyQualifiedName == WellKnownTypes.IEnumerator.FullyQualifiedName;
+    }
+
+    private static IEnumerable<(SlotMember Filler, string Slot)> ProjectedEnumeratorFills(ConcreteType concrete)
+    {
+        if(!ClrCallbacks.Implements(concrete, MistType.StripArity(WellKnownTypes.IEnumerator.FullyQualifiedName)))
+        {
+            yield break;
+        }
+
+        foreach(var name in (string[])["Dispose", "Reset"])
+        {
+            if(ClrCallbacks.Answering(concrete, name, 0) is { } member)
+            {
+                yield return (new SlotMember(member), name);
             }
         }
     }
@@ -196,7 +232,7 @@ internal sealed class ContextAnalyzer : IProgramAnalyzer
             {
                 var key = site.Keys[i];
 
-                if(key is ErrorType || site.Keys.Take(i).Any(earlier => ContextKeys.Same(earlier, key)) || calls.Unmet(site, key) is not { } exposed)
+                if(site.Keys.Take(i).Any(earlier => ContextKeys.Same(earlier, key)) || calls.Unmet(site, key) is not { } exposed)
                 {
                     continue;
                 }

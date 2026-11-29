@@ -234,11 +234,11 @@ public sealed class SlotMoveSiteTests
     }
 
     [Theory]
-    [InlineData("an owned parameter", "pass on")]
-    [InlineData("an owned binding", "move out of")]
-    [InlineData("a replace", "move out of")]
-    [InlineData("a consuming receiver", "consume")]
-    public void ALocalLeasingAFieldMovesNothingOutOfItSoATakingUseIsOneMoveOutOfTheField(string use, string action)
+    [InlineData("an owned parameter", "pass on", "MIST0264")]
+    [InlineData("an owned binding", "move out of", "MIST0264")]
+    [InlineData("a replace", "move out of", "MIST0264")]
+    [InlineData("a consuming receiver", "consume", "MIST0569")]
+    public void ALocalLeasingAFieldMovesNothingOutOfItSoATakingUseIsAMoveOutOfTheFieldAndATierFailure(string use, string action, string tier)
     {
         var main = Hold(f.Rig, "Main", f.Ticket);
         var spare = Hold(f.Rig, "Spare", f.Ticket);
@@ -258,11 +258,12 @@ public sealed class SlotMoveSiteTests
         f.Model.Model.AddSelfAssembly("Probe", isLibrary: true).CompilationUnits.Add(unit);
         using var entered = FlowGraphs.Enter(f.Model.Model);
 
-        var refused = Assert.Single([.. Ownership(member), .. inference.SelectMany(analyzer => f.Model.Analyze(analyzer, member.Body!, f.Types, f.Rig, member))]);
+        List<Diagnostic> found = [.. Ownership(member), .. inference.SelectMany(analyzer => f.Model.Analyze(analyzer, member.Body!, f.Types, f.Rig, member))];
 
-        Assert.Equal("MIST0584", refused.Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
-        Assert.StartsWith($"Cannot {action} 'this.Main'", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(["MIST0584", "MIST0584", tier], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.StartsWith("Cannot move out of 'this.Main'", found[0].Message, StringComparison.Ordinal);
+        Assert.Equal(37, Assert.IsType<SourceRange>(found[1].Location).Offset);
+        Assert.StartsWith($"Cannot {action} 'this.Main'", found[1].Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -281,7 +282,7 @@ public sealed class SlotMoveSiteTests
     [Theory]
     [InlineData("an argument")]
     [InlineData("a ref local's value")]
-    public void ARefusedRefReturningCalleeGivesItsCallersNothingToRefuse(string shape)
+    public void ARefusedRefReturningCalleesResultIsStillJudgedWhereItIsMoved(string shape)
     {
         var take = Static("Take", f.Void, Parameter("e", f.Engine, OwnershipKind.Owned));
         var slot = new Method("Slot", f.Engine, [], DeclarationFragments.Public with { IsRef = true })
@@ -297,7 +298,7 @@ public sealed class SlotMoveSiteTests
             : [Declare(r, CallOn(This(f.Rig), slot)), Declare(Local("x", f.Engine, OwnershipKind.Owned), Ref(r))];
         var member = f.Body(f.Rig, "M", ThisTier.Borrowed, statements);
 
-        Assert.Empty(Ownership(member));
+        Assert.Equal("MIST0264", Assert.Single(Ownership(member)).Number.Value);
     }
 
     [Theory]

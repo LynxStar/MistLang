@@ -18,9 +18,9 @@ namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
 /// ownership-v3 Requirement 13.1 over hand-built bodies, one row per kind of source: an untiered local of an owned
-/// value type never reads as a shared reference in a body with no diagnostic. A source that proves no owner and is
-/// refused nowhere else is one MIST0569 at the local's initializer; a source that is itself refused leaves the local
-/// silent; and the sources that do prove an owner, tasks included, give the local a tier.
+/// value type never reads as a shared reference in a body with no diagnostic. A source that proves no owner is MIST0569 at
+/// the local's initializer, whether or not another rule refuses the source too; and the sources that do prove an owner,
+/// tasks included, give the local a tier.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class UnprovenSourceTests
@@ -61,7 +61,7 @@ public sealed class UnprovenSourceTests
     }
 
     [Fact]
-    public void AnUntieredParameterIsRefusedAtItsDeclarationSoItsCopyIsSilent()
+    public void AnUntieredParameterIsRefusedAtItsDeclarationAndItsCopyIsJudgedItself()
     {
         var parameter = new Parameter("p", f.Engine, default) { DeclarationNode = DeclarationFragments.At<ParameterNode>(0) };
         var p = Bound(parameter);
@@ -76,13 +76,13 @@ public sealed class UnprovenSourceTests
         };
         host.MethodsList.Add(use);
 
-        var found = Assert.Single([.. f.Model.Analyze(new DeclarationTierAnalyzer(), types: [host]), .. Diagnose(body, use)]);
-        Assert.Equal("MIST0555", found.Number.Value);
-        Assert.Null(LocalOwnership.For(body).Unproven(x));
+        List<Diagnostic> found = [.. f.Model.Analyze(new DeclarationTierAnalyzer(), types: [host]), .. Diagnose(body, use)];
+        Assert.Equal(["MIST0555", "MIST0569"], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Same(p, Assert.IsType<LocalReferenceExpression>(LocalOwnership.For(body).Unproven(x)).Local);
     }
 
     [Fact]
-    public void APropertyOfAnOwnedTypeIsRefusedAtItsDeclarationSoItsReadIsSilent()
+    public void APropertyOfAnOwnedTypeIsRefusedAtItsDeclarationAndItsReadProvesNoOwner()
     {
         var spare = new Property("Spare", f.Engine, DeclarationFragments.Public) { DeclaringType = f.Rig, DeclarationNode = HandBuiltModel.Node(37) };
         f.Rig.PropertiesList.Add(spare);
@@ -91,9 +91,9 @@ public sealed class UnprovenSourceTests
         var read = new MemberAccessExpression(HandBuiltModel.Node(), Ref(rig), "Spare", f.Engine, member: new PropertyResult(spare, f.Rig, []));
         var body = HandBuiltModel.Block(Declare(rig, New(f.Rig)), Declare(x, read));
 
-        Assert.Null(LocalOwnership.For(body).Unproven(x));
-        var found = Assert.Single([.. f.Model.Analyze(new DeclarationTierAnalyzer(), types: [f.Rig]), .. Diagnose(body)]);
-        Assert.Equal("MIST0557", found.Number.Value);
+        Assert.Same(read, LocalOwnership.For(body).Unproven(x));
+        IEnumerable<Diagnostic> found = [.. f.Model.Analyze(new DeclarationTierAnalyzer(), types: [f.Rig]), .. Diagnose(body)];
+        Assert.Equal(["MIST0557", "MIST0569"], found.Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Theory]
@@ -101,7 +101,7 @@ public sealed class UnprovenSourceTests
     [InlineData("a static field")]
     [InlineData("a field of an ordinary type")]
     [InlineData("a failed call")]
-    public void ASourceRefusedByItsOwnRuleLeavesItsLocalSilent(string source)
+    public void ASourceRefusedByItsOwnRuleProvesNoOwnerForItsLocal(string source)
     {
         var x = Local("x", f.Engine, infers: true);
         var holder = Local("holder", f.Counter, infers: true);
@@ -114,12 +114,12 @@ public sealed class UnprovenSourceTests
         };
         var body = HandBuiltModel.Block(Declare(holder, New(f.Counter)), Declare(x, value), Run(CallOn(Ref(x), f.Rev)));
 
-        Assert.Null(LocalOwnership.For(body).Unproven(x));
-        Assert.Empty(Diagnose(body));
+        Assert.Same(value, LocalOwnership.For(body).Unproven(x));
+        Assert.Equal(["MIST0569"], Diagnose(body).Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Fact]
-    public void ANarrowingThatIsRefusedLeavesItsPatternVariablesCopySilent()
+    public void ANarrowingThatIsRefusedLeavesItsPatternVariablesCopyUnproven()
     {
         var o = Local("o", f.Model.Type("Object"));
         var e = Local("e", f.Engine);
@@ -127,8 +127,8 @@ public sealed class UnprovenSourceTests
         var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(o), new TypeTestPattern(HandBuiltModel.Node(), f.Engine, e), f.Model.Type("Boolean"));
         var body = HandBuiltModel.Block(Declare(o, null), new IfStatement(test, HandBuiltModel.Block(Declare(x, Ref(e)), Run(CallOn(Ref(x), f.Rev))), null));
 
-        var found = Assert.Single([.. f.Model.Analyze(new HandOutAnalyzer(), body), .. Diagnose(body)]);
-        Assert.Equal("MIST0566", found.Number.Value);
+        IEnumerable<Diagnostic> found = [.. f.Model.Analyze(new HandOutAnalyzer(), body), .. Diagnose(body)];
+        Assert.Equal(["MIST0566", "MIST0569"], found.Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public sealed class UnprovenSourceTests
     }
 
     [Fact]
-    public void AConstructionWhoseConstructorCapturesThisInAClosureIsJudgedAtTheCaptureNotAtItsLocal()
+    public void AConstructionWhoseConstructorCapturesThisInAClosureRetainsIt()
     {
         var leaky = Class("Leaky", new MemberModifiers { IsOwned = true });
         var hook = Hold(leaky, "Hook", f.Model.Interner.GetOrCreateFunctionType([], f.Void));
@@ -161,21 +161,20 @@ public sealed class UnprovenSourceTests
         var made = new NewExpression(HandBuiltModel.Node(), leaky, [], constructor, [], []);
         var body = HandBuiltModel.Block(Declare(x, made));
 
-        Assert.False(LocalOwnership.Retains(made));
-        Assert.Equal(ThisTier.Owned, LocalOwnership.For(body).Of(x));
-        Assert.DoesNotContain(Diagnose(body), diagnostic => diagnostic.Number.Value == "MIST0569");
+        Assert.True(LocalOwnership.Retains(made));
+        Assert.Equal(["MIST0569"], Diagnose(body).Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Fact]
-    public void AnAwaitedTaskOfAnOwnedResultLeavesItsLocalSilent()
+    public void AnAwaitedTaskOfAnOwnedResultProvesNoOwnerForItsLocal()
     {
         var task = TaskOf("Task<>", SubstructuralDiscipline.Relevant, f.Engine);
         var t = Local("t", task);
         var e = Local("e", f.Engine, infers: true);
         var body = HandBuiltModel.Block(Declare(t, null), Declare(e, Awaiting(t, task)), Run(CallOn(Ref(e), f.Rev)));
 
-        Assert.Empty(Diagnose(body));
-        Assert.Null(LocalOwnership.For(body).Unproven(e));
+        Assert.Equal(["MIST0569"], Diagnose(body).Select(diagnostic => diagnostic.Number.Value));
+        Assert.NotNull(LocalOwnership.For(body).Unproven(e));
     }
 
     [Fact]

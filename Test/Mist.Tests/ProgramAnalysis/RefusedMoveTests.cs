@@ -8,10 +8,6 @@ using static Mist.Tests.Helpers.OwnedSlotFragments;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-/// <summary>
-/// A move the ownership flow refuses moves nothing, whatever refused it, so the lender's later use is not reported a second
-/// time as a use after a move (one mistake, one report).
-/// </summary>
 [Trait("Tier", "2")]
 public sealed class RefusedMoveTests
 {
@@ -24,7 +20,7 @@ public sealed class RefusedMoveTests
     [InlineData("the receiver of the same call", "MIST0229")]
     [InlineData("a readonly ref view of it", "MIST0229")]
     [InlineData("an installation of it", "MIST0479")]
-    public void AMoveRefusedForWhatHoldsTheLenderLeavesItUsable(string holding, string refusal)
+    public void AMoveRefusedForWhatHoldsTheLenderStillMovesIt(string holding, string refusal)
     {
         var view = new LocalVariable("r", g.F.Engine) { IsRef = true, IsReadonly = true };
         var e = Local("e", g.F.Engine, OwnershipKind.Owned);
@@ -43,15 +39,15 @@ public sealed class RefusedMoveTests
         using var entered = g.Entered();
 
         var found = g.Diagnose(HandBuiltModel.Block(body), null);
-        Assert.Equal(refusal, Assert.Single(found).Number.Value);
+        Assert.Equal([refusal, "MIST0227"], found.Select(diagnostic => diagnostic.Number.Value));
         Assert.Equal(37, Assert.IsType<SourceRange>(found[0].Location).Offset);
     }
 
     [Theory]
-    [InlineData(OwnershipKind.Borrowed, "MIST0264")]
-    [InlineData(OwnershipKind.Frozen, "MIST0264")]
-    [InlineData(OwnershipKind.Owned, null)]
-    public void ADeclaredLeaseMovedIntoAnOwnedDestinationIsRefusedOnce(OwnershipKind tier, string? expected)
+    [InlineData(OwnershipKind.Borrowed, new[] { "MIST0229", "MIST0264" })]
+    [InlineData(OwnershipKind.Frozen, new[] { "MIST0229", "MIST0264" })]
+    [InlineData(OwnershipKind.Owned, new string[0])]
+    public void ADeclaredLeaseMovedIntoAnOwnedDestinationIsRefusedByTheLeaseAndTheDestination(OwnershipKind tier, string[] expected)
     {
         var t = Local("t", g.F.Ticket, OwnershipKind.Owned);
         var b = Local("b", g.F.Ticket, tier);
@@ -62,7 +58,7 @@ public sealed class RefusedMoveTests
         using var entered = g.Entered();
 
         var found = g.Diagnose(HandBuiltModel.Block(body), null);
-        Assert.Equal(expected is null ? [] : [expected], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal(expected, found.Select(diagnostic => diagnostic.Number.Value));
         Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
     }
 

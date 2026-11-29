@@ -132,9 +132,9 @@ public sealed class OwnedTypeArgumentSiteTests
 
     [Theory]
     [InlineData("Task<>", false, "MIST0600")]
-    [InlineData("Task<>", true, null)]
+    [InlineData("Task<>", true, "MIST0600")]
     [InlineData("ValueTask<>", false, null)]
-    public void AnAsyncBlocksTaskIsJudgedOnceByItsResultUnlessAWrittenTargetGaveIt(string task, bool targeted, string? expected)
+    public void AnAsyncBlocksTaskIsJudgedByItsResultWhetherOrNotAWrittenTargetGaveIt(string task, bool targeted, string? expected)
     {
         var block = new AsyncBlockExpression(HandBuiltModel.Node(37), HandBuiltModel.Block(), Task(task, engine), isValueTask: task == "ValueTask<>")
         {
@@ -158,9 +158,9 @@ public sealed class OwnedTypeArgumentSiteTests
 
     [Theory]
     [InlineData(false, false, true)]
-    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
     [InlineData(true, true, true)]
-    public void AnAsyncLambdasTaskIsJudgedOnceUnlessAWrittenTargetGaveItsResult(bool targeted, bool inferred, bool refused)
+    public void AnAsyncLambdasTaskIsJudgedWhetherOrNotAWrittenTargetGaveItsResult(bool targeted, bool inferred, bool refused)
     {
         var lambda = new LambdaExpression(HandBuiltModel.Node(37), [], null, HandBuiltModel.Block(), isStatic: false, new FunctionType([], Task("Task<>", engine)))
         {
@@ -218,7 +218,7 @@ public sealed class OwnedTypeArgumentSiteTests
     }
 
     [Fact]
-    public void ALinearArgumentForAnUnconstrainedFieldIsRefusedOnlyAsAnInstantiation()
+    public void ALinearArgumentForAnUnconstrainedFieldIsRefusedAsAnInstantiationAndAsContainment()
     {
         var box = f.Class("Box");
         var item = DeclarationFragments.Parameter(box, box.Scope, "T");
@@ -227,7 +227,7 @@ public sealed class OwnedTypeArgumentSiteTests
         resource.Modifiers = DeclarationFragments.Public with { Discipline = SubstructuralDiscipline.Linear };
         f.Built.Model.ConstructorConstraintClosures.RecordType(box, [resource], HandBuiltModel.Node(37));
 
-        Assert.Equal(["MIST0536"], f.Run(new DisciplineAnalyzer()).Concat(Run()).Select(finding => finding.Number.Value));
+        Assert.Equal(["MIST0240", "MIST0536"], f.Run(new DisciplineAnalyzer()).Concat(Run()).Select(finding => finding.Number.Value));
     }
 
     private void AssertOnly(string? expected)

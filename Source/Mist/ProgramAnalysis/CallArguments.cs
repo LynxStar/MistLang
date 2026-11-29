@@ -24,8 +24,7 @@ internal readonly record struct CallArgument(Expression Argument, Parameter Para
 /// <see cref="CallArgument.Taken"/> at: the declared one, except that an owned value passed to a .NET parameter is
 /// moved into it (<see cref="ForeignMembers.Taken"/>). An operator, a user-declared cast and a .NET indexer's get or set
 /// are calls like a method's, so their parameters move and lend what is passed, and a conversion into a clone newtype that copies an Owned_Value
-/// without cloning it takes its operand, which would otherwise be dropped beside its copy. A parameter whose declared tier
-/// <see cref="DeclarationTiers"/> refuses is left out, so the refusal at the declaration is the only one.
+/// without cloning it takes its operand, which would otherwise be dropped beside its copy.
 /// </summary>
 internal static class CallArguments
 {
@@ -33,15 +32,15 @@ internal static class CallArguments
     {
         return node switch
         {
-            InvocationExpression invocation => Paired(invocation.Arguments, invocation.Parameters, invocation.Signature, invocation.Method, clones, invocation.WrittenRef),
-            NewExpression creation => Paired(creation.Arguments, creation.Constructor?.ParametersList, creation.Constructor, creation.Constructor, clones, creation.WrittenRef),
-            ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry => Paired([entry.Value], add.ParametersList, add, add, clones),
-            BinaryExpression { Operator: { } called } binary => Paired([binary.Left, binary.Right], called.ParametersList, called, called, clones),
-            UnaryExpression { Operator: { } called } unary => Paired([unary.Operand], called.ParametersList, called, called, clones),
-            CompoundAssignmentExpression { Operator: { } called } compound => Paired([compound.Target, compound.Value], called.ParametersList, called, called, clones),
-            CastExpression { Operator: { } called } cast => Paired([cast.Operand], called.ParametersList, called, called, clones),
-            ImplicitConversionExpression { Operator: { } called } conversion => Paired([conversion.Operand], called.ParametersList, called, called, clones),
-            IndexExpression { Indexer: { } indexer } index when ForeignMembers.Is(indexer) => Paired([index.Index], indexer.ParametersList, owner: null, indexer, clones),
+            InvocationExpression invocation => Paired(invocation.Arguments, invocation.Parameters, invocation.Method, clones, invocation.WrittenRef),
+            NewExpression creation => Paired(creation.Arguments, creation.Constructor?.ParametersList, creation.Constructor, clones, creation.WrittenRef),
+            ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry => Paired([entry.Value], add.ParametersList, add, clones),
+            BinaryExpression { Operator: { } called } binary => Paired([binary.Left, binary.Right], called.ParametersList, called, clones),
+            UnaryExpression { Operator: { } called } unary => Paired([unary.Operand], called.ParametersList, called, clones),
+            CompoundAssignmentExpression { Operator: { } called } compound => Paired([compound.Target, compound.Value], called.ParametersList, called, clones),
+            CastExpression { Operator: { } called } cast => Paired([cast.Operand], called.ParametersList, called, clones),
+            ImplicitConversionExpression { Operator: { } called } conversion => Paired([conversion.Operand], called.ParametersList, called, clones),
+            IndexExpression { Indexer: { } indexer } index when ForeignMembers.Is(indexer) => Paired([index.Index], indexer.ParametersList, indexer, clones),
             _ => null,
         };
     }
@@ -87,13 +86,13 @@ internal static class CallArguments
     }
 
     private static List<CallArgument> Paired(
-        IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, Method? owner, object? callee, CloneDerivation clones, IReadOnlyList<bool>? writtenRef = null)
+        IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, object? callee, CloneDerivation clones, IReadOnlyList<bool>? writtenRef = null)
     {
         var pairs = new List<CallArgument>();
 
         for(var i = 0; parameters is not null && i < arguments.Count; i++)
         {
-            if(ParameterAt(parameters, i) is { } parameter && !DeclarationTiers.Refuses(parameter, owner, clones))
+            if(ParameterAt(parameters, i) is { } parameter)
             {
                 pairs.Add(Copies(callee, arguments[i], clones)
                     ? new CallArgument(arguments[i], parameter, parameter.Modifier with { Ownership = OwnershipKind.Owned }) { Converted = true }

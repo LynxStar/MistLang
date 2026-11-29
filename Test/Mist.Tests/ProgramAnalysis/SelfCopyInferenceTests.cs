@@ -44,8 +44,8 @@ public sealed class SelfCopyInferenceTests
 
     [Theory]
     [InlineData("Copy", new string[0])]
-    [InlineData("Clone", new[] { "MIST0263" })]
-    public void AReturnedCopyOfThisInTheTypesOwnCloneIsRefusedOnceAsReturningThisIs(string member, string[] expected)
+    [InlineData("Clone", new[] { "MIST0264", "MIST0263" })]
+    public void AReturnedCopyOfThisInTheTypesOwnCloneIsRefusedAsReturningThisIs(string member, string[] expected)
     {
         var (method, _) = ReturnsACopyOfThis(member);
         using var entered = Enter();
@@ -219,7 +219,7 @@ public sealed class SelfCopyInferenceTests
     [Theory]
     [InlineData("a copy handed on", "Clone", new[] { "MIST0264" })]
     [InlineData("a copy handed on", "Copy", new string[0])]
-    [InlineData("a copy of a copy returned", "Clone", new[] { "MIST0263" })]
+    [InlineData("a copy of a copy returned", "Clone", new[] { "MIST0264", "MIST0263" })]
     [InlineData("a copy of a copy returned", "Copy", new string[0])]
     [InlineData("a copy bound owned", "Clone", new[] { "MIST0264" })]
     [InlineData("a copy bound owned", "Copy", new string[0])]
@@ -227,7 +227,7 @@ public sealed class SelfCopyInferenceTests
     [InlineData("a copy selected and handed on", "Copy", new string[0])]
     [InlineData("a selection of this and a construction", "Clone", new[] { "MIST0264" })]
     [InlineData("a selection of this and a construction", "Copy", new string[0])]
-    public void ACopyOfThisInTheTypesOwnCloneIsRefusedOnceAndClonedElsewhere(string shape, string member, string[] expected)
+    public void ACopyOfThisInTheTypesOwnCloneIsRefusedAndClonedElsewhere(string shape, string member, string[] expected)
     {
         var me = Local("me", f.Engine, infers: true);
         var you = Local("you", f.Engine, infers: true);
@@ -334,11 +334,11 @@ public sealed class SelfCopyInferenceTests
     }
 
     [Theory]
-    [InlineData("returned", false, new[] { "MIST0263" })]
-    [InlineData("passed", false, new[] { "MIST0264" })]
-    [InlineData("returned", true, new[] { "MIST0263" })]
-    [InlineData("passed", true, new[] { "MIST0264" })]
-    public void ACopyOfAReadingLeaseThatCannotBeOwnedIsReportedOnce(string use, bool generic, string[] expected)
+    [InlineData("returned", false, new[] { "MIST0508", "MIST0229", "MIST0264", "MIST0263" })]
+    [InlineData("passed", false, new[] { "MIST0229", "MIST0264", "MIST0264" })]
+    [InlineData("returned", true, new[] { "MIST0508", "MIST0229", "MIST0264", "MIST0263" })]
+    [InlineData("passed", true, new[] { "MIST0229", "MIST0264", "MIST0264" })]
+    public void ACopyOfAReadingLeaseThatCannotBeOwnedIsReported(string use, bool generic, string[] expected)
     {
         IMistType type = f.Ticket;
         if(generic)
@@ -381,8 +381,8 @@ public sealed class SelfCopyInferenceTests
     }
 
     [Theory]
-    [InlineData(1, new string[0])]
-    [InlineData(2, new[] { "MIST0227" })]
+    [InlineData(1, new[] { "MIST0229" })]
+    [InlineData(2, new[] { "MIST0229", "MIST0227" })]
     public void AnOwnedLocalWhoseInitializerMoveIsRefusedHoldsNoLeaseOfTheSlot(int passes, string[] expected)
     {
         var holder = Bound(Parameter("h", f.Rig, OwnershipKind.Borrowed));

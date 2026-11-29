@@ -98,18 +98,6 @@ public sealed class DeconstructionDecisionTests
         Assert.Empty(Deconstructions.Spreads(pairs));
     }
 
-    [Fact]
-    public void ARefusedLeafMovesNothing()
-    {
-        var e = Local("e", f.Engine, OwnershipKind.Owned);
-        var g = Local("g", f.Engine, OwnershipKind.Owned);
-        var refusedLeaf = Ref(e);
-        var selection = new CoalesceExpression(HandBuiltModel.Node(), refusedLeaf, Ref(g), f.Engine);
-
-        Assert.Equal([Place.Of(g)], OwnershipFlow.MovedSources(selection, new HashSet<Expression>(ReferenceEqualityComparer.Instance) { refusedLeaf }));
-        Assert.Equal([Place.Of(e), Place.Of(g)], OwnershipFlow.MovedSources(selection, new HashSet<Expression>()));
-    }
-
     [Theory]
     [InlineData("Copied", "Write", true, true)]
     [InlineData("Copied", "Write", false, false)]

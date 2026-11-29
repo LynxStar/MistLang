@@ -16,11 +16,11 @@ internal sealed partial class ReadonlyAnalyzer
 
             return root.Member switch
             {
-                Constructor constructor => new Frame(constructor, origins, modifiers, JudgedHere(modifiers), true, false, false),
-                Method method => new Frame(method, origins, modifiers, JudgedHere(modifiers), false, false, false),
+                Constructor constructor => new Frame(constructor, origins, modifiers, modifiers is { IsReadonly: true }, true, false, false),
+                Method method => new Frame(method, origins, modifiers, modifiers is { IsReadonly: true }, false, false, false),
                 Property property => new Frame(
-                    property, origins, modifiers, JudgedHere(modifiers), false, IsSetterBody(property.Setter, root.Root), false),
-                Indexer indexer => new Frame(indexer, origins, modifiers, JudgedHere(modifiers), false, false, false),
+                    property, origins, modifiers, modifiers is { IsReadonly: true }, false, IsSetterBody(property.Setter, root.Root), false),
+                Indexer indexer => new Frame(indexer, origins, modifiers, modifiers is { IsReadonly: true }, false, false, false),
                 _ => new Frame(root.Member, origins, modifiers, false, false, false, false),
             };
         }
@@ -36,26 +36,9 @@ internal sealed partial class ReadonlyAnalyzer
             };
         }
 
-        private static bool JudgedHere(MemberModifiers? modifiers)
-        {
-            return modifiers is { IsReadonly: true, IsPure: false, IsLocal: false };
-        }
-
-        public bool PurityRefusesWrite(bool own)
-        {
-            return Modifiers switch
-            {
-                { IsPure: true } => !own,
-                { IsLocal: true, IsReadonly: true } => true,
-                _ => false,
-            };
-        }
-
         public Frame InsideReadonlyBlock()
         {
-            var judgedByPurity = Modifiers is { IsPure: true } or { IsLocal: true, IsReadonly: true };
-
-            return this with { IsReadonly = IsReadonly || !judgedByPurity, Privileged = false, InReadonlyBlock = true };
+            return this with { IsReadonly = true, Privileged = false, InReadonlyBlock = true };
         }
 
         public bool SuspendedPrivilege(Field field)

@@ -51,7 +51,7 @@ public sealed class InferredLoanTests
     }
 
     [Fact]
-    public void AConsumingUseOfAnAliasWhoseSourceIsUsedLaterIsRefusedOnceAsALease()
+    public void AConsumingUseOfAnAliasWhoseSourceIsUsedLaterIsRefusedAsALeaseAndAsAUseAfterMove()
     {
         var original = f.Local("original", ownership: OwnershipKind.Owned);
         var alias = Inferred("alias");
@@ -60,13 +60,13 @@ public sealed class InferredLoanTests
 
         Assert.True(LocalOwnership.For(body).Failed(alias));
         Assert.Equal("MIST0264", Assert.Single(f.Model.Analyze(new TierInferenceAnalyzer(), body)).Number.Value);
-        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body));
+        Assert.Equal("MIST0227", Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body)).Number.Value);
     }
 
     [Theory]
-    [InlineData(false, ThisTier.Borrowed, new string[0])]
-    [InlineData(true, ThisTier.Owned, new[] { "MIST0264" })]
-    public void AnAliasOfARefLocalIsJudgedAsAnAliasOfWhatTheRefLocalNames(bool consumes, ThisTier tier, string[] reported)
+    [InlineData(false, ThisTier.Borrowed, new string[0], new string[0])]
+    [InlineData(true, ThisTier.Owned, new[] { "MIST0264" }, new[] { "MIST0227" })]
+    public void AnAliasOfARefLocalIsJudgedAsAnAliasOfWhatTheRefLocalNames(bool consumes, ThisTier tier, string[] reported, string[] flow)
     {
         foreach(var throughRef in new[] { false, true })
         {
@@ -79,7 +79,7 @@ public sealed class InferredLoanTests
 
             Assert.Equal(tier, LocalOwnership.For(body).Of(alias));
             Assert.Equal(reported, f.Model.Analyze(new TierInferenceAnalyzer(), body).Select(diagnostic => diagnostic.Number.Value));
-            Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body));
+            Assert.Equal(consumes && throughRef ? ["MIST0229", .. flow] : flow, f.Model.Analyze(new OwnershipAnalyzer(), body).Select(diagnostic => diagnostic.Number.Value));
         }
     }
 

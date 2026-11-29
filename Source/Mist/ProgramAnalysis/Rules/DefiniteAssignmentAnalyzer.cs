@@ -219,7 +219,7 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
         private void JudgeLentFields(ImmutableHashSet<object> state, Expression call)
         {
-            foreach(var site in SlotBorrowArguments.Of(call, context.Model.Clones))
+            foreach(var site in SlotBorrowArguments.Of(call))
             {
                 if(SlotBorrowArguments.Location(site.Argument) is FieldReferenceExpression { Field: var field } lent && storage.Contains(field) && !state.Contains(field))
                 {
@@ -232,7 +232,7 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                 return;
             }
 
-            var lends = BodyWalker.DescendantsAndSelf(body).SelectMany(node => SlotBorrowArguments.Of(node, context.Model.Clones))
+            var lends = BodyWalker.DescendantsAndSelf(body).SelectMany(SlotBorrowArguments.Of)
                 .Select(site => Storage(SlotBorrowArguments.Location(site.Argument))).OfType<Field>().Distinct();
 
             foreach(var field in lends.Where(field => storage.Contains(field) && !state.Contains(field)))

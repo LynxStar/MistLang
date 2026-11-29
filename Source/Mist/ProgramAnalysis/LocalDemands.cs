@@ -80,8 +80,8 @@ internal sealed class LocalDemands
 
     private bool Leases(PatternSite site)
     {
-        return site is { Moves: false, Nested: false, Payload: false, Binding.IsFailed: false } && LocalOwnership.IsCandidate(site.Binding)
-            && Temporaries.Of(site.Scrutinee, alias => referents.GetValueOrDefault(alias), static _ => true) is { Whole: false, Refused: false } scrutiny
+        return site is { Moves: false, Nested: false, Binding.IsFailed: false } && LocalOwnership.IsCandidate(site.Binding)
+            && Temporaries.Of(site.Scrutinee, alias => referents.GetValueOrDefault(alias), static _ => true) is { Whole: false } scrutiny
             && scrutiny.Held.Count != 0;
     }
 
@@ -418,7 +418,7 @@ internal sealed class LocalDemands
 
     private static ThisTier Declared(LocalVariable local)
     {
-        return DeclarationTiers.Honoured(local, OwnedSlots.Clones) switch
+        return local.Ownership switch
         {
             OwnershipKind.Owned => ThisTier.Owned,
             OwnershipKind.Borrowed => ThisTier.Borrowed,

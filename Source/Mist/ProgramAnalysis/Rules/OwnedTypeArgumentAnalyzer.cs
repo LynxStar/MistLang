@@ -36,7 +36,7 @@ internal sealed class OwnedTypeArgumentAnalyzer : IProgramAnalyzer
 
         foreach(var closing in closures.Closings.Concat(closures.OpenClosings).Concat(BlockClosings(context)).Concat(SlotFillings(context)))
         {
-            if(closing.Argument is ErrorType || !context.IsInSource(closing.Node))
+            if(!context.IsInSource(closing.Node))
             {
                 continue;
             }

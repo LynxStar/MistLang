@@ -641,12 +641,19 @@ public sealed class DeclarationShapeDecisionTests : ProgramModelProbe
     [InlineData("int unused = 1;", "public class Sink { public static int Take(Nothing a) { return 1; } public static int Take(Nothing b) { return 2; } }")]
     [InlineData("int unused = 1;", "public class Box<T> { } public class Sink { public static int Take(Box<Nothing> a) { return 1; } public static int Take(Box<Nothing> b) { return 2; } }")]
     [InlineData("var kin = new Kin<Nothing, Dog>();", Closings)]
-    [InlineData("var link = new Link<Nothing, Badge>();", Closings)]
-    [InlineData("var tie = Ranks.Tie<Nothing, Badge>(1, new Badge());", Closings)]
-    [InlineData("var made = new Factory<Widget, Nothing>();", Closings)]
     public void AUseThatAlreadyFailed_IsNotReportedAgain(string statement, string extraTypes)
     {
         AssertSilent(statement, extraTypes);
+    }
+
+    [Theory]
+    [Trait("Tier", "3")]
+    [InlineData("var link = new Link<Nothing, Badge>();", "MIST0178")]
+    [InlineData("var tie = Ranks.Tie<Nothing, Badge>(1, new Badge());", "MIST0178")]
+    [InlineData("var made = new Factory<Widget, Nothing>();", "MIST0179")]
+    public void AConstraintClosedOverAFailedSiblingIsStillJudged(string statement, string number)
+    {
+        Assert.Equal([number], Analyse(statement, Closings).Select(d => d.Number.Value));
     }
 
     [Theory]

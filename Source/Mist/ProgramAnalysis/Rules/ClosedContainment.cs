@@ -10,8 +10,7 @@ namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
 /// Unconstrained fields need a containment check at closing; constrained fields rely on the declaration
-/// and <see cref="ConstraintAnalyzer"/>, and an owned container's fields were all judged at its declaration by
-/// <see cref="OwnedFieldTypes"/>. Follow closed fields too, since the registry has no closing for
+/// and <see cref="ConstraintAnalyzer"/>. Follow closed fields too, since the registry has no closing for
 /// those constructions. Report each closed field once because the fault belongs to the type, not its uses.
 /// Stop at <see cref="Depth"/> constructions: polymorphic recursion produces fresh identities indefinitely.
 /// </summary>
@@ -29,7 +28,7 @@ internal static class ClosedContainment
 
         foreach(var closing in closures.Closings.Concat(closures.OpenClosings))
         {
-            if(!context.IsInSource(closing.Node) || closing.Argument is ErrorType || !owners.TryGetValue(closing.Parameter, out var owner)
+            if(!context.IsInSource(closing.Node) || !owners.TryGetValue(closing.Parameter, out var owner)
                 || !judged.Add((owner, closing.Closing)))
             {
                 continue;
@@ -74,7 +73,7 @@ internal static class ClosedContainment
         AnalysisContext context, IMistType closed, TypeSubstitution closing, Storm.Runtime.SyntaxNode node, string route,
         HashSet<string> reported, HashSet<IMistType> visited, TypeInterner interner)
     {
-        if((closed as ConstructedType)?.Definition is not ConcreteType container || OwnedTypes.IsOwnedType(container, context.Model.Clones))
+        if((closed as ConstructedType)?.Definition is not ConcreteType container)
         {
             return;
         }
@@ -85,12 +84,6 @@ internal static class ClosedContainment
             {
                 case TypeParameter parameter when container.TypeParametersList.Contains(parameter) && DisciplineAnalyzer.Constrained(parameter) is null:
                     var argument = closing.Apply(parameter, interner);
-
-                    if(OwnedTypes.IsOwnedValue(argument, context.Model.Clones))
-                    {
-                        break;
-                    }
-
                     var held = argument is TypeParameter forwarded
                         ? DisciplineAnalyzer.Constrained(forwarded) ?? SubstructuralDiscipline.None
                         : OwnedTypes.DisciplineOf(argument);

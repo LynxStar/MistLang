@@ -80,7 +80,7 @@ public sealed class ContextLeaseFlowTests
         var a = Local("a", task);
         var c = Local("c", task);
 
-        AssertAt37("MIST0229", Installed(Declare(a, Write(explicitly)), Declare(c, Write(explicitly, 37)), Run(Await(Ref(a))), Run(Await(Ref(c)))));
+        AssertAt37("MIST0229", Installed(Declare(a, Write(explicitly)), Declare(c, Write(explicitly, 37)), Run(Await(Ref(a))), Run(Await(Ref(c)))), explicitly ? 2 : 1);
     }
 
     [Theory]
@@ -176,11 +176,10 @@ public sealed class ContextLeaseFlowTests
         return new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), awaited, "Drop", f.Int32), [], f.Int32, drop, []);
     }
 
-    private static void AssertAt37(string number, IReadOnlyList<Diagnostic> found)
+    private static void AssertAt37(string number, IReadOnlyList<Diagnostic> found, int reports = 1)
     {
-        var only = Assert.Single(found);
-        Assert.Equal(number, only.Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(only.Location).Offset);
+        Assert.Equal(reports, found.Count);
+        Assert.All(found, only => Assert.Equal((number, 37), (only.Number.Value, Assert.IsType<SourceRange>(only.Location).Offset)));
     }
 
     private static Method Async(string name, IMistType returns, params Parameter[] parameters)

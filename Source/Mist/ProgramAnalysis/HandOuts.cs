@@ -7,7 +7,6 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -28,9 +27,7 @@ internal sealed record HandOut(MistDiagnostic Descriptor, Expression? Value, IMi
 /// ownership-v3 Requirement 2: an Owned_Value is never bound, assigned, passed, returned, stored or captured where a
 /// Shared_Reference is expected, nor made the receiver of a member whose <c>this</c> is one (2.3). Each decision
 /// reads types only. A refused hand-out never runs, so it changes no state (2.4): <see cref="For"/> names the values
-/// the ownership flow leaves alone. One mistake gets one report, so a destination another rule refuses -- a tier the
-/// declaration rules refuse, a field the field rules refuse -- and a value inside a closure the capture rule refuses
-/// are skipped. A .NET-declared parameter or setter takes what it is given (11.1, which 2.6 puts first), and a .NET
+/// the ownership flow leaves alone. A .NET-declared parameter or setter takes what it is given (11.1, which 2.6 puts first), and a .NET
 /// member called on an owned value is <see cref="ClrBoundary"/>'s refusal (11.2).
 /// </summary>
 internal static class HandOuts
@@ -40,7 +37,7 @@ internal static class HandOuts
         from = OwnedTypes.Unwrapped(from);
         to = OwnedTypes.Unwrapped(to);
 
-        if(from is ErrorType || to is ErrorType || !OwnedTypes.IsOwnedValue(from, clones))
+        if(!OwnedTypes.IsOwnedValue(from, clones))
         {
             return false;
         }
@@ -71,7 +68,7 @@ internal static class HandOuts
 
     public static bool Unproven(IMistType operand, IMistType result, CloneDerivation clones, TypeInterner? interner)
     {
-        return OwnedTypes.Unwrapped(operand) is not ErrorType && OwnedTypes.IsOwnedValue(result, clones) && !OwnedTypes.IsOwnedType(operand, clones)
+        return OwnedTypes.IsOwnedValue(result, clones) && !OwnedTypes.IsOwnedType(operand, clones)
             && ConversionClassifier.Classify(operand, result, interner) is not (ConversionKind.Identity or ConversionKind.Implicit);
     }
 
@@ -87,7 +84,7 @@ internal static class HandOuts
             return abstraction;
         }
 
-        return callee.DeclaringBlock?.ResolvedReceiverType is { } extended && OwnedTypes.Unwrapped(extended) is not (TypeParameter or ErrorType)
+        return callee.DeclaringBlock?.ResolvedReceiverType is { } extended && OwnedTypes.Unwrapped(extended) is not TypeParameter
             && !OwnedTypes.IsOwnedType(extended, clones) ? callee.BlockClosing.Apply(extended, interner) : null;
     }
 
@@ -123,8 +120,7 @@ internal static class HandOuts
                 }
             }
 
-            foreach(var value in ClrBoundary.Obligations(nodes, context.Model.Clones).Select(obligation => obligation.Value)
-                .Concat(Unconverted(nodes, context)).Concat(IntoRefusedResult(body, context)))
+            foreach(var value in ClrBoundary.Obligations(nodes, context.Model.Clones).Select(obligation => obligation.Value))
             {
                 _ = refused.Add(value);
                 refused.UnionWith(OwnershipAnalyzer.Selected(value));
@@ -134,62 +130,12 @@ internal static class HandOuts
         });
     }
 
-    private static IEnumerable<Expression> Unconverted(IReadOnlyList<object> nodes, AnalysisContext context)
-    {
-        var interner = context.Model.TypeInterner;
-
-        return nodes.SelectMany(node => ValueTargets.Of(node, interner)).Where(target => target.Value is not null && Unconverted(target, interner)).Select(target => target.Value!);
-    }
-
-    private static bool Unconverted(ValueTarget target, TypeInterner interner)
-    {
-        if(target.Narrows || target.Converts || Taken(target.Callee, target.Destination)
-            || (target.Destination is Parameter parameter && SlotBorrowArguments.IsSlotBorrow(parameter, target.Callee)))
-        {
-            return false;
-        }
-
-        return target.Value is { } value ? Assignability.Judge(value, target.To, interner) is not null
-            : target.Destination is Parameter && Assignability.Judge(target.From, target.To, interner) is not null;
-    }
-
-    private static IEnumerable<Expression> IntoRefusedResult(object body, AnalysisContext context)
-    {
-        var clones = context.Model.Clones;
-        var refused = (context.MemberOf(body) ?? FlowGraphs.Shared.MemberOf(body)) switch
-        {
-            Method method => ReferenceEquals(method.Body, body) && DeclarationTiers.Refuses(method, clones),
-            Property property => DeclarationTiers.Refuses(property, clones),
-            Indexer indexer => DeclarationTiers.Refuses(indexer, clones),
-            _ => false,
-        };
-
-        return refused ? Returned(body) : [];
-    }
-
-    private static IEnumerable<Expression> Returned(object node)
-    {
-        foreach(var child in BodyWalker.ChildrenOf(node).Where(child => child is not (LambdaExpression or LocalFunctionStatement or AsyncBlockExpression)))
-        {
-            if(child is ReturnStatement { Value: { } value })
-            {
-                yield return value;
-            }
-
-            foreach(var nested in Returned(child))
-            {
-                yield return nested;
-            }
-        }
-    }
-
     public static IEnumerable<HandOut> Of(IEnumerable<object> nodes, AnalysisContext context)
     {
         var list = nodes.ToList();
         var invoked = new HashSet<Expression>(list.OfType<InvocationExpression>().Select(call => call.Receiver), ReferenceEqualityComparer.Instance);
         var judged = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
         var reported = new HashSet<(SyntaxNode, IMistType, IMistType)>();
-        var captured = Captured(list, context);
         var interner = context.Model.TypeInterner;
         var taken = TakenSelections(list, context);
 
@@ -200,18 +146,13 @@ internal static class HandOuts
 
             foreach(var target in targets.Concat(Operands(node)))
             {
-                if(Judge(target, context, captured) is { } found && (found.Value is null ? reported.Add((found.At, found.From, found.To)) : judged.Add(found.Value)))
+                if(Judge(target, context) is { } found && (found.Value is null ? reported.Add((found.At, found.From, found.To)) : judged.Add(found.Value)))
                 {
                     yield return found;
                 }
             }
 
-            if(node is Expression expression && captured.Contains(expression))
-            {
-                continue;
-            }
-
-            foreach(var found in Held(node, context, invoked).Where(found => found.Value is null || !OwnershipAnalyzer.Selected(found.Value).Any(captured.Contains)))
+            foreach(var found in Held(node, context, invoked))
             {
                 yield return found;
             }
@@ -271,52 +212,28 @@ internal static class HandOuts
         var interner = context.Model.TypeInterner;
         var targets = context.Types.SelectMany(type => ValueTargets.Declared(type, interner)).Concat(context.Extensions.SelectMany(ValueTargets.Getters));
 
-        return targets.Select(target => Judge(target, context, [])).OfType<HandOut>();
+        return targets.Select(target => Judge(target, context)).OfType<HandOut>();
     }
 
-    private static HandOut? Judge(ValueTarget target, AnalysisContext context, HashSet<Expression> captured)
+    private static HandOut? Judge(ValueTarget target, AnalysisContext context)
     {
         var clones = context.Model.Clones;
 
-        if(target.At is not { } at || Taken(target.Callee, target.Destination) || RefusedElsewhere(target, clones)
-            || (target.Value is { } held && OwnershipAnalyzer.Selected(held).Any(captured.Contains))
-            || OwnedTypeArguments.RefusesWithin(target.To, clones) || Unconverted(target, context.Model.TypeInterner))
+        if(target.At is not { } at || Taken(target.Callee, target.Destination))
         {
             return null;
         }
 
         var from = target.Value is { } value ? Source(value).Type : target.From;
 
-        if(target.Converts && ConversionClassifier.Classify(from, target.To, context.Model.TypeInterner) == ConversionKind.None)
-        {
-            return null;
-        }
-
         if(target.Narrows && Unproven(from, target.To, clones, context.Model.TypeInterner))
         {
             return new HandOut(ProgramAnalysisDiagnostics.UnprovenOwnedValue, target.Value, from, target.To, at, target.About);
         }
 
-        if(OwnedTypes.Unwrapped(from) is ConcreteType && OwnedTypes.Unwrapped(target.To) is AbstractType
-            && ConversionClassifier.Classify(from, target.To, context.Model.TypeInterner) == ConversionKind.None)
-        {
-            return null;
-        }
-
         return Refuses(from, target.To, clones, context.Model.TypeInterner)
             ? new HandOut(ProgramAnalysisDiagnostics.OwnedValueShared, target.Value, from, target.To, at, target.About)
             : null;
-    }
-
-    private static bool RefusedElsewhere(ValueTarget target, CloneDerivation clones)
-    {
-        return target.Destination switch
-        {
-            Parameter parameter => DeclarationTiers.Refuses(Declared(target.Callee, parameter), target.Callee?.SourceDeclaration ?? target.Callee, clones),
-            LocalVariable local => local.WrittenOwnership != OwnershipKind.Unrestricted && !OwnedTypes.IsOwnedType(local.Type, clones),
-            Field field => OwnedFieldTypes.RefusedAtDeclaration(field, clones),
-            _ => false,
-        };
     }
 
     internal static bool RefusedSource(Expression leaf, CloneDerivation clones)
@@ -414,7 +331,7 @@ internal static class HandOuts
                 break;
 
             case ExtensionPropertyAccessExpression { Block.ResolvedReceiverType: { } extended } access
-                when !ForeignMembers.Is(access.Property) && OwnedTypes.IsOwnedValue(Source(access.Receiver).Type, clones) && OwnedTypes.Unwrapped(extended) is not (TypeParameter or ErrorType)
+                when !ForeignMembers.Is(access.Property) && OwnedTypes.IsOwnedValue(Source(access.Receiver).Type, clones) && OwnedTypes.Unwrapped(extended) is not TypeParameter
                     && !OwnedTypes.IsOwnedType(extended, clones):
                 yield return new HandOut(ProgramAnalysisDiagnostics.OwnedValueShared, access.Receiver, Source(access.Receiver).Type, extended, access.Receiver.Node, [access.Receiver]);
                 break;

@@ -2,7 +2,6 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -11,8 +10,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// Which operands an exchange operator may name (ownership-v3 Requirement 8.2 to 8.4), and for an owned value that each
 /// location it takes from or writes is an Owning_Slot (8.7, through <see cref="OwningSlots"/>) and that neither operand
 /// holds the other (<see cref="ExchangeDecision.Holds"/>, which reads a pattern variable as the place it binds). A location a
-/// readonly rule already refuses is left to it. A pattern variable that could not be given a tier names the place it binds, so
-/// a location below it is judged from the root of what it tests.
+/// readonly rule already refuses is left to it.
 /// </summary>
 internal sealed class ExchangeAnalyzer : IProgramAnalyzer
 {
@@ -145,14 +143,11 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
             holderStores[store.At] = store;
         }
 
-        var written = WrittenThroughReadingLease(context);
-
         foreach(var node in context.Nodes)
         {
             if(holderStores.TryGetValue(node, out var stored))
             {
                 Overlap(context, stored.At, node is ReplaceExpression ? "replace between" : "store between", stored.Target, stored.Holder);
-                continue;
             }
 
             switch(node)
@@ -176,7 +171,7 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
                     break;
 
                 case ReplaceExpression replace:
-                    if(Judge(context, replace.Slot, replace.IsTake ? "take from" : "replace", replace.IsTake ? ":=" : "=:") && !replace.IsTake && !written.Contains(replace))
+                    if(Judge(context, replace.Slot, replace.IsTake ? "take from" : "replace", replace.IsTake ? ":=" : "=:") && !replace.IsTake)
                     {
                         _ = slots.Judge(replace, replace.Slot, "replace");
                     }
@@ -209,38 +204,6 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
                     break;
             }
         }
-    }
-
-    /// <summary>
-    /// The replaces whose result is stored into a location <see cref="LeaseWriteAnalyzer"/> refuses through a reading lease of
-    /// the same root as the replaced slot: the statement is one mistake, reported at its target.
-    /// </summary>
-    private static HashSet<ReplaceExpression> WrittenThroughReadingLease(AnalysisContext context)
-    {
-        var found = new HashSet<ReplaceExpression>(ReferenceEqualityComparer.Instance);
-        var tiers = new ThisTiers();
-
-        foreach(var assignment in context.Nodes.OfType<AssignmentExpression>())
-        {
-            if(Exchanges.Unconverted(assignment.Value) is ReplaceExpression { IsTake: false } replace && context.RootOf(assignment) is { } root
-                && RootLocal(assignment.Target) is { } target && ReferenceEquals(target, RootLocal(replace.Slot)) && new LeaseWrites(root, tiers).Through(assignment.Target) is not null)
-            {
-                _ = found.Add(replace);
-            }
-        }
-
-        return found;
-    }
-
-    private static LocalVariable? RootLocal(Expression location)
-    {
-        var current = OwnershipAnalyzer.Unwrapped(location);
-        while(current is MemberAccessExpression { Receiver: var receiver })
-        {
-            current = OwnershipAnalyzer.Unwrapped(receiver);
-        }
-
-        return current is LocalReferenceExpression { Local: var local } ? local : null;
     }
 
     private static Dictionary<LocalVariable, Expression> Referents(AnalysisContext context)
@@ -313,16 +276,7 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
             }
 
             var body = context.RootOf(location);
-            var locals = LocalOwnership.For(body ?? location);
-            var slot = SlotRoot.Of(location, locals, tiers, context.MemberOf(location), body);
-            if(slot is { Silent: true, Start: SlotStart.Local } && Root(location) is var (local, whole) && locals.PatternOf(local) is { Scrutinee: var tested })
-            {
-                var lender = SlotRoot.Of(tested, locals, tiers, context.MemberOf(location), body);
-                slot = whole
-                    ? new SlotRoot(SlotStart.Local, slot.Location, RootTier.Borrowed, Copyable: false, [])
-                    : lender with { Location = slot.Location, Steps = [.. lender.Steps, .. slot.Steps] };
-            }
-
+            var slot = SlotRoot.Of(location, LocalOwnership.For(body ?? location), tiers, context.MemberOf(location), body);
             return OwningSlots.Why(slot) is { } reason ? (slot, reason) : null;
         }
 
@@ -331,7 +285,6 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
             return location switch
             {
                 LocalReferenceExpression target => PositionDecision.Reassignment(target.Local, context.MemberOf(exchange)) is not null,
-                MemberAccessExpression { Member: FieldResult, Receiver: var receiver } when ReadonlyParameterReceivers.RootOf(receiver) is not null => true,
                 _ => PositionDecision.ReadonlyReference(location) is not null,
             };
         }

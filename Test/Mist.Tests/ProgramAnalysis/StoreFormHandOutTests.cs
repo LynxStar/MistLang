@@ -95,12 +95,12 @@ public sealed class StoreFormHandOutTests
 
     [Theory]
     [MemberData(nameof(Valued))]
-    public void AValueThatDoesNotConvertToATypeParameterIsAssignabilitysAlone(string site)
+    public void AnOwnedValueStoredIntoATypeParameterItDoesNotConvertToIsAlsoAHandOut(string site)
     {
         var host = Class("Host", default);
         var t = DeclarationFragments.Parameter(host, host.Scope, "T");
 
-        Assert.Empty(Store(site, t));
+        Assert.Equal(["MIST0486"], Store(site, t));
     }
 
     public static TheoryData<string> Valued =>

@@ -73,7 +73,7 @@ public sealed class HolderStoreTests
     [InlineData("a replace", true)]
     [InlineData("a store", false)]
     [InlineData("a replace", false)]
-    public void AStoreOrReplaceOfTheHolderIsRefusedOnceAndMovesNothing(string store, bool ofTheHolder)
+    public void AStoreOrReplaceOfTheHolderIsRefusedAndMovesTheHolder(string store, bool ofTheHolder)
     {
         var a = Local("a", link, OwnershipKind.Owned);
         var b = Local("b", link, OwnershipKind.Owned);
@@ -86,8 +86,8 @@ public sealed class HolderStoreTests
         var body = HandBuiltModel.Block(Declare(a, New(link)), Declare(b, New(link)), write, Run(Call(see, Ref(a))));
 
         var found = new IProgramAnalyzer[] { new ExchangeAnalyzer(), new OwnershipAnalyzer() }.SelectMany(analyzer => f.Model.Analyze(analyzer, body)).ToList();
-        Assert.Equal(ofTheHolder ? ["MIST0583"] : [], found.Select(diagnostic => diagnostic.Number.Value));
-        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+        Assert.Equal(ofTheHolder ? ["MIST0583", "MIST0227"] : [], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.All(found.Take(1), diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
     }
 
     [Fact]

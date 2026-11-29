@@ -158,10 +158,9 @@ public sealed class PatternBindingDecisionTests
 
     [Theory]
     [InlineData("a failed binding", "Unjudged")]
-    [InlineData("a refused declaration", "Unjudged")]
-    [InlineData("a refused scrutinee", "Unjudged")]
+    [InlineData("an unclassified scrutinee", "Lease")]
     [InlineData("a refused move", "Unjudged")]
-    [InlineData("a payload binding", "Unjudged")]
+    [InlineData("a payload binding", "Lease")]
     [InlineData("a copyable binding", "Copy")]
     [InlineData("a nested binding", "Member")]
     [InlineData("a nested moving binding", "Member")]
@@ -184,12 +183,12 @@ public sealed class PatternBindingDecisionTests
         };
         var scrutiny = row switch
         {
-            "a refused scrutinee" => new Scrutiny([], [], [], Whole: false, Refused: true),
+            "an unclassified scrutinee" => new Scrutiny([], [], [], Whole: false, Refused: true),
             "a temporary scrutinee" => new Scrutiny([], [held], [], Whole: true, Refused: false),
             _ => new Scrutiny([held], [], [], Whole: false, Refused: false),
         };
 
-        var role = PatternBindings.Role(site, scrutiny, declarationRefused: row == "a refused declaration", row == "a refused move" ? new MoveFault(Slot: true, "a slot") : null);
+        var role = PatternBindings.Role(site, scrutiny, row == "a refused move" ? new MoveFault(Slot: true, "a slot") : null);
 
         Assert.Equal(expected, role.ToString());
     }
@@ -273,7 +272,6 @@ public sealed class PatternBindingDecisionTests
     [InlineData("a temporary", null)]
     [InlineData("an owned local", null)]
     [InlineData("a candidate", null)]
-    [InlineData("a refused leaf", "a slot")]
     [InlineData("a selection", "a selection, which names one of several values")]
     [InlineData("this", "the receiver")]
     [InlineData("the extension receiver", "the receiver")]
@@ -292,7 +290,7 @@ public sealed class PatternBindingDecisionTests
         var lent = Local("lent", f.Engine);
         Expression leaf = source switch
         {
-            "a temporary" or "a refused leaf" => New(f.Engine),
+            "a temporary" => New(f.Engine),
             "an owned local" or "a selection" => Ref(owned),
             "a candidate" => Ref(candidate),
             "a field its own Drop consumes" or "a field of a lease" => Access(This(f.Rig), f.First),
@@ -310,11 +308,10 @@ public sealed class PatternBindingDecisionTests
         {
             "a temporary" => new Scrutiny([], [leaf], [], Whole: true, Refused: false),
             "a selection" => new Scrutiny([leaf], [New(f.Engine)], [], Whole: false, Refused: false),
-            "a refused leaf" => new Scrutiny([leaf], [], [], Whole: false, Refused: false),
             _ => new Scrutiny([leaf], [], [], Whole: false, Refused: false),
         };
         var rights = new MoveRights(
-            source == "a refused leaf" ? new HashSet<Expression>([leaf], ReferenceEqualityComparer.Instance) : new HashSet<Expression>(),
+            new HashSet<Expression>(),
             local => ReferenceEquals(local, owned) || ReferenceEquals(local, candidate),
             field => source == "a field its own Drop consumes",
             local => ReferenceEquals(local, lent),

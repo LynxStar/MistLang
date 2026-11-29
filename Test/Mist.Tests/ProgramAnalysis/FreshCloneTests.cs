@@ -102,8 +102,8 @@ public sealed class FreshCloneTests
     }
 
     [Fact]
-    public void AnOrdinaryOwnedCloneIsJudgedForFreshnessNotAsAnOwnedReturn()
+    public void AnOrdinaryOwnedCloneIsAlsoJudgedAsAnOwnedReturn()
     {
-        Assert.Empty(new FreshCloneFragments().OwnedReturnsOf("owned-clone-returning-a-shared-field"));
+        Assert.Equal("MIST0263", Assert.Single(new FreshCloneFragments().OwnedReturnsOf("owned-clone-returning-a-shared-field")).Number.Value);
     }
 }

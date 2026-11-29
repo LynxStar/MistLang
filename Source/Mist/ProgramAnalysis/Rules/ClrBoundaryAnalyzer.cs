@@ -39,11 +39,9 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
                 new NameValue(obligation.Member));
         }
 
-        var captured = HandOuts.Captured(context.Nodes, context);
-
         foreach(var node in context.Nodes)
         {
-            Receiver(context, node, clones, captured);
+            Receiver(context, node, clones);
             Formatted(context, node, clones, tiers);
             Result(context, node, clones);
         }
@@ -54,7 +52,7 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void Receiver(AnalysisContext context, object node, CloneDerivation clones, HashSet<Expression> captured)
+    private static void Receiver(AnalysisContext context, object node, CloneDerivation clones)
     {
         var (member, receiver, at) = node switch
         {
@@ -66,14 +64,14 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
             _ => ((object?)null, (Expression?)null, (SyntaxNode?)null),
         };
 
-        if(member is null || at is null || (receiver is not null && (captured.Contains(receiver) || OwnershipAnalyzer.Selected(receiver).Any(captured.Contains))))
+        if(member is null || at is null)
         {
             return;
         }
 
         var type = receiver is null ? context.OwnerOf(node) : Source(receiver).Type;
 
-        if(type is not null && ClrBoundary.ReceiverRefused(member, type, clones) && !DeclarationTiers.InheritsThroughRefusedBase(type, member, clones))
+        if(type is not null && ClrBoundary.ReceiverRefused(member, type, clones))
         {
             context.Report(
                 ProgramAnalysisDiagnostics.ClrMemberOnOwnedValue, receiver?.Node ?? at, receiver is null ? [] : [receiver],
@@ -168,17 +166,13 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
 
             if(ClrBoundary.FormatRefused(type, interpolated, clones, tiers, context.Model.TypeInterner))
             {
-                if(ClrBoundary.MistFormatter(type, interpolated, clones, context.Model.TypeInterner) is var (formatter, owner))
+                if(ClrBoundary.MistFormatter(type, interpolated, clones, context.Model.TypeInterner) is var (formatter, _))
                 {
-                    if(ClrBoundary.CallbackFault(formatter, owner, clones, tiers) is null)
-                    {
-                        context.Report(
-                            ProgramAnalysisDiagnostics.ThisTierMismatch, hole.Node, [hole], new EnumValue("call"), new NameValue(formatter.Name),
-                            new EnumValue(ThisTiers.Display(tiers.Required(formatter))),
-                            new TextValue($"an interpolation, which lends {(HandOuts.Spelled(hole) is { } spelled ? $"'{spelled}'" : "the formatted value")} to .NET formatting,"),
-                            new EnumValue(ThisTiers.Display(ThisTier.Frozen)));
-                    }
-
+                    context.Report(
+                        ProgramAnalysisDiagnostics.ThisTierMismatch, hole.Node, [hole], new EnumValue("call"), new NameValue(formatter.Name),
+                        new EnumValue(ThisTiers.Display(tiers.Required(formatter))),
+                        new TextValue($"an interpolation, which lends {(HandOuts.Spelled(hole) is { } spelled ? $"'{spelled}'" : "the formatted value")} to .NET formatting,"),
+                        new EnumValue(ThisTiers.Display(ThisTier.Frozen)));
                     continue;
                 }
 
@@ -206,8 +200,7 @@ internal sealed class ClrBoundaryAnalyzer : IProgramAnalyzer
             _ => ((object?)null, (IMistType?)null, (Expression?)null),
         };
 
-        if(member is not null && result is not null && at is not null && ClrBoundary.ResultRefused(member, result, clones)
-            && (OwnedTypes.IsOwnedValue(result, clones) || !(CallArguments.Of(node, clones) ?? []).Any(pair => ClrBoundary.RefusedResult(pair.Argument, clones))))
+        if(member is not null && result is not null && at is not null && ClrBoundary.ResultRefused(member, result, clones))
         {
             context.Report(ProgramAnalysisDiagnostics.ClrResultUnproven, at.Node, [at], new NameValue(Name(member)), DiagnosticSnapshot.Type(result));
         }

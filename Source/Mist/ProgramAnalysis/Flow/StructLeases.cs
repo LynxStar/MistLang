@@ -35,7 +35,7 @@ internal static class StructLeases
 {
     public static StructLease? Of(LocalVariable local, LocalOwnership ownership)
     {
-        if(!ThisTiers.IsValue(Requirement.Unrefined(local.Type)) || !LocalOwnership.IsCandidate(local) || ownership.Failed(local))
+        if(!ThisTiers.IsValue(Requirement.Unrefined(local.Type)) || !LocalOwnership.IsCandidate(local))
         {
             return null;
         }
@@ -56,7 +56,7 @@ internal static class StructLeases
             return Of(declaration.Local, ownership);
         }
 
-        return DeclaredCapped(declaration, ownership) ? null : StructLease.Location;
+        return StructLease.Location;
     }
 
     public static bool Locates(LocalDeclarationStatement declaration, LocalOwnership ownership)

@@ -57,7 +57,7 @@ public sealed class InferredTierTests
     [Theory]
     [InlineData(OwnershipKind.Borrowed)]
     [InlineData(OwnershipKind.Owned)]
-    public void ALeaseCopyCutShortByALaterReadOfItsLenderIsRefusedOnceAndNotCloned(OwnershipKind lender)
+    public void ALeaseCopyCutShortByALaterReadOfItsLenderIsRefusedByItsTierAndByTheFlowAndNotCloned(OwnershipKind lender)
     {
         var p = lender == OwnershipKind.Owned ? Local("p", f.Engine, OwnershipKind.Owned) : Lease("p", lender);
         var x = Local("x", f.Engine, infers: true);
@@ -67,13 +67,13 @@ public sealed class InferredTierTests
         var body = HandBuiltModel.Block([.. opening, Declare(x, clone), Run(CallOn(Ref(x), f.Rev, 37)), Run(Pass(look, Ref(p)))]);
 
         var found = Diagnose(body);
-        Assert.Equal("MIST0569", Assert.Single(found).Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(found[0].Location).Offset);
+        Assert.Equal(["MIST0229", "MIST0569"], found.Select(diagnostic => diagnostic.Number.Value).Order());
+        Assert.Equal(37, Assert.IsType<SourceRange>(Assert.Single(found, diagnostic => diagnostic.Number.Value == "MIST0569").Location).Offset);
         Assert.False(LocalOwnership.For(body).Applies(clone));
     }
 
     [Fact]
-    public void AConsumingUseOfALeaseCopyOfALinearValueIsReportedOnce()
+    public void AConsumingUseOfALeaseCopyOfALinearValueIsReportedAsALeaseAndAsUnownedAtTheCopyAndAtTheUse()
     {
         var p = Bound(Declared("p", OwnershipKind.Borrowed, type: f.Ticket));
         var u = Local("u", f.Ticket, infers: true);
@@ -81,8 +81,9 @@ public sealed class InferredTierTests
         var body = HandBuiltModel.Block(Declare(u, Ref(p)), Run(Pass(burn, Ref(u, 37))));
 
         var found = Diagnose(body);
-        Assert.Equal("MIST0264", Assert.Single(found).Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(found[0].Location).Offset);
+        Assert.Equal(["MIST0229", "MIST0264", "MIST0264"], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Contains(found, diagnostic => diagnostic.Message.StartsWith("Cannot move this value into owned binding 'u'", StringComparison.Ordinal));
+        Assert.Equal(2, found.Count(diagnostic => Assert.IsType<SourceRange>(diagnostic.Location).Offset == 37));
     }
 
     [Fact]
@@ -156,7 +157,7 @@ public sealed class InferredTierTests
     [Theory]
     [InlineData(null)]
     [InlineData(ThisTier.Frozen)]
-    public void AChainOfCopiesOfThisLendsItAndAMemberDeclaredTooLowIsRefusedOnlyThere(ThisTier? declared)
+    public void AChainOfCopiesOfThisLendsItAndAMemberDeclaredTooLowIsRefusedThereAndAtTheCopy(ThisTier? declared)
     {
         var t = Local("t", f.Engine, infers: true);
         var a = Local("a", f.Engine, infers: true);
@@ -180,7 +181,7 @@ public sealed class InferredTierTests
         Assert.False(locals.Applies(second));
         var found = new[] { new TierInferenceAnalyzer(), new LeaseWriteAnalyzer(), (IProgramAnalyzer)new TierAnalyzer() }
             .SelectMany(analyzer => f.Model.Analyze(analyzer, shift.Body!, owner: f.Engine, member: shift)).Select(diagnostic => diagnostic.Number.Value);
-        Assert.Equal(declared is null ? [] : ["MIST0232"], found);
+        Assert.Equal(declared is null ? [] : ["MIST0569", "MIST0232"], found);
     }
 
     [Fact]
@@ -248,8 +249,8 @@ public sealed class InferredTierTests
         var body = HandBuiltModel.Block(Declare(x, Ref(o)), Run(Pass(rotate, Ref(x, 37))), Run(CallOn(Ref(o), f.Rev)));
 
         var found = Diagnose(body);
-        Assert.Equal("MIST0569", Assert.Single(found).Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(found[0].Location).Offset);
+        Assert.Equal(["MIST0227", "MIST0569"], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal(37, Assert.IsType<SourceRange>(found[1].Location).Offset);
     }
 
     [Fact]
@@ -277,7 +278,7 @@ public sealed class InferredTierTests
         var refusal = Assert.Single(f.Model.Analyze(new TierInferenceAnalyzer(), body));
         Assert.Equal("MIST0569", refusal.Number.Value);
         Assert.Contains("struct", refusal.Message, StringComparison.Ordinal);
-        Assert.Null(StructLeases.Of(view, LocalOwnership.For(body)));
+        Assert.Equal(StructLease.Copy, StructLeases.Of(view, LocalOwnership.For(body)));
     }
 
     [Fact]
@@ -335,7 +336,7 @@ public sealed class InferredTierTests
     [InlineData("reads through an alias of this", false)]
     [InlineData("changes this through an alias the binder may clone", false)]
     [InlineData("hands a clone of this to an owned parameter", false)]
-    [InlineData("hands this to a parameter the hand-out rule refuses", false)]
+    [InlineData("hands this to a parameter the hand-out rule refuses", true)]
     [InlineData("hands this to an owned parameter", false)]
     [InlineData("hands an alias of this to an owned parameter", false)]
     [InlineData("runs a member with no body on this", true)]
@@ -414,12 +415,12 @@ public sealed class InferredTierTests
     }
 
     [Fact]
-    public void AnInferredLeaseOfAnOwnedTupleWhoseElementCannotBeClonedIsRefusedOnce()
+    public void AnInferredLeaseOfAnOwnedTupleWhoseElementCannotBeClonedIsRefused()
     {
         var (body, split, _) = TupleCopy(readLater: "the lender", cloned: false);
 
         Assert.Same(split.Initializer, LocalOwnership.Taken(split));
-        Assert.Equal("MIST0264", Assert.Single(Diagnose(body)).Number.Value);
+        Assert.Equal(["MIST0227", "MIST0264"], Diagnose(body).Select(diagnostic => diagnostic.Number.Value));
     }
 
     private IReadOnlyList<Diagnostic> Diagnose(Block body)

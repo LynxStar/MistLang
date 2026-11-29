@@ -18,13 +18,11 @@ internal sealed class TierInferenceAnalyzer : IProgramAnalyzer
         foreach(var root in context.Bodies)
         {
             var locals = LocalOwnership.For(root.Root);
-            var refused = RefusedLeaves.For(root.Root, context);
             var reading = locals.Failures.Any(failure => locals.PatternOf(failure.Local) is not null) ? ReadingWrites(root.Root, context) : [];
             var returned = locals.Failures.Any() ? OwnershipAnalyzer.UnownedReturns(context, root).Select(pair => pair.Returned).ToHashSet<Expression>(ReferenceEqualityComparer.Instance) : [];
             var reported = locals.Failures.Any() ? ReportedElsewhere(root.Root) : [];
             var takers = locals.Failures.Any() ? Takers(root.Root, locals, context) : [];
-            foreach(var (local, site, initializer) in locals.Failures.Where(failure => !refused.Contains(failure.Site) && !returned.Contains(failure.Site) && !reported.Contains(failure.Site)
-                && !(failure.Site is InvocationExpression call && ThisTiers.ReceiverOf(call) is { } receiver && refused.Contains(receiver))
+            foreach(var (local, site, initializer) in locals.Failures.Where(failure => !returned.Contains(failure.Site) && !reported.Contains(failure.Site)
                 && !(locals.PatternOf(failure.Local) is not null && reading.Contains(failure.Site))))
             {
                 if(initializer is null && locals.Unproven(local) is null && locals.Of(local) == ThisTier.Owned && takers.TryGetValue(OwnershipAnalyzer.Unwrapped(site), out var taker))
@@ -70,26 +68,19 @@ internal sealed class TierInferenceAnalyzer : IProgramAnalyzer
     }
 
     /// <summary>
-    /// A write through a pattern variable of a frozen or readonly-ref value is <see cref="LeaseWriteAnalyzer"/>'s one report, an
-    /// exchange <see cref="ExchangeAnalyzer"/> refuses through one is its, and a change of an owned struct through one, which is
-    /// a C# copy, is <see cref="ReceiverSites"/>'s, so the lease that cannot serve it is not refused a second time.
+    /// A write through a pattern variable of a frozen or readonly-ref value is <see cref="LeaseWriteAnalyzer"/>'s one report, so
+    /// the lease that cannot serve it is not refused a second time.
     /// </summary>
     private static HashSet<Expression> ReadingWrites(object root, AnalysisContext context)
     {
         var reading = new LeaseWrites(root, new ThisTiers());
-        var nodes = BodyWalker.DescendantsAndSelf(root).ToList();
-        var narrowed = ReceiverSites.PatternCopies(nodes);
-        var sites = nodes.SelectMany(node => LeaseWrites.Of(node, context.MemberOf(node), context.Model.Clones))
-            .Where(write => reading.Through(write.Location) is not null || Copied(write.Location, narrowed)).Select(write => write.Location)
-            .Concat(nodes.OfType<Expression>().SelectMany(node => Exchanges.Written(node).Where(written => ExchangeAnalyzer.Refuses(context, node, written) || Copied(written, narrowed))))
+        return BodyWalker.DescendantsAndSelf(root).SelectMany(node => LeaseWrites.Of(node, context.MemberOf(node), context.Model.Clones))
+            .Where(write => reading.Through(write.Location) is not null).Select(write => write.Location)
             .ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
-        sites.UnionWith(nodes.OfType<InvocationExpression>().Where(call => ThisTiers.ReceiverOf(call) is { } receiver && ReceiverSites.Copied(receiver, narrowed) is not null));
-        return sites;
     }
 
     /// <summary>
-    /// A use of a local inside a closure that may not capture it is <see cref="EscapeAnalyzer"/>'s one report, and a use inside an
-    /// exchange or store <see cref="ExchangeAnalyzer"/> refuses as one operand holding the other is that refusal's.
+    /// A use of a local inside a closure that may not capture it is <see cref="EscapeAnalyzer"/>'s one report.
     /// </summary>
     private static HashSet<Expression> ReportedElsewhere(object root)
     {
@@ -112,17 +103,7 @@ internal sealed class TierInferenceAnalyzer : IProgramAnalyzer
             }
         }
 
-        foreach(var refused in ExchangeAnalyzer.Overlapping(nodes, _ => LocalOwnership.For(root)))
-        {
-            found.UnionWith(BodyWalker.DescendantsAndSelf(refused).OfType<Expression>());
-        }
-
         return found;
-    }
-
-    private static bool Copied(Expression location, IReadOnlyDictionary<LocalVariable, Expression> narrowed)
-    {
-        return location is not LocalReferenceExpression && ReceiverSites.Copied(location, narrowed) is not null;
     }
 
     private static string Reason(LocalOwnership locals, LocalVariable local, Expression? initializer)

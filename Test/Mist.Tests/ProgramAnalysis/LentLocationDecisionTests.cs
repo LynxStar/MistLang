@@ -110,14 +110,12 @@ public sealed class LentLocationDecisionTests
         Assert.Null(LentLocationDecision.Argument(Argument("selection"), LendingConventionTests.Declared(Ticket, "frozen"), closed: null, chained: false));
     }
 
-    [Theory]
-    [InlineData("local", true)]
-    [InlineData("construction", false)]
-    public void AssigningAByLocationParameterAnotherValueWouldOverwriteTheCallersValue(string value, bool refused)
+    [Fact]
+    public void AssigningAByLocationParameterWouldOverwriteTheCallersValue()
     {
         var target = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("t", Ticket) { Parameter = Lent });
 
-        Assert.Equal(refused, LentLocationDecision.Assigned(target, Argument(value)) is not null);
+        Assert.Equal("assigning the parameter would overwrite the caller's value", LentLocationDecision.Assigned(target));
     }
 
     [Theory]
@@ -133,7 +131,7 @@ public sealed class LentLocationDecisionTests
             _ => new LocalVariable("t", Ticket) { InfersOwnership = true },
         };
 
-        Assert.Equal(expected, LentLocationDecision.Assigned(new LocalReferenceExpression(HandBuiltModel.Node(), local), target == "a compound assignment" ? null : Argument("local")));
+        Assert.Equal(expected, LentLocationDecision.Assigned(new LocalReferenceExpression(HandBuiltModel.Node(), local)));
     }
 
     [Theory]

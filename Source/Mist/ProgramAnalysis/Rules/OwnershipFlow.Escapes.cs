@@ -15,9 +15,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// 6.2, 11 and 12.2 to 12.4); a closure capture and a local that outlives the binding keep it too. A bare <c>ref</c>
 /// parameter carries no ownership, so neither its value nor a pass to one is judged here. Nothing is lent to a .NET
 /// parameter: an owned value passed there is moved, so a lease is cloned or refused as for an owned parameter. A swap stores
-/// no lease: each operand is an Owning_Slot whose own value moves (<see cref="ExchangeAnalyzer"/> refuses any other operand).
-/// A lease stored in an Owning_Slot, a <c>borrowed ref</c> parameter and a ref local naming one included (<see cref="OwnedTargets"/>), is the
-/// owned destination's clone or refusal (<see cref="OwnedDestinations"/>), not an escape.
+/// no lease: each operand is an Owning_Slot whose own value moves.
 /// </summary>
 internal sealed partial class OwnershipFlow
 {
@@ -33,11 +31,6 @@ internal sealed partial class OwnershipFlow
             case AssignmentExpression or ReplaceExpression:
                 foreach(var (target, value) in step.Node is AssignmentExpression assignment ? Deconstructions.Pairs(assignment) : Exchanges.Stores(step.Node))
                 {
-                    if(OwnedBinding(target))
-                    {
-                        continue;
-                    }
-
                     if(StoredIn(target, Aliased) is { } destination)
                     {
                         Escape(state, value, "store", destination);
@@ -90,7 +83,7 @@ internal sealed partial class OwnershipFlow
 
     private void Escape(State state, Expression value, string action, Func<LocalVariable, string?> destination)
     {
-        foreach(var leaf in OwnershipAnalyzer.Selected(value).Where(leaf => !refused.Contains(leaf)))
+        foreach(var leaf in OwnershipAnalyzer.Selected(value))
         {
             if(LentIn(state, leaf, destination) is var (lent, tier, reached))
             {
@@ -101,14 +94,9 @@ internal sealed partial class OwnershipFlow
         }
     }
 
-    private bool OwnedBinding(Expression target)
-    {
-        return OwnedTargets.Of(target, OwnsBinding, Aliased, OwnedSlots.Clones) is { Kind: OwnedTarget.Binding or OwnedTarget.Slot };
-    }
-
     private bool OwnsBinding(LocalVariable local)
     {
-        return local.Parameter is null && (Honoured(local) == OwnershipKind.Owned || (LocalOwnership.IsCandidate(local) && locals.Of(local) == ThisTier.Owned && !locals.Failed(local)));
+        return local.Parameter is null && (Honoured(local) == OwnershipKind.Owned || (LocalOwnership.IsCandidate(local) && locals.Of(local) == ThisTier.Owned));
     }
 
     private LocalVariable? Written(Expression target)
@@ -194,12 +182,10 @@ internal sealed partial class OwnershipFlow
         {
             LocalReferenceExpression { Local: { Parameter.Modifier: var modifier } parameter } when(modifier.IsRef && modifier.Ownership != OwnershipKind.Borrowed) || modifier.Direction == ByRefDirection.Out
                 => $"in parameter '{parameter.Name}', which its caller holds",
-            LocalReferenceExpression { Local: { IsRef: true } alias } when referent(alias) is { } slot && ThisTiers.OwnedSlot(slot) is not null => null,
             LocalReferenceExpression { Local: { IsRef: true } alias } when referent(alias) is { } storage and not LocalReferenceExpression
                 => $"in '{alias.Name}', which refers to {(Spelled(storage) is { } path ? $"'{path}'" : "storage outside this scope")}",
             LocalReferenceExpression or TupleLiteralExpression => null,
             IndexExpression index => Spelled(index.Receiver) is { } holder ? $"in an element of '{holder}'" : "in an element",
-            _ when ThisTiers.OwnedSlot(target) is not null => null,
             _ => Spelled(target) is { } written ? $"in '{written}'" : "in storage outside this scope",
         };
     }
@@ -224,7 +210,7 @@ internal sealed partial class OwnershipFlow
             switch(parent)
             {
                 case LocalFunctionStatement { Function: var function }:
-                    return OwnershipAnalyzer.ReturnsOwned(function) ? null : $"from '{function.Name}'";
+                    return $"from '{function.Name}'";
                 case LambdaExpression or AsyncBlockExpression:
                     return "from a lambda";
             }
@@ -232,8 +218,7 @@ internal sealed partial class OwnershipFlow
             node = parent;
         }
 
-        return owning is not null || (context.MemberOf(returned) is Method refused && DeclarationTiers.GivesOwned(refused) && !OwnershipAnalyzer.ReturnsOwned(refused)) ? null
-            : context.MemberOf(returned) is Method { Name: var name } ? $"from '{name}'" : "from this body";
+        return context.MemberOf(returned) is Method { Name: var name } ? $"from '{name}'" : "from this body";
     }
 
     // A ref local stands for the storage its declaration names, so a store through it or of it is judged

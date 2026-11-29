@@ -144,7 +144,7 @@ public sealed class ClauseBindingLeaseTests
     }
 
     [Theory]
-    [InlineData("returns it as owned", "MIST0263")]
+    [InlineData("returns it as owned", "MIST0479 MIST0263")]
     [InlineData("returns a clone of it as owned", null)]
     public void AClauseBindingIsNeverReturnedAsAnOwner(string use, string? expected)
     {
@@ -156,7 +156,7 @@ public sealed class ClauseBindingLeaseTests
             Body = HandBuiltModel.Block(new ReturnStatement(returned, f.Engine)),
         };
 
-        Assert.Equal(expected is null ? [] : [expected], f.Model.Analyze(new OwnershipAnalyzer(), member.Body!, owner: f.Counter, member: member).Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal(expected is null ? [] : expected.Split(' '), f.Model.Analyze(new OwnershipAnalyzer(), member.Body!, owner: f.Counter, member: member).Select(diagnostic => diagnostic.Number.Value));
     }
 
     private IReadOnlyList<Diagnostic> Diagnose(Block body)

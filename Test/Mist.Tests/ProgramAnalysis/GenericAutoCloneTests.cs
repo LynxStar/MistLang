@@ -126,7 +126,7 @@ public sealed class GenericAutoCloneTests
     [Theory]
     [InlineData(ThisTier.Borrowed, ThisTier.Borrowed)]
     [InlineData(ThisTier.Frozen, ThisTier.Frozen)]
-    [InlineData(ThisTier.Owned, ThisTier.None)]
+    [InlineData(ThisTier.Owned, ThisTier.Owned)]
     public void ACloneThroughTheSlotNeedsWhatTheNeediestFillerInTheProgramNeeds(ThisTier fillerTier, ThisTier needed)
     {
         var plain = CloneFragments.Class("Plain", owned: true);

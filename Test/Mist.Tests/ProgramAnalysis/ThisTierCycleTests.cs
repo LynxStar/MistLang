@@ -43,7 +43,7 @@ public sealed class ThisTierCycleTests
     }
 
     [Theory]
-    [InlineData("an owned filler that hands this on", ThisTier.None)]
+    [InlineData("an owned filler that hands this on", ThisTier.Owned)]
     [InlineData("an owned filler that only reads", ThisTier.None)]
     [InlineData("an ordinary filler that takes this owned", ThisTier.None)]
     public void ACallOfAnAbstractMemberNeedsWhatItsOwnedFillersNeed(string filler, ThisTier needed)

@@ -43,7 +43,7 @@ internal static class OwnedTypeArguments
 
     public static TypeArgumentRefusal? Slot(TypeArgumentClosing closing, IMistType argument, CloneDerivation clones)
     {
-        if(argument is ErrorType || closing.Parameter is { IsDependent: true, IsPack: false } || argument is LiftedType { Value: not TypePackValue } || RefStructs.Is(argument))
+        if(closing.Parameter is { IsDependent: true, IsPack: false } || argument is LiftedType { Value: not TypePackValue })
         {
             return null;
         }
@@ -58,11 +58,6 @@ internal static class OwnedTypeArguments
 
     public static TypeArgumentRefusal? Element(IMistType element, ElementPosition position, CloneDerivation clones)
     {
-        if(element is ErrorType || RefStructs.Is(element))
-        {
-            return null;
-        }
-
         var held = OwnedTypes.DisciplineOf(element);
 
         if(position == ElementPosition.ArrayElement && held is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine)
@@ -84,7 +79,7 @@ internal static class OwnedTypeArguments
 
     public static IReadOnlySet<Storm.Runtime.SyntaxNode> RefusedAt(IEnumerable<TypeArgumentClosing> closings, CloneDerivation clones)
     {
-        return closings.Where(closing => !OwnedTypes.IsPlaceholder(closing.Parameter) && closing.Argument is not ErrorType
+        return closings.Where(closing => !OwnedTypes.IsPlaceholder(closing.Parameter)
             && Elements(closing.Parameter, closing.Argument).Any(argument => Slot(closing, argument, clones) is not null))
             .Select(closing => closing.Node).ToHashSet<Storm.Runtime.SyntaxNode>(ReferenceEqualityComparer.Instance);
     }
@@ -217,8 +212,7 @@ internal static class OwnedTypeArguments
             yield break;
         }
 
-        if(open is FunctionType function && closing.Apply(function, interner: null) is IFunctionType closedFunction
-            && Parts(function).All(part => Element(part.Type, part.Position, clones) is null))
+        if(open is FunctionType function && closing.Apply(function, interner: null) is IFunctionType closedFunction)
         {
             foreach(var part in Parts(closedFunction))
             {
@@ -248,7 +242,7 @@ internal static class OwnedTypeArguments
 
         foreach(var (part, judge) in positions)
         {
-            if(Mentions(part, placeholders) && judge(part) is null && judge(closing.Apply(part, interner: null)) is { } refusal)
+            if(Mentions(part, placeholders) && judge(closing.Apply(part, interner: null)) is { } refusal)
             {
                 yield return refusal;
             }

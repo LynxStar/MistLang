@@ -115,7 +115,7 @@ internal static class ClrBoundary
     public static bool RefusedElement(ForEachStatement loop, CloneDerivation clones)
     {
         return loop is { GetEnumerator: { } enumerator, Current: { } current } && ForeignMembers.Is(enumerator)
-            && !OwnedTypeArguments.RefusesWithin(loop.Collection.Type, clones) && ResultRefused(current, loop.Variable.Type, clones);
+            && ResultRefused(current, loop.Variable.Type, clones);
     }
 
     public static bool OwnsResult(object? member, IMistType result, CloneDerivation clones)

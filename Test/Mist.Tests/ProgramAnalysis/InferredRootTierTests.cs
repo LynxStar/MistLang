@@ -12,7 +12,7 @@ namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
 /// A root whose tier inference chose is held at that tier: a loan at its own tier, a loan below frozen of an owned value as a
-/// copy, a candidate inference refused as no root, and a <c>with</c> binding as owned only where it owns its value.
+/// copy, and a <c>with</c> binding as owned only where it owns its value.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class InferredRootTierTests
@@ -48,20 +48,6 @@ public sealed class InferredRootTierTests
 
         Assert.Equal(ThisTier.ReadonlyRef, locals.Of(alias));
         Assert.Equal(RootTier.Copied, RootTiers.Of(alias, locals, new ThisTiers()));
-    }
-
-    [Fact]
-    public void ACandidateInferenceRefusedHoldsNothing()
-    {
-        var original = Local("original", f.Engine, OwnershipKind.Owned);
-        var alias = Local("alias", f.Engine, infers: true);
-        var take = Static("Take", f.Void, Parameter("e", f.Engine, OwnershipKind.Owned));
-        var body = HandBuiltModel.Block(Declare(original, New(f.Engine)),
-            HandBuiltModel.Block(Declare(alias, Ref(original)), Run(Call(take, Ref(alias)))), Run(CallOn(Ref(original), f.Rev)));
-        var locals = LocalOwnership.For(body);
-
-        Assert.True(locals.Failed(alias));
-        Assert.Null(RootTiers.Of(alias, locals, new ThisTiers()));
     }
 
     [Theory]

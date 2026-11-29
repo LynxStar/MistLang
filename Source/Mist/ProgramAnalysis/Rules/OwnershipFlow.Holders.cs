@@ -28,7 +28,7 @@ internal sealed partial class OwnershipFlow
                 continue;
             }
 
-            foreach(var holder in MovedSources(argument).Where(Stateful).Where(place => Blocking(state, place, Action.Read) is null))
+            foreach(var holder in MovedSources(argument).Where(Stateful))
             {
                 JudgeComposite(state, holder, argument, CallAction(argument, modifier)!.Value);
                 if(Blocking(state, holder, CallAction(argument, modifier)!.Value) is null)
@@ -46,7 +46,7 @@ internal sealed partial class OwnershipFlow
 
     private void JudgeSetterWrite(State state, Expression target, Place? holder, Expression? at)
     {
-        if(Setter(target) is not { } setter || holder is null || at is null || !OwnedSlots.IsOwnedValue(holder.Type) || ForeignMembers.Is(setter) || CapturedByClosure(holder.Root, at))
+        if(Setter(target) is not { } setter || holder is null || at is null || !OwnedSlots.IsOwnedValue(holder.Type) || ForeignMembers.Is(setter))
         {
             return;
         }

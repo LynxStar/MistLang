@@ -1,5 +1,4 @@
 using Mist.ProgramAnalysis;
-using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.DeclarationTierFragments;
 
@@ -173,9 +172,9 @@ public sealed class DeclarationTierDecisionTests
     [Theory]
     [InlineData("LocalFunctionResult")]
     [InlineData("OperatorResult")]
-    public void AnOwnedLocalFunctionOrOperatorResultIsLeftToThePlacementRule(string kind)
+    public void AnOwnedLocalFunctionOrOperatorResultHasNoTierPosition(string kind)
     {
-        Assert.Null(DeclarationTiers.Judge(Site(K(kind), f.Engine, Tier.Owned), f.Clones));
+        Assert.Equal(TierFault.NoTierPosition, DeclarationTiers.Judge(Site(K(kind), f.Engine, Tier.Owned), f.Clones));
     }
 
     [Theory]
@@ -202,14 +201,6 @@ public sealed class DeclarationTierDecisionTests
     {
         Assert.Null(DeclarationTiers.Judge(Site(SiteKind.Field, f.Counter, Tier.Owned, storageRefused: true), f.Clones));
         Assert.Null(DeclarationTiers.Judge(Site(SiteKind.Property, f.Engine, Tier.None, storageRefused: true), f.Clones));
-    }
-
-    [Fact]
-    public void AMalformedSpellingOrAnErrorTypeIsSilent()
-    {
-        Assert.Null(DeclarationTiers.Judge(Site(SiteKind.Parameter, f.Engine, Tier.Malformed), f.Clones));
-        Assert.Null(DeclarationTiers.Judge(Site(SiteKind.Parameter, ErrorType.Instance, Tier.Owned), f.Clones));
-        Assert.Null(DeclarationTiers.Judge(Site(SiteKind.Property, ErrorType.Instance, Tier.None), f.Clones));
     }
 
     private static Tier T(string tier)

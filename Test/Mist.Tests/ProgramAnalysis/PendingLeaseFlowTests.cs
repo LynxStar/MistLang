@@ -85,11 +85,11 @@ public sealed class PendingLeaseFlowTests
     }
 
     [Fact]
-    public void ALenderPassedOnWhileLentIsReportedOnce()
+    public void ALenderPassedOnWhileLentIsReportedAtThePass()
     {
         var t = Local("t", task);
 
-        AssertLeaseAt37(Flow(Declare(e, New(f.Engine)), Declare(t, Pass(work, Ref(e))), Run(Pass(lend, Ref(e, 37))), Run(Await(Ref(t)))));
+        AssertLeaseAt37(Flow(Declare(e, New(f.Engine)), Declare(t, Pass(work, Ref(e))), Run(Pass(lend, Ref(e, 37))), Run(Await(Ref(t)))), reports: 2);
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public sealed class PendingLeaseFlowTests
         };
         var both = new ArrayLiteralExpression(HandBuiltModel.Node(), task, [Pass(work, Ref(e)), Pass(work, Ref(e, 37))], f.Int32);
 
-        AssertLeaseAt37(Flow(Declare(e, New(f.Engine)), Run(Await(Pass(whenAll, both)))));
+        AssertLeaseAt37(Flow(Declare(e, New(f.Engine)), Run(Await(Pass(whenAll, both)))), reports: 2);
     }
 
     [Fact]
@@ -162,16 +162,16 @@ public sealed class PendingLeaseFlowTests
     }
 
     [Theory]
-    [InlineData("passed on", "MIST0601")]
-    [InlineData("awaited", null)]
-    public void TheLenderOfATaskThatLeavesIsNotReportedAgain(string fate, string? expected)
+    [InlineData("passed on", new[] { "MIST0601", "MIST0229" })]
+    [InlineData("awaited", new string[0])]
+    public void TheLenderOfATaskThatLeavesIsNotReportedAgain(string fate, string[] expected)
     {
         var t = Local("t", task);
         Statement leaves = fate == "passed on" ? Run(Await(Pass(keep, Ref(t)))) : Run(Await(Ref(t)));
 
         var found = Flow(Declare(e, New(f.Engine)), Declare(t, Pass(work, Ref(e))), leaves, Run(CallOn(Ref(e), f.Rev)));
 
-        Assert.Equal(expected, found.SingleOrDefault()?.Number.Value);
+        Assert.Equal(expected, found.Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Fact]
@@ -324,12 +324,12 @@ public sealed class PendingLeaseFlowTests
     }
 
     [Fact]
-    public void LeasesJoinedFromTwoBranchesAreReportedOncePerUse()
+    public void LeasesJoinedFromTwoBranchesAreReportedAtTheUse()
     {
         var t = Local("t", task);
         var branch = new IfStatement(Ref(Local("c", f.Int32)), HandBuiltModel.Block(Run(Assign(Ref(t), Pass(peek, Ref(e))))), HandBuiltModel.Block(Run(Assign(Ref(t), Pass(work, Ref(e))))));
 
-        AssertLeaseAt37(Flow(Declare(e, New(f.Engine)), Declare(t, null), branch, Run(CallOn(Ref(e, 37), f.Rev, 37)), Run(Await(Ref(t)))));
+        AssertLeaseAt37(Flow(Declare(e, New(f.Engine)), Declare(t, null), branch, Run(CallOn(Ref(e, 37), f.Rev, 37)), Run(Await(Ref(t)))), reports: 2);
     }
 
     [Fact]
@@ -359,13 +359,13 @@ public sealed class PendingLeaseFlowTests
         var b = Local("b", f.Engine, infers: true);
         var block = new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(new ReturnStatement(Pass(work, Ref(b)), task)), f.Model.Interner.GetOrCreateConstructedType(definition, [task]), isValueTask: false);
 
-        Assert.Empty(Flow(Declare(b, New(f.Engine)), Declare(Local("x", block.Type), block)));
+        Assert.Equal(["MIST0601"], Flow(Declare(b, New(f.Engine)), Declare(Local("x", block.Type), block)).Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Fact]
     public void ATaskInAPositionOfTheWrongTypeIsLeftToTheTypeRule()
     {
-        Assert.Empty(Flow(Declare(e, New(f.Engine)), Declare(Local("x", f.Int32), Pass(work, Ref(e))), Run(CallOn(Ref(e), f.Rev))));
+        Assert.Equal(["MIST0601", "MIST0229"], Flow(Declare(e, New(f.Engine)), Declare(Local("x", f.Int32), Pass(work, Ref(e))), Run(CallOn(Ref(e), f.Rev))).Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Theory]
@@ -577,12 +577,12 @@ public sealed class PendingLeaseFlowTests
     }
 
     [Fact]
-    public void ACallWhoseContextClauseReadsNoInstalledValueLendsNothing()
+    public void ACallWhoseContextClauseReadsNoInstalledValueLendsTheLeaseItsCallerHolds()
     {
         var reads = Async("Reads", task);
         reads.ContextBindingsList.Add(new ContextBinding(f.Ticket, "t"));
 
-        Assert.Empty(FlowReading(Run(Await(Pass(keep, Pass(reads, 37))))));
+        AssertEscapeAt37(FlowReading(Run(Await(Pass(keep, Pass(reads, 37))))), "pass");
     }
 
     private IMistType ValueTask()
@@ -593,11 +593,10 @@ public sealed class PendingLeaseFlowTests
         return f.Model.Interner.GetOrCreateConstructedType(valueTask, [f.Int32]);
     }
 
-    private static void AssertLeaseAt37(IReadOnlyList<Diagnostic> found)
+    private static void AssertLeaseAt37(IReadOnlyList<Diagnostic> found, int reports = 1)
     {
-        var lease = Assert.Single(found);
-        Assert.Equal("MIST0229", lease.Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(lease.Location).Offset);
+        Assert.Equal(reports, found.Count);
+        Assert.All(found, lease => Assert.Equal(("MIST0229", 37), (lease.Number.Value, Assert.IsType<SourceRange>(lease.Location).Offset)));
     }
 
     private static void AssertEscapeAt37(IReadOnlyList<Diagnostic> found, string action)

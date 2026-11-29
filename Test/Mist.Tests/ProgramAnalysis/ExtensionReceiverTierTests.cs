@@ -158,13 +158,13 @@ public sealed class ExtensionReceiverTierTests
 
         var found = Diagnose(member.Body!, member).Select(diagnostic => diagnostic.Number.Value).Order();
 
-        Assert.Equal(["MIST0232"], found);
+        Assert.Equal(["MIST0230", "MIST0232"], found);
         Assert.Equal(found, Diagnose(twin.Body!, twin).Select(diagnostic => diagnostic.Number.Value).Order());
     }
 
     [Theory]
     [InlineData("reads", null)]
-    [InlineData("changes the receiver", "MIST0231")]
+    [InlineData("changes the receiver", "MIST0231 MIST0571")]
     public void AGetterHoldsTheReceiverAtReadonlyRefAsAnInstanceGetterHoldsThis(string body, string? refused)
     {
         var block = Block(f.Engine);
@@ -176,11 +176,11 @@ public sealed class ExtensionReceiverTierTests
         f.Engine.PropertiesList.Add(twin);
         using var entered = Entered(block, f.Engine);
 
-        var found = Diagnose(getter.Body!, property).Select(diagnostic => diagnostic.Number.Value);
+        var found = Diagnose(getter.Body!, property).Select(diagnostic => diagnostic.Number.Value).Order();
 
         Assert.Equal(ThisTier.ReadonlyRef, LocalOwnership.For(getter.Body!).Of(block.Receiver!));
-        Assert.Equal(refused is null ? [] : [refused], found);
-        Assert.Equal(found, Diagnose(twinGetter.Body!, twin).Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal(refused is null ? [] : refused.Split(' '), found);
+        Assert.Equal(found, Diagnose(twinGetter.Body!, twin).Select(diagnostic => diagnostic.Number.Value).Order());
     }
 
     [Theory]

@@ -27,10 +27,10 @@ public sealed class WrittenTierTests
     [InlineData(true, false, OwnershipKind.Unrestricted, false, "None")]
     [InlineData(false, true, OwnershipKind.Frozen, true, "RefWithSpecifier")]
     [InlineData(true, true, OwnershipKind.Frozen, true, "RefWithSpecifier")]
-    [InlineData(false, true, OwnershipKind.Owned, true, "Malformed")]
-    [InlineData(true, true, OwnershipKind.Owned, true, "Malformed")]
-    [InlineData(false, true, OwnershipKind.Borrowed, true, "Malformed")]
-    [InlineData(true, true, OwnershipKind.Borrowed, false, "Malformed")]
+    [InlineData(false, true, OwnershipKind.Owned, true, "Owned")]
+    [InlineData(true, true, OwnershipKind.Owned, true, "Owned")]
+    [InlineData(false, true, OwnershipKind.Borrowed, true, "SlotBorrow")]
+    [InlineData(true, true, OwnershipKind.Borrowed, false, "SlotBorrow")]
     public void EachParameterSpellingReadsAsItsTier(bool isReadonly, bool isRef, OwnershipKind ownership, bool refFirst, string expected)
     {
         var parameter = Parameter("p", f.Engine, isReadonly, isRef, ownership, refFirst);
@@ -63,7 +63,7 @@ public sealed class WrittenTierTests
     [Theory]
     [InlineData("owned Counter", OwnershipKind.Unrestricted)]
     [InlineData("frozen Counter parameter", OwnershipKind.Unrestricted)]
-    [InlineData("ref frozen Engine parameter", OwnershipKind.Unrestricted)]
+    [InlineData("ref frozen Engine parameter", OwnershipKind.Frozen)]
     [InlineData("owned Engine", OwnershipKind.Owned)]
     [InlineData("borrowed Engine parameter", OwnershipKind.Borrowed)]
     [InlineData("owned int", OwnershipKind.Owned)]

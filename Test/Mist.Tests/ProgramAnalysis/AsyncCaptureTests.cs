@@ -118,7 +118,10 @@ public sealed class AsyncCaptureTests
         var returned = new ReturnStatement(Invoke(f.Work, inAsync: true, Ref(e, 37)), f.Task);
         var block = new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(returned), f.TaskOf(f.Task), isValueTask: false);
 
-        AssertAt37(Judged(Declare(e, New(f.Owned.Engine)), Declare(Local("t", block.Type), block)), "MIST0269");
+        var found = Judged(Declare(e, New(f.Owned.Engine)), Declare(Local("t", block.Type), block));
+
+        Assert.Equal(["MIST0601", "MIST0269"], found.Select(diagnostic => diagnostic.Number.Value));
+        AssertAt37([.. found.Where(diagnostic => diagnostic.Number.Value == "MIST0269")], "MIST0269");
     }
 
     private AsyncExpression Lift(Expression call, int offset = 0)

@@ -22,7 +22,7 @@ public sealed class LendSourceDecisionTests
     [InlineData("fresh construction", ThisTier.Owned)]
     [InlineData("call returning owned", ThisTier.Owned)]
     [InlineData("static field of a type that cannot change", ThisTier.Owned)]
-    [InlineData("call of a .NET-declared member, refused as unproven", ThisTier.Owned)]
+    [InlineData("call of a .NET-declared member, refused as unproven", ThisTier.None)]
     public void OnlyAnExclusiveHolderLendsBorrowedOrFrozenAccess(string source, ThisTier lends)
     {
         Assert.Equal(lends, LocalOwnership.Empty.Lends(Source(source)));

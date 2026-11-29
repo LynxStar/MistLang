@@ -197,10 +197,10 @@ public sealed class FieldLeaseTests
     }
 
     [Theory]
-    [InlineData("reads the field")]
-    [InlineData("calls a member that reads it")]
-    [InlineData("writes the field")]
-    public void AUseOfTheFieldThroughItsOwnedHolderLowersABorrowedFieldLease(string change)
+    [InlineData("reads the field", "MIST0229")]
+    [InlineData("calls a member that reads it", "MIST0235")]
+    [InlineData("writes the field", "MIST0229")]
+    public void AUseOfTheFieldThroughItsOwnedHolderLowersABorrowedFieldLease(string change, string flow)
     {
         var d = Local("d", g.Car, OwnershipKind.Owned);
         var s = Local("s", g.F.Engine, infers: true);
@@ -216,8 +216,8 @@ public sealed class FieldLeaseTests
         using var entered = g.Entered();
 
         var found = g.Diagnose(member.Body!, member);
-        Assert.Equal("MIST0569", Assert.Single(found).Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(found[0].Location).Offset);
+        Assert.Equal(new[] { flow, "MIST0569" }.Order(), found.Select(diagnostic => diagnostic.Number.Value).Order());
+        Assert.Equal(37, Assert.IsType<SourceRange>(Assert.Single(found, diagnostic => diagnostic.Number.Value == "MIST0569").Location).Offset);
     }
 
     [Fact]

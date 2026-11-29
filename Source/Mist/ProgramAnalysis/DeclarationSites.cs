@@ -44,17 +44,12 @@ internal static class DeclarationSites
 
             foreach(var property in block.PropertiesList)
             {
-                yield return Site(property, storageRefused: false);
+                yield return Site(property);
             }
         }
 
         foreach(var node in context.Nodes)
         {
-            if(context.OwnerOf(node) is ConcreteType { CloneSource: not null } || context.MemberOf(node) is CastOperator { ClonesThrough: not null })
-            {
-                continue;
-            }
-
             foreach(var site in Body(node))
             {
                 yield return site;
@@ -84,9 +79,9 @@ internal static class DeclarationSites
         };
     }
 
-    public static DeclarationSite Site(Property property, bool storageRefused)
+    public static DeclarationSite Site(Property property)
     {
-        return new DeclarationSite(SiteKind.Property, property.Name, property.Type, WrittenTiers.OfResult(property.Modifiers), property.DeclarationNode, StorageRefused: storageRefused);
+        return new DeclarationSite(SiteKind.Property, property.Name, property.Type, WrittenTiers.OfResult(property.Modifiers), property.DeclarationNode);
     }
 
     public static DeclarationSite Site(Indexer indexer)
@@ -115,27 +110,15 @@ internal static class DeclarationSites
     {
         if(type is ConcreteType concrete)
         {
-            var owned = OwnedTypes.IsOwnedType(concrete, clones);
-            var refusedStorage = owned
-                ? InstanceStorage.Of(concrete).Where(slot => OwnedFieldTypes.WhyRefused(slot.Type, clones) is not null).Select(slot => slot.Member).ToHashSet(ReferenceEqualityComparer.Instance)
-                : [];
-
             foreach(var field in concrete.FieldsList)
             {
-                yield return Site(field, refusedStorage.Contains(field) || DisciplineAnalyzer.StaticOwned(field, clones) || OwnedFieldTypes.RefusedAtDeclaration(field, clones));
-            }
-
-            foreach(var property in concrete.PropertiesList)
-            {
-                yield return Site(property, refusedStorage.Contains(property));
+                yield return Site(field, DisciplineAnalyzer.StaticOwned(field, clones));
             }
         }
-        else
+
+        foreach(var property in type.PropertiesList)
         {
-            foreach(var property in type.PropertiesList)
-            {
-                yield return Site(property, storageRefused: false);
-            }
+            yield return Site(property);
         }
 
         foreach(var indexer in type.IndexersList)

@@ -15,8 +15,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// (readonly-contexts Requirement 11.13). Constructors can assign their instance fields and call readonly
 /// setters; a readonly setter can write its backing field. <see cref="Origins"/> also permits writes and
 /// local calls on owned values (purity Requirement 11). <see cref="PurityInference"/> alone supplies
-/// readonly/local promises. Pure and local-readonly bodies belong to <see cref="PurityAnalyzer"/> to avoid
-/// duplicate complaints from this weaker judge.
+/// readonly/local promises.
 /// </summary>
 internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 {
@@ -136,7 +135,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                     ? callee
                     : ElementComparisons.Of(invocation, out _)?.FirstOrDefault(compared => !inference.IsReadonly(compared));
 
-                if(mutable is not null && !LendsReadonlyThis(invocation, context))
+                if(mutable is not null)
                 {
                     context.Report(
                         ProgramAnalysisDiagnostics.ReadonlyContextCallsMutable, invocation.Node, [invocation],
@@ -600,7 +599,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                 ProgramAnalysisDiagnostics.FieldAssignedInReadonlyMember, target.Node,
                 [target], new NameValue(field.Name), new NameValue(frame.MemberName()));
         }
-        else if(field.Modifiers.IsReadonly && !frame.Constructs(field, target) && !frame.PurityRefusesWrite(own))
+        else if(field.Modifiers.IsReadonly && !frame.Constructs(field, target))
         {
             context.Report(
                 ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, target.Node,
@@ -632,11 +631,5 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             MemberAccessExpression { Member: FieldResult found } => found.Field,
             _ => null,
         };
-    }
-
-    private static bool LendsReadonlyThis(InvocationExpression invocation, AnalysisContext context)
-    {
-        return (CallArguments.Of(invocation, context.Model.Clones) ?? []).Any(pair => pair.Taken is { IsRef: true, IsReadonly: false }
-            && ReadonlyStorage.Of(pair.Argument, context.MemberOf(pair.Argument)) is { Name: "this" } hit && hit.Descriptor == ProgramAnalysisDiagnostics.ReadonlyReferenceWritten);
     }
 }

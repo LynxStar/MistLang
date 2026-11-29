@@ -144,17 +144,23 @@ public sealed class LeaseWriteTests
     }
 
     [Fact]
-    public void AWritableRefLocalBoundToAReadonlyReferenceIsLeftToThatBindingsRefusal()
+    public void AWritableRefLocalBoundToAReadonlyReferenceWritesThroughIt()
     {
         var parameter = new Parameter("p", car, new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(41) };
         var p = new LocalVariable("p", car) { IsRef = true, Parameter = parameter };
         var r = new LocalVariable("r", car) { IsRef = true };
 
-        Assert.Empty(Writes(HandBuiltModel.Block(Declare(r, Ref(p)), Run(Assign(Access(Ref(r), gear, 37), Number(4))))));
+        Assert.Equal("MIST0570", Assert.Single(Writes(HandBuiltModel.Block(Declare(r, Ref(p)), Run(Assign(Access(Ref(r), gear, 37), Number(4)))))).Number.Value);
     }
 
-    [Fact]
-    public void WritesOtherRulesAnswerAreNotReportedAgain()
+    [Theory]
+    [InlineData("a slot borrow", 1)]
+    [InlineData("a swap of an owned value", 1)]
+    [InlineData("a write of this in a frozen member", 0)]
+    [InlineData("a store into the lease itself", 0)]
+    [InlineData("a setter", 0)]
+    [InlineData("a write of the receiver in a frozen extension member", 0)]
+    public void WritesOtherRulesAlsoAnswerAreJudgedAsWrites(string write, int reported)
     {
         var c = Lease("c", OwnershipKind.Frozen);
         var spare = Local("spare", f.Engine, OwnershipKind.Owned);
@@ -173,12 +179,18 @@ public sealed class LeaseWriteTests
         };
         block.MethodsList.Add(extended);
 
-        Assert.Empty(Writes(HandBuiltModel.Block(Run(Call(rotate, Access(Ref(c), main, 37))))));
-        Assert.Empty(Writes(HandBuiltModel.Block(Declare(spare, New(f.Engine)), Run(new SwapExpression(HandBuiltModel.Node(37), Access(Ref(c), main), Ref(spare), f.Void)))));
-        Assert.Empty(f.Model.Analyze(new LeaseWriteAnalyzer(), peek.Body!, member: peek));
-        Assert.Empty(Writes(HandBuiltModel.Block(Run(Assign(Ref(c), New(car))))));
-        Assert.Empty(Writes(HandBuiltModel.Block(Run(Assign(set, Number(2))))));
-        Assert.Empty(f.Model.Analyze(new LeaseWriteAnalyzer(), extended.Body!, member: extended));
+        var found = write switch
+        {
+            "a slot borrow" => Writes(HandBuiltModel.Block(Run(Call(rotate, Access(Ref(c), main, 37))))),
+            "a swap of an owned value" => Writes(HandBuiltModel.Block(Declare(spare, New(f.Engine)), Run(new SwapExpression(HandBuiltModel.Node(37), Access(Ref(c), main), Ref(spare), f.Void)))),
+            "a write of this in a frozen member" => f.Model.Analyze(new LeaseWriteAnalyzer(), peek.Body!, member: peek),
+            "a store into the lease itself" => Writes(HandBuiltModel.Block(Run(Assign(Ref(c), New(car))))),
+            "a setter" => Writes(HandBuiltModel.Block(Run(Assign(set, Number(2))))),
+            _ => f.Model.Analyze(new LeaseWriteAnalyzer(), extended.Body!, member: extended),
+        };
+
+        Assert.Equal(reported, found.Count(diagnostic => diagnostic.Number.Value == "MIST0570"));
+        Assert.Equal(reported, found.Count);
     }
 
     [Theory]

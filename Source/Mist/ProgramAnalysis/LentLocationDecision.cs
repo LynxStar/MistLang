@@ -19,8 +19,7 @@ namespace Mist.ProgramAnalysis;
 /// Where the C# backend falls short of lending by location (ownership-v3 Requirement 7.1 and 7.3): each answer is a reason for
 /// <see cref="Common.Diagnostics.ProgramAnalysisDiagnostics.LentLocationUnsupported"/> or
 /// <see cref="Common.Diagnostics.ProgramAnalysisDiagnostics.LentLocationInAsync"/>, a stand-in a later backend lifts, never a
-/// rule of the language. Assigning a lease rebinds it, as for a class, and C# cannot rebind a <c>ref</c> to another location; a
-/// fresh value assigned to a lease is refused as a lease already, so only another value is an assignment answered here. A
+/// rule of the language. Assigning a lease rebinds it, as for a class, and C# cannot rebind a <c>ref</c> to another location. A
 /// pattern variable is a copy of the value it tests (Requirement 10.1 makes it a lease), so only one that owns a temporary
 /// scrutinee (10.2) is a location.
 /// </summary>
@@ -71,8 +70,7 @@ internal static partial class LentLocationDecision
             return $"the pattern variable '{bound.Name}' holds a copy of the value it tests";
         }
 
-        return !ReferenceEquals(location, argument) || (closed is { } type && type is not ErrorType
-            && SlotBorrowArguments.DeclaredType(location) is var declared && declared is not ErrorType && SlotBorrowArguments.TypeDiffers(declared, type))
+        return !ReferenceEquals(location, argument) || (closed is { } type && SlotBorrowArguments.TypeDiffers(SlotBorrowArguments.DeclaredType(location), type))
             ? "its declared type is not the parameter's"
             : null;
     }
@@ -133,9 +131,9 @@ internal static partial class LentLocationDecision
         return open.ConstraintsList.OfType<KeywordConstraint>().Any(constraint => constraint.Kind == TypeParameterConstraintKind.Class);
     }
 
-    public static string? Assigned(Expression target, Expression? value)
+    public static string? Assigned(Expression target)
     {
-        if(target is not LocalReferenceExpression { Local: var local } || (value is not null && FreshLeaves.All(value)))
+        if(target is not LocalReferenceExpression { Local: var local })
         {
             return null;
         }

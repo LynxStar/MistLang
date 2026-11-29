@@ -4,7 +4,6 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -16,8 +15,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// are refused where they are declared; this closes the rest. A value of such a type is created only by a tuple literal
 /// that is not taken apart where it is written, and is held only by a declaration that writes the type, so those two
 /// are refused and every other holder -- an inferred local, a deconstruction target, a type parameter -- can only be
-/// given a value one of them already refused. A literal is not reported again only where its destination is a Mist
-/// declaration that writes the tuple type itself, which this rule refuses in place of the declaration rules.
+/// given a value one of them already refused.
 /// </summary>
 internal sealed class TupleDisciplineAnalyzer : IProgramAnalyzer
 {
@@ -49,7 +47,7 @@ internal sealed class TupleDisciplineAnalyzer : IProgramAnalyzer
                         break;
 
                     case TupleLiteralExpression literal when OwnedTypes.UndroppedTuple(literal.Type) && !Deconstructions.IsSplit(literal, parents)
-                        && !Destined(literal, parents) && context.IsInSource(literal.Node):
+                        && context.IsInSource(literal.Node):
                         Report(context, literal.Node, "a tuple literal", literal.Type);
                         break;
                 }
@@ -71,58 +69,6 @@ internal sealed class TupleDisciplineAnalyzer : IProgramAnalyzer
     private static bool Written(SyntaxNode declaration)
     {
         return declaration is TypedVariableDeclarationVariableDeclarationStatementNode or ForInitializerVariableDeclarationForInitializerNode;
-    }
-
-    private static bool Destined(TupleLiteralExpression literal, IReadOnlyDictionary<object, object> parents)
-    {
-        object node = literal;
-
-        while(parents.TryGetValue(node, out var parent) && parent is ImplicitConversionExpression { Operator: null })
-        {
-            node = parent;
-        }
-
-        var declared = parents.TryGetValue(node, out var destination) ? destination switch
-        {
-            LocalDeclarationStatement { Local: { DeclarationNode: { } at } local } declaration when ReferenceEquals(declaration.Initializer, node) && Written(at) => local.Type,
-            ReturnStatement { TargetType: { } returned } when !InLambda(destination, parents) => returned,
-            InvocationExpression invocation => At(invocation.Arguments, node, invocation.Parameters),
-            NewExpression creation => At(creation.Arguments, node, creation.Constructor?.ParametersList),
-            _ => null,
-        } : null;
-
-        return declared is not null && OwnedTypes.UndroppedTuple(declared);
-    }
-
-    private static bool InLambda(object node, IReadOnlyDictionary<object, object> parents)
-    {
-        while(parents.TryGetValue(node, out var parent))
-        {
-            switch(parent)
-            {
-                case LambdaExpression:
-                    return true;
-                case LocalFunctionStatement:
-                    return false;
-            }
-
-            node = parent;
-        }
-
-        return false;
-    }
-
-    private static IMistType? At(IReadOnlyList<Expression> arguments, object argument, IReadOnlyList<Parameter>? parameters)
-    {
-        for(var i = 0; i < arguments.Count; i++)
-        {
-            if(ReferenceEquals(arguments[i], argument))
-            {
-                return parameters is not null && CallArguments.ParameterAt(parameters, i) is { DeclarationNode: not null } parameter ? parameter.Type : null;
-            }
-        }
-
-        return null;
     }
 
     private static string Holder(DeclarationSite site)

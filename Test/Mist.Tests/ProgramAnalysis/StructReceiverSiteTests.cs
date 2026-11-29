@@ -273,9 +273,9 @@ public sealed class StructReceiverSiteTests
     }
 
     [Theory]
-    [InlineData("ref to a field of this", null)]
+    [InlineData("ref to a field of this", "MIST0257")]
     [InlineData("borrowed member of a field", "MIST0257")]
-    public void AReadonlyMemberLendingAFieldOfThisByRefIsReportedAtTheArgumentOnly(string shape, string? expected)
+    public void AReadonlyMemberLendingAFieldOfThisByRefIsReportedAsACallOfAChangingMember(string shape, string? expected)
     {
         var meter = Struct("Meter", DeclarationFragments.Public with { IsOwned = true });
         var engine = Hold(meter, "E", f.Engine);
@@ -293,9 +293,9 @@ public sealed class StructReceiverSiteTests
 
     [Theory]
     [InlineData("writes a field", 1)]
-    [InlineData("writes a field in a local function", 0)]
-    [InlineData("lends a field as a slot borrow", 0)]
-    public void AGetterLeavesItsLocalFunctionsAndSlotBorrowsToTheRulesThatJudgeThem(string shape, int writes)
+    [InlineData("writes a field in a local function", 1)]
+    [InlineData("lends a field as a slot borrow", 1)]
+    public void AGetterChangesItsReceiverThroughItsLocalFunctionsAndSlotBorrows(string shape, int writes)
     {
         var main = Hold(car, "Main", f.Engine);
         var count = Hold(car, "Count", f.Int32);
@@ -310,7 +310,7 @@ public sealed class StructReceiverSiteTests
         };
         var property = new Property("G", f.Int32, DeclarationFragments.Public) { DeclaringType = car, Getter = new PropertyAccessor { Body = body } };
 
-        Assert.Equal(writes, ThisTiers.GetterWrites(property, body).Count());
+        Assert.Equal(writes, new ThisTiers().GetterWrites(property, body).Count());
     }
 
     [Fact]

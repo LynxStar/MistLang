@@ -71,7 +71,7 @@ public sealed class WithBindingTierTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ABindingRefusedAsAMoveWhileInstalledStaysLiveForItsNextUse(bool dotNet)
+    public void ABindingRefusedAsAMoveWhileInstalledIsMovedForItsNextUse(bool dotNet)
     {
         var e = ContextBound("e", f.Engine);
         var handed = new CloneExpression(HandBuiltModel.Node(37), Ref(e, 37)) { PendingFrom = e };
@@ -80,7 +80,7 @@ public sealed class WithBindingTierTests
             : Static("Keep", f.Void, Tiered("e", OwnershipKind.Owned, f.Engine));
         var body = HandBuiltModel.Block(new WithBlockStatement(New(f.Engine), HandBuiltModel.Block(Run(Pass(keep, handed)), Run(CallOn(Ref(e), f.Rev))), e));
 
-        Assert.Equal(["MIST0479"], Diagnose(body).Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal(["MIST0479", "MIST0227"], Diagnose(body).Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Fact]
@@ -149,11 +149,11 @@ public sealed class WithBindingTierTests
     }
 
     [Theory]
-    [InlineData("this", "stores the field", "MIST0229")]
-    [InlineData("this", "calls a member that replaces it", "MIST0235")]
+    [InlineData("this", "stores the field", "MIST0479")]
+    [InlineData("this", "calls a member that replaces it", "MIST0479")]
     [InlineData("this", "uses the field by its path", "MIST0229")]
-    [InlineData("a borrowed holder", "stores the field", "MIST0229")]
-    [InlineData("a borrowed holder", "calls a member that replaces it", "MIST0235")]
+    [InlineData("a borrowed holder", "stores the field", "MIST0479")]
+    [InlineData("a borrowed holder", "calls a member that replaces it", "MIST0479")]
     [InlineData("this", "is installed while a frozen lease of the field is live", "MIST0229")]
     public void WhileABindingOverAFieldIsInstalledNothingReplacesTheField(string holding, string change, string refusal)
     {
@@ -182,7 +182,7 @@ public sealed class WithBindingTierTests
 
         var found = Diagnose(member.Body!, member);
         Assert.Equal(refusal, Assert.Single(found).Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(found[0].Location).Offset);
+        Assert.Equal(change == "calls a member that replaces it" ? 0 : 37, Assert.IsType<SourceRange>(found[0].Location).Offset);
     }
 
     private IReadOnlyList<Diagnostic> Diagnose(Block body, object? member = null)

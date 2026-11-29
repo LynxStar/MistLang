@@ -48,7 +48,10 @@ public sealed class PurityRoundFiveTests
     [Fact]
     public void WriteThroughARefLocalIntoAnOwnedSlotFromAnUnmarkedScope()
     {
-        Refused("unmarked-write-through-a-ref-local-into-an-owned-field", OwnedSourceNotOwned, "the owned slot 'r' refers to");
+        var found = new PurityFragments().RoundFive("unmarked-write-through-a-ref-local-into-an-owned-field");
+
+        Assert.Equal(["MIST0508", OwnedSourceNotOwned], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Contains("the owned slot 'r' refers to", found.Single(diagnostic => diagnostic.Number.Value == OwnedSourceNotOwned).Message, StringComparison.Ordinal);
     }
 
     [Fact]

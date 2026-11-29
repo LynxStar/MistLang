@@ -54,7 +54,7 @@ internal static class OwnedTargets
             LocalReferenceExpression { Local: { Parameter.Modifier: { IsRef: true, Ownership: OwnershipKind.Borrowed } } slot } when OwnedTypes.IsOwnedValue(slot.Type, clones)
                 => new OwnedStore(OwnedTarget.Slot, $"borrowed ref parameter '{slot.Name}'"),
             LocalReferenceExpression { Local: { IsRef: false } local } when owns(local) => new OwnedStore(OwnedTarget.Binding, $"owned binding '{local.Name}'"),
-            FieldReferenceExpression or MemberAccessExpression when OwnedSlots.IsOwned(target) && !RefusedField(target, clones)
+            FieldReferenceExpression or MemberAccessExpression when OwnedSlots.IsOwned(target)
                 => new OwnedStore(OwnedTarget.Field, $"owned field '{FieldName(target)}'"),
             ThisExpression when OwnedTypes.IsOwnedValue(target.Type, clones) => new OwnedStore(OwnedTarget.This, "'this'"),
             InvocationExpression { Signature.Modifiers.IsRef: true } or IndexExpression { Indexer.Modifiers.IsRef: true }
@@ -62,16 +62,6 @@ internal static class OwnedTargets
                 when seen.Count > 0 => new OwnedStore(OwnedTarget.Reference, "the place it refers to"),
             _ when ForeignMembers.Setter(target) is not null => new OwnedStore(OwnedTarget.Setter, $"'{OwnershipFlow.Spelled(target) ?? "the location"}'"),
             _ => null,
-        };
-    }
-
-    private static bool RefusedField(Expression target, CloneDerivation clones)
-    {
-        return target switch
-        {
-            FieldReferenceExpression { Field: var field } => OwnedFieldTypes.RefusedType(field, clones),
-            MemberAccessExpression { Member: FieldResult { Field: var field } } => OwnedFieldTypes.RefusedType(field, clones),
-            _ => false,
         };
     }
 

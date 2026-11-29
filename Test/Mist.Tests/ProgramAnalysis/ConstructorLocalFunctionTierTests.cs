@@ -12,9 +12,9 @@ namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
 /// Over hand-built constructor bodies: a local function's body is judged against the constructor's <c>this</c>, so a demand
-/// in it, however deeply the local functions nest, is reported once where it is made, and neither the call of the local
-/// function (MIST0231) nor the capture (MIST0269) reports it again. A local function of a member that takes <c>this</c>
-/// owned still may not spend it.
+/// in it, however deeply the local functions nest, is reported where it is made, the call of the local function is judged
+/// at the tier the function needs (MIST0231), and the capture (MIST0269) does not report it again. A local function of a
+/// member that takes <c>this</c> owned still may not spend it.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ConstructorLocalFunctionTierTests
@@ -24,11 +24,11 @@ public sealed class ConstructorLocalFunctionTierTests
     private readonly OwnedSlotFragments f = new();
 
     [Theory]
-    [InlineData(false, false, new string[0])]
-    [InlineData(true, false, new[] { "MIST0231@52" })]
-    [InlineData(false, true, new string[0])]
-    [InlineData(true, true, new[] { "MIST0231@52" })]
-    public void ADemandInAConstructorsLocalFunctionIsReportedOnceWhereItIsMade(bool retires, bool nested, string[] expected)
+    [InlineData(false, false, new[] { "MIST0231@0" })]
+    [InlineData(true, false, new[] { "MIST0231@52", "MIST0231@0" })]
+    [InlineData(false, true, new[] { "MIST0231@0" })]
+    [InlineData(true, true, new[] { "MIST0231@52", "MIST0231@0" })]
+    public void ADemandInAConstructorsLocalFunctionIsReportedWhereItIsMadeAndAtTheCall(bool retires, bool nested, string[] expected)
     {
         var make = Constructor(Functions(retires, nested));
 

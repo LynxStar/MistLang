@@ -99,12 +99,6 @@ public sealed class OwningSlotDecisionTests
     }
 
     [Fact]
-    public void ALocationAnotherRuleRefusesDrawsNoSecondComplaint()
-    {
-        Assert.Null(OwningSlots.Why(new SlotRoot(SlotStart.Computed, "x", null, Copyable: false, [], Silent: true)));
-    }
-
-    [Fact]
     public void ASlotBorrowParameterIsASlotLeaseRoot()
     {
         var s = Bound(Parameter("s", session, OwnershipKind.Borrowed, isRef: true));
@@ -122,14 +116,14 @@ public sealed class OwningSlotDecisionTests
     }
 
     [Theory]
-    [InlineData("a member's context-clause binding", false)]
-    [InlineData("a member's context-clause binding", true)]
-    [InlineData("a with-block binding", false)]
-    public void AContextBindingIsLeftToTheRuleThatRefusesRebindingItButLendsItsFields(string binding, bool throughField)
+    [InlineData("a member's context-clause binding", false, "the location of a 'borrowed' binding holds a lease, so only its fields can be lent")]
+    [InlineData("a member's context-clause binding", true, null)]
+    [InlineData("a with-block binding", false, "the location of a 'borrowed' binding holds a lease, so only its fields can be lent")]
+    public void AContextBindingIsABorrowedBindingThatLendsOnlyItsFields(string binding, bool throughField, string? expected)
     {
         var ctx = new LocalVariable("ctx", session) { IsContextBound = true, IsClauseBound = binding == "a member's context-clause binding" };
 
-        Assert.Null(OwningSlots.Why(Of(throughField ? Access(Ref(ctx), next) : Ref(ctx))));
+        Assert.Equal(expected, OwningSlots.Why(Of(throughField ? Access(Ref(ctx), next) : Ref(ctx))));
     }
 
     [Fact]
@@ -163,22 +157,22 @@ public sealed class OwningSlotDecisionTests
     }
 
     [Fact]
-    public void AFieldOfThisUnderADeclaredTierBelowBorrowedIsLeftToTheDeclaration()
+    public void AFieldOfThisUnderADeclaredFrozenTierIsNoOwningSlot()
     {
         var frozen = new Method("Look", f.Void, [], DeclarationFragments.Public) { DeclaringType = session, DeclaredThisTier = ThisTier.Frozen };
 
-        Assert.Null(OwningSlots.Why(SlotRoot.Of(Access(This(session), next), LocalOwnership.Empty, tiers, frozen, root: null)));
+        Assert.Equal("it is reached through a frozen lease, which holds no ownership", OwningSlots.Why(SlotRoot.Of(Access(This(session), next), LocalOwnership.Empty, tiers, frozen, root: null)));
     }
 
     [Fact]
-    public void AReadonlyFieldIsLeftToTheReadonlyRule()
+    public void AReadonlyFieldOfAFrozenLeaseIsNoOwningSlotLikeAnyOtherField()
     {
         var c = Bound(Parameter("c", session, OwnershipKind.Frozen));
         var fixedNext = new Field("Fixed", session, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsReadonly = true }) { DeclaringType = session };
         session.FieldsList.Add(fixedNext);
 
-        Assert.Null(OwningSlots.Why(Of(Access(Ref(c), fixedNext))));
-        Assert.NotNull(OwningSlots.Why(Of(Access(Ref(c), next))));
+        Assert.Equal("it is reached through a frozen lease, which holds no ownership", OwningSlots.Why(Of(Access(Ref(c), fixedNext))));
+        Assert.Equal("it is reached through a frozen lease, which holds no ownership", OwningSlots.Why(Of(Access(Ref(c), next))));
     }
 
     [Fact]

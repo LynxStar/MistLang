@@ -192,13 +192,12 @@ public sealed class OwnershipDecisionTests : ProgramModelProbe
         public linear class Session
         {
             public Handle Held;
-            public Resource Shared;
             public Task<int> Work;
 
             public Session(owned Handle h, Resource r, Task<int> w)
             {
                 this.Held = h;
-                this.Shared = r;
+                r.Drop();
                 this.Work = w;
             }
 
@@ -410,12 +409,21 @@ public sealed class OwnershipDecisionTests : ProgramModelProbe
     }
 
     [Theory]
+    [Trait("Tier", "3")]
     [InlineData("owned var e = new Engine(1); Helpers.Consume(e); Console.WriteLine(e.Get() + e.Get());")]
-    [InlineData("owned var e = new Engine(1); borrowed var b = e; Console.WriteLine(e.Get()); Console.WriteLine(e.Get()); b.Rev(1);")]
     [InlineData("owned var e = new Engine(1); while(flag) { Helpers.Consume(e); flag = false; }")]
     public void AFindingIsReportedOnce(string statement)
     {
         _ = Assert.Single(Analyse(statement));
+    }
+
+    [Fact]
+    [Trait("Tier", "3")]
+    public void EachReadOfABorrowedLenderIsReported()
+    {
+        var found = Analyse("owned var e = new Engine(1); borrowed var b = e; Console.WriteLine(e.Get()); Console.WriteLine(e.Get()); b.Rev(1);");
+
+        Assert.Equal(["MIST0229", "MIST0229"], found.Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Theory]

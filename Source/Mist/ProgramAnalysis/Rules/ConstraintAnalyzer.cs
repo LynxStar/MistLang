@@ -25,7 +25,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
 
         foreach(var closing in closures.Closings.Concat(closures.OpenClosings))
         {
-            if(closing.Argument is ErrorType || !context.IsInSource(closing.Node))
+            if(!context.IsInSource(closing.Node))
             {
                 continue;
             }
@@ -150,7 +150,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
 
     internal static MistDiagnostic? Decide(TypeArgumentClosing closing, TypeParameterConstraint declared, TypeInterner interner, CloneDerivation clones)
     {
-        if(closing.Argument is ErrorType || Closed(declared, closing.Closing, interner) is not { } constraint)
+        if(Closed(declared, closing.Closing, interner) is not { } constraint)
         {
             return null;
         }
@@ -206,38 +206,14 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         };
     }
 
-    /// <summary>
-    /// Null when the closing put a type that already failed into the constraint, as a sibling argument
-    /// that did not resolve does: that type was reported where it was written.
-    /// </summary>
     internal static TypeParameterConstraint? Closed(
         TypeParameterConstraint declared, TypeSubstitution closing, TypeInterner interner)
     {
-        switch(declared)
+        return declared switch
         {
-            case TypeConstraint typed:
-                var required = closing.Apply(typed.ConstraintType, interner);
-                return Failed(required) ? null : new TypeConstraint(required);
-
-            case ConstructorConstraint constructor:
-                var signature = constructor.ParameterTypes.Select(type => closing.Apply(type, interner)).ToList();
-                return signature.Exists(Failed) ? null : new ConstructorConstraint(signature);
-
-            default:
-                return declared;
-        }
-    }
-
-    private static bool Failed(IMistType type)
-    {
-        return type switch
-        {
-            ErrorType => true,
-            ConstructedType constructed => constructed.TypeArguments.Any(Failed),
-            UnionType union => union.Constituents.Any(Failed),
-            TupleType tuple => tuple.ElementTypes.Any(Failed),
-            FunctionType function => function.ParameterTypes.Any(Failed) || Failed(function.ReturnType),
-            _ => false,
+            TypeConstraint typed => new TypeConstraint(closing.Apply(typed.ConstraintType, interner)),
+            ConstructorConstraint constructor => new ConstructorConstraint([.. constructor.ParameterTypes.Select(type => closing.Apply(type, interner))]),
+            _ => declared,
         };
     }
 

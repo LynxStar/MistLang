@@ -200,7 +200,7 @@ public sealed class OwnedSlotFlowTests
                 Run(Assign(Ref(r), Ref(x, 37))))
             : HandBuiltModel.Block(Declare(r, Access(Ref(d), f.Collar)), Run(Assign(Ref(r), Ref(x, 37))));
 
-        Assert.Equal(["MIST0264"], Analyze(new OwnershipAnalyzer(), body).Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal(["MIST0508", "MIST0264"], Analyze(new OwnershipAnalyzer(), body).Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Theory]

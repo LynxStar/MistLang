@@ -148,7 +148,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     context, arguments[i], position, writable: PositionDecision.WritableArgument(parameters[i].Modifier) is not null,
                     leaseRoots: SlotBorrowArguments.IsSlotBorrow(parameters[i], callee));
             }
-            else if(LendingConvention.ByLocation(parameters[i]) && StorageLocations.NotALocation(arguments[i]) is null && arguments[i] is not ThisExpression
+            else if(LendingConvention.ByLocation(parameters[i])
                 && !(OwnershipAnalyzer.Unwrapped(arguments[i]) is LocalReferenceExpression { Local: var self } && ReferenceEquals(self, ThisTiers.ValueReceiver(context.MemberOf(arguments[i]))))
                 && ReadonlyStorage.Of(arguments[i], context.MemberOf(arguments[i]), leaseRoots: true) is { } hit)
             {

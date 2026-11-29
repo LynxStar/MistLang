@@ -71,9 +71,9 @@ public sealed class InstalledHolderTests
     [InlineData("borrowed ref", "replaces the holder after the scope", false)]
     [InlineData("borrowed", "assigns the field", true)]
     [InlineData("borrowed", "reads the field", false)]
-    [InlineData("frozen", "assigns the field", false)]
+    [InlineData("frozen", "assigns the field", true)]
     [InlineData("frozen", "sets a property that writes the field", false)]
-    [InlineData("frozen", "calls a member that replaces the field", false)]
+    [InlineData("frozen", "calls a member that replaces the field", true)]
     public void AParameterHolderIsLentToTheScopeToo(string tier, string act, bool refused)
     {
         var modifier = new ParameterModifier(IsReadonly: false, IsRef: tier == "borrowed ref", tier == "frozen" ? OwnershipKind.Frozen : OwnershipKind.Borrowed);
@@ -110,14 +110,14 @@ public sealed class InstalledHolderTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void APassOfTheHolderInsideARefusedCaptureIsTheCapturesReport(bool captured)
+    public void APassOfTheHolderIsRefusedInsideACaptureAsOutsideOne(bool captured)
     {
         var h = f.Local("h", f.Holder, OwnershipKind.Owned);
         var pass = Run(f.Call(Kill(), Ref(h)));
 
         var found = Analyze(h, captured ? Run(f.Lambda(HandBuiltModel.Block(pass))) : pass);
 
-        Assert.Equal(captured ? [] : ["MIST0479"], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal(["MIST0479"], found.Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Theory]

@@ -50,12 +50,12 @@ public sealed class SetterReceiverTests
     }
 
     [Fact]
-    public void ADotNetSetterIsNotAReceiverUse()
+    public void ADotNetSetterIsAReceiverUseAtBorrowed()
     {
         var q = Settable(f.Engine, projected: true);
         var e = Bound(Parameter("e", f.Engine, OwnershipKind.Frozen));
 
-        Assert.Empty(Tiers(HandBuiltModel.Block(Run(Assign(SetAt(Ref(e), q), Seven()))), null));
+        Assert.Equal("MIST0231", Assert.Single(Tiers(HandBuiltModel.Block(Run(Assign(SetAt(Ref(e), q), Seven()))), null)).Number.Value);
     }
 
     [Theory]
@@ -81,7 +81,7 @@ public sealed class SetterReceiverTests
     }
 
     [Fact]
-    public void ASetterUnderAFrozenClauseIsReportedOnceOnTheMember()
+    public void ASetterUnderAFrozenClauseIsReportedOnTheMemberAndAtTheSetter()
     {
         var q = Settable(f.Engine);
         var member = new Method("Fz", f.Void, [], DeclarationFragments.Public)
@@ -93,7 +93,7 @@ public sealed class SetterReceiverTests
         };
         f.Engine.MethodsList.Add(member);
 
-        Assert.Equal("MIST0232", Assert.Single(Tiers(member.Body!, member)).Number.Value);
+        Assert.Equal(["MIST0231", "MIST0232"], Tiers(member.Body!, member).Select(diagnostic => diagnostic.Number.Value).Order());
     }
 
     private Expression Write(string write, Expression holder)

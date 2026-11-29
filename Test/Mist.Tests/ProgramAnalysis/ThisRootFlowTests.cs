@@ -150,8 +150,9 @@ public sealed class ThisRootFlowTests
         var lends = f.Body(f.Rig, "N", null, Run(CallOn(new FieldReferenceExpression(HandBuiltModel.Node(), f.First), f.Rev)));
         using var entered = Entered(f.Rig, f.Engine);
 
-        var refused = Assert.Single(Tiers(consumes.Body!, consumes).Concat(f.Model.Analyze(new SlotMoveAnalyzer(), consumes.Body!, member: consumes)));
-        Assert.Equal("MIST0584", refused.Number.Value);
+        var found = Tiers(consumes.Body!, consumes).Concat(f.Model.Analyze(new SlotMoveAnalyzer(), consumes.Body!, member: consumes)).ToList();
+        Assert.Equal(["MIST0231", "MIST0584"], found.Select(diagnostic => diagnostic.Number.Value).Order());
+        var refused = Assert.Single(found, diagnostic => diagnostic.Number.Value == "MIST0584");
         Assert.Contains("Cannot consume", refused.Message, StringComparison.Ordinal);
         Assert.Empty(Tiers(lends.Body!, lends).Concat(f.Model.Analyze(new SlotMoveAnalyzer(), lends.Body!, member: lends)));
     }

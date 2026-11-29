@@ -24,11 +24,10 @@ internal sealed partial class OwnershipFlow
     private State JudgeSlotBorrow(State state, State call, Expression argument, bool takesContext)
     {
         var places = PinnedPlaces(argument).Where(Stateful).ToList();
-        var spelled = PlaceOf(OwnershipAnalyzer.Unwrapped(SlotBorrowArguments.Location(argument)));
 
         foreach(var place in places)
         {
-            var lent = new SlotLending(argument, takesContext, place.Equals(spelled));
+            var lent = new SlotLending(argument, takesContext);
 
             if(Lives(call, place, lent, inCall: true) && Lives(state, place, lent, inCall: false))
             {
@@ -57,20 +56,15 @@ internal sealed partial class OwnershipFlow
         };
     }
 
-    private sealed record SlotLending(Expression At, bool TakesContext, bool Spelled);
+    private sealed record SlotLending(Expression At, bool TakesContext);
 
     private bool Lives(State state, Place place, SlotLending lent, bool inCall)
     {
         var at = lent.At;
-        var readJudged = lent.Spelled && !inCall;
 
         if(place.AncestorsAndSelf().FirstOrDefault(state.Moved.ContainsKey) is { } gone)
         {
-            if(!readJudged || IsSelf(gone.Root))
-            {
-                context.Report(ProgramAnalysisDiagnostics.UseAfterMove, at.Node, [at], new NameValue(gone.Display), new EnumValue(state.Moved[gone].Dropped ? "dropped" : "moved"));
-            }
-
+            context.Report(ProgramAnalysisDiagnostics.UseAfterMove, at.Node, [at], new NameValue(gone.Display), new EnumValue(state.Moved[gone].Dropped ? "dropped" : "moved"));
             return false;
         }
 
@@ -79,11 +73,7 @@ internal sealed partial class OwnershipFlow
 
         if(installed is not null)
         {
-            if(at is not LocalReferenceExpression { Local.IsContextBound: true })
-            {
-                RefuseInstalledConsumption(installed, at, Verb(Action.SlotBorrow));
-            }
-
+            RefuseInstalledConsumption(installed, at, Verb(Action.SlotBorrow));
             return false;
         }
 
@@ -98,11 +88,7 @@ internal sealed partial class OwnershipFlow
 
             if((located.Equals(place) || located.IsAncestorOf(place)) && (inCall || kind != Lease.Ref))
             {
-                if(!(readJudged && kind == Lease.Borrowed && located.Equals(lender) && !IsSelf(lender.Root)))
-                {
-                    context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(located.Display), new EnumValue(Verb(Action.SlotBorrow)), new EnumValue(Display(kind)), Reading(state, located, at));
-                }
-
+                context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(located.Display), new EnumValue(Verb(Action.SlotBorrow)), new EnumValue(Display(kind)), Reading(state, located, at));
                 return false;
             }
 

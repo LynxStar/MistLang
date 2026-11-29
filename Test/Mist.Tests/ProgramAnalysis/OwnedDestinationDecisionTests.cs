@@ -93,7 +93,7 @@ public sealed class OwnedDestinationDecisionTests
     [InlineData("local-method")]
     [InlineData("local-setter")]
     [InlineData("pure-property-getter")]
-    public void APromisedScopeLeavesItsOwnStoresToPurityButNotALambdasStores(string scope)
+    public void APromisedScopesStoresAreJudgedAsALambdasStoresAre(string scope)
     {
         var slot = Field(holder, "Kept", box, OwnershipKind.Owned);
         var ext = Input("ext");
@@ -112,9 +112,11 @@ public sealed class OwnedDestinationDecisionTests
             _ => new Property("Value", box, Public with { IsPure = true }) { DeclaringType = holder, Getter = new PropertyAccessor { Body = body } },
         };
 
-        var finding = Assert.Single(Judge(body, member));
+        var found = Judge(body, member);
 
-        AssertRefused(finding, "owned field 'Kept'", ParameterNotOwned, column: 41);
+        Assert.Equal(2, found.Count);
+        AssertRefused(found[0], "owned field 'Kept'", ParameterNotOwned);
+        AssertRefused(found[1], "owned field 'Kept'", ParameterNotOwned, column: 41);
     }
 
     [Fact]
@@ -156,7 +158,7 @@ public sealed class OwnedDestinationDecisionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ADefaultEntryReadingAStaticOfAnOwnedTypeIsLeftToTheRuleThatRefusesTheStatic(bool nested)
+    public void ADefaultEntryReadingAStaticOfAnOwnedTypeIsRefusedAsAnUnownedSource(bool nested)
     {
         var store = HandBuiltModel.Class("Store");
         var shared = Field(store, "Shared", box, OwnershipKind.Unrestricted, isStatic: true);
@@ -176,11 +178,11 @@ public sealed class OwnedDestinationDecisionTests
         holder.DefaultBlock = new DefaultBlock([entry], new DefaultBlockDeclarationNode());
 
         Assert.True(DisciplineAnalyzer.StaticOwned(shared, new CloneDerivation([])));
-        Assert.Empty(JudgeDefaults(holder));
+        AssertRefused(Assert.Single(JudgeDefaults(holder)), "owned field 'Inner'", "field 'Shared' is storage other references reach");
     }
 
     [Fact]
-    public void AFieldInitializerReadingAStaticOfAnOwnedTypeIsLeftToTheRuleThatRefusesTheStatic()
+    public void AFieldInitializerReadingAStaticOfAnOwnedTypeIsRefusedAsAnUnownedSource()
     {
         var store = HandBuiltModel.Class("Store");
         var shared = Field(store, "Shared", box, OwnershipKind.Unrestricted, isStatic: true);
@@ -188,7 +190,7 @@ public sealed class OwnedDestinationDecisionTests
         var inner = Field(holder, "Inner", box, OwnershipKind.Unrestricted);
         inner.Initializer = StaticRead(shared, 37);
 
-        Assert.Empty(Judge(inner.Initializer, inner));
+        AssertRefused(Assert.Single(Judge(inner.Initializer, inner)), "owned field 'Inner'", "field 'Shared' is storage other references reach");
     }
 
     private Method Store(string target, MemberModifiers modifiers)

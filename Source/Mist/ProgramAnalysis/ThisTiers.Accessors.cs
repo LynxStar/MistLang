@@ -1,3 +1,7 @@
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 
@@ -6,36 +10,70 @@ namespace Mist.ProgramAnalysis;
 internal sealed partial class ThisTiers
 {
     /// <summary>
-    /// The writes a getter body makes to its receiver, which a getter holds at readonly ref (<see cref="Source"/>): each store,
-    /// update, exchange, writable <c>ref</c> alias, by-reference lend or view write of a path of the receiver, read as
-    /// <see cref="Needed"/> reads a member's body. Calls, setters and the bodies of local functions are absent, since a receiver
-    /// that cannot serve a call is refused at the call already, and so is a slot borrow, which a lease's location cannot make.
+    /// The changes a getter body makes to its receiver, which a getter holds at readonly ref (<see cref="Source"/>): each store,
+    /// update, setter, exchange, writable <c>ref</c> alias, by-reference lend or view write of a path of the receiver, and each
+    /// call or lend that needs it at borrowed or above, read as <see cref="Needed"/> reads a member's body.
     /// </summary>
-    public static IEnumerable<Expression> GetterWrites(object member, object body)
+    public IEnumerable<Expression> GetterWrites(object member, object body)
     {
         var receiver = ExtensionReceiver(member);
+        var held = receiver?.Type ?? DeclaringOf(member);
         var views = new LeaseViews(BodyWalker.DescendantsAndSelf(body));
-        var nested = BodyWalker.DescendantsAndSelf(body).OfType<LocalFunctionStatement>().SelectMany(local => BodyWalker.DescendantsAndSelf(local.Body))
-            .ToHashSet(ReferenceEqualityComparer.Instance);
 
-        foreach(var node in BodyWalker.DescendantsAndSelf(body).Where(node => !nested.Contains(node)))
+        foreach(var node in BodyWalker.DescendantsAndSelf(body))
         {
-            var slotBorrows = SlotBorrowArguments.Of(node, OwnedSlots.Clones).Select(site => site.Argument).ToHashSet(ReferenceEqualityComparer.Instance);
             var written = node switch
             {
-                AssignmentExpression assignment => Deconstructions.Pairs(assignment).Select(pair => pair.Target).Where(target => IsOwnedPath(target, receiver)),
-                CompoundAssignmentExpression compound when IsOwnedPath(compound.Target, receiver) => [compound.Target],
+                AssignmentExpression assignment => Deconstructions.Pairs(assignment).Select(pair => pair.Target).Where(target => IsOwnedPath(target, receiver) || Sets(target, receiver)),
+                CompoundAssignmentExpression compound when IsOwnedPath(compound.Target, receiver) || Sets(compound.Target, receiver) => [compound.Target],
                 SwapExpression or ReplaceExpression => Exchanges.Written(node).Where(location => IsOwnedPath(location, receiver)),
                 LocalDeclarationStatement declaration when RefBound(declaration) is { } bound && IsOwnedPath(bound, receiver) => [bound],
                 InvocationExpression or NewExpression => (CallArguments.Of(node, OwnedSlots.Clones) ?? [])
-                    .Where(pair => pair.Taken is { IsRef: true, IsReadonly: false } && !slotBorrows.Contains(pair.Argument) && Locations(SlotBorrowArguments.Location(pair.Argument), body).Any(location => IsOwnedPath(location, receiver)))
-                    .Select(pair => pair.Argument),
+                    .Where(pair => pair.Taken is { IsRef: true, IsReadonly: false } && Locations(SlotBorrowArguments.Location(pair.Argument), body).Any(location => IsOwnedPath(location, receiver)))
+                    .Select(pair => pair.Argument).Concat(Changing(node, receiver, held)),
                 _ => [],
             };
 
             foreach(var target in written.Concat(ViewWrites(node, views, member, receiver)).Distinct(ReferenceEqualityComparer.Instance).Cast<Expression>())
             {
                 yield return target;
+            }
+        }
+    }
+
+    private IEnumerable<Expression> Changing(object call, LocalVariable? receiver, IMistType? held)
+    {
+        if(call is InvocationExpression { Method: { } callee } invocation)
+        {
+            if(invocation.Receiver is MemberAccessExpression { Receiver: var self } && IsSelf(self, receiver))
+            {
+                if((DropsReceiver(callee) ? ThisTier.Owned : Required(callee, receiver?.Type ?? held)) >= ThisTier.Borrowed)
+                {
+                    yield return self;
+                }
+            }
+            else if(IsImplicit(invocation))
+            {
+                if(Required(callee, held) >= ThisTier.Borrowed)
+                {
+                    yield return invocation;
+                }
+            }
+            else if(ReceiverOf(invocation) is { } path && IsOwnedPath(path, receiver) && (OwnedSlots.IsOwnedValue(path.Type) || IsValue(path.Type))
+                && FromPath(Consumes(callee) ? ThisTier.Owned : PathDemand(callee, path.Type)) >= ThisTier.Borrowed)
+            {
+                yield return path;
+            }
+        }
+
+        foreach(var (argument, parameter, taken) in CallArguments.WithContext(call, OwnedSlots.Clones))
+        {
+            var demand = taken is { Ownership: OwnershipKind.Owned, IsRef: false } ? ThisTier.Owned : LendTier(parameter);
+            var path = OwnershipAnalyzer.Unwrapped(argument);
+            if(demand >= ThisTier.Borrowed && ((IsSelf(argument, receiver) && (!IsValue(argument.Type) || OwnedSlots.IsOwnedValue(argument.Type)))
+                || (IsOwnedPath(path, receiver) && OwnedSlots.IsOwnedValue(path.Type))))
+            {
+                yield return argument;
             }
         }
     }

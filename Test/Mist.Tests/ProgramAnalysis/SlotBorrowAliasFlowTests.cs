@@ -117,7 +117,7 @@ public sealed class SlotBorrowAliasFlowTests
         var a = Owned("a");
         var v = Local("v", session, OwnershipKind.Borrowed);
 
-        AssertAt37("MIST0229", Flow(Declare(a, New(session)), Declare(v, Ref(a)), Run(Lend(rotate, Ref(a, 37)))));
+        Assert.Equal(["MIST0229", "MIST0229"], Flow(Declare(a, New(session)), Declare(v, Ref(a)), Run(Lend(rotate, Ref(a, 37)))).Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Fact]

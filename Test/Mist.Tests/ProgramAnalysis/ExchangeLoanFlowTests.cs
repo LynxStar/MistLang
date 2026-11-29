@@ -91,10 +91,10 @@ public sealed class ExchangeLoanFlowTests
     }
 
     [Theory]
-    [InlineData("a frozen lease of it")]
-    [InlineData("a borrowed lease of it")]
-    [InlineData("a ref local over it")]
-    public void ALentLocationIsNotExchanged(string lent)
+    [InlineData("a frozen lease of it", 1)]
+    [InlineData("a borrowed lease of it", 2)]
+    [InlineData("a ref local over it", 1)]
+    public void ALentLocationIsNotExchanged(string lent, int reports)
     {
         var h = Owned("h");
         var n = Owned("n");
@@ -105,8 +105,10 @@ public sealed class ExchangeLoanFlowTests
             _ => Local("w", session, OwnershipKind.Frozen),
         };
 
-        AssertAt37("MIST0229", Flow(
-            Declare(h, New(session)), Declare(n, New(session)), Declare(lease, Access(Ref(h), next)), Run(Swap(Access(Ref(h), next, 37), Ref(n)))));
+        var found = Flow(Declare(h, New(session)), Declare(n, New(session)), Declare(lease, Access(Ref(h), next)), Run(Swap(Access(Ref(h), next, 37), Ref(n))));
+
+        Assert.Equal(Enumerable.Repeat("MIST0229", reports), found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
     }
 
     [Fact]
@@ -253,9 +255,9 @@ public sealed class ExchangeLoanFlowTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ACopyThatNoTierFitsIsReportedOnceByItsTierNotAgainByTheFlow(bool swapped)
+    [InlineData(true, "MIST0229 MIST0229 MIST0229 MIST0569 MIST0576")]
+    [InlineData(false, "MIST0229 MIST0229 MIST0569")]
+    public void ACopyThatNoTierFitsIsReportedByTheFlowAndByItsTier(bool swapped, string expected)
     {
         var c = Bound(Tiered("c", session, OwnershipKind.Borrowed));
         var v = Bound(Tiered("v", session, OwnershipKind.Owned));
@@ -264,14 +266,14 @@ public sealed class ExchangeLoanFlowTests
         var freeze = Static("Freeze", f.Void, Tiered("s", session, OwnershipKind.Frozen));
         Statement written = swapped ? Run(Swap(Access(Ref(d), next), Ref(v))) : Run(Assign(Access(Ref(d), next), Ref(v)));
 
-        var refused = Assert.Single(Everything(Member("F", null, [c.Parameter!, v.Parameter!],
-            Declare(d, Ref(c)), Declare(s, Access(Ref(c), next)), written, Run(Pass(freeze, Ref(s))))));
+        var found = Everything(Member("F", null, [c.Parameter!, v.Parameter!],
+            Declare(d, Ref(c)), Declare(s, Access(Ref(c), next)), written, Run(Pass(freeze, Ref(s)))));
 
-        Assert.Equal("MIST0569", refused.Number.Value);
+        Assert.Equal(expected, string.Join(' ', found.Select(diagnostic => diagnostic.Number.Value).Order()));
     }
 
     [Fact]
-    public void AStoreThroughThisUnderAFieldLeaseTakenThroughAnAliasOfThisIsRefusedOnce()
+    public void AStoreThroughThisUnderAFieldLeaseTakenThroughAnAliasOfThisIsRefused()
     {
         var me = Local("me", session, infers: true);
         var s = Local("s", session, infers: true);
@@ -284,9 +286,7 @@ public sealed class ExchangeLoanFlowTests
         f.Model.Model.AddSelfAssembly("Probe", isLibrary: true).CompilationUnits.Add(unit);
         using var entered = Mist.ProgramAnalysis.Flow.FlowGraphs.Enter(f.Model.Model);
 
-        var refused = Assert.Single(Everything(member));
-
-        Assert.Equal("MIST0229", refused.Number.Value);
+        Assert.Equal(["MIST0229", "MIST0229"], Everything(member).Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Fact]

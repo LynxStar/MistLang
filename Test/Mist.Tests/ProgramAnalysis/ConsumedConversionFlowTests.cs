@@ -47,7 +47,9 @@ public sealed class ConsumedConversionFlowTests
         var lent = Bound(Parameter("lent", f.Ticket, OwnershipKind.Borrowed));
         var body = HandBuiltModel.Block(Declare(Local("p", pass, OwnershipKind.Owned), Converted(Ref(lent, 37))));
 
-        var refused = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body));
+        var found = f.Model.Analyze(new OwnershipAnalyzer(), body);
+        Assert.Equal(["MIST0229", "MIST0264"], found.Select(diagnostic => diagnostic.Number.Value));
+        var refused = found[1];
 
         Assert.Equal("MIST0264", refused.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
@@ -55,34 +57,39 @@ public sealed class ConsumedConversionFlowTests
     }
 
     [Fact]
-    public void ALeaseMovedIntoAnOwnedParameterIsRefusedOnceAsAnUnownedValue()
+    public void ALeaseMovedIntoAnOwnedParameterIsRefusedAsAnUnownedValue()
     {
         var lent = Bound(Parameter("lent", f.Ticket, OwnershipKind.Borrowed));
         var burn = Static("Burn", f.Void, Parameter("t", f.Ticket, OwnershipKind.Owned));
         var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), burn), [Ref(lent, 37)], f.Void, burn, [f.Ticket]);
 
-        var refused = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), HandBuiltModel.Block(Run(call))));
+        var found = f.Model.Analyze(new OwnershipAnalyzer(), HandBuiltModel.Block(Run(call)));
+        Assert.Equal(["MIST0229", "MIST0264"], found.Select(diagnostic => diagnostic.Number.Value));
+        var refused = found[1];
 
         Assert.Equal("MIST0264", refused.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
     }
 
     [Fact]
-    public void AnOwnedBindingFilledFromALeaseIsRefusedOnceAsAnUnownedValue()
+    public void AnOwnedBindingFilledFromALeaseIsRefusedAsAnUnownedValue()
     {
         var lent = Bound(Parameter("lent", f.Ticket, OwnershipKind.Borrowed));
         var x = Local("x", f.Ticket, OwnershipKind.Owned);
         var burn = Static("Burn", f.Void, Parameter("t", f.Ticket, OwnershipKind.Owned));
         var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), burn), [Ref(x)], f.Void, burn, [f.Ticket]);
 
-        var refused = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), HandBuiltModel.Block(Declare(x, Ref(lent, 37)), Run(call))));
+        var found = f.Model.Analyze(new OwnershipAnalyzer(), HandBuiltModel.Block(Declare(x, Ref(lent, 37)), Run(call)));
+
+        Assert.Equal(["MIST0229", "MIST0229", "MIST0264"], found.Select(diagnostic => diagnostic.Number.Value));
+        var refused = found.Single(diagnostic => diagnostic.Number.Value == "MIST0264");
 
         Assert.Equal("MIST0264", refused.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
     }
 
     [Fact]
-    public void ALeasePassedTwiceToAnOwnedParameterIsRefusedAtEachPassAndNeverMoved()
+    public void ALeasePassedTwiceToAnOwnedParameterIsRefusedAtEachPass()
     {
         var lent = Bound(Parameter("lent", f.Ticket, OwnershipKind.Borrowed));
         var burn = Static("Burn", f.Void, Parameter("t", f.Ticket, OwnershipKind.Owned));
@@ -94,7 +101,8 @@ public sealed class ConsumedConversionFlowTests
 
         var refused = f.Model.Analyze(new OwnershipAnalyzer(), HandBuiltModel.Block(Run(burnLent(37)), Run(burnLent(38))));
 
-        Assert.Equal([("MIST0264", 37), ("MIST0264", 38)], refused.Select(found => (found.Number.Value, Assert.IsType<SourceRange>(found.Location).Offset)).Order());
+        Assert.Equal([("MIST0227", 38), ("MIST0229", 37), ("MIST0229", 38), ("MIST0264", 37), ("MIST0264", 38)],
+            refused.Select(found => (found.Number.Value, Assert.IsType<SourceRange>(found.Location).Offset)).Order());
     }
 
     [Fact]

@@ -105,10 +105,10 @@ internal sealed partial class ThisTiers
         {
             var demand = node switch
             {
-                AssignmentExpression assignment when Deconstructions.Pairs(assignment).Any(pair => IsOwnedPath(pair.Target, receiver) || Sets(pair.Target, receiver)) => ThisTier.Borrowed,
-                CompoundAssignmentExpression compound when IsOwnedPath(compound.Target, receiver) || Sets(compound.Target, receiver) => ThisTier.Borrowed,
-                SwapExpression or ReplaceExpression when Exchanges.Written(node).Any(written => IsOwnedPath(written, receiver)) => ThisTier.Borrowed,
-                LocalDeclarationStatement declaration when RefBound(declaration) is { } bound && IsOwnedPath(bound, receiver) => ThisTier.Borrowed,
+                AssignmentExpression assignment when Deconstructions.Pairs(assignment).Any(pair => IsOwnedPath(pair.Target, receiver) || Sets(pair.Target, receiver) || WritesSelf(pair.Target, receiver)) => ThisTier.Borrowed,
+                CompoundAssignmentExpression compound when IsOwnedPath(compound.Target, receiver) || Sets(compound.Target, receiver) || WritesSelf(compound.Target, receiver) => ThisTier.Borrowed,
+                SwapExpression or ReplaceExpression when Exchanges.Written(node).Any(written => IsOwnedPath(written, receiver) || WritesSelf(written, receiver)) => ThisTier.Borrowed,
+                LocalDeclarationStatement declaration when RefBound(declaration) is { } bound && (IsOwnedPath(bound, receiver) || WritesSelf(bound, receiver)) => ThisTier.Borrowed,
                 LocalDeclarationStatement declaration when method.DeclaredThisTier is null && DeclaredLease(declaration, receiver) is { } leased => leased,
                 InvocationExpression { Method: { } callee } invocation when(invocation.Receiver is MemberAccessExpression { Receiver: var self } && IsSelf(self, receiver)) || IsImplicit(invocation)
                     => Max(DropsReceiver(callee) ? ThisTier.Owned : Required(callee, receiver?.Type ?? method.DeclaringType), Lent(invocation, receiver)),
@@ -177,8 +177,7 @@ internal sealed partial class ThisTiers
 
     private static bool GivesSelf(Expression value, LocalVariable? receiver, LocalDemands locals)
     {
-        return OwnedSlots.IsOwnedValue(value.Type) && !OwnedDestinations.UnclonableOnlyThroughRefusedFields(value.Type, OwnedSlots.Clones)
-            && CopiesSelf(value, receiver, locals, new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance));
+        return OwnedSlots.IsOwnedValue(value.Type) && CopiesSelf(value, receiver, locals, new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance));
     }
 
     private static bool CopiesSelf(Expression value, LocalVariable? receiver, LocalDemands locals, HashSet<LocalVariable> seen)
@@ -226,6 +225,12 @@ internal sealed partial class ThisTiers
             IndexExpression { Indexer.Setter: not null, Receiver: var holder } => IsSelf(holder, receiver) || SetsPath(holder, receiver),
             _ => false,
         };
+    }
+
+    private static bool WritesSelf(Expression target, LocalVariable? receiver)
+    {
+        var written = OwnershipAnalyzer.Unwrapped(target);
+        return IsSelf(written, receiver) && IsValue(Requirement.Unrefined(written.Type));
     }
 
     private static bool SetsPath(Expression holder, LocalVariable? receiver)
@@ -642,11 +647,6 @@ internal sealed partial class ThisTiers
 
     public static ThisTier Declared(LocalVariable local)
     {
-        if(DeclarationTiers.RefusesParameter(local, OwnedSlots.Clones))
-        {
-            return ThisTier.Owned;
-        }
-
         return DeclarationTiers.Honoured(local, OwnedSlots.Clones) switch
         {
             OwnershipKind.Owned => ThisTier.Owned,

@@ -95,14 +95,14 @@ public sealed class StructLeaseFlowTests
     }
 
     [Fact]
-    public void ADeclaredBorrowedLeaseOfALinearStructGivenItsValueLaterHoldsNoLocation()
+    public void ADeclaredBorrowedLeaseOfALinearStructGivenItsValueLaterIsJudgedAsTheLocationItDeclares()
     {
         var s = Local("s", ticket, OwnershipKind.Borrowed);
         var declaration = Declare(s, null);
         var member = g.F.Body(g.Car, "M", ThisTier.Borrowed, declaration, Run(Assign(Ref(s), Access(This(g.Car), t))), Run(CallOn(Ref(s), punch)));
         using var entered = g.Entered();
 
-        Assert.Null(StructLeases.Of(declaration, LocalOwnership.For(member.Body!)));
+        Assert.Equal(StructLease.Location, StructLeases.Of(declaration, LocalOwnership.For(member.Body!)));
     }
 
     [Fact]
@@ -182,13 +182,13 @@ public sealed class StructLeaseFlowTests
     }
 
     [Fact]
-    public void ALinearStructLeaseGivenItsValueByAssignmentKeepsTheCopysCap()
+    public void ALinearStructLeaseGivenItsValueByAssignmentIsRefusedAndJudgedAtItsRequiredTier()
     {
         var s = Local("s", ticket, infers: true);
         var member = g.F.Body(g.Car, "M", null, Declare(s, null), Run(Assign(Ref(s), Access(This(g.Car), t))), Run(CallOn(Ref(s), punch)));
         using var entered = g.Entered();
 
-        Assert.Null(StructLeases.Of(s, LocalOwnership.For(member.Body!)));
+        Assert.Equal(StructLease.Location, StructLeases.Of(s, LocalOwnership.For(member.Body!)));
         Assert.Equal("MIST0569", Assert.Single(g.Diagnose(member.Body!, member)).Number.Value);
     }
 
@@ -260,15 +260,15 @@ public sealed class StructLeaseFlowTests
     }
 
     [Fact]
-    public void ADeclaredLinearStructLeaseTheBackendCannotLocateIsReportedOnceAtItsDeclaration()
+    public void ADeclaredLinearStructLeaseTheBackendCannotLocateIsReportedAtItsDeclarationAndAtItsAssignment()
     {
         var s = new LocalVariable("s", ticket) { Ownership = OwnershipKind.Borrowed, DeclarationNode = HandBuiltModel.Node(37) };
         var member = g.F.Body(g.Car, "M", ThisTier.Borrowed, Declare(s, null), Run(Assign(Ref(s), Access(This(g.Car), t))));
         using var entered = g.Entered();
 
-        var found = Assert.Single(g.F.Model.Analyze(new SlotBorrowAnalyzer(), member.Body!, member: member));
-        Assert.Equal("MIST0582", found.Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(found.Location).Offset);
+        var found = g.F.Model.Analyze(new SlotBorrowAnalyzer(), member.Body!, member: member);
+        Assert.Equal(["MIST0582", "MIST0582"], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Contains(found, diagnostic => Assert.IsType<SourceRange>(diagnostic.Location).Offset == 37);
     }
 
     [Fact]

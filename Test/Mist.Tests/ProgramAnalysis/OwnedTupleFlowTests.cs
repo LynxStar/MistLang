@@ -180,31 +180,31 @@ public sealed class OwnedTupleFlowTests
     }
 
     [Theory]
-    [InlineData("a tuple literal", true)]
-    [InlineData("a split tuple literal", false)]
-    [InlineData("a literal a written declaration refuses", false)]
-    [InlineData("a typed local", true)]
-    [InlineData("an argument to a Mist parameter of the tuple type", false)]
-    [InlineData("an argument to a constructor parameter of the tuple type", false)]
-    [InlineData("an argument to a .NET parameter of the tuple type", true)]
-    [InlineData("an argument to a generic parameter", true)]
-    [InlineData("a lambda's return", true)]
-    [InlineData("a return in a local function with no tier position", true)]
-    public void ATupleHoldingALinearValueIsRefusedWhereItWouldExist(string site, bool reported)
+    [InlineData("a tuple literal", 1)]
+    [InlineData("a split tuple literal", 0)]
+    [InlineData("a literal a written declaration refuses", 1)]
+    [InlineData("a typed local", 2)]
+    [InlineData("an argument to a Mist parameter of the tuple type", 1)]
+    [InlineData("an argument to a constructor parameter of the tuple type", 1)]
+    [InlineData("an argument to a .NET parameter of the tuple type", 1)]
+    [InlineData("an argument to a generic parameter", 1)]
+    [InlineData("a lambda's return", 1)]
+    [InlineData("a return in a local function with no tier position", 2)]
+    public void ATupleHoldingALinearValueIsRefusedWhereItWouldExist(string site, int reports)
     {
         var ticketed = Tuple(f.Int32, f.Ticket);
         var literal = Literal(ticketed, One(), New(f.Ticket));
 
         var found = f.Model.Analyze(new TupleDisciplineAnalyzer(), HandBuiltModel.Block(Holding(site, ticketed, literal)));
 
-        Assert.Equal(reported ? ["MIST0567"] : [], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal(Enumerable.Repeat("MIST0567", reports), found.Select(diagnostic => diagnostic.Number.Value));
         var holder = site switch
         {
             "a typed local" => "local 't'",
             "a return in a local function with no tier position" => "the result of 'Make'",
             _ => "a tuple literal",
         };
-        Assert.True(!reported || found[0].Message.Contains(holder, StringComparison.Ordinal));
+        Assert.True(reports == 0 || found[0].Message.Contains(holder, StringComparison.Ordinal));
     }
 
     [Theory]
@@ -213,15 +213,15 @@ public sealed class OwnedTupleFlowTests
     [InlineData("relevant", "an argument to a generic parameter")]
     [InlineData("relevant", "a lambda's return")]
     [InlineData("relevant", "a local function's return")]
-    public void ATupleHoldingAnAffineOrRelevantValueIsRefusedOnce(string discipline, string site)
+    public void ATupleHoldingAnAffineOrRelevantValueIsRefused(string discipline, string site)
     {
         var held = discipline == "affine" ? f.Pass : Class("Note", new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant });
         var tuple = Tuple(f.Int32, held);
 
-        var diagnostic = Assert.Single(f.Model.Analyze(new TupleDisciplineAnalyzer(), HandBuiltModel.Block(Holding(site, tuple, Literal(tuple, One(), New(held))))));
+        var found = f.Model.Analyze(new TupleDisciplineAnalyzer(), HandBuiltModel.Block(Holding(site, tuple, Literal(tuple, One(), New(held)))));
 
-        Assert.Equal("MIST0567", diagnostic.Number.Value);
-        Assert.Contains($"whose discipline is {discipline} in {(site == "a local function's return" ? "the result of 'Make'" : "a tuple literal")}", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Equal(Enumerable.Repeat("MIST0567", site == "a local function's return" ? 2 : 1), found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Contains(found, diagnostic => diagnostic.Message.Contains($"whose discipline is {discipline} in a tuple literal", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -260,15 +260,17 @@ public sealed class OwnedTupleFlowTests
     }
 
     [Fact]
-    public void ATupleLiteralItsTypeRefusesMovesNothing()
+    public void ATupleLiteralItsTypeRefusesStillMovesWhatItHolds()
     {
         var e = Local("e", f.Engine, OwnershipKind.Owned);
         var counter = Local("c", f.Counter);
         var mixed = Tuple(f.Engine, f.Counter);
 
-        Assert.Empty(Analyze(
+        var found = Analyze(
             Declare(e, New(f.Engine)), Declare(counter, New(f.Counter)), Declare(new LocalVariable("t", mixed), Literal(mixed, Ref(e), Ref(counter))),
-            Run(Pass(Keep(), Ref(e)))));
+            Run(Pass(Keep(), Ref(e))));
+
+        Assert.Equal(["MIST0227"], found.Select(diagnostic => diagnostic.Number.Value));
     }
 
     private Statement Holding(string site, TupleType tuple, TupleLiteralExpression literal)

@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
@@ -17,11 +16,8 @@ internal sealed record ReadingLease(string Lease, string Tier);
 /// The writes through a reference that a <c>frozen</c> or <c>readonly ref</c> lease forbids (ownership-system: a reading lease
 /// changes nothing it lends): a store, a compound assignment or increment, an exchange operand and a writable <c>ref</c> to a
 /// field at any depth below the lease. A path is followed from the field written to the binding it starts at, through a view
-/// (<see cref="LeaseViews"/>) to the value it names, and through a writable <c>ref</c> local to the binding it aliases unless
-/// binding that alias is itself refused (MIST0208). What another rule answers is left to it: the tier of <c>this</c>, which a
-/// write through a view of it raises (MIST0232), a setter (MIST0231), a slot borrow (MIST0576), a store through a
-/// <c>readonly ref</c> parameter (MIST0252), a candidate local whose inference failed (MIST0569), and an exchange of an owned
-/// value, whose operands must be owning slots.
+/// (<see cref="LeaseViews"/>) to the value it names, and through a writable <c>ref</c> local to the binding it aliases. A
+/// store through a <c>readonly ref</c> parameter is MIST0252's: that parameter is no lease.
 /// </summary>
 internal sealed class LeaseWrites
 {
@@ -38,7 +34,7 @@ internal sealed class LeaseWrites
         views = new LeaseViews(BodyWalker.DescendantsAndSelf(root), locals.IsView);
     }
 
-    public static IEnumerable<LeaseWrite> Of(object node, object? member, CloneDerivation clones)
+    public static IEnumerable<LeaseWrite> Of(object node, object? member, CloneDerivation _)
     {
         switch(node)
         {
@@ -46,7 +42,7 @@ internal sealed class LeaseWrites
                 var take = Exchanges.TakeOf(assignment) is not null;
                 foreach(var (target, _) in Deconstructions.Pairs(assignment))
                 {
-                    if(!(take && OwnedTypes.IsOwnedValue(target.Type, clones)) && !StoreOnReadonlyParameter(target))
+                    if(!StoreOnReadonlyParameter(target))
                     {
                         yield return new LeaseWrite(target, take ? "take into" : "assign to");
                     }
@@ -66,7 +62,7 @@ internal sealed class LeaseWrites
                     _ => "replace",
                 };
 
-                foreach(var written in Exchanges.Written(node).Where(written => !OwnedTypes.IsOwnedValue(written.Type, clones) && !StoreOnReadonlyParameter(written)))
+                foreach(var written in Exchanges.Written(node).Where(written => !StoreOnReadonlyParameter(written)))
                 {
                     yield return new LeaseWrite(written, action);
                 }
@@ -82,7 +78,7 @@ internal sealed class LeaseWrites
                 break;
 
             case InvocationExpression { Parameters: { } parameters } call:
-                foreach(var argument in Lent(call.Arguments, parameters, call.Signature))
+                foreach(var argument in Lent(call.Arguments, parameters))
                 {
                     yield return argument;
                 }
@@ -90,7 +86,7 @@ internal sealed class LeaseWrites
                 break;
 
             case NewExpression { Constructor: { } constructor } creation:
-                foreach(var argument in Lent(creation.Arguments, constructor.ParametersList, constructor))
+                foreach(var argument in Lent(creation.Arguments, constructor.ParametersList))
                 {
                     yield return argument;
                 }
@@ -106,7 +102,7 @@ internal sealed class LeaseWrites
 
     private ReadingLease? Held(LocalVariable local)
     {
-        if(locals.IsReceiver(local) || ThisPlaces.OriginOf(local) is not null || !OwnedTypes.IsOwnedType(local.Type, OwnedSlots.Clones))
+        if(!OwnedTypes.IsOwnedType(local.Type, OwnedSlots.Clones))
         {
             return null;
         }
@@ -124,16 +120,15 @@ internal sealed class LeaseWrites
     private Expression? Aliased(LocalVariable local, LocalReferenceExpression reference)
     {
         return local is { IsRef: true, IsReadonly: false, Parameter: null } && RefAliases.Of(reference, root).ToList() is [{ Root: LocalReferenceExpression aliased, Path.Length: 0 }]
-            && PositionDecision.ReadonlyReference(aliased) is null
             ? aliased
             : null;
     }
 
-    private static IEnumerable<LeaseWrite> Lent(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, Method? callee)
+    private static IEnumerable<LeaseWrite> Lent(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters)
     {
         for(var i = 0; i < arguments.Count && i < parameters.Count; i++)
         {
-            if(PositionDecision.WritableArgument(parameters[i].Modifier) is not null && !SlotBorrowArguments.IsSlotBorrow(parameters[i], callee))
+            if(PositionDecision.WritableArgument(parameters[i].Modifier) is not null)
             {
                 yield return new LeaseWrite(arguments[i], "take a writable ref to");
             }

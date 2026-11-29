@@ -67,9 +67,7 @@ internal sealed partial class OwnershipFlow
 
     private State BindValue(State state, LocalVariable local, Expression? source, object fresh, bool assignment = false, State? from = null)
     {
-        var places = source is null || TakesLease(local, source) || TakesThroughAlias(local, source)
-            ? []
-            : OwnershipAnalyzer.Selected(source).Where(leaf => !refused.Contains(leaf)).SelectMany(LocalOwnership.Sources).Distinct().ToList();
+        var places = source is null || TakesThroughAlias(local, source) ? [] : OwnershipAnalyzer.Selected(source).SelectMany(LocalOwnership.Sources).Distinct().ToList();
 
         var values = places.Count == 0
             ? ImmutableHashSet.Create(fresh)
@@ -90,24 +88,11 @@ internal sealed partial class OwnershipFlow
         return Forget(state, local) with { Values = state.Values.SetItem(Place.Of(local), values) };
     }
 
-    private bool TakesLease(LocalVariable local, Expression source)
-    {
-        var leaves = locals.Selected(source).ToList();
-        return !local.IsRef && !LocalOwnership.IsCandidate(local) && Honoured(local) == OwnershipKind.Owned && OwnedSlots.IsOwnedValue(source.Type) && leaves.Count > 0
-            && leaves.All(leaf => OwnershipAnalyzer.Unwrapped(leaf) is LocalReferenceExpression { Local: var lent } && DeclaredLease(lent));
-    }
-
     private bool TakesThroughAlias(LocalVariable local, Expression source)
     {
         var leaves = locals.Selected(source).ToList();
         return !local.IsRef && Honoured(local) == OwnershipKind.Owned && leaves.Count > 0
             && leaves.All(leaf => OwnershipAnalyzer.Unwrapped(leaf) is LocalReferenceExpression { Local.IsRef: true });
-    }
-
-    private bool DeclaredLease(LocalVariable local)
-    {
-        return LocalOwnership.IsClauseLease(local)
-            || (local is { IsRef: false } && local.Parameter is not { Modifier.IsRef: true } && !IsSelf(local) && Honoured(local) is OwnershipKind.Frozen or OwnershipKind.Borrowed);
     }
 
     private static State WriteReference(State state, Place storage, ImmutableHashSet<object> values, HashSet<Place> visiting)
@@ -145,7 +130,7 @@ internal sealed partial class OwnershipFlow
 
         var values = ValuesOf(state.Values, place);
         var active = state.Installed.Values.SelectMany(installed => installed).ToImmutableHashSet();
-        var pinned = values.Where(value => !active.Contains(value) && value is not LocalVariable { IsContextBound: true } && !(value is LocalVariable local && NonOwningKind(local) is not null)).ToImmutableHashSet();
+        var pinned = values.Where(value => !active.Contains(value) && !(value is LocalVariable local && NonOwningKind(local) is not null)).ToImmutableHashSet();
 
         object pin(object value)
         {

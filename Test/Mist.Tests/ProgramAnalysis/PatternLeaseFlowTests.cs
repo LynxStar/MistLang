@@ -68,7 +68,7 @@ public sealed class PatternLeaseFlowTests
     [Theory]
     [InlineData("a nested pattern lease")]
     [InlineData("a declared copy of the pattern lease")]
-    public void MovingTheLenderWhileALeaseOfItsPatternLeaseIsLiveIsRefusedOnceAtTheMove(string shape)
+    public void MovingTheLenderWhileALeaseOfItsPatternLeaseIsLiveIsRefusedAtTheMove(string shape)
     {
         var x = Local("x", f.Engine, OwnershipKind.Owned);
         var a = Local("a", f.Engine, infers: true);
@@ -76,10 +76,10 @@ public sealed class PatternLeaseFlowTests
         Statement[] inner = [Run(Pass(take, Ref(x, 37))), Run(CallOn(Ref(b), look))];
         var outer = shape == "a nested pattern lease" ? Test(Ref(x), a, Test(Ref(a), b, inner)) : Test(Ref(x), a, [Declare(b, Ref(a)), .. inner]);
 
-        var refused = Assert.Single(Everything(Declare(x, New(f.Engine)), outer));
+        var refused = Everything(Declare(x, New(f.Engine)), outer);
 
-        Assert.Equal("MIST0229", refused.Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+        Assert.Equal(2, refused.Count);
+        Assert.All(refused, diagnostic => Assert.Equal(("MIST0229", 37), (diagnostic.Number.Value, Assert.IsType<SourceRange>(diagnostic.Location).Offset)));
     }
 
     [Fact]
@@ -115,15 +115,16 @@ public sealed class PatternLeaseFlowTests
     }
 
     [Fact]
-    public void HandingOnAPatternVariableOfAFieldLeaseIsOneMoveOutOfTheField()
+    public void HandingOnAPatternVariableOfAFieldLeaseIsAMoveOutOfTheFieldAndAnUnownedSource()
     {
         var b = Bound(Parameter("b", f.Rig, OwnershipKind.Borrowed));
         var x = Local("x", f.Engine, infers: true);
         var r = Local("r", f.Engine, infers: true);
 
-        var refused = Assert.Single(Everything(Declare(x, Access(Ref(b), f.First)), Test(Ref(x), r, Run(Pass(take, Ref(r, 37))))));
+        var found = Everything(Declare(x, Access(Ref(b), f.First)), Test(Ref(x), r, Run(Pass(take, Ref(r, 37)))));
 
-        Assert.Equal("MIST0584", refused.Number.Value);
+        Assert.Equal(["MIST0584", "MIST0264"], found.Select(diagnostic => diagnostic.Number.Value));
+        var refused = found[0];
         Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
     }
 
@@ -247,7 +248,10 @@ public sealed class PatternLeaseFlowTests
         var t = Local("t", f.Engine, infers: true);
         var exchange = Declare(Local("old", f.Engine, OwnershipKind.Owned), new ReplaceExpression(HandBuiltModel.Node(), Access(Ref(c), f.First), New(f.Engine), f.Engine));
 
-        var refused = Assert.Single(Everything(Declare(b, New(f.Rig)), Test(Access(Ref(b), f.First), t, Test(Ref(b, 37), c, exchange), Run(CallOn(Ref(t), look)))));
+        var found = Everything(Declare(b, New(f.Rig)), Test(Access(Ref(b), f.First), t, Test(Ref(b, 37), c, exchange), Run(CallOn(Ref(t), look))));
+
+        Assert.Equal(["MIST0234", "MIST0229"], found.Select(diagnostic => diagnostic.Number.Value));
+        var refused = found[0];
 
         Assert.Equal("MIST0234", refused.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);

@@ -25,7 +25,6 @@ internal sealed partial class LocalOwnership
     private readonly HashSet<LocalVariable> owners = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, (Expression Site, Expression? Initializer)> failures = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> unproven = new(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<LocalVariable> quiet = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> narrowed = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> named = new(ReferenceEqualityComparer.Instance);
     private readonly LocalDemands? demands;
@@ -121,11 +120,7 @@ internal sealed partial class LocalOwnership
 
         foreach(var local in candidates)
         {
-            if(SourceRefused(local, new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance)))
-            {
-                _ = quiet.Add(local);
-            }
-            else if(demands.ValuesOf(local).SelectMany(value => Leaves(value, local)).FirstOrDefault(leaf => Ungranted(leaf, [])) is { } ungranted)
+            if(demands.ValuesOf(local).SelectMany(value => Leaves(value, local)).FirstOrDefault(leaf => Ungranted(leaf, [])) is { } ungranted)
             {
                 failures[local] = (demands.ValuesOf(local).First(value => Leaves(value, local).Contains(ungranted)), ungranted);
             }
@@ -137,32 +132,16 @@ internal sealed partial class LocalOwnership
             else if(inferred[local] > ThisTier.None && inferred[local] < required[local]
                 && demands.UsesOf(local).FirstOrDefault(use => use.Tier > ThisTier.ReadonlyRef) is { Site: { } site })
             {
-                if(Destined(local))
-                {
-                    continue;
-                }
-
-                if(member is Method { DeclaredThisTier: { } declared } && declared < ThisTier.Borrowed && StandsForThis(local, []))
-                {
-                    _ = quiet.Add(local);
-                }
-                else
-                {
-                    failures[local] = (site, null);
-                }
+                failures[local] = (site, null);
             }
             else if(inferred[local] == ThisTier.None && Unowned(local) is var (value, leaf))
             {
                 failures[local] = (value, null);
                 unproven[local] = leaf;
             }
-            else if(inferred[local] == ThisTier.None)
-            {
-                _ = quiet.Add(local);
-            }
         }
 
-        foreach(var local in failures.Keys.Concat(quiet))
+        foreach(var local in failures.Keys)
         {
             inferred[local] = required[local] > ThisTier.ReadonlyRef ? required[local] : ThisTier.ReadonlyRef;
         }
@@ -204,7 +183,7 @@ internal sealed partial class LocalOwnership
 
     public bool Failed(LocalVariable local)
     {
-        return failures.ContainsKey(local) || quiet.Contains(local);
+        return failures.ContainsKey(local);
     }
 
     public ThisTier Of(LocalVariable local)
@@ -344,7 +323,6 @@ internal sealed partial class LocalOwnership
         return Least(expression, leaf => leaf switch
         {
             CloneExpression { IsPending: true } clone => Applies(clone) ? ThisTier.Owned : Held(clone.Source, lending),
-            _ when ClrBoundary.RefusedResult(leaf, OwnedSlots.Clones) => ThisTier.Owned,
             ThisExpression => self,
             FieldReferenceExpression { Field: var field } when lending && OwnedSlots.IsOwned(field, field.DeclaringType)
                 && (OwnedSlots.IsOwnedValue(leaf.Type) || Origins.IsUnchangeable(leaf.Type)) => ThisTier.Owned,
@@ -386,9 +364,8 @@ internal sealed partial class LocalOwnership
             CloneExpression clone => !clone.IsPending,
             DefaultExpression or ReplaceExpression or TupleLiteralExpression => true,
             CastExpression or ImplicitConversionExpression when CallArguments.Of(leaf, OwnedSlots.Clones) is [{ Converted: true }] => true,
-            InvocationExpression call => CloneCalls.YieldsOwned(call) || (call.Signature is { } signature && DeclarationTiers.GivesOwned(signature))
-                || ClrBoundary.RefusedResult(call, OwnedSlots.Clones),
-            _ => ClrBoundary.RefusedResult(leaf, OwnedSlots.Clones),
+            InvocationExpression call => CloneCalls.YieldsOwned(call) || (call.Signature is { } signature && DeclarationTiers.GivesOwned(signature)),
+            _ => false,
         };
     }
 
@@ -618,7 +595,7 @@ internal sealed partial class LocalOwnership
         {
             foreach(var leaf in Leaves(value, local))
             {
-                if(SourceOf(leaf) == ThisTier.None && !RefusedAtSource(leaf))
+                if(SourceOf(leaf) == ThisTier.None)
                 {
                     return (value, leaf);
                 }
@@ -626,25 +603,6 @@ internal sealed partial class LocalOwnership
         }
 
         return null;
-    }
-
-    private bool RefusedAtSource(Expression leaf)
-    {
-        return leaf switch
-        {
-            _ when !OwnedTypes.IsOwnedType(leaf.Type, OwnedSlots.Clones) => true,
-            LocalReferenceExpression { Local: var bound } when narrowed.TryGetValue(bound, out var scrutinee)
-                => HandOuts.Unproven(scrutinee.Type, bound.Type, OwnedSlots.Clones, interner: null),
-            MemberAccessExpression { Member: PropertyResult } or PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression => true,
-            InvocationExpression { Method: null } or ErrorExpression or UnresolvedExpression or AssignmentExpression { IsCoalescing: true } => true,
-            InvocationExpression call when FlowGraphs.Shared.RefusesClosing(call.Node) => true,
-            InvocationExpression awaited when TaskSources.AwaitsRefused(awaited) => true,
-            InvocationExpression { Signature: { } refused } when DeclarationTiers.RefusesRefReturn(refused) => true,
-            LocalReferenceExpression { Local: var local } => DeclarationTiers.RefusesParameter(local, OwnedSlots.Clones) || quiet.Contains(local) || refusedSources.Contains(local),
-            FieldReferenceExpression { Field: var field } => Undeclarable(field),
-            MemberAccessExpression { Member: FieldResult { Field: var field } } => Undeclarable(field),
-            _ => false,
-        };
     }
 
     public bool IsPatternVariable(LocalVariable local)
@@ -655,11 +613,6 @@ internal sealed partial class LocalOwnership
     public static IEnumerable<(LocalVariable Binding, Expression Scrutinee)> Narrowings(IEnumerable<object> nodes)
     {
         return PatternBindings.Sites(nodes).Where(site => site is { Nested: false, Pattern: TypeTestPattern }).Select(site => (site.Binding, site.Scrutinee));
-    }
-
-    private static bool Undeclarable(Field field)
-    {
-        return field.Modifiers.IsStatic || field.DeclaringType is not { } declaring || !OwnedTypes.IsOwnedType(declaring, OwnedSlots.Clones);
     }
 
     private bool Ungranted(Expression leaf, HashSet<LocalVariable> visiting)

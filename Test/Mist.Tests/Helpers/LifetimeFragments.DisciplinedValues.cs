@@ -79,7 +79,7 @@ internal sealed partial class LifetimeFragments
             }
         }
 
-        new OwnershipFlow(context, new ThisTiers(), declarations, WithScopes.Of(body, self), parents, owning: null, self: self)
+        new OwnershipFlow(context, new ThisTiers(), declarations, WithScopes.Of(body, self), parents, self: self)
             .Judge(FlowGraphBuilder.Build(body), OwnershipFlow.Nothing);
         return diagnostics.ToImmutableArray();
     }

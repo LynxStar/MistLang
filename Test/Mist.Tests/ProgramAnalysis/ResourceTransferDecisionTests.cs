@@ -81,10 +81,10 @@ public sealed class ResourceTransferDecisionTests
 
     [Theory]
     [MemberData(nameof(ArrayElementCases))]
-    public void AnArrayGivesALinearOrAffineElementThatIsNoRefStructItsDisciplineRefusal(string shape, SubstructuralDiscipline discipline)
+    public void AnArrayGivesALinearOrAffineElementItsDisciplineRefusal(string shape, SubstructuralDiscipline discipline)
     {
         var element = shape == "type-parameter" ? Constrained(discipline) : f.DisciplinedValue(shape, discipline);
-        var refused = discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine && shape != "ref-struct";
+        var refused = discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine;
 
         var decided = OwnedTypeArguments.Element(element, ElementPosition.ArrayElement, new CloneDerivation([]));
 

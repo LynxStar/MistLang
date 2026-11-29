@@ -103,7 +103,7 @@ public sealed class CallerSlotExchangeTests
     }
 
     [Fact]
-    public void ASwapOfAHolderWithAFieldOfItsInferredPatternVariableIsRefusedOnce()
+    public void ASwapOfAHolderWithAFieldOfItsInferredPatternVariableIsRefusedByTheExchangeAndItsTier()
     {
         var x = Local("x", optional, OwnershipKind.Owned);
         var n = Local("n", node, infers: true);
@@ -111,10 +111,10 @@ public sealed class CallerSlotExchangeTests
         var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(x), new TypeTestPattern(HandBuiltModel.Node(), node, n), f.Model.Type("Boolean"));
         var member = f.Body(car, "M", ThisTier.Borrowed, Declare(x, New(node)), new IfStatement(test, HandBuiltModel.Block(Run(swap)), null));
 
-        var refused = Assert.Single(Everything(member));
+        var refused = Everything(member);
 
-        Assert.Equal("MIST0583", refused.Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+        Assert.Equal(["MIST0583", "MIST0229", "MIST0229", "MIST0569"], refused.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused[0].Location).Offset);
     }
 
     private IReadOnlyList<Diagnostic> Everything(Method member)

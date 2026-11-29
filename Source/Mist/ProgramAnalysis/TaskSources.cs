@@ -26,12 +26,6 @@ internal static class TaskSources
         };
     }
 
-    public static bool AwaitsRefused(Expression leaf)
-    {
-        return OwnershipAnalyzer.Unwrapped(leaf) is InvocationExpression { Method: { } drop } awaited && TaskResult.IsDrop(drop)
-            && TaskResult.Dropped(awaited) is { } task && AsyncResults.RefusesTask(task.Type, OwnedSlots.Clones);
-    }
-
     public static bool Consumed(Expression leaf)
     {
         return OwnershipAnalyzer.Unwrapped(leaf) is InvocationExpression { Method: { } drop } && TaskResult.IsDrop(drop)

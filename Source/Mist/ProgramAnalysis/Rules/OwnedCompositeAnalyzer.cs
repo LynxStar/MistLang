@@ -9,8 +9,7 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// A generic alias's closing is recorded with only the arguments it closed, so its expansion is judged at the closing,
-/// and only when the alias's own body is clean, which was judged where it was written.
+/// A generic alias's closing is recorded with only the arguments it closed, so its expansion is judged at the closing.
 /// </summary>
 internal sealed class OwnedCompositeAnalyzer : IProgramAnalyzer
 {
@@ -36,7 +35,7 @@ internal sealed class OwnedCompositeAnalyzer : IProgramAnalyzer
         foreach(var closing in closures.Closings.Concat(closures.OpenClosings))
         {
             if(!aliases.TryGetValue(closing.Parameter, out var alias) || alias.AliasedType is not { } aliased || !judged.Add((alias, closing.Closing))
-                || !context.IsInSource(closing.Node) || OwnedFieldTypes.CompositeRefusal(aliased, clones) is not null)
+                || !context.IsInSource(closing.Node))
             {
                 continue;
             }
@@ -51,7 +50,7 @@ internal sealed class OwnedCompositeAnalyzer : IProgramAnalyzer
 
         foreach(var node in context.Nodes)
         {
-            if(node is TupleLiteralExpression { IsTargetTyped: false } tuple && OwnedFieldTypes.CompositeRefusal(tuple.Type, clones) is { } refusal)
+            if(node is TupleLiteralExpression tuple && OwnedFieldTypes.CompositeRefusal(tuple.Type, clones) is { } refusal)
             {
                 Report(context, reported, refusal, tuple.Node, [tuple]);
             }

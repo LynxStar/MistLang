@@ -161,12 +161,12 @@ public sealed class SlotBorrowCallSiteTests
     }
 
     [Fact]
-    public void TierAnalysisLeavesAFieldLentBySlotBorrowToTheSlotRule()
+    public void TierAnalysisJudgesAFieldLentBySlotBorrowAsAnyBorrowedLend()
     {
         var c = Bound(Tiered("c", session, OwnershipKind.Frozen));
         var peek = Static("Peek", f.Void, Tiered("b", session, OwnershipKind.Borrowed));
 
-        Assert.Empty(f.Model.Analyze(new TierAnalyzer(), HandBuiltModel.Block(Run(Lend(rotate, written: true, Access(Ref(c), next, 37))))));
+        Assert.Equal("MIST0230", Assert.Single(f.Model.Analyze(new TierAnalyzer(), HandBuiltModel.Block(Run(Lend(rotate, written: true, Access(Ref(c), next, 37)))))).Number.Value);
         Assert.Contains(
             f.Model.Analyze(new TierAnalyzer(), HandBuiltModel.Block(Run(Lend(peek, written: false, Access(Ref(c), next, 37))))),
             found => Assert.IsType<SourceRange>(found.Location).Offset == 37);

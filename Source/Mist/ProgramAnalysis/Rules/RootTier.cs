@@ -18,7 +18,7 @@ internal enum RootTier
 /// The tier a root of flow state is held at (ownership-v3 Requirement 7): the one answer the flow's leases, holds and pins
 /// read. A <c>borrowed ref</c> parameter is a lease of a slot; an inferred local is the tier inference chose, a copied loan
 /// below frozen included; a declared lease its keyword; <c>this</c> the member's own tier; an owned binding, candidate or
-/// single-holder local owned; a context clause binding of an owned value borrowed, the lease its caller's installation lends. A candidate inference failed holds nothing, and a root with none of these is no root.
+/// single-holder local owned; a context clause binding of an owned value borrowed, the lease its caller's installation lends. A root with none of these is no root.
 /// </summary>
 internal static class RootTiers
 {
@@ -27,11 +27,6 @@ internal static class RootTiers
         if(local.Parameter is { Modifier: { IsRef: true, Ownership: OwnershipKind.Borrowed } })
         {
             return RootTier.SlotLease;
-        }
-
-        if(locals.Failed(local))
-        {
-            return null;
         }
 
         if(ThisPlaces.OriginOf(local) is var (member, body))

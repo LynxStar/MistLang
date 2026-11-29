@@ -37,8 +37,7 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
                     new NameValue(site.Parameter.Name), new NameValue(OwnershipFlow.Spelled(location) ?? "the argument"));
             }
 
-            if(site.ParameterType is { } parameterType && StorageLocations.NotALocation(location) is null
-                && SlotBorrowArguments.DeclaredType(location) is var declared && Judged(declared) && Judged(parameterType)
+            if(site.ParameterType is { } parameterType && SlotBorrowArguments.DeclaredType(location) is var declared
                 && SlotBorrowArguments.TypeDiffers(declared, parameterType))
             {
                 context.Report(
@@ -58,12 +57,13 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
             }
         }
 
-        JudgeLends(context, JudgeDeclarations(context, tiers), tiers);
+        JudgeDeclarations(context, tiers);
+        JudgeLends(context, tiers);
     }
 
-    private static HashSet<LocalVariable> JudgeDeclarations(AnalysisContext context, ThisTiers tiers)
+    private static void JudgeDeclarations(AnalysisContext context, ThisTiers tiers)
     {
-        var members = context.Types.OfType<MemberType>().Where(type => type is not ConcreteType { CloneSource: not null }).ToList();
+        var members = context.Types.OfType<MemberType>().ToList();
         var callables = members.SelectMany(type => type.EnumerateDelegates()).Concat(context.Extensions.SelectMany(block => block.MethodsList))
             .Concat(context.Nodes.OfType<LocalFunctionStatement>().Select(local => local.Function));
 
@@ -108,25 +108,18 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
             }
         }
 
-        var refused = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
         var copies = ReceiverSites.PatternCopies(context.Nodes);
-        foreach(var declaration in context.Nodes.OfType<LocalDeclarationStatement>().Where(declaration => StructLeases.IsDeclaredLease(declaration.Local)
-            && (declaration.Initializer is not { } initializer || !FreshLeaves.All(initializer))))
+        foreach(var declaration in context.Nodes.OfType<LocalDeclarationStatement>().Where(declaration => StructLeases.IsDeclaredLease(declaration.Local)))
         {
-            if(LocalOwnership.For(context.RootOf(declaration) ?? declaration) is var ownership && StructLeases.DeclaredCapped(declaration, ownership)
-                && !(ownership.IsCaptured(declaration.Local) && EscapeAnalyzer.Refused(declaration.Local, every: false)))
+            if(StructLeases.DeclaredCapped(declaration, LocalOwnership.For(context.RootOf(declaration) ?? declaration)))
             {
                 ReportLease(context, ProgramAnalysisDiagnostics.LentLocationUnsupported, declaration, "the backend cannot hold the lender's location in this lease");
-                _ = refused.Add(declaration.Local);
             }
             else if(declaration.Initializer is { } lender && ReceiverSites.Copied(lender is CloneExpression { IsPending: true } clone ? clone.Source : lender, copies) is { } copied)
             {
                 ReportLease(context, ProgramAnalysisDiagnostics.LentLocationUnsupported, declaration, copied);
-                _ = refused.Add(declaration.Local);
             }
         }
-
-        return refused;
     }
 
     private static void ReportLease(AnalysisContext context, MistDiagnostic descriptor, LocalDeclarationStatement declaration, string reason)
@@ -145,7 +138,7 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void JudgeLends(AnalysisContext context, HashSet<LocalVariable> refused, ThisTiers tiers)
+    private static void JudgeLends(AnalysisContext context, ThisTiers tiers)
     {
         var narrowed = ReceiverSites.PatternCopies(context.Nodes);
         var cells = new HeldCellLends(context, tiers);
@@ -213,15 +206,15 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
                     JudgeArguments(context, [entry.Value], add.ParametersList, parameterTypes: null, chained: true, narrowed);
                     break;
                 case AssignmentExpression assignment:
-                    foreach(var (target, value) in Deconstructions.Pairs(assignment))
+                    foreach(var (target, _) in Deconstructions.Pairs(assignment))
                     {
-                        ReportAssigned(context, target, value, refused);
+                        ReportAssigned(context, target);
                         JudgeWritten(context, target, "assign to", narrowed);
                     }
 
                     break;
                 case CompoundAssignmentExpression compound:
-                    ReportAssigned(context, compound.Target, value: null, refused);
+                    ReportAssigned(context, compound.Target);
                     JudgeWritten(context, compound.Target, "update", narrowed);
                     break;
                 case SwapExpression or ReplaceExpression:
@@ -273,11 +266,6 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
 
     private static void JudgeReceiver(AnalysisContext context, Expression receiver, Method callee, IReadOnlyDictionary<LocalVariable, Expression> narrowed)
     {
-        if(OwnershipAnalyzer.Refused(context, receiver))
-        {
-            return;
-        }
-
         if(ReceiverSites.Unsupported(receiver, callee, narrowed) is { } unsupported)
         {
             context.Report(
@@ -297,7 +285,7 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
         {
             context.Report(ProgramAnalysisDiagnostics.ReceiverReplaced, target.Node, [target], new EnumValue(action), new NameValue(MemberName(member)));
         }
-        else if(target is not LocalReferenceExpression && ReceiverSites.Copied(target, narrowed) is { } copied)
+        else if(ReceiverSites.Copied(target, narrowed) is { } copied)
         {
             context.Report(
                 ProgramAnalysisDiagnostics.LentLocationUnsupported, target.Node, [target],
@@ -316,16 +304,11 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
         };
     }
 
-    private static void ReportAssigned(AnalysisContext context, Expression target, Expression? value, HashSet<LocalVariable> refused)
+    private static void ReportAssigned(AnalysisContext context, Expression target)
     {
-        if(LentLocationDecision.Assigned(target, value) is { } reason && target is LocalReferenceExpression reference && !refused.Contains(reference.Local))
+        if(LentLocationDecision.Assigned(target) is { } reason && target is LocalReferenceExpression reference)
         {
             context.Report(ProgramAnalysisDiagnostics.LentLocationUnsupported, target.Node, [target], new NameValue(reference.Local.Name), new EnumValue(reason));
         }
-    }
-
-    private static bool Judged(IMistType type)
-    {
-        return type is not ErrorType;
     }
 }

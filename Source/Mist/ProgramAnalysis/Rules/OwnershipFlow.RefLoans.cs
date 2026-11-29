@@ -10,8 +10,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// Live, so nothing moved out of it or installed in it and no lease on it, its holders or anything inside it, judged once
 /// its value is evaluated and at the place its location names, a <c>ref</c> local's referent or a copy's root. A swap moves
 /// neither operand; each location takes a fresh identity, which ends every loan of what it held. A replace's value is stored
-/// as an assignment's is. A location another rule already refuses is left to it: not an operand or readonly, not an
-/// Owning_Slot, a pattern variable's, or <c>this</c>. A <c>ref</c> local lends each location <see cref="RefLoans"/> names.
+/// as an assignment's is. A <c>ref</c> local lends each location <see cref="RefLoans"/> names.
 /// </summary>
 internal sealed partial class OwnershipFlow
 {
@@ -35,11 +34,6 @@ internal sealed partial class OwnershipFlow
 
     private State Exchanged(State state, object node)
     {
-        if(Overlaps(node))
-        {
-            return state;
-        }
-
         if(node is ReplaceExpression { Slot: var slot, Value: var value })
         {
             state = slot is LocalReferenceExpression { Local: var local }
@@ -72,16 +66,11 @@ internal sealed partial class OwnershipFlow
 
     private void JudgeExchange(FlowGraph graph, State state, object node)
     {
-        if(Overlaps(node))
-        {
-            return;
-        }
-
         var live = Live(state, graph, node);
         var call = CallScope(state);
         var taken = Exchanges.Written(node).Where(location => OwnedSlots.IsOwnedValue(location.Type)).ToHashSet(ReferenceEqualityComparer.Instance);
 
-        foreach(var location in taken.Cast<Expression>().Where(location => !RefusedOperand(location)))
+        foreach(var location in taken.Cast<Expression>())
         {
             JudgeExchanged(live, location);
         }
@@ -110,7 +99,7 @@ internal sealed partial class OwnershipFlow
 
     private void JudgeExchanged(State state, Expression location)
     {
-        if(OwnershipAnalyzer.Unwrapped(location) is LocalReferenceExpression { Local.IsContextBound: true } || PlaceOf(location) is not { } place || !Stateful(place) || ThroughRefusedLease(place))
+        if(PlaceOf(location) is not { } place || !Stateful(place))
         {
             return;
         }
@@ -129,11 +118,6 @@ internal sealed partial class OwnershipFlow
 
         if(Lent(state, place, Action.Exchange, evaluated: true) is var (lent, kind))
         {
-            if(kind == Lease.Borrowed && Complained(state, place))
-            {
-                return;
-            }
-
             context.Report(ProgramAnalysisDiagnostics.LeaseViolation, location.Node, [location], new NameValue(lent.Display), new EnumValue(Verb(Action.Exchange)), new EnumValue(Display(kind)), Reading(state, lent, location));
             return;
         }
@@ -142,43 +126,5 @@ internal sealed partial class OwnershipFlow
         {
             _ = JudgeGuardEnds(place, location, Action.Exchange);
         }
-    }
-
-    private static bool Complained(State state, Place place)
-    {
-        return place.AncestorsAndSelf().Any(state.Complained.Contains);
-    }
-
-    private bool RefusedOperand(Expression location)
-    {
-        var current = OwnershipAnalyzer.Unwrapped(location);
-
-        if(ExchangeDecision.NotAnOperand(current) is not null)
-        {
-            return true;
-        }
-
-        while(true)
-        {
-            switch(current)
-            {
-                case MemberAccessExpression { Receiver: var receiver }:
-                    current = OwnershipAnalyzer.Unwrapped(receiver);
-                    continue;
-                case LocalReferenceExpression { Local: { IsRef: true, Parameter: null } alias } when Aliased(alias) is { } referent:
-                    current = OwnershipAnalyzer.Unwrapped(referent);
-                    continue;
-                case ThisExpression when ReferenceEquals(current, OwnershipAnalyzer.Unwrapped(location)):
-                    return true;
-                case LocalReferenceExpression { Local: var root } when(locals.IsPatternVariable(root) && Grant(root) is null) || (locals.IsReceiver(root) && ReferenceEquals(current, OwnershipAnalyzer.Unwrapped(location))):
-                    return true;
-            }
-
-            break;
-        }
-
-        var body = context.RootOf(location);
-        var slot = SlotRoot.Of(location, LocalOwnership.For(body ?? location), tiers, context.MemberOf(location), body);
-        return slot.Silent || OwningSlots.Why(slot) is not null;
     }
 }

@@ -20,7 +20,7 @@ internal sealed record SlotMove(Expression Leaf, string Location, string Action)
 /// read through <see cref="RefAliases"/> so a <c>ref</c> local or call is the location it aliases, and a copy the binder
 /// makes of a bare <c>ref</c> local is a move out of what it aliases. A field reached through a frozen or readonly ref view
 /// is no slot. A local leasing a field never moves it, so a use its tier cannot serve is the move out of that field. A clone moves nothing,
-/// and a value a hand-out or capture rule already refuses is theirs. A type's own <c>Drop()</c> consumes the whole object
+/// and a value a hand-out rule already refuses is theirs. A type's own <c>Drop()</c> consumes the whole object
 /// (9.2), so in its body, outside any closure, a field the type itself declares may leave unless the body also writes it.
 /// </summary>
 internal static class SlotMoves
@@ -30,7 +30,6 @@ internal static class SlotMoves
         var nodes = BodyWalker.DescendantsAndSelf(root).ToList();
         var locals = LocalOwnership.For(root);
         var refused = HandOuts.For(root, context);
-        var captured = HandOuts.Captured(nodes, context);
         var member = context.MemberOf(root) ?? FlowGraphs.Shared.MemberOf(root);
         var drop = member is Method method && OwnershipAnalyzer.IsOwnDrop(method) && ReferenceEquals(method.Body, root) ? method : null;
         var enclosed = drop is null ? [] : Enclosed(nodes);
@@ -42,7 +41,7 @@ internal static class SlotMoves
         {
             foreach(var leaf in locals.Selected(use.Value).Where(judged.Add))
             {
-                var exempt = refused.Contains(leaf) || captured.Contains(leaf) || (drop is not null && !enclosed.Contains(leaf) && Consumable(leaf, drop));
+                var exempt = refused.Contains(leaf) || (drop is not null && !enclosed.Contains(leaf) && Consumable(leaf, drop));
                 var move = exempt ? null : Refusal(Aliased(leaf), use.Kind, root, context.Model.Clones) ?? Through(leaf, use.Kind, leases, locals, root, context.Model.Clones);
                 if(move is not null)
                 {

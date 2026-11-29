@@ -230,7 +230,7 @@ public sealed class SlotSignatureDecisionTests
     }
 
     [Fact]
-    public void AFailedPromise_JudgesNothingAboutItsParameter()
+    public void AFailedPromise_StillJudgesItsParameter()
     {
         var (t, u) = (Owned("T", shape), Owned("U", thing));
         var slot = Declare(shape, "Pick", t, [t], new Parameter("value", t));
@@ -238,7 +238,7 @@ public sealed class SlotSignatureDecisionTests
         t.ConstraintsList.Add(new TypeConstraint(ErrorType.Instance));
         Constrain(u, "IShow", u);
 
-        Assert.Empty(SlotSignatures.Strengthened(slot, filler, TypeSubstitution.Empty, TypeSubstitution.Empty, HandBuiltModel.Node(), built.Interner));
+        Assert.Same(u, Assert.Single(SlotSignatures.Strengthened(slot, filler, TypeSubstitution.Empty, TypeSubstitution.Empty, HandBuiltModel.Node(), built.Interner)).Parameter);
     }
 
     [Fact]

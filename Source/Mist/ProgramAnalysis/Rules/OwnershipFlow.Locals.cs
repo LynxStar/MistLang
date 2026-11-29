@@ -47,7 +47,7 @@ internal sealed partial class OwnershipFlow
 
         foreach(var (target, value, _) in stores)
         {
-            if(target is LocalReferenceExpression { Local: var local } && !StoreRefused(before, target, value))
+            if(target is LocalReferenceExpression { Local: var local })
             {
                 state = Rebound(state, before, local, value, node, coalescing);
             }
@@ -74,21 +74,11 @@ internal sealed partial class OwnershipFlow
         return current;
     }
 
-    private bool StoreRefused(State state, Expression target, Expression value)
-
-    {
-        var owning = OwnedBinding(target);
-        return locals.Selected(value).Where(leaf => !refused.Contains(leaf) && OwnedSlots.IsOwnedValue(leaf.Type)).Any(leaf =>
-            (owning && OwnershipAnalyzer.Unwrapped(leaf) is LocalReferenceExpression { Local: var lease } && NonOwningKind(lease) is "borrowed" or "frozen" or "readonly ref")
-            || Placed(leaf).Any(source => owning ? InstalledHit(state, source) is not null : target is LocalReferenceExpression { Local: var into } && LeavesInstallation(state, into, source)));
-    }
-
     /// <summary>
     /// A lease stored into an Owning_Slot is refused there (<see cref="OwnedDestinations"/>), and an installed value stored into an
     /// Owning_Slot, or into any local declared outside the <c>with</c> block that installed it and not declared a lease, is taken
     /// out of the scope that owns it whatever tier the local is inferred (ownership-v3 Requirement 13.4), the move MIST0479
-    /// refuses; a declared lease is lent the value, and the lifetime rules refuse a use of it once the scope ends. A refused store moves nothing, so
-    /// the local keeps the value it held and a later use of it is not refused a second time.
+    /// refuses; a declared lease is lent the value, and the lifetime rules refuse a use of it once the scope ends.
     /// </summary>
     private bool LeavesInstallation(State state, LocalVariable into, Place source)
     {
@@ -145,11 +135,6 @@ internal sealed partial class OwnershipFlow
             return;
         }
 
-        if(Overlaps(node))
-        {
-            return;
-        }
-
         stores = Retargeted(stores);
         var call = CallScope(state);
 
@@ -187,24 +172,11 @@ internal sealed partial class OwnershipFlow
 
         foreach(var (target, value, operand) in stores)
         {
-            if(target is LocalReferenceExpression { Local: var local } && WrittenPlace(local) is { } place && OwnedSlots.IsOwnedValue(place.Type)
-                && !(operand is null && StoresItsOwnLease(state, target, place, value)))
+            if(target is LocalReferenceExpression { Local: var local } && WrittenPlace(local) is { } place && OwnedSlots.IsOwnedValue(place.Type))
             {
                 JudgeAction(live, place, target, Action.Write, evaluated: false);
             }
         }
-    }
-
-    private bool StoresItsOwnLease(State state, Expression target, Place slot, Expression value)
-    {
-        return OwnedBinding(target) && OwnershipAnalyzer.Unwrapped(value) is LocalReferenceExpression { Local: var lease }
-            && state.Leases.TryGetValue(lease, out var loans) && loans.Any(loan => loan.Lender.Equals(slot) || slot.IsAncestorOf(loan.Lender));
-    }
-
-    private bool Overlaps(object node)
-    {
-        return node is SwapExpression swap && OwnedSlots.IsOwnedValue(swap.Left.Type) && (ExchangeDecision.SameLocation(swap.Left, swap.Right, Aliased)
-            || ExchangeDecision.Holds(swap.Left, swap.Right, Aliased) || ExchangeDecision.Holds(swap.Right, swap.Left, Aliased));
     }
 
     private Place? SelfMove(object node, Expression target, Expression value)
@@ -267,11 +239,8 @@ internal sealed partial class OwnershipFlow
     {
         foreach(var moved in MovedSources(value).Where(source => Tracked(source) && (into is null || MovesInto(into, source) || LeavesInstallation(state, into, source))).ToList())
         {
-            if(!RefusedInCall(call, moved, value, Action.Move))
-            {
-                JudgeAction(state, moved, value, Action.Move);
-            }
-
+            _ = RefusedInCall(call, moved, value, Action.Move);
+            JudgeAction(state, moved, value, Action.Move);
             call = Hold(call, moved, value, Action.Move);
         }
 
@@ -298,10 +267,8 @@ internal sealed partial class OwnershipFlow
         };
     }
 
-    private IEnumerable<Expression> Operands(IReadOnlyList<(Expression Target, Expression Value, Expression? Operand)> stores)
+    private static IEnumerable<Expression> Operands(IReadOnlyList<(Expression Target, Expression Value, Expression? Operand)> stores)
     {
-        return stores.Select(store => store.Operand).OfType<Expression>().Distinct(ReferenceEqualityComparer.Instance).Cast<Expression>()
-            .Where(operand => !HandOuts.RefusesAny(
-                stores.Where(store => ReferenceEquals(store.Operand, operand)).Select(store => (store.Value.Type, store.Target.Type)), OwnedSlots.Clones, context.Model.TypeInterner));
+        return stores.Select(store => store.Operand).OfType<Expression>().Distinct(ReferenceEqualityComparer.Instance).Cast<Expression>();
     }
 }

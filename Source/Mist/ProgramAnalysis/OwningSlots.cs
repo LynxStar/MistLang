@@ -12,11 +12,6 @@ internal static class OwningSlots
 {
     public static string? Why(SlotRoot root)
     {
-        if(root.Silent)
-        {
-            return null;
-        }
-
         switch(root.Start)
         {
             case SlotStart.RefCall:

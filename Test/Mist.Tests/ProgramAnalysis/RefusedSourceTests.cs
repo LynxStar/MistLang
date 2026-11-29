@@ -13,9 +13,8 @@ using static Mist.Tests.Helpers.OwnedSlotFragments;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// One mistake, one report, over hand-built bodies: a binding whose one source another rule refuses counts as owned for
-/// its users, so its uses are silent, while a binding with a source that proves its tier, or a value lent beside the refused
-/// one, is judged as before.
+/// Over hand-built bodies: a binding whose one source another rule refuses is judged at its uses like any other binding, and a
+/// static field the declaration refuses is lent silently while a value lent beside it is judged.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class RefusedSourceTests
@@ -25,21 +24,21 @@ public sealed class RefusedSourceTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void ABindingOfANarrowingNothingProvesOwnedIsSilentAtItsUses(bool unknown)
+    public void ABindingOfANarrowingIsJudgedAtItsUsesWhetherOrNotItIsProvenOwned(bool unknown)
     {
         var scrutinee = Bound(Parameter("o", unknown ? UnknownType.Instance : f.Engine, OwnershipKind.Frozen));
         var gear = Local("g", f.Engine);
         var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(scrutinee), new TypeTestPattern(HandBuiltModel.Node(), f.Engine, gear), f.Model.Type("Boolean"));
         var body = HandBuiltModel.Block(new IfStatement(test, HandBuiltModel.Block(Run(CallOn(Ref(gear), f.Rev, 37))), null));
 
-        Assert.Equal(unknown, LocalOwnership.For(body).RefusedSource(gear));
-        Assert.Equal(unknown ? null : "MIST0231", f.Model.Analyze(new TierAnalyzer(), body).SingleOrDefault()?.Number.Value);
+        Assert.False(LocalOwnership.For(body).RefusedSource(gear));
+        Assert.Equal("MIST0231", f.Model.Analyze(new TierAnalyzer(), body).SingleOrDefault()?.Number.Value);
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void ALoopOverACollectionWhoseInstantiationIsRefusedIsSilentAtItsUses(bool refused)
+    public void ALoopVariableIsJudgedAtItsUsesWhetherOrNotItsCollectionsInstantiationIsRefused(bool refused)
     {
         var list = new ClassType("List<>", "System.Collections.Generic", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsClrProjected = true } };
         _ = DeclarationFragments.Parameter(list, list.Scope, "T");
@@ -48,15 +47,15 @@ public sealed class RefusedSourceTests
         var loop = new ForEachStatement(x, Ref(engines), HandBuiltModel.Block(Run(CallOn(Ref(x), f.Rev, 37))));
         var body = HandBuiltModel.Block(loop);
 
-        Assert.Equal(refused, LocalOwnership.For(body).RefusedSource(x));
-        Assert.Equal(refused ? null : "MIST0231", f.Model.Analyze(new TierAnalyzer(), body).SingleOrDefault()?.Number.Value);
+        Assert.False(LocalOwnership.For(body).RefusedSource(x));
+        Assert.Equal("MIST0231", f.Model.Analyze(new TierAnalyzer(), body).SingleOrDefault()?.Number.Value);
     }
 
     [Theory]
-    [InlineData("a static field the declaration refuses", null)]
+    [InlineData("a static field the declaration refuses", "MIST0230")]
     [InlineData("a frozen parameter", "MIST0230")]
     [InlineData("a frozen parameter or a static field the declaration refuses", "MIST0230")]
-    public void AStaticFieldTheDeclarationRefusesIsLentSilently(string lent, string? number)
+    public void AStaticFieldTheDeclarationRefusesIsLentAtTheTierItGives(string lent, string? number)
     {
         var host = Class("Program", default);
         var spare = new Field("Spare", f.Engine, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = host };

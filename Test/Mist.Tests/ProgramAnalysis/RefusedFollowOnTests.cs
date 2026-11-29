@@ -28,11 +28,11 @@ public sealed class RefusedFollowOnTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("a result the declaration refuses", false)]
+    [InlineData("a result the declaration refuses", true)]
     [InlineData("an owned result", true)]
-    [InlineData("a getter the declaration refuses", false)]
+    [InlineData("a getter the declaration refuses", true)]
     [InlineData("a result of a type the field does not convert to", false)]
-    public void AReturnIntoARefusedResultOrOfAnUnconvertedValueMovesNothingOutOfItsField(string result, bool reported)
+    public void AReturnIntoARefusedResultMovesOutOfItsFieldButOneOfAnUnconvertedValueDoesNot(string result, bool reported)
     {
         var car = Class("Car", new MemberModifiers { IsOwned = true });
         var main = Hold(car, "Main", f.Engine);
@@ -62,8 +62,8 @@ public sealed class RefusedFollowOnTests
     [Theory]
     [Trait("Tier", "2")]
     [InlineData(false, true)]
-    [InlineData(true, false)]
-    public void AnArgumentWhoseTypeTheParameterCannotTakeIsAssignabilitysAlone(bool mismatched, bool reported)
+    [InlineData(true, true)]
+    public void AnArgumentIsJudgedForOwnershipWhetherOrNotTheParameterCanTakeItsType(bool mismatched, bool reported)
     {
         var make = Static("Make", f.Engine);
         var keep = Static("Keep", f.Void, Parameter("p", mismatched ? f.Pass : f.Engine, OwnershipKind.Owned));
@@ -76,9 +76,9 @@ public sealed class RefusedFollowOnTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(true, false)]
+    [InlineData(true, true)]
     [InlineData(false, true)]
-    public void AValueOfAPropertyTheDeclarationRefusesIsLentSilently(bool declared, bool reported)
+    public void AValueOfAPropertyIsLentAtItsTierWhetherOrNotItsDeclarationIsRefused(bool declared, bool reported)
     {
         var car = Class("Car", new MemberModifiers { IsOwned = true });
         var p = new Property("P", f.Engine, DeclarationFragments.Public) { DeclaringType = car, Getter = new PropertyAccessor(), DeclarationNode = declared ? HandBuiltModel.Node() : null };
@@ -95,9 +95,9 @@ public sealed class RefusedFollowOnTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("a closing the instantiation rule refuses", false)]
+    [InlineData("a closing the instantiation rule refuses", true)]
     [InlineData("an abstract type", true)]
-    public void AnOwnedValueHandedToADestinationWhoseTypeIsRefusedIsTheClosingsAlone(string destination, bool reported)
+    public void AnOwnedValueHandedToADestinationWhoseTypeIsRefusedIsStillAHandOut(string destination, bool reported)
     {
         var box = new AbstractType("IBox<>", "Probe", new Scope(null), null, null);
         box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
@@ -229,7 +229,7 @@ public sealed class RefusedFollowOnTests
     [InlineData("lent to a borrowed parameter from a frozen receiver", new string[0])]
     [InlineData("reassigned", new[] { "MIST0207" })]
     [InlineData("replaced", new[] { "MIST0207" })]
-    [InlineData("slot-borrowed", new[] { "MIST0207" })]
+    [InlineData("slot-borrowed", new[] { "MIST0207", "MIST0576" })]
     public void AnExtensionMembersStructReceiverIsLentByLocationButNeverReplaced(string use, string[] expected)
     {
         var tok = new StructType("Tok", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
@@ -259,6 +259,10 @@ public sealed class RefusedFollowOnTests
         };
         block.MethodsList.Add(member);
         f.Model.Model.Clones = new([tok]);
+        var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
+        unit.Extensions.Add(block);
+        unit.Types.Add(tok);
+        f.Model.Model.AddSelfAssembly("Probe", isLibrary: true).CompilationUnits.Add(unit);
         using var entered = FlowGraphs.Enter(f.Model.Model);
 
         var found = f.Model.Analyze(new PositionAnalyzer(), member.Body, [tok], member: member, extensions: [block])

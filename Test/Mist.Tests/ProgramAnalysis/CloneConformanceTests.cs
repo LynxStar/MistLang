@@ -14,14 +14,13 @@ public sealed class CloneConformanceTests
     private readonly CloneFragments f = new();
 
     [Fact]
-    public void AnUntieredOwnedCloneFillerReportsOnlyResultNotOwned()
+    public void AnUntieredOwnedCloneFillerReportsResultNotOwnedAndTheUnfilledSlot()
     {
         var engine = Class("Engine", owned: true);
-        var findings = Conform(engine, ownedReturn: false).Concat(f.Model.Analyze(new DeclarationTierAnalyzer(), types: [f.Clonable, engine]));
+        var findings = Conform(engine, ownedReturn: false).Concat(f.Model.Analyze(new DeclarationTierAnalyzer(), types: [f.Clonable, engine])).ToList();
 
-        var diagnostic = Assert.Single(findings);
-        Assert.Equal("MIST0556", diagnostic.Number.Value);
-        Assert.Contains("'Clone' returns the owned value type 'Engine' without 'owned'", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Equal(["MIST0186", "MIST0556"], findings.Select(finding => finding.Number.Value).Order(StringComparer.Ordinal));
+        Assert.Contains(findings, finding => finding.Message.Contains("'Clone' returns the owned value type 'Engine' without 'owned'", StringComparison.Ordinal));
     }
 
     [Fact]

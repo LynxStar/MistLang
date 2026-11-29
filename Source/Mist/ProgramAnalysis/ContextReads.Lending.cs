@@ -23,16 +23,6 @@ internal sealed partial class ContextReads
                 continue;
             }
 
-            if(site.About is FunctionReferenceExpression or LambdaExpression || site.Closure is not null)
-            {
-                _ = owned.RemoveAll(read => calls.Unmet(site, read.Key) is not null);
-            }
-
-            if(owned.Count == 0)
-            {
-                continue;
-            }
-
             if(site.About is FunctionReferenceExpression reference)
             {
                 Capture(reference, reference.Method is { DeclaringType: null, DeclaringBlock: null } ? "local function" : "method group", site, owned[0], within, bindings);
@@ -48,13 +38,7 @@ internal sealed partial class ContextReads
             {
                 foreach(var read in owned)
                 {
-                    var entry = InstallationOf(site, read.Key);
-                    if(entry is null && calls.Unmet(site, read.Key) is not null)
-                    {
-                        continue;
-                    }
-
-                    var lender = Lender(entry, within, read, node);
+                    var lender = Lender(InstallationOf(site, read.Key), within, read, node);
                     Add(anchor, lender, read);
                     if(read.Tier == ThisTier.Borrowed && ThisRooted(lender))
                     {

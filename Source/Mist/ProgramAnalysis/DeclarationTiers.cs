@@ -45,21 +45,14 @@ internal sealed record DeclarationSite(
 
 /// <summary>
 /// The one decision over what a declaration wrote (ownership-v3 Requirements 1.4, 1.7, 1.8, 1.11 and 3.1): the
-/// first fault that applies wins, so one site gets one complaint. A tier this refuses is honoured by no other rule
-/// (<see cref="Honoured"/>, <see cref="Refuses(Parameter, Method?, CloneDerivation)"/>), and a refused result is read
-/// as the <c>owned</c> one its fix writes (<see cref="GivesOwned"/>), so no caller is refused for trusting it: one
-/// mistake, one diagnostic. A promoted Result local wrote no tier, so it keeps the one the binder gave it.
+/// first fault that applies wins, so one site gets one complaint. A promoted Result local wrote no tier, so it keeps
+/// the one the binder gave it.
 /// </summary>
 internal static class DeclarationTiers
 {
     public static TierFault? Judge(DeclarationSite site, CloneDerivation clones)
     {
-        if(OwnedTypes.Unwrapped(site.Type) is ErrorType || site.Tier.Tier == Tier.Malformed || site.StorageRefused)
-        {
-            return null;
-        }
-
-        if(site is { Kind: SiteKind.LocalFunctionResult or SiteKind.OperatorResult, Tier.Tier: Tier.Owned })
+        if(site.StorageRefused)
         {
             return null;
         }
@@ -104,8 +97,7 @@ internal static class DeclarationTiers
     public static bool Refuses(Parameter parameter, Method? owner, CloneDerivation clones)
     {
         return parameter.DeclarationNode is not null
-            && (WrittenTiers.Of(parameter, owner).Tier == Tier.Malformed
-                || Judge(DeclarationSites.Site(parameter, owner, parameter.OfIndexer ? SiteKind.IndexerParameter : null), clones) is not null);
+            && Judge(DeclarationSites.Site(parameter, owner, parameter.OfIndexer ? SiteKind.IndexerParameter : null), clones) is not null;
     }
 
     public static bool Refuses(Method method, CloneDerivation clones)
@@ -115,7 +107,7 @@ internal static class DeclarationTiers
 
     public static bool Refuses(Property property, CloneDerivation clones)
     {
-        return property.DeclarationNode is not null && Judge(DeclarationSites.Site(property, storageRefused: false), clones) is not null;
+        return property.DeclarationNode is not null && Judge(DeclarationSites.Site(property), clones) is not null;
     }
 
     public static bool Refuses(Indexer indexer, CloneDerivation clones)
@@ -130,7 +122,7 @@ internal static class DeclarationTiers
 
     public static bool GivesOwned(Method method)
     {
-        return method.Modifiers.IsOwned || method.ReturnOwnership == OwnershipKind.Owned || (Refuses(method, OwnedSlots.Clones) && !RefusesRefReturn(method));
+        return method.Modifiers.IsOwned || method.ReturnOwnership == OwnershipKind.Owned;
     }
 
     public static bool RefusesRefReturn(Method method)
@@ -146,14 +138,7 @@ internal static class DeclarationTiers
             return OwnershipKind.Unrestricted;
         }
 
-        if(local.Parameter is { } parameter)
-        {
-            return WrittenTiers.Of(parameter, owner: null).Tier is Tier.RefWithSpecifier or Tier.Malformed || !OwnedTypes.IsOwnedType(local.Type, clones)
-                ? OwnershipKind.Unrestricted
-                : local.Ownership;
-        }
-
-        return local.WrittenOwnership != OwnershipKind.Unrestricted && !OwnedTypes.IsOwnedType(local.Type, clones)
+        return (local.Parameter is not null || local.WrittenOwnership != OwnershipKind.Unrestricted) && !OwnedTypes.IsOwnedType(local.Type, clones)
             ? OwnershipKind.Unrestricted
             : local.Ownership;
     }

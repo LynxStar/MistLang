@@ -63,7 +63,7 @@ public sealed class LentEscapeDecisionTests
     [InlineData("ref local naming a static field", "in 'r', which refers to 'Hook.Shared'")]
     [InlineData("ref local naming a local", null)]
     [InlineData("local", null)]
-    [InlineData("owned field", null)]
+    [InlineData("owned field", "in 'p.Kept'")]
     public void AStoreLetsALentValueOutOnlyWhereTheStorageOutlivesTheScope(string target, string? destination)
     {
         var shared = Member(f.Hook, "Shared", f.Hook, isStatic: true);

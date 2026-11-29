@@ -315,6 +315,24 @@ internal sealed partial class ContextCalls
     private static IEnumerable<(AbstractType Abstract, PropertyAccessor Slot, PropertyAccessor Answering)> AccessorAnswers(
         ConcreteType concrete, TypeInterner interner)
     {
+        foreach(var (abstractType, slot, member) in PropertyAnswers(concrete, interner))
+        {
+            var pairs = (slot, member) switch
+            {
+                (Property declared, Property property) => Paired(declared.Getter, declared.Setter, property.Getter, property.Setter),
+                (Indexer declared, Indexer indexer) => Paired(declared.Getter, declared.Setter, indexer.Getter, indexer.Setter),
+                _ => [],
+            };
+
+            foreach(var (answered, answering) in pairs)
+            {
+                yield return (abstractType, answered, answering);
+            }
+        }
+    }
+
+    public static IEnumerable<(AbstractType Abstract, object Slot, object Member)> PropertyAnswers(ConcreteType concrete, TypeInterner interner)
+    {
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
 
         foreach(var (abstractType, substitution, mappings, _) in Reaches(concrete, interner))
@@ -323,10 +341,7 @@ internal sealed partial class ContextCalls
             {
                 if(ConformanceAnswers.Property(slot, substitution, fillers, mappings, interner)?.Member is { } property)
                 {
-                    foreach(var (answered, answering) in Paired(slot.Getter, slot.Setter, property.Getter, property.Setter))
-                    {
-                        yield return (abstractType, answered, answering);
-                    }
+                    yield return (abstractType, slot, property);
                 }
             }
 
@@ -334,10 +349,7 @@ internal sealed partial class ContextCalls
             {
                 if(ConformanceAnswers.Indexer(slot, substitution, fillers, interner) is { } indexer)
                 {
-                    foreach(var (answered, answering) in Paired(slot.Getter, slot.Setter, indexer.Getter, indexer.Setter))
-                    {
-                        yield return (abstractType, answered, answering);
-                    }
+                    yield return (abstractType, slot, indexer);
                 }
             }
         }

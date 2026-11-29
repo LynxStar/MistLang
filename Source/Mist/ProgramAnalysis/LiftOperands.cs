@@ -74,8 +74,7 @@ internal static class LiftOperands
 
         foreach(var node in held.OfType<Expression>().Where(AsyncUses.ReachesThis))
         {
-            if(!reachesThis && InStruct(member) && !Changing(member, tiers)
-                && (admitted.Contains(node) || context.OwnerOf(task) is not { } owner || !OwnedTypes.IsOwnedValue(owner, context.Model.Clones)))
+            if(!reachesThis && InStruct(member) && !Changing(member, tiers))
             {
                 reachesThis = true;
                 yield return new UncapturedUse(node, "this", "a struct's 'this' is its receiver's storage location");

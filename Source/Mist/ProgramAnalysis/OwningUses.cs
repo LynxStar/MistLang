@@ -134,6 +134,6 @@ internal static class OwningUses
     private static bool Owns(LocalVariable local, LocalOwnership locals, CloneDerivation clones)
     {
         return DeclarationTiers.Honoured(local, clones) == OwnershipKind.Owned
-            || (LocalOwnership.IsCandidate(local, clones) && !locals.Failed(local) && locals.Of(local) == ThisTier.Owned);
+            || (LocalOwnership.IsCandidate(local, clones) && locals.Of(local) == ThisTier.Owned);
     }
 }

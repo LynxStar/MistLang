@@ -187,18 +187,18 @@ public sealed class StructReceiverRuleTests
     }
 
     [Theory]
-    [InlineData("call", ThisTier.Frozen, "MIST0232")]
-    [InlineData("setter", ThisTier.ReadonlyRef, "MIST0232")]
-    [InlineData("indexer setter", ThisTier.Frozen, "MIST0232")]
+    [InlineData("call", ThisTier.Frozen, "MIST0231 MIST0232")]
+    [InlineData("setter", ThisTier.ReadonlyRef, "MIST0231 MIST0232")]
+    [InlineData("indexer setter", ThisTier.Frozen, "MIST0231 MIST0232")]
     [InlineData("call through a with view", ThisTier.Frozen, "MIST0232")]
     [InlineData("owned field call", ThisTier.Frozen, "MIST0232")]
     [InlineData("call through a copy of this", ThisTier.Frozen, "MIST0232")]
-    [InlineData("call through a pattern variable", ThisTier.Frozen, "MIST0232")]
-    [InlineData("changing getter", ThisTier.Frozen, "MIST0232")]
-    [InlineData("tuple element call", ThisTier.Frozen, "MIST0232")]
-    [InlineData("call", ThisTier.Borrowed, null)]
-    [InlineData("reading call", ThisTier.Frozen, null)]
-    public void AMemberDeclaredBelowWhatItsStructFieldChangesNeedIsReportedOnceByItsClause(string shape, ThisTier declared, string? expected)
+    [InlineData("call through a pattern variable", ThisTier.Frozen, "MIST0231 MIST0232")]
+    [InlineData("changing getter", ThisTier.Frozen, "MIST0231 MIST0232")]
+    [InlineData("tuple element call", ThisTier.Frozen, "MIST0231 MIST0232")]
+    [InlineData("call", ThisTier.Borrowed, "")]
+    [InlineData("reading call", ThisTier.Frozen, "")]
+    public void AMemberDeclaredBelowWhatItsStructFieldChangesNeedIsReportedByItsClauseAndAtTheChange(string shape, ThisTier declared, string expected)
     {
         var self = This(car);
         var k = Local("k", car);
@@ -231,7 +231,59 @@ public sealed class StructReceiverRuleTests
 
         var found = f.Model.Analyze(new TierAnalyzer(), member.Body!, member: member);
 
+        Assert.Equal(expected.Split(' ', StringSplitOptions.RemoveEmptyEntries), found.Select(diagnostic => diagnostic.Number.Value).Order());
+    }
+
+    [Theory]
+    [InlineData("swap", ThisTier.Frozen, "MIST0232")]
+    [InlineData("replace", ThisTier.Frozen, "MIST0232")]
+    [InlineData("assign", ThisTier.Frozen, "MIST0232")]
+    [InlineData("writable ref", ThisTier.Frozen, "MIST0232")]
+    [InlineData("swap", ThisTier.ReadonlyRef, "MIST0232")]
+    [InlineData("swap", ThisTier.Borrowed, null)]
+    [InlineData("assign", ThisTier.Borrowed, null)]
+    public void AMemberWritingACopyableStructsWholeThisNeedsBorrowed(string write, ThisTier declared, string? expected)
+    {
+        var member = WholeThisWriter(write, declared);
+
+        var found = f.Model.Analyze(new TierAnalyzer(), member.Body!, member: member);
+
         Assert.Equal(expected, found.SingleOrDefault()?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData("swap")]
+    [InlineData("replace")]
+    [InlineData("assign")]
+    [InlineData("writable ref")]
+    public void AnUndeclaredMemberWritingACopyableStructsWholeThisInfersBorrowed(string write)
+    {
+        var member = WholeThisWriter(write, declared: null);
+
+        Assert.Equal(ThisTier.Borrowed, ThisTiers.Source(member, member.Body, new ThisTiers()));
+    }
+
+    private Method WholeThisWriter(string write, ThisTier? declared)
+    {
+        var other = new Parameter("o", f.Vec2, new ParameterModifier(false, true, OwnershipKind.Borrowed)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(1) };
+        var o = Bound(other);
+        var self = This(f.Vec2);
+        Statement statement = write switch
+        {
+            "swap" => Run(new SwapExpression(HandBuiltModel.Node(), self, Ref(o), f.Void)),
+            "replace" => Declare(Local("old", f.Vec2), new ReplaceExpression(HandBuiltModel.Node(), self, Ref(o), f.Vec2)),
+            "writable ref" => Declare(new LocalVariable("me", f.Vec2) { IsRef = true }, self),
+            _ => Run(Assign(self, Ref(o))),
+        };
+        var member = new Method("Flip", f.Void, [other], DeclarationFragments.Public)
+        {
+            DeclaringType = f.Vec2,
+            DeclaredThisTier = declared,
+            Body = HandBuiltModel.Block(statement),
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        f.Vec2.MethodsList.Add(member);
+        return member;
     }
 
     [Theory]
@@ -245,9 +297,9 @@ public sealed class StructReceiverRuleTests
     [InlineData("indexer writes a field", "MIST0571")]
     [InlineData("extension getter writes a field", "MIST0571")]
     [InlineData("getter of an ordinary type writes a field", null)]
-    [InlineData("changes an ordinary struct field in place", "MIST0231")]
+    [InlineData("changes an ordinary struct field in place", "MIST0231 MIST0571")]
     [InlineData("reads", null)]
-    public void AGetterThatChangesItsReceiverIsRefusedOnceAtTheWrite(string shape, string? expected)
+    public void AGetterThatChangesItsReceiverIsRefusedAtTheWrite(string shape, string? expected)
     {
         var declaring = shape.StartsWith("getter of an ordinary type", StringComparison.Ordinal) ? Class("Plain", default) : car;
         var written = shape.StartsWith("getter of an ordinary type", StringComparison.Ordinal) ? Hold(declaring, "Count", f.Int32) : count;
@@ -258,7 +310,7 @@ public sealed class StructReceiverRuleTests
         Statement first = shape switch
         {
             "reads" => Declare(Local("n", f.Int32), Access(This(car), count)),
-            "changes an ordinary struct field in place" => Run(CallOn(Access(This(car), q), bump, 37)),
+            "changes an ordinary struct field in place" => Run(CallOn(Access(This(car), q, 37), bump, 37)),
             "writes through a struct field" => Run(Assign(Access(Access(This(car), v, 1), f.Vec2.FieldsList[0], 37), HandBuiltModel.Literal(f.Int32, 7L))),
             "writes through an owned field" => Run(Assign(Access(Access(This(car), engine, 1), f.Rpm, 37), HandBuiltModel.Literal(f.Int32, 7L))),
             "exchanges a field" => Run(new SwapExpression(HandBuiltModel.Node(), Access(This(car), count, 37), Ref(Local("m", f.Int32)), f.Int32)),
@@ -295,7 +347,7 @@ public sealed class StructReceiverRuleTests
 
         var found = f.Model.Analyze(new TierAnalyzer(), body, member: member);
 
-        Assert.Equal(expected, found.SingleOrDefault()?.Number.Value);
+        Assert.Equal(expected?.Split(' ') ?? [], found.Select(diagnostic => diagnostic.Number.Value).Order());
         Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
     }
 

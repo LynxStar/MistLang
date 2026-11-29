@@ -35,8 +35,8 @@ internal readonly record struct WrittenTier(Tier Tier, bool WritesKeyword)
 
 /// <summary>
 /// What each declaration site spelled, read off the model as the binder recorded it and never off
-/// <see cref="LocalVariable.Ownership"/>, which the binder promotes for a Result local. A spelling a placement
-/// rule refuses is <see cref="Tier.Malformed"/>, so the declaration rules leave it to that rule.
+/// <see cref="LocalVariable.Ownership"/>, which the binder promotes for a Result local. A <c>ref</c> on an operator's
+/// parameter, which a placement rule refuses, is <see cref="Tier.Malformed"/>, so the declaration rules leave it to that rule.
 /// </summary>
 internal static class WrittenTiers
 {
@@ -47,8 +47,6 @@ internal static class WrittenTiers
         var tier = modifier switch
         {
             { IsRef: true } when owner is Operator or CastOperator => Tier.Malformed,
-            { IsRef: true, Ownership: OwnershipKind.Borrowed } when parameter.RefPrecedesOwnership || modifier.IsReadonly => Tier.Malformed,
-            { IsRef: true, Ownership: OwnershipKind.Owned } => Tier.Malformed,
             { IsRef: true, Ownership: OwnershipKind.Borrowed } => Tier.SlotBorrow,
             { IsRef: true, Ownership: OwnershipKind.Frozen } => Tier.RefWithSpecifier,
             { Ownership: OwnershipKind.Owned } => Tier.Owned,

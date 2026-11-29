@@ -117,7 +117,7 @@ public sealed class FieldLeaseRefusalTests
     }
 
     [Fact]
-    public void ABareRefLendOfAHolderWhoseFieldIsLeasedIsLeftToTheRefusalOfItsDeclaration()
+    public void ABareRefLendOfAHolderWhoseFieldIsLeasedIsRefusedAsAMutableLendAndAsABareRef()
     {
         var pass = Static("Pass", g.F.Void, Tiered("c", g.Car, OwnershipKind.Unrestricted, isRef: true));
         var d = Local("d", g.Car, OwnershipKind.Owned);
@@ -125,7 +125,9 @@ public sealed class FieldLeaseRefusalTests
         var member = g.F.Body(g.Car, "M", null, Declare(d, New(g.Car)), Declare(s, Into(s, Access(Ref(d), g.Spare))), Run(Pass(pass, Ref(d, 37))), Run(Pass(g.Look, Ref(s))));
         using var entered = g.Entered();
 
-        Assert.Empty(g.Diagnose(member.Body!, member));
+        var found = g.Diagnose(member.Body!, member);
+        Assert.Equal(["MIST0234", "MIST0509"], found.Select(diagnostic => diagnostic.Number.Value).Order());
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
     }
 
     [Theory]
@@ -164,7 +166,7 @@ public sealed class FieldLeaseRefusalTests
     }
 
     [Fact]
-    public void AStoreThroughACopyOfThisWhoseLendingMetTheFieldLeaseIsRefusedOnceAtTheCopy()
+    public void AStoreThroughACopyOfThisWhoseLendingMetTheFieldLeaseIsRefusedAtTheCopyAndAtTheStore()
     {
         var s = Local("s", g.F.Engine, infers: true);
         var me = Local("me", g.Car, infers: true);
@@ -173,9 +175,9 @@ public sealed class FieldLeaseRefusalTests
             Run(Assign(Access(Ref(me), g.Spare), New(g.F.Engine))), Run(Pass(g.Look, Ref(s))));
         using var entered = g.Entered();
 
-        var found = Assert.Single(g.Diagnose(member.Body!, member));
-        Assert.Equal("MIST0234", found.Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(found.Location).Offset);
+        var found = g.Diagnose(member.Body!, member);
+        Assert.Equal(["MIST0234", "MIST0229"], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal(37, Assert.IsType<SourceRange>(found[0].Location).Offset);
     }
 
     private static List<Diagnostic> Leases(IEnumerable<Diagnostic> found, string change)

@@ -303,13 +303,13 @@ public sealed class ConstraintEntailmentTests
     }
 
     [Fact]
-    public void FailedRequirementIsSilent()
+    public void FailedRequirementIsJudged()
     {
-        Assert.Null(Judge(Closing(Parameter("T"), Parameter("U")), new TypeConstraint(ErrorType.Instance)));
+        Assert.Equal(Refused, Judge(Closing(Parameter("T"), Parameter("U")), new TypeConstraint(ErrorType.Instance)));
     }
 
     [Fact]
-    public void FailedSiblingInTheRequirementIsSilent()
+    public void FailedSiblingInTheRequirementIsJudged()
     {
         var parameter = Parameter("T");
         var sibling = Parameter("V", 1);
@@ -318,16 +318,16 @@ public sealed class ConstraintEntailmentTests
         var required = new TypeConstraint(built.Interner.GetOrCreateConstructedType(keyed, [sibling]));
         var closing = Closing(parameter, Parameter("U"), TypeSubstitution.Empty.With(sibling, ErrorType.Instance));
 
-        Assert.Null(Judge(closing, required));
+        Assert.Equal(Refused, Judge(closing, required));
     }
 
     [Fact]
-    public void FailedOfferedBoundIsSilent()
+    public void FailedOfferedBoundIsJudged()
     {
         var forwarded = Parameter("U");
         forwarded.ConstraintsList.Add(new TypeConstraint(ErrorType.Instance));
 
-        Assert.Null(Judge(Closing(Parameter("T"), forwarded), new TypeConstraint(Abstract("IShow"))));
+        Assert.Equal(Refused, Judge(Closing(Parameter("T"), forwarded), new TypeConstraint(Abstract("IShow"))));
     }
 
     [Theory]

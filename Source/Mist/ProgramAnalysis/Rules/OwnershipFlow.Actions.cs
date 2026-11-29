@@ -14,10 +14,7 @@ internal sealed partial class OwnershipFlow
 
     private void JudgeAction(State state, Place place, Expression at, Action action, bool evaluated = true, bool stored = false)
     {
-        if(action != Action.Move || !ThroughLease(place))
-        {
-            _ = Refuses(state, place, at, action, evaluated, stored);
-        }
+        _ = Refuses(state, place, at, action, evaluated, stored);
     }
 
     private void JudgeLending(State state, LocalVariable lease, Place source, Expression at, Action action)
@@ -28,18 +25,8 @@ internal sealed partial class OwnershipFlow
         }
     }
 
-    private bool ThroughRefusedLease(Place place)
-    {
-        return place.Via.Any(refusedLeases.Contains) || refusedLeases.Contains(place.Root);
-    }
-
     private bool Refuses(State state, Place place, Expression at, Action action, bool evaluated = true, bool stored = false)
     {
-        if(action != Action.Move && ThroughRefusedLease(place))
-        {
-            return false;
-        }
-
         if(action != Action.Move && JudgeReserved(state, place, at))
         {
             return true;
@@ -57,7 +44,7 @@ internal sealed partial class OwnershipFlow
             return true;
         }
 
-        if((action == Action.Borrow || (action == Action.Write && !ReadsOnly(place))) && InstalledUnder(state, place, itself: action == Action.Write && !place.IsRoot) is { } held)
+        if((action == Action.Borrow || action == Action.Write) && InstalledUnder(state, place, itself: action == Action.Write && !place.IsRoot) is { } held)
         {
             RefuseInstalledConsumption(held, at, action == Action.Borrow ? "borrow" : held.Equals(place) ? "assign" : "replace");
             return true;
@@ -71,11 +58,7 @@ internal sealed partial class OwnershipFlow
 
         if(Lent(state, place, action, evaluated, stored) is var (lent, kind))
         {
-            if(kind != Lease.Borrowed || !Complained(state, place))
-            {
-                context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(lent.Display), new EnumValue(Verb(action)), new EnumValue(Display(kind)), Reading(state, lent, at));
-            }
-
+            context.Report(ProgramAnalysisDiagnostics.LeaseViolation, at.Node, [at], new NameValue(lent.Display), new EnumValue(Verb(action)), new EnumValue(Display(kind)), Reading(state, lent, at));
             return true;
         }
 
@@ -84,11 +67,6 @@ internal sealed partial class OwnershipFlow
 
     private void RefuseInstalledConsumption(Place installed, Expression at, string action)
     {
-        if(PlaceOf(at) is { } captured && CapturedByClosure(captured.Root, at))
-        {
-            return;
-        }
-
         var holding = PlaceOf(at) is { } acted && acted.IsAncestorOf(installed);
         context.Report(
             ProgramAnalysisDiagnostics.InstalledValueConsumed, at.Node, [at], new EnumValue(holding ? $"{action} the holder of" : action), new NameValue(installed.Display),
@@ -117,7 +95,7 @@ internal sealed partial class OwnershipFlow
     }
 
     // A holder of an installed field is lent to the with scope too: consuming, replacing or borrowing the holder could
-    // end the installed value while the scope still reads it. A field a lease binding holds is left to that lease's rules.
+    // end the installed value while the scope still reads it.
     private Place? InstalledHit(State state, Place place)
     {
         return place.AncestorsAndSelf().FirstOrDefault(candidate => Installed(state, candidate)) ?? InstalledUnder(state, place, itself: false);
@@ -128,7 +106,7 @@ internal sealed partial class OwnershipFlow
         return state.Values.Keys.Where(held => (itself && held.Equals(place)) || place.IsAncestorOf(held))
             .Where(held => writes is null || (writes.TryGetValue(held.Path[place.Path.Length], out var use) && use.HasFlag(FieldUse.Writes)))
             .OrderBy(held => held.Path.Length).ThenBy(held => held.Display, StringComparer.Ordinal)
-            .FirstOrDefault(held => Installed(state, held) && !state.Leases.Values.Any(loans => loans.Any(loan => loan.Lender.Equals(held) || loan.Lender.IsAncestorOf(held) || held.IsAncestorOf(loan.Lender))));
+            .FirstOrDefault(held => Installed(state, held));
     }
 
     private bool ReadsOnly(Place place)
@@ -136,31 +114,10 @@ internal sealed partial class OwnershipFlow
         return place.Via.Add(place.Root).Any(holder => NonOwningKind(holder) is "frozen" or "readonly ref");
     }
 
-    private bool CapturedByClosure(LocalVariable root, object at)
-    {
-        var node = at;
-        while(parents.TryGetValue(node, out var parent))
-        {
-            if(parent is LambdaExpression or LocalFunctionStatement)
-            {
-                return own is not null && !own.Contains(root) && !IsSelf(root) && EscapeAnalyzer.Refused(root, every: true);
-            }
-
-            if(parent is AsyncBlockExpression or AsyncExpression)
-            {
-                return false;
-            }
-
-            node = parent;
-        }
-
-        return false;
-    }
-
     private bool Installed(State state, Place candidate)
     {
         return ValuesOf(state.Values, candidate).Any(value =>
-            (value is LocalVariable contextLocal && OwnershipAnalyzer.IsInstalledContext(contextLocal) && !LocalOwnership.IsClauseLease(contextLocal))
+            (value is LocalVariable contextLocal && OwnershipAnalyzer.IsInstalledContext(contextLocal))
             || state.Installed.Values.Any(installed => installed.Contains(value)));
     }
 

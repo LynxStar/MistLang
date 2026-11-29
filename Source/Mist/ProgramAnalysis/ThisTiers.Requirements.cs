@@ -1,4 +1,3 @@
-using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
@@ -24,21 +23,18 @@ internal sealed partial class ThisTiers
 
     public ThisTier Required(Method method, IMistType? receiver)
     {
-        return SlotFillers.IsSlot(method)
-            ? Max(method.DeclaredThisTier ?? ThisTier.None, Neediest(method, receiver)?.Tier ?? ThisTier.None)
-            : method.DeclaredThisTier ?? Inferred(method);
+        var own = method.DeclaredThisTier ?? Inferred(method);
+        return SlotFillers.IsSlot(method) ? Max(own, Neediest(method, receiver)?.Tier ?? ThisTier.None) : own;
     }
 
     /// <summary>
     /// A call through an abstract slot runs whichever filler the type argument brings, so it needs the most <c>this</c>
-    /// access any filler that can be the receiver needs; with no receiver known, any filler in the program. A filler that
-    /// consumes <c>this</c> is refused at its conformance (<see cref="ProgramAnalysisDiagnostics.CloneSlotConsumesReceiver"/>),
-    /// so it adds nothing here.
+    /// access any filler that can be the receiver needs; with no receiver known, any filler in the program.
     /// </summary>
     public (Method Filler, ConcreteType Type, ThisTier Tier)? Neediest(Method slot, IMistType? receiver = null)
     {
         return SlotFillers.Of(slot, OwnedSlots.Clones).Where(each => receiver is null || SlotFillers.CanBe(receiver, each.Type, OwnedSlots.Clones))
-            .Select(each => (each.Filler, each.Type, Tier: Required(each.Filler))).Where(each => each.Tier is not (ThisTier.Owned or ThisTier.None))
+            .Select(each => (each.Filler, each.Type, Tier: Required(each.Filler))).Where(each => each.Tier != ThisTier.None)
             .OrderByDescending(each => each.Tier).Select(each => ((Method, ConcreteType, ThisTier)?)each).FirstOrDefault();
     }
 
@@ -83,7 +79,7 @@ internal sealed partial class ThisTiers
             closings[parameter] = found;
         }
 
-        return found.Select(Required).Where(tier => tier != ThisTier.Owned).DefaultIfEmpty(ThisTier.None).Max();
+        return found.Select(Required).DefaultIfEmpty(ThisTier.None).Max();
     }
 
     private static IEnumerable<ConcreteType> Lineage(ConcreteType type)

@@ -27,21 +27,21 @@ public sealed class FollowOnSilenceTests
     private readonly OwnedSlotFragments f = new();
 
     [Theory]
-    [InlineData("an affine context binding", "MIST0264")]
-    [InlineData("an owned context binding", "MIST0264")]
-    public void AContextBindingGivenToAnOwnedParameterIsRefusedOnce(string binding, string number)
+    [InlineData("an affine context binding")]
+    [InlineData("an owned context binding")]
+    public void AContextBindingGivenToAnOwnedParameterIsRefusedAsInstalledAndAsUnowned(string binding)
     {
         var ctx = new LocalVariable("ctx", binding == "an affine context binding" ? f.Pass : f.Engine) { IsContextBound = true, IsClauseBound = true };
         var keep = Static("Keep", f.Void, Declared("p", ctx.Type, OwnershipKind.Owned));
         var body = HandBuiltModel.Block(Run(Call(keep, Ref(ctx, 37))));
 
-        Assert.Equal(number, Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body, f.Types)).Number.Value);
+        Assert.Equal(["MIST0479", "MIST0264"], f.Model.Analyze(new OwnershipAnalyzer(), body, f.Types).Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Theory]
-    [InlineData(false, new string[0])]
+    [InlineData(false, new[] { "MIST0264" })]
     [InlineData(true, new[] { "MIST0264" })]
-    public void AMoveThatWouldHaveClonedIsSilentWhereOnlyARefusedFieldKeepsTheTypeFromCloning(bool alsoUnclonable, string[] expected)
+    public void AMoveThatWouldHaveClonedIsRefusedThoughOnlyARefusedFieldKeepsTheTypeFromCloning(bool alsoUnclonable, string[] expected)
     {
         var res = Class("Res", new MemberModifiers { IsOwned = true });
         _ = Hold(res, "V", f.Int32);
@@ -61,15 +61,15 @@ public sealed class FollowOnSilenceTests
         Assert.Equal(expected, found.Select(diagnostic => diagnostic.Number.Value));
         Assert.All(found, diagnostic =>
         {
-            Assert.Contains("its subclass 'Sub' declares a 'Clone()'", diagnostic.Message, StringComparison.Ordinal);
+            Assert.Equal(alsoUnclonable, diagnostic.Message.Contains("its subclass 'Sub' declares a 'Clone()'", StringComparison.Ordinal));
             Assert.DoesNotContain("field 'F'", diagnostic.Message, StringComparison.Ordinal);
         });
     }
 
     [Theory]
-    [InlineData(false, ThisTier.None)]
+    [InlineData(false, ThisTier.Owned)]
     [InlineData(true, ThisTier.Owned)]
-    public void AThisKeptFromCloningOnlyByARefusedFieldIsNotTakenOwnedByItsHandOff(bool alsoUnclonable, ThisTier needed)
+    public void AThisKeptFromCloningByARefusedFieldIsTakenOwnedByItsHandOff(bool alsoUnclonable, ThisTier needed)
     {
         var res = Class("Res", new MemberModifiers { IsOwned = true });
         _ = Hold(res, "F", f.Model.Interner.GetOrCreateFunctionType([], f.Int32));
@@ -89,9 +89,9 @@ public sealed class FollowOnSilenceTests
     }
 
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public void AConversionWhoseResultTheDeclarationRefusesGivesAnOwnedValue(bool declared, bool reported)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AConversionResultNotDeclaredOwnedIsRefusedIntoAnOwnedParameter(bool declared)
     {
         var make = new CastOperator(f.Engine, Declared("n", f.Int32, OwnershipKind.Unrestricted), isImplicit: false, DeclarationFragments.Public with { IsStatic = true })
         {
@@ -102,11 +102,11 @@ public sealed class FollowOnSilenceTests
         var cast = new CastExpression(HandBuiltModel.Node(37), HandBuiltModel.Literal(f.Int32, 1L), f.Engine, [new ConversionFunction(make, f.Int32, f.Engine)], f.Engine);
         var body = HandBuiltModel.Block(Run(Call(keep, cast)));
 
-        Assert.Equal(reported, f.Model.Analyze(new OwnershipAnalyzer(), body, f.Types).Any(found => found.Number.Value == "MIST0264"));
+        Assert.Contains(f.Model.Analyze(new OwnershipAnalyzer(), body, f.Types), found => found.Number.Value == "MIST0264");
     }
 
     [Theory]
-    [InlineData(true, false)]
+    [InlineData(true, true)]
     [InlineData(false, true)]
     public void ALeaseReturnedFromAResultTheDeclarationRefusesDoesNotEscape(bool declared, bool reported)
     {
@@ -122,11 +122,11 @@ public sealed class FollowOnSilenceTests
     }
 
     [Theory]
-    [InlineData("a .NET class", false, false)]
-    [InlineData("a .NET class", true, false)]
+    [InlineData("a .NET class", false, true)]
+    [InlineData("a .NET class", true, true)]
     [InlineData("an owned type", false, true)]
     [InlineData("an owned type", true, true)]
-    public void AStoreIntoAFieldWhoseTypeTheDeclarationRefusesIsNotAnOwnedDestination(string held, bool bare, bool reported)
+    public void AStoreIntoAFieldWhoseTypeTheDeclarationRefusesIsStillAnOwnedDestination(string held, bool bare, bool reported)
     {
         var type = held == "a .NET class" ? new ClassType("List", "System.Collections", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsClrProjected = true } } : (IMistType)f.Engine;
         var spare = Hold(f.Engine, "Spare", type);
@@ -139,9 +139,9 @@ public sealed class FollowOnSilenceTests
     }
 
     [Theory]
-    [InlineData(false, false)]
+    [InlineData(false, true)]
     [InlineData(true, true)]
-    public void ReturningThisAsAnAbstractTypeItDoesNotImplementIsATypeMismatchNotAHandOut(bool implements, bool reported)
+    public void ReturningThisAsAnAbstractTypeIsAHandOutWhetherOrNotItImplementsIt(bool implements, bool reported)
     {
         var shape = new AbstractType("IShape", "Probe", new Scope(null), null, null);
         if(implements)
@@ -159,9 +159,9 @@ public sealed class FollowOnSilenceTests
     }
 
     [Theory]
-    [InlineData(true, false)]
+    [InlineData(true, true)]
     [InlineData(false, true)]
-    public void ADotNetMemberCalledOnAReceiverTheClosureMayNotCaptureIsReportedOnlyAsTheCapture(bool inClosure, bool reported)
+    public void ADotNetMemberCalledOnAnOwnedReceiverIsReportedInsideAClosureToo(bool inClosure, bool reported)
     {
         var hash = new Method("GetHashCode", f.Int32, [], new MemberModifiers { IsClrProjected = true }) { DeclaringType = HandBuiltModel.Class("Object") };
         var call = CallOn(This(f.Engine), hash, 37);
@@ -176,8 +176,8 @@ public sealed class FollowOnSilenceTests
     [Theory]
     [InlineData(ThisTier.Frozen, null)]
     [InlineData(ThisTier.Borrowed, "MIST0231")]
-    [InlineData(ThisTier.Owned, null)]
-    public void AnInterpolationLendsItsValueFrozenToAMistFormatterThatTheDeclarationDoesNotRefuse(ThisTier tier, string? number)
+    [InlineData(ThisTier.Owned, "MIST0231")]
+    public void AnInterpolationLendsItsValueFrozenToAMistFormatterWhetherOrNotTheDeclarationIsRefused(ThisTier tier, string? number)
     {
         var motor = Class("Motor", new MemberModifiers { IsOwned = true });
         _ = Hold(motor, "Rpm", f.Int32);
@@ -199,9 +199,9 @@ public sealed class FollowOnSilenceTests
     }
 
     [Theory]
-    [InlineData(OwnershipKind.Unrestricted, false)]
-    [InlineData(OwnershipKind.Frozen, true)]
-    public void ALocationLentByAParameterTheDeclarationRefusesIsLentSilently(OwnershipKind written, bool reported)
+    [InlineData(OwnershipKind.Unrestricted)]
+    [InlineData(OwnershipKind.Frozen)]
+    public void ALocationLentByAParameterTheDeclarationRefusesIsStillJudgedAsASlot(OwnershipKind written)
     {
         var e = Bound(Declared("e", f.Engine, written));
         var swap = Static("Swap", f.Void, Declared("s", f.Engine, OwnershipKind.Borrowed, isRef: true));
@@ -210,14 +210,14 @@ public sealed class FollowOnSilenceTests
             WrittenRef = [true],
         };
 
-        Assert.Equal(reported, f.Model.Analyze(new SlotBorrowAnalyzer(), HandBuiltModel.Block(Run(lend))).Count > 0);
+        Assert.Equal("MIST0576", Assert.Single(f.Model.Analyze(new SlotBorrowAnalyzer(), HandBuiltModel.Block(Run(lend)))).Number.Value);
     }
 
     [Theory]
-    [InlineData("an untiered indexer parameter", false)]
-    [InlineData("a frozen indexer parameter", false)]
+    [InlineData("an untiered indexer parameter", true)]
+    [InlineData("a frozen indexer parameter", true)]
     [InlineData("a frozen method parameter", true)]
-    public void AnIndexerParameterOfAnOwnedValueIsRefusedOnlyAtItsDeclaration(string parameter, bool reported)
+    public void AnIndexerParameterOfAnOwnedValueIsJudgedInTheBodyAsAMethodParameterIs(string parameter, bool reported)
     {
         var k = Declared("k", f.Engine, parameter == "an untiered indexer parameter" ? OwnershipKind.Unrestricted : OwnershipKind.Frozen);
         k.OfIndexer = parameter != "a frozen method parameter";
@@ -293,9 +293,9 @@ public sealed class FollowOnSilenceTests
     }
 
     [Theory]
-    [InlineData(true, "MIST0597")]
+    [InlineData(true, "MIST0231 MIST0597")]
     [InlineData(false, "MIST0231")]
-    public void ALoopVariableOverADotNetEnumeratorOfOwnedValuesIsRefusedOnlyAtTheLoop(bool projected, string number)
+    public void ALoopVariableOverADotNetEnumeratorOfOwnedValuesIsRefusedAtTheLoopAndJudgedAtItsUses(bool projected, string numbers)
     {
         var modifiers = new MemberModifiers { IsClrProjected = projected };
         var bag = new ClassType("Bag", "System.Collections", new Scope(null), null, null) { Modifiers = modifiers };
@@ -309,7 +309,8 @@ public sealed class FollowOnSilenceTests
         };
         var body = HandBuiltModel.Block(loop);
 
-        Assert.Equal(number, Assert.Single([.. Diagnose(body), .. f.Model.Analyze(new ClrBoundaryAnalyzer(), body)]).Number.Value);
+        IEnumerable<Diagnostic> found = [.. Diagnose(body), .. f.Model.Analyze(new ClrBoundaryAnalyzer(), body)];
+        Assert.Equal(numbers.Split(' '), found.Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Theory]

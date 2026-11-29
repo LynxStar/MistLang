@@ -107,7 +107,7 @@ public sealed class HandOutSiteTests
 
         var found = f.Model.Analyze(new OwnershipAnalyzer(), body).Concat(f.Model.Analyze(new HandOutAnalyzer(), body)).ToList();
 
-        Assert.Equal(["MIST0486"], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal(site switch { "deconstruction" => ["MIST0227", "MIST0486"], "spread filling an owned slot" => ["MIST0264", "MIST0486"], _ => new[] { "MIST0486" } }, found.Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Fact]
@@ -123,7 +123,7 @@ public sealed class HandOutSiteTests
 
         var found = f.Model.Analyze(new OwnershipAnalyzer(), body).Concat(f.Model.Analyze(new HandOutAnalyzer(), body));
 
-        Assert.Equal("MIST0486", Assert.Single(found).Number.Value);
+        Assert.Equal(["MIST0227", "MIST0486"], found.Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Fact]

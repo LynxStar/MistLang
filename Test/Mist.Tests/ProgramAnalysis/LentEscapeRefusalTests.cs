@@ -63,10 +63,17 @@ public sealed class LentEscapeRefusalTests
         var (root, owner, member) = Program(program);
         IProgramAnalyzer[] analyzers = [new OwnershipAnalyzer(), new TierInferenceAnalyzer(), new SlotMoveAnalyzer()];
 
-        var diagnostic = Assert.Single(analyzers.SelectMany(analyzer => f.Analyze(analyzer, root, owner, member)));
+        var found = analyzers.SelectMany(analyzer => f.Analyze(analyzer, root, owner, member)).ToList();
 
-        Assert.Equal(number, diagnostic.Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+        var diagnostic = Assert.Single(found, diagnostic => diagnostic.Number.Value == number && Assert.IsType<SourceRange>(diagnostic.Location).Offset == 37);
+        string[] reported = program switch
+        {
+            "S4" or "deconstructed" => ["MIST0229", "MIST0264", "MIST0264"],
+            "pattern" or "reassigned alias" => ["MIST0229", "MIST0264"],
+            "inferred loan of an owned local" => ["MIST0227", "MIST0264"],
+            _ => [number],
+        };
+        Assert.Equal(reported, found.Select(other => other.Number.Value).Order());
         Assert.Contains(destination, diagnostic.Message, StringComparison.Ordinal);
     }
 
@@ -95,9 +102,10 @@ public sealed class LentEscapeRefusalTests
     {
         var (root, owner, member) = Program(program);
 
-        var diagnostic = Assert.Single(f.Analyze(new OwnershipAnalyzer(), root, owner, member));
+        var found = f.Analyze(new OwnershipAnalyzer(), root, owner, member).ToList();
 
-        Assert.Equal("MIST0264", diagnostic.Number.Value);
+        Assert.Equal(["MIST0508", "MIST0264"], found.Select(other => other.Number.Value));
+        var diagnostic = found.Single(other => other.Number.Value == "MIST0264");
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
         Assert.Contains("owned field 'X'", diagnostic.Message, StringComparison.Ordinal);
     }

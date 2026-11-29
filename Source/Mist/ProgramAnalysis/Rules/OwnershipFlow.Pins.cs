@@ -50,7 +50,7 @@ internal sealed partial class OwnershipFlow
 
     private IEnumerable<Place> PinnedPlaces(Expression operand)
     {
-        return locals.Selected(operand).Where(leaf => !refused.Contains(leaf)).SelectMany(Placed).Distinct();
+        return locals.Selected(operand).SelectMany(Placed).Distinct();
     }
 
     private Dictionary<Expression, (object Call, CallOperand Operand)> PinSites()
@@ -94,11 +94,6 @@ internal sealed partial class OwnershipFlow
 
         foreach(var (place, action, at, byLocation) in Acts(step.Node))
         {
-            if(refusedInCall.Contains(at))
-            {
-                continue;
-            }
-
             if(pins.FirstOrDefault(pin => Changes(pin, place, action, byLocation)) is { } pinned)
             {
                 context.Report(

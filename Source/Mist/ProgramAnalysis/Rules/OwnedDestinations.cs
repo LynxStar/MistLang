@@ -38,10 +38,10 @@ internal static class OwnedDestinations
                 break;
         }
 
-        Visit(context, root.Root, method, origins, storesJudgedByPurity: Promised(root), OwnershipAnalyzer.Parents(root.Root));
+        Visit(context, root.Root, method, origins, OwnershipAnalyzer.Parents(root.Root));
     }
 
-    private static void Visit(AnalysisContext context, object node, Method? method, Origins origins, bool storesJudgedByPurity, IReadOnlyDictionary<object, object> parents)
+    private static void Visit(AnalysisContext context, object node, Method? method, Origins origins, IReadOnlyDictionary<object, object> parents)
     {
         switch(node)
         {
@@ -57,7 +57,7 @@ internal static class OwnedDestinations
                 break;
 
             case AssignmentExpression or SwapExpression or ReplaceExpression:
-                foreach(var operand in Deconstructions.Splits(node).Where(operand => OwnedTypes.IsOwnedValue(operand.Type, context.Model.Clones) && !RefusedSplit(context, node, operand)))
+                foreach(var operand in Deconstructions.Splits(node).Where(operand => OwnedTypes.IsOwnedValue(operand.Type, context.Model.Clones)))
                 {
                     Require(context, operand, "the deconstruction that takes it apart", method, origins);
                 }
@@ -82,13 +82,12 @@ internal static class OwnedDestinations
                     }
                     else
                     {
-                        if(OwnedProvenance.Referred(target, origins.ReferentOf) is LocalReferenceExpression { Local: var lease } && node is AssignmentExpression assigned && Exchanges.TakeOf(assigned) is null)
-
+                        if(OwnedProvenance.Referred(target, origins.ReferentOf) is LocalReferenceExpression { Local: var lease } && node is AssignmentExpression)
                         {
                             RequireOwner(context, lease, value, consumed: false);
                         }
 
-                        if(!storesJudgedByPurity && Destination(context, target, value, origins) is { } destination)
+                        if(Destination(context, target, value, origins) is { } destination)
                         {
                             Require(context, value, destination, method, origins);
                         }
@@ -98,7 +97,7 @@ internal static class OwnedDestinations
                 break;
 
             case TupleDeconstructionStatement deconstruction:
-                foreach(var operand in Deconstructions.Splits(node).Where(operand => OwnedTypes.IsOwnedValue(operand.Type, context.Model.Clones) && !RefusedSplit(context, node, operand)))
+                foreach(var operand in Deconstructions.Splits(node).Where(operand => OwnedTypes.IsOwnedValue(operand.Type, context.Model.Clones)))
                 {
                     Require(context, operand, "the deconstruction that takes it apart", method, origins);
                 }
@@ -128,11 +127,11 @@ internal static class OwnedDestinations
                 Require(context, compound, $"owned binding '{local.Name}'", method, origins);
                 break;
 
-            case CompoundAssignmentExpression compound when !storesJudgedByPurity && Destination(context, compound.Target, compound, origins) is { } destination:
+            case CompoundAssignmentExpression compound when Destination(context, compound.Target, compound, origins) is { } destination:
                 Require(context, compound, destination, method, origins);
                 break;
 
-            case ObjectInitializerAssignment { IsTargetFailed: false, Add: null } entry when !storesJudgedByPurity && Destination(entry.Member, holder: null) is { } destination:
+            case ObjectInitializerAssignment { IsTargetFailed: false, Add: null } entry when Destination(entry) is { } destination:
                 Require(context, entry.Value, destination, method, origins);
                 break;
 
@@ -164,56 +163,27 @@ internal static class OwnedDestinations
                 Require(context, operand, "the call its spread fills", method, origins);
             }
 
-            var whole = consumed.Concat(RefusedSpreads(node, arguments, context.Model.TypeInterner)).ToList();
-            Arguments(context, [.. arguments.Where(pair => !whole.Any(spread => spread.Slots.Any(slot => ReferenceEquals(slot.Argument, pair.Argument))))], method, origins);
+            Arguments(context, [.. arguments.Where(pair => !consumed.Any(spread => spread.Slots.Any(slot => ReferenceEquals(slot.Argument, pair.Argument))))], method, origins);
         }
-
-        var nested = storesJudgedByPurity && node is not (LambdaExpression or LocalFunctionStatement);
 
         foreach(var child in BodyWalker.ChildrenOf(node))
         {
-            Visit(context, child, method, origins, nested, parents);
+            Visit(context, child, method, origins, parents);
         }
     }
 
     internal static IEnumerable<(Expression Operand, IReadOnlyList<CallArgument> Slots)> ConsumedSpreads(
         object call, IReadOnlyList<CallArgument> pairs, TypeInterner? interner)
     {
-        return Spreads(call, pairs, interner, refused: false);
+        var foreign = ForeignMembers.Is(CallArguments.Callee(call));
+
+        return Deconstructions.Spreads(pairs).Where(spread => Deconstructions.Consumes(spread.Slots)
+            && (foreign || !HandOuts.RefusesAny(spread.Slots.Select(slot => (slot.Argument.Type, slot.Parameter.Type)), OwnedSlots.Clones, interner)));
     }
 
     internal static bool Builds(TupleLiteralExpression literal, IReadOnlyDictionary<object, object> parents, CloneDerivation clones)
     {
-        return OwnedTypes.IsOwnedValue(literal.Type, clones) && !OwnedTypes.UndroppedTuple(literal.Type) && !Deconstructions.IsSplit(literal, parents)
-            && literal.Elements.All(element => OwnedTypes.Holdable(element.Type, clones));
-    }
-
-    private static IEnumerable<(Expression Operand, IReadOnlyList<CallArgument> Slots)> RefusedSpreads(
-        object call, IReadOnlyList<CallArgument> pairs, TypeInterner? interner)
-    {
-        return Spreads(call, pairs, interner, refused: true);
-    }
-
-    private static IEnumerable<(Expression Operand, IReadOnlyList<CallArgument> Slots)> Spreads(
-        object call, IReadOnlyList<CallArgument> pairs, TypeInterner? interner, bool refused)
-    {
-        var foreign = ForeignMembers.Is(CallArguments.Callee(call));
-
-        return Deconstructions.Spreads(pairs).Where(spread => Deconstructions.Consumes(spread.Slots)
-            && refused == (!foreign && HandOuts.RefusesAny(spread.Slots.Select(slot => (slot.Argument.Type, slot.Parameter.Type)), OwnedSlots.Clones, interner)));
-    }
-
-    private static bool RefusedSplit(AnalysisContext context, object node, Expression operand)
-    {
-        if(node is AssignmentExpression assignment)
-        {
-            return HandOuts.RefusesAny(
-                Deconstructions.Elements(assignment).Where(element => ReferenceEquals(element.Operand, operand)).Select(element => (element.Value.Type, element.Target.Type)),
-                context.Model.Clones, context.Model.TypeInterner);
-        }
-
-        return node is TupleDeconstructionStatement deconstruction && ValueTargets.Elements(operand.Type) is { } elements && elements.Count == deconstruction.Targets.Count
-            && HandOuts.RefusesAny(elements.Select((element, i) => (element, deconstruction.Targets[i].Type)), context.Model.Clones, context.Model.TypeInterner);
+        return OwnedTypes.IsOwnedValue(literal.Type, clones) && !Deconstructions.IsSplit(literal, parents);
     }
 
     private static void RequireOwner(AnalysisContext context, LocalVariable local, Expression value, bool consumed)
@@ -243,7 +213,7 @@ internal static class OwnedDestinations
 
     private static string? PatternLease(AnalysisContext context, LocalVariable local, Expression value)
     {
-        return LocalOwnership.IsCandidate(local) && LocalOwnership.For(context.RootOf(value) ?? value) is var locals && locals.PatternOf(local) is not null && !locals.Failed(local)
+        return LocalOwnership.IsCandidate(local) && LocalOwnership.For(context.RootOf(value) ?? value) is var locals && locals.PatternOf(local) is not null
             ? locals.Of(local) switch
             {
                 ThisTier.Borrowed => "borrowed",
@@ -260,19 +230,6 @@ internal static class OwnedDestinations
         {
             _ => LocalOwnership.Fresh(leaf),
         };
-    }
-
-    private static bool Promised(SourceRoot root)
-    {
-        var modifiers = root.Member switch
-        {
-            Method member when ReferenceEquals(member.Body, root.Root) => member.Modifiers,
-            Property property => PurityInference.AccessorOf(property.Getter, property.Setter, root.Root) is { } accessor ? accessor.OwnModifiers ?? property.Modifiers : null,
-            Indexer indexer => PurityInference.AccessorOf(indexer.Getter, indexer.Setter, root.Root) is { } accessor ? accessor.OwnModifiers ?? indexer.Modifiers : null,
-            _ => (MemberModifiers?)null,
-        };
-
-        return modifiers is { IsPure: true } or { IsLocal: true };
     }
 
     public static void JudgeDefaults(AnalysisContext context, ConcreteType type)
@@ -320,7 +277,7 @@ internal static class OwnedDestinations
     private static bool InferredOwned(AnalysisContext context, LocalVariable local, Expression value)
     {
         return LocalOwnership.IsCandidate(local) && LocalOwnership.For(context.RootOf(value) ?? value) is var locals
-            && locals.Of(local) == ThisTier.Owned && !locals.Failed(local) && OwnedTypes.IsOwnedValue(value.Type, context.Model.Clones)
+            && locals.Of(local) == ThisTier.Owned && OwnedTypes.IsOwnedValue(value.Type, context.Model.Clones)
             && !locals.Selected(value).All(LocalOwnership.Fresh);
     }
 
@@ -334,21 +291,22 @@ internal static class OwnedDestinations
         return target switch
         {
             InvocationExpression { Signature: { Modifiers.IsRef: true } called } => $"the slot '{called.Name}' returns a reference to",
-            _ => OwnedTargets.Of(target, local => Owned(local) || inferred(local), origins.ReferentOf, OwnedSlots.Clones) is { Kind: not (OwnedTarget.This or OwnedTarget.Setter) } store
-                ? store.Destination : null,
+            _ => OwnedTargets.Of(target, local => Owned(local) || inferred(local), origins.ReferentOf, OwnedSlots.Clones) is { } store
+                && (store.Kind != OwnedTarget.Setter || ForeignMembers.Moves(value, OwnedSlots.Clones)) ? store.Destination : null,
         };
 
         bool inferred(LocalVariable local)
         {
-            return LocalOwnership.IsCandidate(local) && LocalOwnership.For(context.RootOf(value) ?? value) is var locals && !locals.Failed(local) && locals.Of(local) == ThisTier.Owned;
+            return LocalOwnership.IsCandidate(local) && LocalOwnership.For(context.RootOf(value) ?? value).Of(local) == ThisTier.Owned;
         }
     }
 
-    private static string? Destination(LookupResult? member, IMistType? holder)
+    private static string? Destination(ObjectInitializerAssignment entry)
     {
-        return member switch
+        return entry.Member switch
         {
-            FieldResult { Field: var field } when OwnedSlots.IsOwned(field, holder) && !OwnedFieldTypes.RefusedType(field, OwnedSlots.Clones) => $"owned field '{field.Name}'",
+            FieldResult { Field: var field } when OwnedSlots.IsOwned(field, holder: null) => $"owned field '{field.Name}'",
+            PropertyResult { Property: var property } when ForeignMembers.Is(property) && ForeignMembers.Moves(entry.Value, OwnedSlots.Clones) => $"'{entry.MemberName}'",
             _ => null,
         };
     }
@@ -376,24 +334,9 @@ internal static class OwnedDestinations
             return;
         }
 
-        if(Unwrapped(value) switch
-        {
-            FieldReferenceExpression { Field: var field } => field,
-            MemberAccessExpression { Member: FieldResult { Field: var field } } => field,
-            _ => null,
-        } is { } read && DisciplineAnalyzer.StaticOwned(read, context.Model.Clones))
-        {
-            return;
-        }
-
         var locals = LocalOwnership.For(context.RootOf(value) ?? value);
         value = locals.Effective(value);
         var localSource = Unwrapped(value) as LocalReferenceExpression;
-        if((localSource is { Local: var failed } && (locals.Failed(failed) || locals.RefusedSource(failed) || DeclarationTiers.RefusesParameter(failed, context.Model.Clones)))
-            || RefusedConversion(value))
-        {
-            return;
-        }
 
         if(localSource is { Local: var lease } && OwnershipAnalyzer.IsDeclaredLease(lease) && lease.Ownership != OwnershipKind.Frozen && OwnedTypes.IsOwnedValue(value.Type, context.Model.Clones))
 
@@ -415,11 +358,6 @@ internal static class OwnedDestinations
         if((localSource is { Local: var inferred } && LocalOwnership.IsCandidate(inferred) && locals.Of(inferred) < ThisTier.Owned && NeedsAnOwner(value.Type))
             || (!OwnershipAnalyzer.YieldsOwned(value, method, origins) && !InfersOwnedThis(value, method, origins) && !(localSource is { Local: var inferredOwner } && ((LocalOwnership.IsCandidate(inferredOwner) && locals.Of(inferredOwner) == ThisTier.Owned) || locals.OwnsBinding(inferredOwner)))))
         {
-            if(UnclonableOnlyThroughRefusedFields(value.Type, context.Model.Clones))
-            {
-                return;
-            }
-
             context.Report(
                 ProgramAnalysisDiagnostics.OwnedSourceNotOwned, value.Node, [value], new NameValue(destination),
                 new NameValue(OwnershipAnalyzer.Unowned(value, method) + WhyNotCloned(context, value.Type)));
@@ -432,18 +370,6 @@ internal static class OwnedDestinations
                 ProgramAnalysisDiagnostics.OwnedSourceNotOwned, value.Node, [value], new NameValue(destination),
                 new NameValue($"local '{local.Name}' is not an owned binding, so nothing stops it being used after the move"));
         }
-    }
-
-    private static bool RefusedConversion(Expression value)
-    {
-        var converted = Unwrapped(value) switch
-        {
-            ImplicitConversionExpression conversion => conversion.Operator,
-            CastExpression cast => cast.Operator,
-            _ => null,
-        };
-
-        return converted is not null && DeclarationTiers.GivesOwned(converted) && !OwnershipAnalyzer.ReturnsOwned(converted);
     }
 
     private static bool InfersOwnedThis(Expression value, Method? method, Origins origins)

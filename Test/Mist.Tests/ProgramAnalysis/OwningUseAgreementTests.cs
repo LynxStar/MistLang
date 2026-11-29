@@ -69,8 +69,10 @@ public sealed class OwningUseAgreementTests
         Assert.Contains(uses, use => use.Kind == kind && ReferenceEquals(OwnershipAnalyzer.Unwrapped(use.Value), taken));
 
         IProgramAnalyzer[] analyzers = [new OwnershipAnalyzer(), new SlotMoveAnalyzer(), new HandOutAnalyzer(), new PatternOwnershipAnalyzer(), new TierAnalyzer()];
-        var (by, refused) = Assert.Single(analyzers.SelectMany(analyzer => f.Model.Analyze(analyzer, member.Body!, [.. f.Types, locked], locked, member)
-            .Select(found => (analyzer.GetType().Name, found))));
+        var reported = analyzers.SelectMany(analyzer => f.Model.Analyze(analyzer, member.Body!, [.. f.Types, locked], locked, member)
+            .Select(found => (By: analyzer.GetType().Name, Found: found))).ToList();
+        var (by, refused) = Assert.Single(reported, pair => pair.Found.Number.Value == number);
+        Assert.Equal(kind == UseKind.Return ? new[] { "MIST0508" } : [], reported.Where(pair => pair.Found.Number.Value != number).Select(pair => pair.Found.Number.Value));
         Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
         Assert.Equal((judge, number), (by, refused.Number.Value));
     }

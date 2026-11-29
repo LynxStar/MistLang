@@ -281,7 +281,7 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
     private static void JudgeWritten(AnalysisContext context, Expression target, string action, IReadOnlyDictionary<LocalVariable, Expression> narrowed)
     {
         var member = context.MemberOf(target);
-        if(action != "exchange" && ReceiverSites.Replaces(target, member))
+        if(ReceiverSites.Replaces(target, member))
         {
             context.Report(ProgramAnalysisDiagnostics.ReceiverReplaced, target.Node, [target], new EnumValue(action), new NameValue(MemberName(member)));
         }

@@ -15,8 +15,8 @@ using static Mist.Tests.Helpers.OwnedSlotFragments;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// What the other rules make of a tier the declaration rules refuse (ownership-v3 Requirements 1.4, 1.7, 3.1 and 3.4): most
-/// of these mistakes are reported only at the declaration, and a call is judged against the parameter as it is declared.
+/// What the other rules make of a tier the declaration rules refuse (ownership-v3 Requirements 1.4, 1.7, 3.1 and 3.4): each
+/// judges the tier as it is written, and a call is judged against the parameter as it is declared.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class RefusedTierSilenceTests
@@ -24,7 +24,7 @@ public sealed class RefusedTierSilenceTests
     private readonly OwnedSlotFragments f = new();
 
     [Fact]
-    public void AnOwnedLocalOfAnOrdinaryTypeIsNeitherMovedNorBareRefProtected()
+    public void AnOwnedLocalOfAnOrdinaryTypeIsBareRefProtectedButNeverMoved()
     {
         var c = Written("c", f.Counter, OwnershipKind.Owned);
         var keep = Static("Keep", f.Void, Declared("k", f.Counter, OwnershipKind.Unrestricted));
@@ -34,7 +34,7 @@ public sealed class RefusedTierSilenceTests
             Declare(c, New(f.Counter)),
             Run(Call(keep, Ref(c))), Run(Call(bump, Ref(c))), Run(Call(sink, Ref(c))), Run(CallOn(Ref(c), f.Bump)));
 
-        Assert.Empty(AllOwnershipRules(body));
+        Assert.Equal(["MIST0509"], AllOwnershipRules(body).Select(found => found.Number.Value));
     }
 
     [Fact]
@@ -48,7 +48,7 @@ public sealed class RefusedTierSilenceTests
     }
 
     [Fact]
-    public void AFrozenOrdinaryParameterStoredInAFieldIsNotALeaseThatEscapes()
+    public void AFrozenOrdinaryParameterStoredInAFieldIsALeaseThatEscapes()
     {
         var cache = Class("Cache", default);
         var held = Hold(cache, "Held", f.Counter);
@@ -56,7 +56,7 @@ public sealed class RefusedTierSilenceTests
         var keep = new Method("Keep", f.Void, [xs.Parameter!], DeclarationFragments.Public) { DeclaringType = cache };
         var body = HandBuiltModel.Block(Run(Assign(new FieldReferenceExpression(HandBuiltModel.Node(), held), Ref(xs, 37))));
 
-        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body, owner: cache, member: keep));
+        Assert.Equal("MIST0508", Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body, owner: cache, member: keep)).Number.Value);
     }
 
     [Fact]

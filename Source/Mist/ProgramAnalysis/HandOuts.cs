@@ -6,11 +6,8 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -59,11 +56,6 @@ internal static class HandOuts
         }
 
         return !OwnedTypes.IsOwnedType(to, clones);
-    }
-
-    public static bool RefusesAny(IEnumerable<(IMistType From, IMistType To)> pairs, CloneDerivation clones, TypeInterner? interner)
-    {
-        return pairs.Any(pair => Refuses(pair.From, pair.To, clones, interner));
     }
 
     public static bool Unproven(IMistType operand, IMistType result, CloneDerivation clones, TypeInterner? interner)
@@ -234,56 +226,6 @@ internal static class HandOuts
         return Refuses(from, target.To, clones, context.Model.TypeInterner)
             ? new HandOut(ProgramAnalysisDiagnostics.OwnedValueShared, target.Value, from, target.To, at, target.About)
             : null;
-    }
-
-    internal static bool RefusedSource(Expression leaf, CloneDerivation clones)
-    {
-        return OwnershipAnalyzer.Unwrapped(leaf) switch
-        {
-            MemberAccessExpression { Member: FieldResult { Field: { Modifiers.IsStatic: true } field } } => OwnedFieldTypes.RefusedAtDeclaration(field, clones),
-            FieldReferenceExpression { Field: { Modifiers.IsStatic: true } field } => OwnedFieldTypes.RefusedAtDeclaration(field, clones),
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } => DeclarationTiers.Refuses(property, clones),
-            PropertyReferenceExpression { Property: var property } => DeclarationTiers.Refuses(property, clones),
-            ExtensionPropertyAccessExpression { Property: var property } => DeclarationTiers.Refuses(property, clones),
-            IndexExpression { Indexer: { } indexer } => DeclarationTiers.Refuses(indexer, clones),
-            _ => false,
-        };
-    }
-
-    internal static HashSet<Expression> Captured(IEnumerable<object> nodes, AnalysisContext context)
-    {
-        var captured = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
-        var tiers = new ThisTiers();
-
-        foreach(var node in nodes)
-        {
-            if(Closure(node, tiers) is not var (own, inside, every, admitted))
-            {
-                continue;
-            }
-
-            captured.UnionWith(inside.OfType<LocalReferenceExpression>().Where(reference => !own.Contains(reference.Local) && !admitted.Contains(reference)
-                && EscapeAnalyzer.Refused(reference.Local, every)));
-
-            if(node is not LocalFunctionStatement && context.OwnerOf(node) is { } owner && OwnedTypes.IsOwnedValue(owner, context.Model.Clones))
-            {
-                captured.UnionWith(inside.OfType<Expression>().Where(expression => !admitted.Contains(expression) && (ThisEscapes.ReachesThis(expression, self: null)
-                    || expression is FunctionReferenceExpression { Receiver: null, Method.Modifiers.IsStatic: false })));
-            }
-        }
-
-        return captured;
-    }
-
-    private static (HashSet<LocalVariable> Own, IReadOnlyList<object> Inside, bool Every, IReadOnlySet<object> Admitted)? Closure(object node, ThisTiers tiers)
-    {
-        if(node is AsyncExpression or AsyncBlockExpression)
-        {
-            var inside = BodyWalker.DescendantsAndSelf(AsyncUses.Body(node)!).ToList();
-            return (Captures.OwnNames([], inside), inside, false, AsyncUses.Admitted((Expression)node, tiers));
-        }
-
-        return Captures.Of(node) is var (own, body) ? (own, body, true, new HashSet<object>()) : null;
     }
 
     private static IEnumerable<ValueTarget> Operands(object node)

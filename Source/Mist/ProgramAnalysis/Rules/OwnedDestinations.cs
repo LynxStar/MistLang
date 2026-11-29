@@ -2,7 +2,6 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -156,7 +155,7 @@ internal static class OwnedDestinations
 
         if(CallArguments.Of(node, context.Model.Clones) is { } arguments)
         {
-            var consumed = ConsumedSpreads(node, arguments, context.Model.TypeInterner).ToList();
+            var consumed = ConsumedSpreads(arguments).ToList();
 
             foreach(var (operand, _) in consumed)
             {
@@ -172,13 +171,9 @@ internal static class OwnedDestinations
         }
     }
 
-    internal static IEnumerable<(Expression Operand, IReadOnlyList<CallArgument> Slots)> ConsumedSpreads(
-        object call, IReadOnlyList<CallArgument> pairs, TypeInterner? interner)
+    internal static IEnumerable<(Expression Operand, IReadOnlyList<CallArgument> Slots)> ConsumedSpreads(IReadOnlyList<CallArgument> pairs)
     {
-        var foreign = ForeignMembers.Is(CallArguments.Callee(call));
-
-        return Deconstructions.Spreads(pairs).Where(spread => Deconstructions.Consumes(spread.Slots)
-            && (foreign || !HandOuts.RefusesAny(spread.Slots.Select(slot => (slot.Argument.Type, slot.Parameter.Type)), OwnedSlots.Clones, interner)));
+        return Deconstructions.Spreads(pairs).Where(spread => Deconstructions.Consumes(spread.Slots));
     }
 
     internal static bool Builds(TupleLiteralExpression literal, IReadOnlyDictionary<object, object> parents, CloneDerivation clones)
@@ -188,7 +183,7 @@ internal static class OwnedDestinations
 
     private static void RequireOwner(AnalysisContext context, LocalVariable local, Expression value, bool consumed)
     {
-        var tier = DeclarationTiers.Honoured(local, OwnedSlots.Clones) switch
+        var tier = local.Ownership switch
         {
             OwnershipKind.Borrowed => "borrowed",
             OwnershipKind.Frozen => "frozen",
@@ -283,7 +278,7 @@ internal static class OwnedDestinations
 
     private static bool Owned(LocalVariable local)
     {
-        return DeclarationTiers.Honoured(local, OwnedSlots.Clones) == OwnershipKind.Owned;
+        return local.Ownership == OwnershipKind.Owned;
     }
 
     private static string? Destination(AnalysisContext context, Expression target, Expression value, Origins origins)
@@ -402,15 +397,6 @@ internal static class OwnedDestinations
                 ProgramAnalysisDiagnostics.NotClonable, copying.Node, [copying],
                 DiagnosticSnapshot.Type(type), new NameValue(CloneDerivation.Describe(type, refusal)));
         }
-    }
-
-    /// <summary>
-    /// A field refused at its declaration (MIST0237) is that mistake's one report, so a type it alone keeps from being cloned
-    /// leaves the move that would have cloned it silent; any other reason the type cannot be cloned is still reported.
-    /// </summary>
-    internal static bool UnclonableOnlyThroughRefusedFields(IMistType type, CloneDerivation clones)
-    {
-        return clones.Judge(type).Refusal is not null && IndependentRefusal(type, clones) is null;
     }
 
     private static CloneRefusal? IndependentRefusal(IMistType type, CloneDerivation clones)

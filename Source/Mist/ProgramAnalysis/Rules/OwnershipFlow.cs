@@ -49,7 +49,6 @@ internal sealed partial class OwnershipFlow(
     public static readonly State Nothing = new(
         ImmutableDictionary<Place, Moved>.Empty,
         ImmutableDictionary.Create<LocalVariable, ImmutableHashSet<Loan>>(ReferenceEqualityComparer.Instance),
-        ImmutableHashSet<Place>.Empty,
         ImmutableDictionary<Block, ImmutableHashSet<object>>.Empty,
         ImmutableDictionary<Place, ImmutableHashSet<object>>.Empty,
         ImmutableDictionary.Create<object, ImmutableHashSet<Pin>>(ReferenceEqualityComparer.Instance),
@@ -105,7 +104,6 @@ internal sealed partial class OwnershipFlow(
     internal sealed record State(
         ImmutableDictionary<Place, Moved> Moved,
         ImmutableDictionary<LocalVariable, ImmutableHashSet<Loan>> Leases,
-        ImmutableHashSet<Place> Complained,
         ImmutableDictionary<Block, ImmutableHashSet<object>> Installed,
         ImmutableDictionary<Place, ImmutableHashSet<object>> Values,
         ImmutableDictionary<object, ImmutableHashSet<Pin>> Pinned,
@@ -149,7 +147,7 @@ internal sealed partial class OwnershipFlow(
             }
         }
 
-        return new State(moved, JoinLeases(left.Leases, right.Leases), left.Complained.Intersect(right.Complained), MergeValues(left.Installed, right.Installed), JoinValues(left.Values, right.Values),
+        return new State(moved, JoinLeases(left.Leases, right.Leases), MergeValues(left.Installed, right.Installed), JoinValues(left.Values, right.Values),
             JoinPins(left.Pinned, right.Pinned), JoinAwaiting(left.Awaiting, right.Awaiting))
         {
             Unentered = JoinUnentered(left.Unentered, right.Unentered),
@@ -162,7 +160,6 @@ internal sealed partial class OwnershipFlow(
             && left.Moved.Keys.All(right.Moved.ContainsKey)
             && left.Leases.Count == right.Leases.Count
             && left.Leases.All(pair => right.Leases.TryGetValue(pair.Key, out var loans) && pair.Value.SetEquals(loans))
-            && left.Complained.SetEquals(right.Complained)
             && SameValues(left.Installed, right.Installed)
             && SameValues(left.Values, right.Values)
             && SamePins(left.Pinned, right.Pinned)
@@ -180,29 +177,7 @@ internal sealed partial class OwnershipFlow(
             state = Settled(state, implicitSelf);
         }
 
-        return Pinning(Awaited(HandOffs(state, Transferred(StoresSettled(state, step), step), step), step), step);
-    }
-
-    private State StoresSettled(State state, FlowStep step)
-    {
-        var targets = step switch
-        {
-            { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment } => Deconstructions.Pairs(assignment).Select(pair => pair.Target),
-            { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound } => [compound.Target],
-            _ => [],
-        };
-
-        foreach(var target in targets.Where(StoredInPlace))
-        {
-            var written = PlaceOf(target) ?? Place.Nearest(((MemberAccessExpression)target).Receiver, self, Referred);
-
-            foreach(var lender in written?.AncestorsAndSelf().Where(candidate => Has(state, candidate, Lease.Borrowed)) ?? [])
-            {
-                state = state with { Complained = state.Complained.Add(lender) };
-            }
-        }
-
-        return state;
+        return Pinning(Awaited(HandOffs(state, Transferred(state, step), step), step), step);
     }
 
     private State Transferred(State state, FlowStep step)
@@ -375,12 +350,12 @@ internal sealed partial class OwnershipFlow(
             state = MovedSources(argument).Aggregate(state, (current, source) => Move(current, source, argument));
         }
 
-        return ConsumedSpreads(call, pairs).Aggregate(state, (current, operand) => MovedSources(operand).Aggregate(current, (moved, source) => Move(moved, source, operand)));
+        return ConsumedSpreads(pairs).Aggregate(state, (current, operand) => MovedSources(operand).Aggregate(current, (moved, source) => Move(moved, source, operand)));
     }
 
-    private IEnumerable<Expression> ConsumedSpreads(object call, IReadOnlyList<CallArgument> pairs)
+    private static IEnumerable<Expression> ConsumedSpreads(IReadOnlyList<CallArgument> pairs)
     {
-        return OwnedDestinations.ConsumedSpreads(call, pairs, context.Model.TypeInterner).Select(spread => spread.Operand);
+        return OwnedDestinations.ConsumedSpreads(pairs).Select(spread => spread.Operand);
     }
 
     private IEnumerable<Place> MovedSources(Expression value)
@@ -425,14 +400,14 @@ internal sealed partial class OwnershipFlow(
         return self is not null && ReferenceEquals(local, self);
     }
 
-    private State Settled(State state, Place place)
+    private static State Settled(State state, Place place)
     {
         if(state.Moved.TryGetValue(place, out var moved))
         {
             return state with { Moved = state.Moved.Remove(place), Values = state.Values.SetItem(place, [new Refresh(moved, place)]) };
         }
 
-        return Has(state, place, Lease.Borrowed) ? state with { Complained = state.Complained.Add(place) } : state;
+        return state;
     }
 
     private State Move(State state, Place place, Expression at)
@@ -503,7 +478,7 @@ internal sealed partial class OwnershipFlow(
             return locals.Of(recipient) == ThisTier.Owned && (IsSelf(source.Root) ? Tracked(source) : locals.Of(source.Root) == ThisTier.Owned);
         }
 
-        return Place.Tracked(source) || DeclarationTiers.Honoured(recipient, OwnedSlots.Clones) == OwnershipKind.Owned || OwningSlot(recipient);
+        return Place.Tracked(source) || recipient.Ownership == OwnershipKind.Owned || OwningSlot(recipient);
     }
 
     private bool OwningSlot(LocalVariable recipient)

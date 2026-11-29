@@ -13,21 +13,10 @@ public sealed class RefusedRefReturnTests
     private readonly OwnedSlotFragments f = new();
 
     [Fact]
-    public void ARefusedRefReturnOfAnOwnedValueGivesItsCallersNeitherAnAliasNorAnOwnedValue()
-    {
-        var slot = RefReturning("Slot", f.Engine, f.First);
-
-        Assert.True(DeclarationTiers.RefusesRefReturn(slot));
-        Assert.False(DeclarationTiers.GivesOwned(slot));
-        Assert.Empty(RefAliases.Of(CallOn(This(f.Rig), slot), root: null));
-    }
-
-    [Fact]
     public void ARefReturnOfACopyableValueStillAliasesItsLocation()
     {
         var rpm = RefReturning("Rpm", f.Int32, Hold(f.Rig, "Count", f.Int32));
 
-        Assert.False(DeclarationTiers.RefusesRefReturn(rpm));
         _ = Assert.Single(RefAliases.Of(CallOn(This(f.Rig), rpm), root: null));
     }
 

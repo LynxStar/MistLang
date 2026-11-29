@@ -78,11 +78,11 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     break;
 
                 case InvocationExpression { Parameters: { } parameters } call:
-                    JudgeArguments(context, call.Arguments, parameters, call.Signature, call.Method, call.WrittenRef);
+                    JudgeArguments(context, call.Arguments, parameters, call.Method, call.WrittenRef);
                     break;
 
                 case NewExpression { Constructor: { } constructor } creation:
-                    JudgeArguments(context, creation.Arguments, constructor.ParametersList, constructor, constructor, creation.WrittenRef);
+                    JudgeArguments(context, creation.Arguments, constructor.ParametersList, constructor, creation.WrittenRef);
                     break;
 
                 case LambdaExpression { IsStatic: true } lambda:
@@ -132,7 +132,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
     }
 
     private static void JudgeArguments(
-        AnalysisContext context, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, Method? callee, Method? called, IReadOnlyList<bool> writtenRef)
+        AnalysisContext context, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, Method? called, IReadOnlyList<bool> writtenRef)
     {
         for(var i = 0; i < arguments.Count && i < parameters.Count; i++)
         {
@@ -146,7 +146,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
             {
                 JudgeReference(
                     context, arguments[i], position, writable: PositionDecision.WritableArgument(parameters[i].Modifier) is not null,
-                    leaseRoots: SlotBorrowArguments.IsSlotBorrow(parameters[i], callee));
+                    leaseRoots: SlotBorrowArguments.IsSlotBorrow(parameters[i]));
             }
             else if(LendingConvention.ByLocation(parameters[i])
                 && !(OwnershipAnalyzer.Unwrapped(arguments[i]) is LocalReferenceExpression { Local: var self } && ReferenceEquals(self, ThisTiers.ValueReceiver(context.MemberOf(arguments[i]))))

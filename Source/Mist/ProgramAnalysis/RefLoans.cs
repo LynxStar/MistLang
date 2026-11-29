@@ -26,7 +26,7 @@ internal static class RefLoans
         }
 
         if(loans.Count == 0 && OwnershipAnalyzer.Unwrapped(location) is InvocationExpression { Signature: { Modifiers.IsRef: true } signature } call
-            && (signature.SourceDeclaration ?? signature).Body is null && !DeclarationTiers.RefusesRefReturn(signature))
+            && (signature.SourceDeclaration ?? signature).Body is null)
         {
             var operands = call.Arguments.Prepend(ThisTiers.ReceiverOf(call)).OfType<Expression>().Where(operand => OwnedSlots.IsOwnedValue(operand.Type));
 

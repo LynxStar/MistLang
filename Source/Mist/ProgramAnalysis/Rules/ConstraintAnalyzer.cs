@@ -206,7 +206,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         };
     }
 
-    internal static TypeParameterConstraint? Closed(
+    internal static TypeParameterConstraint Closed(
         TypeParameterConstraint declared, TypeSubstitution closing, TypeInterner interner)
     {
         return declared switch

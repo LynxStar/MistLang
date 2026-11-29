@@ -19,8 +19,6 @@ internal sealed partial class OwnershipFlow
 
     private Dictionary<Expression, (object Call, CallOperand Operand)>? pinSites;
 
-    private readonly HashSet<Expression> refusedInCall = new(ReferenceEqualityComparer.Instance);
-
     private static State Unpinned(State state, FlowStep step)
     {
         return step.Kind == FlowStepKind.Evaluate && state.Pinned.ContainsKey(step.Node) ? state with { Pinned = state.Pinned.Remove(step.Node) } : state;

@@ -96,7 +96,7 @@ internal sealed class Place : IEquatable<Place>
     private static bool Rooted(LocalVariable root, LocalVariable? self)
     {
         return ReferenceEquals(root, self) || OwnershipAnalyzer.Tracked(root) || LocalOwnership.IsCandidate(root)
-            || DeclarationTiers.Honoured(root, OwnedSlots.Clones) is OwnershipKind.Borrowed or OwnershipKind.Frozen
+            || root.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen
             || root.IsRef || root.Parameter is { Modifier.IsRef: true };
     }
 

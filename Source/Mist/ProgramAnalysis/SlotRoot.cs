@@ -25,7 +25,7 @@ internal sealed record SlotStep(Field Field, IMistType? Holder);
 /// a <c>ref</c> local is the location it aliases, and a <c>ref</c>-returning call each location its returns name.
 /// </summary>
 internal sealed record SlotRoot(
-    SlotStart Start, string Location, RootTier? Tier, bool Copyable, IReadOnlyList<SlotStep> Steps, bool Silent = false)
+    SlotStart Start, string Location, RootTier? Tier, bool Copyable, IReadOnlyList<SlotStep> Steps)
 {
     public IReadOnlyList<SlotRoot> Aliases { get; init; } = [];
 

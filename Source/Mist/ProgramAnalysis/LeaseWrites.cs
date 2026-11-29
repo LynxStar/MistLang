@@ -1,5 +1,4 @@
 using Mist.ProgramAnalysis.Rules;
-using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -34,7 +33,7 @@ internal sealed class LeaseWrites
         views = new LeaseViews(BodyWalker.DescendantsAndSelf(root), locals.IsView);
     }
 
-    public static IEnumerable<LeaseWrite> Of(object node, object? member, CloneDerivation _)
+    public static IEnumerable<LeaseWrite> Of(object node, object? member)
     {
         switch(node)
         {

@@ -21,8 +21,8 @@ internal static class SlotBorrowArguments
     {
         return node switch
         {
-            InvocationExpression invocation => Sites(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, invocation.WrittenRef, invocation.Signature),
-            NewExpression creation => Sites(creation.Arguments, creation.Constructor?.ParametersList, creation.ParameterTypes, creation.WrittenRef, creation.Constructor),
+            InvocationExpression invocation => Sites(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, invocation.WrittenRef),
+            NewExpression creation => Sites(creation.Arguments, creation.Constructor?.ParametersList, creation.ParameterTypes, creation.WrittenRef),
             _ => [],
         };
     }
@@ -34,7 +34,7 @@ internal static class SlotBorrowArguments
             return null;
         }
 
-        return Sites(constructor.ChainArgumentsList, chained.ParametersList, constructor.ChainParameterTypes, constructor.ChainWrittenRef, chained)
+        return Sites(constructor.ChainArgumentsList, chained.ParametersList, constructor.ChainParameterTypes, constructor.ChainWrittenRef)
             .Cast<SlotBorrowSite?>().FirstOrDefault(site => ReferenceEquals(site!.Value.Argument, argument));
     }
 
@@ -57,9 +57,9 @@ internal static class SlotBorrowArguments
         }
     }
 
-    public static bool IsSlotBorrow(Parameter parameter, Method? callee)
+    public static bool IsSlotBorrow(Parameter parameter)
     {
-        return WrittenTiers.Of(parameter, callee).Tier == Tier.SlotBorrow;
+        return WrittenTiers.Of(parameter).Tier == Tier.SlotBorrow;
     }
 
     public static bool TypeDiffers(IMistType location, IMistType parameter)
@@ -87,12 +87,11 @@ internal static class SlotBorrowArguments
     }
 
     private static IEnumerable<SlotBorrowSite> Sites(
-        IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, IReadOnlyList<IMistType>? parameterTypes, IReadOnlyList<bool> written,
-        Method? callee)
+        IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, IReadOnlyList<IMistType>? parameterTypes, IReadOnlyList<bool> written)
     {
         for(var i = 0; parameters is not null && i < arguments.Count; i++)
         {
-            if(CallArguments.ParameterAt(parameters, i) is { } parameter && IsSlotBorrow(parameter, callee))
+            if(CallArguments.ParameterAt(parameters, i) is { } parameter && IsSlotBorrow(parameter))
             {
                 yield return new SlotBorrowSite(
                     arguments[i], parameter, parameterTypes is not null && i < parameterTypes.Count ? parameterTypes[i] : null, i < written.Count && written[i]);

@@ -91,7 +91,7 @@ internal sealed partial class OwnershipFlow
     private bool TakesThroughAlias(LocalVariable local, Expression source)
     {
         var leaves = locals.Selected(source).ToList();
-        return !local.IsRef && Honoured(local) == OwnershipKind.Owned && leaves.Count > 0
+        return !local.IsRef && local.Ownership == OwnershipKind.Owned && leaves.Count > 0
             && leaves.All(leaf => OwnershipAnalyzer.Unwrapped(leaf) is LocalReferenceExpression { Local.IsRef: true });
     }
 

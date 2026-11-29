@@ -298,7 +298,7 @@ public sealed class SlotMoveSiteTests
             : [Declare(r, CallOn(This(f.Rig), slot)), Declare(Local("x", f.Engine, OwnershipKind.Owned), Ref(r))];
         var member = f.Body(f.Rig, "M", ThisTier.Borrowed, statements);
 
-        Assert.Equal("MIST0264", Assert.Single(Ownership(member)).Number.Value);
+        Assert.Equal("MIST0584", Assert.Single(Ownership(member)).Number.Value);
     }
 
     [Theory]

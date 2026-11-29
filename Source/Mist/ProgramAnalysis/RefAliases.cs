@@ -66,7 +66,7 @@ internal static class RefAliases
 
     private static IEnumerable<Aliased> Returned(InvocationExpression call, Method method, Frame frame, ImmutableHashSet<object> visiting)
     {
-        if(method.Body is not { } body || visiting.Contains(method) || DeclarationTiers.RefusesRefReturn(method))
+        if(method.Body is not { } body || visiting.Contains(method))
         {
             return [];
         }

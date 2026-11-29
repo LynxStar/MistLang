@@ -29,10 +29,9 @@ internal enum PatternRole
     Lease,
 }
 
-internal sealed record MoveFault(bool Slot, string Kind, Expression? Source = null);
+internal sealed record MoveFault(string Kind, Expression? Source = null);
 
 internal sealed record MoveRights(
-    IReadOnlySet<Expression> Refused,
     Func<LocalVariable, bool> Owns,
     Func<Expression, bool> Consumable,
     Func<LocalVariable, bool> Lends,
@@ -237,7 +236,7 @@ internal static class PatternBindings
 
         if(scrutiny.Held.Count + scrutiny.Carriers.Count + scrutiny.Neutral.Count > 1)
         {
-            return new MoveFault(Slot: false, "a selection, which names one of several values", site.Scrutinee);
+            return new MoveFault("a selection, which names one of several values", site.Scrutinee);
         }
 
         var held = scrutiny.Held[0];
@@ -252,7 +251,7 @@ internal static class PatternBindings
             _ => "a value this body does not own",
         };
 
-        return kind is null ? null : new MoveFault(Slot: false, kind, held);
+        return kind is null ? null : new MoveFault(kind, held);
     }
 
     private static string Described(LocalVariable local, MoveRights rights)

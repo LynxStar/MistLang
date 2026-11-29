@@ -65,7 +65,7 @@ public sealed class OwningUseAgreementTests
         };
         locked.MethodsList.Add(member);
 
-        var uses = OwningUses.Of(member.Body!, LocalOwnership.For(member.Body!), new ThisTiers(), f.Model.Model.Clones, f.Model.Interner);
+        var uses = OwningUses.Of(member.Body!, LocalOwnership.For(member.Body!), new ThisTiers(), f.Model.Model.Clones);
         Assert.Contains(uses, use => use.Kind == kind && ReferenceEquals(OwnershipAnalyzer.Unwrapped(use.Value), taken));
 
         IProgramAnalyzer[] analyzers = [new OwnershipAnalyzer(), new SlotMoveAnalyzer(), new HandOutAnalyzer(), new PatternOwnershipAnalyzer(), new TierAnalyzer()];

@@ -72,7 +72,7 @@ public sealed class InstalledHolderTests
     [InlineData("borrowed", "assigns the field", true)]
     [InlineData("borrowed", "reads the field", false)]
     [InlineData("frozen", "assigns the field", true)]
-    [InlineData("frozen", "sets a property that writes the field", false)]
+    [InlineData("frozen", "sets a property that writes the field", true)]
     [InlineData("frozen", "calls a member that replaces the field", true)]
     public void AParameterHolderIsLentToTheScopeToo(string tier, string act, bool refused)
     {

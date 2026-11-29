@@ -21,6 +21,7 @@ public sealed class RefAliasDecisionTests
     [InlineData("ref local of an owned local", "owned binding", "b")]
     [InlineData("ref local of a ref local of an owned local", "owned binding", "b")]
     [InlineData("ref local of an owned field", "owned field", "p.Kept")]
+    [InlineData("ref return of an owned field refused at its declaration", "owned field", "p.Kept")]
     public void ARefLocalOrRefReturnIsJudgedAsTheOwnedStorageItStandsFor(string argument, string kind, string name)
     {
         var (passed, root) = Argument(argument);
@@ -34,7 +35,6 @@ public sealed class RefAliasDecisionTests
     [InlineData("ref return of a method with no body")]
     [InlineData("ref return of a parameter the callee reassigns")]
     [InlineData("recursive ref return")]
-    [InlineData("ref return of an owned field refused at its declaration")]
     public void ARefLocalOrRefReturnThatReachesNoOwnedStorageThatCanChangeIsPassed(string argument)
     {
         var (passed, root) = Argument(argument);

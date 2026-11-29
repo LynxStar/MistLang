@@ -1,8 +1,6 @@
 using Mist.ProgramAnalysis;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
-using Mist.ProgramModel.Model.Members;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.DeclarationTierFragments;
 
@@ -35,17 +33,8 @@ public sealed class WrittenTierTests
     {
         var parameter = Parameter("p", f.Engine, isReadonly, isRef, ownership, refFirst);
 
-        Assert.Equal(expected, WrittenTiers.Of(parameter, owner: null).Tier.ToString());
-        Assert.Equal(ownership != OwnershipKind.Unrestricted, WrittenTiers.Of(parameter, owner: null).WritesKeyword);
-    }
-
-    [Fact]
-    public void AnyRefOnAnOperatorParameterIsMalformed()
-    {
-        var parameter = Parameter("p", f.Engine, isReadonly: true, isRef: true, OwnershipKind.Unrestricted);
-        var plus = new Operator(OperatorKind.Plus, f.Int32, [parameter], DeclarationFragments.Public with { IsStatic = true });
-
-        Assert.Equal(Tier.Malformed, WrittenTiers.Of(parameter, plus).Tier);
+        Assert.Equal(expected, WrittenTiers.Of(parameter).Tier.ToString());
+        Assert.Equal(ownership != OwnershipKind.Unrestricted, WrittenTiers.Of(parameter).WritesKeyword);
     }
 
     [Fact]
@@ -58,39 +47,5 @@ public sealed class WrittenTierTests
         Assert.Equal(WrittenTier.None, WrittenTiers.Of(promoted));
         Assert.Equal(new WrittenTier(Tier.Owned, WritesKeyword: true), WrittenTiers.Of(written));
         Assert.Equal(Tier.ReadonlyRef, WrittenTiers.Of(alias).Tier);
-    }
-
-    [Theory]
-    [InlineData("owned Counter", OwnershipKind.Unrestricted)]
-    [InlineData("frozen Counter parameter", OwnershipKind.Unrestricted)]
-    [InlineData("ref frozen Engine parameter", OwnershipKind.Frozen)]
-    [InlineData("owned Engine", OwnershipKind.Owned)]
-    [InlineData("borrowed Engine parameter", OwnershipKind.Borrowed)]
-    [InlineData("owned int", OwnershipKind.Owned)]
-    [InlineData("promoted Counter", OwnershipKind.Owned)]
-    public void ATierTheDeclarationRulesRefuseIsHonouredByNoRule(string local, OwnershipKind expected)
-    {
-        var variable = local switch
-        {
-            "owned Counter" => Written("c", f.Counter, OwnershipKind.Owned),
-            "frozen Counter parameter" => Bound(Parameter("c", f.Counter, false, false, OwnershipKind.Frozen)),
-            "ref frozen Engine parameter" => Bound(Parameter("e", f.Engine, false, true, OwnershipKind.Frozen, refFirst: true)),
-            "owned Engine" => Written("e", f.Engine, OwnershipKind.Owned),
-            "borrowed Engine parameter" => Bound(Parameter("e", f.Engine, false, false, OwnershipKind.Borrowed)),
-            "owned int" => Written("n", f.Int32, OwnershipKind.Owned),
-            _ => new LocalVariable("r", f.Counter) { Ownership = OwnershipKind.Owned },
-        };
-
-        Assert.Equal(expected, DeclarationTiers.Honoured(variable, f.Clones));
-    }
-
-    private static LocalVariable Written(string name, IMistType type, OwnershipKind ownership)
-    {
-        return new LocalVariable(name, type) { Ownership = ownership, WrittenOwnership = ownership };
-    }
-
-    private static LocalVariable Bound(Parameter parameter)
-    {
-        return new LocalVariable(parameter.Name, parameter.Type) { Ownership = parameter.Modifier.Ownership, IsRef = parameter.Modifier.IsRef, Parameter = parameter };
     }
 }

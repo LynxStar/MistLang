@@ -37,7 +37,7 @@ internal static class SlotMoves
         var judged = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
         var leases = Leases(nodes, locals, context.Model.Clones);
 
-        foreach(var use in OwningUses.Of(root, locals, new ThisTiers(), context.Model.Clones, context.Model.TypeInterner).Concat(Initialized(root, member, context)))
+        foreach(var use in OwningUses.Of(root, locals, new ThisTiers(), context.Model.Clones).Concat(Initialized(root, member, context)))
         {
             foreach(var leaf in locals.Selected(use.Value).Where(judged.Add))
             {

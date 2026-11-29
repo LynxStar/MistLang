@@ -71,17 +71,12 @@ internal static class SlotSignatures
             var answering = filler.TypeParametersList[i];
             var promised = slot.TypeParametersList[i].ConstraintsList.Select(constraint => ConstraintAnalyzer.Closed(constraint, closing, interner)).ToList();
 
-            if(promised.Contains(null))
-            {
-                continue;
-            }
-
             var offered = new TypeParameter(answering.Name, answering.Ordinal, answering.Scope, answering.DeclaringType)
             {
                 IsDependent = answering.IsDependent,
                 Domain = answering.Domain,
             };
-            offered.ConstraintsList.AddRange(promised!);
+            offered.ConstraintsList.AddRange(promised);
 
             foreach(var required in answering.ConstraintsList)
             {

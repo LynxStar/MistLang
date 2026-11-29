@@ -11,8 +11,6 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class OwnershipFlow
 {
-    private readonly HashSet<Method> refusedInside = new(ReferenceEqualityComparer.Instance);
-
     public void Judge(FlowGraph graph, State entry)
     {
         var solution = FlowSolution<State>.Solve(graph, this, entry);
@@ -128,7 +126,7 @@ internal sealed partial class OwnershipFlow
                 {
                     if(LeaseOf(declaration.Local) is { } lease)
                     {
-                        JudgeLending(state, declaration.Local, source, initializer, Lending(lease));
+                        JudgeAction(state, source, initializer, Lending(lease));
                     }
                     else if(declaration.Local.IsRef)
                     {
@@ -250,7 +248,6 @@ internal sealed partial class OwnershipFlow
         }
         else if(Has(state, place, Lease.Borrowed))
         {
-            _ = Consumed(read) && refusedInCall.Add(read);
             context.Report(ProgramAnalysisDiagnostics.LeaseViolation, read.Node, [read], new NameValue(place.Display), new EnumValue("access"), new EnumValue("borrowed"), Reading(state, place, read));
         }
         else if(Whole(read) && !Consumed(read))
@@ -335,7 +332,7 @@ internal sealed partial class OwnershipFlow
 
     private void JudgeArguments(State state, State call, object node, IReadOnlyList<CallArgument> pairs)
     {
-        foreach(var operand in ConsumedSpreads(node, pairs))
+        foreach(var operand in ConsumedSpreads(pairs))
         {
             call = JudgeMoves(state, call, operand, into: null);
         }
@@ -361,9 +358,9 @@ internal sealed partial class OwnershipFlow
 
             foreach(var place in places)
             {
-                if(taken is { } action && RefusedInCall(call, place, argument, action))
+                if(taken is { } action)
                 {
-                    _ = refusedInCall.Add(argument);
+                    _ = RefusedInCall(call, place, argument, action);
                 }
 
                 if(taken is Action.Borrow or Action.Write && JudgeGuardEnds(place, argument, taken.Value))
@@ -493,19 +490,6 @@ internal sealed partial class OwnershipFlow
         }
 
         return false;
-    }
-
-    private Method? EnclosingFunction(object node)
-    {
-        for(var current = node; parents.TryGetValue(current, out var parent); current = parent)
-        {
-            if(parent is LocalFunctionStatement function)
-            {
-                return function.Function;
-            }
-        }
-
-        return null;
     }
 
     /// <summary>

@@ -10,19 +10,9 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class OwnershipFlow
 {
-    private readonly HashSet<LocalVariable> refusedLeases = new(ReferenceEqualityComparer.Instance);
-
     private void JudgeAction(State state, Place place, Expression at, Action action, bool evaluated = true, bool stored = false)
     {
         _ = Refuses(state, place, at, action, evaluated, stored);
-    }
-
-    private void JudgeLending(State state, LocalVariable lease, Place source, Expression at, Action action)
-    {
-        if(Refuses(state, source, at, action))
-        {
-            _ = refusedLeases.Add(lease);
-        }
     }
 
     private bool Refuses(State state, Place place, Expression at, Action action, bool evaluated = true, bool stored = false)
@@ -107,11 +97,6 @@ internal sealed partial class OwnershipFlow
             .Where(held => writes is null || (writes.TryGetValue(held.Path[place.Path.Length], out var use) && use.HasFlag(FieldUse.Writes)))
             .OrderBy(held => held.Path.Length).ThenBy(held => held.Display, StringComparer.Ordinal)
             .FirstOrDefault(held => Installed(state, held));
-    }
-
-    private bool ReadsOnly(Place place)
-    {
-        return place.Via.Add(place.Root).Any(holder => NonOwningKind(holder) is "frozen" or "readonly ref");
     }
 
     private bool Installed(State state, Place candidate)
@@ -297,11 +282,6 @@ internal sealed partial class OwnershipFlow
     private static bool TakesOwned(object call, Expression read)
     {
         return CallArguments.Of(call, OwnedSlots.Clones)?.FirstOrDefault(pair => ReferenceEquals(pair.Argument, read)) is { Taken.Ownership: OwnershipKind.Owned };
-    }
-
-    private static OwnershipKind Honoured(LocalVariable local)
-    {
-        return DeclarationTiers.Honoured(local, OwnedSlots.Clones);
     }
 
     private static bool IsReceiverOf(object move, Expression read)

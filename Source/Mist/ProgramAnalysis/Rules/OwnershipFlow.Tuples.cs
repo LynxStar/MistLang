@@ -100,7 +100,7 @@ internal sealed partial class OwnershipFlow
         {
             if(LeaseOf(target) is { } lease)
             {
-                JudgeLending(state, target, source, element, Lending(lease));
+                JudgeAction(state, source, element, Lending(lease));
             }
             else if(target.IsRef)
             {

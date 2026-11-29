@@ -78,7 +78,7 @@ internal sealed partial class ThisTiers
             return [];
         }
 
-        var written = LeaseWrites.Of(node, member, OwnedSlots.Clones).Select(write => write.Location).Concat(Exchanges.Written(node));
+        var written = LeaseWrites.Of(node, member).Select(write => write.Location).Concat(Exchanges.Written(node));
         return written.Where(location => views.Holders(location).ToList() is [_, _, ..] holders && IsSelf(holders[^1], receiver));
     }
 

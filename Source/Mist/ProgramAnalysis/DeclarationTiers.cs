@@ -3,7 +3,6 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -94,53 +93,9 @@ internal static class DeclarationTiers
         return null;
     }
 
-    public static bool Refuses(Parameter parameter, Method? owner, CloneDerivation clones)
-    {
-        return parameter.DeclarationNode is not null
-            && Judge(DeclarationSites.Site(parameter, owner, parameter.OfIndexer ? SiteKind.IndexerParameter : null), clones) is not null;
-    }
-
-    public static bool Refuses(Method method, CloneDerivation clones)
-    {
-        return method.DeclarationNode is not null && Judge(DeclarationSites.Result(method), clones) is not null;
-    }
-
-    public static bool Refuses(Property property, CloneDerivation clones)
-    {
-        return property.DeclarationNode is not null && Judge(DeclarationSites.Site(property), clones) is not null;
-    }
-
-    public static bool Refuses(Indexer indexer, CloneDerivation clones)
-    {
-        return indexer.DeclarationNode is not null && Judge(DeclarationSites.Site(indexer), clones) is not null;
-    }
-
-    public static bool RefusesParameter(LocalVariable local, CloneDerivation clones)
-    {
-        return local.Parameter is { } parameter && Refuses(parameter, owner: null, clones);
-    }
-
     public static bool GivesOwned(Method method)
     {
         return method.Modifiers.IsOwned || method.ReturnOwnership == OwnershipKind.Owned;
-    }
-
-    public static bool RefusesRefReturn(Method method)
-    {
-        var declared = method.SourceDeclaration ?? method;
-        return declared.DeclarationNode is not null && Judge(DeclarationSites.Result(declared), OwnedSlots.Clones) == TierFault.RefReturnOfOwnedValue;
-    }
-
-    public static OwnershipKind Honoured(LocalVariable local, CloneDerivation clones)
-    {
-        if(local.Ownership == OwnershipKind.Unrestricted)
-        {
-            return OwnershipKind.Unrestricted;
-        }
-
-        return (local.Parameter is not null || local.WrittenOwnership != OwnershipKind.Unrestricted) && !OwnedTypes.IsOwnedType(local.Type, clones)
-            ? OwnershipKind.Unrestricted
-            : local.Ownership;
     }
 
     public static IMistType? OrdinaryBase(ConcreteType type, CloneDerivation clones)

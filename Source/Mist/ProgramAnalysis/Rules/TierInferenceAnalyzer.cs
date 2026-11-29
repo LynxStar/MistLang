@@ -44,7 +44,7 @@ internal sealed class TierInferenceAnalyzer : IProgramAnalyzer
     {
         var takers = new Dictionary<Expression, OwningUse>(ReferenceEqualityComparer.Instance);
 
-        foreach(var use in OwningUses.Of(root, locals, new ThisTiers(), context.Model.Clones, context.Model.TypeInterner)
+        foreach(var use in OwningUses.Of(root, locals, new ThisTiers(), context.Model.Clones)
             .Where(use => use.Kind is UseKind.Store or UseKind.Argument or UseKind.Element or UseKind.Split or UseKind.Return))
         {
             foreach(var leaf in locals.Selected(use.Value).Prepend(use.Value))
@@ -74,7 +74,7 @@ internal sealed class TierInferenceAnalyzer : IProgramAnalyzer
     private static HashSet<Expression> ReadingWrites(object root, AnalysisContext context)
     {
         var reading = new LeaseWrites(root, new ThisTiers());
-        return BodyWalker.DescendantsAndSelf(root).SelectMany(node => LeaseWrites.Of(node, context.MemberOf(node), context.Model.Clones))
+        return BodyWalker.DescendantsAndSelf(root).SelectMany(node => LeaseWrites.Of(node, context.MemberOf(node)))
             .Where(write => reading.Through(write.Location) is not null).Select(write => write.Location)
             .ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
     }

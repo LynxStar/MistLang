@@ -14,7 +14,7 @@ namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
 /// Over hand-built bodies: a binding whose one source another rule refuses is judged at its uses like any other binding, and a
-/// static field the declaration refuses is lent silently while a value lent beside it is judged.
+/// static field the declaration refuses is lent at the tier it gives, as a value lent beside it is.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class RefusedSourceTests
@@ -71,7 +71,6 @@ public sealed class RefusedSourceTests
         };
         var body = HandBuiltModel.Block(Run(Call(look, argument)));
 
-        Assert.True(OwnedFieldTypes.RefusedAtDeclaration(spare, f.Clones()));
         Assert.Equal(number, f.Model.Analyze(new TierAnalyzer(), body).SingleOrDefault()?.Number.Value);
     }
 }

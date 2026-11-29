@@ -29,7 +29,7 @@ internal sealed class LeaseWriteAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            foreach(var write in LeaseWrites.Of(node, context.MemberOf(node), context.Model.Clones))
+            foreach(var write in LeaseWrites.Of(node, context.MemberOf(node)))
             {
                 if(!readings.TryGetValue(root, out var reading))
                 {

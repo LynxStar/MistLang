@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -229,8 +228,7 @@ internal static partial class PurityJudge
             if(method is not { DeclaredThisTier: ThisTier.Frozen, Modifiers.IsStatic: false, DeclaringType: { } declaring }
                 || silenced.Contains(invocation)
                 || receiver is Origin.Own || (receiver is Origin.Frozen && kind is ScopeKind.Pure) || !OwnedTypes.IsOwnedType(declaring, OwnedSlots.Clones)
-                || ThisTiers.IsValue(through?.Type ?? declaring) || Origins.IsUnchangeable(through?.Type ?? declaring)
-                || TierAnalyzer.RefusesReceiver(through, ThisTier.Frozen, localOwnership))
+                || ThisTiers.IsValue(through?.Type ?? declaring) || Origins.IsUnchangeable(through?.Type ?? declaring))
             {
                 return;
             }
@@ -243,7 +241,7 @@ internal static partial class PurityJudge
 
         /// <summary>
         /// Frozen lends and whole params arrays are reads by the callee, so callers must admit those
-        /// reads. Leave lends already refused by ownership to that analyzer.
+        /// reads.
         /// </summary>
         private void JudgeLends(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, string callee)
         {
@@ -252,8 +250,7 @@ internal static partial class PurityJudge
             for(var i = 0; i < arguments.Count && i < parameters.Count; i++)
             {
                 var argument = arguments[i];
-                var lent = parameters[i].Modifier.Ownership == OwnershipKind.Frozen && !DeclarationTiers.Refuses(parameters[i], owner: null, OwnedSlots.Clones)
-                    && !TierAnalyzer.RefusesLend(argument, ThisTier.Frozen, localOwnership);
+                var lent = parameters[i].Modifier.Ownership == OwnershipKind.Frozen;
                 var whole = i == flattened && arguments.Count == parameters.Count && parameters[i].Type is not ITupleType
                     && ParamsCollection.IsHandedWhole(Unwrapped(argument).Type);
 

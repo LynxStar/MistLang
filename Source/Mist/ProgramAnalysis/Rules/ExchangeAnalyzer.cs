@@ -44,68 +44,6 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
         }
     }
 
-    public static IEnumerable<Expression> Overlapping(IReadOnlyList<object> nodes, Func<object, LocalOwnership> locals)
-    {
-        var referents = Referents(nodes);
-        var scrutinees = Scrutinees(nodes);
-        Expression? referent(LocalVariable local)
-        {
-            return referents.GetValueOrDefault(local);
-        }
-
-        Expression? holder(LocalVariable local)
-        {
-            return referents.GetValueOrDefault(local) ?? scrutinees.GetValueOrDefault(local);
-        }
-
-        foreach(var node in nodes)
-        {
-            var overlaps = node switch
-            {
-                SwapExpression swap => OwnedSlots.IsOwnedValue(swap.Left.Type) && ExchangeDecision.NotAnOperand(swap.Left) is null && ExchangeDecision.NotAnOperand(swap.Right) is null
-                    && Overlaps(swap, referent, holder),
-                AssignmentExpression assignment when Exchanges.TakeOf(assignment) is { } take => ExchangeDecision.NotAnOperand(assignment.Target) is null && ExchangeDecision.NotAnOperand(take.Slot) is null
-                    && (ExchangeDecision.SameLocation(assignment.Target, take.Slot, referent) || (OwnedSlots.IsOwnedValue(take.Slot.Type) && ExchangeDecision.Holds(take.Slot, assignment.Target, holder))),
-                _ => false,
-            };
-
-            if(overlaps)
-            {
-                yield return (Expression)node;
-            }
-        }
-
-        foreach(var store in HolderStores(nodes, locals))
-        {
-            yield return store.At;
-        }
-    }
-
-    public static bool Refuses(AnalysisContext context, Expression exchange, Expression location)
-    {
-        var referents = Referents(context);
-        Expression? referent(LocalVariable local)
-        {
-            return referents.GetValueOrDefault(local);
-        }
-
-        if(exchange is SwapExpression swap && OwnedSlots.IsOwnedValue(swap.Left.Type) && ExchangeDecision.NotAnOperand(swap.Left) is null && ExchangeDecision.NotAnOperand(swap.Right) is null)
-        {
-            var scrutinees = Scrutinees(context);
-            Expression? holder(LocalVariable local)
-            {
-                return referents.GetValueOrDefault(local) ?? scrutinees.GetValueOrDefault(local);
-            }
-
-            if(Overlaps(swap, referent, holder))
-            {
-                return true;
-            }
-        }
-
-        return new Slots(context, new ThisTiers(), referent).Why(exchange, location) is not null;
-    }
-
     private static Dictionary<LocalVariable, Expression> Scrutinees(AnalysisContext context)
     {
         return Scrutinees(context.Nodes);

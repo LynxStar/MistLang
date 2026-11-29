@@ -647,7 +647,7 @@ internal sealed partial class ThisTiers
 
     public static ThisTier Declared(LocalVariable local)
     {
-        return DeclarationTiers.Honoured(local, OwnedSlots.Clones) switch
+        return local.Ownership switch
         {
             OwnershipKind.Owned => ThisTier.Owned,
             OwnershipKind.Borrowed => ThisTier.Borrowed,

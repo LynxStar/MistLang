@@ -96,7 +96,7 @@ internal sealed partial class OwnershipFlow
 
     private bool OwnsBinding(LocalVariable local)
     {
-        return local.Parameter is null && (Honoured(local) == OwnershipKind.Owned || (LocalOwnership.IsCandidate(local) && locals.Of(local) == ThisTier.Owned));
+        return local.Parameter is null && (local.Ownership == OwnershipKind.Owned || (LocalOwnership.IsCandidate(local) && locals.Of(local) == ThisTier.Owned));
     }
 
     private LocalVariable? Written(Expression target)

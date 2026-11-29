@@ -240,8 +240,7 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
                     ProgramAnalysisDiagnostics.PureFunctionRequired, reference.Node, [reference],
                     new NameValue(reference.Method.Name), DiagnosticSnapshot.Type(reference.Type), new NameValue("pure only while its receiver is frozen, a loan the function value outlives"));
             }
-            else if(reference.Method.ParametersList.Find(parameter => parameter.Modifier.Ownership is OwnershipKind.Frozen or OwnershipKind.Owned
-                && !DeclarationTiers.Refuses(parameter, reference.Method, context.Model.Clones)) is { } lent)
+            else if(reference.Method.ParametersList.Find(parameter => parameter.Modifier.Ownership is OwnershipKind.Frozen or OwnershipKind.Owned) is { } lent)
             {
                 var tier = lent.Modifier.Ownership == OwnershipKind.Frozen ? "lent frozen" : "moved in";
 

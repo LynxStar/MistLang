@@ -107,7 +107,7 @@ public sealed class HandOutSiteTests
 
         var found = f.Model.Analyze(new OwnershipAnalyzer(), body).Concat(f.Model.Analyze(new HandOutAnalyzer(), body)).ToList();
 
-        Assert.Equal(site switch { "deconstruction" => ["MIST0227", "MIST0486"], "spread filling an owned slot" => ["MIST0264", "MIST0486"], _ => new[] { "MIST0486" } }, found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal(site is "deconstruction" or "spread filling an owned slot" ? ["MIST0227", "MIST0486"] : new[] { "MIST0486" }, found.Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Fact]

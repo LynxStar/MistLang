@@ -55,7 +55,7 @@ internal static class RootTiers
             };
         }
 
-        switch(DeclarationTiers.Honoured(local, OwnedSlots.Clones))
+        switch(local.Ownership)
         {
             case OwnershipKind.Frozen:
                 return RootTier.Frozen;

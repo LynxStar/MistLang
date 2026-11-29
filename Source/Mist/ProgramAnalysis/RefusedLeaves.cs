@@ -7,7 +7,7 @@ namespace Mist.ProgramAnalysis;
 /// <summary>
 /// The values a body's ownership flow, destinations and owned returns leave alone because another rule refuses them
 /// outright: a hand-out (<see cref="HandOuts"/>), a move out of an owning slot (<see cref="SlotMoves"/>), or a coalescing
-/// assignment used as a value. Tier inference reads <see cref="HandOuts"/> alone, because a slot move is judged against what inference decided.
+/// assignment used as a value.
 /// </summary>
 internal static class RefusedLeaves
 {

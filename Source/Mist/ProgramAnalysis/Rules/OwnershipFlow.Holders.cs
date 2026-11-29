@@ -51,7 +51,7 @@ internal sealed partial class OwnershipFlow
             return;
         }
 
-        if(!ReadsOnly(holder) && InstalledUnder(state, holder, itself: false, tiers.SetterUses(setter)) is { } installed)
+        if(InstalledUnder(state, holder, itself: false, tiers.SetterUses(setter)) is { } installed)
         {
             RefuseInstalledConsumption(installed, at, "change");
             return;
@@ -66,7 +66,6 @@ internal sealed partial class OwnershipFlow
 
             if(Unavailable(state, holder.Child(field), use) is var (lent, current))
             {
-                _ = EnclosingFunction(at) is { } function && refusedInside.Add(function);
                 context.Report(
                     ProgramAnalysisDiagnostics.FieldStateCall, at.Node, [at],
                     new NameValue(setter is Property property ? property.Name : "this[]"), new NameValue(holder.Display), new EnumValue("writes"), new NameValue(lent.RelativeTo(holder)),
@@ -131,7 +130,7 @@ internal sealed partial class OwnershipFlow
 
         foreach(var source in MovedSources(scope.Value).Where(Stateful))
         {
-            JudgeLending(state, binding, source, scope.Value, Lending(lease));
+            JudgeAction(state, source, scope.Value, Lending(lease));
         }
     }
 

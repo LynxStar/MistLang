@@ -39,7 +39,6 @@ internal sealed partial class OwnershipFlow
                 continue;
             }
 
-            _ = refusedInCall.Add(argument);
             break;
         }
 

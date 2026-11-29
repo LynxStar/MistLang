@@ -70,20 +70,6 @@ public sealed class OrdinaryHoldsTests
         Assert.Empty(OwnedFieldTypes.OrdinaryHolds(garage, new CloneDerivation([])));
     }
 
-    [Theory]
-    [InlineData("instance-in-ordinary", true)]
-    [InlineData("static-in-ordinary", true)]
-    [InlineData("static-in-owned", true)]
-    [InlineData("instance-in-owned", false)]
-    [InlineData("instance-of-int-in-ordinary", false)]
-    public void AFieldIsRefusedAtItsDeclarationWhenAnOrdinaryTypeOrAStaticHoldsAnOwnedValue(string shape, bool refused)
-    {
-        var holder = Declared("Holder", new MemberModifiers { IsOwned = shape.EndsWith("in-owned", StringComparison.Ordinal) });
-        var field = Hold(holder, shape.Contains("of-int", StringComparison.Ordinal) ? int32 : engine, new MemberModifiers { IsStatic = shape.StartsWith("static", StringComparison.Ordinal) });
-
-        Assert.Equal(refused, OwnedFieldTypes.RefusedAtDeclaration(field, new CloneDerivation([])));
-    }
-
     [Fact]
     public void TheRefusalIsReportedAtTheFieldNamingTheOrdinaryType()
     {

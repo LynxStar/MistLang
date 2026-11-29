@@ -102,11 +102,6 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
         }
     }
 
-    internal static bool Refused(AnalysisContext context, Expression value)
-    {
-        return Unrefused(context, value) is [];
-    }
-
     internal static IReadOnlyList<Expression> Unrefused(AnalysisContext context, Expression value)
     {
         var root = context.RootOf(value) ?? value;
@@ -289,7 +284,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
             return true;
         }
 
-        return DeclarationTiers.Honoured(local, OwnedSlots.Clones) == OwnershipKind.Owned
+        return local.Ownership == OwnershipKind.Owned
             && (OwnedSlots.IsOwnedValue(local.Type) || ResultTransfers.Payloads(local.Type).Count > 0);
     }
 

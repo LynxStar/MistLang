@@ -60,7 +60,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
                     break;
 
                 case LocalDeclarationStatement { Initializer: { } initializer } declaration:
-                    var required = DeclarationTiers.Honoured(declaration.Local, context.Model.Clones) switch
+                    var required = declaration.Local.Ownership switch
                     {
                         OwnershipKind.Borrowed => ThisTier.Borrowed,
                         OwnershipKind.Frozen => ThisTier.Frozen,
@@ -278,7 +278,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
                 context.Report(
                     ProgramAnalysisDiagnostics.OwnedPassedByRef, argument.Node, [argument], new EnumValue(kind), new NameValue(name), new NameValue(parameter.Name),
                     new TextValue(BareRefRemedy(
-                        ForeignMembers.Is(callee), kind, FrozenLease(argument, context.Model.Clones, context.RootOf(argument)),
+                        ForeignMembers.Is(callee), kind, FrozenLease(argument, context.RootOf(argument)),
                         OwnedTypes.Unwrapped(parameter.Type) is TypeParameter generic ? $"'{generic.Name}' '{DeclarationTiers.Constraint(argument.Type)}'" : null)));
             }
         }
@@ -307,10 +307,10 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
         return lease ? $"{(frozen ? "A frozen lease" : "A lease")} has no location to lend, so {advice}" : DeclarationTiers.Capitalised(advice);
     }
 
-    private static bool FrozenLease(Expression argument, CloneDerivation clones, object? root)
+    private static bool FrozenLease(Expression argument, object? root)
     {
         return RefAliases.Of(argument, root).Any(place => place is { Path.IsEmpty: true, Root: LocalReferenceExpression { Local: var local } }
-            && DeclarationTiers.Honoured(local, clones) == OwnershipKind.Frozen);
+            && local.Ownership == OwnershipKind.Frozen);
     }
 
     /// <summary>
@@ -336,12 +336,12 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
         return place.Root switch
         {
-            LocalReferenceExpression { Local: { IsRef: false } local } when DeclarationTiers.Honoured(local, clones) == OwnershipKind.Owned => ("owned binding", local.Name),
+            LocalReferenceExpression { Local: { IsRef: false } local } when local.Ownership == OwnershipKind.Owned => ("owned binding", local.Name),
             LocalReferenceExpression { Local: { IsRef: false, Ownership: OwnershipKind.Unrestricted } local } when OwnedTypes.IsOwnedValue(local.Type, clones) => ("owned value", local.Name),
             LocalReferenceExpression { Local: { IsRef: false } lease } when OwnedTypes.IsOwnedValue(lease.Type, clones)
-                && DeclarationTiers.Honoured(lease, clones) is OwnershipKind.Borrowed or OwnershipKind.Frozen => ("lease", lease.Name),
+                && lease.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen => ("lease", lease.Name),
             LocalReferenceExpression { Local: { IsRef: true } slot } when OwnedTypes.IsOwnedValue(slot.Type, clones)
-                && DeclarationTiers.Honoured(slot, clones) == OwnershipKind.Borrowed => ("slot borrow", slot.Name),
+                && slot.Ownership == OwnershipKind.Borrowed => ("slot borrow", slot.Name),
             FieldReferenceExpression { Field: var field } when OwnedSlots.IsOwned(field, field.DeclaringType, clones) => ("owned field", field.Name),
             MemberAccessExpression { Member: FieldResult { Field: var field } } access when OwnedSlots.IsOwned(field, access.Receiver.Type, clones)
                 => ("owned field", OwnershipFlow.Spelled(access) ?? field.Name),
@@ -381,42 +381,6 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
     internal static bool BareRef(ParameterModifier parameter)
     {
         return parameter is { IsRef: true, IsReadonly: false, Ownership: OwnershipKind.Unrestricted };
-    }
-
-    internal static bool RefusesLend(Expression argument, ThisTier required, LocalOwnership? locals = null)
-    {
-        return !ThisTiers.IsValue(argument.Type) && (locals is not null ? locals.Provided(argument) < required
-            : OwnershipAnalyzer.Selected(argument).OfType<LocalReferenceExpression>().Any(reference => Given(reference.Local) < required));
-    }
-
-    internal static bool RefusesReceiver(Expression? receiver, ThisTier required, LocalOwnership? locals = null)
-    {
-        if(receiver is not null && locals is not null)
-        {
-            return locals.Provided(receiver) < required;
-        }
-
-        return receiver switch
-        {
-            LocalReferenceExpression { Local: var local } => Given(local) < required,
-            FieldReferenceExpression { Field: var field } => !OwnedSlots.IsOwned(field, field.DeclaringType) && required > ThisTier.None,
-            _ => false,
-        };
-    }
-
-    private static ThisTier Given(LocalVariable local)
-    {
-        return local.Parameter is null && local.Ownership == OwnershipKind.Unrestricted && !local.IsRef
-            ? Exclusive(local.Type) ? ThisTier.Owned : ThisTier.None
-            : ThisTiers.Declared(local);
-    }
-
-    /// <summary>
-    /// Linear and affine bindings have one holder, so they lend with owned access despite an unrestricted binding modifier.
-    /// </summary>
-    private static bool Exclusive(IMistType type)
-    {
-        return OwnershipAnalyzer.Substructural(type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine;
     }
 
     private static string Lender(Expression source)

@@ -129,8 +129,7 @@ internal sealed class PatternOwnershipAnalyzer : IProgramAnalyzer
         var drop = root.Member is Method method && OwnershipAnalyzer.IsOwnDrop(method) && ReferenceEquals(method.Body, root.Root) ? method : null;
 
         return new MoveRights(
-            RefusedLeaves.For(root.Root, context),
-            local => !local.IsContextBound && (DeclarationTiers.Honoured(local, context.Model.Clones) == OwnershipKind.Owned || moving.Contains(local)
+            local => !local.IsContextBound && (local.Ownership == OwnershipKind.Owned || moving.Contains(local)
                 || (LocalOwnership.IsCandidate(local, context.Model.Clones) && locals.Of(local) == ThisTier.Owned)),
             leaf => drop is not null && SlotMoves.Consumable(leaf, drop),
             lending.Contains,

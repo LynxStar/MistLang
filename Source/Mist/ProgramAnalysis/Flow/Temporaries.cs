@@ -5,7 +5,7 @@ using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramAnalysis.Flow;
 
-internal sealed record Scrutiny(IReadOnlyList<Expression> Held, IReadOnlyList<Expression> Carriers, IReadOnlyList<Expression> Neutral, bool Whole, bool Refused);
+internal sealed record Scrutiny(IReadOnlyList<Expression> Held, IReadOnlyList<Expression> Carriers, IReadOnlyList<Expression> Neutral, bool Whole);
 
 internal static class Temporaries
 {
@@ -58,7 +58,7 @@ internal static class Temporaries
             }
         }
 
-        return new Scrutiny(held, carriers, neutral, held.Count == 0 && !refused && !paths && carriers.Count != 0, refused);
+        return new Scrutiny(held, carriers, neutral, held.Count == 0 && !refused && !paths && carriers.Count != 0);
     }
 
     private static IEnumerable<(Kind Kind, Expression Value, Expression? Carrier)> Classify(Expression leaf, Func<LocalVariable, Expression?> referent, Func<CloneExpression, bool> elided)
@@ -75,11 +75,6 @@ internal static class Temporaries
         if(!OwnedSlots.IsOwnedValue(leaf.Type))
         {
             return [(Kind.Neutral, leaf, null)];
-        }
-
-        if(ClrBoundary.RefusedResult(leaf, OwnedSlots.Clones))
-        {
-            return [(Kind.Refused, leaf, null)];
         }
 
         switch(leaf)

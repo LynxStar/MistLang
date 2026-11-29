@@ -138,7 +138,7 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
             return ("ref struct", "a ref struct cannot live on the heap");
         }
 
-        return DeclarationTiers.Honoured(local, OwnedSlots.Clones) switch
+        return local.Ownership switch
         {
             OwnershipKind.Owned => ("owned", "ownership transfer cannot be honoured by a closure"),
             OwnershipKind.Borrowed => ("borrowed", "its lease is bounded to the current scope"),

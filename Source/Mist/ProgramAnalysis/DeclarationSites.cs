@@ -61,7 +61,7 @@ internal static class DeclarationSites
     {
         return new DeclarationSite(
             kind ?? (owner is Operator or CastOperator ? SiteKind.OperatorParameter : SiteKind.Parameter),
-            parameter.Name, parameter.Type, WrittenTiers.Of(parameter, owner), parameter.DeclarationNode, Member: owner is null ? null : Display(owner));
+            parameter.Name, parameter.Type, WrittenTiers.Of(parameter), parameter.DeclarationNode, Member: owner is null ? null : Display(owner));
     }
 
     public static DeclarationSite Result(Method method)

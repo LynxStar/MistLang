@@ -183,12 +183,12 @@ public sealed class PatternBindingDecisionTests
         };
         var scrutiny = row switch
         {
-            "an unclassified scrutinee" => new Scrutiny([], [], [], Whole: false, Refused: true),
-            "a temporary scrutinee" => new Scrutiny([], [held], [], Whole: true, Refused: false),
-            _ => new Scrutiny([held], [], [], Whole: false, Refused: false),
+            "an unclassified scrutinee" => new Scrutiny([], [], [], Whole: false),
+            "a temporary scrutinee" => new Scrutiny([], [held], [], Whole: true),
+            _ => new Scrutiny([held], [], [], Whole: false),
         };
 
-        var role = PatternBindings.Role(site, scrutiny, row == "a refused move" ? new MoveFault(Slot: true, "a slot") : null);
+        var role = PatternBindings.Role(site, scrutiny, row == "a refused move" ? new MoveFault("a slot") : null);
 
         Assert.Equal(expected, role.ToString());
     }
@@ -247,12 +247,12 @@ public sealed class PatternBindingDecisionTests
 
         var found = scrutiny switch
         {
-            { Refused: true } => "refused",
             { Whole: true } => "whole",
             { Held.Count: > 0, Carriers.Count: > 0 } => "mixed",
             { Held.Count: > 0 } => "held",
             { Carriers.Count: > 0 } => "carried",
-            _ => "neutral",
+            { Neutral.Count: > 0 } => "neutral",
+            _ => "refused",
         };
         Assert.Equal(expected, found);
     }
@@ -306,12 +306,11 @@ public sealed class PatternBindingDecisionTests
         var site = new PatternSite(t, new TypeTestPattern(HandBuiltModel.Node(), f.Engine, t) { MovesScrutinee = true }, leaf, leaf, Nested: false, Moves: true);
         var scrutiny = source switch
         {
-            "a temporary" => new Scrutiny([], [leaf], [], Whole: true, Refused: false),
-            "a selection" => new Scrutiny([leaf], [New(f.Engine)], [], Whole: false, Refused: false),
-            _ => new Scrutiny([leaf], [], [], Whole: false, Refused: false),
+            "a temporary" => new Scrutiny([], [leaf], [], Whole: true),
+            "a selection" => new Scrutiny([leaf], [New(f.Engine)], [], Whole: false),
+            _ => new Scrutiny([leaf], [], [], Whole: false),
         };
         var rights = new MoveRights(
-            new HashSet<Expression>(),
             local => ReferenceEquals(local, owned) || ReferenceEquals(local, candidate),
             field => source == "a field its own Drop consumes",
             local => ReferenceEquals(local, lent),

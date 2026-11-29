@@ -159,7 +159,7 @@ internal sealed partial class OwnershipFlow
             {
                 foreach(var source in MovedSources(value))
                 {
-                    JudgeLending(state, local, source, value, Lending(lease));
+                    JudgeAction(state, source, value, Lending(lease));
                 }
             }
             else if(operand is null)

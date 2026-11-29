@@ -21,20 +21,16 @@ internal static class ConstraintEntailment
 {
     public static MistDiagnostic? Decide(TypeArgumentClosing closing, TypeParameterConstraint declared, TypeInterner interner, CloneDerivation? clones = null)
     {
-        if(closing.Argument is not TypeParameter offered
-            || ConstraintAnalyzer.Closed(declared, closing.Closing, interner) is not { } required)
+        if(closing.Argument is not TypeParameter offered)
         {
             return null;
         }
+
+        var required = ConstraintAnalyzer.Closed(declared, closing.Closing, interner);
 
         if(declared.Kind is TypeParameterConstraintKind.Stampable or TypeParameterConstraintKind.Default)
         {
             return ConstraintAnalyzer.Decide(closing, declared, interner, clones ?? new CloneDerivation([]));
-        }
-
-        if(offered.ConstraintsList.Exists(constraint => ConstraintAnalyzer.Closed(constraint, TypeSubstitution.Empty, interner) is null))
-        {
-            return null;
         }
 
         var entailed = required switch
@@ -111,7 +107,7 @@ internal static class ConstraintEntailment
     {
         var element = offered is PackElementType projected ? TypeSubstitution.Empty.With(projected.Pack, projected) : TypeSubstitution.Empty;
 
-        return offered.ConstraintsList.Select(constraint => ConstraintAnalyzer.Closed(constraint, element, interner)).OfType<TypeParameterConstraint>();
+        return offered.ConstraintsList.Select(constraint => ConstraintAnalyzer.Closed(constraint, element, interner));
     }
 
     private static bool GuaranteesConstructor(TypeParameter offered, IReadOnlyList<IMistType> required, TypeInterner interner)

@@ -2,7 +2,6 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -33,7 +32,7 @@ internal sealed record OwningUse(Expression Value, UseKind Kind, string Destinat
 /// </summary>
 internal static class OwningUses
 {
-    public static IReadOnlyList<OwningUse> Of(object root, LocalOwnership locals, ThisTiers tiers, CloneDerivation clones, TypeInterner? interner)
+    public static IReadOnlyList<OwningUse> Of(object root, LocalOwnership locals, ThisTiers tiers, CloneDerivation clones)
     {
         var uses = new List<OwningUse>();
         var parents = OwnershipAnalyzer.Parents(root);
@@ -110,7 +109,7 @@ internal static class OwningUses
             {
                 uses.AddRange(pairs.Where(pair => pair.Taken is { Ownership: OwnershipKind.Owned, IsRef: false })
                     .Select(pair => new OwningUse(pair.Argument, UseKind.Argument, pair.Converted ? "the copy its conversion makes" : $"owned parameter '{pair.Parameter.Name}'")));
-                uses.AddRange(OwnedDestinations.ConsumedSpreads(node, pairs, interner)
+                uses.AddRange(OwnedDestinations.ConsumedSpreads(pairs)
                     .Select(spread => new OwningUse(spread.Operand, UseKind.Split, "the call its spread fills")));
             }
         }
@@ -133,7 +132,7 @@ internal static class OwningUses
 
     private static bool Owns(LocalVariable local, LocalOwnership locals, CloneDerivation clones)
     {
-        return DeclarationTiers.Honoured(local, clones) == OwnershipKind.Owned
+        return local.Ownership == OwnershipKind.Owned
             || (LocalOwnership.IsCandidate(local, clones) && locals.Of(local) == ThisTier.Owned);
     }
 }

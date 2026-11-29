@@ -32,9 +32,9 @@ public sealed class PurityRoundFourTests
     }
 
     [Fact]
-    public void AReceiverWithInsufficientRightsIsLeftToOwnership()
+    public void AReceiverWithInsufficientRightsIsRefusedAsAnImpureCall()
     {
-        Refused("with-frozen-receiver-through-a-readonly-ref-parameter", ReadsMutable, "Cannot read 'b'");
+        Refused("with-frozen-receiver-through-a-readonly-ref-parameter", CallsImpure, "Cannot call 'Get'");
     }
 
     [Fact]

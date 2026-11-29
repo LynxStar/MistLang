@@ -77,13 +77,6 @@ internal static class OwnedTypeArguments
         return open is null ? [] : Walk(open, closing.Closing, definition.TypeParametersList, closing, top: true, clones, depth: 0);
     }
 
-    public static IReadOnlySet<Storm.Runtime.SyntaxNode> RefusedAt(IEnumerable<TypeArgumentClosing> closings, CloneDerivation clones)
-    {
-        return closings.Where(closing => !OwnedTypes.IsPlaceholder(closing.Parameter)
-            && Elements(closing.Parameter, closing.Argument).Any(argument => Slot(closing, argument, clones) is not null))
-            .Select(closing => closing.Node).ToHashSet<Storm.Runtime.SyntaxNode>(ReferenceEqualityComparer.Instance);
-    }
-
     public static bool RefusesWithin(IMistType type, CloneDerivation clones)
     {
         return RefusesWithin(type, clones, depth: 0);

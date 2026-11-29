@@ -14,7 +14,6 @@ internal enum Tier
     ReadonlyRef,
     Ref,
     RefWithSpecifier,
-    Malformed,
 }
 
 internal readonly record struct WrittenTier(Tier Tier, bool WritesKeyword)
@@ -35,18 +34,16 @@ internal readonly record struct WrittenTier(Tier Tier, bool WritesKeyword)
 
 /// <summary>
 /// What each declaration site spelled, read off the model as the binder recorded it and never off
-/// <see cref="LocalVariable.Ownership"/>, which the binder promotes for a Result local. A <c>ref</c> on an operator's
-/// parameter, which a placement rule refuses, is <see cref="Tier.Malformed"/>, so the declaration rules leave it to that rule.
+/// <see cref="LocalVariable.Ownership"/>, which the binder promotes for a Result local.
 /// </summary>
 internal static class WrittenTiers
 {
-    public static WrittenTier Of(Parameter parameter, Method? owner)
+    public static WrittenTier Of(Parameter parameter)
     {
         var modifier = parameter.Modifier;
         var keyword = modifier.Ownership != OwnershipKind.Unrestricted;
         var tier = modifier switch
         {
-            { IsRef: true } when owner is Operator or CastOperator => Tier.Malformed,
             { IsRef: true, Ownership: OwnershipKind.Borrowed } => Tier.SlotBorrow,
             { IsRef: true, Ownership: OwnershipKind.Frozen } => Tier.RefWithSpecifier,
             { Ownership: OwnershipKind.Owned } => Tier.Owned,
@@ -85,7 +82,7 @@ internal static class WrittenTiers
     {
         if(local.Parameter is { } parameter)
         {
-            return Of(parameter, owner: null);
+            return Of(parameter);
         }
 
         return local.WrittenOwnership switch

@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -44,6 +45,9 @@ public sealed class SlotFillerTierTests
     [InlineData("a filler a conformance maps", ThisTier.Borrowed)]
     [InlineData("a linear filler", ThisTier.Borrowed)]
     [InlineData("an owned struct filler", ThisTier.Borrowed)]
+    [InlineData("an affine filler", ThisTier.Borrowed)]
+    [InlineData("a filler on a generic owned type", ThisTier.Borrowed)]
+    [InlineData("a generic slot", ThisTier.Borrowed)]
     public void ACallThroughASlotNeedsWhatTheNeediestOwnedFillerNeeds(string shape, ThisTier needed)
     {
         var types = new List<MistType>();
@@ -96,6 +100,19 @@ public sealed class SlotFillerTierTests
             case "a linear filler":
                 _ = f.Method(conforming("Tok", new MemberModifiers { Discipline = SubstructuralDiscipline.Linear }), "Rev", ThisTier.Borrowed);
                 break;
+            case "an affine filler":
+                _ = f.Method(conforming("Tok", new MemberModifiers { Discipline = SubstructuralDiscipline.Affine }), "Rev", ThisTier.Borrowed);
+                break;
+            case "a filler on a generic owned type":
+                var box = conforming("Box");
+                _ = DeclarationFragments.Parameter(box, box.Scope, "U");
+                _ = f.Method(box, "Rev", ThisTier.Borrowed);
+                break;
+            case "a generic slot":
+                _ = DeclarationFragments.Parameter(slot, new Scope(null), "U");
+                var filler = f.Method(conforming("Motor"), "Rev", ThisTier.Borrowed);
+                _ = DeclarationFragments.Parameter(filler, new Scope(null), "U");
+                break;
             case "an owned struct filler":
                 var value = new StructType("Ms", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
                 {
@@ -112,6 +129,125 @@ public sealed class SlotFillerTierTests
         using var entered = FlowGraphs.Enter(f.Model.Model);
 
         Assert.Equal(needed, new ThisTiers().Required(slot));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("a type parameter constrained owned", ThisTier.Borrowed)]
+    [InlineData("a type parameter constrained linear, which the owned filler cannot close", ThisTier.Frozen)]
+    [InlineData("a type parameter constrained affine, which only the linear filler can close", ThisTier.Frozen)]
+    [InlineData("a type parameter constrained to another instantiation of the abstract", ThisTier.None)]
+    [InlineData("an unconstrained type parameter", ThisTier.None)]
+    [InlineData("the abstract type", ThisTier.None)]
+    [InlineData("the owned filler's own type", ThisTier.Borrowed)]
+    [InlineData("the linear filler's own type", ThisTier.Frozen)]
+    public void ACallThroughASlotCountsOnlyTheFillersItsReceiverCanBe(string receiver, ThisTier needed)
+    {
+        var generic = new AbstractType("IGauge<>", "Probe", new Scope(null), null, null);
+        var u = DeclarationFragments.Parameter(generic, generic.Scope, "U");
+        var read = new Method("Read", f.Void, [new Parameter("u", u)], DeclarationFragments.Public) { DeclaringType = generic };
+        generic.MethodsList.Add(read);
+        var asInt = f.Model.Interner.GetOrCreateConstructedType(generic, [f.Int32]);
+        var asString = f.Model.Interner.GetOrCreateConstructedType(generic, [f.Model.Type("String")]);
+        var motor = Class("Motor", new MemberModifiers { IsOwned = true });
+        motor.BaseAbstractTypes.Add(rev);
+        motor.BaseAbstractTypes.Add(asString);
+        _ = f.Method(motor, "Rev", ThisTier.Borrowed);
+        _ = f.Method(motor, "Read", ThisTier.Borrowed, new Parameter("u", f.Model.Type("String")));
+        var tok = Class("Tok", new MemberModifiers { Discipline = SubstructuralDiscipline.Linear });
+        tok.BaseAbstractTypes.Add(rev);
+        tok.BaseAbstractTypes.Add(asInt);
+        _ = f.Method(tok, "Rev", ThisTier.Frozen);
+        _ = f.Method(tok, "Read", ThisTier.Frozen, new Parameter("u", f.Int32));
+        var host = Class("Program", default);
+        var t = DeclarationFragments.Parameter(host, host.Scope, "T");
+        var called = slot;
+        IMistType held = t;
+        switch(receiver)
+        {
+            case "a type parameter constrained owned":
+                t.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+                break;
+            case "a type parameter constrained linear, which the owned filler cannot close":
+                t.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
+                break;
+            case "a type parameter constrained affine, which only the linear filler can close":
+                t.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Affine));
+                break;
+            case "a type parameter constrained to another instantiation of the abstract":
+                t.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Affine));
+                t.ConstraintsList.Add(new TypeConstraint(asInt));
+                called = new Method("Read", f.Void, [new Parameter("u", f.Int32)], DeclarationFragments.Public) { DeclaringType = generic, SourceDeclaration = read };
+                tok.MethodsList.Clear();
+                tok.MethodsList.Add(new Method("Read", f.Void, [new Parameter("u", f.Int32)], DeclarationFragments.Public) { DeclaringType = tok, DeclaredThisTier = ThisTier.None });
+                break;
+            case "the abstract type":
+                held = rev;
+                break;
+            case "the owned filler's own type":
+                held = motor;
+                break;
+            case "the linear filler's own type":
+                held = tok;
+                break;
+        }
+
+        t.ConstraintsList.Add(new TypeConstraint(rev));
+        f.Model.Model.Clones = new CloneDerivation([motor, tok, host]);
+        using var entered = FlowGraphs.Enter(f.Model.Model);
+
+        Assert.Equal(needed, new ThisTiers().Required(called, held));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ADefaultImplementationThatCallsASlotOnThisNeedsNothingFromItsReceiver()
+    {
+        var motor = Class("Motor", new MemberModifiers { IsOwned = true });
+        motor.BaseAbstractTypes.Add(rev);
+        _ = f.Method(motor, "Rev", ThisTier.Borrowed);
+        var shown = new Method("Show", f.Void, [], DeclarationFragments.Public) { DeclaringType = rev, Body = HandBuiltModel.Block(Run(CallOn(This(rev), slot))) };
+        rev.MethodsList.Add(shown);
+        f.Model.Model.Clones = new CloneDerivation([motor]);
+        using var entered = FlowGraphs.Enter(f.Model.Model);
+
+        Assert.Equal(ThisTier.None, new ThisTiers().Required(shown));
+        Assert.Equal(ThisTier.Borrowed, new ThisTiers().Required(slot));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("a readonly field", true)]
+    [InlineData("a field that is not readonly", false)]
+    [InlineData("a readonly field of a type parameter constrained class", false)]
+    [InlineData("a readonly field whose struct filler only reads", false)]
+    public void ASlotCallThatMayChangeAStructInPlaceNeedsWritableStorage(string field, bool refused)
+    {
+        var cell = new StructType("Cell", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
+        {
+            Modifiers = DeclarationFragments.Public with { IsOwned = true },
+        };
+        cell.BaseAbstractTypes.Add(rev);
+        _ = Hold(cell, "E", f.Engine);
+        _ = f.Method(cell, "Rev", field.EndsWith("only reads", StringComparison.Ordinal) ? ThisTier.Frozen : ThisTier.Borrowed);
+        var runner = Class("Runner", new MemberModifiers { IsOwned = true });
+        var t = DeclarationFragments.Parameter(runner, runner.Scope, "T");
+        t.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+        if(field.Contains("class", StringComparison.Ordinal))
+        {
+            t.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Class));
+        }
+
+        t.ConstraintsList.Add(new TypeConstraint(rev));
+        var v = new Field("V", t, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsReadonly = field.StartsWith("a readonly", StringComparison.Ordinal) }) { DeclaringType = runner };
+        runner.FieldsList.Add(v);
+        var go = f.Body(runner, "Go", ThisTier.Borrowed, Run(CallOn(Access(This(runner), v, 37), slot)));
+        f.Model.Model.Clones = new CloneDerivation([cell, runner, f.Engine]);
+        using var entered = FlowGraphs.Enter(f.Model.Model);
+
+        var found = f.Model.Analyze(new SlotBorrowAnalyzer(), go.Body, [cell, runner, f.Engine], owner: runner, member: go);
+
+        Assert.Equal(refused ? ["MIST0262"] : [], found.Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Fact]
@@ -182,10 +318,23 @@ public sealed class SlotFillerTierTests
     [InlineData("declared borrowed", false)]
     [InlineData("inferred borrowed", false)]
     [InlineData("declared owned on an ordinary type", false)]
+    [InlineData("declared owned for a slot with a default body", false)]
+    [InlineData("declared owned for a slot .NET declares", false)]
     public void AFillerOfAnOwnedTypeMayLendThisButNeverConsumeIt(string filler, bool refused)
     {
+        var abstraction = rev;
+        if(filler.EndsWith("default body", StringComparison.Ordinal))
+        {
+            abstraction = new AbstractType("IRev", "Probe", new Scope(null), null, null);
+            abstraction.MethodsList.Add(new Method("Rev", f.Void, [], DeclarationFragments.Public) { DeclaringType = abstraction, Body = HandBuiltModel.Block() });
+        }
+        else if(filler.EndsWith(".NET declares", StringComparison.Ordinal))
+        {
+            rev.Modifiers = new MemberModifiers { IsClrProjected = true };
+        }
+
         var tok = Class("Tok", filler.EndsWith("ordinary type", StringComparison.Ordinal) ? default : new MemberModifiers { Discipline = SubstructuralDiscipline.Linear });
-        tok.BaseAbstractTypes.Add(rev);
+        tok.BaseAbstractTypes.Add(abstraction);
         var burn = Static("Burn", f.Void, Parameter("t", tok, OwnershipKind.Owned));
         var bump = Hold(tok, "N", f.Int32);
         var (tier, statements) = filler switch
@@ -205,7 +354,7 @@ public sealed class SlotFillerTierTests
         f.Model.Model.Clones = new CloneDerivation([tok]);
         using var entered = FlowGraphs.Enter(f.Model.Model);
 
-        var found = f.Model.Analyze(new ConformanceAnalyzer(), types: [rev, tok]).Where(diagnostic => diagnostic.Number.Value == "MIST0544").ToList();
+        var found = f.Model.Analyze(new ConformanceAnalyzer(), types: [abstraction, tok]).Where(diagnostic => diagnostic.Number.Value == "MIST0544").ToList();
 
         Assert.Equal(refused ? 1 : 0, found.Count);
         Assert.All(found, diagnostic => Assert.Contains("'Tok' does not fill slot 'void Rev()' of 'IRev'", diagnostic.Message, StringComparison.Ordinal));

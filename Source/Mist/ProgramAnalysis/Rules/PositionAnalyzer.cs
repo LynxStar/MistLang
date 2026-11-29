@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -77,11 +78,11 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     break;
 
                 case InvocationExpression { Parameters: { } parameters } call:
-                    JudgeArguments(context, call.Arguments, parameters, call.Signature);
+                    JudgeArguments(context, call.Arguments, parameters, call.Signature, call.Method, call.WrittenRef);
                     break;
 
                 case NewExpression { Constructor: { } constructor } creation:
-                    JudgeArguments(context, creation.Arguments, constructor.ParametersList, constructor);
+                    JudgeArguments(context, creation.Arguments, constructor.ParametersList, constructor, constructor, creation.WrittenRef);
                     break;
 
                 case LambdaExpression { IsStatic: true } lambda:
@@ -130,10 +131,17 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void JudgeArguments(AnalysisContext context, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, Method? callee)
+    private static void JudgeArguments(
+        AnalysisContext context, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, Method? callee, Method? called, IReadOnlyList<bool> writtenRef)
     {
         for(var i = 0; i < arguments.Count && i < parameters.Count; i++)
         {
+            if(ForeignMembers.Taken(parameters[i], called, arguments[i], context.Model.Clones, i < writtenRef.Count && writtenRef[i]) is { IsRef: false } && parameters[i].Modifier.IsRef)
+            {
+                JudgeMovedIn(context, arguments[i]);
+                continue;
+            }
+
             if(PositionDecision.ByReferenceArgument(parameters[i].Modifier) is { } position)
             {
                 JudgeReference(
@@ -147,6 +155,24 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                 hit.Report(context, "lent by location");
             }
         }
+    }
+
+    /// <summary>
+    /// An owned value a .NET <c>in</c> parameter takes is moved into the call (ownership-v3 Requirement 11.1), and the backend
+    /// passes the location it moves from; a copy Mist makes for the call has none, so it is refused as a value that is not one.
+    /// </summary>
+    private static void JudgeMovedIn(AnalysisContext context, Expression argument)
+    {
+        var moved = OwnershipAnalyzer.Unwrapped(argument) is CloneExpression clone && LocalOwnership.IsElided(clone) ? clone.Source : argument;
+        if(StorageLocations.NotALocation(moved) is not { } what)
+        {
+            return;
+        }
+
+        var target = OwnershipAnalyzer.Unwrapped(argument) is CloneExpression { Source: var copied } && StorageLocations.NotALocation(copied) is null
+            ? $"the copy of '{OwnershipFlow.Spelled(copied) ?? "the argument"}' that the .NET member takes"
+            : what;
+        context.Report(ProgramAnalysisDiagnostics.ReferenceToNonLocation, argument.Node, [argument], new NameValue(target), new EnumValue("passed by reference to an in parameter"));
     }
 
     private static void JudgeReference(AnalysisContext context, Expression source, string position, bool writable, bool leaseRoots = false)

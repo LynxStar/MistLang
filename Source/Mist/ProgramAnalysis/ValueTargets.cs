@@ -177,7 +177,7 @@ internal static class ValueTargets
             }
         }
 
-        foreach(var pair in Defaults((member as ConcreteType)?.DefaultBlock?.Entries ?? [], member as ConcreteType))
+        foreach(var pair in Defaults((member as ConcreteType)?.DefaultBlock?.Entries ?? [], member as ConcreteType, interner))
         {
             yield return pair;
         }
@@ -192,24 +192,33 @@ internal static class ValueTargets
         }
     }
 
-    private static IEnumerable<ValueTarget> Defaults(IReadOnlyList<DefaultEntry> entries, ConcreteType? holder)
+    private static IEnumerable<ValueTarget> Defaults(IReadOnlyList<DefaultEntry> entries, IMistType? holder, TypeInterner interner)
     {
+        var (definition, closing) = holder switch
+        {
+            ConstructedType { Definition: ConcreteType generic } constructed => (generic, TypeSubstitution.ForReceiver(constructed)),
+            ConcreteType concrete => (concrete, TypeSubstitution.Empty),
+            _ => (null, TypeSubstitution.Empty),
+        };
+
         foreach(var entry in entries)
         {
-            if(holder?.FieldsList.Find(candidate => candidate.Name == entry.FieldName && !candidate.Modifiers.IsStatic) is not { } field)
+            if(definition?.FieldsList.Find(candidate => candidate.Name == entry.FieldName && !candidate.Modifiers.IsStatic) is not { } field)
             {
                 continue;
             }
 
+            var type = closing.Apply(field.Type, interner);
+
             if(entry is DefaultValueEntry valued)
             {
-                yield return ValueTarget.Of(valued.Value, field.Type) with { Destination = field };
+                yield return ValueTarget.Of(valued.Value, type) with { Destination = field };
             }
             else if(entry is DefaultBindingEntry { BoundType: { } bound } binding)
             {
-                yield return new ValueTarget(null, bound, field.Type, binding.BindingNode, []) { Destination = field };
+                yield return new ValueTarget(null, bound, type, binding.BindingNode, []) { Destination = field };
 
-                foreach(var pair in Defaults(binding.NestedEntries, bound as ConcreteType))
+                foreach(var pair in Defaults(binding.NestedEntries, bound, interner))
                 {
                     yield return pair;
                 }

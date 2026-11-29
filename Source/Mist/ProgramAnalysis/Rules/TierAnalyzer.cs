@@ -82,7 +82,7 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
                 case CloneExpression { CopiesOwnedFields: false } clone when !LocalOwnership.IsElided(clone) && PurityJudge.CloneOf(clone.Source.Type) is { } copied
                     && !ThisTiers.IsOwnClone(context.MemberOf(clone)):
-                    JudgeReceiver(context, tiers, clone, clone.Source, clone.Source.Type, copied.Name, tiers.Required(copied));
+                    JudgeReceiver(context, tiers, clone, clone.Source, clone.Source.Type, copied.Name, tiers.Required(copied, clone.Source.Type));
                     break;
 
                 case MemberAccessExpression or IndexExpression when !assigned.Contains(node) && tiers.GetterHolder(node) is { } read:
@@ -155,14 +155,14 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
                 return;
             }
 
-            var required = ThisTiers.IsValue(Requirement.Unrefined(receiver.Type)) && tiers.ChangesOrdinary(method) ? ThisTier.Borrowed : tiers.Required(method);
-            var filler = method.DeclaredThisTier is null && SlotFillers.IsSlot(method) ? tiers.Neediest(method) : null;
+            var required = ThisTiers.IsValue(Requirement.Unrefined(receiver.Type)) && tiers.ChangesOrdinary(method) ? ThisTier.Borrowed : tiers.Required(method, receiver.Type);
+            var filler = method.DeclaredThisTier is null && SlotFillers.IsSlot(method) ? tiers.Neediest(method, receiver.Type) : null;
             JudgeReceiver(context, tiers, invocation, receiver, receiver.Type, method.Name, required,
                 because: filler is { } found ? $", which may be a '{TypeDisplay.Mist(found.Type)}' whose '{found.Filler.Name}' needs it," : "");
         }
         else if(CallOperands.OnThis(invocation) && (method.DeclaringType ?? OwningType(context, invocation)) is { } declaring && !InConstructor(context, invocation, method))
         {
-            JudgeReceiver(context, tiers, invocation, null, declaring, method.Name, tiers.Required(method));
+            JudgeReceiver(context, tiers, invocation, null, declaring, method.Name, tiers.Required(method, declaring));
         }
     }
 
@@ -283,17 +283,26 @@ internal sealed class TierAnalyzer : IProgramAnalyzer
 
     private static void JudgeArguments(AnalysisContext context, ThisTiers tiers, Expression call, object? node = null)
     {
+        var callee = CallArguments.Callee(node ?? call);
+
         foreach(var pair in CallArguments.Of(node ?? call, context.Model.Clones) ?? [])
         {
-            JudgeArgument(context, tiers, call, pair.Argument, pair.Parameter, ForeignMembers.Is(CallArguments.Callee(node ?? call)) && pair.Taken.IsRef);
+            JudgeArgument(context, tiers, call, pair.Argument, pair.Parameter, ForeignMembers.Is(callee) && pair.Taken is { IsRef: true, IsReadonly: true } ? callee : null);
         }
     }
 
-    private static void JudgeArgument(AnalysisContext context, ThisTiers tiers, Expression call, Expression argument, Parameter parameter, bool foreignRef = false)
+    private static void JudgeArgument(AnalysisContext context, ThisTiers tiers, Expression call, Expression argument, Parameter parameter, Method? foreignRef = null)
     {
-        if(PassedByBareRef(argument, parameter.Modifier, context.Model.Clones, context.RootOf(argument), foreignRef) is var (kind, name))
+        if(PassedByBareRef(argument, parameter.Modifier, context.Model.Clones, context.RootOf(argument), foreignRef is not null) is var (kind, name))
         {
-            context.Report(ProgramAnalysisDiagnostics.OwnedPassedByRef, argument.Node, [argument], new EnumValue(kind), new NameValue(name), new NameValue(parameter.Name));
+            if(foreignRef is not null)
+            {
+                context.Report(ProgramAnalysisDiagnostics.OwnedPassedByRefToClr, argument.Node, [argument], new EnumValue(kind), new NameValue(name), new NameValue(parameter.Name), new NameValue(foreignRef.Name));
+            }
+            else
+            {
+                context.Report(ProgramAnalysisDiagnostics.OwnedPassedByRef, argument.Node, [argument], new EnumValue(kind), new NameValue(name), new NameValue(parameter.Name));
+            }
         }
 
         JudgeLend(context, tiers, call, argument, parameter);

@@ -43,7 +43,7 @@ internal static class OwnedProvenance
         }
 
         var copied = OptionalUnion.InnerType(source.Type) is { } held && Clonable(clones, held) ? held : source.Type;
-        if(!Clonable(clones, copied))
+        if(!Clonable(clones, copied) && !(LeafType(source) is { } leaf && Clonable(clones, leaf)))
         {
             return target == OwnershipKind.Owned && !Selects(Unwrapped(source), Owns)
                 && ResultTransfers.Discipline(source.Type) == SubstructuralDiscipline.None
@@ -97,6 +97,21 @@ internal static class OwnedProvenance
             AsExpression converted => new AsExpression(converted.Node, Rewrapped(converted.Operand, selection), converted.TargetType, converted.Kind, converted.Constituent, converted.Type),
             _ => selection,
         };
+    }
+
+    /// <summary>
+    /// The one type every leaf of a selection has, where the selection itself is typed as the destination a .NET parameter
+    /// declares, such as <c>object</c>, so it is cloned as its leaves are.
+    /// </summary>
+    private static IMistType? LeafType(Expression source)
+    {
+        if(Unwrapped(source) is not (SwitchExpression or CoalesceExpression))
+        {
+            return null;
+        }
+
+        var types = OwnershipAnalyzer.Selected(source).Select(leaf => OwnedTypes.Unwrapped(Unwrapped(leaf).Type)).Distinct(ReferenceEqualityComparer.Instance).ToList();
+        return types is [IMistType only] ? only : null;
     }
 
     private static CloneExpression Pending(CloneExpression clone, LocalVariable? into, CloneDerivation clones)

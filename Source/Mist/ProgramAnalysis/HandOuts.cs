@@ -138,11 +138,19 @@ internal static class HandOuts
     {
         var interner = context.Model.TypeInterner;
 
-        return nodes.SelectMany(node => ValueTargets.Of(node, interner))
-            .Where(target => target.Value is { } value && !Taken(target.Callee, target.Destination)
-                && !(target.Destination is Parameter parameter && SlotBorrowArguments.IsSlotBorrow(parameter, target.Callee))
-                && Assignability.Judge(value, target.To, interner) is not null)
-            .Select(target => target.Value!);
+        return nodes.SelectMany(node => ValueTargets.Of(node, interner)).Where(target => target.Value is not null && Unconverted(target, interner)).Select(target => target.Value!);
+    }
+
+    private static bool Unconverted(ValueTarget target, TypeInterner interner)
+    {
+        if(target.Narrows || target.Converts || Taken(target.Callee, target.Destination)
+            || (target.Destination is Parameter parameter && SlotBorrowArguments.IsSlotBorrow(parameter, target.Callee)))
+        {
+            return false;
+        }
+
+        return target.Value is { } value ? Assignability.Judge(value, target.To, interner) is not null
+            : target.Destination is Parameter && Assignability.Judge(target.From, target.To, interner) is not null;
     }
 
     private static IEnumerable<Expression> IntoRefusedResult(object body, AnalysisContext context)
@@ -251,6 +259,10 @@ internal static class HandOuts
                 Selections(coalesce.Left, taken);
                 Selections(coalesce.Right, taken);
                 break;
+
+            case CloneExpression clone:
+                Selections(clone.Source, taken);
+                break;
         }
     }
 
@@ -267,8 +279,8 @@ internal static class HandOuts
         var clones = context.Model.Clones;
 
         if(target.At is not { } at || Taken(target.Callee, target.Destination) || RefusedElsewhere(target, clones)
-            || (target.Value is { } held && (OwnershipAnalyzer.Selected(held).Any(captured.Contains) || OwnershipAnalyzer.Selected(held).All(leaf => RefusedSource(leaf, clones))))
-            || OwnedTypeArguments.RefusesWithin(target.To, clones))
+            || (target.Value is { } held && OwnershipAnalyzer.Selected(held).Any(captured.Contains))
+            || OwnedTypeArguments.RefusesWithin(target.To, clones) || Unconverted(target, context.Model.TypeInterner))
         {
             return null;
         }

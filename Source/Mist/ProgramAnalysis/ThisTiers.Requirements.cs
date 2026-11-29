@@ -16,17 +16,23 @@ internal sealed partial class ThisTiers
 
     public ThisTier Required(Method method)
     {
-        return method.DeclaredThisTier ?? (SlotFillers.IsSlot(method) ? Neediest(method)?.Tier ?? ThisTier.None : Inferred(method));
+        return Required(method, receiver: null);
+    }
+
+    public ThisTier Required(Method method, IMistType? receiver)
+    {
+        return method.DeclaredThisTier ?? (SlotFillers.IsSlot(method) ? Neediest(method, receiver)?.Tier ?? ThisTier.None : Inferred(method));
     }
 
     /// <summary>
     /// A call through an abstract slot runs whichever filler the type argument brings, so it needs the most <c>this</c>
-    /// access any filler in the program needs. A filler that consumes <c>this</c> is refused at its conformance
-    /// (<see cref="ProgramAnalysisDiagnostics.CloneSlotConsumesReceiver"/>), so it adds nothing here.
+    /// access any filler that can be the receiver needs; with no receiver known, any filler in the program. A filler that
+    /// consumes <c>this</c> is refused at its conformance (<see cref="ProgramAnalysisDiagnostics.CloneSlotConsumesReceiver"/>),
+    /// so it adds nothing here.
     /// </summary>
-    public (Method Filler, ConcreteType Type, ThisTier Tier)? Neediest(Method slot)
+    public (Method Filler, ConcreteType Type, ThisTier Tier)? Neediest(Method slot, IMistType? receiver = null)
     {
-        return SlotFillers.Of(slot, OwnedSlots.Clones).Where(each => !open.ContainsKey(each.Filler))
+        return SlotFillers.Of(slot, OwnedSlots.Clones).Where(each => !open.ContainsKey(each.Filler) && (receiver is null || SlotFillers.CanBe(receiver, each.Type, OwnedSlots.Clones)))
             .Select(each => (each.Filler, each.Type, Tier: Required(each.Filler))).Where(each => each.Tier is not (ThisTier.Owned or ThisTier.None))
             .OrderByDescending(each => each.Tier).Select(each => ((Method, ConcreteType, ThisTier)?)each).FirstOrDefault();
     }

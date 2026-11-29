@@ -293,7 +293,8 @@ public sealed class ClrBoundaryFlowTests
 
     private Field Pending()
     {
-        return new Field("Pending", f.Model.Type("Object"), OwnershipKind.Unrestricted, new MemberModifiers { IsClrProjected = true }) { DeclaringType = api };
+        var top = new ClassType("Object", "System", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsClrProjected = true } };
+        return new Field("Pending", top, OwnershipKind.Unrestricted, new MemberModifiers { IsClrProjected = true }) { DeclaringType = api };
     }
 
     private BinaryExpression Concatenated(Expression value)

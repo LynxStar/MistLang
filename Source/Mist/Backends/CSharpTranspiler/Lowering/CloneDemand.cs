@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -98,6 +99,11 @@ internal sealed class CloneDemand
 
                     case CloneExpression clone:
                         Need(clone.Source.Type);
+                        foreach(var leaf in OwnershipAnalyzer.Selected(clone.Source))
+                        {
+                            Need(leaf.Type);
+                        }
+
                         break;
 
                     case InvocationExpression { Method: { } called } when(called.SourceDeclaration ?? called).IsDerivedClone:

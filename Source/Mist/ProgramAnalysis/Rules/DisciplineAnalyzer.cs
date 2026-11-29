@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -66,10 +67,15 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
         }
     }
 
+    internal static ClassType? ObligationDiffers(ClassType derived, IMistType? parent)
+    {
+        return ((parent as ConstructedType)?.Definition ?? parent) is ClassType { IsIntrinsic: false, Modifiers.IsClrProjected: false } definition
+            && Obliged(derived) != Obliged(definition) ? definition : null;
+    }
+
     private static void JudgeBase(AnalysisContext context, ClassType derived)
     {
-        if(((derived.BaseType as ConstructedType)?.Definition ?? derived.BaseType) is not ClassType { IsIntrinsic: false, Modifiers.IsClrProjected: false } parent
-            || Obliged(derived) == Obliged(parent) || Declarations.NodeOf(derived) is not { } node)
+        if(ObligationDiffers(derived, derived.BaseType) is not { } parent || Declarations.NodeOf(derived) is not { } node)
         {
             return;
         }

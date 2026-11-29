@@ -21,13 +21,13 @@ namespace Mist.Tests.ProgramAnalysis;
 /// declaration, destination or conversion another rule refuses is silent, a selection handed to .NET hands over each leaf it
 /// selects, and an extension member's struct receiver is lent as the type's own <c>this</c> is.
 /// </summary>
-[Trait("Tier", "2")]
 public sealed class RefusedFollowOnTests
 {
     private readonly OwnedSlotFragments f = new();
     private readonly AbstractType shape = new("IShape", "Probe", new Scope(null), null, null);
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData("a result the declaration refuses", false)]
     [InlineData("an owned result", true)]
     [InlineData("a getter the declaration refuses", false)]
@@ -60,6 +60,7 @@ public sealed class RefusedFollowOnTests
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData(false, true)]
     [InlineData(true, false)]
     public void AnArgumentWhoseTypeTheParameterCannotTakeIsAssignabilitysAlone(bool mismatched, bool reported)
@@ -74,6 +75,7 @@ public sealed class RefusedFollowOnTests
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData(true, false)]
     [InlineData(false, true)]
     public void AValueOfAPropertyTheDeclarationRefusesIsLentSilently(bool declared, bool reported)
@@ -92,6 +94,7 @@ public sealed class RefusedFollowOnTests
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData("a closing the instantiation rule refuses", false)]
     [InlineData("an abstract type", true)]
     public void AnOwnedValueHandedToADestinationWhoseTypeIsRefusedIsTheClosingsAlone(string destination, bool reported)
@@ -113,17 +116,28 @@ public sealed class RefusedFollowOnTests
     }
 
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public void AValueOfAStaticFieldTheDeclarationRefusesIsHandedOutSilently(bool isStatic, bool reported)
+    [Trait("Tier", "2")]
+    [InlineData("a static field the declaration rules refuse", true, true)]
+    [InlineData("a property the declaration rules refuse", true, true)]
+    [InlineData("a static field the declaration rules refuse", false, false)]
+    [InlineData("an instance field of an owned holder", true, true)]
+    public void AValueOfARefusedDeclarationIsStillAnOwnedValueWhereverItIsHandedOut(string source, bool toAbstract, bool reported)
     {
         f.Engine.BaseAbstractTypes.Add(shape);
+        var isStatic = source.Contains("static", StringComparison.Ordinal);
         var holder = Class(isStatic ? "Registry" : "Garage", isStatic ? default : new MemberModifiers { IsOwned = true });
         var spare = new Field("Spare", f.Engine, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsStatic = isStatic }) { DeclaringType = holder };
         holder.FieldsList.Add(spare);
+        var p = new Property("P", f.Engine, DeclarationFragments.Public) { DeclaringType = holder, Getter = new PropertyAccessor(), DeclarationNode = HandBuiltModel.Node() };
+        holder.PropertiesList.Add(p);
         var g = Local("g", holder, OwnershipKind.Owned);
-        Expression read = isStatic ? new FieldReferenceExpression(HandBuiltModel.Node(37), spare) : Access(Ref(g), spare, 37);
-        var body = HandBuiltModel.Block(Declare(g, New(holder)), Declare(Local("s", shape), read));
+        Expression read = source switch
+        {
+            "a property the declaration rules refuse" => new MemberAccessExpression(HandBuiltModel.Node(37), Ref(g), "P", f.Engine, member: new PropertyResult(p, holder, [])),
+            _ when isStatic => new FieldReferenceExpression(HandBuiltModel.Node(37), spare),
+            _ => Access(Ref(g), spare, 37),
+        };
+        var body = HandBuiltModel.Block(Declare(g, New(holder)), Declare(Local("s", toAbstract ? shape : f.Engine), read));
 
         var found = f.Model.Analyze(new HandOutAnalyzer(), body, [.. f.Types, holder]);
 
@@ -131,11 +145,13 @@ public sealed class RefusedFollowOnTests
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData(true, new string[0])]
     [InlineData(false, new[] { "MIST0486", "MIST0486" })]
     public void ASelectionHandedToADotNetParameterHandsOverEachLeaf(bool foreign, string[] expected)
     {
-        var top = f.Model.Type("Object");
+        f.Engine.BaseAbstractTypes.Add(shape);
+        IMistType top = shape;
         var take = new Method("Add", f.Void, [Parameter("value", top, OwnershipKind.Unrestricted)], new MemberModifiers { IsStatic = true, IsClrProjected = foreign })
         {
             DeclaringType = HandBuiltModel.Class("Api"),
@@ -169,9 +185,10 @@ public sealed class RefusedFollowOnTests
     }
 
     [Theory]
-    [InlineData(true, new[] { "MIST0509" })]
+    [Trait("Tier", "2")]
+    [InlineData(true, new[] { "MIST0606" })]
     [InlineData(false, new string[0])]
-    public void AnOwnedValueWrittenRefToADotNetInParameterIsRefusedAsABareRef(bool writtenRef, string[] expected)
+    public void AnOwnedValueWrittenRefToADotNetInParameterIsRefusedOnce(bool writtenRef, string[] expected)
     {
         var peek = new Method("Peek", f.Void, [new Parameter("source", f.Engine, new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.In))],
             new MemberModifiers { IsStatic = true, IsClrProjected = true })
@@ -188,26 +205,55 @@ public sealed class RefusedFollowOnTests
     }
 
     [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true, true, new string[0])]
+    [InlineData(true, false, new[] { "MIST0209" })]
+    [InlineData(false, false, new[] { "MIST0209" })]
+    public void AnOwnedLocalMovedIntoADotNetInParameterIsPassedFromItsLocation(bool foreign, bool local, string[] expected)
+    {
+        var e = Local("e", f.Engine, OwnershipKind.Owned);
+        var peek = new Method("Peek", f.Void, [new Parameter("source", f.Engine, new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.In))],
+            new MemberModifiers { IsStatic = true, IsClrProjected = foreign })
+        {
+            DeclaringType = HandBuiltModel.Class("Api"),
+        };
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), peek), [local ? Ref(e, 37) : New(f.Engine)], f.Void, peek, [f.Engine]);
+
+        Assert.Equal(expected, f.Model.Analyze(new PositionAnalyzer(), HandBuiltModel.Block(Declare(e, New(f.Engine)), Run(call)), f.Types).Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData("lent to a borrowed parameter", new string[0])]
+    [InlineData("lent to a borrowed parameter from an affine struct", new string[0])]
+    [InlineData("lent to a borrowed parameter from a frozen receiver", new string[0])]
     [InlineData("reassigned", new[] { "MIST0207" })]
+    [InlineData("replaced", new[] { "MIST0207" })]
+    [InlineData("slot-borrowed", new[] { "MIST0207" })]
     public void AnExtensionMembersStructReceiverIsLentByLocationButNeverReplaced(string use, string[] expected)
     {
         var tok = new StructType("Tok", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
         {
-            Modifiers = DeclarationFragments.Public with { Discipline = SubstructuralDiscipline.Linear },
+            Modifiers = DeclarationFragments.Public with { Discipline = use.Contains("affine", StringComparison.Ordinal) ? SubstructuralDiscipline.Affine : SubstructuralDiscipline.Linear },
         };
         _ = Hold(tok, "N", f.Int32);
         var block = new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = tok, Receiver = new LocalVariable("self", tok) { IsReceiver = true } };
         var lend = Static("B", f.Void, Parameter("t", tok, OwnershipKind.Borrowed));
+        var slot = Static("S", f.Void, new Parameter("t", tok, new ParameterModifier(false, true, OwnershipKind.Borrowed, ByRefDirection.Ref)));
         Statement statement = use switch
         {
-            "lent to a borrowed parameter" => Run(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), lend), [Ref(block.Receiver, 37)], f.Void, lend, [tok])),
-            _ => Run(Assign(Ref(block.Receiver, 37), New(tok))),
+            "reassigned" => Run(Assign(Ref(block.Receiver, 37), New(tok))),
+            "replaced" => Run(new ReplaceExpression(HandBuiltModel.Node(), Ref(block.Receiver, 37), New(tok), tok)),
+            "slot-borrowed" => Run(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), slot), [Ref(block.Receiver, 37)], f.Void, slot, [tok])
+            {
+                WrittenRef = [true],
+            }),
+            _ => Run(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), lend), [Ref(block.Receiver, 37)], f.Void, lend, [tok])),
         };
         var member = new Method("ExB", f.Void, [], DeclarationFragments.Public)
         {
             DeclaringBlock = block,
-            DeclaredThisTier = ThisTier.Borrowed,
+            DeclaredThisTier = use.EndsWith("frozen receiver", StringComparison.Ordinal) ? ThisTier.Frozen : ThisTier.Borrowed,
             Body = HandBuiltModel.Block(statement),
             DeclarationNode = HandBuiltModel.Node(),
         };
@@ -215,10 +261,14 @@ public sealed class RefusedFollowOnTests
         f.Model.Model.Clones = new([tok]);
         using var entered = FlowGraphs.Enter(f.Model.Model);
 
-        Assert.Equal(expected, f.Model.Analyze(new PositionAnalyzer(), member.Body, [tok], member: member, extensions: [block]).Select(diagnostic => diagnostic.Number.Value));
+        var found = f.Model.Analyze(new PositionAnalyzer(), member.Body, [tok], member: member, extensions: [block])
+            .Concat(f.Model.Analyze(new SlotBorrowAnalyzer(), member.Body, [tok], member: member, extensions: [block]));
+
+        Assert.Equal(expected, found.Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData(SubstructuralDiscipline.Linear, false, false)]
     [InlineData(SubstructuralDiscipline.Affine, false, true)]
     [InlineData(SubstructuralDiscipline.None, true, true)]

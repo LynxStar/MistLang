@@ -108,14 +108,14 @@ internal sealed partial class ThisTiers
                 LocalDeclarationStatement declaration when RefBound(declaration) is { } bound && IsOwnedPath(bound, receiver) => ThisTier.Borrowed,
                 LocalDeclarationStatement declaration when method.DeclaredThisTier is null && DeclaredLease(declaration, receiver) is { } leased => leased,
                 InvocationExpression { Method: { } callee } invocation when(invocation.Receiver is MemberAccessExpression { Receiver: var self } && IsSelf(self, receiver)) || IsImplicit(invocation)
-                    => Max(DropsReceiver(callee) ? ThisTier.Owned : Required(callee), Lent(invocation, receiver)),
+                    => Max(DropsReceiver(callee) ? ThisTier.Owned : Required(callee, receiver?.Type ?? method.DeclaringType), Lent(invocation, receiver)),
                 InvocationExpression { Method: { } callee } invocation when ReceiverOf(invocation) is { } path && IsOwnedPath(path, receiver)
-                    && (OwnedSlots.IsOwnedValue(path.Type) || (IsValue(path.Type) && PathDemand(callee) >= ThisTier.Borrowed))
-                    => Max(FromPath(Consumes(callee) ? ThisTier.Owned : PathDemand(callee)), Lent(invocation, receiver)),
+                    && (OwnedSlots.IsOwnedValue(path.Type) || (IsValue(path.Type) && PathDemand(callee, path.Type) >= ThisTier.Borrowed))
+                    => Max(FromPath(Consumes(callee) ? ThisTier.Owned : PathDemand(callee, path.Type)), Lent(invocation, receiver)),
                 InvocationExpression invocation => Lent(invocation, receiver),
                 CloneExpression { CopiesOwnedFields: false, PendingInto: null, PendingFrom: null } clone when !IsOwnClone(method) && PurityJudge.CloneOf(clone.Source.Type) is { } copied
-                    => LocalOwnership.SelectsThis(clone.Source, receiver) ? Required(copied)
-                        : !clone.IsPending && OwnershipAnalyzer.Selected(clone.Source).Any(leaf => IsOwnedPath(OwnershipAnalyzer.Unwrapped(leaf), receiver)) ? FromPath(Required(copied)) : ThisTier.None,
+                    => LocalOwnership.SelectsThis(clone.Source, receiver) ? Required(copied, clone.Source.Type)
+                        : !clone.IsPending && OwnershipAnalyzer.Selected(clone.Source).Any(leaf => IsOwnedPath(OwnershipAnalyzer.Unwrapped(leaf), receiver)) ? FromPath(Required(copied, clone.Source.Type)) : ThisTier.None,
                 NewExpression creation => Lent(creation, receiver),
                 MemberAccessExpression or IndexExpression when GetterHolder(node) is { } read && IsOwnedPath(read, receiver) => ThisTier.Borrowed,
                 _ => ThisTier.None,
@@ -137,7 +137,7 @@ internal sealed partial class ThisTiers
         {
             var reached = locals.Reached(local);
             needed = Max(needed, reached == ThisTier.Owned && !IsOwnClone(method) && locals.ValuesOf(local).All(value => Cloned(value, local))
-                ? Max(ThisTier.ReadonlyRef, PurityJudge.CloneOf(local.Type) is { } copied ? Required(copied) : ThisTier.None)
+                ? Max(ThisTier.ReadonlyRef, PurityJudge.CloneOf(local.Type) is { } copied ? Required(copied, local.Type) : ThisTier.None)
                 : FromPath(reached));
         }
 
@@ -185,9 +185,9 @@ internal sealed partial class ThisTiers
             : null;
     }
 
-    private ThisTier PathDemand(Method callee)
+    private ThisTier PathDemand(Method callee, IMistType held)
     {
-        return ChangesOrdinary(callee) ? Max(ThisTier.Borrowed, Required(callee)) : Required(callee);
+        return ChangesOrdinary(callee) ? Max(ThisTier.Borrowed, Required(callee, held)) : Required(callee, held);
     }
 
     private static ThisTier LendsLocation(object node, object body, LocalVariable? receiver)

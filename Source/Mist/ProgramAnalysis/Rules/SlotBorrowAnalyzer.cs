@@ -154,6 +154,11 @@ internal sealed class SlotBorrowAnalyzer : IProgramAnalyzer
             {
                 JudgeReceiver(context, receiver, callee, narrowed);
             }
+            else if(node is InvocationExpression { Method: { } slot, Receiver: MemberAccessExpression { IsConditional: false, Receiver: var generic } }
+                && SlotFillers.ChangesInPlace(slot, generic.Type, tiers, context.Model.Clones))
+            {
+                JudgeReceiver(context, generic, slot, narrowed);
+            }
             else if(node is InvocationExpression { Method: { } conditional } invocation && StructReceivers.ChangedCopy(invocation, tiers) is { } copied)
             {
                 context.Report(

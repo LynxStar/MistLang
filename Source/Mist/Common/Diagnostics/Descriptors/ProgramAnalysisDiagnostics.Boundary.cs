@@ -43,4 +43,15 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("member", SlotKind.Name), new Slot("slot", SlotKind.Name), new Slot("reason", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic OwnedPassedByRefToClr = new(
+        DiagnosticNumber.Mint("MIST0606"),
+        Title: "Owned value by reference to .NET",
+        Template: "Cannot pass {kind} '{name}' by reference to 'in' parameter '{parameter}' of .NET member '{member}': .NET code may keep a reference it is given, and nothing proves it does not. Pass it without 'ref' to move it into the call, or pass a 'Clone()' to keep the original.",
+        Description: "A .NET 'in' or 'ref readonly' parameter is a reference into the caller's storage, and .NET code proves no tier: it may keep the object it reaches. So an owned value, a lease of one or an owned field is never passed to one by reference. Passed without 'ref', an owned value moves into the call as it does into any parameter a .NET member declares; pass a 'Clone()' to keep the original.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("kind", SlotKind.Enum), new Slot("name", SlotKind.Name), new Slot("parameter", SlotKind.Name), new Slot("member", SlotKind.Name)],
+        Related: [DiagnosticNumber.Mint("MIST0509")]);
 }

@@ -2,7 +2,6 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -76,13 +75,7 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
     // A base whose drop obligation differs from the class's is MIST0573's (DisciplineAnalyzer), which is the one report there.
     private static bool DropObligationDiffers(ConcreteType type, IMistType ordinary)
     {
-        return type is ClassType && ((ordinary as ConstructedType)?.Definition ?? ordinary) is ClassType { IsIntrinsic: false, Modifiers.IsClrProjected: false } parent
-            && Obliged(type) != Obliged(parent);
-    }
-
-    private static bool Obliged(ConcreteType type)
-    {
-        return type.Discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
+        return type is ClassType derived && DisciplineAnalyzer.ObligationDiffers(derived, ordinary) is not null;
     }
 
     internal static string ResultRemedy(DeclarationSite site)

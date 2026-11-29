@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -230,6 +231,28 @@ public sealed class ClrBoundaryDecisionTests
         var given = Assert.Single(OwnedProvenance.AtParameters(f.Clones(), [lease], indexer.ParametersList, indexer));
 
         Assert.Equal(cloned, given is CloneExpression { Source: var source } && ReferenceEquals(source, lease));
+    }
+
+    [Theory]
+    [InlineData("a selection of leases of one clonable type", true)]
+    [InlineData("a selection of leases of two types", false)]
+    [InlineData("a direct lease, which is no selection", false)]
+    public void ASelectionOfLeasesHandedToADotNetParameterTypedAboveItsLeavesIsClonedAsItsLeavesAre(string argument, bool cloned)
+    {
+        var top = HandBuiltModel.Class("Object");
+        var add = new Method("Add", f.Void, [new Parameter("value", top)], new MemberModifiers { IsStatic = true, IsClrProjected = true }) { DeclaringType = HandBuiltModel.Class("ArrayList") };
+        f.Engine.MethodsList.Add(new Method("Clone", f.Engine, [], DeclarationFragments.Public) { DeclaringType = f.Engine, ReturnOwnership = OwnershipKind.Owned });
+        var other = OwnedSlotFragments.Class("Gear", new MemberModifiers { IsOwned = true });
+        other.MethodsList.Add(new Method("Clone", other, [], DeclarationFragments.Public) { DeclaringType = other, ReturnOwnership = OwnershipKind.Owned });
+        var a = OwnedSlotFragments.Ref(OwnedSlotFragments.Local("a", f.Engine, OwnershipKind.Frozen));
+        var b = OwnedSlotFragments.Ref(OwnedSlotFragments.Local("b", argument.EndsWith("two types", StringComparison.Ordinal) ? other : f.Engine, OwnershipKind.Frozen));
+        Expression given = argument.StartsWith("a direct lease", StringComparison.Ordinal) ? a : new SwitchExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(f.Int32, 0L), [
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Int32, null), null, a),
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Int32, null), null, b)], top);
+
+        var passed = Assert.Single(OwnedProvenance.AtParameters(new([f.Engine, other]), [given], add.ParametersList, add));
+
+        Assert.Equal(cloned, passed is CloneExpression { Source: SwitchExpression });
     }
 
     [Theory]

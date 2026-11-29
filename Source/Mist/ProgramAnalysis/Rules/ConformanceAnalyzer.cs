@@ -98,7 +98,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                             DiagnosticSnapshot.Type(concrete), new NameValue(SlotSignatures.Display(slot, substitution, interner, owed: true)), DiagnosticSnapshot.Type(abstractType), new NameValue(answering.Name));
                     }
                 }
-                else if(OwnedTypes.IsOwnedType(concrete, context.Model.Clones) && tiers.Required(answering) == ThisTier.Owned)
+                else if(SlotFillers.IsSlot(slot) && !abstractType.Modifiers.IsClrProjected && OwnedTypes.IsOwnedType(concrete, context.Model.Clones) && tiers.Required(answering) == ThisTier.Owned)
                 {
                     context.Report(
                         ProgramAnalysisDiagnostics.CloneSlotConsumesReceiver, answering.DeclarationNode ?? at, [],

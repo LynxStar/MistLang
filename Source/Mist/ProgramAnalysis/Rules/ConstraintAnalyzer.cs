@@ -155,19 +155,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
             return null;
         }
 
-        var argument = closing.Argument;
-        var definition = argument is ConstructedType constructed ? constructed.Definition : argument;
-
-        var satisfied = constraint switch
-        {
-            TypeConstraint typed when ClonesByDerivation(argument, typed.ConstraintType) => clones.Judge(argument).Kind != CloneKind.Refused,
-            TypeConstraint typed => Is(argument, typed.ConstraintType, interner),
-            ConstructorConstraint constructor => HasConstructor(argument, constructor.ParameterTypes, interner),
-            KeywordConstraint keyword => Keyword(keyword.Kind, argument, definition, clones),
-            _ => true,
-        };
-
-        if(satisfied)
+        if(Satisfies(closing.Argument, constraint, interner, clones))
         {
             return null;
         }
@@ -175,6 +163,20 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         return constraint is ConstructorConstraint
             ? ProgramAnalysisDiagnostics.ConstructorConstraintNotSatisfied
             : ProgramAnalysisDiagnostics.ConstraintNotSatisfied;
+    }
+
+    internal static bool Satisfies(IMistType argument, TypeParameterConstraint constraint, TypeInterner? interner, CloneDerivation clones)
+    {
+        var definition = argument is ConstructedType constructed ? constructed.Definition : argument;
+
+        return constraint switch
+        {
+            TypeConstraint typed when ClonesByDerivation(argument, typed.ConstraintType) => clones.Judge(argument).Kind != CloneKind.Refused,
+            TypeConstraint typed => Is(argument, typed.ConstraintType, interner),
+            ConstructorConstraint constructor => interner is null || HasConstructor(argument, constructor.ParameterTypes, interner),
+            KeywordConstraint keyword => Keyword(keyword.Kind, argument, definition, clones),
+            _ => true,
+        };
     }
 
     private static bool ClonesByDerivation(IMistType argument, IMistType constraint)
@@ -194,7 +196,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
     /// A type constraint asks what the argument IS (generic-constraints spec), so an operator conversion
     /// satisfies nothing.
     /// </summary>
-    private static bool Is(IMistType argument, IMistType constraint, TypeInterner interner)
+    private static bool Is(IMistType argument, IMistType constraint, TypeInterner? interner)
     {
         return ConversionClassifier.Classify(argument, constraint, interner) switch
         {

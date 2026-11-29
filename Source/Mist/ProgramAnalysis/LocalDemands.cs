@@ -170,7 +170,7 @@ internal sealed class LocalDemands
             case InvocationExpression call:
                 if(ThisTiers.ReceiverOf(call) is { } receiver && call.Method is { } method)
                 {
-                    Demand(receiver, method.Name == "Drop" && method.ParametersList.Count == 0 && Exclusive(receiver) ? ThisTier.Owned : tiers.Required(method), call);
+                    Demand(receiver, method.Name == "Drop" && method.ParametersList.Count == 0 && Exclusive(receiver) ? ThisTier.Owned : tiers.Required(method, receiver.Type), call);
                     if(ThisTiers.IsValue(Requirement.Unrefined(receiver.Type)) && tiers.ChangesOrdinary(method))
                     {
                         Changed(receiver, call);

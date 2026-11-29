@@ -220,4 +220,4 @@ internal static class ExchangeDecision
     }
 }
 
-internal readonly record struct WrittenPath(Expression? Holder, Field? Field, bool Inclusive, string Writer);
+internal readonly record struct WrittenPath(Expression? Holder, Field? Field, bool Inclusive, string Writer, bool Ends = false);

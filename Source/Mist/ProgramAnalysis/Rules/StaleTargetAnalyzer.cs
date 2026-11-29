@@ -39,16 +39,23 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
             }
 
             var parents = OwnershipAnalyzer.Parents(root.Root);
+            Dictionary<Expression, OwningUse>? owning = null;
+            IReadOnlyDictionary<Expression, OwningUse> moves()
+            {
+                return owning ??= OwningUses.Of(root.Root, LocalOwnership.For(root.Root), tiers, context.Model.Clones, HandOuts.Kept(root.Root, context))
+                    .Where(use => use.Kind is not (UseKind.Argument or UseKind.Receiver)).DistinctBy(use => use.Value, ReferenceEqualityComparer.Instance)
+                    .ToDictionary<OwningUse, Expression>(use => use.Value, ReferenceEqualityComparer.Instance);
+            }
 
             foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
             {
                 switch(node)
                 {
                     case AssignmentExpression assignment when Exchanges.TakeOf(assignment) is null:
-                        var writes = Writes(assignment.Value, tiers, []);
+                        var writes = Writes(assignment.Value, tiers, [], moves());
                         foreach(var (target, _) in Deconstructions.Pairs(assignment))
                         {
-                            Judge(context, assignment, target, writes, referent);
+                            Judge(context, assignment, target, assignment.IsCoalescing ? [.. writes.Where(write => write.Ends)] : writes, referent);
                         }
 
                         if(assignment.IsCoalescing)
@@ -73,7 +80,7 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
                         break;
 
                     case CompoundAssignmentExpression compound:
-                        Judge(context, compound, compound.Target, Writes(compound.Value, tiers, []), referent);
+                        Judge(context, compound, compound.Target, Writes(compound.Value, tiers, [], moves()), referent);
                         break;
 
                     case ReplaceExpression replace when EndedValues.Unowned(replace, parents) && !EndedValues.EndsInPlace(replace, parents) && InIterator(replace, parents):
@@ -106,12 +113,17 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static List<WrittenPath> Writes(object value, ThisTiers tiers, HashSet<Method> entered)
+    private static List<WrittenPath> Writes(object value, ThisTiers tiers, HashSet<Method> entered, IReadOnlyDictionary<Expression, OwningUse> moves)
     {
         var writes = new List<WrittenPath>();
 
         foreach(var node in BodyWalker.DescendantsAndSelf(value))
         {
+            if(node is Expression taken && !ReferenceEquals(taken, value) && moves.TryGetValue(taken, out var use))
+            {
+                writes.AddRange(MovedLocals(taken).Select(moved => new WrittenPath(moved, null, Inclusive: true, $"the move into {use.Destination}", Ends: true)));
+            }
+
             foreach(var written in Exchanges.Written(node))
             {
                 writes.Add(new WrittenPath(written, null, Inclusive: true, "the exchange"));
@@ -131,7 +143,7 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
                 case InvocationExpression invocation when LocalFunctionReads.Entered(invocation) is { Body: { } body } function:
                     if(entered.Add(function))
                     {
-                        writes.AddRange(Writes(body, tiers, entered).Select(write => write with { Writer = $"'{function.Name}'" }));
+                        writes.AddRange(Writes(body, tiers, entered, moves).Select(write => write with { Writer = $"'{function.Name}'" }));
                     }
 
                     break;
@@ -148,7 +160,7 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
                     var receiver = ThisTiers.ReceiverOf(invocation);
                     if(Consumers.Receiver(invocation, tiers, OwnedSlots.Clones) is not null)
                     {
-                        writes.Add(new WrittenPath(receiver, null, Inclusive: true, $"'{callee.Name}'"));
+                        writes.Add(new WrittenPath(receiver, null, Inclusive: true, $"'{callee.Name}'", Ends: true));
                     }
                     else
                     {
@@ -165,9 +177,9 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
                 {
                     writes.Add(new WrittenPath(pair.Argument, null, Inclusive: true, $"the call that takes '{pair.Parameter.Name}'"));
                 }
-                else if(pair.Taken.Ownership is OwnershipKind.Owned && MovedLocal(pair.Argument) is { } moved)
+                else if(pair.Taken.Ownership is OwnershipKind.Owned)
                 {
-                    writes.Add(new WrittenPath(moved, null, Inclusive: true, $"the call that takes '{pair.Parameter.Name}'"));
+                    writes.AddRange(MovedLocals(pair.Argument).Select(moved => new WrittenPath(moved, null, Inclusive: true, $"the call that takes '{pair.Parameter.Name}'", Ends: true)));
                 }
                 else if(pair.Taken is { IsRef: false, Ownership: OwnershipKind.Borrowed })
                 {
@@ -179,15 +191,14 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
         return writes;
     }
 
-    private static Expression? MovedLocal(Expression argument)
+    private static IEnumerable<Expression> MovedLocals(Expression value)
     {
-        var moved = OwnershipAnalyzer.Unwrapped(argument);
-        if(moved is CloneExpression clone && LocalOwnership.IsElided(clone))
+        return OwnershipAnalyzer.Selected(value).Select(OwnershipAnalyzer.Unwrapped).SelectMany(leaf => leaf switch
         {
-            moved = OwnershipAnalyzer.Unwrapped(clone.Source);
-        }
-
-        return moved as LocalReferenceExpression;
+            CloneExpression clone when LocalOwnership.IsElided(clone) => MovedLocals(clone.Source),
+            LocalReferenceExpression => [leaf],
+            _ => [],
+        });
     }
 
     private static IEnumerable<WrittenPath> Setter(Expression target, ThisTiers tiers)
@@ -204,7 +215,7 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
                 .Select(use => new WrittenPath(receiver, use.Key, Inclusive: true, $"the setter of '{property.Name}'"));
     }
 
-    private static bool Replaces(object body, Field field, ThisTiers tiers)
+    internal static bool Replaces(object body, Field field, ThisTiers tiers)
     {
         foreach(var node in BodyWalker.DescendantsAndSelf(body))
         {

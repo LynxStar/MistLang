@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
@@ -146,6 +147,73 @@ public sealed class OperandPinFlowTests
 
         AssertPinnedAt37(Flow(Declare(c, New(cell)), Run(Assign(Set(Ref(c), level), Pass(takeCell, Ref(c, 37))))));
         Assert.Empty(Flow(Declare(c, New(cell)), Run(Assign(Set(Ref(c), level), Pass(peekCell, new ReplaceExpression(HandBuiltModel.Node(), Ref(c), New(cell), cell))))));
+    }
+
+    [Theory]
+    [InlineData("an owned tuple element")]
+    [InlineData("an initializer entry")]
+    [InlineData("a moving pattern")]
+    public void AnAccessorsReceiverIsNotMovedByALaterOperandInAnyOwningPosition(string position)
+    {
+        var e = Local("e", f.Engine, OwnershipKind.Owned);
+
+        AssertPinnedAt37(Flow(Declare(e, New(f.Engine)), Run(Assign(Set(Ref(e), power), Owning(position, Ref(e, 37))))));
+    }
+
+    [Theory]
+    [InlineData("an owned tuple element")]
+    [InlineData("an initializer entry")]
+    [InlineData("a moving pattern")]
+    public void AnAccessorsReceiverIsFreeWhenAnOwningPositionTakesAnotherValueOrAPatternOnlyLends(string position)
+    {
+        var e = Local("e", f.Engine, OwnershipKind.Owned);
+        var other = Local("o", f.Engine, OwnershipKind.Owned);
+
+        Assert.Empty(Flow(Declare(e, New(f.Engine)), Declare(other, New(f.Engine)), Run(Assign(Set(Ref(e), power), Owning(position, Ref(other))))));
+        Assert.Empty(Flow(Declare(e, New(f.Engine)), Run(Assign(Set(Ref(e), power), Choice(Ref(e), moves: false)))));
+    }
+
+    [Fact]
+    public void AHolderOnAnAccessorsPathIsFreeWhenACallWritesOnlyBelowTheHeldField()
+    {
+        var below = f.Body(f.Rig, "Below", ThisTier.Borrowed, Run(Assign(Access(Access(This(f.Rig), f.First), f.Rpm), HandBuiltModel.Literal(f.Int32, 3))));
+        var lent = f.Body(f.Rig, "Lent", ThisTier.Borrowed, Run(CallOn(Access(This(f.Rig), f.First), f.Rev)));
+
+        Assert.Empty(Flow(Declare(r, New(f.Rig)), Run(Assign(Set(Access(Ref(r), f.First), power), CallOn(Ref(r), below)))));
+        Assert.Empty(Flow(Declare(r, New(f.Rig)), Run(Assign(Set(Access(Ref(r), f.First), power), CallOn(Ref(r), lent)))));
+    }
+
+    [Fact]
+    public void ACoalescingIndexersReceiverIsHeldUntilItsGetterRunsAndFreeAfterTheStatement()
+    {
+        AssertPinnedAt37(Flow(Declare(r, New(f.Rig)), Run(Filling(Indexed(Ref(r), Pass(takeRig, Ref(r, 37))), HandBuiltModel.Literal(f.Int32, 1)))));
+        Assert.Empty(Flow(Declare(r, New(f.Rig)), Run(Filling(Indexed(Ref(r), HandBuiltModel.Literal(f.Int32, 0)), HandBuiltModel.Literal(f.Int32, 1))), Run(Pass(takeRig, Ref(r)))));
+    }
+
+    private Expression Owning(string position, Expression value)
+    {
+        var pair = Tuple(f.Engine, f.Int32);
+        return position switch
+        {
+            "an owned tuple element" => Pass(Static("TakePair", f.Int32, Tiered("p", pair, OwnershipKind.Owned)), Literal(pair, value, HandBuiltModel.Literal(f.Int32, 1))),
+            "an initializer entry" => Pass(
+                Static("TakePass", f.Int32, Tiered("p", f.Pass, OwnershipKind.Owned)),
+                new NewExpression(HandBuiltModel.Node(), f.Pass, [], null, [new ObjectInitializerAssignment(HandBuiltModel.Node(), "Held", value, f.Engine, member: new FieldResult(f.Held, f.Pass, []))], null)),
+            _ => Choice(value, moves: true),
+        };
+    }
+
+    private SwitchExpression Choice(Expression scrutinee, bool moves)
+    {
+        var m = Local("m", f.Engine, moves ? OwnershipKind.Owned : OwnershipKind.Unrestricted);
+        var result = moves ? Pass(Static("TakeEngine", f.Int32, Tiered("e", f.Engine, OwnershipKind.Owned)), Ref(m)) : Pass(count, Access(Ref(m), f.Rpm));
+        var arm = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Engine, m) { MovesScrutinee = moves }, null, result);
+        return new SwitchExpression(HandBuiltModel.Node(), scrutinee, [arm], f.Int32);
+    }
+
+    private AssignmentExpression Filling(Expression target, Expression value)
+    {
+        return new AssignmentExpression(HandBuiltModel.Node(), target, value, f.Int32, isCoalescing: true);
     }
 
     private Expression Accessing(string form, Expression later)

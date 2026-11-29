@@ -99,6 +99,18 @@ public sealed class OperandPinDecisionTests
         Assert.Equal(refused, OwnershipFlow.Changes(pin, PlaceOf(acted), Enum.Parse<Action>(action), byLocation: false));
     }
 
+    [Theory]
+    [InlineData("sibling", "sibling", false)]
+    [InlineData("sibling", "holder", true)]
+    [InlineData("leaf", "deep", true)]
+    [InlineData("leaf", "leaf", false)]
+    public void AWriteOnlyBelowAPlaceChangesAnAccessorsReceiverOnlyWhenTheReceiverLiesBelowIt(string receiver, string acted, bool refused)
+    {
+        var pin = new OwnershipFlow.Pin(PlaceOf(receiver), Action.View, Copied: false, ByLocation: false, Call: new object(), OnAccessor: true);
+
+        Assert.Equal(refused, OwnershipFlow.Changes(pin, PlaceOf(acted), Action.Write, byLocation: false, whole: false));
+    }
+
     private OwnershipFlow.Pin Pin(bool copied)
     {
         return new OwnershipFlow.Pin(pinned, Action.Freeze, copied, ByLocation: false, Call: new object());

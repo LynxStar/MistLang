@@ -97,7 +97,7 @@ internal sealed partial class OwnershipFlow
 
     private void JudgePins(State state, FlowStep step)
     {
-        if(step.Kind != FlowStepKind.Evaluate || state.Pinned.IsEmpty)
+        if(state.Pinned.IsEmpty)
         {
             return;
         }
@@ -109,9 +109,10 @@ internal sealed partial class OwnershipFlow
             return;
         }
 
-        foreach(var (place, action, at, byLocation) in Acts(step.Node))
+        var acts = step.Kind == FlowStepKind.Evaluate ? Acts(step.Node).ToList() : [];
+        foreach(var (place, action, at, byLocation, whole) in acts.Concat(Ended(state, step, acts)))
         {
-            if(pins.FirstOrDefault(pin => Changes(pin, place, action, byLocation)) is { } pinned)
+            if(pins.FirstOrDefault(pin => Changes(pin, place, action, byLocation, whole)) is { } pinned)
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.OperandChangedInCall, at.Node, [at],
@@ -130,16 +131,33 @@ internal sealed partial class OwnershipFlow
         return CallArguments.Callee(pin.Call)?.Name ?? "the call";
     }
 
-    internal static bool Changes(Pin pin, Place place, Action action, bool byLocation)
+    private IEnumerable<(Place Place, Action Action, Expression At, bool ByLocation, bool Whole)> Ended(State state, FlowStep step, IReadOnlyList<(Place Place, Action Action, Expression At, bool ByLocation, bool Whole)> spelled)
+    {
+        foreach(var (place, moved) in Transferred(state, step).Moved)
+        {
+            if(!state.Moved.ContainsKey(place) && !spelled.Any(act => act.Action == Action.Move && act.Place.Equals(place)) && MoveSite(moved, step) is { } at)
+            {
+                yield return (place, Action.Move, at, false, true);
+            }
+        }
+    }
+
+    private Expression? MoveSite(Moved moved, FlowStep step)
+    {
+        return moved.Node as Expression ?? step.Node as Expression ?? SnapshotAt(step)?.Source ?? (step.Variable is { } bound ? SiteOf(bound)?.Scrutinee : null);
+    }
+
+    internal static bool Changes(Pin pin, Place place, Action action, bool byLocation, bool whole = true)
     {
         var ending = action is Action.Move or Action.Write || RequiresLive(action);
 
         // A borrow above an accessor's receiver reaches it only through a field the borrowing call writes, which Acts yields as
-        // a write of that field. A value-typed receiver is run on in its Storage_Location (ownership-v3 Requirement 7.2), so a
-        // later store into that location changes what the accessor runs on without ending it: only a move ends it.
+        // a write of that field, whole only where the callee stores the field itself (StaleTargetAnalyzer.Replaces). A
+        // value-typed receiver is run on in its Storage_Location (ownership-v3 Requirement 7.2), so a later store into that
+        // location changes what the accessor runs on without ending it: only a move ends it.
         if(pin.OnAccessor)
         {
-            return (ThisTiers.IsValue(pin.Place.Type) ? action == Action.Move : ending) && (place.Equals(pin.Place) || place.IsAncestorOf(pin.Place));
+            return (ThisTiers.IsValue(pin.Place.Type) ? action == Action.Move : ending) && ((whole && place.Equals(pin.Place)) || place.IsAncestorOf(pin.Place));
         }
 
         if(ending && (place.Equals(pin.Place) || place.IsAncestorOf(pin.Place)))
@@ -166,7 +184,7 @@ internal sealed partial class OwnershipFlow
         return place.Path.Skip(ancestor.Path.Length).SkipLast(1).All(field => ThisTiers.IsValue(field.Type)) && ThisTiers.IsValue(ancestor.Type);
     }
 
-    private IEnumerable<(Place Place, Action Action, Expression At, bool ByLocation)> Acts(object node)
+    private IEnumerable<(Place Place, Action Action, Expression At, bool ByLocation, bool Whole)> Acts(object node)
     {
         switch(node)
         {
@@ -176,7 +194,7 @@ internal sealed partial class OwnershipFlow
 
                 foreach(var held in ReceiverPlaces(invocation).Where(Stateful))
                 {
-                    yield return (held, acting, receiver, ThisTiers.IsValue(held.Type));
+                    yield return (held, acting, receiver, ThisTiers.IsValue(held.Type), true);
 
                     if(acting == Action.Borrow && invocation.Method is { } method)
                     {
@@ -184,7 +202,7 @@ internal sealed partial class OwnershipFlow
                         {
                             if(use.HasFlag(FieldUse.Writes) && Place.Holds(field, held.Type))
                             {
-                                yield return (held.Child(field), Action.Write, receiver, false);
+                                yield return (held.Child(field), Action.Write, receiver, false, method.Body is not { } body || StaleTargetAnalyzer.Replaces(body, field, tiers));
                             }
                         }
                     }
@@ -216,7 +234,7 @@ internal sealed partial class OwnershipFlow
                 {
                     var exchanged = OwnedSlots.IsOwnedValue(location.Type) ? Placed(location).ToList() : [];
 
-                    foreach(var act in exchanged.Count > 0 ? exchanged.Select(place => (place, Action.Exchange, location, false)) : Stores(location, null))
+                    foreach(var act in exchanged.Count > 0 ? exchanged.Select(place => (place, Action.Exchange, location, false, true)) : Stores(location, null))
                     {
                         yield return act;
                     }
@@ -241,22 +259,22 @@ internal sealed partial class OwnershipFlow
                 {
                     foreach(var place in PinnedPlaces(argument).Where(Stateful))
                     {
-                        yield return (place, action, argument, LendingConvention.PassesLocation(parameter));
+                        yield return (place, action, argument, LendingConvention.PassesLocation(parameter), true);
                     }
                 }
             }
         }
     }
 
-    private IEnumerable<(Place Place, Action Action, Expression At, bool ByLocation)> Stores(Expression target, Expression? value)
+    private IEnumerable<(Place Place, Action Action, Expression At, bool ByLocation, bool Whole)> Stores(Expression target, Expression? value)
     {
         if(PlaceOf(target) is { } slot)
         {
-            yield return (slot, Action.Write, target, false);
+            yield return (slot, Action.Write, target, false, true);
         }
         else if(target is MemberAccessExpression { Member: PropertyResult, Receiver: var receiver } && Place.Nearest(receiver, self, Referred) is { } holder)
         {
-            yield return (holder, Action.Borrow, target, ThisTiers.IsValue(holder.Type));
+            yield return (holder, Action.Borrow, target, ThisTiers.IsValue(holder.Type), true);
         }
 
         if(value is not null)
@@ -268,10 +286,10 @@ internal sealed partial class OwnershipFlow
         }
     }
 
-    private IEnumerable<(Place Place, Action Action, Expression At, bool ByLocation)> Taken(Expression target, Expression value)
+    private IEnumerable<(Place Place, Action Action, Expression At, bool ByLocation, bool Whole)> Taken(Expression target, Expression value)
     {
         return MovedSources(value).Where(source => Tracked(source) && (TakesStore(target) || (target is LocalReferenceExpression { Local: var local } && MovesInto(local, source))))
-            .Select(moved => (moved, Action.Move, value, false));
+            .Select(moved => (moved, Action.Move, value, false, true));
     }
 
     private static ImmutableDictionary<object, ImmutableHashSet<Pin>> JoinPins(

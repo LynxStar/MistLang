@@ -34,6 +34,11 @@ internal static partial class DropInsertion
     /// </summary>
     public static string? ExitAction(IMistType type)
     {
+        if(Collapsed(type) is { } one)
+        {
+            return ExitAction(one);
+        }
+
         if(ResultDropEmitter.Needed(type) || UnionDropEmitter.Carrier(type) is not null)
         {
             return "Drop";
@@ -98,6 +103,11 @@ internal static partial class DropInsertion
             return structural;
         }
 
+        if(Collapsed(type) is { } one)
+        {
+            return DropChain(receiver, one, depth, absentable || !ThisTiers.IsValue(one));
+        }
+
         if(IsDroppableParameter(type) || IsOwnedParameter(type))
         {
             return LifetimeLowering.Release(receiver);
@@ -127,6 +137,14 @@ internal static partial class DropInsertion
         return UnionDropEmitter.Carrier(type) is { } union && UnionDropEmitter.NarrowsAtScopeExit(union)
             ? $"{receiver}.{UnionDropEmitter.ScopeExit}()"
             : DropChain(receiver, type);
+    }
+
+    private static IMistType? Collapsed(IMistType type)
+    {
+        return UnionMembers.Union(type) is not null && TypeNameEmitter.Closed(type) is var closed && UnionMembers.Union(closed) is null
+            && !ReferenceEquals(closed, type)
+                ? closed
+                : null;
     }
 
     private static IMistType? Optional(IMistType type)

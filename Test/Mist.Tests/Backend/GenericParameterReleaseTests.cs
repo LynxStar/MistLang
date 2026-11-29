@@ -37,6 +37,10 @@ public sealed class GenericParameterReleaseTests
     [InlineData(TypeParameterConstraintKind.Relevant, "stored in a field on one branch", "Guarded")]
     [InlineData(TypeParameterConstraintKind.Relevant, "stored in an array element", "AtExit")]
     [InlineData(TypeParameterConstraintKind.Relevant, "aliased by a local", "None")]
+    [InlineData(TypeParameterConstraintKind.Relevant, "given to a delegate", "AtExit")]
+    [InlineData(TypeParameterConstraintKind.Relevant, "given to a .NET parameter", "AtExit")]
+    [InlineData(TypeParameterConstraintKind.Linear, "given to a delegate", "None")]
+    [InlineData(TypeParameterConstraintKind.Linear, "given to a .NET parameter", "None")]
     [InlineData(TypeParameterConstraintKind.Affine, "kept", "None")]
     public void AnOwnedParameterOfADisciplinedTypeParameterIsReleasedWhereItsScopeEndsUnlessMovedOn(TypeParameterConstraintKind constraint, string shape, string expected)
     {
@@ -132,12 +136,23 @@ public sealed class GenericParameterReleaseTests
             "stored in a field on one branch" => HandBuiltModel.Block(f.If(HandBuiltModel.Block(stored))),
             "stored in an array element" => HandBuiltModel.Block(Run(new AssignmentExpression(HandBuiltModel.Node(), new IndexExpression(HandBuiltModel.Node(), Ref(slots), HandBuiltModel.Literal(f.Int32, 0L), parameter), Ref(x), parameter))),
             "aliased by a local" => HandBuiltModel.Block(Declare(alias, Ref(x))),
+            "given to a delegate" => HandBuiltModel.Block(Run(new InvocationExpression(HandBuiltModel.Node(), Ref(new Parameter("d", new FunctionType([parameter], f.Int32))), [Ref(x)], f.Int32, null, [parameter]))),
+            "given to a .NET parameter" => HandBuiltModel.Block(Run(f.Call(Foreign(parameter), Ref(x)))),
             _ => HandBuiltModel.Block(),
         };
         List<Parameter> parameters = shape == "stored in an array element" ? [x, slots] : [x];
         var method = new Method("H", f.Void, parameters, new MemberModifiers { IsStatic = !stores }) { DeclaringType = holder, Body = body, DeclarationNode = HandBuiltModel.Node() };
         holder.MethodsList.Add(method);
         return method;
+    }
+
+    private Method Foreign(TypeParameter parameter)
+    {
+        var dotnet = HandBuiltModel.Class("Console");
+        dotnet.Modifiers = new MemberModifiers { IsClrProjected = true };
+        var show = new Method("Show", f.Void, [new Parameter("value", parameter)], new MemberModifiers { IsStatic = true, IsClrProjected = true }) { DeclaringType = dotnet };
+        dotnet.MethodsList.Add(show);
+        return show;
     }
 
     private static TypeParameter Constrained(ClassType holder, TypeParameterConstraintKind constraint)

@@ -114,7 +114,8 @@ internal static partial class DropInsertion
 
     private static bool Droppable(IMistType type)
     {
-        return ExitAction(type) is not null || IsDroppableParameter(type) || IsOwnedParameter(type) || TaskResult.Awaits(type);
+        return ExitAction(type) is not null || IsDroppableParameter(type) || IsOwnedParameter(type) || TaskResult.Awaits(type)
+            || (Collapsed(type) is { } one && Droppable(one));
     }
 
     public static bool IsDroppableParameter(IMistType type)

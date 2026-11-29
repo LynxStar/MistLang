@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -417,6 +418,7 @@ internal static class OwnedDestinations
                 new NameValue(OwnershipAnalyzer.Unowned(value, method) + WhyNotCloned(context, value.Type)));
         }
         else if(Unwrapped(value) is LocalReferenceExpression { Local: var local } && !OwnershipAnalyzer.Tracked(local) && !(LocalOwnership.IsCandidate(local) && locals.Of(local) == ThisTier.Owned) && !locals.OwnsBinding(local)
+            && OwnedProvenance.OwnershipOf(Unwrapped(value), context.Model.Clones) != OwnershipKind.Owned
             && !(locals.IsReceiver(local) && locals.Of(local) == ThisTier.Owned) && OwnershipFlow.Changeable(local.Type))
         {
             context.Report(

@@ -287,6 +287,16 @@ public sealed class PurityRoundFourTests
         Refused("pure-non-defaultable-types-implicit-constructor-runs-unjudged-field-initializers", CallsImpure, "'Note'");
     }
 
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 2)]
+    public void ADefaultIsRefusedOncePerPlaceItFailsAt(bool oneNode, int refusals)
+    {
+        var findings = new PurityFragments().FieldInitializerWithTwoImpureCalls(oneNode);
+
+        Assert.Equal(refusals, findings.Count(finding => finding.Number.Value == "MIST0143"));
+    }
+
     [Fact]
     public void GenericDefinitionsFieldInitializerIsHeldToADefaultsConsistency()
     {

@@ -337,9 +337,10 @@ internal static class EndedValues
 
     private static bool Seeds(InstanceStorage slot, Constructor constructor)
     {
-        return (ThisTiers.IsValue(slot.Type) || slot.Type is TypeParameter)
+        var generic = slot.Type is TypeParameter || UnionMembers.Of(slot.Type)?.Any(member => member is TypeParameter) == true;
+        return (ThisTiers.IsValue(slot.Type) || generic)
             && constructor.ChainKind is not ConstructorChainKind.This && slot.Initializer is null
-            && (slot.Type is TypeParameter || !Defaultability.HasDefault(Requirement.Unrefined(slot.Type)));
+            && (generic || !Defaultability.HasDefault(Requirement.Unrefined(slot.Type)));
     }
 
     public static bool Names(Expression target, object storage)

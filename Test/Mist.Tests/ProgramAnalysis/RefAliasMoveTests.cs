@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
@@ -37,6 +38,27 @@ public sealed class RefAliasMoveTests
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(declared, Declare(r, Ref(t)), through));
 
         Assert.Equal(released ? LifetimeRelease.AtExit : LifetimeRelease.None, plan.ReleaseOf(declared));
+    }
+
+    [Theory]
+    [InlineData("passed to an owned parameter", false)]
+    [InlineData("returned", false)]
+    [InlineData("lent to a frozen parameter", true)]
+    public void AMoveThroughARefLocalOfAnOwnedParameterConsumesIt(string use, bool released)
+    {
+        var t = Tiered("t", f.Token);
+        var r = new LocalVariable("r", f.Token) { IsRef = true };
+        Statement through = use switch
+        {
+            "passed to an owned parameter" => Run(f.Call(f.Take, Ref(r))),
+            "returned" => Return(Ref(r)),
+            _ => Run(f.Call(f.Peek, Ref(r))),
+        };
+        var method = f.Function("M", HandBuiltModel.Block(Declare(r, Ref(t)), through), t);
+
+        var release = DropInsertion.ReleasedParameters(method, method.Body!, LocalLifetimes.Plan(method.Body!, method));
+
+        Assert.Equal(released ? LifetimeRelease.AtExit : LifetimeRelease.None, release.SingleOrDefault().Release);
     }
 
     [Theory]

@@ -46,6 +46,17 @@ internal static class OwningUses
                     uses.Add(new OwningUse(value, UseKind.Store, $"owned binding '{local.Name}'"));
                     break;
 
+                case TupleDeconstructionStatement deconstruction when OwnershipAnalyzer.Unwrapped(LocalOwnership.Taken(deconstruction)) is TupleLiteralExpression tuple:
+                    for(var i = 0; i < tuple.Elements.Count && i < deconstruction.Targets.Count; i++)
+                    {
+                        if(deconstruction.Targets[i] is { IsRef: false } target && Owns(target, locals, clones))
+                        {
+                            uses.Add(new OwningUse(tuple.Elements[i], UseKind.Store, $"owned binding '{target.Name}'"));
+                        }
+                    }
+
+                    break;
+
                 case AssignmentExpression assignment:
                     foreach(var (target, value) in Deconstructions.Pairs(assignment))
                     {

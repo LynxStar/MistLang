@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -36,26 +37,40 @@ public sealed class LendingSlotTests
     public static TheoryData<string, string, bool> Slots()
     {
         var rows = new TheoryData<string, string, bool>();
-        foreach(var discipline in new[] { "linear", "relevant" })
+        foreach(var kind in new[] { "linear", "relevant", "linear T", "relevant T" })
         {
-            rows.Add("a built-in operator's operand", discipline, true);
-            rows.Add("a negation's operand", discipline, true);
-            rows.Add("an interpolation hole", discipline, true);
-            rows.Add("an index's receiver", discipline, true);
-            rows.Add("a call's receiver", discipline, true);
-            rows.Add("a property read's receiver", discipline, true);
-            rows.Add("a field read's receiver", discipline, true);
-            rows.Add("a pattern's scrutinee", discipline, true);
-            rows.Add("a switch's scrutinee", discipline, true);
-            rows.Add("a discarded statement", discipline, true);
-            rows.Add("a foreach collection", discipline, true);
-            rows.Add("a .NET argument", discipline, discipline == "relevant");
-            rows.Add("a delegate argument", discipline, discipline == "relevant");
-            rows.Add("a Mist argument", discipline, false);
-            rows.Add("a declaration", discipline, false);
-            rows.Add("a return", discipline, false);
-            rows.Add("an assignment", discipline, false);
-            rows.Add("an array element", discipline, false);
+            var relevant = kind.StartsWith("relevant", StringComparison.Ordinal);
+            rows.Add("a built-in operator's operand", kind, true);
+            rows.Add("a negation's operand", kind, true);
+            rows.Add("an interpolation hole", kind, true);
+            rows.Add("a pattern's scrutinee", kind, true);
+            rows.Add("a switch's scrutinee", kind, true);
+            rows.Add("a discarded statement", kind, true);
+            rows.Add("a compound assignment's value", kind, true);
+            rows.Add("a .NET argument", kind, relevant);
+            rows.Add("a delegate argument", kind, relevant);
+            rows.Add("a Mist argument", kind, false);
+            rows.Add("a declaration", kind, false);
+            rows.Add("a return", kind, false);
+            rows.Add("an assignment", kind, false);
+            rows.Add("an array element", kind, false);
+            if(kind.EndsWith(" T", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            rows.Add("an index's receiver", kind, true);
+            rows.Add("a call's receiver", kind, true);
+            rows.Add("a conditional call's receiver", kind, true);
+            rows.Add("a property read's receiver", kind, true);
+            rows.Add("a conditional property read's receiver", kind, true);
+            rows.Add("an extension property's receiver", kind, true);
+            rows.Add("an extension method's receiver", kind, true);
+            rows.Add("a field read's receiver", kind, true);
+            rows.Add("a ?? fallback under a field read", kind, true);
+            rows.Add("an if condition", kind, true);
+            rows.Add("a foreach collection", kind, true);
+            rows.Add("a .NET constructor argument", kind, relevant);
         }
 
         return rows;
@@ -63,10 +78,9 @@ public sealed class LendingSlotTests
 
     [Theory]
     [MemberData(nameof(Slots))]
-    public void AFreshValueNothingTakesIsHeldByItsStatement(string slot, string discipline, bool held)
+    public void AFreshValueNothingTakesIsHeldByItsStatement(string slot, string kind, bool held)
     {
-        var type = discipline == "linear" ? f.Token : f.Shared;
-        var fresh = f.New(1, type);
+        var (fresh, type) = Fresh(kind);
 
         var lent = LentValues.Once(Statement(slot, fresh, type));
 
@@ -94,19 +108,35 @@ public sealed class LendingSlotTests
     [InlineData("linear", false)]
     [InlineData("relevant", true)]
     [InlineData("a relevant task", true)]
+    [InlineData("linear T", false)]
+    [InlineData("relevant T", true)]
     public void ARelevantValueGivenToADelegateStaysWithTheCaller(string kind, bool stays)
     {
         var type = kind switch
         {
             "linear" => f.Token,
             "relevant" => f.Shared,
-            _ => f.Task,
+            "a relevant task" => f.Task,
+            _ => Fresh(kind).Type,
         };
 
         Assert.Equal(stays, LocalLifetimes.StaysWithCaller(type, callee: null));
     }
 
-    private Statement Statement(string slot, NewExpression fresh, ClassType type)
+    private (Expression Value, IMistType Type) Fresh(string kind)
+    {
+        if(kind is "linear" or "relevant")
+        {
+            var type = kind == "linear" ? f.Token : f.Shared;
+            return (f.New(1, type), type);
+        }
+
+        var parameter = DeclarationFragments.Parameter(f.Sink, new Scope(null), "T");
+        parameter.ConstraintsList.Add(new KeywordConstraint(kind == "linear T" ? TypeParameterConstraintKind.Linear : TypeParameterConstraintKind.Relevant));
+        return (f.Call(f.Making("Make", parameter)), parameter);
+    }
+
+    private Statement Statement(string slot, Expression fresh, IMistType type)
     {
         var local = f.Local("x", type);
         return slot switch
@@ -115,16 +145,25 @@ public sealed class LendingSlotTests
             "a negation's operand" => Run(new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.LogicalNot, fresh, f.Boolean)),
             "an interpolation hole" => Run(new InterpolatedStringExpression(HandBuiltModel.Node(), [new InterpolatedStringHole(fresh)], f.Text)),
             "an index's receiver" => Run(new IndexExpression(HandBuiltModel.Node(), fresh, HandBuiltModel.Literal(f.Int32, 0), f.Int32)),
-            "a call's receiver" => Run(Called(fresh, type)),
-            "a property read's receiver" => Run(Read(fresh, type, field: false)),
-            "a field read's receiver" => Run(Read(fresh, type, field: true)),
+            "a call's receiver" => Run(Called(fresh, (ClassType)type)),
+            "a conditional call's receiver" => Run(Called(fresh, (ClassType)type, conditional: true)),
+            "a property read's receiver" => Run(Read(fresh, (ClassType)type, field: false)),
+            "a conditional property read's receiver" => Run(Read(fresh, (ClassType)type, field: false, conditional: true)),
+            "an extension property's receiver" => Run(Extended(fresh, property: true)),
+            "an extension method's receiver" => Run(Extended(fresh, property: false)),
+            "a field read's receiver" => Run(Read(fresh, (ClassType)type, field: true)),
+            "a ?? fallback under a field read" => Run(Read(new CoalesceExpression(HandBuiltModel.Node(), Ref(local), fresh, type), (ClassType)type, field: true)),
+            "an if condition" => When(new BinaryExpression(HandBuiltModel.Node(), Read(fresh, (ClassType)type, field: true), BinaryOperatorKind.Equal,
+                HandBuiltModel.Literal(f.Int32, 0), f.Boolean), HandBuiltModel.Block()),
+            "a compound assignment's value" => Run(new CompoundAssignmentExpression(HandBuiltModel.Node(), Ref(f.Local("s", f.Text)), BinaryOperatorKind.Add, fresh, f.Text, null, IncrementForm.None)),
+            "a .NET constructor argument" => Run(new NewExpression(HandBuiltModel.Node(), Foreign("Show", type).DeclaringType!, [fresh], ForeignConstructor(type), [], [type])),
             "a pattern's scrutinee" => Run(f.Lending(fresh, f.Local("p", type))),
             "a switch's scrutinee" => Run(new SwitchExpression(HandBuiltModel.Node(), fresh,
                 [new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), type, null), null, HandBuiltModel.Literal(f.Int32, 1))], f.Int32)),
             "a discarded statement" => Run(fresh),
             "a foreach collection" => new ForEachStatement(f.Local("e", f.Int32), fresh, HandBuiltModel.Block()),
             "a .NET argument" => Run(f.Call(Foreign("Show", type), fresh)),
-            "a delegate argument" => Run(new InvocationExpression(HandBuiltModel.Node(), Ref(f.Local("d", f.Int32)), [fresh], f.Void, null, [type])),
+            "a delegate argument" => Run(new InvocationExpression(HandBuiltModel.Node(), Ref(f.Local("d", new FunctionType([type], f.Void))), [fresh], f.Void, null, [type])),
             "a Mist argument" => Run(f.Call(f.Taking("Keep", type), fresh)),
             "a declaration" => Declare(local, fresh),
             "a return" => Return(fresh),
@@ -142,23 +181,46 @@ public sealed class LendingSlotTests
         return method;
     }
 
-    private InvocationExpression Called(Expression receiver, ClassType type)
+    private static Constructor ForeignConstructor(IMistType type)
+    {
+        var dotnet = HandBuiltModel.Class("Pen");
+        dotnet.Modifiers = new MemberModifiers { IsClrProjected = true };
+        var constructor = new Constructor("Pen", dotnet, [new Parameter("value", type)], new MemberModifiers { IsClrProjected = true }) { DeclaringType = dotnet };
+        dotnet.ConstructorsList.Add(constructor);
+        return constructor;
+    }
+
+    private InvocationExpression Called(Expression receiver, ClassType type, bool conditional = false)
     {
         var get = new Method("Get", f.Int32, [], default) { DeclaringType = type };
         type.MethodsList.Add(get);
-        var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Get", f.Int32);
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Get", f.Int32, isConditional: conditional);
         return new InvocationExpression(HandBuiltModel.Node(), callee, [], f.Int32, get, []);
     }
 
-    private MemberAccessExpression Read(Expression receiver, ClassType type, bool field)
+    private Expression Extended(Expression receiver, bool property)
+    {
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), null);
+        if(property)
+        {
+            var size = new Property("Size", f.Int32, default) { DeclaringBlock = block, Getter = new PropertyAccessor { Body = HandBuiltModel.Block() } };
+            return new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), receiver, size, "ProbeExtensions", f.Int32);
+        }
+
+        var get = new Method("Measure", f.Int32, [], default) { DeclaringBlock = block, Body = HandBuiltModel.Block() };
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Measure", f.Int32);
+        return new InvocationExpression(HandBuiltModel.Node(), callee, [], f.Int32, get, []);
+    }
+
+    private MemberAccessExpression Read(Expression receiver, ClassType type, bool field, bool conditional = false)
     {
         if(field)
         {
             var id = new Field("Id", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = type };
-            return new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Id", f.Int32, member: new FieldResult(id, type, []));
+            return new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Id", f.Int32, isConditional: conditional, member: new FieldResult(id, type, []));
         }
 
         var count = new Property("Count", f.Int32, default) { DeclaringType = type, Getter = new PropertyAccessor { Body = HandBuiltModel.Block() } };
-        return new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Count", f.Int32, member: new PropertyResult(count, type, []));
+        return new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Count", f.Int32, isConditional: conditional, member: new PropertyResult(count, type, []));
     }
 }

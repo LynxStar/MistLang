@@ -31,6 +31,8 @@ public sealed class DropSynthesisTests
     [InlineData("a relevant class holding a union of a relevant type parameter and a value", true)]
     [InlineData("a linear class holding a union of two linear type parameters", true)]
     [InlineData("a linear class holding a union of an unconstrained type parameter and a value", false)]
+    [InlineData("a linear struct holding a union of a linear type parameter and a value", true)]
+    [InlineData("a linear class holding an optional linear type parameter", true)]
     [InlineData("a linear class holding a holder whose Drop is synthesized", true)]
     [InlineData("a subclass of an owned class holding an affine field", true)]
     [InlineData("an ordinary class holding a relevant field", false)]
@@ -97,7 +99,8 @@ public sealed class DropSynthesisTests
 
         var holder = shape switch
         {
-            "a linear struct holding a linear field" => Disciplined(HandBuiltModel.Struct("Pack"), SubstructuralDiscipline.Linear, declaresDrop: false),
+            "a linear struct holding a linear field" or "a linear struct holding a union of a linear type parameter and a value"
+                => Disciplined(HandBuiltModel.Struct("Pack"), SubstructuralDiscipline.Linear, declaresDrop: false),
             "a relevant class holding a relevant field" or "a relevant class holding a union of a relevant type parameter and a value"
                 => Disciplined(HandBuiltModel.Class("Pack"), SubstructuralDiscipline.Relevant, declaresDrop: false),
             "an affine class holding an affine field" => Disciplined(HandBuiltModel.Class("Pack"), SubstructuralDiscipline.Affine, declaresDrop: false),
@@ -115,7 +118,8 @@ public sealed class DropSynthesisTests
             "a linear class holding a union with a linear member" => new UnionType([ticket, model.Type("Int32")]),
             "a linear class holding a linear type parameter" => item,
             "a linear class holding a union of a linear type parameter and a value" or "a relevant class holding a union of a relevant type parameter and a value"
-                => new UnionType([other, model.Type("Int32")]),
+                or "a linear struct holding a union of a linear type parameter and a value" => new UnionType([other, model.Type("Int32")]),
+            "a linear class holding an optional linear type parameter" => new UnionType([item, model.Type("Void")]),
             "a linear class holding a union of two linear type parameters" => new UnionType([item, other]),
             "a linear class holding a union of an unconstrained type parameter and a value" => new UnionType([free, model.Type("Int32")]),
             "a linear class holding a holder whose Drop is synthesized" => Holding(Disciplined(HandBuiltModel.Class("Inner"), SubstructuralDiscipline.Linear, declaresDrop: false), ticket),

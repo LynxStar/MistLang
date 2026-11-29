@@ -587,14 +587,14 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
     /// <summary>
     /// A relevant value cannot be moved away from its obligation (drop-semantics 6.3), so one passed to a delegate or a .NET
-    /// parameter is still released by the caller's scope; a Mist parameter's body releases what it is given. Two kinds keep the
-    /// hand-off: a task given to .NET, whose completion .NET takes over, and a relevant type parameter given to a delegate,
-    /// whose lambda's parameter is one of its owners (<see cref="LifetimeOwners"/>).
+    /// parameter is still released by the caller's scope, whatever its static type: a delegate's target may be a lambda over a
+    /// concrete type, which releases nothing it is given. A Mist parameter's body releases what it is given. One kind keeps
+    /// the hand-off: a task given to .NET, whose completion .NET takes over.
     /// </summary>
     internal static bool StaysWithCaller(IMistType type, object? callee)
     {
         return OwnedTypes.DisciplineOf(type) == SubstructuralDiscipline.Relevant
-            && (callee is null ? Shares(type) || !IsHeld(type) : ForeignMembers.Is(callee) && !TaskResult.Awaits(type));
+            && (callee is null ? Shares(type) || !TaskResult.Awaits(type) : ForeignMembers.Is(callee) && !TaskResult.Awaits(type));
     }
 
     private static Expression Settled(IReadOnlyList<Expression> arguments, int handed, IReadOnlyList<Parameter>? parameters)

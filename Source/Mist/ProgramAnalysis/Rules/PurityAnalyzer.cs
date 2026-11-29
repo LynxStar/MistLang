@@ -307,7 +307,7 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
         {
             var noInputs = new Origins(root, member, ScopeKind.Pure);
 
-            foreach(var finding in PurityJudge.Judge(root, ScopeKind.Pure, scope, noInputs, inference.Of))
+            foreach(var finding in PurityJudge.Judge(root, ScopeKind.Pure, scope, noInputs, inference.Of).DistinctBy(finding => finding.At, ReferenceEqualityComparer.Instance))
             {
                 context.ReportWrapped(
                     ProgramAnalysisDiagnostics.DefaultNotConsistent, finding,

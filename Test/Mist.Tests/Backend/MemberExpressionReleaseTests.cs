@@ -1,5 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -72,6 +74,86 @@ public sealed class MemberExpressionReleaseTests
         }
 
         Assert.Equal(1, writer.ToString().Split(".Drop();").Length - 1);
+    }
+
+    public static TheoryData<string, string, bool> Hosts()
+    {
+        var rows = new TheoryData<string, string, bool>();
+        foreach(var host in new[] { "an instance field initializer", "a static field initializer", "an automatic property initializer", "a static automatic property initializer",
+            "a constructor-initializer argument", "a default-block entry", "an expression-bodied getter" })
+        {
+            foreach(var discipline in new[] { "linear", "relevant" })
+            {
+                rows.Add(host, discipline, false);
+                rows.Add(host, discipline, true);
+            }
+        }
+
+        return rows;
+    }
+
+    [Theory]
+    [MemberData(nameof(Hosts))]
+    public void EveryHostOfABodilessExpressionReleasesWhatItMakesToRead(string host, string discipline, bool inLambda)
+    {
+        var made = discipline == "linear" ? f.Token : f.Shared;
+        Expression value = inLambda
+            ? new LambdaExpression(HandBuiltModel.Node(), [], Read(made), null, false, f.Model.Interner.GetOrCreateFunctionType([], f.Int32))
+            : Read(made);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.ResetTemporaries();
+
+        Hosted(host, value, writer, diagnostics);
+
+        Assert.Equal(1, writer.ToString().Split(".Drop();").Length - 1);
+    }
+
+    private static void Hosted(string host, Expression value, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var owner = HandBuiltModel.Class("Host");
+        switch(host)
+        {
+            case "an instance field initializer" or "a static field initializer":
+                var field = new Field("F", value.Type, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = host.StartsWith("a static", StringComparison.Ordinal) })
+                {
+                    DeclaringType = owner,
+                    Initializer = value,
+                };
+                FieldEmitter.Emit(field, inReadonlyType: false, writer, diagnostics);
+                break;
+            case "an automatic property initializer" or "a static automatic property initializer":
+                var property = new Property("P", value.Type, new MemberModifiers { IsStatic = host.StartsWith("a static", StringComparison.Ordinal) })
+                {
+                    DeclaringType = owner,
+                    Getter = new PropertyAccessor { IsAuto = true },
+                    Initializer = value,
+                };
+                PropertyEmitter.Emit(property, emitReadonly: false, readonlyGetter: false, writer, diagnostics);
+                break;
+            case "a constructor-initializer argument":
+                var target = new Constructor("Host", owner, [new Parameter("v", value.Type)], default) { DeclaringType = owner, Body = HandBuiltModel.Block() };
+                var chaining = new Constructor("Host", owner, [], default)
+                {
+                    DeclaringType = owner,
+                    ChainKind = ConstructorChainKind.This,
+                    ChainedConstructor = target,
+                    ChainParameterTypes = [value.Type],
+                    Body = HandBuiltModel.Block(),
+                };
+                chaining.ChainArgumentsList.Add(value);
+                ConstructorEmitter.Emit(chaining, owner, writer, diagnostics);
+                break;
+            case "a default-block entry":
+                owner.FieldsList.Add(new Field("F", value.Type, OwnershipKind.Unrestricted, default) { DeclaringType = owner });
+                owner.DefaultBlock = new DefaultBlock([new DefaultValueEntry("F", value)], new DefaultBlockDeclarationNode());
+                var anyEmitted = false;
+                DefaultEmitter.Emit(owner, writer, diagnostics, ref anyEmitted);
+                break;
+            default:
+                AccessorEmitter.Emit(new PropertyAccessor { ExpressionBody = value }, isSetter: false, isReadonly: false, writer, diagnostics, value.Type);
+                break;
+        }
     }
 
     private MemberAccessExpression Read(ClassType? type = null)

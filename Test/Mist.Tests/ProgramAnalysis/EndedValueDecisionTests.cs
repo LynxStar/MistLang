@@ -185,6 +185,33 @@ public sealed class EndedValueDecisionTests
         Assert.Equal(EndGuard.None, EndedValues.Overwritten(Ref(held), Instance("Set"), _ => null));
     }
 
+    [Theory]
+    [InlineData("a union of two type parameters")]
+    [InlineData("a union of a type parameter and a value")]
+    [InlineData("an optional type parameter")]
+    public void AGenericUnionFieldItsOwnConstructorHasNotAssignedEndsNothing(string shape)
+    {
+        var item = DeclarationFragments.Parameter(f.Holder, new Scope(null), "A");
+        item.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
+        var other = DeclarationFragments.Parameter(f.Holder, new Scope(null), "B");
+        other.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
+        IMistType type = shape switch
+        {
+            "a union of two type parameters" => new UnionType([item, other]),
+            "a union of a type parameter and a value" => new UnionType([item, f.Int32]),
+            _ => f.Optional(item),
+        };
+        var held = new Field("Held", type, OwnershipKind.Unrestricted, default) { DeclaringType = f.Holder };
+        f.Holder.FieldsList.Add(held);
+        var a = new Parameter("a", item);
+        var once = new Constructor("Holder", f.Holder, [a], default) { DeclaringType = f.Holder, Body = HandBuiltModel.Block(Run(Store(held, Ref(a)))) };
+        var chained = new Constructor("Holder", f.Holder, [a], default) { DeclaringType = f.Holder, ChainKind = ConstructorChainKind.This, Body = HandBuiltModel.Block(Run(Store(held, Ref(a)))) };
+
+        Assert.Null(EndedValues.Overwritten(Ref(held), once, _ => null));
+        Assert.Equal(EndGuard.None, EndedValues.Overwritten(Ref(held), chained, _ => null));
+        Assert.Equal(EndGuard.None, EndedValues.Overwritten(Ref(held), Instance("Set"), _ => null));
+    }
+
     [Fact]
     public void AnInitializerEntryEndsWhatTheConstructorStoredInALinearField()
     {

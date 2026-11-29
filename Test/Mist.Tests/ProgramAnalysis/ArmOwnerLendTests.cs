@@ -39,6 +39,35 @@ public sealed class ArmOwnerLendTests
         Assert.Equal(held ? LifetimeRelease.None : LifetimeRelease.Guarded, plan.ReleaseOf(v));
     }
 
+    [Theory]
+    [InlineData("the arm's result")]
+    [InlineData("a nested switch in the arm")]
+    [InlineData("a ?? in the arm")]
+    [InlineData("a ?? over the switch")]
+    public void AnArmsOwnerYieldedThroughASelectionIsHeldByItsStatement(string shape)
+    {
+        var v = f.Local("v");
+        var yielded = Ref(v);
+        var result = shape switch
+        {
+            "a nested switch in the arm" => new SwitchExpression(HandBuiltModel.Node(), f.Condition(),
+                [new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Boolean, null), null, yielded)], f.Token),
+            "a ?? in the arm" => new CoalesceExpression(HandBuiltModel.Node(), yielded, f.New(8), f.Token),
+            _ => (Expression)yielded,
+        };
+        Expression lent = Choice(f.Call(f.Making("Maybe", f.Optional(f.Token))), v, result);
+        if(shape == "a ?? over the switch")
+        {
+            lent = new CoalesceExpression(HandBuiltModel.Node(), lent, f.New(7), f.Token);
+        }
+
+        var statement = Run(f.Call(f.Peek, lent));
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(statement));
+
+        Assert.Contains(yielded, LentValues.Once(statement, plan.Ownership, plan.Taken.ContainsKey));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(v));
+    }
+
     [Fact]
     public void AnOwnerAnEnclosingPatternBoundIsNotHeldByTheLend()
     {

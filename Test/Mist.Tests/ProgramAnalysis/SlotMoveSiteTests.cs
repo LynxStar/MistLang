@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -170,6 +171,66 @@ public sealed class SlotMoveSiteTests
 
         Assert.Equal("MIST0584", refused.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+    }
+
+    [Theory]
+    [InlineData("a field and a fresh value", true)]
+    [InlineData("two fresh values", false)]
+    public void ADeconstructionTargetOwningASelectionWithAFieldIsOneMoveOutOfIt(string selected, bool refused)
+    {
+        Expression first = selected == "two fresh values" ? New(f.Engine) : Access(This(f.Rig), f.First, 37);
+        var either = new CoalesceExpression(HandBuiltModel.Node(), first, New(f.Engine), f.Engine);
+        var split = new TupleDeconstructionStatement([Local("x", f.Engine, OwnershipKind.Owned), Local("k", f.Int32)], Literal(Tuple(f.Engine, f.Int32), either, HandBuiltModel.Literal(f.Int32, 1L)));
+        var member = f.Body(f.Rig, "M", ThisTier.Borrowed, split);
+
+        var found = Ownership(member);
+
+        Assert.Equal(refused ? ["MIST0584"] : [], found.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Theory]
+    [InlineData("a field", "an owned binding")]
+    [InlineData("a field", "a moving pattern")]
+    [InlineData("a borrowed ref parameter", "an owned binding")]
+    [InlineData("a borrowed ref parameter", "a moving pattern")]
+    public void ATakeThroughARefLocalOfASlotIsOneMoveOutOfIt(string aliased, string use)
+    {
+        var lent = Parameter("p", f.Engine, OwnershipKind.Borrowed, isRef: true);
+        var r = new LocalVariable("r", f.Engine) { IsRef = true };
+        var x = Local("x", f.Engine, OwnershipKind.Owned);
+        Expression source = aliased == "a field" ? Access(This(f.Rig), f.First) : Ref(Bound(lent));
+        Statement take = use == "an owned binding"
+            ? Declare(x, Ref(r, 37))
+            : Run(new IsPatternExpression(HandBuiltModel.Node(), Ref(r, 37), new TypeTestPattern(HandBuiltModel.Node(), f.Engine, x) { MovesScrutinee = true }, f.Model.Type("Boolean")));
+        var member = f.Body(f.Rig, "M", ThisTier.Borrowed, Declare(r, source), take);
+        member.ParametersList.Add(lent);
+
+        var refused = Assert.Single(Ownership(member));
+
+        Assert.Equal("MIST0584", refused.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void AMoveThroughAWritableRefLocalOfAnOwnedTypeParameterIsAMoveOfWhatItAliases(bool readonlyAlias, bool refused)
+    {
+        var item = new TypeParameter("T", 0, new Scope(null), null);
+        item.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
+        var v = Parameter("v", item, OwnershipKind.Owned);
+        var take = Static("Take", f.Void, Parameter("s", item, OwnershipKind.Owned));
+        var r = new LocalVariable("r", item) { IsRef = true, IsReadonly = readonlyAlias };
+        var generic = new Method("G", f.Void, [v], DeclarationFragments.Public with { IsStatic = true })
+        {
+            DeclaringType = f.Rig,
+            Body = HandBuiltModel.Block(Declare(r, Ref(Bound(v))), Run(Call(take, Ref(r, 37)))),
+        };
+        generic.TypeParametersList.Add(item);
+        f.Rig.MethodsList.Add(generic);
+
+        var found = Ownership(generic);
+
+        Assert.Equal(refused ? ["MIST0264"] : [], found.Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Theory]

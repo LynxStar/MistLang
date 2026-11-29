@@ -53,12 +53,12 @@ internal static class LentValues
 
     private static Expression? ReceiverSlot(object node)
     {
-        if(node is MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsStatic: false }, IsConditional: false, Receiver: var read })
+        if(node is MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsStatic: false }, Receiver: var read })
         {
             return read;
         }
 
-        return node is InvocationExpression { Method: { Modifiers.IsStatic: false } callee, Receiver: MemberAccessExpression { IsConditional: false, Receiver: var receiver } } invocation
+        return node is InvocationExpression { Method: { Modifiers.IsStatic: false } callee, Receiver: MemberAccessExpression { Receiver: var receiver } } invocation
             && callee is not { Name: "Drop", ParametersList.Count: 0 } && !ReferenceEquals(ResultCarrierOf(node), receiver)
             && !LocalLifetimes.ConsumesReceiver(invocation)
                 ? receiver
@@ -78,10 +78,13 @@ internal static class LentValues
                 var sites = PatternBindings.Sites([choice]);
                 foreach(var arm in choice.Arms)
                 {
-                    if(Rules.OwnershipAnalyzer.Unwrapped(arm.Result) is LocalReferenceExpression { Local: var bound } reference && yields(bound)
-                        && LocalLifetimes.IsTracked(reference.Type) && sites.Any(site => ReferenceEquals(site.Test, arm) && ReferenceEquals(site.Binding, bound)))
+                    foreach(var leaf in Rules.OwnershipAnalyzer.Selected(arm.Result))
                     {
-                        yield return reference;
+                        if(Rules.OwnershipAnalyzer.Unwrapped(leaf) is LocalReferenceExpression { Local: var bound } reference && yields(bound)
+                            && LocalLifetimes.IsTracked(reference.Type) && sites.Any(site => ReferenceEquals(site.Test, arm) && ReferenceEquals(site.Binding, bound)))
+                        {
+                            yield return reference;
+                        }
                     }
 
                     foreach(var nested in ArmOwners(arm.Result, yields))
@@ -157,7 +160,8 @@ internal static class LentValues
     {
         var located = (CallArguments.Of(node, OwnedSlots.Clones) ?? []).Where(pair => LendingConvention.ByLocation(pair.Parameter)
             && !LocalLifetimes.IsTracked(pair.Argument.Type) && FreshLeaves.All(pair.Argument)).Select(pair => pair.Argument);
-        return node is InvocationExpression { Method: { } callee } && Receiver(node) is { } receiver && !LocalLifetimes.IsTracked(receiver.Type)
+        return node is InvocationExpression { Method: { } callee, Receiver: MemberAccessExpression { IsConditional: false } } && Receiver(node) is { } receiver
+            && !LocalLifetimes.IsTracked(receiver.Type)
             && StructReceivers.ByLocation(callee)
                 ? located.Prepend(receiver)
                 : located;
@@ -187,7 +191,7 @@ internal static class LentValues
         }
 
         return LendingSlots.Of(node).SelectMany(slot => Made(slot.Value, FreshLeaves.All, leaf => LocalLifetimes.IsOwed(leaf.Type)
-                && !(slot.Tested && LocalLifetimes.IsTracked(leaf.Type)) && (!slot.Passed || LocalLifetimes.StaysWithCaller(leaf.Type, slot.Callee))))
+                && !(slot.Tested && LocalLifetimes.IsTracked(leaf.Type) && OwnedSlots.IsOwnedValue(leaf.Type)) && (!slot.Passed || LocalLifetimes.StaysWithCaller(leaf.Type, slot.Callee))))
             .Where(held.Add);
     }
 

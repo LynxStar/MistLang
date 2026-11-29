@@ -154,6 +154,12 @@ internal static class DefaultEmitter
                 continue;
             }
 
+            if(value is not null && BodyEmitter.HoldsLent(value))
+            {
+                BodyEmitter.EmitHeld(value, $"this.{BackingStorage.Slot(slot)} = ", slot: null, writer, diagnostics);
+                continue;
+            }
+
             if(value is not null)
             {
                 BodyEmitter.EmitSequenced(value, $"this.{BackingStorage.Slot(slot)} = ", writer, diagnostics);

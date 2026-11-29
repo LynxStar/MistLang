@@ -259,6 +259,21 @@ internal sealed partial class PurityFragments
         return model.Analyze(new PurityAnalyzer(), types: [holder]);
     }
 
+    public IReadOnlyList<Diagnostic> FieldInitializerWithTwoImpureCalls(bool oneNode)
+    {
+        var log = HandBuiltModel.Class("Log");
+        var note = Method(log, "Note", integer, Static, HandBuiltModel.Block(WriteStatic(ticks), new ReturnStatement(Literal(integer, 1L), integer)));
+        var holder = HandBuiltModel.Class("Pair");
+        holder.Modifiers = Pure;
+        var first = Call(note, null, 37);
+        var second = oneNode
+            ? new InvocationExpression(first.Node, new MethodReferenceExpression(Node(), note), [], integer, note, [])
+            : Call(note, null, 41);
+        var stamp = Field(holder, "Stamp", integer);
+        stamp.Initializer = new BinaryExpression(Node(), first, BinaryOperatorKind.Add, second, integer);
+        return model.Analyze(new PurityAnalyzer(), types: [holder]);
+    }
+
     private IReadOnlyList<Diagnostic> GenericExtensionDeclaringPureToString()
     {
         var parameter = new TypeParameter("T", 0, probe.Scope, probe);

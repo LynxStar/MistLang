@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -41,7 +42,7 @@ public sealed class RelevantPassReleaseTests
         switch(callee)
         {
             case "a delegate":
-                return new InvocationExpression(HandBuiltModel.Node(), Ref(f.Local("d", f.Int32)), [argument], f.Void, null, [type]);
+                return new InvocationExpression(HandBuiltModel.Node(), Ref(f.Local("d", new FunctionType([type], f.Void))), [argument], f.Void, null, [type]);
             case "a .NET constructor":
                 var constructor = new Constructor("Console", dotnet, [new Parameter("value", type)], new MemberModifiers { IsClrProjected = true }) { DeclaringType = dotnet };
                 dotnet.ConstructorsList.Add(constructor);

@@ -97,13 +97,11 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
                     {
                         Overlap(context, swap, "swap", swap.Left, swap.Right);
                     }
-                    else
+
+                    var refused = left ? slots.Judge(swap, swap.Left, "swap") : null;
+                    if(right)
                     {
-                        var refused = left ? slots.Judge(swap, swap.Left, "swap") : null;
-                        if(right)
-                        {
-                            _ = slots.Judge(swap, swap.Right, "swap", refused);
-                        }
+                        _ = slots.Judge(swap, swap.Right, "swap", refused);
                     }
 
                     break;
@@ -133,11 +131,8 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
                     {
                         Overlap(context, assignment, "take between", assignment.Target, take.Slot);
                     }
-                    else
-                    {
-                        var refused = slots.Judge(assignment, assignment.Target, "take into");
-                        _ = slots.Judge(take, take.Slot, "take from", refused);
-                    }
+
+                    _ = slots.Judge(take, take.Slot, "take from", slots.Judge(assignment, assignment.Target, "take into"));
 
                     break;
             }

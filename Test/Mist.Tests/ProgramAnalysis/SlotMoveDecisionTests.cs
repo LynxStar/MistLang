@@ -46,6 +46,16 @@ public sealed class SlotMoveDecisionTests
         Assert.Equal(("s", "move out of"), (move?.Location, move?.Action));
     }
 
+    [Fact]
+    public void AFieldReachedThroughAFrozenBindingIsAMoveOutOfThatField()
+    {
+        var view = Bound(Parameter("view", f.Rig, OwnershipKind.Frozen));
+
+        var move = SlotMoves.Refusal(Access(Ref(view), f.First), UseKind.Store, root: null, f.Clones());
+
+        Assert.Equal(("view.First", "move out of"), (move?.Location, move?.Action));
+    }
+
     [Theory]
     [InlineData(true, "this.First")]
     [InlineData(false, "First")]
@@ -63,14 +73,11 @@ public sealed class SlotMoveDecisionTests
     [InlineData("a copyable borrowed ref parameter")]
     [InlineData("a copyable field")]
     [InlineData("a construction")]
-    [InlineData("a field of a frozen binding")]
     public void WhatNamesNoOwningSlotOrMovesNothingIsNoMoveOutOfOne(string shape)
     {
         var count = Bound(Parameter("count", f.Int32, OwnershipKind.Borrowed, isRef: true));
-        var view = Bound(Parameter("view", f.Rig, OwnershipKind.Frozen));
         Expression leaf = shape switch
         {
-            "a field of a frozen binding" => Access(Ref(view), f.First),
             "a clone of a field" => new CloneExpression(HandBuiltModel.Node(), Access(This(f.Rig), f.First)),
             "an owned local" => Ref(Local("e", f.Engine, OwnershipKind.Owned)),
             "a copyable borrowed ref parameter" => Ref(count),

@@ -82,6 +82,7 @@ public sealed class DeclarationTierSiteTests
     [InlineData("local function result", "MIST0557")]
     [InlineData("async local function result", "MIST0600")]
     [InlineData("untargeted lambda parameter", "MIST0557")]
+    [InlineData("targeted lambda parameter", "MIST0557")]
     [InlineData("typed owned local", "MIST0554")]
     [InlineData("uninitialized frozen local", "MIST0554")]
     [InlineData("moving type pattern", "MIST0554")]
@@ -95,7 +96,6 @@ public sealed class DeclarationTierSiteTests
     }
 
     [Theory]
-    [InlineData("targeted lambda parameter")]
     [InlineData("untargeted lambda result")]
     [InlineData("promoted local")]
     [InlineData("owned local of an owned type")]

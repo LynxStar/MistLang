@@ -1,7 +1,6 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -18,10 +17,10 @@ internal sealed record SlotMove(Expression Leaf, string Location, string Action)
 /// Enforces <see cref="Common.Diagnostics.ProgramAnalysisDiagnostics.MoveOutOfOwningSlot"/> (ownership-v3 Requirement 9):
 /// an Owned_Value an <see cref="OwningUses"/> use takes may not be named by a field or a <c>borrowed ref</c> parameter,
 /// read through <see cref="RefAliases"/> so a <c>ref</c> local or call is the location it aliases, and a copy the binder
-/// makes of a bare <c>ref</c> local is a move out of what it aliases. A field reached through a frozen or readonly ref view
-/// is no slot. A local leasing a field never moves it, so a use its tier cannot serve is the move out of that field. A clone moves nothing,
-/// and a value a hand-out rule already refuses is theirs. A type's own <c>Drop()</c> consumes the whole object
-/// (9.2), so in its body, outside any closure, a field the type itself declares may leave unless the body also writes it.
+/// makes of a bare <c>ref</c> local is a move out of what it aliases. A local leasing a field never moves it, so a use its
+/// tier cannot serve is the move out of that field. A clone moves nothing, and a value a hand-out rule already refuses is
+/// theirs. A type's own <c>Drop()</c> consumes the whole object (9.2), so in its body, outside any closure, a field the type
+/// itself declares may leave unless the body also writes it.
 /// </summary>
 internal static class SlotMoves
 {
@@ -154,11 +153,6 @@ internal static class SlotMoves
 
     private static bool IsSlot(RefAliases.Aliased alias)
     {
-        if(alias.Root is { } start && OwnedProvenance.ThroughView(start))
-        {
-            return false;
-        }
-
         return !alias.Path.IsEmpty || alias.Root switch
         {
             FieldReferenceExpression { Field.Modifiers.IsStatic: false } => true,

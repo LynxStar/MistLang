@@ -69,11 +69,6 @@ internal sealed partial class OwnershipFlow
 
             foreach(var loan in LoansOutside(state, place.Via))
             {
-                if(loan.Kind == Lease.Borrowed && loan.Lender.Equals(candidate))
-                {
-                    continue;
-                }
-
                 var reaches = loan.Kind is Lease.ReadonlyRef or Lease.Ref
                     ? values.Overlaps(ValuesOf(state.Values, loan.Lender))
                     : values.Contains(loan.Value);

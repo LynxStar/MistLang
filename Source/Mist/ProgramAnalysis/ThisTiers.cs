@@ -161,8 +161,7 @@ internal sealed partial class ThisTiers
         return node switch
         {
             InvocationExpression { Method: not null } or NewExpression { Constructor: not null } => (CallArguments.Of(node, OwnedSlots.Clones) ?? []).Any(pair
-                => pair.Taken is { Ownership: OwnershipKind.Owned, IsRef: false } && GivesSelf(pair.Argument, receiver, locals)
-                    && !(ForeignMembers.Is(CallArguments.Callee(node)) && ClrBoundary.Obligation(OwnershipAnalyzer.Unwrapped(pair.Argument).Type))),
+                => pair.Taken is { Ownership: OwnershipKind.Owned, IsRef: false } && GivesSelf(pair.Argument, receiver, locals)),
             LocalDeclarationStatement { Local: { Ownership: OwnershipKind.Owned, IsRef: false }, Initializer: { } value } => GivesSelf(value, receiver, locals),
             _ => false,
         };

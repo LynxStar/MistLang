@@ -78,6 +78,19 @@ public sealed class OperandPinFlowTests
         AssertPinnedAt37(Flow(Declare(r, New(f.Rig)), Run(creation)));
     }
 
+    [Fact]
+    public void EveryLaterActThatChangesAPinnedOperandIsRefused()
+    {
+        var x = Local("x", f.Engine, OwnershipKind.Owned);
+        var y = Local("y", f.Engine, OwnershipKind.Owned);
+        var pair = Static("Pair", f.Int32, Tiered("a", f.Engine, OwnershipKind.Frozen), Tiered("b", f.Engine, OwnershipKind.Frozen), Tiered("n", f.Int32, OwnershipKind.Unrestricted));
+        var both = Static("Both", f.Int32, Tiered("a", f.Engine, OwnershipKind.Owned), Tiered("b", f.Engine, OwnershipKind.Owned));
+
+        var found = Flow(Declare(x, New(f.Engine)), Declare(y, New(f.Engine)), Run(Pass(pair, Ref(x), Ref(y), Pass(both, Ref(x, 37), Ref(y, 38)))));
+
+        Assert.Equal([("MIST0579", 37), ("MIST0579", 38)], found.Select(diagnostic => (diagnostic.Number.Value, Assert.IsType<SourceRange>(diagnostic.Location).Offset)));
+    }
+
     private static void AssertPinnedAt37(IReadOnlyList<Diagnostic> found)
     {
         var pinned = Assert.Single(found);

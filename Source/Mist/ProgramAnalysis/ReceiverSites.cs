@@ -1,4 +1,3 @@
-using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
@@ -30,7 +29,6 @@ internal static class ReceiverSites
     public static ReadonlyHit? Readonly(Expression receiver, object? member)
     {
         return ReadonlyStorage.Of(receiver, member, leaseRoots: true) is { } hit
-            && (hit.Descriptor == ProgramAnalysisDiagnostics.ReadonlyFieldAssigned || hit.Descriptor == ProgramAnalysisDiagnostics.ReadonlyVariableReassigned)
             && !(hit.At is LocalReferenceExpression { Local: var root } && ReferenceEquals(root, ThisTiers.ExtensionReceiver(member)))
                 ? hit
                 : null;

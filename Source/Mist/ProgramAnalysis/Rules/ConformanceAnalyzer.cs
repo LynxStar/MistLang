@@ -84,10 +84,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
             if(answering is not null)
             {
-                if(Strengthened(context, concrete, abstractType, slot, answer!, substitution, answering.DeclarationNode ?? at))
-                {
-                    continue;
-                }
+                _ = Strengthened(context, concrete, abstractType, slot, answer!, substitution, answering.DeclarationNode ?? at);
 
                 if(SlotSignatures.OwesOwnedReturn(slot, substitution, interner, context.Model.Clones) && !SlotSignatures.ReturnsOwned(answering))
                 {
@@ -95,20 +92,20 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                         ProgramAnalysisDiagnostics.SlotReturnNotOwned, answering.DeclarationNode ?? at, [],
                         DiagnosticSnapshot.Type(concrete), new NameValue(SlotSignatures.Display(slot, substitution, interner, owed: true)), DiagnosticSnapshot.Type(abstractType), new NameValue(answering.Name));
                 }
-                else if(SlotFillers.IsSlot(slot) && !abstractType.Modifiers.IsClrProjected && OwnedTypes.IsOwnedType(concrete, context.Model.Clones) && tiers.Required(answering) == ThisTier.Owned)
+
+                if(SlotFillers.IsSlot(slot) && !abstractType.Modifiers.IsClrProjected && OwnedTypes.IsOwnedType(concrete, context.Model.Clones) && tiers.Required(answering) == ThisTier.Owned)
                 {
                     context.Report(
                         ProgramAnalysisDiagnostics.CloneSlotConsumesReceiver, answering.DeclarationNode ?? at, [],
                         DiagnosticSnapshot.Type(concrete), new NameValue(SlotSignatures.Display(slot, substitution, interner)), DiagnosticSnapshot.Type(abstractType), new NameValue(answering.Name));
                 }
-                else if(slot is { Modifiers.IsReadonly: true } && !inference.IsReadonly(answering))
+
+                if(slot is { Modifiers.IsReadonly: true } && !inference.IsReadonly(answering))
                 {
                     ReportContract(context, concrete, abstractType, answering.Name, answering.DeclarationNode ?? at);
                 }
-                else
-                {
-                    _ = CheckPromise(context, inference.ThroughSlot(slot, answering), concrete, abstractType, slot.Name, slot.Modifiers, answering.Name, answering.DeclarationNode ?? at);
-                }
+
+                _ = CheckPromise(context, inference.ThroughSlot(slot, answering), concrete, abstractType, slot.Name, slot.Modifiers, answering.Name, answering.DeclarationNode ?? at);
 
                 continue;
             }

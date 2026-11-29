@@ -126,6 +126,19 @@ public sealed class OwnedThisReleaseTests
         Assert.Equal(expected, found);
     }
 
+    [Fact]
+    public void TheFlowRefusesAnExplicitDropOfAReceiverItsMemberDoesNotOwnWhateverTheDropDeclares()
+    {
+        var seal = HandBuiltModel.OwnedClass("Seal");
+        seal.Modifiers = seal.Modifiers with { Discipline = SubstructuralDiscipline.Linear };
+        seal.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = seal, DeclaredThisTier = ThisTier.Owned });
+        var finish = Dropping(seal, "this.Drop()", ThisTier.Borrowed);
+
+        var refused = Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), finish.Body!, owner: seal, member: finish));
+
+        Assert.Equal("MIST0231", refused.Number.Value);
+    }
+
     [Theory]
     [InlineData("this.Drop()")]
     [InlineData("Drop()")]

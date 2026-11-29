@@ -32,6 +32,14 @@ public sealed class CloneConformanceTests
         Assert.Contains("'Engine Clone()'", diagnostic.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ACloneThatNeitherReturnsOwnedNorLeavesItsReceiverIsRefusedForEach()
+    {
+        var found = Conform(Class("Engine", owned: true), ownedReturn: false, thisTier: ThisTier.Owned);
+
+        Assert.Equal(["MIST0186", "MIST0544"], found.Select(diagnostic => diagnostic.Number.Value).Order(StringComparer.Ordinal));
+    }
+
     [Theory]
     [InlineData("owned-type-owned-clone")]
     [InlineData("ordinary-type-plain-clone")]

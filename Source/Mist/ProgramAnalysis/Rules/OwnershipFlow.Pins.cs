@@ -97,7 +97,6 @@ internal sealed partial class OwnershipFlow
                 context.Report(
                     ProgramAnalysisDiagnostics.OperandChangedInCall, at.Node, [at],
                     new EnumValue(Verb(action)), new NameValue(place.Display), new NameValue(CallArguments.Callee(pinned.Call)?.Name ?? "the call"), new NameValue(pinned.Place.Display));
-                return;
             }
         }
     }

@@ -1,5 +1,4 @@
 using Mist.ProgramAnalysis.Rules;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
@@ -74,7 +73,7 @@ internal static class OwningUses
 
                 case ObjectInitializerAssignment { IsTargetFailed: false, Add: null, Member: var member } entry
                     when OwnedProvenance.OwnershipOf(member, holder: null, clones) == OwnershipKind.Owned
-                        || (member is PropertyResult { Property: var property } && ForeignMembers.Is(property)):
+                        || (member is PropertyResult { Property: var property } && OwnedTargets.TakesGiven(property, clones)):
                     uses.Add(new OwningUse(entry.Value, UseKind.Store, $"the member '{entry.MemberName}'"));
                     break;
 
@@ -125,7 +124,7 @@ internal static class OwningUses
             LocalReferenceExpression { Local.IsRef: true } => OwnedTargets.Of(target, local => Owns(local, locals, clones), referents, clones)?.Destination,
             FieldReferenceExpression or MemberAccessExpression when OwnedSlots.IsOwned(target) => $"owned field '{OwnershipFlow.Spelled(target) ?? "it"}'",
             ThisExpression when OwnedTypes.IsOwnedValue(target.Type, clones) => "'this'",
-            _ when ThisTiers.OwnedSlot(target) is not null || ForeignMembers.Setter(target) is not null => $"'{OwnershipFlow.Spelled(target) ?? "the location"}'",
+            _ when ThisTiers.OwnedSlot(target) is not null || OwnedTargets.TakesGiven(target, clones) => $"'{OwnershipFlow.Spelled(target) ?? "the location"}'",
             _ => null,
         };
     }

@@ -283,7 +283,7 @@ public sealed class HandOutRefusalTests
 
         var found = AllOwnershipRules(body);
 
-        Assert.Equal(2, found.Count);
+        Assert.Equal(3, found.Count);
         Assert.All(found, diagnostic => Assert.Equal(("MIST0229", 37), (diagnostic.Number.Value, Assert.IsType<SourceRange>(diagnostic.Location).Offset)));
     }
 

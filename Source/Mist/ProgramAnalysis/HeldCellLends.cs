@@ -14,9 +14,7 @@ namespace Mist.ProgramAnalysis;
 /// call. The location stays lent until the task completes, which the flow judges; what is refused here is the C# backend's
 /// shortfall: it writes a cell back through a delegate the task runs when it ends, and a delegate cannot hold a <c>ref</c>
 /// parameter, a <c>ref</c> local, a location passed by location or a struct's <c>this</c>, so such a lend would complete the
-/// task at the call rather than where it is awaited (<see cref="LiftOperands.Located"/>). A task that leaves its scope
-/// while it holds the location is the flow's refusal (MIST0601), which names the mistake, so the shortfall is not reported
-/// beside it.
+/// task at the call rather than where it is awaited (<see cref="LiftOperands.Located"/>).
 /// </summary>
 internal sealed class HeldCellLends(AnalysisContext context, ThisTiers tiers)
 {
@@ -61,17 +59,10 @@ internal sealed class HeldCellLends(AnalysisContext context, ThisTiers tiers)
         }
 
         var home = TaskHomes.Of(invocation, known);
-        if(at.Node is { } node && home.Kind != TaskHomeKind.Now && !Escapes(home, root, known))
+        if(at.Node is { } node && home.Kind != TaskHomeKind.Now)
         {
             context.Report(ProgramAnalysisDiagnostics.LentLocationInAsync, node, [at], new NameValue(subject ?? "the argument"), new EnumValue(Reason));
         }
-    }
-
-    private static bool Escapes(TaskHome home, object root, IReadOnlyDictionary<object, object> parents)
-    {
-        return home.Kind == TaskHomeKind.Escapes || (home is { Kind: TaskHomeKind.Holder, Holder: { } holder }
-            && BodyWalker.DescendantsAndSelf(root).OfType<LocalReferenceExpression>()
-                .Any(read => ReferenceEquals(read.Local, holder) && TaskHomes.Of(read, parents).Kind == TaskHomeKind.Escapes));
     }
 
     private bool Uncapturable(Expression? location, object? member)

@@ -66,6 +66,16 @@ public sealed class StructReceiverDecisionTests
         Assert.True(reason is null || reason.Contains("'t' holds a copy", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void AReadonlyRefReceiverIsReadonlyStorageAChangingCallCannotWrite()
+    {
+        var c = new LocalVariable("c", f.Vec2) { IsRef = true, IsReadonly = true };
+
+        var hit = ReceiverSites.Readonly(Ref(c), new Method("Poke", f.Void, [], DeclarationFragments.Public));
+
+        Assert.Equal(("MIST0208", "c"), (hit?.Descriptor.Number.Value, hit?.Name));
+    }
+
     [Theory]
     [InlineData("readonly struct, method", "MIST0208")]
     [InlineData("readonly method", "MIST0208")]

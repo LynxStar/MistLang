@@ -33,7 +33,7 @@ public sealed class ConstructorLocalFunctionTierTests
         var make = Constructor(Functions(retires, nested));
 
         Assert.Equal(expected, Found(new TierAnalyzer(), make));
-        Assert.Empty(Found(new EscapeAnalyzer(), make));
+        Assert.Equal(retires ? ["MIST0269@52"] : [], Found(new EscapeAnalyzer(), make));
     }
 
     [Fact]

@@ -208,17 +208,17 @@ public sealed class ExchangeOwnershipRefusalTests
     }
 
     [Fact]
-    public void ASwapOfAHolderWithAFieldOfItsPatternVariableIsRefusedOnce()
+    public void ASwapOfAHolderWithAFieldOfItsPatternVariableIsRefusedAsAnOverlapAndAsNoOwningSlot()
     {
         var a = Local("a", optional, OwnershipKind.Owned);
         var n = Local("n", node);
         var swap = new SwapExpression(HandBuiltModel.Node(37), Ref(a), Access(Ref(n), next), f.Void);
         var member = f.Body(f.Rig, "M", ThisTier.Borrowed, Declare(a, New(node)), Matching(Ref(a), n, [Run(swap)]));
 
-        var refused = Assert.Single(Everything(member));
+        var refused = Everything(member);
 
-        Assert.Equal("MIST0583", refused.Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+        Assert.Equal(["MIST0583", "MIST0576"], refused.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal(37, Assert.IsType<SourceRange>(refused[0].Location).Offset);
     }
 
     [Fact]
@@ -234,6 +234,19 @@ public sealed class ExchangeOwnershipRefusalTests
         Assert.Equal(["MIST0576", "MIST0568"], found.Select(diagnostic => diagnostic.Number.Value));
         Assert.StartsWith("Cannot take into 'y'", found[0].Message, StringComparison.Ordinal);
         Assert.StartsWith("Cannot give frozen 'y' a fresh value", found[1].Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ATakeOfAFieldIntoItselfThroughAFrozenLeaseIsRefusedAsATakeFromItselfAndAsNoOwningSlot()
+    {
+        var s = Bound(Parameter("s", node, OwnershipKind.Frozen));
+        var take = new ReplaceExpression(HandBuiltModel.Node(), Access(Ref(s), next), new DefaultExpression(HandBuiltModel.Node(), optional), optional, isTake: true);
+        var member = f.Body(f.Rig, "M", ThisTier.Borrowed, Run(new AssignmentExpression(HandBuiltModel.Node(), Access(Ref(s), next, 37), take, optional)));
+
+        var found = f.Model.Analyze(new ExchangeAnalyzer(), member.Body!, [.. f.Types, node], f.Rig, member);
+
+        Assert.Equal(["MIST0519", "MIST0576"], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.StartsWith("Cannot take into 's.Next'", found[1].Message, StringComparison.Ordinal);
     }
 
     [Fact]

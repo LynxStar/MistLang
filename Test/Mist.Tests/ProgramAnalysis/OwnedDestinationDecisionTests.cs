@@ -77,6 +77,8 @@ public sealed class OwnedDestinationDecisionTests
     {
         { "initializer-field", "owned field 'Kept'" },
         { "ref-return", "the slot 'At' returns a reference to" },
+        { "property", "'h.Prop'" },
+        { "initializer-property", "'Prop'" },
     };
 
     [Theory]
@@ -204,6 +206,18 @@ public sealed class OwnedDestinationDecisionTests
             var make = new Constructor(holder.Name, holder, [], Public) { DeclaringType = holder, Body = HandBuiltModel.Block() };
             holder.ConstructorsList.Add(make);
             statement = new ExpressionStatement(new NewExpression(HandBuiltModel.Node(), holder, [], make, [entry], []));
+        }
+        else if(target.EndsWith("property", StringComparison.Ordinal))
+        {
+            var prop = new Property("Prop", box, Public) { DeclaringType = holder };
+            holder.PropertiesList.Add(prop);
+            var found = new PropertyResult(prop, holder, []);
+            var make = new Constructor(holder.Name, holder, [], Public) { DeclaringType = holder, Body = HandBuiltModel.Block() };
+            holder.ConstructorsList.Add(make);
+            var stored = target == "property"
+                ? (Expression)Assign(new MemberAccessExpression(HandBuiltModel.Node(), Ref(new LocalVariable("h", holder)), prop.Name, box, member: found), Ref(ext, 37))
+                : new NewExpression(HandBuiltModel.Node(), holder, [], make, [new ObjectInitializerAssignment(HandBuiltModel.Node(), prop.Name, Ref(ext, 37), box, member: found)], []);
+            statement = new ExpressionStatement(stored);
         }
         else
         {

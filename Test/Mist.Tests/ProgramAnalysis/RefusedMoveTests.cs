@@ -15,7 +15,7 @@ public sealed class RefusedMoveTests
 
     [Theory]
     [InlineData("a frozen lease of it", "MIST0229")]
-    [InlineData("a borrowed lease of it", "MIST0229")]
+    [InlineData("a borrowed lease of it", "MIST0229 MIST0229")]
     [InlineData("a field of it lent frozen", "MIST0234")]
     [InlineData("the receiver of the same call", "MIST0229")]
     [InlineData("a readonly ref view of it", "MIST0229")]
@@ -39,7 +39,7 @@ public sealed class RefusedMoveTests
         using var entered = g.Entered();
 
         var found = g.Diagnose(HandBuiltModel.Block(body), null);
-        Assert.Equal([refusal, "MIST0227"], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal([.. refusal.Split(' '), "MIST0227"], found.Select(diagnostic => diagnostic.Number.Value));
         Assert.Equal(37, Assert.IsType<SourceRange>(found[0].Location).Offset);
     }
 

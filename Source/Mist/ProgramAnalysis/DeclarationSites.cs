@@ -170,7 +170,7 @@ internal static class DeclarationSites
                     function.DeclarationNode, IsAsync: function.Modifiers.IsAsync);
                 break;
 
-            case LambdaExpression { IsTargetTyped: false } lambda:
+            case LambdaExpression lambda:
                 foreach(var parameter in lambda.Parameters)
                 {
                     yield return LambdaParameter(parameter, lambda);

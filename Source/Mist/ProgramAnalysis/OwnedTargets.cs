@@ -4,6 +4,7 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
@@ -23,16 +24,27 @@ internal sealed record OwnedStore(OwnedTarget Kind, string Destination);
 
 /// <summary>
 /// The Owning_Slot a store writes (ownership-v3 glossary): an owned local, an owned field, a <c>borrowed ref</c> parameter,
-/// the whole of an owned <c>this</c>, a .NET setter, which takes what it is given (11.1), or the place a ref-returning member
-/// names. A <c>ref</c> local stands for what its declaration names, through any number of ref locals, so a store through one
-/// has the verdict of the same store written to that place, whatever it is; a ref local whose referent is not an Owning_Slot
-/// names no owned destination.
+/// the whole of an owned <c>this</c>, a .NET setter, which takes what it is given (11.1), a Mist setter of an Owned_Value
+/// type, which takes one although 1.11 refuses its declaration, or the place a ref-returning member names. A <c>ref</c> local
+/// stands for what its declaration names, through any number of ref locals, so a store through one has the verdict of the
+/// same store written to that place, whatever it is; a ref local whose referent is not an Owning_Slot names no owned
+/// destination.
 /// </summary>
 internal static class OwnedTargets
 {
     public static OwnedStore? Of(Expression target, Func<LocalVariable, bool> owns, Func<LocalVariable, Expression?> referent, CloneDerivation clones)
     {
         return Of(OwnershipAnalyzer.Unwrapped(target), owns, referent, clones, []);
+    }
+
+    public static bool TakesGiven(Expression target, CloneDerivation clones)
+    {
+        return ForeignMembers.Setter(target) is not null || (ForeignMembers.Written(target) is not null && OwnedTypes.IsOwnedValue(target.Type, clones));
+    }
+
+    public static bool TakesGiven(Property property, CloneDerivation clones)
+    {
+        return ForeignMembers.Is(property) || OwnedTypes.IsOwnedValue(property.Type, clones);
     }
 
     public static Func<LocalVariable, Expression?> Referents(object root)
@@ -60,7 +72,7 @@ internal static class OwnedTargets
             InvocationExpression { Signature.Modifiers.IsRef: true } or IndexExpression { Indexer.Modifiers.IsRef: true }
                 or MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: true } } or PropertyReferenceExpression { Property.Modifiers.IsRef: true }
                 when seen.Count > 0 => new OwnedStore(OwnedTarget.Reference, "the place it refers to"),
-            _ when ForeignMembers.Setter(target) is not null => new OwnedStore(OwnedTarget.Setter, $"'{OwnershipFlow.Spelled(target) ?? "the location"}'"),
+            _ when TakesGiven(target, clones) => new OwnedStore(OwnedTarget.Setter, $"'{OwnershipFlow.Spelled(target) ?? "the location"}'"),
             _ => null,
         };
     }

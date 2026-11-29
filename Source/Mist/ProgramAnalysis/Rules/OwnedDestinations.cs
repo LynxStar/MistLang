@@ -301,7 +301,7 @@ internal static class OwnedDestinations
         return entry.Member switch
         {
             FieldResult { Field: var field } when OwnedSlots.IsOwned(field, holder: null) => $"owned field '{field.Name}'",
-            PropertyResult { Property: var property } when ForeignMembers.Is(property) && ForeignMembers.Moves(entry.Value, OwnedSlots.Clones) => $"'{entry.MemberName}'",
+            PropertyResult { Property: var property } when OwnedTargets.TakesGiven(property, OwnedSlots.Clones) && ForeignMembers.Moves(entry.Value, OwnedSlots.Clones) => $"'{entry.MemberName}'",
             _ => null,
         };
     }

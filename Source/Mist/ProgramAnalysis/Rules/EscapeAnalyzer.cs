@@ -3,7 +3,6 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -97,18 +96,17 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
             return;
         }
 
-        var built = context.MemberOf(function) is Constructor;
-        foreach(var spent in Captures.Inside(function).OfType<InvocationExpression>().Where(call => SpendsThis(call, tiers, built)))
+        foreach(var spent in Captures.Inside(function).OfType<InvocationExpression>().Where(call => SpendsThis(call, tiers)))
         {
             context.Report(ProgramAnalysisDiagnostics.CapturedBinding, spent.Node, [spent], new EnumValue("owned"), new NameValue("this"), new EnumValue("local function"), new NameValue(OwnedValue));
         }
     }
 
-    private static bool SpendsThis(InvocationExpression call, ThisTiers tiers, bool built)
+    private static bool SpendsThis(InvocationExpression call, ThisTiers tiers)
     {
         return call.Method is { Modifiers.IsStatic: false } callee && (callee.DeclaringType is not null || callee.DeclaringBlock is not null)
             && (call.Receiver is MethodReferenceExpression || (ThisTiers.ReceiverOf(call) is { } receiver && OwnershipAnalyzer.Unwrapped(receiver) is ThisExpression))
-            && (ThisTiers.DropsReceiver(callee) || (!built && tiers.Required(callee) == ThisTier.Owned));
+            && (ThisTiers.DropsReceiver(callee) || tiers.Required(callee) == ThisTier.Owned);
     }
 
     private static bool ReachesThis(Expression closure, IReadOnlyList<object> inside, IReadOnlySet<object>? admitted)

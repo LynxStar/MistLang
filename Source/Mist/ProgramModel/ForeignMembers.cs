@@ -79,7 +79,13 @@ internal static class ForeignMembers
 
     public static object? Setter(Expression target)
     {
-        object? written = target switch
+        var written = Written(target);
+        return Is(written) ? written : null;
+    }
+
+    public static object? Written(Expression target)
+    {
+        return target switch
         {
             MemberAccessExpression { Member: PropertyResult found } => found.Property,
             PropertyReferenceExpression reference => reference.Property,
@@ -87,8 +93,6 @@ internal static class ForeignMembers
             IndexExpression index => IndexerOf(index),
             _ => null,
         };
-
-        return Is(written) ? written : null;
     }
 
     private static bool IsMethod(Method method)

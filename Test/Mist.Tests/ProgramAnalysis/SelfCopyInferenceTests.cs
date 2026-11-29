@@ -76,7 +76,7 @@ public sealed class SelfCopyInferenceTests
     [InlineData("clonable plain owned", ThisTier.None)]
     [InlineData("unclonable plain owned", ThisTier.Owned)]
     [InlineData("ordinary", ThisTier.None)]
-    [InlineData("linear, to a .NET callee", ThisTier.None)]
+    [InlineData("linear, to a .NET callee", ThisTier.Owned)]
     [InlineData("unclonable plain owned, to a .NET callee", ThisTier.Owned)]
     [InlineData("clonable plain owned, to a .NET callee", ThisTier.None)]
     [InlineData("unclonable owned struct", ThisTier.Owned)]

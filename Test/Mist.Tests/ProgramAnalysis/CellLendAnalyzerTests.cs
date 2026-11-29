@@ -74,7 +74,7 @@ public sealed class CellLendAnalyzerTests
     [Theory]
     [InlineData("returned")]
     [InlineData("held and returned")]
-    public void ACellLendWhoseTaskLeavesItsScopeIsRefusedOnceAsTheEscape(string shape)
+    public void ACellLendWhoseTaskLeavesItsScopeIsRefusedAsTheEscapeAndAsTheBackendShortfall(string shape)
     {
         var holder = HandBuiltModel.OwnedClass("Ops");
         var punch = new Method("Punch", f.Task, [PendingTaskFragments.Tiered("t", Ticket, OwnershipKind.Borrowed)], Asynchronous) { DeclaringType = holder };
@@ -88,9 +88,9 @@ public sealed class CellLendAnalyzerTests
         holder.MethodsList.AddRange([punch, go]);
 
         IProgramAnalyzer[] analyzers = [new SlotBorrowAnalyzer(), new OwnershipAnalyzer()];
-        var found = Assert.Single(analyzers.SelectMany(analyzer => f.Owned.Model.Analyze(analyzer, go.Body, types: [holder], member: go)));
+        var found = analyzers.SelectMany(analyzer => f.Owned.Model.Analyze(analyzer, go.Body, types: [holder], member: go));
 
-        Assert.Equal("MIST0601", found.Number.Value);
+        Assert.Equal(["MIST0581", "MIST0601"], found.Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Theory]

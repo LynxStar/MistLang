@@ -339,7 +339,7 @@ public sealed class ContextLeaseFlowTests
     [Theory]
     [InlineData("uses it frozen after a writing reader", "MIST0229")]
     [InlineData("uses it frozen before a writing reader only", null)]
-    [InlineData("writes through it around a frozen reader", "MIST0229")]
+    [InlineData("writes through it around a frozen reader", "MIST0229 MIST0569")]
     [InlineData("writes through it before a frozen reader only", null)]
     public void APatternLeaseOfTheWithBindingMeetsAReaderOnlyWhereItIsUsedAfterIt(string use, string? expected)
     {

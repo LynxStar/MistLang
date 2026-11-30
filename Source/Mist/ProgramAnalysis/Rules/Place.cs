@@ -46,7 +46,6 @@ internal sealed class Place : IEquatable<Place>
     {
         return OwnershipAnalyzer.Resolved(expression) switch
         {
-            ResultIdentityExpression identity => Of(identity.Operand),
             LocalReferenceExpression { Local: var local } => Of(local),
             MemberAccessExpression { Receiver: var receiver, Member: FieldResult { Field: var field }, Type: var type }
                 when Holds(field, receiver.Type) && Of(receiver) is { } holder && (Tracked(holder) || LocalOwnership.IsCandidate(holder.Root)) => holder.Child(field, type),
@@ -58,7 +57,6 @@ internal sealed class Place : IEquatable<Place>
     {
         return OwnershipAnalyzer.Resolved(expression) switch
         {
-            ResultIdentityExpression identity => Of(identity.Operand, self, referent),
             ThisExpression when self is not null => Of(self),
             LocalReferenceExpression { Local: { IsRef: true, Parameter: null } alias } when referent?.Invoke(alias) is { } aliased => Of(aliased, self, referent)?.Through(alias),
             LocalReferenceExpression { Local: var local } => Of(local),

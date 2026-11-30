@@ -203,6 +203,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
             ImplicitConversionExpression { Operator: null } conversion => Unwrapped(conversion.Operand),
             CastExpression { Operator: null } cast => Unwrapped(cast.Operand),
             AsExpression converted => Unwrapped(converted.Operand),
+            ResultIdentityExpression identity => Unwrapped(identity.Operand),
             _ => expression,
         };
     }

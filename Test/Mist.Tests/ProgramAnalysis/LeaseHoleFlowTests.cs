@@ -189,10 +189,12 @@ public sealed class LeaseHoleFlowTests
     [InlineData("a borrowed local written after the block", "MIST0227")]
     [InlineData("a frozen parameter read after the block", "MIST0227")]
     [InlineData("a frozen local read after the loop that points it", "MIST0227")]
+    [InlineData("an inferred copy read after the block", "MIST0227")]
     [InlineData("a frozen local read inside the block only", null)]
     [InlineData("a frozen local pointed at a live owner after the block", null)]
     [InlineData("a frozen local pointed and read in each iteration", null)]
     [InlineData("a frozen local pointed at an owner whose type has no scope-exit Drop", null)]
+    [InlineData("an inferred copy read inside the block only", null)]
     public void ALeasePointedAtAnOwnerItsBlockDropsHoldsADroppedValueAfterTheBlock(string shape, string? expected)
     {
         var ticket = Class("Stub", new MemberModifiers { Discipline = SubstructuralDiscipline.Linear });
@@ -206,6 +208,7 @@ public sealed class LeaseHoleFlowTests
         {
             "a borrowed local written after the block" => Local("o", type, OwnershipKind.Borrowed),
             "a frozen parameter read after the block" => Bound(Parameter("o", type, OwnershipKind.Frozen)),
+            "an inferred copy read after the block" or "an inferred copy read inside the block only" => Local("o", type, infers: true),
             _ => Local("o", type, OwnershipKind.Frozen),
         };
         Statement point = Run(Assign(Ref(lease), Ref(c)));
@@ -221,7 +224,7 @@ public sealed class LeaseHoleFlowTests
         statements.AddRange(shape switch
         {
             "a frozen local read after the loop that points it" => [new WhileStatement(Condition(), HandBuiltModel.Block(Declare(c, New(type)), point)), after],
-            "a frozen local read inside the block only" => [HandBuiltModel.Block(Declare(c, New(type)), point, after)],
+            "a frozen local read inside the block only" or "an inferred copy read inside the block only" => [HandBuiltModel.Block(Declare(c, New(type)), point, after)],
             "a frozen local pointed at a live owner after the block" => [HandBuiltModel.Block(Declare(c, New(type)), point), Run(Assign(Ref(lease), Ref(other))), after],
             "a frozen local pointed and read in each iteration" => [new WhileStatement(Condition(), HandBuiltModel.Block(Declare(c, New(type)), point, after))],
             _ => [HandBuiltModel.Block(Declare(c, New(type)), point), after],

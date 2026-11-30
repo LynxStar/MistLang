@@ -203,10 +203,10 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
                 if((active & Active) != 0)
                 {
                     _ = Overlapping.Add(local);
-                    Outlives(local, named, after);
                     if(mutates)
                     {
                         Mutated(local, reference);
+                        Outlives(local, named, after);
                     }
                 }
             }

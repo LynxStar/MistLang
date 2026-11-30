@@ -22,8 +22,8 @@ internal sealed partial class LocalOwnership
 
     /// <summary>
     /// A pattern variable leases its scrutinee at the tier the scrutinee is reached through, capped at borrowed (ownership-v3
-    /// Requirement 10.1), wherever it is used after a use of its lender made while it is in scope; elsewhere it keeps the tier
-    /// its uses choose.
+    /// Requirement 10.1), wherever it is used after its lender is written, called borrowed or lent borrowed while it is in scope;
+    /// elsewhere it keeps the tier its uses choose.
     /// </summary>
     private ThisTier? Patterned(LocalVariable local, ThisTier chosen, ThisTier source, InferenceUses uses)
     {

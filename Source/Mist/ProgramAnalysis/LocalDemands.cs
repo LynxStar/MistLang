@@ -380,7 +380,7 @@ internal sealed class LocalDemands
         {
             var reached = required < ThisTier.Borrowed ? required : ThisTier.Borrowed;
             var holder = writes ? Viewed(receiver) : Referent(receiver);
-            if(holder is LocalReferenceExpression { Local: var root } && uses.TryGetValue(root, out var known))
+            if(OwnershipAnalyzer.Unwrapped(holder) is LocalReferenceExpression { Local: var root } && uses.TryGetValue(root, out var known))
             {
                 known.Add((reached, site));
             }

@@ -24,6 +24,7 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
     private readonly Dictionary<Expression, IReadOnlyDictionary<Field, FieldUse>> touched = new(ReferenceEqualityComparer.Instance);
     private readonly ThisTiers tiers = new();
     private readonly HashSet<LocalVariable> patterned;
+    private readonly Dictionary<LocalVariable, HashSet<LocalVariable>> scrutinees = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> handOffs = new(ReferenceEqualityComparer.Instance);
 
     private InferenceUses(object root, IReadOnlyDictionary<LocalVariable, IReadOnlyCollection<LocalVariable>> sources, LocalVariable? self,
@@ -34,6 +35,11 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
         this.places = places ?? new Dictionary<LocalVariable, IReadOnlyList<Place>>();
         homes = PatternBindings.Homes(root);
         patterned = new HashSet<LocalVariable>(homes.Keys, ReferenceEqualityComparer.Instance);
+        foreach(var site in PatternBindings.Sites(BodyWalker.DescendantsAndSelf(root)))
+        {
+            _ = scrutinees.TryAdd(site.Binding, [.. BodyWalker.DescendantsAndSelf(site.Scrutinee).OfType<Expression>().Select(Named).OfType<LocalVariable>()]);
+        }
+
         foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {
             handOffs.UnionWith((CallArguments.Of(node, OwnedSlots.Clones) ?? []).Where(pair => pair.Taken is { IsRef: false, Ownership: OwnershipKind.Owned })
@@ -67,6 +73,8 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
     public HashSet<LocalVariable> MutatingOverlap { get; } = [];
 
     public HashSet<LocalVariable> ReadAfterHandOff { get; } = [];
+
+    public HashSet<LocalVariable> PatternUsedAfterLender { get; } = [];
 
     public Expression? Mutation(LocalVariable local)
     {
@@ -137,13 +145,14 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
                 {
                     foreach(var used in BodyWalker.DescendantsAndSelf(lender).OfType<Expression>().Where(uses.Names))
                     {
-                        uses.Used(state, uses.Named(used)!, used, taken.Ownership == OwnershipKind.Borrowed || mutating.Contains(used), local => uses.LiveAfter(graph, step, local, []));
+                        uses.Used(state, uses.Named(used)!, used, taken.Ownership == OwnershipKind.Borrowed || mutating.Contains(used), local => uses.LiveAfter(graph, step, local, []),
+                            local => uses.LiveAfter(graph, step, local, []));
                     }
                 }
 
                 if(step is { Kind: FlowStepKind.Evaluate, Node: Expression reference } && uses.Named(reference) is { } named && !rebound.Contains(reference))
                 {
-                    uses.Used(state, named, reference, mutating.Contains(reference));
+                    uses.Used(state, named, reference, mutating.Contains(reference), after: local => uses.LiveAfter(graph, step, local, []));
                 }
                 else if(step.Kind == FlowStepKind.Evaluate)
                 {
@@ -159,11 +168,13 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
                         var written = BodyWalker.DescendantsAndSelf(target).OfType<Expression>().Where(uses.Names).ToList();
                         foreach(var (local, active) in state)
                         {
-                            if((active & Active) != 0 && written.Exists(reference => uses.Reaches(local, uses.Named(reference)!, reference)))
+                            var reached = written.Where(reference => (active & Active) != 0 && uses.Reaches(local, uses.Named(reference)!, reference)).ToList();
+                            if(reached.Count != 0)
                             {
                                 _ = uses.Later.Add(local);
                                 _ = uses.Overlapping.Add(local);
                                 uses.Mutated(local, target);
+                                reached.ForEach(reference => uses.Outlives(local, uses.Named(reference)!, candidate => uses.LiveAfter(graph, step, candidate, [])));
                             }
                         }
                     }
@@ -176,7 +187,8 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
         }
     }
 
-    private void Used(ImmutableDictionary<LocalVariable, int> state, LocalVariable named, Expression reference, bool mutates, Func<LocalVariable, bool>? live = null)
+    private void Used(ImmutableDictionary<LocalVariable, int> state, LocalVariable named, Expression reference, bool mutates, Func<LocalVariable, bool>? live = null,
+        Func<LocalVariable, bool>? after = null)
     {
         if((state.GetValueOrDefault(named) & HandedOff) != 0)
         {
@@ -191,6 +203,7 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
                 if((active & Active) != 0)
                 {
                     _ = Overlapping.Add(local);
+                    Outlives(local, named, after);
                     if(mutates)
                     {
                         Mutated(local, reference);
@@ -300,6 +313,14 @@ internal sealed class InferenceUses : IFlowLattice<ImmutableDictionary<LocalVari
     private IReadOnlyCollection<LocalVariable> SourcesOf(LocalVariable local)
     {
         return sources.TryGetValue(local, out var found) ? found : [];
+    }
+
+    private void Outlives(LocalVariable local, LocalVariable lender, Func<LocalVariable, bool>? after)
+    {
+        if(after is not null && scrutinees.TryGetValue(local, out var tested) && tested.Contains(lender) && after(local))
+        {
+            _ = PatternUsedAfterLender.Add(local);
+        }
     }
 
     private void Mutated(LocalVariable local, Expression at)

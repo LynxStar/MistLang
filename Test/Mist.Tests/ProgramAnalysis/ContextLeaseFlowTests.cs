@@ -95,7 +95,7 @@ public sealed class ContextLeaseFlowTests
     {
         var frozen = Local("fz", f.Ticket, OwnershipKind.Frozen);
 
-        Assert.Empty(Installed(Declare(frozen, Ref(tk)), Run(explicitly ? Invoke(bumpArgNow, 37, Ref(tk)) : Invoke(bumpNow, 37)), Run(Access(Ref(frozen), f.Id))));
+        AssertAt37("MIST0229", Installed(Declare(frozen, Ref(tk)), Run(explicitly ? Invoke(bumpArgNow, 37, Ref(tk, 37)) : Invoke(bumpNow, 37)), Run(Access(Ref(frozen), f.Id))));
     }
 
     [Theory]
@@ -189,7 +189,7 @@ public sealed class ContextLeaseFlowTests
         var a = Local("a", task);
         var c = Local("c", task);
 
-        AssertAt37("MIST0229", Installed(Declare(a, Read(explicitly)), Declare(c, Write(explicitly, 37)), Run(Await(Ref(a))), Run(Await(Ref(c)))));
+        AssertAt37("MIST0229", Installed(Declare(a, Read(explicitly)), Declare(c, Write(explicitly, 37)), Run(Await(Ref(a))), Run(Await(Ref(c)))), reports: 2);
     }
 
     [Theory]
@@ -318,7 +318,7 @@ public sealed class ContextLeaseFlowTests
     }
 
     [Theory]
-    [InlineData("uses it frozen after a writing reader", "MIST0569")]
+    [InlineData("uses it frozen after a writing reader", "MIST0229 MIST0569")]
     [InlineData("uses it frozen before a writing reader only", null)]
     [InlineData("writes through it before a frozen reader only", null)]
     public void AnInferredLeaseOfTheInstalledValueMeetsAReaderOnlyWhereItIsUsedAfterIt(string use, string? expected)
@@ -333,13 +333,13 @@ public sealed class ContextLeaseFlowTests
         };
         var body = HandBuiltModel.Block(new WithBlockStatement(New(f.Ticket), HandBuiltModel.Block(inside), conn));
 
-        Assert.Equal(expected is null ? [] : [expected], Diagnose(body).Select(only => only.Number.Value));
+        Assert.Equal(expected?.Split(' ') ?? [], Diagnose(body).Select(only => only.Number.Value));
     }
 
     [Theory]
-    [InlineData("uses it frozen after a writing reader", "MIST0569")]
+    [InlineData("uses it frozen after a writing reader", "MIST0229")]
     [InlineData("uses it frozen before a writing reader only", null)]
-    [InlineData("writes through it around a frozen reader", "MIST0229 MIST0569")]
+    [InlineData("writes through it around a frozen reader", "MIST0229")]
     [InlineData("writes through it before a frozen reader only", null)]
     public void APatternLeaseOfTheWithBindingMeetsAReaderOnlyWhereItIsUsedAfterIt(string use, string? expected)
     {

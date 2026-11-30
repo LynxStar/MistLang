@@ -244,9 +244,12 @@ public sealed class ContextLeaseRuleTests
 
         var found = Analyze(new OwnershipAnalyzer(), body, member: null, new SourceRoot(mid.Body!, null, MistAssembly.Synthetic, mid));
 
-        var only = Assert.Single(found);
-        Assert.Equal("MIST0229", only.Number.Value);
-        Assert.EndsWith("'BumpNow' reads it from context as a Ticket.", only.Message, StringComparison.Ordinal);
+        Assert.Equal(2, found.Count);
+        Assert.All(found, only =>
+        {
+            Assert.Equal("MIST0229", only.Number.Value);
+            Assert.EndsWith("'BumpNow' reads it from context as a Ticket.", only.Message, StringComparison.Ordinal);
+        });
     }
 
     [Theory]

@@ -352,7 +352,6 @@ public sealed class OwnershipDecisionTests : ProgramModelProbe
     [Trait("Tier", "3")]
     [InlineData("owned var e = new Engine(1); frozen var f = e; Console.WriteLine(e.Get()); Console.WriteLine(f.Get());")]
     [InlineData("owned var e = new Engine(1); frozen var f = e; frozen var g = e; Console.WriteLine(f.Get() + g.Get());")]
-    [InlineData("owned var e = new Engine(1); frozen var f = e; Helpers.Borrow(e); Console.WriteLine(f.Get());")]
     [InlineData("owned var e = new Engine(1); readonly ref var r = e; e.Rev(1); Console.WriteLine(r.Get());")]
     [InlineData("owned var e = new Engine(1); { frozen var f = e; Console.WriteLine(f.Get()); } e.Rpm = 2;")]
     [InlineData("owned var e = new Engine(1); { borrowed var b = e; Console.WriteLine(b.Get()); } Console.WriteLine(e.Get());")]

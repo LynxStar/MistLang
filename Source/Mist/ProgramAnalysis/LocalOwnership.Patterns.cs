@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -19,9 +20,14 @@ internal sealed partial class LocalOwnership
         return roleOwners.Contains(local);
     }
 
-    private ThisTier? Patterned(LocalVariable local, ThisTier chosen)
+    /// <summary>
+    /// A pattern variable leases its scrutinee at the tier the scrutinee is reached through, capped at borrowed (ownership-v3
+    /// Requirement 10.1), wherever it is used after a use of its lender made while it is in scope; elsewhere it keeps the tier
+    /// its uses choose.
+    /// </summary>
+    private ThisTier? Patterned(LocalVariable local, ThisTier chosen, ThisTier source, InferenceUses uses)
     {
-        return demands!.PatternOf(local) is null ? null : PatternBindings.Cap(chosen);
+        return demands!.PatternOf(local) is null ? null : PatternBindings.Cap(uses.PatternUsedAfterLender.Contains(local) ? source : chosen);
     }
 
     /// <summary>

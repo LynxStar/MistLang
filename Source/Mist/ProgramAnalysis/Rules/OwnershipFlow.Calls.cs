@@ -160,7 +160,7 @@ internal sealed partial class OwnershipFlow
     {
         if(ThisTiers.ReceiverOf(invocation) is { } receiver)
         {
-            return [.. MovedSources(receiver)];
+            return [.. Consumes(invocation) ? MovedSources(receiver) : LentSources(receiver)];
         }
 
         return self is not null && CallOperands.OnThis(invocation) ? [Place.Of(self)] : [];

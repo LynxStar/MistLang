@@ -44,6 +44,31 @@ internal sealed partial class LocalOwnership
         return IsLoan(local) ? Roots(local, settled: true, new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance)) ?? [] : [];
     }
 
+    public IReadOnlyList<LocalVariable> CopiesOf(LocalVariable local)
+    {
+        var chain = new List<LocalVariable>();
+        var pending = new Stack<LocalVariable>([local]);
+
+        while(pending.TryPop(out var copy))
+        {
+            if(demands is null || chain.Exists(known => ReferenceEquals(known, copy)) || !IsLoan(copy))
+            {
+                continue;
+            }
+
+            chain.Add(copy);
+            foreach(var leaf in demands.ValuesOf(copy).SelectMany(value => Leaves(value, copy)).Select(OwnershipAnalyzer.Unwrapped).OfType<LocalReferenceExpression>())
+            {
+                if(IsCandidate(leaf.Local))
+                {
+                    pending.Push(leaf.Local);
+                }
+            }
+        }
+
+        return chain;
+    }
+
     public IEnumerable<LocalVariable> ContextLenders(LocalVariable local)
     {
         return ContextLenders(local, new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance));

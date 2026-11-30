@@ -138,6 +138,46 @@ public sealed class PatternLeaseFlowTests
         Assert.Equal(ThisTier.Borrowed, LocalOwnership.For(body).Of(n));
     }
 
+    [Theory]
+    [InlineData("the lender lent borrowed")]
+    [InlineData("the lender called borrowed")]
+    [InlineData("a field of the lender written")]
+    public void ChangingTheLenderWhileItsPatternVariableIsUsedAfterwardsIsRefused(string change)
+    {
+        var x = Local("x", f.Engine, OwnershipKind.Owned);
+        var n = Local("n", f.Engine, infers: true);
+        var tune = Static("Tune", f.Void, Parameter("e", f.Engine, OwnershipKind.Borrowed));
+        Statement changed = change switch
+        {
+            "the lender lent borrowed" => Run(Pass(tune, Ref(x, 37))),
+            "the lender called borrowed" => Run(CallOn(Ref(x, 37), f.Rev)),
+            _ => Run(Assign(Access(Ref(x, 37), f.Rpm), HandBuiltModel.Literal(f.Int32, 4L))),
+        };
+        Statement[] statements = [Declare(x, New(f.Engine)), Test(Ref(x), n, changed, Run(CallOn(Ref(n), look)))];
+
+        var found = Everything(statements);
+
+        Assert.Equal([("MIST0229", 37)], found.Select(diagnostic => (diagnostic.Number.Value, Assert.IsType<SourceRange>(diagnostic.Location).Offset)));
+        Assert.Equal(ThisTier.Borrowed, LocalOwnership.For(HandBuiltModel.Block(statements)).Of(n));
+    }
+
+    [Theory]
+    [InlineData("the lender lent borrowed with the variable unused")]
+    [InlineData("the lender called borrowed after the variable's last use")]
+    public void ALenderChangedWhereItsPatternVariableIsNotUsedAfterwardsKeepsTodaysAnswer(string shape)
+    {
+        var x = Local("x", f.Engine, OwnershipKind.Owned);
+        var n = Local("n", f.Engine, infers: true);
+        var tune = Static("Tune", f.Void, Parameter("e", f.Engine, OwnershipKind.Borrowed));
+        Statement[] inside = shape == "the lender lent borrowed with the variable unused"
+            ? [Run(Pass(tune, Ref(x)))]
+            : [Run(CallOn(Ref(n), look)), Run(CallOn(Ref(x), f.Rev))];
+        Statement[] statements = [Declare(x, New(f.Engine)), Test(Ref(x), n, inside)];
+
+        Assert.Empty(Everything(statements));
+        Assert.Equal(ThisTier.ReadonlyRef, LocalOwnership.For(HandBuiltModel.Block(statements)).Of(n));
+    }
+
     [Fact]
     public void APatternVariableIsLeftWhereItsBranchEndsAndOnTheFailingExit()
     {
@@ -223,7 +263,7 @@ public sealed class PatternLeaseFlowTests
     }
 
     [Theory]
-    [InlineData("an exchange of the leased field through the outer variable", "MIST0229")]
+    [InlineData("an exchange of the leased field through the outer variable", "MIST0229 MIST0229")]
     [InlineData("the outer variable passed borrowed", "MIST0234")]
     public void ChangingWhatAnInnerPatternLeaseHoldsThroughAnOuterOneIsRefusedOnce(string change, string expected)
     {
@@ -234,10 +274,9 @@ public sealed class PatternLeaseFlowTests
             ? Run(Pass(steal, Ref(c, 37)))
             : Declare(Local("old", f.Engine, OwnershipKind.Owned), new ReplaceExpression(HandBuiltModel.Node(), Access(Ref(c), f.First, 37), New(f.Engine), f.Engine));
 
-        var refused = Assert.Single(Everything(Declare(b, New(f.Rig)), Test(Ref(b), c, Test(Access(Ref(c), f.First), t, changed, Run(CallOn(Ref(t), look))))));
+        var refused = Everything(Declare(b, New(f.Rig)), Test(Ref(b), c, Test(Access(Ref(c), f.First), t, changed, Run(CallOn(Ref(t), look)))));
 
-        Assert.Equal(expected, refused.Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
+        Assert.Equal(expected.Split(' ').Select(number => (number, 37)), refused.Select(diagnostic => (diagnostic.Number.Value, Assert.IsType<SourceRange>(diagnostic.Location).Offset)));
     }
 
     [Fact]
@@ -250,7 +289,7 @@ public sealed class PatternLeaseFlowTests
 
         var found = Everything(Declare(b, New(f.Rig)), Test(Access(Ref(b), f.First), t, Test(Ref(b, 37), c, exchange), Run(CallOn(Ref(t), look))));
 
-        Assert.Equal(["MIST0234", "MIST0229"], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal(["MIST0234", "MIST0229", "MIST0229"], found.Select(diagnostic => diagnostic.Number.Value));
         var refused = found[0];
 
         Assert.Equal("MIST0234", refused.Number.Value);

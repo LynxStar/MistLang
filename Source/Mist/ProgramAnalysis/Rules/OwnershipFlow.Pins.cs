@@ -48,7 +48,7 @@ internal sealed partial class OwnershipFlow
 
     private IEnumerable<Place> PinnedPlaces(Expression operand)
     {
-        return locals.Selected(operand).SelectMany(Placed).Distinct();
+        return locals.Selected(operand).SelectMany(leaf => Placed(leaf, lending: false)).Distinct();
     }
 
     private Dictionary<Expression, (object Call, CallOperand Operand)> PinSites()
@@ -177,7 +177,7 @@ internal sealed partial class OwnershipFlow
             case SwapExpression or ReplaceExpression:
                 foreach(var location in Exchanges.Written(node))
                 {
-                    var exchanged = OwnedSlots.IsOwnedValue(location.Type) ? Placed(location).ToList() : [];
+                    var exchanged = OwnedSlots.IsOwnedValue(location.Type) ? Placed(location, lending: false).ToList() : [];
 
                     foreach(var act in exchanged.Count > 0 ? exchanged.Select(place => (place, Action.Exchange, location, false)) : Stores(location, null))
                     {

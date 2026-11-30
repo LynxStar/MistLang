@@ -23,8 +23,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// move; a reported use settles the place on that path, so a join keeps it settled only where every path into
 /// it reported, a loop's back edge included. Linear and affine structs move like classes;
 /// structs holding owned objects move into owned destinations.
-/// Calls that do not move linear values and frozen lenders lent borrowed by call remain under
-/// MIST-122 and MIST-061 in Carbonek.
+/// Calls that do not move linear values remain under MIST-122 in Carbonek.
 /// </summary>
 internal sealed partial class OwnershipFlow(
     AnalysisContext context,
@@ -208,7 +207,7 @@ internal sealed partial class OwnershipFlow(
                     return state;
                 }
 
-                var sources = MovedSources(initializer).ToList();
+                var sources = (LeaseOf(declaration.Local) is not null && !declaration.Local.IsRef ? LentSources(initializer) : MovedSources(initializer)).ToList();
                 if(LeaseOf(declaration.Local) is { } lease)
                 {
                     if(declaration.Local.IsRef)
@@ -360,29 +359,49 @@ internal sealed partial class OwnershipFlow(
 
     private IEnumerable<Place> MovedSources(Expression value)
     {
-        return locals.Selected(value).Where(leaf => !refused.Contains(leaf)).SelectMany(Placed).Distinct();
+        return locals.Selected(value).Where(leaf => !refused.Contains(leaf)).SelectMany(leaf => Placed(leaf, lending: false)).Distinct();
     }
 
-    private IEnumerable<Place> Placed(Expression leaf)
+    private IEnumerable<Place> LentSources(Expression value)
     {
-        var copy = CopyHolding(leaf);
-        var roots = copy is null ? [] : locals.AliasesOf(copy);
-
-        return roots.Count > 1
-            ? roots.SelectMany(root => LocalOwnership.Sources(leaf, self, local => ReferenceEquals(local, copy) ? root : Referred(local))).Distinct()
-            : LocalOwnership.Sources(leaf, self, Referred);
+        return locals.Selected(value).Where(leaf => !refused.Contains(leaf)).SelectMany(leaf => Placed(leaf, lending: true)).Distinct();
     }
 
-    private static LocalVariable? CopyHolding(Expression leaf)
+    /// <summary>
+    /// The storage an operand stands for. A field reached through a lease copy is its roots' field
+    /// (<see cref="LocalOwnership.AliasesOf"/>), and so is the whole copy when it is lent or accessed, since a loan taken from
+    /// it is a loan of its roots; moving a copy moves nothing of its roots. Either is reached through every copy on the chain,
+    /// so an access through one of them is that copy's own access.
+    /// </summary>
+    private IEnumerable<Place> Placed(Expression leaf, bool lending)
+    {
+        var copy = CopyHolding(leaf, out var whole);
+        var roots = copy is null || (whole && !lending) ? [] : locals.AliasesOf(copy);
+
+        if(roots.Count == 0)
+        {
+            return LocalOwnership.Sources(leaf, self, Referred);
+        }
+
+        var places = whole ? roots.SelectMany(root => LocalOwnership.Sources(root, self, Referred))
+            : roots.Count > 1 ? roots.SelectMany(root => LocalOwnership.Sources(leaf, self, local => ReferenceEquals(local, copy) ? root : Referred(local)))
+            : LocalOwnership.Sources(leaf, self, Referred);
+        var chain = locals.CopiesOf(copy!);
+
+        return places.Select(place => place.Through(chain)).Distinct();
+    }
+
+    private static LocalVariable? CopyHolding(Expression leaf, out bool whole)
     {
         var current = OwnershipAnalyzer.Resolved(leaf);
+        whole = current is LocalReferenceExpression;
 
         while(current is MemberAccessExpression { Receiver: var receiver })
         {
             current = OwnershipAnalyzer.Resolved(receiver);
         }
 
-        return current is LocalReferenceExpression { Local: { IsRef: false } copy } && !ReferenceEquals(current, OwnershipAnalyzer.Resolved(leaf)) ? copy : null;
+        return current is LocalReferenceExpression { Local: { IsRef: false } copy } ? copy : null;
     }
 
     private Place? PlaceOf(Expression expression)
@@ -441,8 +460,13 @@ internal sealed partial class OwnershipFlow(
 
     private IEnumerable<Loan> Loans(State state, Place place)
     {
+        return Loans(state, place, AllLoans(state));
+    }
+
+    private IEnumerable<Loan> Loans(State state, Place place, IEnumerable<Loan> outstanding)
+    {
         var values = ValuesOf(state.Values, place);
-        return AllLoans(state).Where(loan => loan.Lender.Equals(place) && (loan.Kind is Lease.ReadonlyRef or Lease.Ref || values.Contains(loan.Value)));
+        return outstanding.Where(loan => loan.Lender.Equals(place) && (loan.Kind is Lease.ReadonlyRef or Lease.Ref || values.Contains(loan.Value)));
     }
 
     private Lease? LeaseOf(LocalVariable recipient)

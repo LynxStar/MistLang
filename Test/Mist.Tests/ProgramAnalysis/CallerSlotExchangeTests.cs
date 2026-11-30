@@ -113,7 +113,7 @@ public sealed class CallerSlotExchangeTests
 
         var refused = Everything(member);
 
-        Assert.Equal(["MIST0583", "MIST0576", "MIST0229", "MIST0229", "MIST0569"], refused.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal(["MIST0583", "MIST0229", "MIST0229"], refused.Select(diagnostic => diagnostic.Number.Value));
         Assert.Equal(37, Assert.IsType<SourceRange>(refused[0].Location).Offset);
     }
 

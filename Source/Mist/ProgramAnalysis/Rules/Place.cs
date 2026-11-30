@@ -93,6 +93,11 @@ internal sealed class Place : IEquatable<Place>
         return new Place(Root, Path, Type, Via.Add(alias));
     }
 
+    public Place Through(IEnumerable<LocalVariable> aliases)
+    {
+        return new Place(Root, Path, Type, Via.Union(aliases));
+    }
+
     private static bool Rooted(LocalVariable root, LocalVariable? self)
     {
         return ReferenceEquals(root, self) || OwnershipAnalyzer.Tracked(root) || LocalOwnership.IsCandidate(root)

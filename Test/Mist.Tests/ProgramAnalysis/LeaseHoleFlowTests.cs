@@ -153,6 +153,92 @@ public sealed class LeaseHoleFlowTests
         AssertLeaseAt37(Flow([Declare(t, New(gauge)), .. statements]), reports, shape.StartsWith("a field", StringComparison.Ordinal) ? "mutate" : "access");
     }
 
+    [Theory]
+    [InlineData("lent borrowed while the lease is read later", "MIST0229")]
+    [InlineData("lent borrowed after the lease's last use in its block", "MIST0229")]
+    [InlineData("lent borrowed while a lease of a borrowed parameter is read later", "MIST0229")]
+    [InlineData("lent frozen while the lease is read later", null)]
+    [InlineData("lent borrowed after the lease's block", null)]
+    [InlineData("lent borrowed beside a view inferred from its uses", null)]
+    public void AFrozenLeaseRefusesItsLenderLentBorrowedByACall(string shape, string? expected)
+    {
+        var x = Local("x", f.Engine, OwnershipKind.Owned);
+        var c = Bound(Parameter("c", f.Engine, OwnershipKind.Borrowed));
+        var frozen = Local("fz", f.Engine, OwnershipKind.Frozen);
+        var d = Local("d", f.Engine, infers: true);
+        var tune = Static("Tune", f.Void, Parameter("e", f.Engine, OwnershipKind.Borrowed));
+        var peek = Static("Peek", f.Void, Parameter("e", f.Engine, OwnershipKind.Frozen));
+        Statement read = Run(Access(Ref(frozen), f.Rpm));
+        Statement[] statements = shape switch
+        {
+            "lent borrowed while the lease is read later" => [Declare(x, New(f.Engine)), Declare(frozen, Ref(x)), Run(Invoke(tune, Ref(x, 37))), read],
+            "lent borrowed after the lease's last use in its block" => [Declare(x, New(f.Engine)), Declare(frozen, Ref(x)), read, Run(Invoke(tune, Ref(x, 37)))],
+            "lent borrowed while a lease of a borrowed parameter is read later" => [Declare(frozen, Ref(c)), Run(Invoke(tune, Ref(c, 37))), read],
+            "lent frozen while the lease is read later" => [Declare(x, New(f.Engine)), Declare(frozen, Ref(x)), Run(Invoke(peek, Ref(x, 37))), read],
+            "lent borrowed after the lease's block" => [Declare(x, New(f.Engine)), HandBuiltModel.Block(Declare(frozen, Ref(x)), read), Run(Invoke(tune, Ref(x, 37)))],
+            _ => [Declare(x, New(f.Engine)), Declare(d, Ref(x)), Run(Access(Ref(d), f.Rpm)), Run(Invoke(tune, Ref(x, 37))), Run(Access(Ref(d), f.Rpm))],
+        };
+
+        var found = Flow(statements);
+
+        Assert.Equal(expected is null ? [] : [(expected, 37)], found.Select(diagnostic => (diagnostic.Number.Value, Assert.IsType<SourceRange>(diagnostic.Location).Offset)));
+    }
+
+    [Theory]
+    [InlineData("a frozen local read after the block", "MIST0227")]
+    [InlineData("a borrowed local written after the block", "MIST0227")]
+    [InlineData("a frozen parameter read after the block", "MIST0227")]
+    [InlineData("a frozen local read after the loop that points it", "MIST0227")]
+    [InlineData("a frozen local read inside the block only", null)]
+    [InlineData("a frozen local pointed at a live owner after the block", null)]
+    [InlineData("a frozen local pointed and read in each iteration", null)]
+    [InlineData("a frozen local pointed at an owner whose type has no scope-exit Drop", null)]
+    public void ALeasePointedAtAnOwnerItsBlockDropsHoldsADroppedValueAfterTheBlock(string shape, string? expected)
+    {
+        var ticket = Class("Stub", new MemberModifiers { Discipline = SubstructuralDiscipline.Linear });
+        var id = Hold(ticket, "Id", f.Int32);
+        var type = shape.Contains("no scope-exit Drop", StringComparison.Ordinal) ? f.Engine : ticket;
+        var field = type == ticket ? id : f.Rpm;
+        var t = Local("t", type, OwnershipKind.Owned);
+        var other = Local("u", type, OwnershipKind.Owned);
+        var c = Local("c", type, OwnershipKind.Owned);
+        var lease = shape switch
+        {
+            "a borrowed local written after the block" => Local("o", type, OwnershipKind.Borrowed),
+            "a frozen parameter read after the block" => Bound(Parameter("o", type, OwnershipKind.Frozen)),
+            _ => Local("o", type, OwnershipKind.Frozen),
+        };
+        Statement point = Run(Assign(Ref(lease), Ref(c)));
+        Statement after = shape == "a borrowed local written after the block"
+            ? Run(Assign(Access(Ref(lease, 37), field), HandBuiltModel.Literal(f.Int32, 5L)))
+            : Run(Access(Ref(lease, 37), field));
+        List<Statement> statements = [Declare(t, New(type)), Declare(other, New(type))];
+        if(lease.Parameter is null)
+        {
+            statements.Add(Declare(lease, Ref(t)));
+        }
+
+        statements.AddRange(shape switch
+        {
+            "a frozen local read after the loop that points it" => [new WhileStatement(Condition(), HandBuiltModel.Block(Declare(c, New(type)), point)), after],
+            "a frozen local read inside the block only" => [HandBuiltModel.Block(Declare(c, New(type)), point, after)],
+            "a frozen local pointed at a live owner after the block" => [HandBuiltModel.Block(Declare(c, New(type)), point), Run(Assign(Ref(lease), Ref(other))), after],
+            "a frozen local pointed and read in each iteration" => [new WhileStatement(Condition(), HandBuiltModel.Block(Declare(c, New(type)), point, after))],
+            _ => [HandBuiltModel.Block(Declare(c, New(type)), point), after],
+        });
+
+        var found = Flow([.. statements]);
+
+        Assert.Equal(expected is null ? [] : [(expected, 37)], found.Select(diagnostic => (diagnostic.Number.Value, Assert.IsType<SourceRange>(diagnostic.Location).Offset)));
+    }
+
+    private static InvocationExpression Invoke(Method method, params Expression[] arguments)
+    {
+        return new InvocationExpression(
+            HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method), arguments, method.ReturnType, method,
+            [.. method.ParametersList.Select(parameter => parameter.Type)]);
+    }
+
     private InvocationExpression Lend(Expression lent)
     {
         return PendingTaskFragments.Invoke(swap, inAsync: true, lent);

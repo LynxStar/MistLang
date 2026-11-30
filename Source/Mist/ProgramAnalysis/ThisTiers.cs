@@ -364,6 +364,12 @@ internal sealed partial class ThisTiers
             {
                 Merge(found, SetterUses(setter));
             }
+            else if(DenotesSelf(holder, receiver))
+            {
+                // A cast or identity bang of this counts only where it writes, here and in the field and call walks below: the
+                // spec does not decide whether a read through one meets a borrowed loan of the field, so such a read stays admitted.
+                Merge(found, SetterUses(setter).Where(use => use.Value.HasFlag(FieldUse.Writes)));
+            }
             else if(IsOwnedPath(holder, receiver))
             {
                 wrote(holder, whole: true);
@@ -376,9 +382,17 @@ internal sealed partial class ThisTiers
             {
                 Record(found, field, written.Contains(path), replaced.Contains(path));
             }
+            else if(node is MemberAccessExpression { Receiver: var holder, Member: FieldResult { Field: { Modifiers.IsStatic: false } reached } } && written.Contains(node) && DenotesSelf(holder, receiver))
+            {
+                Record(found, reached, writes: true, replaced.Contains(node));
+            }
             else if(node is InvocationExpression { Method: { Modifiers.IsStatic: false } callee } invocation && OnSelf(invocation, receiver) && Summarized(callee, declaring))
             {
                 Merge(found, FieldUses(callee));
+            }
+            else if(node is InvocationExpression { Method: { Modifiers.IsStatic: false } wrapped } call && ReceiverOf(call) is { } on && DenotesSelf(on, receiver) && Summarized(wrapped, declaring))
+            {
+                Merge(found, FieldUses(wrapped).Where(use => use.Value.HasFlag(FieldUse.Writes)));
             }
         }
 
@@ -402,26 +416,6 @@ internal sealed partial class ThisTiers
         _ = visitingUses.Remove(key);
         uses[key] = found;
         return found;
-    }
-
-    private static void Merge(Dictionary<Field, FieldUse> found, IReadOnlyDictionary<Field, FieldUse> reached)
-    {
-        foreach(var (field, use) in reached)
-        {
-            found[field] = found.TryGetValue(field, out var known) ? known | use : use;
-        }
-    }
-
-    private static (object Setter, Expression? Holder)? Setting(Expression target)
-    {
-        return target switch
-        {
-            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false, Setter: not null } property }, Receiver: var holder } => (property, holder),
-            PropertyReferenceExpression { Property: { Modifiers.IsStatic: false, Setter: not null } property } => (property, null),
-            IndexExpression { Indexer: { Setter: not null } indexer, Receiver: var holder } => (indexer, holder),
-            ExtensionPropertyAccessExpression { Property: { Setter: not null } property, Receiver: var holder } => (property, holder),
-            _ => null,
-        };
     }
 
     /// <summary>
@@ -473,7 +467,7 @@ internal sealed partial class ThisTiers
     /// a member of an extension block, whose receiver is the caller's. A member another type declares is counted whole by
     /// <see cref="ReachesThisWhole"/>.
     /// </summary>
-    private static bool Summarized(Method callee, MemberType? declaring)
+    internal static bool Summarized(Method callee, MemberType? declaring)
     {
         return ReferenceEquals(callee.DeclaringType, declaring) || (callee.SourceDeclaration ?? callee) is { DeclaringBlock: not null, Body: not null }
             || callee is { DeclaringType: null, DeclaringBlock: null, Body: not null };

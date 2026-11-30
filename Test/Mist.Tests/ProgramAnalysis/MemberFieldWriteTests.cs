@@ -379,6 +379,81 @@ public sealed class MemberFieldWriteTests
         Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
     }
 
+    public static TheoryData<string> WritesThroughAWrappedThis =>
+    [
+        "a call on a field of a cast of this", "a call on a field of an identity bang of this", "a write below a field of an identity bang of this",
+        "a call on an identity bang of this", "a setter on a cast of this", "a call on a field of an identity bang of an extension receiver",
+    ];
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [MemberData(nameof(WritesThroughAWrappedThis))]
+    public void AWriteThroughACastOrIdentityBangOfThisIsSummarizedAsAWriteOfTheField(string form)
+    {
+        Assert.True(new ThisTiers().FieldUses(WrappedThis(form)).TryGetValue(g.Spare, out var use) && use.HasFlag(FieldUse.Writes));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("a call on a field of a cast of this", "MIST0235")]
+    [InlineData("a call on a field of an identity bang of this", "MIST0235")]
+    [InlineData("a write below a field of an identity bang of this", "MIST0235")]
+    [InlineData("a call on an identity bang of this", "MIST0235")]
+    [InlineData("a setter on a cast of this", "MIST0235")]
+    [InlineData("a call on a field of an identity bang of an extension receiver", "MIST0235")]
+    [InlineData("a read of a field of a cast of this", null)]
+    [InlineData("a reading call on an identity bang of this", null)]
+    public void ACallOfAMemberThatWritesAFieldThroughAWrappedThisIsRefusedWhileTheFieldIsLentFrozen(string form, string? expected)
+    {
+        var c = Local("c", g.Car, OwnershipKind.Owned);
+        var f = Local("f", g.F.Engine, OwnershipKind.Frozen);
+        var body = HandBuiltModel.Block(Declare(c, New(g.Car)), Declare(f, Access(Ref(c), g.Spare)), Run(CallOn(Ref(c), WrappedThis(form), 37)), Run(Pass(g.Look, Ref(f))));
+        using var entered = g.Entered(block);
+
+        var found = g.Diagnose(body, null);
+        Assert.Equal(expected is null ? [] : [expected], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("a read of a field of this", "MIST0235")]
+    [InlineData("a read of a field of a cast of this", null)]
+    [InlineData("a read of a field of an identity bang of this", null)]
+    [InlineData("a reading call on an identity bang of this", null)]
+    public void AReadThroughAWrappedThisStaysAdmittedBesideABorrowedLoanOfTheField(string form, string? expected)
+    {
+        var c = Local("c", g.Car, OwnershipKind.Owned);
+        var b = Local("b", g.F.Engine, OwnershipKind.Borrowed);
+        var body = HandBuiltModel.Block(
+            Declare(c, New(g.Car)), Declare(b, Access(Ref(c), g.Spare)), Run(CallOn(Ref(b), g.F.Rev)), Run(CallOn(Ref(c), WrappedThis(form), 37)), Run(CallOn(Ref(b), g.F.Rev)));
+        using var entered = g.Entered(block);
+
+        var found = g.Diagnose(body, null);
+        Assert.Equal(expected is null ? [] : [expected], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+    }
+
+    private Method WrappedThis(string form)
+    {
+        var bang = new ResultIdentityExpression(HandBuiltModel.Node(), This(g.Car));
+        var reader = g.F.Body(g.Car, "Reader", null, Run(Access(Access(This(g.Car), g.Spare), g.F.Rpm)));
+        return form switch
+        {
+            "a call on a field of a cast of this" => g.F.Body(g.Car, "CastSelf", null, Run(CallOn(Access(Cast(This(g.Car)), g.Spare), g.F.Rev))),
+            "a call on a field of an identity bang of this" => g.F.Body(g.Car, "BangSelf", null, Run(CallOn(Access(bang, g.Spare), g.F.Rev))),
+            "a write below a field of an identity bang of this" => g.F.Body(g.Car, "BangBelow", null, Run(Assign(Access(Access(bang, g.Spare), g.F.Rpm), HandBuiltModel.Literal(g.F.Int32, 1L)))),
+            "a call on an identity bang of this" => g.F.Body(g.Car, "BangCall", null, Run(CallOn(bang, g.Direct))),
+            "a setter on a cast of this" => g.F.Body(g.Car, "CastSet", null, Run(Set(Cast(This(g.Car)), g.SetsSpare))),
+            "a call on a field of an identity bang of an extension receiver" => Extension(
+                "BangReceiver", Run(CallOn(Access(new ResultIdentityExpression(HandBuiltModel.Node(), Ref(block.Receiver!)), g.Spare), g.F.Rev))),
+            "a read of a field of this" => reader,
+            "a read of a field of a cast of this" => g.F.Body(g.Car, "CastRead", null, Run(Access(Access(Cast(This(g.Car)), g.Spare), g.F.Rpm))),
+            "a read of a field of an identity bang of this" => g.F.Body(g.Car, "BangRead", null, Run(Access(Access(bang, g.Spare), g.F.Rpm))),
+            _ => g.F.Body(g.Car, "BangReader", null, Run(CallOn(bang, reader))),
+        };
+    }
+
     private (Expression Wrapped, Expression Plain, Field Field) Wrapping(string form)
     {
         var spare = Access(This(g.Car), g.Spare);

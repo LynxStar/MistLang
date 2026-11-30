@@ -202,7 +202,7 @@ internal sealed partial class OwnershipFlow
                         {
                             if(use.HasFlag(FieldUse.Writes) && Place.Holds(field, held.Type))
                             {
-                                yield return (held.Child(field), Action.Write, receiver, false, method.Body is not { } body || StaleTargetAnalyzer.Replaces(body, field, tiers));
+                                yield return (held.Child(field), Action.Write, receiver, false, method.Body is null || StaleTargetAnalyzer.Replaces(method, field, tiers));
                             }
                         }
                     }

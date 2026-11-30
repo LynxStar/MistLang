@@ -30,8 +30,8 @@ public sealed class RefusedSourceSilenceTests
     [InlineData("a call whose instantiation is refused", "MIST0569")]
     [InlineData("a local whose own source is refused", "MIST0569 MIST0569")]
     [InlineData("a pattern over a local whose own source is refused", "MIST0569 MIST0569")]
-    [InlineData("a coalescing assignment used as a value", "MIST0229")]
-    [InlineData("a pattern over a coalescing assignment used as a value", "MIST0229 MIST0569")]
+    [InlineData("a coalescing assignment used as a value", "MIST0229 MIST0229")]
+    [InlineData("a pattern over a coalescing assignment used as a value", "MIST0229 MIST0229 MIST0569")]
     [InlineData("a coalescing whose fallback is a refused .NET result", "MIST0569 MIST0569")]
     [InlineData("a pattern over a refused narrowing of unknown", "MIST0569 MIST0569")]
     public void ALocalWhoseSourceIsRefusedElsewhereIsJudgedItself(string source, string expected)

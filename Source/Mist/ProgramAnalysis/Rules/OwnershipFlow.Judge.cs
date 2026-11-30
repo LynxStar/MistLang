@@ -124,7 +124,7 @@ internal sealed partial class OwnershipFlow
                 break;
 
             case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Initializer: { } initializer } declaration }:
-                foreach(var source in MovedSources(initializer))
+                foreach(var source in LeaseOf(declaration.Local) is not null && !declaration.Local.IsRef ? LentSources(initializer) : MovedSources(initializer))
                 {
                     if(LeaseOf(declaration.Local) is { } lease)
                     {
@@ -248,14 +248,21 @@ internal sealed partial class OwnershipFlow
                 context.Report(ProgramAnalysisDiagnostics.UseAfterMove, read.Node, [read], new NameValue(place.Display), new EnumValue(move.Dropped ? "dropped" : "moved"));
             }
         }
-        else if(Has(state, place, Lease.Borrowed))
+        else if(BorrowedUnder(state, read, place) is { } borrowed)
         {
-            context.Report(ProgramAnalysisDiagnostics.LeaseViolation, read.Node, [read], new NameValue(place.Display), new EnumValue("access"), new EnumValue("borrowed"), Reading(state, place, read));
+            context.Report(ProgramAnalysisDiagnostics.LeaseViolation, read.Node, [read], new NameValue(borrowed.Display), new EnumValue("access"), new EnumValue("borrowed"), Reading(state, borrowed, read));
         }
         else if(Whole(read) && !Consumed(read))
         {
             JudgeComposite(state, place, read, Action.Read);
         }
+    }
+
+    // A read is the access of every name it goes through, so a loan those names hold is theirs and never meets it.
+    private Place? BorrowedUnder(State state, Expression read, Place place)
+    {
+        var named = OwnershipAnalyzer.Resolved(read) is LocalReferenceExpression ? Placed(read, lending: true) : [place];
+        return named.FirstOrDefault(candidate => Loans(state, candidate, LoansOutside(state, candidate.Via)).Any(loan => loan.Kind == Lease.Borrowed));
     }
 
     private (FlowGraph Graph, FlowStep Step)? judged;
@@ -397,7 +404,7 @@ internal sealed partial class OwnershipFlow
                 continue;
             }
 
-            var places = MovedSources(argument).Where(Stateful).ToList();
+            var places = (taken == Action.Move ? MovedSources(argument) : LentSources(argument)).Where(Stateful).ToList();
 
             if(taken == Action.Write && places.Count == 0)
             {
@@ -421,6 +428,13 @@ internal sealed partial class OwnershipFlow
                 if(taken is Action.Borrow && InstalledUnder(state, place, itself: false) is { } installedBelow)
                 {
                     RefuseInstalledConsumption(installedBelow, argument, "lend");
+                    continue;
+                }
+
+                if(taken is Action.Borrow && Lent(FlowGraphs.Shared.Reads.ReadOf(argument) is null ? state : Live(state), place, Action.Write, evaluated: true) is var (frozen, kind))
+                {
+                    context.Report(ProgramAnalysisDiagnostics.LeaseViolation, argument.Node, [argument], new NameValue(frozen.Display), new EnumValue(Verb(Action.Borrow)), new EnumValue(Display(kind)),
+                        Reading(state, frozen, argument));
                     continue;
                 }
 

@@ -40,7 +40,7 @@ internal sealed partial class OwnershipFlow
                 continue;
             }
 
-            foreach(var holder in MovedSources(argument).Where(Stateful))
+            foreach(var holder in LentSources(argument).Where(Stateful))
             {
                 JudgeComposite(state, holder, argument, CallAction(argument, modifier)!.Value);
                 if(Blocking(state, holder, CallAction(argument, modifier)!.Value) is null)
@@ -124,7 +124,7 @@ internal sealed partial class OwnershipFlow
     private State LeaseBinding(State state, WithBlockStatement scope, LocalVariable binding)
     {
         return BindingLease(scope, binding) is { } lease
-            ? state with { Leases = state.Leases.SetItem(binding, MovedSources(scope.Value).Where(Stateful).SelectMany(source => ValuesOf(state.Values, source).Select(value => new Loan(source, lease, value))).ToImmutableHashSet()) }
+            ? state with { Leases = state.Leases.SetItem(binding, LentSources(scope.Value).Where(Stateful).SelectMany(source => ValuesOf(state.Values, source).Select(value => new Loan(source, lease, value))).ToImmutableHashSet()) }
             : state;
     }
 
@@ -135,7 +135,7 @@ internal sealed partial class OwnershipFlow
             return;
         }
 
-        foreach(var source in MovedSources(scope.Value).Where(Stateful))
+        foreach(var source in LentSources(scope.Value).Where(Stateful))
         {
             JudgeAction(state, source, scope.Value, Lending(lease));
         }

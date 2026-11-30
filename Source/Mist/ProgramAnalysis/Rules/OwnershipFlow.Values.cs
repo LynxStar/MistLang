@@ -157,6 +157,8 @@ internal sealed partial class OwnershipFlow
 
     private State LeaveInstallation(State state, Block body)
     {
+        state = LeaveOwners(state, body);
+
         if(scopes.Leaving(body) is not { } scope || !state.Installed.TryGetValue(body, out var released))
         {
             return state;
@@ -181,5 +183,53 @@ internal sealed partial class OwnershipFlow
         }
 
         return state with { Installed = remaining };
+    }
+
+    private Dictionary<object, List<LocalVariable>>? ownersOf;
+
+    /// <summary>
+    /// A block's end drops each owner it declares whose type's Drop runs at scope exit (drop-semantics Requirement 4.1 and
+    /// 4.4) and that still holds its value, so a holder declared outside the block that still refers to that value holds a
+    /// dropped one until it is re-pointed.
+    /// </summary>
+    private State LeaveOwners(State state, Block body)
+    {
+        ownersOf ??= declaringBlocks.GroupBy(pair => pair.Value, ReferenceEqualityComparer.Instance)
+            .ToDictionary(group => group.Key!, group => group.Select(pair => pair.Key).ToList(), ReferenceEqualityComparer.Instance);
+
+        foreach(var owner in ownersOf.GetValueOrDefault(body) ?? [])
+        {
+            if(owner.IsRef || OwnershipAnalyzer.Substructural(owner.Type) is not (SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant)
+                || !Tracked(Place.Of(owner)) || RootTiers.Of(owner, locals, tiers) != RootTier.Owned || state.Moved.ContainsKey(Place.Of(owner)))
+            {
+                continue;
+            }
+
+            var released = state.Values.Keys.Where(place => ReferenceEquals(place.Root, owner)).Prepend(Place.Of(owner))
+                .SelectMany(place => ValuesOf(state.Values, place)).Append(owner).ToImmutableHashSet();
+
+            foreach(var holder in state.Values.Keys.Where(place => !Inside(place.Root, body) && !state.Moved.ContainsKey(place)).ToList())
+            {
+                if(ValuesOf(state.Values, holder).Overlaps(released))
+                {
+                    state = state with { Moved = state.Moved.SetItem(holder, new Moved(body, Dropped: true)) };
+                }
+            }
+        }
+
+        return state;
+    }
+
+    private bool Inside(LocalVariable local, Block body)
+    {
+        for(var node = declaringBlocks.GetValueOrDefault(local); node is not null; node = parents.GetValueOrDefault(node))
+        {
+            if(ReferenceEquals(node, body))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

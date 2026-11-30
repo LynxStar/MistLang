@@ -213,7 +213,7 @@ internal sealed partial class OwnershipFlow
 
     private IEnumerable<Place> Anchors(Expression scrutinee)
     {
-        return MovedSources(scrutinee).Select(ProgramAnalysis.Anchors.Cut).Distinct();
+        return LentSources(scrutinee).Select(ProgramAnalysis.Anchors.Cut).Distinct();
     }
 
     private State Granted(State state, LocalVariable bound)

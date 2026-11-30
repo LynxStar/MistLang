@@ -546,7 +546,7 @@ internal sealed partial class LocalOwnership
         var capped = uses.ReadAfterHandOff.Contains(local) || places.Exists(place => !place.IsRoot);
         chosen = capped && chosen > ThisTier.Borrowed ? ThisTier.Borrowed : chosen;
         copy = capped && copy > ThisTier.Borrowed ? ThisTier.Borrowed : copy;
-        return Patterned(local, chosen) ?? (ThisTiers.IsValueHolder(local.Type) ? StructLease(local, chosen, copy, values, home, uses.MutatingOverlap.Contains(local)) : chosen);
+        return Patterned(local, chosen, source, uses) ?? (ThisTiers.IsValueHolder(local.Type) ? StructLease(local, chosen, copy, values, home, uses.MutatingOverlap.Contains(local)) : chosen);
     }
 
     private bool ByClone(LocalVariable local, ThisTier required)

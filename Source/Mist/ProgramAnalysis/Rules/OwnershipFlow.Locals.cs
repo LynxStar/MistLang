@@ -124,7 +124,7 @@ internal sealed partial class OwnershipFlow
 
     private ImmutableHashSet<Loan> LoansOf(State state, Expression value, Lease lease)
     {
-        return MovedSources(value).SelectMany(source => ValuesOf(state.Values, source).Select(held => new Loan(source, lease, held))).ToImmutableHashSet();
+        return LentSources(value).SelectMany(source => ValuesOf(state.Values, source).Select(held => new Loan(source, lease, held))).ToImmutableHashSet();
     }
 
     private void JudgeStores(FlowGraph graph, State state, object node, IReadOnlyList<(Expression Target, Expression Value, Expression? Operand)> stores)
@@ -157,7 +157,7 @@ internal sealed partial class OwnershipFlow
             }
             else if(operand is null && !local.IsRef && LeaseOf(local) is { } lease && !MovedSources(value).Any(source => LeavesInstallation(state, local, source)))
             {
-                foreach(var source in MovedSources(value))
+                foreach(var source in LentSources(value))
                 {
                     JudgeAction(state, source, value, Lending(lease));
                 }

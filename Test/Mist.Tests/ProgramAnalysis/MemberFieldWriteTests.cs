@@ -4,6 +4,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
@@ -28,6 +29,9 @@ public sealed class MemberFieldWriteTests
     private readonly Method writesInPlace;
     private readonly Method replacesDeeper;
     private readonly Field deeper;
+    private readonly Property speed;
+    private readonly Method tune;
+    private readonly Method peek;
 
     public MemberFieldWriteTests()
     {
@@ -44,6 +48,15 @@ public sealed class MemberFieldWriteTests
         writesInPlace = g.F.Body(g.Car, "WritesInPlace", null, Run(Assign(Access(Access(Access(This(g.Car), g.In), g.Nested), g.F.Rpm), HandBuiltModel.Literal(g.F.Int32, 1L))));
         deeper = Hold(g.Inner, "Deeper", g.Car);
         replacesDeeper = g.F.Body(g.Inner, "ReplacesDeeper", null, Run(Assign(Access(This(g.Inner), deeper), New(g.Car))));
+        speed = new Property("Speed", g.F.Int32, DeclarationFragments.Public)
+        {
+            DeclaringType = g.F.Engine,
+            Getter = new PropertyAccessor { Body = HandBuiltModel.Block(new ReturnStatement(Access(This(g.F.Engine), g.F.Rpm), g.F.Int32)) },
+            Setter = new PropertyAccessor { Body = HandBuiltModel.Block(Run(Assign(Access(This(g.F.Engine), g.F.Rpm), HandBuiltModel.Literal(g.F.Int32, 3L)))) },
+        };
+        g.F.Engine.PropertiesList.Add(speed);
+        tune = Static("Tune", g.F.Void, Tiered("e", g.F.Engine, OwnershipKind.Borrowed));
+        peek = Static("Peek", g.F.Void, Tiered("e", g.F.Engine, OwnershipKind.Frozen));
     }
 
     private static readonly string[] MemberWriters =
@@ -245,6 +258,175 @@ public sealed class MemberFieldWriteTests
         var found = g.Diagnose(body, null);
         Assert.Equal(expected is null ? [] : [expected], found.Select(diagnostic => diagnostic.Number.Value));
         Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+    }
+
+    public static TheoryData<string> WritesThroughAWrapper =>
+    [
+        "a call through a cast", "a call through an as", "a call through an identity bang", "a call through a selection of two fields",
+        "a call through a selection with a fresh arm", "a call through a selection with a parameter arm", "a call through nested wrappers",
+        "a write below a cast", "a write below an identity bang", "a write below a selection", "a compound write below a cast",
+        "a compound write below a selection", "a borrowed argument through a selection", "a setter through a cast", "a setter through an identity bang",
+        "a cast on the outer step of a two-level path", "a cast on the inner step of a two-level path", "a store of an owned value below a cast",
+    ];
+
+    public static TheoryData<string> ReadsThroughAWrapper =>
+    [
+        "a read below a cast", "a reading call through an identity bang", "a getter through a selection", "a frozen argument through a cast",
+        "a frozen argument through a selection",
+    ];
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [MemberData(nameof(WritesThroughAWrapper))]
+    public void AWriteThroughAWrapperIsSummarizedAsTheSameWriteOfThePathItWraps(string form)
+    {
+        var (wrapped, plain, field) = Wrapping(form);
+
+        var use = new ThisTiers().FieldUses(g.F.Body(g.Car, "Wrapped", null, Run(wrapped)))[field];
+
+        Assert.True(use.HasFlag(FieldUse.Writes));
+        Assert.Equal(new ThisTiers().FieldUses(g.F.Body(g.Car, "Plain", null, Run(plain)))[field], use);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [MemberData(nameof(ReadsThroughAWrapper))]
+    public void AReadThroughAWrapperStaysARead(string form)
+    {
+        Assert.Equal(FieldUse.Reads, new ThisTiers().FieldUses(g.F.Body(g.Car, "Wrapped", null, Run(Wrapping(form).Wrapped)))[g.Spare]);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AWriteThroughASelectionOfTwoFieldsWritesBoth()
+    {
+        var uses = new ThisTiers().FieldUses(g.F.Body(g.Car, "Either", null, Run(CallOn(Select(Access(This(g.Car), g.Main), Access(This(g.Car), g.Spare)), g.F.Rev))));
+
+        Assert.True(uses[g.Main].HasFlag(FieldUse.Writes) && uses[g.Spare].HasFlag(FieldUse.Writes));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AWriteThroughACastOfAnotherFieldWritesThatFieldAlone()
+    {
+        var uses = new ThisTiers().FieldUses(g.F.Body(g.Car, "Other", null, Run(CallOn(Cast(Access(This(g.Car), g.Main)), g.F.Rev))));
+
+        Assert.True(uses[g.Main].HasFlag(FieldUse.Writes));
+        Assert.False(uses.ContainsKey(g.Spare));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("a local function")]
+    [InlineData("an extension member")]
+    [InlineData("a property setter")]
+    [InlineData("an indexer setter")]
+    [InlineData("a member of an owned struct")]
+    public void EveryKindOfMemberReportsAWriteThroughAWrapper(string member)
+    {
+        var edge = g.F.Margin.FieldsList[0];
+        var below = Assign(Access(Cast(Access(This(g.Car), g.Spare)), g.F.Rpm), HandBuiltModel.Literal(g.F.Int32, 1L));
+        var (uses, field) = member switch
+        {
+            "a local function" => (new ThisTiers().FieldUses(LocalFunction("L", Run(CallOn(Cast(Access(This(g.Car), g.Spare)), g.F.Rev)))), g.Spare),
+            "an extension member" => (new ThisTiers().FieldUses(Extension("CastRev", Run(CallOn(Cast(Access(Ref(block.Receiver!), g.Spare)), g.F.Rev)))), g.Spare),
+            "a property setter" => (new ThisTiers().SetterUses(new Property("Tuned", g.F.Int32, DeclarationFragments.Public)
+            {
+                DeclaringType = g.Car,
+                Setter = new PropertyAccessor { Body = HandBuiltModel.Block(Run(below)) },
+            }), g.Spare),
+            "an indexer setter" => (new ThisTiers().SetterUses(new Indexer(g.F.Int32, [Parameter("i", g.F.Int32, OwnershipKind.Unrestricted)], DeclarationFragments.Public)
+            {
+                DeclaringType = g.Car,
+                Setter = new PropertyAccessor { Body = HandBuiltModel.Block(Run(Assign(Access(Select(Access(This(g.Car), g.Main), Access(This(g.Car), g.Spare)), g.F.Rpm), HandBuiltModel.Literal(g.F.Int32, 1L)))) },
+            }), g.Spare),
+            _ => (new ThisTiers().FieldUses(g.F.Body(g.F.Margin, "Sneak", null, Run(CallOn(Cast(Access(This(g.F.Margin), edge)), g.F.Rev)))), edge),
+        };
+
+        Assert.True(uses.TryGetValue(field, out var use) && use.HasFlag(FieldUse.Writes));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("a call through a cast", "MIST0235")]
+    [InlineData("a call through an as", "MIST0235")]
+    [InlineData("a call through an identity bang", "MIST0235")]
+    [InlineData("a call through a selection of two fields", "MIST0235")]
+    [InlineData("a write below a cast", "MIST0235")]
+    [InlineData("a write below an identity bang", "MIST0235")]
+    [InlineData("a write below a selection", "MIST0235")]
+    [InlineData("a compound write below a cast", "MIST0235")]
+    [InlineData("a compound write below a selection", "MIST0235")]
+    [InlineData("a borrowed argument through a selection", "MIST0235")]
+    [InlineData("a setter through a cast", "MIST0235")]
+    [InlineData("a setter through an identity bang", "MIST0235")]
+    [InlineData("a read below a cast", null)]
+    [InlineData("a reading call through an identity bang", null)]
+    [InlineData("a getter through a selection", null)]
+    [InlineData("a frozen argument through a cast", null)]
+    [InlineData("a frozen argument through a selection", null)]
+    [InlineData("a call through a cast of another field", null)]
+    public void ACallOfAMemberThatWritesAFieldThroughAWrapperIsRefusedWhileTheFieldIsLentFrozen(string form, string? expected)
+    {
+        var c = Local("c", g.Car, OwnershipKind.Owned);
+        var f = Local("f", g.F.Engine, OwnershipKind.Frozen);
+        var member = g.F.Body(g.Car, "Wrapped", null, Run(form == "a call through a cast of another field" ? CallOn(Cast(Access(This(g.Car), g.Main)), g.F.Rev) : Wrapping(form).Wrapped));
+        var body = HandBuiltModel.Block(Declare(c, New(g.Car)), Declare(f, Access(Ref(c), g.Spare)), Run(CallOn(Ref(c), member, 37)), Run(Pass(g.Look, Ref(f))));
+        using var entered = g.Entered(block);
+
+        var found = g.Diagnose(body, null);
+        Assert.Equal(expected is null ? [] : [expected], found.Select(diagnostic => diagnostic.Number.Value));
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+    }
+
+    private (Expression Wrapped, Expression Plain, Field Field) Wrapping(string form)
+    {
+        var spare = Access(This(g.Car), g.Spare);
+        var plainSpare = Access(This(g.Car), g.Spare);
+        var one = HandBuiltModel.Literal(g.F.Int32, 1L);
+        return form switch
+        {
+            "a call through a cast" => (CallOn(Cast(spare), g.F.Rev), CallOn(plainSpare, g.F.Rev), g.Spare),
+            "a call through an as" => (CallOn(new AsExpression(HandBuiltModel.Node(), spare, g.F.Engine, AsConversionKind.Widening, null, g.F.Engine), g.F.Rev), CallOn(plainSpare, g.F.Rev), g.Spare),
+            "a call through an identity bang" => (CallOn(new ResultIdentityExpression(HandBuiltModel.Node(), spare), g.F.Rev), CallOn(plainSpare, g.F.Rev), g.Spare),
+            "a call through a selection of two fields" => (CallOn(Select(spare, Access(This(g.Car), g.Main)), g.F.Rev), CallOn(plainSpare, g.F.Rev), g.Spare),
+            "a call through a selection with a fresh arm" => (CallOn(Select(spare, New(g.F.Engine)), g.F.Rev), CallOn(plainSpare, g.F.Rev), g.Spare),
+            "a call through a selection with a parameter arm" => (CallOn(Select(spare, Ref(Local("e", g.F.Engine, OwnershipKind.Borrowed))), g.F.Rev), CallOn(plainSpare, g.F.Rev), g.Spare),
+            "a call through nested wrappers" => (CallOn(Cast(new ResultIdentityExpression(HandBuiltModel.Node(), spare)), g.F.Rev), CallOn(plainSpare, g.F.Rev), g.Spare),
+            "a write below a cast" => (Assign(Access(Cast(spare), g.F.Rpm), one), Assign(Access(plainSpare, g.F.Rpm), one), g.Spare),
+            "a write below an identity bang" => (Assign(Access(new ResultIdentityExpression(HandBuiltModel.Node(), spare), g.F.Rpm), one), Assign(Access(plainSpare, g.F.Rpm), one), g.Spare),
+            "a write below a selection" => (Assign(Access(Select(spare, Access(This(g.Car), g.Main)), g.F.Rpm), one), Assign(Access(plainSpare, g.F.Rpm), one), g.Spare),
+            "a compound write below a cast" => (Compound(Access(Cast(spare), g.F.Rpm)), Compound(Access(plainSpare, g.F.Rpm)), g.Spare),
+            "a compound write below a selection" => (Compound(Access(Select(spare, Access(This(g.Car), g.Main)), g.F.Rpm)), Compound(Access(plainSpare, g.F.Rpm)), g.Spare),
+            "a borrowed argument through a selection" => (Pass(tune, Select(spare, Access(This(g.Car), g.Main))), Pass(tune, plainSpare), g.Spare),
+            "a setter through a cast" => (Set(Cast(spare), speed), Set(plainSpare, speed), g.Spare),
+            "a setter through an identity bang" => (Set(new ResultIdentityExpression(HandBuiltModel.Node(), spare), speed), Set(plainSpare, speed), g.Spare),
+            "a cast on the outer step of a two-level path" => (CallOn(Access(Cast(Access(This(g.Car), g.In)), g.Nested), g.F.Rev), CallOn(Access(Access(This(g.Car), g.In), g.Nested), g.F.Rev), g.In),
+            "a cast on the inner step of a two-level path" => (CallOn(Cast(Access(Access(This(g.Car), g.In), g.Nested)), g.F.Rev), CallOn(Access(Access(This(g.Car), g.In), g.Nested), g.F.Rev), g.In),
+            "a store of an owned value below a cast" => (Assign(Access(Cast(Access(This(g.Car), g.In)), g.Nested), New(g.F.Engine)), Assign(Access(Access(This(g.Car), g.In), g.Nested), New(g.F.Engine)), g.In),
+            "a read below a cast" => (Access(Cast(spare), g.F.Rpm), plainSpare, g.Spare),
+            "a reading call through an identity bang" => (CallOn(new ResultIdentityExpression(HandBuiltModel.Node(), spare), g.Get), plainSpare, g.Spare),
+            "a getter through a selection" => (new MemberAccessExpression(HandBuiltModel.Node(), Select(spare, Access(This(g.Car), g.Main)), "Speed", g.F.Int32, member: new PropertyResult(speed, g.F.Engine, [])), plainSpare, g.Spare),
+            "a frozen argument through a cast" => (Pass(peek, Cast(spare)), plainSpare, g.Spare),
+            _ => (Pass(peek, Select(spare, Access(This(g.Car), g.Main))), plainSpare, g.Spare),
+        };
+    }
+
+    private static CastExpression Cast(Expression operand)
+    {
+        return new CastExpression(HandBuiltModel.Node(), operand, operand.Type, [], operand.Type);
+    }
+
+    private SwitchExpression Select(params Expression[] arms)
+    {
+        return new SwitchExpression(
+            HandBuiltModel.Node(), HandBuiltModel.Literal(g.F.Int32, 1L),
+            [.. arms.Select(arm => new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), g.F.Int32, null), null, arm))], arms[0].Type);
+    }
+
+    private CompoundAssignmentExpression Compound(Expression target)
+    {
+        return new CompoundAssignmentExpression(HandBuiltModel.Node(), target, BinaryOperatorKind.Add, HandBuiltModel.Literal(g.F.Int32, 5L), g.F.Int32, null, IncrementForm.None);
     }
 
     private static Method LocalFunction(string name, params Statement[] body)

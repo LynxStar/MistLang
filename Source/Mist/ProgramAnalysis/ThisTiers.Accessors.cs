@@ -136,4 +136,32 @@ internal sealed partial class ThisTiers
     {
         return !IsValue(Requirement.Unrefined(value.Type));
     }
+
+    /// <summary>
+    /// The places a path denotes, read as <see cref="IsOwnedPath(Expression, LocalVariable?, bool)"/> reads it: through an
+    /// identity <c>!</c>, a conversion that converts nothing and each value a selection selects, except where a value-typed
+    /// wrapper copies what it wraps, so a write through the path is a write to each place it may name.
+    /// </summary>
+    private static IEnumerable<Expression> Places(Expression path, bool shared)
+    {
+        if(path is ResultIdentityExpression identity)
+        {
+            return Places(identity.Operand, shared);
+        }
+
+        if(IsSelection(path, shared))
+        {
+            return OwnershipAnalyzer.Selected(path).Select(OwnershipAnalyzer.Unwrapped).SelectMany(leaf => Places(leaf, shared));
+        }
+
+        var operand = shared ? OwnershipAnalyzer.Unwrapped(path) : Through(path);
+        return ReferenceEquals(operand, path) ? [path] : Places(operand, shared);
+    }
+
+    private static IEnumerable<Expression> RootsOf(Expression place, LocalVariable? self, bool shared)
+    {
+        return place is MemberAccessExpression { Receiver: var holder } && !IsSelf(holder, self)
+            ? Places(holder, shared || Shares(holder)).SelectMany(denoted => RootsOf(denoted, self, shared || Shares(holder)))
+            : [place];
+    }
 }

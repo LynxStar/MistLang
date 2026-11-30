@@ -311,13 +311,19 @@ internal sealed partial class ThisTiers
         var replaced = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
         void wrote(Expression target, bool whole)
         {
-            var root = RootOf(target, receiver);
             _ = written.Add(target);
-            _ = written.Add(root);
-            if(whole || ReferenceEquals(root, target) || OwnedSlots.IsOwnedValue(target.Type))
+            foreach(var place in Places(target, Shares(target)))
             {
-                _ = replaced.Add(target);
-                _ = replaced.Add(root);
+                foreach(var root in RootsOf(place, receiver, Shares(target)))
+                {
+                    _ = written.Add(place);
+                    _ = written.Add(root);
+                    if(whole || ReferenceEquals(root, place) || OwnedSlots.IsOwnedValue(place.Type))
+                    {
+                        _ = replaced.Add(place);
+                        _ = replaced.Add(root);
+                    }
+                }
             }
         }
 
@@ -336,7 +342,7 @@ internal sealed partial class ThisTiers
 
         foreach(var path in lent.ToList())
         {
-            wrote(RootOf(path, receiver), whole: true);
+            wrote(path, whole: true);
         }
 
         var updated = BodyWalker.DescendantsAndSelf(body).OfType<CompoundAssignmentExpression>().Select(compound => compound.Target)
@@ -360,7 +366,7 @@ internal sealed partial class ThisTiers
             }
             else if(IsOwnedPath(holder, receiver))
             {
-                wrote(RootOf(holder, receiver), whole: true);
+                wrote(holder, whole: true);
             }
         }
 
@@ -500,11 +506,6 @@ internal sealed partial class ThisTiers
                 yield return path;
             }
         }
-    }
-
-    private static Expression RootOf(Expression path, LocalVariable? self)
-    {
-        return path is MemberAccessExpression { Receiver: var receiver } && !IsSelf(receiver, self) ? RootOf(receiver, self) : path;
     }
 
     private static bool LendsThis(object call, LocalVariable? receiver)

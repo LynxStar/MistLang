@@ -360,15 +360,9 @@ internal sealed partial class ThisTiers
 
         foreach(var (setter, holder) in targets.Select(Setting).OfType<(object, Expression?)>())
         {
-            if(holder is null || IsSelf(holder, receiver))
+            if(holder is null || IsReceiver(holder, receiver))
             {
                 Merge(found, SetterUses(setter));
-            }
-            else if(DenotesSelf(holder, receiver))
-            {
-                // A cast or identity bang of this counts only where it writes, here and in the field and call walks below: the
-                // spec does not decide whether a read through one meets a borrowed loan of the field, so such a read stays admitted.
-                Merge(found, SetterUses(setter).Where(use => use.Value.HasFlag(FieldUse.Writes)));
             }
             else if(IsOwnedPath(holder, receiver))
             {
@@ -382,17 +376,9 @@ internal sealed partial class ThisTiers
             {
                 Record(found, field, written.Contains(path), replaced.Contains(path));
             }
-            else if(node is MemberAccessExpression { Receiver: var holder, Member: FieldResult { Field: { Modifiers.IsStatic: false } reached } } && written.Contains(node) && DenotesSelf(holder, receiver))
-            {
-                Record(found, reached, writes: true, replaced.Contains(node));
-            }
             else if(node is InvocationExpression { Method: { Modifiers.IsStatic: false } callee } invocation && OnSelf(invocation, receiver) && Summarized(callee, declaring))
             {
                 Merge(found, FieldUses(callee));
-            }
-            else if(node is InvocationExpression { Method: { Modifiers.IsStatic: false } wrapped } call && ReceiverOf(call) is { } on && DenotesSelf(on, receiver) && Summarized(wrapped, declaring))
-            {
-                Merge(found, FieldUses(wrapped).Where(use => use.Value.HasFlag(FieldUse.Writes)));
             }
         }
 
@@ -452,14 +438,14 @@ internal sealed partial class ThisTiers
         return path switch
         {
             FieldReferenceExpression { Field: { Modifiers.IsStatic: false } field } => field,
-            MemberAccessExpression { Receiver: var holder, Member: FieldResult { Field: { Modifiers.IsStatic: false } field } } when IsSelf(holder, receiver) => field,
+            MemberAccessExpression { Receiver: var holder, Member: FieldResult { Field: { Modifiers.IsStatic: false } field } } when IsReceiver(holder, receiver) => field,
             _ => null,
         };
     }
 
     private static bool OnSelf(InvocationExpression invocation, LocalVariable? receiver)
     {
-        return ReceiverOf(invocation) is not { } on || IsSelf(on, receiver);
+        return ReceiverOf(invocation) is not { } on || IsReceiver(on, receiver);
     }
 
     /// <summary>

@@ -162,14 +162,19 @@ internal sealed partial class ThisTiers
 
     private static IEnumerable<Expression> RootsOf(Expression place, LocalVariable? self, bool shared)
     {
-        return place is MemberAccessExpression { Receiver: var holder } && !IsSelf(holder, self) && !DenotesSelf(holder, self)
+        return place is MemberAccessExpression { Receiver: var holder } && !IsReceiver(holder, self)
             ? Places(holder, shared || Shares(holder)).SelectMany(denoted => RootsOf(denoted, self, shared || Shares(holder)))
             : [place];
     }
 
-    private static bool DenotesSelf(Expression holder, LocalVariable? self)
+    /// <summary>
+    /// A conversion that converts nothing and an identity <c>!</c> make no new value (ownership-v3 Requirement 7.2), so a
+    /// holder wrapping the receiver is the receiver wherever <see cref="Places"/> resolves the wrapper, and a selection is
+    /// wherever one of its arms is.
+    /// </summary>
+    public static bool IsReceiver(Expression holder, LocalVariable? self)
     {
-        return !IsSelf(holder, self) && Places(holder, Shares(holder)).Any(place => IsSelf(place, self));
+        return Places(holder, Shares(holder)).Any(place => IsSelf(place, self));
     }
 
     private static void Merge(Dictionary<Field, FieldUse> found, IEnumerable<KeyValuePair<Field, FieldUse>> reached)

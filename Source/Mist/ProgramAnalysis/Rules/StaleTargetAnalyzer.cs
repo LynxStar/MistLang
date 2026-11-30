@@ -230,7 +230,7 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
             if(stored.Any(target => EndedValues.Names(OwnershipAnalyzer.Unwrapped(target), field))
                 || (node is LocalDeclarationStatement { Initializer: { } initializer } && OwnershipAnalyzer.Unwrapped(initializer) is ThisExpression)
                 || (node is AssignmentExpression { Target: var set } && Set(set) is { } property && Stores(tiers.SetterUses(property), field))
-                || (node is InvocationExpression { Method: { Modifiers.IsStatic: false } nested } invocation && ThisTiers.ReceiverOf(invocation) is null or ThisExpression
+                || (node is InvocationExpression { Method: { Modifiers.IsStatic: false } nested } invocation && (ThisTiers.ReceiverOf(invocation) is not { } on || ThisTiers.IsReceiver(on, null))
                     && (nested.Body is null || !ThisTiers.Summarized(nested, callee.DeclaringType) || Stores(tiers.FieldUses(nested), field)))
                 || (CallArguments.Of(node, OwnedSlots.Clones) ?? []).Any(pair => OwnershipAnalyzer.Unwrapped(pair.Argument) is var argument
                     && ((argument is ThisExpression && (pair.Taken.IsRef || pair.Taken.Ownership is OwnershipKind.Owned or OwnershipKind.Borrowed))
@@ -252,7 +252,7 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
     {
         return target switch
         {
-            MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult { Property: var property } } => property,
+            MemberAccessExpression { Receiver: var holder, Member: PropertyResult { Property: var property } } when ThisTiers.IsReceiver(holder, null) => property,
             PropertyReferenceExpression { Property: var property } => property,
             _ => null,
         };

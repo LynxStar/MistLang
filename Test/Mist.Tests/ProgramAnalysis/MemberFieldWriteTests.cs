@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.FieldLeaseFragments;
 using static Mist.Tests.Helpers.OwnedSlotFragments;
@@ -383,6 +384,7 @@ public sealed class MemberFieldWriteTests
     [
         "a call on a field of a cast of this", "a call on a field of an identity bang of this", "a write below a field of an identity bang of this",
         "a call on an identity bang of this", "a setter on a cast of this", "a call on a field of an identity bang of an extension receiver",
+        "a call on a cast of this of a member a base type declares", "a call on an identity bang of this of a member a base type declares",
     ];
 
     [Theory]
@@ -401,8 +403,15 @@ public sealed class MemberFieldWriteTests
     [InlineData("a call on an identity bang of this", "MIST0235")]
     [InlineData("a setter on a cast of this", "MIST0235")]
     [InlineData("a call on a field of an identity bang of an extension receiver", "MIST0235")]
+    [InlineData("a call on this of a member a base type declares", "MIST0235")]
+    [InlineData("a call on a cast of this of a member a base type declares", "MIST0235")]
+    [InlineData("a call on an identity bang of this of a member a base type declares", "MIST0235")]
     [InlineData("a read of a field of a cast of this", null)]
+    [InlineData("a read of a field of an identity bang of this", null)]
+    [InlineData("a read of a field of an identity bang of an extension receiver", null)]
     [InlineData("a reading call on an identity bang of this", null)]
+    [InlineData("a reading call on this of a member a base type declares", null)]
+    [InlineData("a reading call on a cast of this of a member a base type declares", null)]
     public void ACallOfAMemberThatWritesAFieldThroughAWrappedThisIsRefusedWhileTheFieldIsLentFrozen(string form, string? expected)
     {
         var c = Local("c", g.Car, OwnershipKind.Owned);
@@ -417,11 +426,13 @@ public sealed class MemberFieldWriteTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("a read of a field of this", "MIST0235")]
-    [InlineData("a read of a field of a cast of this", null)]
-    [InlineData("a read of a field of an identity bang of this", null)]
-    [InlineData("a reading call on an identity bang of this", null)]
-    public void AReadThroughAWrappedThisStaysAdmittedBesideABorrowedLoanOfTheField(string form, string? expected)
+    [InlineData("a read of a field of this")]
+    [InlineData("a read of a field of a cast of this")]
+    [InlineData("a read of a field of an identity bang of this")]
+    [InlineData("a reading call on an identity bang of this")]
+    [InlineData("a read of a field of an extension receiver")]
+    [InlineData("a read of a field of an identity bang of an extension receiver")]
+    public void AReadThroughAWrappedThisIsRefusedBesideABorrowedLoanOfTheFieldAsAReadThroughThisIs(string form)
     {
         var c = Local("c", g.Car, OwnershipKind.Owned);
         var b = Local("b", g.F.Engine, OwnershipKind.Borrowed);
@@ -430,14 +441,42 @@ public sealed class MemberFieldWriteTests
         using var entered = g.Entered(block);
 
         var found = g.Diagnose(body, null);
-        Assert.Equal(expected is null ? [] : [expected], found.Select(diagnostic => diagnostic.Number.Value));
-        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+        Assert.Equal("MIST0235", Assert.Single(found).Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(found[0].Location).Offset);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("a call on this of a member a base type declares")]
+    [InlineData("a call on a cast of this of a member a base type declares")]
+    [InlineData("a call on an identity bang of this of a member a base type declares")]
+    public void ACallThroughAWrappedThisOfAMemberABaseTypeDeclaresWritesEveryOwnedField(string form)
+    {
+        var uses = new ThisTiers().FieldUses(WrappedThis(form));
+
+        Field[] owned = [g.Spare, g.Main, g.In];
+        Assert.All(owned, field => Assert.True(uses.TryGetValue(field, out var use) && use.HasFlag(FieldUse.Writes)));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void ACallOnACastOfAStructFieldWritesACopyAndNotTheField(bool cast, bool writes)
+    {
+        var gauge = Hold(g.Car, "Gauge", g.F.Margin);
+        var tick = g.F.Method(g.F.Margin, "Tick", ThisTier.Borrowed);
+        var field = Access(This(g.Car), gauge);
+
+        var use = new ThisTiers().FieldUses(g.F.Body(g.Car, "Ticks", null, Run(CallOn(cast ? Cast(field) : field, tick))))[gauge];
+
+        Assert.Equal(writes, use.HasFlag(FieldUse.Writes));
     }
 
     private Method WrappedThis(string form)
     {
         var bang = new ResultIdentityExpression(HandBuiltModel.Node(), This(g.Car));
-        var reader = g.F.Body(g.Car, "Reader", null, Run(Access(Access(This(g.Car), g.Spare), g.F.Rpm)));
+        var plainReader = g.F.Body(g.Car, "Reader", null, Run(Access(Access(This(g.Car), g.Spare), g.F.Rpm)));
         return form switch
         {
             "a call on a field of a cast of this" => g.F.Body(g.Car, "CastSelf", null, Run(CallOn(Access(Cast(This(g.Car)), g.Spare), g.F.Rev))),
@@ -447,11 +486,36 @@ public sealed class MemberFieldWriteTests
             "a setter on a cast of this" => g.F.Body(g.Car, "CastSet", null, Run(Set(Cast(This(g.Car)), g.SetsSpare))),
             "a call on a field of an identity bang of an extension receiver" => Extension(
                 "BangReceiver", Run(CallOn(Access(new ResultIdentityExpression(HandBuiltModel.Node(), Ref(block.Receiver!)), g.Spare), g.F.Rev))),
-            "a read of a field of this" => reader,
+            "a read of a field of this" => plainReader,
             "a read of a field of a cast of this" => g.F.Body(g.Car, "CastRead", null, Run(Access(Access(Cast(This(g.Car)), g.Spare), g.F.Rpm))),
             "a read of a field of an identity bang of this" => g.F.Body(g.Car, "BangRead", null, Run(Access(Access(bang, g.Spare), g.F.Rpm))),
-            _ => g.F.Body(g.Car, "BangReader", null, Run(CallOn(bang, reader))),
+            "a read of a field of an extension receiver" => reader,
+            "a read of a field of an identity bang of an extension receiver" => Extension(
+                "BangReads", Run(Access(Access(new ResultIdentityExpression(HandBuiltModel.Node(), Ref(block.Receiver!)), g.Spare), g.F.Rpm))),
+            "a call on this of a member a base type declares" => g.F.Body(g.Car, "Plain", null, Run(CallOn(This(g.Car), Inherited(writes: true)))),
+            "a call on a cast of this of a member a base type declares" => g.F.Body(g.Car, "CastBase", null, Run(CallOn(Upcast(), Inherited(writes: true)))),
+            "a call on an identity bang of this of a member a base type declares" => g.F.Body(g.Car, "BangBase", null, Run(CallOn(bang, Inherited(writes: true)))),
+            "a reading call on this of a member a base type declares" => g.F.Body(g.Car, "PlainRead", null, Run(CallOn(This(g.Car), Inherited(writes: false)))),
+            "a reading call on a cast of this of a member a base type declares" => g.F.Body(g.Car, "CastBaseRead", null, Run(CallOn(Upcast(), Inherited(writes: false)))),
+            _ => g.F.Body(g.Car, "BangReader", null, Run(CallOn(bang, plainReader))),
         };
+    }
+
+    private Method Inherited(bool writes)
+    {
+        return g.F.Method(Parent(), writes ? "BaseMember" : "BaseRead", writes ? ThisTier.Borrowed : ThisTier.ReadonlyRef);
+    }
+
+    private CastExpression Upcast()
+    {
+        return new CastExpression(HandBuiltModel.Node(), This(g.Car), Parent(), [], Parent());
+    }
+
+    private ClassType Parent()
+    {
+        var parent = g.Car.BaseType as ClassType ?? Class("Base", new MemberModifiers { IsOwned = true });
+        g.Car.BaseType = parent;
+        return parent;
     }
 
     private (Expression Wrapped, Expression Plain, Field Field) Wrapping(string form)

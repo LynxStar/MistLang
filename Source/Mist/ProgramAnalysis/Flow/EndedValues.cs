@@ -348,9 +348,9 @@ internal static class EndedValues
         return OwnershipAnalyzer.Unwrapped(target) switch
         {
             FieldReferenceExpression reference => ReferenceEquals(reference.Field, storage),
-            MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => ReferenceEquals(found.Field, storage),
+            MemberAccessExpression { Receiver: var holder, Member: FieldResult found } when ThisTiers.Through(holder) is ThisExpression => ReferenceEquals(found.Field, storage),
             PropertyReferenceExpression reference => ReferenceEquals(reference.Property, storage),
-            MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult found } => ReferenceEquals(found.Property, storage),
+            MemberAccessExpression { Receiver: var holder, Member: PropertyResult found } when ThisTiers.Through(holder) is ThisExpression => ReferenceEquals(found.Property, storage),
             _ => false,
         };
     }

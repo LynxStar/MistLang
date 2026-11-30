@@ -13,7 +13,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// An assignment finds its location before it evaluates its value (ownership-v3 Requirement 8.5 keeps <c>=</c> target
 /// first), so a value that replaces an owned value the target is reached through leaves the store going into an ended
 /// object (<see cref="ExchangeDecision.Stale"/>). What the value writes is read from the value itself and from each callee's
-/// declared field uses, never from a callee's callees, as no rule walks a call graph: a receiver has the fields its member
+/// declared field uses, never by walking into a callee's callees, as no rule walks a call graph: a receiver has the fields its member
 /// writes replaced, or only what lies below one its member's own body never stores whole, an extension receiver taken at
 /// borrowed is an object borrow, an argument lent by location may be replaced whole, an object borrow may have anything
 /// below it replaced, and a local function writes what its own body writes. This analyzer also reports the endings the
@@ -165,7 +165,7 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
                     else
                     {
                         writes.AddRange(tiers.FieldUses(callee).Where(use => use.Value.HasFlag(FieldUse.Writes))
-                            .Select(use => new WrittenPath(receiver, use.Key, Inclusive: Replaces(callee.Body, use.Key, tiers), $"'{callee.Name}'")));
+                            .Select(use => new WrittenPath(receiver, use.Key, Inclusive: Replaces(callee, use.Key, tiers), $"'{callee.Name}'")));
                     }
 
                     break;
@@ -215,9 +215,9 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
                 .Select(use => new WrittenPath(receiver, use.Key, Inclusive: true, $"the setter of '{property.Name}'"));
     }
 
-    internal static bool Replaces(object body, Field field, ThisTiers tiers)
+    internal static bool Replaces(Method callee, Field field, ThisTiers tiers)
     {
-        foreach(var node in BodyWalker.DescendantsAndSelf(body))
+        foreach(var node in BodyWalker.DescendantsAndSelf(callee.Body!))
         {
             IEnumerable<Expression> stored = node switch
             {
@@ -229,8 +229,9 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
 
             if(stored.Any(target => EndedValues.Names(OwnershipAnalyzer.Unwrapped(target), field))
                 || (node is LocalDeclarationStatement { Initializer: { } initializer } && OwnershipAnalyzer.Unwrapped(initializer) is ThisExpression)
-                || (node is AssignmentExpression { Target: var set } && Set(set) is { } property && tiers.SetterUses(property).ContainsKey(field))
-                || (node is InvocationExpression { Method.Modifiers.IsStatic: false } invocation && ThisTiers.ReceiverOf(invocation) is null or ThisExpression)
+                || (node is AssignmentExpression { Target: var set } && Set(set) is { } property && Stores(tiers.SetterUses(property), field))
+                || (node is InvocationExpression { Method: { Modifiers.IsStatic: false } nested } invocation && (ThisTiers.ReceiverOf(invocation) is not { } on || ThisTiers.IsReceiver(on, null))
+                    && (nested.Body is null || !ThisTiers.Summarized(nested, callee.DeclaringType) || Stores(tiers.FieldUses(nested), field)))
                 || (CallArguments.Of(node, OwnedSlots.Clones) ?? []).Any(pair => OwnershipAnalyzer.Unwrapped(pair.Argument) is var argument
                     && ((argument is ThisExpression && (pair.Taken.IsRef || pair.Taken.Ownership is OwnershipKind.Owned or OwnershipKind.Borrowed))
                         || (EndedValues.Names(argument, field) && (pair.Taken is { IsRef: true, IsReadonly: false } || pair.Taken.Ownership is OwnershipKind.Owned)))))
@@ -242,11 +243,16 @@ internal sealed class StaleTargetAnalyzer : IProgramAnalyzer
         return false;
     }
 
+    private static bool Stores(IReadOnlyDictionary<Field, FieldUse> uses, Field field)
+    {
+        return uses.TryGetValue(field, out var use) && use.HasFlag(FieldUse.Replaces);
+    }
+
     private static Property? Set(Expression target)
     {
         return target switch
         {
-            MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult { Property: var property } } => property,
+            MemberAccessExpression { Receiver: var holder, Member: PropertyResult { Property: var property } } when ThisTiers.IsReceiver(holder, null) => property,
             PropertyReferenceExpression { Property: var property } => property,
             _ => null,
         };

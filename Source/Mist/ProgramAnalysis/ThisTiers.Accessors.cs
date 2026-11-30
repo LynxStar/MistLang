@@ -4,6 +4,8 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis;
@@ -135,5 +137,63 @@ internal sealed partial class ThisTiers
     internal static bool Shares(Expression value)
     {
         return !IsValue(Requirement.Unrefined(value.Type));
+    }
+
+    /// <summary>
+    /// The places a path denotes, read as <see cref="IsOwnedPath(Expression, LocalVariable?, bool)"/> reads it: through an
+    /// identity <c>!</c>, a conversion that converts nothing and each value a selection selects, except where a value-typed
+    /// wrapper copies what it wraps, so a write through the path is a write to each place it may name.
+    /// </summary>
+    private static IEnumerable<Expression> Places(Expression path, bool shared)
+    {
+        if(path is ResultIdentityExpression identity)
+        {
+            return Places(identity.Operand, shared);
+        }
+
+        if(IsSelection(path, shared))
+        {
+            return OwnershipAnalyzer.Selected(path).Select(OwnershipAnalyzer.Unwrapped).SelectMany(leaf => Places(leaf, shared));
+        }
+
+        var operand = shared ? OwnershipAnalyzer.Unwrapped(path) : Through(path);
+        return ReferenceEquals(operand, path) ? [path] : Places(operand, shared);
+    }
+
+    private static IEnumerable<Expression> RootsOf(Expression place, LocalVariable? self, bool shared)
+    {
+        return place is MemberAccessExpression { Receiver: var holder } && !IsReceiver(holder, self)
+            ? Places(holder, shared || Shares(holder)).SelectMany(denoted => RootsOf(denoted, self, shared || Shares(holder)))
+            : [place];
+    }
+
+    /// <summary>
+    /// A conversion that converts nothing and an identity <c>!</c> make no new value (ownership-v3 Requirement 7.2), so a
+    /// holder wrapping the receiver is the receiver wherever <see cref="Places"/> resolves the wrapper, and a selection is
+    /// wherever one of its arms is.
+    /// </summary>
+    public static bool IsReceiver(Expression holder, LocalVariable? self)
+    {
+        return Places(holder, Shares(holder)).Any(place => IsSelf(place, self));
+    }
+
+    private static void Merge(Dictionary<Field, FieldUse> found, IEnumerable<KeyValuePair<Field, FieldUse>> reached)
+    {
+        foreach(var (field, use) in reached)
+        {
+            found[field] = found.TryGetValue(field, out var known) ? known | use : use;
+        }
+    }
+
+    private static (object Setter, Expression? Holder)? Setting(Expression target)
+    {
+        return target switch
+        {
+            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false, Setter: not null } property }, Receiver: var holder } => (property, holder),
+            PropertyReferenceExpression { Property: { Modifiers.IsStatic: false, Setter: not null } property } => (property, null),
+            IndexExpression { Indexer: { Setter: not null } indexer, Receiver: var holder } => (indexer, holder),
+            ExtensionPropertyAccessExpression { Property: { Setter: not null } property, Receiver: var holder } => (property, holder),
+            _ => null,
+        };
     }
 }

@@ -311,13 +311,19 @@ internal sealed partial class ThisTiers
         var replaced = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
         void wrote(Expression target, bool whole)
         {
-            var root = RootOf(target, receiver);
             _ = written.Add(target);
-            _ = written.Add(root);
-            if(whole || ReferenceEquals(root, target) || OwnedSlots.IsOwnedValue(target.Type))
+            foreach(var place in Places(target, Shares(target)))
             {
-                _ = replaced.Add(target);
-                _ = replaced.Add(root);
+                foreach(var root in RootsOf(place, receiver, Shares(target)))
+                {
+                    _ = written.Add(place);
+                    _ = written.Add(root);
+                    if(whole || ReferenceEquals(root, place) || OwnedSlots.IsOwnedValue(place.Type))
+                    {
+                        _ = replaced.Add(place);
+                        _ = replaced.Add(root);
+                    }
+                }
             }
         }
 
@@ -336,7 +342,7 @@ internal sealed partial class ThisTiers
 
         foreach(var path in lent.ToList())
         {
-            wrote(RootOf(path, receiver), whole: true);
+            wrote(path, whole: true);
         }
 
         var updated = BodyWalker.DescendantsAndSelf(body).OfType<CompoundAssignmentExpression>().Select(compound => compound.Target)
@@ -354,13 +360,13 @@ internal sealed partial class ThisTiers
 
         foreach(var (setter, holder) in targets.Select(Setting).OfType<(object, Expression?)>())
         {
-            if(holder is null || IsSelf(holder, receiver))
+            if(holder is null || IsReceiver(holder, receiver))
             {
                 Merge(found, SetterUses(setter));
             }
             else if(IsOwnedPath(holder, receiver))
             {
-                wrote(RootOf(holder, receiver), whole: true);
+                wrote(holder, whole: true);
             }
         }
 
@@ -398,26 +404,6 @@ internal sealed partial class ThisTiers
         return found;
     }
 
-    private static void Merge(Dictionary<Field, FieldUse> found, IReadOnlyDictionary<Field, FieldUse> reached)
-    {
-        foreach(var (field, use) in reached)
-        {
-            found[field] = found.TryGetValue(field, out var known) ? known | use : use;
-        }
-    }
-
-    private static (object Setter, Expression? Holder)? Setting(Expression target)
-    {
-        return target switch
-        {
-            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false, Setter: not null } property }, Receiver: var holder } => (property, holder),
-            PropertyReferenceExpression { Property: { Modifiers.IsStatic: false, Setter: not null } property } => (property, null),
-            IndexExpression { Indexer: { Setter: not null } indexer, Receiver: var holder } => (indexer, holder),
-            ExtensionPropertyAccessExpression { Property: { Setter: not null } property, Receiver: var holder } => (property, holder),
-            _ => null,
-        };
-    }
-
     /// <summary>
     /// A body that lends <c>this</c> at borrowed or more, binds it to a local, or calls a member of <c>this</c> that another type
     /// declares can replace any owned field through a path this walk does not follow, so every owned field counts as written.
@@ -452,14 +438,14 @@ internal sealed partial class ThisTiers
         return path switch
         {
             FieldReferenceExpression { Field: { Modifiers.IsStatic: false } field } => field,
-            MemberAccessExpression { Receiver: var holder, Member: FieldResult { Field: { Modifiers.IsStatic: false } field } } when IsSelf(holder, receiver) => field,
+            MemberAccessExpression { Receiver: var holder, Member: FieldResult { Field: { Modifiers.IsStatic: false } field } } when IsReceiver(holder, receiver) => field,
             _ => null,
         };
     }
 
     private static bool OnSelf(InvocationExpression invocation, LocalVariable? receiver)
     {
-        return ReceiverOf(invocation) is not { } on || IsSelf(on, receiver);
+        return ReceiverOf(invocation) is not { } on || IsReceiver(on, receiver);
     }
 
     /// <summary>
@@ -467,7 +453,7 @@ internal sealed partial class ThisTiers
     /// a member of an extension block, whose receiver is the caller's. A member another type declares is counted whole by
     /// <see cref="ReachesThisWhole"/>.
     /// </summary>
-    private static bool Summarized(Method callee, MemberType? declaring)
+    internal static bool Summarized(Method callee, MemberType? declaring)
     {
         return ReferenceEquals(callee.DeclaringType, declaring) || (callee.SourceDeclaration ?? callee) is { DeclaringBlock: not null, Body: not null }
             || callee is { DeclaringType: null, DeclaringBlock: null, Body: not null };
@@ -500,11 +486,6 @@ internal sealed partial class ThisTiers
                 yield return path;
             }
         }
-    }
-
-    private static Expression RootOf(Expression path, LocalVariable? self)
-    {
-        return path is MemberAccessExpression { Receiver: var receiver } && !IsSelf(receiver, self) ? RootOf(receiver, self) : path;
     }
 
     private static bool LendsThis(object call, LocalVariable? receiver)

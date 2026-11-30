@@ -200,6 +200,79 @@ public sealed class StaleTargetTests
         Assert.Equal("MIST0587", Assert.Single(Stale(aliased)).Number.Value);
     }
 
+    [Theory]
+    [InlineData("a setter on this that writes below the field", false)]
+    [InlineData("a setter on this that writes below a cast of the field", false)]
+    [InlineData("a write below the field beside a call on this that writes nothing", false)]
+    [InlineData("a write below an identity bang of the field beside a call on this that writes nothing", false)]
+    [InlineData("a setter on this that stores the field", true)]
+    [InlineData("a call on this that stores the field", true)]
+    public void ACalleeReplacesAFieldThroughTheMembersItCallsOnThisOnlyWhereTheirOwnFieldUsesReplaceIt(string callee, bool refused)
+    {
+        var member = f.Body(session, "Stale", null, Run(Assign(Access(Access(This(session), next), count), CallOn(This(session), Callee(callee)))));
+
+        Assert.Equal(refused ? ["MIST0587"] : [], Stale(member).Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    private Method Callee(string callee)
+    {
+        var one = HandBuiltModel.Literal(f.Int32, 1);
+        var below = Access(Access(This(session), next), count);
+        var cast = Access(new CastExpression(HandBuiltModel.Node(), Access(This(session), next), session, [], session), count);
+        var bang = Access(new ResultIdentityExpression(HandBuiltModel.Node(), Access(This(session), next)), count);
+        return callee switch
+        {
+            "a setter on this that writes below the field" => Returning("SetBelow", Run(Assign(Setting("Below", Assign(below, one)), one))),
+            "a setter on this that writes below a cast of the field" => Returning("SetCast", Run(Assign(Setting("Cast", Assign(cast, one)), one))),
+            "a write below the field beside a call on this that writes nothing" => Returning("Direct", Run(Assign(below, one)), Run(CallOn(This(session), Returning("Nop")))),
+            "a write below an identity bang of the field beside a call on this that writes nothing" => Returning("BangDirect", Run(Assign(bang, one)), Run(CallOn(This(session), Returning("Nop")))),
+            "a setter on this that stores the field" => Returning("SetNext", Run(Assign(Setting("Next", Assign(Access(This(session), next), New(session))), one))),
+            _ => Returning("Via", Run(CallOn(This(session), refresh))),
+        };
+    }
+
+    [Theory]
+    [InlineData("a store of the field through an identity bang of this", true)]
+    [InlineData("a store of the field through a cast of this", true)]
+    [InlineData("a setter on an identity bang of this that stores the field", true)]
+    [InlineData("a call on an identity bang of this that stores the field", true)]
+    [InlineData("a write below the field through an identity bang of this", false)]
+    [InlineData("a call on an identity bang of this that writes nothing", false)]
+    public void ACalleeReplacesAFieldThroughACastOrIdentityBangOfThisAsItDoesThroughThis(string callee, bool refused)
+    {
+        var member = f.Body(session, "Stale", null, Run(Assign(Access(Access(This(session), next), count), CallOn(This(session), Wrapped(callee)))));
+
+        Assert.Equal(refused ? ["MIST0587"] : [], Stale(member).Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    private Method Wrapped(string callee)
+    {
+        var one = HandBuiltModel.Literal(f.Int32, 1);
+        var bang = new ResultIdentityExpression(HandBuiltModel.Node(), This(session));
+        return callee switch
+        {
+            "a store of the field through an identity bang of this" => Returning("BangStore", Run(Assign(Access(bang, next), New(session)))),
+            "a store of the field through a cast of this" => Returning(
+                "CastStore", Run(Assign(Access(new CastExpression(HandBuiltModel.Node(), This(session), session, [], session), next), New(session)))),
+            "a setter on an identity bang of this that stores the field" => Returning("BangSet", Run(Assign(Setting("BangNext", Assign(Access(This(session), next), New(session)), bang), one))),
+            "a call on an identity bang of this that stores the field" => Returning("BangVia", Run(CallOn(bang, refresh))),
+            "a write below the field through an identity bang of this" => Returning("BangBelow", Run(Assign(Access(Access(bang, next), count), one))),
+            _ => Returning("BangNop", Run(CallOn(bang, Returning("Nop")))),
+        };
+    }
+
+    private MemberAccessExpression Setting(string name, Expression write, Expression? holder = null)
+    {
+        var property = new Property(name, f.Int32, DeclarationFragments.Public)
+        {
+            DeclaringType = session,
+            Getter = new PropertyAccessor { Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(f.Int32, 0), f.Int32)) },
+            Setter = new PropertyAccessor { Body = HandBuiltModel.Block(Run(write)) },
+        };
+        session.PropertiesList.Add(property);
+        return new MemberAccessExpression(HandBuiltModel.Node(), holder ?? This(session), name, f.Int32, member: new PropertyResult(property, session, []));
+    }
+
     [Fact]
     public void AnExtensionMemberTakingItsReceiverAtBorrowedMayReplaceAnythingBelowIt()
     {

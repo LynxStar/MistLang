@@ -12,11 +12,6 @@ using Model = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Tests.Construction;
 
-/// <summary>
-/// A file with no file-scoped namespace takes its namespace from its folder relative to the
-/// project folder (inferred-namespaces Requirement 3.2-3.6). Only string paths are handed in; no
-/// file is read.
-/// </summary>
 [Trait("Tier", "2")]
 public sealed class InferredNamespaceFolderTests
 {
@@ -40,11 +35,6 @@ public sealed class InferredNamespaceFolderTests
         Assert.Equal([expected], f.Model.Namespaces.Keys);
     }
 
-    /// <summary>
-    /// The path is spelled with the platform's alternate separator after a natively spelled
-    /// project folder. On Windows that is '/' against '\'; where the two separators coincide this
-    /// repeats the nested row above.
-    /// </summary>
     [Fact]
     public void AlternateSeparatorsInTheSourcePathBecomeDots()
     {
@@ -83,7 +73,6 @@ public sealed class InferredNamespaceFolderTests
             _ = Model.AddSelfAssembly("Test");
         }
 
-        /// <summary>Builds a file holding one top-level class, <c>Value</c>, and no namespace declaration.</summary>
         public (string Namespace, DeclaredType Type) Build(string path, string projectFolder)
         {
             var ast = new CompilationUnitNode

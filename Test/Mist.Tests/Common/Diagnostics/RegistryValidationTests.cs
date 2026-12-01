@@ -1,3 +1,4 @@
+using System.Reflection;
 using Mist.Common.Diagnostics;
 
 namespace Mist.Tests.Common.Diagnostics;
@@ -38,6 +39,21 @@ public sealed class RegistryValidationTests
             Assert.True(Enum.IsDefined(descriptor.Category));
             Assert.True(Enum.IsDefined(descriptor.Policy));
         });
+    }
+
+    [Fact]
+    public void TheIndexListsEveryClassThatDeclaresADescriptor()
+    {
+        var declaring = typeof(DiagnosticRegistry).Assembly.GetTypes()
+            .Where(type => type.Namespace == typeof(DiagnosticRegistry).Namespace && type.IsClass)
+            .Where(type => type.GetFields(BindingFlags.Public | BindingFlags.Static)
+                .Any(field => field.IsInitOnly && field.FieldType == typeof(MistDiagnostic)))
+            .Select(type => type.FullName)
+            .Order(StringComparer.Ordinal);
+
+        var indexed = DiagnosticRegistry.Index.Entries.Select(entry => entry.DeclaringType.FullName).Distinct();
+
+        Assert.Equal(declaring, indexed);
     }
 
     [Fact]

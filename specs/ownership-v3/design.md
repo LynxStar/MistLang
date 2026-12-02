@@ -414,7 +414,7 @@ parameter. "Refused" means a compile error under the requirement named.
 | `BreakStatement` | | an early exit from every scope it leaves |
 | `LocalFunctionStatement` | | none where declared. Its body is walked as its own graph, with its own level on `this`; a capture of an owned local or a Lease is refused (Requirement 2.5) |
 | `UnsupportedStatement` | | none |
-| `TypeTestPattern` | | with a name, over a place: a Grant to it from the scrutinee, at the Tier Requirement 10.1 gives. With a name, over a temporary: the name takes the temporary and owns it (Requirement 10.2). With `owned`: Move of the scrutinee at the match, into the name or, with no name, into the pattern's scope (Requirement 10.3). An owned name's value ends where the pattern's scope ends. With neither `owned` nor a name: nothing beyond the Read of the test |
+| `TypeTestPattern` | | with a name, over a place: a Grant to it from the scrutinee, at the Tier Requirement 10.1 gives. With a name, over a temporary: the name takes the temporary and owns it (Requirement 10.2). With `owned`: Move of the scrutinee at the match, into the name (Requirement 10.3); the binder refuses one that names no variable. An owned name's value ends where the pattern's scope ends. With neither `owned` nor a name: nothing beyond the Read of the test |
 | `CatchAllPattern` | | with a name: as a `TypeTestPattern` with a name. A discard: none |
 | `PropertyPattern`, `PropertySubpattern` | | each member read is a field Read or a getter call on the scrutinee. A subpattern that binds an Owned_Value member is refused (Requirement 10.4). A name for the whole scrutinee: as a `TypeTestPattern` with a name |
 | `TuplePattern`, `ListPattern`, `ListPatternElement` | | each element read is a Read or an accessor call on the scrutinee. A list pattern first reads the length, and a slice element calls the slicing member. An element that tests and binds nothing is not read. An element pattern that binds an Owned_Value is refused (Requirement 10.4). A `TuplePattern` written `owned` moves the scrutinee as a `TypeTestPattern` does, and its name for the whole scrutinee is as a `TypeTestPattern`'s name |
@@ -489,7 +489,7 @@ graph now see the same steps in the same order.
 | a `SwitchArm` | on the path that reaches the arm, before any step of its pattern | the Read of that arm's test. Each arm tests the scrutinee again, so a scrutinee an earlier arm moved is refused here. An arm whose pattern is a discard tests nothing and makes no Read, so it may follow an arm that moved the scrutinee |
 | a `ListPattern` | before the steps of its elements | the read of the length |
 | a `PropertySubpattern`, an element of a `TuplePattern`, a `ListPatternElement` that tests or binds something | before the steps of the pattern it holds | the member read: a field Read or an accessor call on the scrutinee; for a slice, the call of the slicing member |
-| a pattern written `owned`, named or not | on its matched path, before its `Bind` if it has one | the Move of the scrutinee (Requirement 10.3) |
+| a pattern written `owned` | on its matched path, before its `Bind` | the Move of the scrutinee (Requirement 10.3) |
 | a `CompoundAssignmentExpression` | after the steps of its target's parts, before its value's | for a Copyable_Value target, the Read of the target. For an Owned_Value target, nothing: the operator's use of it is made when the operator runs |
 | a `WithBlockStatement` | after its value's steps, before its binding's `Introduce` | the installation |
 | a `ForEachStatement` | after its collection's steps, before the first iteration | the `GetEnumerator()` call. The `MoveNext` and `Current` calls of each iteration are on that iteration's `Introduce` |
@@ -536,9 +536,8 @@ A Place has a state from the step that makes it to its End, and none before or a
   `while (k) { Sink(new Gauge(1)); }` makes a new temporary;
 - an End removes the state. The tables above name what is dropped there, the untaken temporaries.
   The state of every temporary of the expression is removed with them, taken or not, and so is
-  the state of a name whose value was moved on. What a pattern written `owned` with no name moved
-  ends where the names of its pattern end. An End the state table refuses, because a Grant is
-  outstanding, is reported and removes the state too;
+  the state of a name whose value was moved on. An End the state table refuses, because a Grant
+  is outstanding, is reported and removes the state too;
 - so a second End finds no state and does nothing. A Place that has a state on only some of the
   paths into a join keeps it: the other paths never made it, as `a && F(new Gauge(1))` makes no
   `Gauge` when `a` is false.
@@ -1023,7 +1022,8 @@ where the text forced a guess. None changes a ruling:
 - a member of a .NET struct that .NET declares `readonly` only reads the field it is called on, and
   so does any call on a reference held in a field (21.4);
 - a lambda or a local function that uses `this`, made into a function value, captures `this` (21.6);
-- `x is owned T` with no name moves `x`, and the value ends with the pattern's scope (10.3);
+- `x is owned T` names its variable: with none, the binder refuses it, as the first
+  implementation did (10.3);
 - an assignment of an owned value, used as an operand, stands for its target (the node table);
 - a task is bound by a declaration whose whole initializer is the call (12.5);
 - a linear value inside a union is not passed to .NET either, and a tuple element is not moved out

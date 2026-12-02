@@ -600,8 +600,8 @@ it, so that testing never consumes by accident.
 3. WHEN the pattern is written `x is owned T name`, THE Compiler SHALL move `x` into `name` on a match.
    `x` is consumed in the matching branch, and `name` is owned. `x` SHALL be an owned local, an owned
    parameter or a temporary. A field is refused under Requirement 9.1. The move is made at the match.
-   Written with no name, `x is owned T` moves `x` the same way, and the value ends where the
-   pattern's scope ends.
+   A pattern written `owned` SHALL name its variable: `x is owned T`, with no name or with a
+   discard, gives the moved value nowhere to go and is a compile error.
    Where a further condition then fails, the branch does not run, and `name` ends with its value at
    the end of the condition.
 4. IF a property, positional or `var` subpattern binds an Owned_Value member, THEN THE Compiler SHALL

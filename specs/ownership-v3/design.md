@@ -531,7 +531,8 @@ A Place has a state from the step that makes it to its End, and none before or a
 
 - it starts Live at the step that makes it: a local at its `Declare` or its `Introduce`, a pattern
   name at its `Bind`, a parameter and `this` where the first root starts, a temporary at the step
-  of the expression that yields it. Whatever state reached that step for the same Place is
+  of the expression that yields it, which for a `NewExpression` with initializer entries is its
+  `Run`. Whatever state reached that step for the same Place is
   replaced. Round a loop's back edge that is the last iteration's, which is over: each pass of
   `while (k) { Sink(new Gauge(1)); }` makes a new temporary;
 - an End removes the state. The tables above name what is dropped there, the untaken temporaries.
@@ -665,7 +666,8 @@ Where the holder's Tier is the reason and the catalogue has a narrower diagnosti
 that one is used: a Write through a `frozen` or `readonly ref` Lease is `WriteThroughReadingLease`,
 a Move from a Lease name, which is a store, a `return` or a pass to where it could be kept, is
 `LentReferenceEscapes`, and a Move out of a field is `MoveOutOfOwningSlot`, which names `:=` and
-`=:` as Requirement 9.1 asks.
+`=:` as Requirement 9.1 asks. A receiver's refusal is always `ThisTierInsufficient`, a consuming
+call on a Lease name among them.
 
 A row's own refusal, one the node-kind table marks "refused", is reported with the diagnostic the
 catalogue already has for the requirement the row names. The reports add none:

@@ -333,6 +333,75 @@ The order inside a statement is Requirement 21.7: calls run in the order written
 is used at the step of the operation that takes it. Nothing is held between an operand and its call,
 so there is no state for "evaluated but not yet used".
 
+#### Every node kind
+
+The table above is by construct. This one is by model node kind, and it is the contract for the
+uses table in code: one row per kind, nothing decided anywhere else. Each kind answers two questions.
+
+**As an operand**, what does the thing that takes it see?
+- **a place:** a named place, used when the operation that takes it runs (Requirement 21.7);
+- **its operand:** the same value as the operand it wraps, so the taking use goes through to it;
+- **a temporary:** a new Owned_Value that the full expression owns until something takes it;
+- **a copy:** a Copyable_Value, read where it is reached. Every kind that yields one is a copy, and
+  the column says so only where a kind can yield either.
+
+**When it runs**, which uses does it make? "By its Tier" means the action Requirement 21.4 gives the
+parameter. "Refused" means a compile error under the requirement named.
+
+| Node kind | As an operand | Uses when it runs |
+|---|---|---|
+| `LocalReferenceExpression`, `ThisExpression` | a place | none |
+| `FieldReferenceExpression`, `BackingFieldReferenceExpression` | a place: a field of `this` | Read of the field when it yields a copy |
+| `MemberAccessExpression` on a field or a tuple element | a place: the receiver's place and that field | Read of the field when it yields a copy |
+| `MemberAccessExpression` on a property, `PropertyReferenceExpression`, `ExtensionPropertyAccessExpression` | a temporary | a getter call: the receiver at the getter's level. As the target of an assignment, a setter call at `borrowed` |
+| `MemberAccessExpression` with `?.` | as its unconditional form | Read of the receiver for the test, then the access on the path where it holds a value |
+| `IndexExpression`, `ElementReadExpression` | a temporary | an indexer call: the receiver at the accessor's level, each index by its Tier. An array element is a copy: arrays hold no Owned_Value (Requirement 4.5) |
+| `InvocationExpression` | a temporary when the result is `owned` | the receiver at the member's level on `this`; each argument by its Tier; one more argument for each context value the member reads (Requirement 20); for a local function, `this` at its level. A .NET member: each owned argument is a Move, an owned receiver is refused (Requirement 11). Each grant lasts until the call returns, or until its task is awaited |
+| `NewExpression`, `ObjectInitializerAssignment` | a temporary | each argument by its Tier, then each initializer entry in order, as an assignment to that member of the new value |
+| `AsyncExpression` | a temporary: the task | the lifted call's uses, each lasting until the task is awaited (Requirement 12.6) |
+| `AsyncBlockExpression` | a temporary: the task | at creation, a Grant for each value its body takes as an argument or reads from context, until the task is awaited. Any other use of an owned local or a Lease of the enclosing body is refused (Requirement 12.3). Its body is walked as its own graph |
+| `LambdaExpression`, `FunctionReferenceExpression`, `MethodGroupExpression` | a copy: a function value | a capture of an owned local, a Lease or an owned receiver is refused (Requirements 2.5 and 20.6). A lambda's body is walked as its own graph |
+| `AssignmentExpression` | a copy or none | to an Owning_Slot: the value's use (a Move, or a `Clone()` call from a Lease name), then Replace of the target. To a copyable field: Write of that field. To a property or an indexer: a setter call. To a Lease name: refused (Requirement 21.9). `??=`: Read of the target for the test, then the assignment on the path where it is `void` |
+| `CompoundAssignmentExpression` | a copy | its expansion (Requirement 21.7): Read of the target where reached, the value's uses, then Write of the target looked up again. A declared operator is a call |
+| `SwapExpression` | none | Replace of each location, made together; each must be Live, and neither may be reached through the other (Requirement 8.3) |
+| `ReplaceExpression` | a temporary: the old value | the value's use, then Replace of the slot, which must be Live |
+| `CloneExpression` | a temporary where it clones; else its operand | from a Lease name: a `Clone()` call, the source at `Clone()`'s level. From an owner: no call, and the taking use moves the source (Requirements 6.5 and 6.6) |
+| `ImplicitConversionExpression`, `CastExpression` | its operand when it names no function; else a temporary | a declared operator: a call, the operand by its parameter's Tier. A newtype conversion: a copy, judged as Requirement 21.11 states. A conversion of an Owned_Value to an Ordinary_Type: refused (Requirement 2) |
+| `AsExpression` | its operand | Read of the operand, for the test |
+| `ResultIdentityExpression`, `SpreadExpression` | its operand | none |
+| `ResultPropagationExpression` | its operand's payload | Read of the operand for the test; on failure, an early exit from every scope it leaves (Requirement 21.8) |
+| `ResultConstructionExpression` | a copy | an Owned_Value payload is refused (Requirement 5.2, Gap G2) |
+| `CoalesceExpression` | its left operand on the path where that holds a value, its right operand on the other | Read of the left operand, for the test |
+| `SwitchExpression`, `SwitchArm` | the result of the arm that runs, on its path | Read of the scrutinee; each arm's pattern row, with the guard and the result inside the pattern's scope |
+| `IsPatternExpression` | a copy | Read of the scrutinee; then the pattern's row |
+| `BinaryExpression`, `UnaryExpression` | a copy, or a temporary from a declared operator | a declared operator: a call, each operand by its Tier. A comparison of an Owned_Value with `void` or with another: Read of each. Built-in arithmetic: none |
+| `TupleLiteralExpression` | a temporary when an element is an Owned_Value | Move of each owned element into the tuple |
+| `ArrayLiteralExpression`, `AnonymousObjectExpression` | a copy | an Owned_Value element goes to a destination with no Tier: refused (Requirements 2 and 4.5) |
+| `InterpolatedStringExpression`, `InterpolatedStringHole`, `InterpolatedStringText` | a copy | an Owned_Value in a hole is a .NET member called on an owned receiver: refused (Requirement 11.2) |
+| `DefaultExpression` | a temporary | none |
+| `ArrayCreationExpression`, `StackallocExpression`, `RangeExpression`, `LiteralExpression`, `RegexLiteralExpression`, `VoidLiteralExpression`, `TypeLiteralExpression`, `TypeReferenceExpression`, `NamespaceReferenceExpression`, `MethodReferenceExpression` | a copy or none | none |
+| `ErrorExpression`, `UnresolvedExpression`, `UnboundLambdaExpression`, `UnboundContextualExpression` | none | none: an earlier stage reported them. The children of an `ErrorExpression` are still walked |
+| `LocalDeclarationStatement` | | with `owned`, or from a construction or an `owned` result: the initializer's use, a Move or a `Clone()` call. With a Lease Tier: a Grant to the name, to the end of its scope. With no Tier, from another Place: the Tier Requirement 13 infers. With no initializer: an owner is Moved until assigned, and a Lease local is refused (Requirement 21.9) |
+| `TupleDeconstructionStatement` | | from an owner: Move of the whole tuple, and each name owns its element (Requirement 10.5). From a Lease: each name is a Lease of its element |
+| `ExpressionStatement` | | End of a temporary its expression left untaken |
+| `ReturnStatement` | | Move of the value. A Lease name is refused: an `owned` return is no clone destination (Requirement 6.5). Then an early exit |
+| `Block`, `ForStatement` | | at its exit, the end-of-scope row for what it declared. A `for` initializer's names belong to a scope around the loop |
+| `IfStatement`, `WhileStatement` | | End of a temporary its condition left untaken, when the condition has been evaluated. A pattern variable's scope is the rest of the condition and the branch or body that runs on a match |
+| `ForEachStatement` | | the collection is the receiver of the iteration members, at their level; a .NET enumerable on an owned receiver is refused (Requirement 11.2). The loop variable is a new local each iteration |
+| `WithBlockStatement` | | the `with` installation row |
+| `BreakStatement` | | an early exit from every scope it leaves |
+| `LocalFunctionStatement` | | none where declared. Its body is walked as its own graph, with its own level on `this`; a capture of an owned local or a Lease is refused (Requirement 2.5) |
+| `UnsupportedStatement` | | none |
+| `TypeTestPattern` | | with a name: a Grant to it from the scrutinee, at the Tier Requirement 10.1 gives. With `owned` and a name: Move of the scrutinee at the match (Requirement 10.3). With no name: nothing beyond the Read of the test |
+| `CatchAllPattern` | | with a name: as a `TypeTestPattern` with a name. A discard: none |
+| `PropertyPattern`, `PropertySubpattern` | | each member read is a field Read or a getter call on the scrutinee. A subpattern that binds an Owned_Value member is refused (Requirement 10.4). A name for the whole scrutinee: as a `TypeTestPattern` with a name |
+| `TuplePattern`, `ListPattern`, `ListPatternElement` | | each element read is a Read or an accessor call on the scrutinee. An element pattern that binds an Owned_Value is refused (Requirement 10.4) |
+| `ComparisonPattern`, `RegexPattern` | | none: they compare copies |
+| `ConjunctionPattern`, `DisjunctionPattern`, `NegatedPattern` | | the rows of their operands |
+
+An awaited task has no node of its own. Wherever a task is awaited, by an explicit `await`, by its
+`Drop()` or by the await a scope's end inserts, the Grants it holds end.
+
 ### 4. One walk
 
 `Flow/`'s solver walks the body's flow graph. Its value at a point holds, for each Place, whether it

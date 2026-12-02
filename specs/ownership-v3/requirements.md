@@ -1170,8 +1170,9 @@ declaration it names whether it compiles.
      Requirement 17 infers: the least level that every use of `this` in its body needs. That counts
      a use of a field, a call on `this` at the called member's level, and `this` passed, matched or
      installed in context. `this` passed to a destination of Requirement 6.5 counts at `Clone()`'s
-     level where its type can be cloned: the clone needs less than the move. A local function has a level on `this` of its own, proven from its own
-     body as a method's is, and each call of it is a use of `this` at that level. So has a lambda.
+     level where its type can be cloned: the clone needs less than the move. A local function has
+     a level on `this` of its own, proven from its own body as a method's is, and each call of it
+     is a use of `this` at that level. So has a lambda.
      One that makes no use of `this` has no level. A function value made from a lambda or a local
      function that has a level captures `this`, which Requirement 2.5 refuses in an Owned_Type. For a method this
      level decides what a Lease may call, in place of the readonly-member rule of ownership-system

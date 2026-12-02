@@ -1078,8 +1078,9 @@ ruling:
 
 The descriptors the new rules and the check report are in the catalogue. MIST0486 is
 `OwnedValueInNonOwningField` on main, and the switch-over renames it `OwnedValueShared`, the
-hand-out refusal of Requirement 2. MIST0506 (`NotClonable`) is on main. The runtime-dependent-values branch mints MIST0486 to MIST0504 and MIST0506 for its own
-diagnostics, so the two numbers that collide are re-minted when that branch merges.
+hand-out refusal of Requirement 2. MIST0506 (`NotClonable`) is on main. The runtime-dependent-values
+branch mints MIST0486 to MIST0504 and MIST0506 for its own diagnostics, so the two numbers that
+collide are re-minted when that branch merges.
 
 ## Testing
 

@@ -20,9 +20,9 @@ internal static class ArgumentBinder
     /// <summary>
     /// Which arguments were WRITTEN <c>ref</c>, positionally. Kept apart from the bound expressions
     /// because it is not a property of an expression -- the same expression is a different argument
-    /// depending on the keyword in front of it -- and because only overload SELECTION needs it.
-    /// Emission reads the keyword back off the parameter that was chosen, so nothing downstream of
-    /// the choice has to carry this.
+    /// depending on the keyword in front of it. Overload selection reads it, and the call records it
+    /// for the rules that judge what was written; emission reads the keyword back off the parameter
+    /// that was chosen.
     /// </summary>
     internal static IReadOnlyList<bool> RefFlags(ArgumentListNode? argumentList)
     {
@@ -336,16 +336,28 @@ internal static class ArgumentBinder
                 return new ErrorExpression(argument.Node);
             }
 
-            var parameter = effective[ValuePack.SlotOf(effective, arguments.Count, i)];
+            var slot = ValuePack.SlotOf(effective, arguments.Count, i);
+            var parameter = effective[slot];
             var target = ValuePack.ElementOf(parameter) is { } element
                 && (arguments.Count != effective.Count || argument is UnboundLambdaExpression)
                     ? element
                     : parameter.Type;
             target = substitution.Apply(target, interner);
 
-            return argument is UnboundLambdaExpression lambda
-                ? LambdaTrials.BindAgainst(lambda, target, ctx, context)
-                : ContextualExpressionTrials.BindAgainst((UnboundContextualExpression)argument, target, ctx, context, parameter.IsFailed);
+            if(argument is not UnboundLambdaExpression lambda)
+            {
+                return ContextualExpressionTrials.BindAgainst((UnboundContextualExpression)argument, target, ctx, context, parameter.IsFailed);
+            }
+
+            var bound = LambdaTrials.BindAgainst(lambda, target, ctx, context);
+
+            if(bound is LambdaExpression { IsAsync: true } built && parameters!.Count == effective.Count
+                && ContextualLambdaTarget.Of(parameters[slot].Type, interner)?.ReturnType is TypeParameter)
+            {
+                built.ResultInferred = true;
+            }
+
+            return bound;
         }).ToList();
 
         return MethodGroupConversion.Settle(contextuallyBound, effective, substitution, context, ctx.Scope);

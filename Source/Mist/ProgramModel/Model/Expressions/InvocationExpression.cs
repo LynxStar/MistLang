@@ -58,5 +58,14 @@ internal sealed class InvocationExpression(
     /// </summary>
     public bool IsImplicit { get; init; }
 
+    public IReadOnlyList<bool> WrittenRef { get; init; } = [];
+
+    /// <summary>
+    /// Whether the call was bound where a task-returning call yields its task rather than being awaited at once: in an async
+    /// member, lambda or block. Ownership-v3 Requirement 12.2 ends a lease passed to an async member with the call only in a
+    /// sync context.
+    /// </summary>
+    public bool InAsyncContext { get; init; }
+
     public override IMistType Type { get; } = type;
 }

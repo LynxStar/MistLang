@@ -222,10 +222,10 @@ internal static class ExpressionBinder
         switch(ctx.Scope.Lookup(LookupRequest.Receiver(node)))
         {
             case ReceiverResult { Type: MemberType definition }:
-                return new ThisExpression(node, SelfConstruction.Of(definition, context.ProgramModel.TypeInterner));
+                return new ThisExpression(node, SelfConstruction.Of(definition, context.ProgramModel.TypeInterner)) { DeclaredTier = ctx.EnclosingMethod?.DeclaredThisTier };
 
             case ReceiverResult receiver:
-                return new ThisExpression(node, receiver.Type);
+                return new ThisExpression(node, receiver.Type) { DeclaredTier = ctx.EnclosingMethod?.DeclaredThisTier };
 
             case StaticReceiverResult:
                 context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ThisInStaticMember, node, null);
@@ -380,6 +380,7 @@ internal static class ExpressionBinder
             parameterTypes)
         {
             ContextTypes = ContextBinding.TypesOf(choice.Selected, contextType => choice.Substitution.Apply(contextType, interner)),
+            WrittenRef = ArgumentBinder.RefFlags(argumentList),
         };
 
         return choice.FailureExpression is { } failure

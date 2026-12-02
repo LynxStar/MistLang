@@ -61,6 +61,7 @@ internal sealed class PropertyBuilder
         var property = new Property(name, SpreadMember.AggregateType(type, scopeResolver.Interner), modifiers)
         {
             DeclaringType = host as MemberType,
+            DeclaringBlock = host as ExtensionBlock,
             DeclarationNode = exprProp,
             Getter = getter,
         };
@@ -133,6 +134,7 @@ internal sealed class PropertyBuilder
         var property = new Property(name, SpreadMember.AggregateType(type, scopeResolver.Interner), modifiers)
         {
             DeclaringType = host as MemberType,
+            DeclaringBlock = host as ExtensionBlock,
             DeclarationNode = blockProp,
             Getter = getter,
             Setter = setter,

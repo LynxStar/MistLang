@@ -280,6 +280,16 @@ public static class BackendDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("subject", SlotKind.Symbol), new Slot("inputs", SlotKind.Quantity), new Slot("limit", SlotKind.Quantity)]);
 
+    public static readonly MistDiagnostic UnsharedDrop = new(
+        DiagnosticNumber.Mint("MIST0572"),
+        Title: "Drop shape differs from its base's",
+        Template: "'{type}' has a Drop of its own while it derives from '{base}', which drops too, and one of the two returns a value. A value held as '{base}' must run the Drop of its runtime type, and the C# backend dispatches a Drop on the receiver only when every Drop of a class hierarchy has one shape.",
+        Description: "Dropping a class value releases every droppable field of its runtime type, whatever the static type of the slot holding it, so the C# backend emits the Drops of a class hierarchy as one virtual member that each subclass overrides and ends with its base's. A Drop that returns a value (one that hands back what it held) cannot share a signature with a Drop that returns nothing, so a hierarchy mixing the two cannot be dispatched. Make every Drop of the hierarchy return nothing, or keep the value-returning Drop in a class no other dropping class derives from or is derived from. The limit is this backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type), new Slot("base", SlotKind.Type)]);
+
     public static readonly MistDiagnostic EmissionFallback = new(
         DiagnosticNumber.Mint("MIST0424"),
         Title: "Unhandled emission",

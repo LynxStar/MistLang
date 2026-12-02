@@ -71,6 +71,8 @@ internal static class StatementBinder
             IsFailed = resolution.IsFailed || isRef,
             IsRef = isRef,
             IsReadonly = IsReadonlyBinding(hasReadonlyModifier: false, node.OwnershipSpecifier),
+            WrittenOwnership = MemberTypeBuilder.ResolveOwnership(node.OwnershipSpecifier),
+            DeclarationNode = node,
         };
 
         ctx.Scope.DeclareLocal(local, node, context.Diagnostics, node.Name.Span);
@@ -280,7 +282,8 @@ internal static class StatementBinder
             initializer = BindKeyed(initializerNode, declared?.Type, ctx, context, declared?.IsFailed == true);
         }
 
-        var ownership = MemberTypeBuilder.ResolveOwnership(specifier);
+        var written = MemberTypeBuilder.ResolveOwnership(specifier);
+        var ownership = written;
         if(ownership == OwnershipKind.Unrestricted && initializer is not null
             && ResultTransfers.Payloads(initializer.Type).Count > 0 && ResultTransfers.IsOwned(initializer)
             && ResultTransfers.Discipline(initializer.Type) == SubstructuralDiscipline.None)
@@ -294,9 +297,12 @@ internal static class StatementBinder
             IsRef = MemberTypeBuilder.IsRefSpecifier(specifier),
             IsReadonly = IsReadonlyBinding(hasReadonlyModifier, specifier),
             Ownership = ownership,
+            WrittenOwnership = written,
+            DeclarationNode = node,
             InfersOwnership = declared is null && specifier is null,
             IsFailed = declared?.IsFailed == true || (initializer is not null && PriorFailure.Of(initializer)),
             FailureSource = initializer,
+            Referent = MemberTypeBuilder.IsRefSpecifier(specifier) ? initializer : null,
         };
         ctx.Scope.DeclareLocal(local, node, context.Diagnostics, name.Span);
 

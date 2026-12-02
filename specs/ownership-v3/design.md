@@ -466,7 +466,7 @@ replay the graph now see the same steps in the same order.
 |---|---|---|
 | an `ExpressionStatement` | after its expression's steps | its untaken temporaries, and the names of the patterns in it |
 | the condition of an `IfStatement`, a `WhileStatement` or a `ForStatement` | at the head of each of the condition's two exits | the condition's untaken temporaries |
-| an `IfStatement`, a `WhileStatement` or a `ForStatement` | at the head of the exit taken when its condition is false; at the end of the branch or body taken when it is true; and before the `Leave` steps of each early exit from that branch or body | the names of the patterns in its condition |
+| an `IfStatement`, a `WhileStatement` or a `ForStatement` | at the head of the exit taken when its condition is false; at the end of the branch or body taken when it is true, which for a `ForStatement` is after its step expressions; and on each early exit from that branch or body, after the `Leave` of the branch's or body's own block and before the `Leave` of any block outside the statement | the names of the patterns in its condition |
 | a `SwitchArm` | after its result's steps; and at the head of the path where its guard fails | the names of its pattern and its guard |
 | the root, when the root is an expression | after its steps | the owned parameters |
 
@@ -484,7 +484,10 @@ Every other end falls on a step the graph has today:
 
 A pattern's name is in scope where the binder puts it: the rest of its condition and the branch or
 body that runs when the condition holds, the rest of its arm, or otherwise the rest of its
-statement. `if (!(x is T n)) { } else { }` does not bring `n` into the `else` branch.
+statement. `if (!(x is T n)) { } else { }` does not bring `n` into the `else` branch. A name from a
+`for` loop's condition reaches the loop's body and its step expressions. Such a name was declared
+before anything the branch or body declares, so it ends after them: its `End` follows the `Leave`
+of the branch's own block on every way out.
 
 A constructor has several roots: each chain argument, and its block. They are walked in that order,
 each from the state the one before ended in, and the chain call's uses are made between the last

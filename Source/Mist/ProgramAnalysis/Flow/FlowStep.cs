@@ -9,6 +9,15 @@ namespace Mist.ProgramAnalysis.Flow;
 /// Introduce carries a construct that supplies its variable's value; Bind carries a pattern on its matched path.
 /// Leave carries the ending block or for-initializer scope on every exit path, so leases and drop obligations
 /// can end there. Assume carries a condition at each outgoing path's head; <see cref="Holds"/> gives its truth.
+/// Run carries a node whose operation runs before steps that follow it: a construction between its arguments and
+/// its initializer entries, a pattern test or a switch arm after the scrutinee and before the pattern's steps, a list
+/// pattern before its elements, a property subpattern, a tuple element or a list element that tests or binds before
+/// the pattern it holds, a compound assignment between its target's parts and its value, a with block between its
+/// value and its binding, a foreach between its collection and its first round. End carries a scope that has no
+/// block, on every path that leaves it and innermost first among that exit's Leave steps: an expression statement,
+/// a for step expression or an expression root; a condition or a guard, at the head of each exit; an if, while or
+/// for, at its false exit and after each branch or round; a foreach, at its exit; a switch arm, after its result
+/// and where it is passed over.
 /// </summary>
 internal readonly record struct FlowStep(
     FlowStepKind Kind, object Node, LocalVariable? Variable = null, bool Holds = true, bool IsStorageReceiver = false);
@@ -21,4 +30,6 @@ internal enum FlowStepKind
     Bind,
     Leave,
     Assume,
+    Run,
+    End,
 }

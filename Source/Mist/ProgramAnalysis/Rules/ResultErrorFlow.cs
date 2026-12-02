@@ -23,7 +23,7 @@ internal sealed class ResultErrorFlow : IFlowLattice<ImmutableHashSet<LocalVaria
                 context.Report(ProgramAnalysisDiagnostics.ResultErrorIsNotIdentity, identity.Node, [identity]);
             }
 
-            if(graph.Nested.TryGetValue(step.Node, out var nested))
+            if(step.Kind == FlowStepKind.Evaluate && graph.Nested.TryGetValue(step.Node, out var nested))
             {
                 Judge(nested, context, state);
             }

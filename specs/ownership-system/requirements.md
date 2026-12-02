@@ -82,7 +82,9 @@ The system is inspired by Rust's borrow checker but makes different tradeoffs. N
 #### Acceptance Criteria
 
 1. WHEN a variable is declared as `readonly ref`, THE compiler SHALL restrict access to only readonly members (readonly fields, readonly methods, readonly property getters).
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 21.6.** What a lease may call is decided by the member's level on `this`. For a method that is the level it writes or owned-fields Requirement 17 infers. For a property or indexer accessor the declaration fixes it: a getter needs `readonly ref` when it is an auto accessor or keeps a readonly promise, written or proven from its own body, and `borrowed` otherwise; a setter needs `borrowed`.
 2. IF code attempts to call a non-readonly method through a `readonly ref`, THEN THE compiler SHALL report an error.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 21.6.** A method is callable through a `readonly ref` lease when its level on `this` is `readonly ref`, whether or not it is a readonly member.
 3. IF code attempts to assign to a field through a `readonly ref`, THEN THE compiler SHALL report an error.
 4. IF code attempts to assign a `readonly ref` to a field or collection element, THEN THE compiler SHALL report an error (non-storable).
 5. THE compiler SHALL permit multiple `readonly ref` variables to the same object to coexist simultaneously.
@@ -99,6 +101,7 @@ The system is inspired by Rust's borrow checker but makes different tradeoffs. N
 #### Acceptance Criteria
 
 1. WHEN a variable is declared as `frozen ref`, THE compiler SHALL restrict access to only readonly members.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 21.6.** What a lease may call is decided by the member's level on `this`. For a method that is the level it writes or owned-fields Requirement 17 infers. For a property or indexer accessor the declaration fixes it: a getter needs `readonly ref` when it is an auto accessor or keeps a readonly promise, written or proven from its own body, and `borrowed` otherwise; a setter needs `borrowed`.
 2. IF code attempts to assign a `frozen ref` to a field or collection element, THEN THE compiler SHALL report an error (non-storable).
 3. WHILE any `frozen ref` is outstanding from an owner, THE compiler SHALL prohibit mutation through the owner.
 4. WHILE any `frozen ref` is outstanding from a `ref` (borrower), THE compiler SHALL prohibit mutation through the borrower.

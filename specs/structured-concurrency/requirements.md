@@ -115,7 +115,9 @@ Mist adopts a structured concurrency model where the entire program executes wit
 3. WHEN a Sync_Context method returns, ALL tasks spawned within that method that are not returned SHALL have completed (due to immediate implicit await or scope-exit await).
 4. IF a `Task<T>` local variable in any context (sync or async) is not explicitly awaited before scope exit and is not returned, THEN THE Compiler SHALL insert an implicit await for that task at scope exit.
 5. THE Compiler SHALL report a diagnostic error when a `Task<T>` value is stored in a field, property, or collection, since this would allow the task to become orphaned.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 4.3 and 12.5.** A `relevant` type may hold a task in a field. A task that holds a lease of an owned value is still refused there.
 6. A `Task<T>` MAY be returned from a method, transferring ownership to the caller's scope where it will be subject to the same structured concurrency rules.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 12.5 and 20.5.** A task that holds a lease of an owned value is refused as a return.
 7. A `Task<T>` MAY be passed as a method argument. The callee's scope is nested within the caller's scope, so the task remains governed by the caller's structured concurrency guarantee.
 
 ### Requirement 8: Yield Points on Async Method Invocation

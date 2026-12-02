@@ -271,6 +271,7 @@ The `delegate` keyword is deliberately omitted. Since Mist has type aliases and 
    > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.1.** A `frozen` `Func`-typed variable is a compile error.
 5. WHEN a Func-typed variable has a `ref` specifier, THE Type_Checker SHALL permit both invocation and reassignment.
    > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 3.3.** Here `ref` is the old name of the borrow tier, and `borrowed` on a `Func`-typed variable is a compile error. A bare `ref` aliases a storage location, as ref-parameters defines it.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 21.9.** Criteria 3 and 4 are kept as the rule for a lease name of an owned value: a `readonly ref` or `frozen` name is never assigned again. Criterion 5 does not carry over: a `borrowed` name is bound once too.
 6. Static lambdas (which have no closure) SHALL still be treated as reference types for type system uniformity — the optimization is a backend concern.
 
 ### Requirement 18: TextMate Grammar Update

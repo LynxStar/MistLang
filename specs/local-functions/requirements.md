@@ -136,6 +136,7 @@ it the way a lambda can, so that it is a closure with a name.
 4. THE Compiler SHALL admit `this` and instance members inside a non-static Local_Function of an
    instance member, and SHALL refuse them inside a Local_Function of a static member exactly as it
    refuses them in the member itself.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 21.6.** On an owned type, what a local function does with `this` counts toward its enclosing member's level on `this`.
 5. THE Compiler SHALL admit a `return` inside the body against the Local_Function's declared return
    type, and SHALL judge the returned value's assignability and refinements against it.
 6. THE Compiler SHALL admit a Local_Function inside a lambda body, a lambda inside a Local_Function

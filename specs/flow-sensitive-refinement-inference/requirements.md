@@ -394,6 +394,7 @@ other requirement here applies to them unchanged.
    once, before `1` is evaluated, and the element it names is both read and
    written. Order: the target's receiver and index, then the value, then the
    operation, then the write.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 21.7.** Where the target is reached through an owned value, a compound assignment is its expansion: the calls and index expressions of the target run once, the target is read where it is reached, and the store looks its place up again when it runs. If the value replaced what the target is reached through, the store lands in the new value.
 3. The language SHALL have `++` and `--`, prefix and postfix, on every type
    whose own addition takes two of it and returns it: the integral types except
    `char`, and `float` and `double`. As a statement, `x++` and `++x` SHALL mean

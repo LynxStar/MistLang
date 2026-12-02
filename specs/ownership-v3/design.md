@@ -63,8 +63,9 @@ judgment; the purity rule is left as it is.
 ## Object borrow and slot borrow
 
 `borrowed` lends the thing and `ref` names the Storage_Location, which is what `ref` already means in
-ref-parameters. A `borrowed` class parameter holds a copy of the reference, so assigning the parameter
-rebinds only the parameter. A probe on main at 3cad88dfd showed this: `RebindClass` printed `a.Id=1`.
+ref-parameters. A `borrowed` class parameter holds a copy of the reference, so nothing the callee does
+to the parameter's own location reaches the caller's. The parameter is a Lease name and is bound once
+(Requirement 21.9), so the callee cannot point it at another object.
 
 `borrowed ref` combines the two. The callee holds an exclusive lease on the location, so it may leave
 a different object there. That is safe because the owner's reference is suspended for the call: each
@@ -154,10 +155,12 @@ Two forms already consume an object whole, so they stay:
 They are the shape the pending consuming destructure must generalize. Awaiting a task field is a move
 out of the field. So the field is declared optional and taken with `:=` before the await.
 
-`ref` locals and `ref`-returning calls are judged as the locations they alias. `RefAliases` already
-does that on main since MIST-1717, so a move through an alias is a move out of the location. A bare
-`ref` return of a location holding an owned value would export an owning slot with no tier, so it is
-refused, as 9.9 refuses the parameter.
+A bare `ref` names storage and carries no ownership. A `ref` local that reached into an owned value
+would keep naming that storage after the value that owns it was replaced or ended, and nothing would
+hold the value in place meanwhile. A `ref` return has the further problem that no signature says
+which location the returned alias names. So neither may reach into an owned value, whether a location
+that holds one or a field of one, as 9.9 refuses the parameter. A bare `ref` argument that names a
+copyable field is a borrow of the value for the call, and ends with it.
 
 ## Patterns lend by default
 
@@ -188,7 +191,11 @@ therefore be handed out more than once, so an async member cannot return one unt
 let the task follow its result's discipline (Gap G3).
 
 A lease passed to an async member lives as long as the task does. Structured concurrency guarantees
-the task completes before its parent scope exits, so the lease ends no later than that.
+the task completes before its parent scope exits, so the lease ends no later than that. A `Task<T>`
+carries no mark of the leases it holds, so a caller that received one could not know what is still
+lent. A task that holds a lease therefore never leaves the scope of that lease: it is not returned
+and not stored, and where its lender's scope exits first it is awaited there (Requirement 12.5), as
+Requirement 20.5 already says for a lease read from context.
 
 ## Owned values in context
 
@@ -240,17 +247,307 @@ what that work restores. Requirement 14.2 makes their probes acceptance criteria
 Nothing in the repository is a work queue. When generic disciplines has a Carbonek record, the gaps
 become a task it depends on.
 
+## The ownership check
+
+One check judges every use of an owned value inside a body (Requirement 21). It has four parts.
+Nothing else decides ownership inside a body, and only the third part looks at what a statement is.
+
+### 1. Two tables
+
+The state table and the holder table of Requirement 21.2 and 21.3 are data. One function reads them:
+a use is allowed when the holder's level allows the action and the state does.
+
+The walk does not store one state for a Place. It keeps two facts, and a use must pass both:
+
+- **moved:** whether the value was moved on some path that reaches this point. The use then has to
+  be allowed by the Moved row. A field reached through a moved value allows nothing;
+- **grants:** the Grants outstanding on some path that reaches this point. The use then has to be
+  allowed by the row of each one. The Grants that count are those on the Place itself, on each value
+  it is reached through, and, for a use of the value as a whole, on each field reachable through it
+  at any depth.
+
+A use of the whole value is every use except a use of one of its fields, so Replace and End count.
+So a lent field restricts its parent, a lent parent restricts its fields, a moved parent stops every
+use of its fields, and siblings do not restrict each other, with no rule written for any of these.
+Keeping the two facts apart is what makes a join right: a Place moved on one path and lent on the
+other has to pass both rows (Requirement 21.1).
+
+### 2. Signatures
+
+One pass builds a signature for every member: the Tiers of its parameters and result, its level on
+`this`, its promises, and the facts a spec says are inferred. It is the only code that reads a body
+for a fact about a member, and it reads each member's own body once.
+
+- A method's level on `this` is the least level that every use of `this` in its body needs. A call
+  on `this` counts at the called member's level, read from that member's signature. A local declared
+  from `this` or from one of its fields counts at the level that local's own uses need, which cuts
+  the circle between a local's Tier and the member's level.
+- Members call each other across types, so the pass starts every unwritten level at `readonly ref`
+  and repeats over the whole program until none changes. Levels only rise, so it ends, and each
+  member gets the least level that works.
+- What a member reads from context is built the same way (Requirement 20.3). For an abstract member
+  that one fact is the sum of what its fillers read.
+
+The check receives signatures. The value it is handed for a called member has no body on it, so no
+rule can look inside one.
+
+### 3. Uses
+
+A body becomes a list of uses at each step of its flow graph. A use is a place, an action and a
+length. One table gives the uses of each construct, as `BodyWalker` gives the children of each node,
+and a coverage test fails when a node kind has no row.
+
+| Construct | Uses, made when the operation runs |
+|---|---|
+| a call: a method, a construction, an operator, an accessor, an inserted `Clone()` or `Drop()` | one per argument, by the parameter's Tier; one for the receiver, by the member's level on `this`; each lasts until the call returns, or until its task is awaited |
+| a call of a member that reads from context | one more argument: a Lease of the installed value |
+| reading or writing a copyable field | Read or Write of the value that holds it |
+| assigning an owned value | Replace of the target; Move of the source |
+| a compound assignment, `++` or `--` | Read of the target where it is reached; the uses of the value; then Write of the target, looked up again |
+| `:=:`, `:=`, `=:` | Replace of each location taken from, which must be Live |
+| a declaration from an owned value | Move into an `owned` name; otherwise a grant to the name, to the end of its scope |
+| `x is T n` | a grant to `n`, for the pattern's scope |
+| `x is owned T n` | Move of `x`, on the matching branch |
+| `return` | Move |
+| `await` | the end of the grants the task holds |
+| the end of a scope | in this order: the end of the Grants to its names; an await of each pending task that holds a Grant from a value it owns; End of each value it owns |
+| a capture by a lambda or a local function | none: refused (Requirement 2.5) |
+| a local function's use of `this` | a use of `this` by the enclosing member |
+| a test that binds no name | Read |
+| a bare `ref` argument that names a copyable field | Borrow of the value that holds the field, for the call |
+| `??`, `??=`, `?.`, a conditional, a `switch` arm | Read for the test; then the uses of the operand that runs, on its own path |
+| a tuple literal | Move of each owned element |
+| a temporary | End at the end of its statement, unless something took it |
+| an async block | a use of an owned local or a Lease of the enclosing scope is refused (Requirement 12.3) |
+| a `with` installation | the installed value is held for the scope: Move, Replace and End of it are refused (Requirement 20.1). A `with` over a Lease is a Grant to the scope (Requirement 20.8) |
+
+A Move whose source is a Lease's own name becomes a call of `Clone()` (Requirement 6.5). A conversion
+that names no function adds no use (Requirement 21.11).
+
+The order inside a statement is Requirement 21.7: calls run in the order written, and a named place
+is used at the step of the operation that takes it. Nothing is held between an operand and its call,
+so there is no state for "evaluated but not yet used".
+
+### 4. One walk
+
+`Flow/`'s solver walks the body's flow graph. Its value at a point holds, for each Place, whether it
+was moved, which Grants are outstanding (each Grant's Tier and what ends it, a name's scope or a
+task), and whether a `with` scope holds it. Two paths join by keeping the moves and the Grants of
+both. At each step the walk looks each use up in the tables, reports a refusal, and applies the use.
+
+Once every Tier is known, the check is one walk. Inference runs the walk more than once:
+
+- a local declared from a construction or an `owned` result is `owned`, with nothing to infer;
+- the Tier of any other `var` local (Requirement 13) is the first Tier in the order that its source
+  can grant and under which the walk refuses nothing. Where no Tier fits, the walk runs once more
+  under `readonly ref` to find the use Requirement 13.2 reports;
+- a member's level on `this` is collected from the same uses (part 2).
+
+One judgment is made where a type argument is supplied, not at the call: whether a call through a
+constraint would run a default implementation on an owned receiver (Requirement 2.3). The receiver's
+type is known only there.
+
+### What each requirement becomes
+
+| Requirement | In the check |
+|---|---|
+| 2 | a destination with no Tier has no action, so the use is refused |
+| 6.5 | a Move from a Lease's name is a `Clone()` call |
+| 7 | the Borrow and Slot Borrow columns; a `borrowed` struct argument is a `Clone()` call, and a `linear` or `affine` struct is lent in place |
+| 8 | Replace on a Live owning slot |
+| 9 | the Move column says no for a field and for a `borrowed ref` holder |
+| 10 | a grant to a name; `is owned` is a Move |
+| 11 | a .NET parameter is a Move; a .NET member has no level on `this`, so the call is refused |
+| 12 and 20 | the length of a grant; a read from context is one more argument |
+| 13 | the first Tier the walk accepts |
+| 19 | End runs the drop of the member the union holds |
+
+Requirements 1, 3, 4 and 5 are judged at declarations and are not part of the check.
+
+### Size, tests and what it replaces
+
+The check is about five files in `Source/Mist/ProgramAnalysis/Ownership/`: the two tables, the
+signature pass, the uses table, the walk and its reports.
+
+- **Tier 1:** every cell of the two tables, every row of Requirement 21.4 and each signature default
+  of 21.6, as theory cases against the decision.
+- **Tier 2:** one hand-built body for each row of the uses table and each grant length, and the
+  statements the examples of this spec show.
+- No generated programs. `samples/Ownership` in `AllFeaturesV2` is the false-positive half.
+
+On main it replaces the ownership flow rules (`OwnershipFlow.*`, 8 files and 2,064 lines) and the
+rules beside them: `OwnershipAnalyzer`, `TierAnalyzer`, `OwnedDestinations`, `LocalOwnership`,
+`ThisTiers` and `RefAliases`. Each is read once, then deleted, or kept only for what the declaration
+rules need. No rule of the first ownership-v3 implementation is carried over.
+
+The emitter changes in one place, for Requirement 21.7. Where a later operand of a call or an
+assignment contains a call or an `await`, the emitter computes that operand into a temporary before
+it reaches for an owned place named earlier. A compound assignment through an owned value is emitted as
+its expansion, with the target's calls and indexes held in temporaries. Today it emits C#'s order, which reads the place first.
+
+### Where this goes beyond the earlier text
+
+These points in Requirements 6, 9, 12 and 21 follow from the rules above but were written nowhere
+before, or change a kept passage. Each is stated with its reason.
+
+**1. Replace is refused while the place is lent (21.2).** A live view lets the owner change the
+object. Storing a different object would end the one the viewer still holds. The same holds for an
+owned field under a live view of its parent, which ownership-system Requirement 4.6 used to count as
+a write.
+
+```mist
+var g = new Gauge(1);
+
+// g is LentReadonly until r's scope ends.
+readonly ref Gauge r = g;
+
+// Allowed: the owner may change the object under a live view.
+g.V = 5;
+
+// Refused: this would end the Gauge that r still views.
+g = new Gauge(2);
+```
+
+**2. The End and Slot Borrow columns, joins, and the order at a scope's end (21.1, 21.2, 21.8).**
+Ownership-v2's table had six actions and one state per variable. A value moved on one path and lent
+on another must pass both rows. At a scope's end the Grants to its names end before its values do.
+
+**3. A narrowing with `as` is the same value (21.11).** So a move through it moves the operand
+whether or not the test succeeds. `a is owned Dog d` moves only on a match (Requirement 10.3), and is
+the form to use when the value must survive a failed test.
+
+```mist
+// Animal and Dog are owned classes, and Dog extends Animal.
+var a = MakeAnimal();
+
+// a is Moved here. When it is not a Dog, the Animal ends here.
+owned Dog? d = a as Dog;
+```
+
+**4. A member's level (21.6).**
+- It counts every use of `this`, not only a use of a field: `this` passed, matched or installed.
+- It is never less than `readonly ref`, so a member that touches no field still cannot be called on
+  a moved value.
+- Inside a constructor `this` is used at `borrowed`, so a constructor cannot move the object it is
+  building into another owner.
+- For a method the level decides what a Lease may call. The older rule, that a Lease reaches only
+  readonly members, no longer applies to methods.
+
+**5. An abstract member with no clause needs `borrowed` (21.6).** It has no body to prove a level
+from. A member that fills it may not need more than it states. Standard marks `IClonable<T>.Clone()`
+as a reading member, so a clone can be taken through a `frozen` or `readonly ref` Lease. A `Clone()`
+that changes its receiver then no longer fills `IClonable<T>`.
+
+```mist
+public abstract IClonable<T>
+{
+    readonly T Clone();
+}
+```
+
+**6. No bare `ref` alias reaches into an owned value (9.4).** A `ref` local and a `ref` return are
+both refused there. The earlier text judged a `ref` local as the location it named, which is unsound
+once that location's owner is replaced.
+
+```mist
+public owned class Counter
+{
+    public int Count;
+
+    // Refused at the return.
+    public ref int Slot()
+    {
+        return ref this.Count;
+    }
+}
+
+static void Run()
+{
+    var c = new Counter();
+
+    // Refused: r would keep naming this Counter's storage after c is replaced.
+    ref int r = c.Count;
+}
+```
+
+**7. A task that holds a Lease stays in that Lease's scope (12.5, 12.6).** Requirement 20.5 says
+this for a Lease read from context. A Lease passed as an argument is the same case. The local that
+holds such a task is not assigned again, and only an await in the member's own body ends the Lease.
+
+```mist
+// Refused: the task holds c, and c's Lease ends when Later returns.
+static Task<int> Later(frozen Conn c)
+{
+    return async Use(c);
+}
+```
+
+**8. Where a clone is inserted (6.5, 21.9).** Only into the destinations ownership-v2 Requirement 6.9
+names. A `var` local declared from a Lease is a Lease, never a clone, which is what both compilers
+already do. An `owned` return of a Lease is written with `Clone()`.
+
+**9. A getter's readonly promise sets its level (21.5, 21.6).** A getter that keeps a readonly
+promise needs `readonly ref`, whether the promise is written or proven from the getter's own body.
+Purity Requirement 3 said a promise costs an ordinary caller nothing; for an accessor of an owned type
+it now decides what the caller needs.
+
+- An abstract member has no body, so only a promise it writes counts.
+- A getter whose body uses `this` at more than `readonly ref`, such as one that lends a field
+  `frozen`, needs `borrowed`. If it writes the promise instead, that line of its body is refused.
+
+```mist
+public owned class Probe
+{
+    public int V;
+
+    // Proven readonly from its own body: needs readonly ref.
+    public int Twice
+    {
+        get
+        {
+            return this.V * 2;
+        }
+    }
+}
+```
+
+**10. A Lease name is bound once (21.9).** That was already so for `frozen`, `readonly ref` and a
+`with` binding. It now holds for `borrowed` too, a local or a parameter. A Lease then has one source
+and lasts exactly its name's scope, and both compilers accepted the assignment before.
+
+```mist
+var a = new Gauge(1);
+var b = new Gauge(2);
+
+// a is LentRef until y's scope ends.
+borrowed var y = a;
+
+// Refused: a Lease name is not assigned again.
+y = b;
+```
+
+**11. A compound assignment is its expansion (21.7).** Flow-sensitive-refinement-inference
+Requirement 8.2 fixed the element a compound target names before the value ran. With an owned value
+on the way to the target, that would write into a value the right side has ended. So the store finds
+the place again, as a plain assignment does. The target's calls and index expressions still run once.
+
+```mist
+// Reads V of the Gauge h.Inner holds now.
+// Tune(h) then leaves a new Gauge in h.Inner.
+// The store writes V of that new Gauge.
+h.Inner.V += Tune(h);
+```
+
 ## Where the rules live
 
 | Requirement | Stage | Notes |
 |---|---|---|
 | 1, 3, 4, 5 | Stage 5 declaration rules | Owned-type and Copyable_Value judgments, inheritance, Tiers on ordinary types, the field rule, the generic-argument rule. `ConstraintResolver` already resolves `where T : owned`. |
-| 2, 9, 10, 11, 12 | Stage 5 ownership flow (`OwnershipAnalyzer`, `OwnershipFlow`, `RefAliases`) | Hand-outs, moves out of slots, pattern leases, .NET calls, async leases |
+| 2, 9, 10, 11, 12, 13, 20, 21 | Stage 5, the ownership check (`ProgramAnalysis/Ownership/`) | Every use of an owned value inside a body: hand-outs, moves out of slots, pattern leases, .NET calls, async and context leases, local inference |
 | 6 | ProgramModel construction (`CloneDerivation`), Stage 5 | Clone's owned return, the Fresh check on ordinary `Clone()` bodies, purity's use of it (`PurityJudge`, `Origins.OfClone`) |
 | 7 | Grammar (`borrowed ref` specifier, the `ref borrowed` refusal), Stage 5 | The Owning_Slot check, struct lending, fact invalidation at the call |
 | 8 | Grammar (tokens and productions), ProgramModel, emitter | Lowered as the table above shows |
 | 10.3 | Grammar (the `MovingTypePattern` alternative of `PrimaryPattern`) | `is owned T x` |
-| 13 | Stage 5 local inference | Drop the shared step of the downgrade order |
 | 19 | Stage 5 lifetimes (`Flow/Lifetime*`, `DisciplineAnalyzer`), emitter drop insertion | A union-typed local, parameter or field is dropped by the member it holds; a move elides the drop |
 
 Diagnostic numbers are minted when each rule is implemented, from the next free number at that time.
@@ -262,9 +559,10 @@ diagnostics, so the two numbers that collide are re-minted when that branch merg
 
 Each refusal is owned by the rule that reports it, and is proven at that rule's tier:
 
-- Tier 1 against the decision;
-- Tier 2 for rules that walk a body: the hand-out rule, moves out of slots, pattern leases, the
-  exchange operators' slot checks, and the Fresh check on `Clone()`.
+- Tier 1 against the decision. For the ownership check that is the two tables, the action each
+  position is, and each signature default ("The ownership check" above);
+- Tier 2 for rules that walk a body: the ownership check's walk over hand-built bodies, and the
+  Fresh check on `Clone()`.
 
 The exchange operators' lowering order is proven at the emitter's tier. `samples/Ownership` banks the
 observable behaviour once it is implemented (Requirement 17.4). No new Tier 5 or Tier 6 test is needed

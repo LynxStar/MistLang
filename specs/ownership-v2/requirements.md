@@ -148,6 +148,8 @@ This document specifies the requirements for **Ownership v2** — a second-gener
 
 ### Requirement 7: Ownership State Transition Rules
 
+> **Restated by [ownership-v3](../ownership-v3/requirements.md) Requirement 21.** The table holds for every place: an owning slot, a field of an owned value, and a lease. It gains three actions: Slot Borrow, Replace and End. Assigning a new value to a Moved local is a Replace, which the Moved state allows.
+
 **User Story:** As a Mist developer, I want the compiler to enforce a clear set of rules about what actions are permitted based on the current ownership state of a variable, so that I can reason about access guarantees at each point in my program.
 
 #### Acceptance Criteria

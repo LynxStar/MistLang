@@ -589,7 +589,7 @@ public class OwnershipInferenceDemo
 
 ### Requirement 16: Owned Field State Tracking — Partial Moves and Lending
 
-> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 9.1.** Partial moves and the composite Moved state are removed: criteria 2 to 8, 11 and 16 do not hold. A field of an owned value gives up its value only through an exchange operator (`:=` or `=:`), so no field is left Moved. The remaining criteria apply to the fields of an owned type.
+> **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirements 9.1 and 21.10.** Partial moves and the composite Moved state are removed: criteria 2, 6 to 8, 11 and 16 do not hold. A field of an owned value gives up its value only through an exchange operator (`:=` or `=:`), so no field is left Moved. Criteria 3 to 5 stay: a field may be lent to a call or to a name. Criteria 23 and 24 are removed: a call on a value that has a lent field is judged from the called member's signature. The remaining criteria apply to the fields of an owned type.
 
 **User Story:** As a Mist developer, I want to move, borrow, freeze, or readonly-ref individual owned fields independently, so that I can work with parts of an object graph without requiring full exclusive access to the entire parent.
 
@@ -610,6 +610,7 @@ public class OwnershipInferenceDemo
 7. WHEN an owned field is read into a non-owned destination (e.g., `var x = obj.Content`), THE Type_Checker SHALL treat this as a move — the field enters Moved state and the destination holds the value without ownership tracking. This follows the normal rule: a shared destination from an owned source is a move.
    > **Removed by [ownership-v3](../ownership-v3/requirements.md) Requirements 2.1 and 9.1.** Reading an owned field into a shared destination is a compile error, and it moves nothing.
 8. IF an owned field cannot be moved (because its state is not Live), THE Compiler SHALL fall back to cloning via `IClonable<T>`. IF the field's type implements `IClonable<T>`, a `.Clone()` is inserted and the field remains in its current state (no transition). IF the type does not implement `IClonable<T>`, THE Type_Checker SHALL report an error.
+   > **Removed by [ownership-v3](../ownership-v3/requirements.md) Requirement 9.1.** A field is never moved out, so there is no fallback to choose. The developer calls `Clone()`.
 
 **Composite state — child-to-parent restriction:**
 
@@ -642,6 +643,7 @@ public class OwnershipInferenceDemo
 
 23. WHEN a method call is attempted on an instance that has one or more owned fields in a non-Live state, THE Type_Checker SHALL reject the call if the method touches (reads or writes) any field that is in a state that does not permit the required action. A method that only touches Live fields is permitted.
 24. THE Type_Checker SHALL use the this-tier inference analysis (Requirement 17) extended with field-read analysis to determine which fields a method accesses, and SHALL check each accessed field's current state against the required action (read or write) in the truth table.
+    > **Removed by [ownership-v3](../ownership-v3/requirements.md) Requirement 21.10 (criteria 23 and 24).** A call on a value that has a lent field is a use of the whole value, judged from the called member's signature. No signature states which fields a member touches.
 
 ### Requirement 17: Method This-Tier — Inference and Explicit Annotation
 

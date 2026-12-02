@@ -155,6 +155,7 @@ int Count(List<int> xs)
 
 1. A modifier from this document SHALL be a promise the member makes about itself. It SHALL add no requirement on an ordinary caller -- no ownership tier, no loan, no modifier -- and SHALL change neither how a call binds nor what is emitted.
 2. Only a scope that is itself `readonly`, `local` or `pure`, or an expression the language requires to be pure (Requirement 12), SHALL consult these promises, and only to decide which calls it may make.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 21.6 (criteria 1 and 2).** On an owned type, a readonly promise sets the level on `this` of a getter that keeps it, written or inferred from its own body (Requirement 8.2), and of an abstract member that writes it: with the promise the member needs `readonly ref`, and without it `borrowed`. Every caller of that member is judged by the level. The promise Requirement 8.4 infers for an abstract member sets no level.
 3. The one exception is `pure` on a function type (Requirement 16). It is part of a type, not a promise a member makes, so it is checked wherever a value converts to that type, as any type is.
 
 ### Requirement 4: `readonly`

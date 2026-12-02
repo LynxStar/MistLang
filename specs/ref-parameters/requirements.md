@@ -114,6 +114,7 @@ After the ownership keyword revision (which freed `ref` from its previous role a
 1. THE Type_Checker SHALL NOT permit a ref local to be initialized from, or reassigned to reference, a local variable whose scope is narrower than the ref local's own scope (i.e., the referenced variable is declared in an inner block that ends before the ref local goes out of scope).
 2. THE Type_Checker SHALL NOT permit a `ref` return to reference a local variable or non-ref parameter (their storage is destroyed when the method returns).
 3. THE Type_Checker SHALL permit a `ref` return to reference an instance field accessible through `this`, including fields reached through a chain of instance field accesses (e.g., `this.inner.value`), because the object's storage outlives the method call.
+   > **Revised by [ownership-v3](../ownership-v3/requirements.md) Requirement 9.4.** Not on an owned type: a `ref` or `readonly ref` return that would alias a field of an owned value is a compile error. A `ref` local that would alias one (Requirement 5) is a compile error too.
 4. THE Type_Checker SHALL permit a `ref` return to reference an array element accessed through an instance field of `this`.
 5. THE Type_Checker SHALL NOT permit storing a ref in a field (refs are stack-only aliases).
 6. IF a ref parameter is returned as a ref return, THEN THE Type_Checker SHALL permit this only if the parameter itself was declared `ref` (the caller's storage outlives the callee).

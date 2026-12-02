@@ -85,6 +85,10 @@ internal abstract class ConcreteType : MemberType, IConcreteType
 
     public IMistType? DerivedCloneConformance { get; internal set; }
 
+    public Method? SynthesizedDrop { get; internal set; }
+
+    public bool DropsInSubclass { get; internal set; }
+
     public NewtypeDeclarationNode? NewtypeDeclaration { get; internal set; }
 
     internal override IEnumerable<Method> EnumerateDelegates()

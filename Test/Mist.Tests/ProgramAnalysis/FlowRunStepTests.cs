@@ -74,10 +74,14 @@ public sealed class FlowRunStepTests
         var named = new CatchAllPattern(Node(), f.Int32, f.Local("left", f.Int32));
         var discarded = new CatchAllPattern(Node(), f.Int32, null);
         var pair = f.Model.Interner.GetOrCreateTupleType([f.Int32, f.Int32]);
-        var test = new IsPatternExpression(Node(), scrutinee, new TuplePattern(Node(), [named, discarded], pair, null, null), f.Boolean);
+        var tuple = new TuplePattern(Node(), [named, discarded], pair, null, null);
+        var test = new IsPatternExpression(Node(), scrutinee, tuple, f.Boolean);
+        var steps = Along(FlowGraphBuilder.Build(test));
+        var elements = steps.Select(step => step.Node).OfType<TupleElement>().ToList();
 
-        Shows(Along(FlowGraphBuilder.Build(test)),
-            (Kind.Evaluate, scrutinee), (Kind.Run, test), (Kind.Run, named), (Kind.Bind, named), (Kind.Run, discarded), (Kind.End, test));
+        Assert.Equal([new TupleElement(tuple, 0), new TupleElement(tuple, 1)], elements);
+        Shows(steps,
+            (Kind.Evaluate, scrutinee), (Kind.Run, test), (Kind.Run, elements[0]), (Kind.Bind, named), (Kind.Run, elements[1]), (Kind.End, test));
     }
 
     [Fact]

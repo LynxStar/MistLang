@@ -377,7 +377,7 @@ internal sealed class FlowGraphBuilder
             case TuplePattern tuple:
                 {
                     var (matched, unmatched) = tuple.TestedType is null ? (current, NewBlock()) : Split(current);
-                    var (all, some) = All(tuple.Elements.Select(element => ((object?)element, element)), matched);
+                    var (all, some) = All(tuple.Elements.Select((element, index) => ((object?)new TupleElement(tuple, index), element)), matched);
                     return Bound(pattern, all, Join(unmatched, some));
                 }
 
@@ -419,6 +419,11 @@ internal sealed class FlowGraphBuilder
 
     private static (FlowBlock, FlowBlock) Bound(Pattern pattern, FlowBlock matched, FlowBlock unmatched)
     {
+        if(pattern is TypeTestPattern { MovesScrutinee: true } or TuplePattern { MovesScrutinee: true })
+        {
+            matched.Steps.Add(Run(pattern));
+        }
+
         if(pattern.Binding is { } binding)
         {
             matched.Steps.Add(new FlowStep(FlowStepKind.Bind, pattern, binding));

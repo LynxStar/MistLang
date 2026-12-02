@@ -37,6 +37,8 @@ internal sealed class TypeTestPattern(
     /// </summary>
     public bool TestsAbsence { get; init; }
 
+    public bool MovesScrutinee { get; init; }
+
     public override IMistType NarrowedType { get; } = testedType;
 
     public override LocalVariable? Binding { get; } = binding;

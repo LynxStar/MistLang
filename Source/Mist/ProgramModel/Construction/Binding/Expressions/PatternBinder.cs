@@ -137,71 +137,33 @@ internal static partial class PatternBinder
     private static Pattern? BindPrimary(
         PrimaryPatternNode node, IMistType scrutineeType, bool bindingsPermitted, BindingContext ctx, BuilderContext context, bool scrutineeFailed)
     {
-        switch(node)
+        return node switch
         {
-            case TypePatternPrimaryPatternNode typePattern:
-                {
-                    var resolution = context.Resolver.ResolveWithFailure(typePattern.Type, ctx.Scope);
-                    var tested = CloneConversionBody.Tested(resolution.Type, scrutineeType, ctx.Scope);
-                    var failed = scrutineeFailed || resolution.IsFailed;
-
-                    if(tested is NamedTupleType namedTuple)
-                    {
-                        return BindNamedTupleDeconstruction(
-                            typePattern, namedTuple, typePattern.Name, scrutineeType, bindingsPermitted, ctx, context, failed);
-                    }
-
-                    var binding = Declare(node, typePattern.Name, tested, bindingsPermitted, ctx, context, failed, NarrowedPack(scrutineeType, tested));
-                    return BindTypeTest(node, tested, binding, scrutineeType, ctx, context, failed);
-                }
-
-            case BareTypePatternPrimaryPatternNode bareType:
-                return BindBareType(node, bareType, scrutineeType, ctx, context, scrutineeFailed);
-
-            case VarPatternPrimaryPatternNode varPattern:
-                return new CatchAllPattern(
-                    node,
-                    scrutineeType,
-                    Declare(node, varPattern.Name, scrutineeType, bindingsPermitted, ctx, context, scrutineeFailed))
-                { IsFailed = scrutineeFailed };
-
-            case DiscardPatternPrimaryPatternNode:
-                return new CatchAllPattern(node, scrutineeType, binding: null) { IsFailed = scrutineeFailed };
-
-            case PropertyPatternPrimaryPatternNode propertyPattern:
-                return BindPropertyPattern(propertyPattern, scrutineeType, bindingsPermitted, ctx, context, scrutineeFailed);
-
-            case TuplePositionalPatternPrimaryPatternNode tuplePattern:
-                return BindTuplePattern(tuplePattern, scrutineeType, bindingsPermitted, ctx, context, scrutineeFailed);
-
-            case ListPatternPrimaryPatternNode listPattern:
-                return BindListPattern(listPattern, scrutineeType, bindingsPermitted, ctx, context, scrutineeFailed);
-
-            case ParenthesizedPatternPrimaryPatternNode paren:
-                return Bind(paren.Inner, scrutineeType, bindingsPermitted, ctx, context, scrutineeFailed);
-
-            case ConstantPatternPrimaryPatternNode constant:
-                return BindConstant(constant, scrutineeType, context);
-
-            case LessThanRelationalPatternPrimaryPatternNode lessThan:
-                return BindComparison(
-                    node, lessThan.Constant, ComparisonKind.LessThan, scrutineeType, ctx, context);
-
-            case GreaterThanRelationalPatternPrimaryPatternNode greaterThan:
-                return BindComparison(
-                    node, greaterThan.Constant, ComparisonKind.GreaterThan, scrutineeType, ctx, context);
-
-            case LessThanOrEqualRelationalPatternPrimaryPatternNode lessOrEqual:
-                return BindComparison(
-                    node, lessOrEqual.Constant, ComparisonKind.LessThanOrEqual, scrutineeType, ctx, context);
-
-            case GreaterThanOrEqualRelationalPatternPrimaryPatternNode greaterOrEqual:
-                return BindComparison(
-                    node, greaterOrEqual.Constant, ComparisonKind.GreaterThanOrEqual, scrutineeType, ctx, context);
-
-            default:
-                return null;
-        }
+            TypePatternPrimaryPatternNode typePattern => BindNamedTypeTest(
+                node, typePattern.Type, typePattern.Name, movesScrutinee: false, scrutineeType, bindingsPermitted, ctx, context, scrutineeFailed),
+            MovingTypePatternPrimaryPatternNode moving => BindMovingTypeTest(node, moving, scrutineeType, bindingsPermitted, ctx, context, scrutineeFailed),
+            BareTypePatternPrimaryPatternNode bareType => BindBareType(node, bareType, scrutineeType, ctx, context, scrutineeFailed),
+            VarPatternPrimaryPatternNode varPattern => new CatchAllPattern(
+                node, scrutineeType, Declare(node, varPattern.Name, scrutineeType, bindingsPermitted, ctx, context, scrutineeFailed))
+            {
+                IsFailed = scrutineeFailed,
+            },
+            DiscardPatternPrimaryPatternNode => new CatchAllPattern(node, scrutineeType, binding: null) { IsFailed = scrutineeFailed },
+            PropertyPatternPrimaryPatternNode propertyPattern => BindPropertyPattern(propertyPattern, scrutineeType, bindingsPermitted, ctx, context, scrutineeFailed),
+            TuplePositionalPatternPrimaryPatternNode tuplePattern => BindTuplePattern(tuplePattern, scrutineeType, bindingsPermitted, ctx, context, scrutineeFailed),
+            ListPatternPrimaryPatternNode listPattern => BindListPattern(listPattern, scrutineeType, bindingsPermitted, ctx, context, scrutineeFailed),
+            ParenthesizedPatternPrimaryPatternNode paren => Bind(paren.Inner, scrutineeType, bindingsPermitted, ctx, context, scrutineeFailed),
+            ConstantPatternPrimaryPatternNode constant => BindConstant(constant, scrutineeType, context),
+            LessThanRelationalPatternPrimaryPatternNode lessThan => BindComparison(
+                node, lessThan.Constant, ComparisonKind.LessThan, scrutineeType, ctx, context),
+            GreaterThanRelationalPatternPrimaryPatternNode greaterThan => BindComparison(
+                node, greaterThan.Constant, ComparisonKind.GreaterThan, scrutineeType, ctx, context),
+            LessThanOrEqualRelationalPatternPrimaryPatternNode lessOrEqual => BindComparison(
+                node, lessOrEqual.Constant, ComparisonKind.LessThanOrEqual, scrutineeType, ctx, context),
+            GreaterThanOrEqualRelationalPatternPrimaryPatternNode greaterOrEqual => BindComparison(
+                node, greaterOrEqual.Constant, ComparisonKind.GreaterThanOrEqual, scrutineeType, ctx, context),
+            _ => null,
+        };
     }
 
     /// <summary>
@@ -308,6 +270,23 @@ internal static partial class PatternBinder
             node, new TypeReferenceExpression(node, enumType), variantName, enumType, member: new EnumMemberResult(variant, enumType));
     }
 
+    private static Pattern BindNamedTypeTest(
+        PrimaryPatternNode node, TypeReferenceNode type, Token? name, bool movesScrutinee, IMistType scrutineeType,
+        bool bindingsPermitted, BindingContext ctx, BuilderContext context, bool scrutineeFailed)
+    {
+        var resolution = context.Resolver.ResolveWithFailure(type, ctx.Scope);
+        var tested = CloneConversionBody.Tested(resolution.Type, scrutineeType, ctx.Scope);
+        var failed = scrutineeFailed || resolution.IsFailed;
+
+        if(tested is NamedTupleType namedTuple && name is { } tupleName)
+        {
+            return BindNamedTupleDeconstruction(node, type, namedTuple, tupleName, scrutineeType, bindingsPermitted, ctx, context, failed, movesScrutinee);
+        }
+
+        var binding = name is { } written ? Declare(node, written, tested, bindingsPermitted, ctx, context, failed, NarrowedPack(scrutineeType, tested), movesScrutinee) : null;
+        return BindTypeTest(node, tested, binding, scrutineeType, ctx, context, failed, movesScrutinee);
+    }
+
     private static TypeTestPattern BindTypeTest(
         PrimaryPatternNode node,
         IMistType tested,
@@ -315,7 +294,8 @@ internal static partial class PatternBinder
         IMistType scrutineeType,
         BindingContext ctx,
         BuilderContext context,
-        bool isFailed = false)
+        bool isFailed = false,
+        bool movesScrutinee = false)
     {
         var refinement = ComposeRefinement(tested, node, refined => BindRefinement(refined, ctx, context));
 
@@ -325,17 +305,18 @@ internal static partial class PatternBinder
             {
                 TestsAbsence = OptionalUnion.IsOptional(scrutineeType) && OptionalUnion.IsVoid(tested),
                 IsFailed = isFailed,
+                MovesScrutinee = movesScrutinee,
             };
         }
 
         if(MatchConstituent(union, tested) is { } constituent)
         {
-            return new TypeTestPattern(node, tested, binding, constituent, refinement) { IsFailed = isFailed };
+            return new TypeTestPattern(node, tested, binding, constituent, refinement) { IsFailed = isFailed, MovesScrutinee = movesScrutinee };
         }
 
         context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PatternTypeNotAConstituent, node, null, DiagnosticSnapshot.Type(tested, tested.Name), DiagnosticSnapshot.Type(union, union.Name));
 
-        return new TypeTestPattern(node, ErrorType.Instance, binding, constituent: null) { IsFailed = true };
+        return new TypeTestPattern(node, ErrorType.Instance, binding, constituent: null) { IsFailed = true, MovesScrutinee = movesScrutinee };
     }
 
     private static Pattern? BindTuplePattern(
@@ -557,17 +538,18 @@ internal static partial class PatternBinder
     /// </para>
     /// </summary>
     private static Pattern BindNamedTupleDeconstruction(
-        TypePatternPrimaryPatternNode node,
+        PrimaryPatternNode node,
+        TypeReferenceNode type,
         NamedTupleType namedTuple,
         Token name,
         IMistType scrutineeType,
         bool bindingsPermitted,
         BindingContext ctx,
-        BuilderContext context, bool scrutineeFailed)
+        BuilderContext context, bool scrutineeFailed, bool movesScrutinee)
     {
         var elementTypes = namedTuple.Underlying.ElementTypes;
         var elements = new List<Pattern>(elementTypes.Count);
-        var elementSites = node.Type.First is TupleSingleTypeRefSingleTypeRefNode tuple
+        var elementSites = type.First is TupleSingleTypeRefSingleTypeRefNode tuple
             ? new List<TupleTypeElementNode> { tuple.First, tuple.Rest }.Concat(tuple.TupleTypeElements).ToList()
             : null;
 
@@ -593,8 +575,8 @@ internal static partial class PatternBinder
             elements,
             namedTuple.Underlying,
             matched is ITupleType ? null : namedTuple.Underlying,
-            Declare(node, name, namedTuple.Underlying, bindingsPermitted, ctx, context, scrutineeFailed))
-        { IsFailed = scrutineeFailed };
+            Declare(node, name, namedTuple.Underlying, bindingsPermitted, ctx, context, scrutineeFailed, moves: movesScrutinee))
+        { IsFailed = scrutineeFailed, MovesScrutinee = movesScrutinee };
     }
 
     private static IReadOnlyList<ListPatternElementNode> Elements(ListPatternElementListNode? list)

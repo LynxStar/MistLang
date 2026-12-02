@@ -51,6 +51,8 @@ internal static class StatementBinder
                 readonlyBlock.ReadonlyBlock.Body, ctx, context, isReadonly: true),
             LocalFunctionDeclarationStatementStatementNode localFunction => LocalFunctionBinder.BindBody(
                 localFunction.LocalFunction, ctx, context),
+            ExchangeStatementStatementNode exchange => ExchangeBinder.BindStatement(exchange.Exchange, ctx, context),
+            TakeDeclarationStatementStatementNode take => ExchangeBinder.BindDeclaration(take.TakeDeclaration, ctx, context),
             _ => new UnsupportedStatement(statement),
         };
     }
@@ -559,6 +561,9 @@ internal static class StatementBinder
             case ForInitializerVarDeclarationForInitializerNode varDecl:
                 return BindLocalDeclaration(
                     varDecl, varDecl.Name, varDecl.Initializer, null, null, false, ctx, context);
+
+            case ForInitializerTypedTakeForInitializerNode or ForInitializerInferredTakeForInitializerNode:
+                return ExchangeBinder.BindDeclaration(node, ctx, context);
 
             case ForInitializerExpressionForInitializerNode expr:
                 {

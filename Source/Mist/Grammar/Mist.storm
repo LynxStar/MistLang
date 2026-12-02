@@ -462,6 +462,8 @@ rule Statement
     | blockStatement:Block                                   as BlockStatement
     | uninitializedVariable:UninitializedVariableDeclaration as UninitializedVariableStatement
     | expressionStatement:ExpressionStatement             as ExpressionStatement
+    | takeDeclaration:TakeDeclarationStatement            as TakeDeclarationStatement
+    | exchange:ExchangeStatement                          as ExchangeStatement
     ;
 
 // A local function is tried FIRST because no other statement has the shape
@@ -515,6 +517,8 @@ rule ForStatement = FOR LEFT_PARENTHESIS initializer:ForInitializer? SEMICOLON c
 rule ForInitializer
     = variableDeclaration:TypeReference name:(IDENTIFIER | DISCARD) EQUAL initializer:Expression  as ForInitializerVariableDeclaration
     | varDeclaration:VAR name:(IDENTIFIER | DISCARD) EQUAL initializer:Expression                 as ForInitializerVarDeclaration
+    | type:TypeReference name:(IDENTIFIER | DISCARD) COLON_EQUAL source:VoidCoalescing             as ForInitializerTypedTake
+    | VAR name:(IDENTIFIER | DISCARD) COLON_EQUAL source:VoidCoalescing                            as ForInitializerInferredTake
     | expression:Expression                                                            as ForInitializerExpression
     ;
 
@@ -526,6 +530,15 @@ rule ForeachStatement
 rule BreakStatement = BREAK SEMICOLON;
 
 rule ExpressionStatement = expression:Expression SEMICOLON;
+
+// Both are tried after ExpressionStatement, which no exchange satisfies, so an ordinary statement
+// never pays for parsing its operands a second time.
+rule TakeDeclarationStatement
+    = readonlyModifier:READONLY? ownershipSpecifier:OwnershipSpecifier? type:TypeReference name:(IDENTIFIER | DISCARD) COLON_EQUAL source:VoidCoalescing SEMICOLON  as TypedTakeDeclaration
+    | readonlyModifier:READONLY? ownershipSpecifier:OwnershipSpecifier? VAR name:(IDENTIFIER | DISCARD) COLON_EQUAL source:VoidCoalescing SEMICOLON             as InferredTakeDeclaration
+    ;
+
+rule ExchangeStatement = left:VoidCoalescing operator:(COLON_EQUAL_COLON | COLON_EQUAL) right:VoidCoalescing SEMICOLON;
 
 // ─── Parser Rules — Context Statements ──────────────────────────────────────
 
@@ -557,7 +570,7 @@ rule Expression
     ;
 
 // The value is a full Expression so a lambda is reachable on the right, and assignment is right-associative.
-rule Assignment = target:VoidCoalescing (operator:(EQUAL | QUESTION_QUESTION_EQUAL | PLUS_EQUAL | MINUS_EQUAL
+rule Assignment = target:VoidCoalescing (operator:(EQUAL | EQUAL_COLON | QUESTION_QUESTION_EQUAL | PLUS_EQUAL | MINUS_EQUAL
                                                    | STAR_EQUAL | SLASH_EQUAL | PERCENT_EQUAL) value:Expression)?;
 
 rule VoidCoalescing = left:LogicalOr (QUESTION_QUESTION right:LogicalOr)*;

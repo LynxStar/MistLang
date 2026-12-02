@@ -12,7 +12,7 @@ namespace Mist.ProgramAnalysis.Flow;
 /// binds nothing. A struct-field target writes storage without reading its local receiver; a class-field
 /// target dereferences and reads its receiver.
 /// </summary>
-internal sealed class FlowGraphBuilder
+internal sealed partial class FlowGraphBuilder
 {
     private readonly List<FlowBlock> blocks = [];
     private readonly Dictionary<object, FlowGraph> nested = new(ReferenceEqualityComparer.Instance);
@@ -450,6 +450,12 @@ internal sealed class FlowGraphBuilder
 
             case AssignmentExpression assignment:
                 return Assignment(assignment, current);
+
+            case SwapExpression swap:
+                return Swap(swap, current);
+
+            case ReplaceExpression replace:
+                return Replace(replace, current);
 
             case CompoundAssignmentExpression compound:
                 current = TargetParts(compound.Target, current);

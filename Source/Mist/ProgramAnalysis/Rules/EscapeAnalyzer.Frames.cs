@@ -70,6 +70,19 @@ internal sealed partial class EscapeAnalyzer
                 JudgeFrameStep(context, lattice, graph, state, step with { Node = CompoundAssignments.LongForm(compound) });
                 break;
 
+            case SwapExpression or ReplaceExpression:
+                foreach(var (target, value) in Exchanges.Stores(step.Node))
+                {
+                    if(RefStructs.Is(target.Type) && FrameScopes.Value(value, state) is { } origin && FrameScopes.Destination(target, state) is { } destination)
+                    {
+                        context.Report(
+                            ProgramAnalysisDiagnostics.StackSpanStored, value.Node, [value],
+                            DiagnosticSnapshot.Type(value.Type), new NameValue(origin), new NameValue(destination.Where), new NameValue(destination.Why));
+                    }
+                }
+
+                break;
+
             case InvocationExpression call:
                 JudgeLent(context, call.Signature, Operands.ReceiverOf(call), call.Arguments, call.Parameters, state);
                 break;

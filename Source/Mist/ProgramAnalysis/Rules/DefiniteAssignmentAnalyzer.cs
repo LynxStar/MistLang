@@ -126,6 +126,8 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                     => state.Union(Written(assignment.Target)),
                 { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }
                     => state.Union(Written(compound.Target)),
+                { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }
+                    => state.Union(Exchanges.Written(step.Node).SelectMany(Written)),
                 { Kind: FlowStepKind.Evaluate, IsStorageReceiver: false, Node: Expression expression }
                     when LocalStoragePath.Of(expression) is { } read && slots.Tracks(read)
                     => state.Union(slots.Required(read)),
@@ -154,6 +156,11 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
             if(step.Kind != FlowStepKind.Evaluate || step.IsStorageReceiver)
             {
                 return;
+            }
+
+            foreach(var exchanged in Exchanges.Written(step.Node))
+            {
+                JudgeExchanged(state, exchanged);
             }
 
             var judged = step.Node is CompoundAssignmentExpression compound ? compound.Target : step.Node;
@@ -194,6 +201,28 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
                     break;
             }
+        }
+
+        private void JudgeExchanged(ImmutableHashSet<object> state, Expression exchanged)
+        {
+            if(LocalStoragePath.Of(exchanged) is { } path && slots.Tracks(path) && !slots.Required(path).All(state.Contains))
+            {
+                context.Report(ProgramAnalysisDiagnostics.LocalReadBeforeAssignment, exchanged.Node, [exchanged], new NameValue(path.Name));
+            }
+            else if(Storage(exchanged) is { } field && storage.Contains(field) && !state.Contains(field))
+            {
+                context.Report(ProgramAnalysisDiagnostics.FieldReadBeforeAssignment, exchanged.Node, [exchanged], new NameValue(field.Name), new NameValue(constructor!.Name));
+            }
+        }
+
+        private static Field? Storage(Expression location)
+        {
+            return location switch
+            {
+                FieldReferenceExpression { Field: var field } => field,
+                MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult { Field: var field } } => field,
+                _ => null,
+            };
         }
 
         private IEnumerable<object> Written(Expression target)

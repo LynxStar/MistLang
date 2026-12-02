@@ -57,6 +57,14 @@ internal sealed partial class Origins
                     Assign(compound.Target, compound, values);
                     break;
 
+                case SwapExpression or ReplaceExpression:
+                    foreach(var (target, value) in Exchanges.Stores(node))
+                    {
+                        Assign(target, value, values);
+                    }
+
+                    break;
+
                 case InvocationExpression invocation:
                     MarkByRef(invocation.Arguments, invocation.Parameters);
                     MarkHanded(invocation.Arguments, invocation.Parameters);

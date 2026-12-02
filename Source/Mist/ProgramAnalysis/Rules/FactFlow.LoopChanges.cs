@@ -70,6 +70,14 @@ internal sealed partial class FactFlow
                     return true;
                 }
 
+                foreach(var exchanged in Exchanges.Written(expression))
+                {
+                    if(Ends(flow, ref incoming, exchanged, holder) || flow.holders.Reach(exchanged).Covers(holder))
+                    {
+                        return true;
+                    }
+                }
+
                 var byRef = holder is LocalVariable { Parameter.Modifier.IsRef: true };
                 var mayWrite = byRef ? flow.effects.MayWriteUnhanded(expression) : holder is Field { Modifiers.IsReadonly: false } && flow.effects.MayWrite(expression);
                 if(((holder is Field || byRef) && target is ThisExpression) || mayWrite || flow.holders.Called(expression).Covers(holder))

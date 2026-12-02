@@ -153,6 +153,11 @@ internal static class ProgramAnalysisRunner
                 {
                     assignedBy[compound.Target] = compound;
                 }
+
+                foreach(var written in Exchanges.Written(node))
+                {
+                    assignedBy[written] = (Expression)node;
+                }
             }
         }
 

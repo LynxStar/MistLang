@@ -59,6 +59,14 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, compound.Node, [target], new NameValue(through), new EnumValue("assigned to"));
                     break;
 
+                case SwapExpression or ReplaceExpression:
+                    foreach(var written in Exchanges.Written(node))
+                    {
+                        JudgeExchanged(context, (Expression)node, written);
+                    }
+
+                    break;
+
                 case LocalDeclarationStatement { Local: { IsRef: true } local, Initializer: { } aliased }:
                     JudgeReference(context, aliased, $"bound to ref local '{local.Name}'", writable: !local.IsReadonly);
                     break;
@@ -96,6 +104,28 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                 context.Report(
                     optional, application.Node, [], DiagnosticSnapshot.Type(application.Inner));
             }
+        }
+    }
+
+    private static void JudgeExchanged(AnalysisContext context, Expression exchange, Expression written)
+    {
+        var action = exchange switch
+        {
+            SwapExpression => "swapped",
+            ReplaceExpression { IsTake: true } => "taken from",
+            _ => "replaced",
+        };
+
+        if(written is LocalReferenceExpression target)
+        {
+            if(PositionDecision.Reassignment(target.Local) is { } reassigned)
+            {
+                ReportReadonly(context, reassigned, written.Node, target, action);
+            }
+        }
+        else if(PositionDecision.ReadonlyReference(written) is { } through)
+        {
+            context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, written.Node, [written], new NameValue(through), new EnumValue(action));
         }
     }
 

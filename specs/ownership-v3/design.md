@@ -283,7 +283,9 @@ for a fact about a member, and it reads each member's own body once.
 - A method's level on `this` is the least level that every use of `this` in its body needs. A call
   on `this` counts at the called member's level, read from that member's signature. A local or a
   pattern name declared from `this` or from one of its fields counts at the level that name's own
-  uses need, which cuts the circle between a name's Tier and the member's level.
+  uses need, which cuts the circle between a name's Tier and the member's level. `this` at a
+  position where the binder placed a `CloneExpression` counts at `Clone()`'s level: the clone needs
+  less than the move, and the level is the least.
 - Members call each other across types, so the pass starts every unwritten level at `readonly ref`
   and repeats over the whole program until none changes. Levels only rise, so it ends, and each
   member gets the least level that works.
@@ -390,7 +392,7 @@ parameter. "Refused" means a compile error under the requirement named.
 | `AsExpression` | its operand | Read of the operand, for the test. An identity or a widening runs no test, and is no Read |
 | `ResultIdentityExpression`, `SpreadExpression` | its operand | none |
 | `ResultPropagationExpression` | its operand's payload | Read of the operand for the test; on failure, an early exit from every scope it leaves (Requirement 21.8) |
-| `ResultConstructionExpression` | a copy | an Owned_Value payload is refused (Requirement 5.2, Gap G2) |
+| `ResultConstructionExpression` | a copy | the payload operand's use by its type: Read of a Copyable_Value, Move of an Owned_Value. The row refuses nothing: the type-argument rule refuses an Owned_Value payload type where the `Result` type is closed (Requirement 5.2, Gap G2) |
 | `CoalesceExpression` | each of its two operands | Read of the left operand, for the test |
 | `SwitchExpression`, `SwitchArm` | each arm's result. A result that is a place reached through one of the arm's own names stands for what that name was bound to: under a name the pattern lent, the same place under the scrutinee; under a name that owns its value, a temporary, which the arm hands on to the full expression where it would have ended it | for each arm: Read of the scrutinee for its test, then its pattern's row, with the guard and the result inside the pattern's scope |
 | `IsPatternExpression` | a copy | Read of the scrutinee; then the pattern's row |
@@ -484,7 +486,7 @@ graph now see the same steps in the same order.
 |---|---|---|
 | a `NewExpression` that has initializer entries | after its arguments' steps, before its entries' | the construction call. Each entry's assignment stays on the entry's own step |
 | an `IsPatternExpression` | after the scrutinee's steps, before any step of its pattern | the Read of the test |
-| a `SwitchArm` | on the path that reaches the arm, before any step of its pattern | the Read of that arm's test. Each arm tests the scrutinee again, so a scrutinee an earlier arm moved is refused here |
+| a `SwitchArm` | on the path that reaches the arm, before any step of its pattern | the Read of that arm's test. Each arm tests the scrutinee again, so a scrutinee an earlier arm moved is refused here. An arm whose pattern is a discard tests nothing and makes no Read, so it may follow an arm that moved the scrutinee |
 | a `ListPattern` | before the steps of its elements | the read of the length |
 | a `PropertySubpattern`, an element of a `TuplePattern`, a `ListPatternElement` that tests or binds something | before the steps of the pattern it holds | the member read: a field Read or an accessor call on the scrutinee; for a slice, the call of the slicing member |
 | a pattern written `owned`, named or not | on its matched path, before its `Bind` if it has one | the Move of the scrutinee (Requirement 10.3) |
@@ -524,6 +526,22 @@ Every other end falls on a step the graph has today:
   the `Evaluate` of the return it makes first ends the names of the patterns in that full
   expression and the temporaries it has yielded and nothing has taken: the earlier operands, at
   every level, of the operations the `!` is inside.
+
+A Place has a state from the step that makes it to its End, and none before or after:
+
+- it starts Live at the step that makes it: a local at its `Declare` or its `Introduce`, a pattern
+  name at its `Bind`, a parameter and `this` where the first root starts, a temporary at the step
+  of the expression that yields it. Whatever state reached that step for the same Place is
+  replaced. Round a loop's back edge that is the last iteration's, which is over: each pass of
+  `while (k) { Sink(new Gauge(1)); }` makes a new temporary;
+- an End removes the state. The tables above name what is dropped there, the untaken temporaries.
+  The state of every temporary of the expression is removed with them, taken or not, and so is
+  the state of a name whose value was moved on. What a pattern written `owned` with no name moved
+  ends where the names of its pattern end. An End the state table refuses, because a Grant is
+  outstanding, is reported and removes the state too;
+- so a second End finds no state and does nothing. A Place that has a state on only some of the
+  paths into a join keeps it: the other paths never made it, as `a && F(new Gauge(1))` makes no
+  `Gauge` when `a` is false.
 
 A pattern's name is in scope where the binder puts it: the rest of its condition and the branch or
 body that runs when the condition holds, the rest of its arm, or otherwise the rest of its
@@ -595,7 +613,7 @@ type is known only there.
 | Requirement | In the check |
 |---|---|
 | 2 | a destination with no Tier has no action, so the use is refused |
-| 6.5 | a Move from a Lease's name is a `Clone()` call |
+| 6.5 | a Move from a Lease name is a `Clone()` call where the binder placed a `CloneExpression`, and is refused anywhere else |
 | 7 | the Borrow and Slot Borrow columns; a `borrowed` struct argument is a `Clone()` call, and a `linear` or `affine` struct is lent in place |
 | 8 | Replace on a Live owning slot |
 | 9 | the Move column says no for a field and for a `borrowed ref` holder |
@@ -634,9 +652,9 @@ Discarded_Task has no local: its Grants last until its block's `Leave`.
 
 ### Reports, and what the emitter reads
 
-A refusal has one of three reasons, and each is one diagnostic that main already has. The messages
-are rewritten to name the Place, the action, and the reason, and where a requirement states
-what a message says (9.1, 20.9) it says that:
+A refusal has one of three reasons, and each is one diagnostic the catalogue holds. The messages
+name the Place, the action, and the reason, and where a requirement states what a message says
+(9.1, 20.9) it says that:
 
 | Reason | Diagnostic | It names |
 |---|---|---|
@@ -646,8 +664,9 @@ what a message says (9.1, 20.9) it says that:
 
 Where the holder's Tier is the reason and the catalogue has a narrower diagnostic for the action,
 that one is used: a Write through a `frozen` or `readonly ref` Lease is `WriteThroughReadingLease`,
-and a Move out of a field is `MoveOutOfOwningSlot`, which names `:=` and `=:` as Requirement 9.1
-asks.
+a Move from a Lease name, which is a store, a `return` or a pass to where it could be kept, is
+`LentReferenceEscapes`, and a Move out of a field is `MoveOutOfOwningSlot`, which names `:=` and
+`=:` as Requirement 9.1 asks.
 
 A row's own refusal, one the node-kind table marks "refused", is reported with the diagnostic the
 catalogue already has for the requirement the row names. The reports add none:
@@ -655,7 +674,7 @@ catalogue already has for the requirement the row names. The reports add none:
 | Requirement | Diagnostic |
 |---|---|
 | 2: an Owned_Value handed to a destination with no Tier | `OwnedValueShared` |
-| 2.5 and 20.6: a capture | `LentReferenceEscapes` |
+| 2.5, 12.3 and 20.6: a capture by a lambda or a local function; a use inside an async block that is not a Lease argument | `CapturedBinding` |
 | 7.4: a Slot Borrow of something that is no Owning_Slot | `NotAnOwningSlot` |
 | 9.4: a bare `ref` to a location that holds an Owned_Value | `OwnedPassedByRef` |
 | 10.3 and 10.4: a moving pattern on a value its holder may not move; an owned member bound by a pattern | `MovingPatternSourceNotOwner`, `OwnedMemberBoundByPattern` |
@@ -665,9 +684,19 @@ catalogue already has for the requirement the row names. The reports add none:
 | 20.1: an installed value moved, replaced or lent by slot inside its scope | `InstalledValueConsumed` |
 | 21.9: a Lease of a value nothing owns; an assignment to a Lease name | `LeaseOfUnownedValue`, `LeaseViolation` |
 
+Every name in the two tables is in the catalogue except `OwnedValueShared`. That one is MIST0486,
+which the switch-over renames from `OwnedValueInNonOwningField` and rewords: the non-owning field
+its text describes is gone. `CapturedBinding` is reported by `EscapeAnalyzer` today, from the Tier
+a local writes. The check reports it from the Tier a name has, written or inferred, and for
+`this`. So at the switch-over `EscapeAnalyzer` keeps only the captures that are not ownership's: a
+ref struct, and a `ref` or `readonly ref` local of a value that is not an Owned_Value. One routine
+judges each capture.
+
 A refusal is reported at the operand. Where two refusals are compared for which is first, source
-order decides. A refusal at a `Leave` or an `End`, which has no operand, is reported at the
-declaration of the Place that ends, and names where the outstanding Grant was made. Requirement
+order decides. A refusal at a `Leave` or an `End`, which has no operand, is reported where the
+Place that ends was made, and names where the outstanding Grant was made. That is the declaration
+of a local, a parameter or a pattern name, the binding in the `with` clause for an installed value,
+and the expression that yields it for a temporary. Requirement
 13.2's error is reported at the use that refused the local under `readonly ref`.
 
 The check changes nothing in the model. Beside its reports it publishes two results, and the
@@ -711,8 +740,12 @@ check decides each one:
 | a `borrowed` struct parameter | a temporary | no call; the temporary is the copy |
 | either | one of several places | a `Clone()` call when any of them needs one. It is then a Read of each of them, and none is moved |
 
-`this` is a Lease name here unless its member writes `with owned`: a level is the least that every
-use needs (Requirement 21.6), and the clone needs less than the move.
+`this` is a Lease name wherever its member's level is `borrowed`, `frozen` or `readonly ref`:
+owned-fields Requirement 17.9 makes `this` the member's implicit parameter at that level, and the
+binder places a `CloneExpression` on `this` at such a destination today. An inferred level counts
+that position at `Clone()`'s level, since a level is the least that every use needs (Requirement
+21.6). Where the level is `owned`, written or raised there by another use, `this` is the owner's
+name and the answer is no call: `Sink(this)` moves it, as it moves an `owned` parameter.
 
 An operand at such a destination that the binder gave no `CloneExpression`, because its type cannot
 be cloned, is a Move. From a Lease the holder table refuses it.
@@ -1021,6 +1054,16 @@ ruling:
   (13);
 - a field initializer's value is a Move into the field (9.1).
 
+**16. What the check of those answers asked.** Three places still needed a statement:
+
+- a Place has a state only from the step that makes it to its End, so each pass of a loop starts
+  its locals and its temporaries over (21.1);
+- `this` is a Lease name in a member whose level is not `owned`. Owned-fields Requirement 17.9
+  makes it the member's implicit parameter, and the binder treats it so on main, so `Sink(this)`
+  clones the receiver and does not consume it (6.5, 21.6);
+- a capture is `CapturedBinding`, the diagnostic main reports for one, and the check is the one
+  routine that judges a capture of an Owned_Value (2.5).
+
 ## Where the rules live
 
 | Requirement | Stage | Notes |
@@ -1033,9 +1076,9 @@ ruling:
 | 10.3 | Grammar (the `MovingTypePattern` alternative of `PrimaryPattern`) | `is owned T x` |
 | 19 | Stage 5 lifetimes (`Flow/Lifetime*`, `DisciplineAnalyzer`), emitter drop insertion | A union-typed local, parameter or field is dropped by the member it holds; a move elides the drop |
 
-Diagnostic numbers are minted when each rule is implemented, from the next free number at that time.
-MIST0486 (`OwnedValueShared`, the hand-out refusal of Requirement 2) and MIST0506 (`NotClonable`)
-are on main. The runtime-dependent-values branch mints MIST0486 to MIST0504 and MIST0506 for its own
+The descriptors the new rules and the check report are in the catalogue. MIST0486 is
+`OwnedValueInNonOwningField` on main, and the switch-over renames it `OwnedValueShared`, the
+hand-out refusal of Requirement 2. MIST0506 (`NotClonable`) is on main. The runtime-dependent-values branch mints MIST0486 to MIST0504 and MIST0506 for its own
 diagnostics, so the two numbers that collide are re-minted when that branch merges.
 
 ## Testing

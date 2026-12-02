@@ -121,8 +121,10 @@ member with no context clause stays transparent.
 - **Grant**: The Lease that a Borrow, a Slot Borrow, a Freeze or a Live View gives, with the length
   Requirement 21.8 states.
 - **Use**: One action of Requirement 21.2 on one Place.
-- **Lease name**: A `borrowed`, `frozen` or `readonly ref` local, parameter or pattern variable. A
-  `borrowed ref` parameter is not one: it is an Owning_Slot.
+- **Lease name**: A `borrowed`, `frozen` or `readonly ref` local, parameter or pattern variable, and
+  `this` in a member whose level is one of those three: owned-fields Requirement 17.9 makes `this`
+  the member's implicit parameter at its level. A `borrowed ref` parameter is not one: it is an
+  Owning_Slot.
 
 ## Requirements
 
@@ -1167,7 +1169,8 @@ declaration it names whether it compiles.
    - for a method, the level its `with` clause writes, and with no clause the level owned-fields
      Requirement 17 infers: the least level that every use of `this` in its body needs. That counts
      a use of a field, a call on `this` at the called member's level, and `this` passed, matched or
-     installed in context. A local function has a level on `this` of its own, proven from its own
+     installed in context. `this` passed to a destination of Requirement 6.5 counts at `Clone()`'s
+     level where its type can be cloned: the clone needs less than the move. A local function has a level on `this` of its own, proven from its own
      body as a method's is, and each call of it is a use of `this` at that level. So has a lambda.
      One that makes no use of `this` has no level. A function value made from a lambda or a local
      function that has a level captures `this`, which Requirement 2.5 refuses in an Owned_Type. For a method this
@@ -1206,7 +1209,8 @@ declaration it names whether it compiles.
    - A `Clone()` the compiler inserts views its source only while it runs: that view has ended when
      the taking call's own uses are judged.
    - A compound assignment is its expansion: `t op= v` is `t = t op v`, and `t++` is `t = t + 1`.
-     The target is read where it is reached, the value runs, and the store then looks the target's
+     A Copyable_Value target is read where it is reached, and an Owned_Value target is used by its
+     operator's call when that call runs. The value runs, and the store then looks the target's
      place up again. The calls and index expressions of the target still run once
      (flow-sensitive-refinement-inference Requirement 8.2).
    - The uses one call makes SHALL be made together when it runs, and each SHALL also be allowed in

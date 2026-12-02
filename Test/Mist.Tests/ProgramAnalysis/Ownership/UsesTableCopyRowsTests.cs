@@ -1,0 +1,197 @@
+using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.ProgramAnalysis.Ownership;
+
+[Trait("Tier", "2")]
+public sealed class UsesTableCopyRowsTests
+{
+    private static readonly MemberModifiers Static = new() { IsStatic = true };
+
+    private readonly UsesFragments u = new();
+
+    [Fact]
+    public void ACloneExpressionOverALeaseNameIsACloneCallItLeavesToItsTaker()
+    {
+        var clone = new CloneExpression(HandBuiltModel.Node(), UsesFragments.Ref(u.Local("b", u.F.Engine, Holder.Borrowed)));
+
+        var stands = u.Operand(clone);
+        var copying = Assert.Single(stands.First);
+
+        Assert.True(UsesTable.IsCloneCall(clone, u.View(clone)));
+        Assert.Equal((StandsAs.Temporary, new Place(clone)), (stands.As, Assert.Single(stands.Places)));
+        Assert.Equal(["b:LiveView"], UsesFragments.Uses(copying));
+        Assert.Equal(new Place(clone), Assert.Single(copying.Starts));
+        Assert.Empty(u.At(clone));
+    }
+
+    [Fact]
+    public void ACloneCallUsesItsSourceAtTheLevelOfTheCloneTheTypeDeclares()
+    {
+        u.Signs(CloneFragments.Clone(u.F.Engine), ThisTier.Frozen);
+        var clone = new CloneExpression(HandBuiltModel.Node(), UsesFragments.Ref(u.Local("b", u.F.Engine, Holder.Frozen)));
+
+        Assert.Equal(["b:Freeze"], UsesFragments.Uses(Assert.Single(u.Operand(clone).First)));
+    }
+
+    [Fact]
+    public void ACloneExpressionOverAnOwnerIsItsSourceUnlessItFillsABorrowedParameter()
+    {
+        var k = u.Local("k", u.Blade);
+        var moved = new CloneExpression(HandBuiltModel.Node(), UsesFragments.Ref(k));
+        var lent = new CloneExpression(HandBuiltModel.Node(), UsesFragments.Ref(k));
+        var look = UsesFragments.Call(u.Static("Look", u.F.Int32, UsesFragments.Taking("borrowed", u.Blade)), null, lent);
+
+        Assert.False(UsesTable.IsCloneCall(moved, u.View(moved)));
+        Assert.Equal("Places k", u.Stood(moved));
+        Assert.True(UsesTable.IsCloneCall(lent, u.View(look)));
+        Assert.Equal([["k:LiveView"], ["tmp:Borrow"]], u.At(look).Select(UsesFragments.Uses));
+    }
+
+    [Fact]
+    public void AConversionWithNoFunctionIsItsOperand()
+    {
+        var widened = new ImplicitConversionExpression(HandBuiltModel.Node(), UsesFragments.Ref(u.Local("d", u.F.Dog)), u.F.Animal, []);
+
+        Assert.Equal("Places d", u.Stood(widened));
+        Assert.Empty(u.At(widened));
+    }
+
+    [Fact]
+    public void AnOwnedValueConvertedToAnOrdinaryTypeIsRefusedUnlessDotNetTakesIt()
+    {
+        var shared = new ImplicitConversionExpression(HandBuiltModel.Node(), UsesFragments.Ref(u.Local("e", u.F.Engine)), u.Top, []);
+        var passed = new ImplicitConversionExpression(HandBuiltModel.Node(), UsesFragments.Ref(u.Local("f", u.F.Engine)), u.Top, []);
+        var sink = UsesFragments.Call(u.Method(null, "Sink", u.F.Int32, ThisTier.None, Static with { IsClrProjected = true }, new Parameter("p", u.Top)), null, passed);
+
+        Assert.Equal([RowReason.Shared], UsesFragments.Refused(u.At(shared)));
+        Assert.Equal("Nothing", u.Stood(shared));
+        Assert.Empty(u.At(passed, sink));
+        Assert.Equal(["f:Move"], UsesFragments.Uses(u.At(sink)));
+    }
+
+    [Fact]
+    public void ADeclaredConversionIsACallThatTakesItsOperandByTheParametersTier()
+    {
+        var measure = new CastOperator(u.F.Int32, UsesFragments.Taking("frozen", u.F.Engine), true, Static) { DeclaringType = u.F.Engine };
+        var e = UsesFragments.Ref(u.Local("e", u.F.Engine));
+        var implicitly = new ImplicitConversionExpression(HandBuiltModel.Node(), e, u.F.Int32, [new ConversionFunction(measure, u.F.Engine, u.F.Int32)]);
+        var written = new CastExpression(HandBuiltModel.Node(), e, u.F.Int32, [new ConversionFunction(measure, u.F.Engine, u.F.Int32)], u.F.Int32);
+
+        Assert.Equal("Copy", u.Stood(implicitly));
+        Assert.Equal(["e:Freeze"], UsesFragments.Uses(u.At(implicitly)));
+        Assert.Equal(["e:Freeze"], UsesFragments.Uses(u.At(written)));
+    }
+
+    [Fact]
+    public void ANewtypeConversionCopiesAClassAndMovesAStructItOwns()
+    {
+        var motor = HandBuiltModel.Newtype("Motor", u.F.Engine);
+        var edge = HandBuiltModel.Newtype("Edge", u.Blade);
+        var toMotor = new CastOperator(motor, new Parameter("value", u.F.Engine), false, Static) { CopiesClone = true };
+        var toEdge = new CastOperator(edge, new Parameter("value", u.Blade), false, Static) { CopiesClone = true };
+        CastExpression cast(string name, Holder tier, bool isStruct)
+        {
+            var operand = UsesFragments.Ref(u.Local(name, isStruct ? u.Blade : u.F.Engine, tier));
+
+            return isStruct
+                ? new CastExpression(HandBuiltModel.Node(), operand, edge, [new ConversionFunction(toEdge, u.Blade, edge)], edge)
+                : new CastExpression(HandBuiltModel.Node(), operand, motor, [new ConversionFunction(toMotor, u.F.Engine, motor)], motor);
+        }
+
+        var copied = cast("e", Holder.Owner, isStruct: false);
+        var made = Assert.Single(u.At(copied));
+
+        Assert.Equal("Temporary tmp", u.Stood(copied));
+        Assert.Equal(["e:LiveView"], UsesFragments.Uses(made));
+        Assert.Equal(new Place(copied), Assert.Single(made.Starts));
+        Assert.Equal(["k:Move"], UsesFragments.Uses(u.At(cast("k", Holder.Owner, isStruct: true))));
+        Assert.Equal(["b:LiveView"], UsesFragments.Uses(u.At(cast("b", Holder.Borrowed, isStruct: true))));
+    }
+
+    [Fact]
+    public void ATestedConversionReadsItsOperandAndStaysItsOperand()
+    {
+        var a = UsesFragments.Ref(u.Local("a", u.F.Animal));
+        var conditional = new CastExpression(HandBuiltModel.Node(), a, u.F.Dog, [], u.F.Dog) { IsConditional = true };
+        var narrowed = new AsExpression(HandBuiltModel.Node(), a, u.F.Dog, AsConversionKind.Narrowing, null, u.F.Dog);
+        var widened = new AsExpression(HandBuiltModel.Node(), UsesFragments.Ref(u.Local("d", u.F.Dog)), u.F.Animal, AsConversionKind.Widening, null, u.F.Animal);
+
+        Assert.Equal(["a:Read"], UsesFragments.Uses(u.At(conditional)));
+        Assert.Equal("Places a", u.Stood(conditional));
+        Assert.Equal(["a:Read"], UsesFragments.Uses(u.At(narrowed)));
+        Assert.Equal("Places a", u.Stood(narrowed));
+        Assert.Empty(u.At(widened));
+        Assert.Equal("Places d", u.Stood(widened));
+    }
+
+    [Fact]
+    public void WhatHoldsAPendingTaskIsTheLocalItIsBoundToOrTheBlockItsStatementIsIn()
+    {
+        var poll = u.Method(u.Gauge, "Poll", u.Pending, ThisTier.Frozen);
+        var g = u.Local("g", u.Gauge);
+        var t = u.Local("t", u.Pending);
+        var count = UsesFragments.Call(u.Static("Count", u.F.Int32), null);
+        var awaited = UsesFragments.Call(poll, UsesFragments.Ref(g));
+        var bound = UsesFragments.Call(poll, UsesFragments.Ref(g));
+        var dropped = UsesFragments.Call(poll, UsesFragments.Ref(g));
+        var passed = UsesFragments.Call(poll, UsesFragments.Ref(g));
+        var block = HandBuiltModel.Block(LendFragments.Run(dropped));
+
+        Assert.Same(count, UsesTable.HoldOf(count, u.View(count)));
+        Assert.Same(awaited, UsesTable.HoldOf(awaited, u.View(u.Await(awaited))));
+        Assert.Same(t, UsesTable.HoldOf(bound, u.View(LendFragments.Declare(t, bound))));
+        Assert.Same(block, UsesTable.HoldOf(dropped, u.View(block)));
+        Assert.Null(UsesTable.HoldOf(passed, u.View(UsesFragments.Call(u.Static("Keep", u.F.Int32, new Parameter("p", u.Pending)), null, passed))));
+    }
+
+    [Fact]
+    public void APendingCallsGrantsLastUntilWhatHoldsItsTask()
+    {
+        var poll = u.Method(u.Gauge, "Poll", u.Pending, ThisTier.Frozen);
+        var g = u.Local("g", u.Gauge);
+        var t = u.Local("t", u.Pending);
+        var bound = UsesFragments.Call(poll, UsesFragments.Ref(g));
+        var awaited = UsesFragments.Call(poll, UsesFragments.Ref(g));
+        var inPlace = UsesFragments.Call(u.Method(u.Meter, "Settle", u.Pending, ThisTier.Borrowed), OwnedSlotFragments.Access(UsesFragments.Ref(g), u.Stats));
+
+        var held = Assert.Single(Assert.Single(u.At(bound, LendFragments.Declare(t, bound))).Uses);
+        var ended = Assert.Single(Assert.Single(u.At(awaited, u.Await(awaited))).Uses);
+        var lent = Assert.Single(Assert.Single(u.At(inPlace, LendFragments.Declare(t, inPlace))).Uses);
+
+        Assert.Equal(UseAction.Freeze, held.Action);
+        Assert.Same(t, held.Until);
+        Assert.Equal(UseAction.Freeze, ended.Action);
+        Assert.Null(ended.Until);
+        Assert.Equal(("g.Stats", UseAction.Borrow), (UsesFragments.Name(lent.Place), lent.Action));
+        Assert.Same(t, lent.Until);
+    }
+
+    [Fact]
+    public void APendingCallThatLendsAndIsHeldByNothingIsRefused()
+    {
+        var keep = u.Static("Keep", u.F.Int32, new Parameter("p", u.Pending));
+        var lending = UsesFragments.Call(u.Method(u.Gauge, "Poll", u.Pending, ThisTier.Frozen), UsesFragments.Ref(u.Local("g", u.Gauge)));
+        var idle = UsesFragments.Call(u.Static("Sleep", u.Pending), null);
+
+        var escaped = u.At(lending, UsesFragments.Call(keep, null, lending));
+
+        Assert.Equal([RowReason.PendingTaskEscapes], UsesFragments.Refused(escaped));
+        Assert.Equal(["g:Freeze"], UsesFragments.Uses(escaped));
+        Assert.Empty(UsesFragments.Refused(u.At(idle, UsesFragments.Call(keep, null, idle))));
+    }
+
+    [Fact]
+    public void AnAwaitEndsTheGrantsHeldForTheLocalItNames()
+    {
+        var t = u.Local("t", u.Pending);
+
+        var awaited = Assert.Single(u.At(u.Await(UsesFragments.Ref(t))));
+
+        Assert.Same(t, Assert.Single(awaited.Releases));
+        Assert.Empty(awaited.Uses);
+    }
+}

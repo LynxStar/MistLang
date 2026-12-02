@@ -70,7 +70,7 @@ internal sealed partial class ReadonlyAnalyzer
 
         public bool CallsLocalOnOwn(InvocationExpression invocation, Method callee, PurityInference inference)
         {
-            return ThisTiers.ReceiverOf(invocation) is { } receiver && LocalOn(receiver, callee, inference);
+            return Operands.ReceiverOf(invocation) is { } receiver && LocalOn(receiver, callee, inference);
         }
 
         public bool LocalOn(Expression receiver, Method callee, PurityInference inference)

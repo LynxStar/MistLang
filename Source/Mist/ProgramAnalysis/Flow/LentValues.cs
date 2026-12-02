@@ -48,7 +48,7 @@ internal static class LentValues
             return [];
         }
 
-        return Rules.OwnershipAnalyzer.Selected(value).Where(leaf => LocalLifetimes.IsTracked(leaf.Type)
+        return Operands.Selected(value).Where(leaf => LocalLifetimes.IsTracked(leaf.Type)
             && leaf is NewExpression or CloneExpression or InvocationExpression);
     }
 

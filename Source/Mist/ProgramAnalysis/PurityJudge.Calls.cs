@@ -162,7 +162,7 @@ internal static partial class PurityJudge
             var promise = JudgeCall(method, receiver, name, invocation.Node, [invocation]);
             JudgeFrozenReceiver(invocation, method, receiver);
             JudgeComparisons(ElementComparisons.Of(invocation, out var element), $"call '{method.Name}' on a list of '{TypeDisplay.Mist(element ?? UnknownType.Instance)}'", invocation);
-            JudgeArguments(promise, new Slot(receiver, Owned: false, ThisTiers.ReceiverOf(invocation) is null or ThisExpression), invocation.Arguments);
+            JudgeArguments(promise, new Slot(receiver, Owned: false, Operands.ReceiverOf(invocation) is null or ThisExpression), invocation.Arguments);
             JudgeLends(invocation.Arguments, method.ParametersList, method.Name);
             JudgeContexts(method.ContextBindingsList, $"'{method.Name}'", invocation);
         }
@@ -207,12 +207,12 @@ internal static partial class PurityJudge
 
         private void JudgeFrozenReceiver(InvocationExpression invocation, Method method, Origin receiver)
         {
-            var through = ThisTiers.ReceiverOf(invocation);
+            var through = Operands.ReceiverOf(invocation);
 
             if(method is not { DeclaredThisTier: ThisTier.Frozen, Modifiers.IsStatic: false, DeclaringType: { } declaring }
                 || silenced.Contains(invocation)
                 || receiver is Origin.Own || (receiver is Origin.Frozen && kind is ScopeKind.Pure)
-                || ThisTiers.IsValue(through?.Type ?? declaring) || Origins.IsUnchangeable(through?.Type ?? declaring)
+                || OwnedTypes.IsValue(through?.Type ?? declaring) || Origins.IsUnchangeable(through?.Type ?? declaring)
                 || TierAnalyzer.RefusesReceiver(through, ThisTier.Frozen, localOwnership))
             {
                 return;
@@ -239,7 +239,7 @@ internal static partial class PurityJudge
                 var whole = i == flattened && arguments.Count == parameters.Count && parameters[i].Type is not ITupleType
                     && ParamsCollection.IsHandedWhole(Unwrapped(argument).Type);
 
-                if((!lent && !whole) || silenced.Contains(argument) || ThisTiers.IsValue(argument.Type) || Origins.IsUnchangeable(argument.Type))
+                if((!lent && !whole) || silenced.Contains(argument) || OwnedTypes.IsValue(argument.Type) || Origins.IsUnchangeable(argument.Type))
                 {
                     continue;
                 }
@@ -414,14 +414,14 @@ internal static partial class PurityJudge
                 return origins.OfCaptures(function);
             }
 
-            return ThisTiers.ReceiverOf(invocation) is { } receiver ? origins.Of(receiver) : origins.This;
+            return Operands.ReceiverOf(invocation) is { } receiver ? origins.Of(receiver) : origins.This;
         }
 
         private static bool IsAwait(InvocationExpression invocation, Method method)
         {
             return method.Name == "Drop"
                 && invocation.Arguments.Count == 0
-                && ThisTiers.ReceiverOf(invocation) is { } task
+                && Operands.ReceiverOf(invocation) is { } task
                 && TaskResult.IsTask(task.Type);
         }
     }

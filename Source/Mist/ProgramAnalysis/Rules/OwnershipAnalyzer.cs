@@ -129,13 +129,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
 
     internal static Expression Unwrapped(Expression expression)
     {
-        return expression switch
-        {
-            ImplicitConversionExpression { Operator: null } conversion => Unwrapped(conversion.Operand),
-            CastExpression { Operator: null } cast => Unwrapped(cast.Operand),
-            AsExpression converted => Unwrapped(converted.Operand),
-            _ => expression,
-        };
+        return Operands.Unwrapped(expression);
     }
 
     // A selection (switch, coalescing) forwards one of several values without owning any, so provenance
@@ -159,12 +153,7 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
 
     internal static IEnumerable<Expression> Selected(Expression expression)
     {
-        return Unwrapped(expression) switch
-        {
-            SwitchExpression choice => choice.Arms.SelectMany(arm => Selected(arm.Result)),
-            CoalesceExpression coalesce => Selected(coalesce.Left).Concat(Selected(coalesce.Right)),
-            var leaf => [leaf],
-        };
+        return Operands.Selected(expression);
     }
 
     private static Dictionary<LocalVariable, Block> DeclaringBlocks(object root)
@@ -205,6 +194,6 @@ internal sealed class OwnershipAnalyzer : IProgramAnalyzer
 
     internal static SubstructuralDiscipline Substructural(IMistType type)
     {
-        return ResultTransfers.Discipline(type);
+        return OwnedTypes.Substructural(type);
     }
 }

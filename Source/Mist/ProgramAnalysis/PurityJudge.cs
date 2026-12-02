@@ -556,7 +556,7 @@ internal static partial class PurityJudge
         {
             return expression switch
             {
-                InvocationExpression call => ThisTiers.ReceiverOf(call),
+                InvocationExpression call => Operands.ReceiverOf(call),
                 _ => ReceiverOf(expression) ?? Operand(expression),
             };
         }
@@ -581,7 +581,7 @@ internal static partial class PurityJudge
         {
             return expression is FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }
                 or BackingFieldReferenceExpression or IndexExpression { Indexer: null }
-                && ThisTiers.IsValue(expression.Type);
+                && OwnedTypes.IsValue(expression.Type);
         }
 
         private static Expression Unwrapped(Expression expression)

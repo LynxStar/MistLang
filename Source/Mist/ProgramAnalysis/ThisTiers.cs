@@ -5,7 +5,6 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis;
 
@@ -216,30 +215,17 @@ internal sealed class ThisTiers
 
     public static string? OwnedSlot(Expression target)
     {
-        return target switch
-        {
-            FieldReferenceExpression { Field: var field } when IsOwned(field) => $"owned field '{field.Name}'",
-            MemberAccessExpression { Member: FieldResult { Field: var field } } when IsOwned(field) => $"owned field '{field.Name}'",
-            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers: { IsOwned: true, IsStatic: false } } property } } => $"owned property '{property.Name}'",
-            PropertyReferenceExpression { Property: { Modifiers: { IsOwned: true, IsStatic: false } } property } => $"owned property '{property.Name}'",
-            _ => null,
-        };
+        return OwnedSlots.OwnedSlot(target);
     }
 
     public static Expression? ReceiverOf(InvocationExpression invocation)
     {
-        return invocation.Receiver switch
-        {
-            MemberAccessExpression access => access.Receiver,
-            FunctionReferenceExpression function => function.Receiver,
-            MethodGroupExpression group => group.Receiver,
-            _ => null,
-        };
+        return Operands.ReceiverOf(invocation);
     }
 
     public static bool IsValue(IMistType type)
     {
-        return type is StructType or ConstructedType { Definition: StructType };
+        return OwnedTypes.IsValue(type);
     }
 }
 

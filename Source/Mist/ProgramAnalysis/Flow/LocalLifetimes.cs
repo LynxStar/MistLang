@@ -345,7 +345,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
     private static bool Keeps(Expression target)
     {
-        return ThisTiers.OwnedSlot(target) is not null || target switch
+        return OwnedSlots.OwnedSlot(target) is not null || target switch
         {
             FieldReferenceExpression { Field: var field } => Keeps(field),
             MemberAccessExpression { Member: FieldResult { Field: var field } } => Keeps(field),

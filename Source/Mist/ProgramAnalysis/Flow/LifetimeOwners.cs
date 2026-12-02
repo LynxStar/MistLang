@@ -201,7 +201,7 @@ internal sealed class LifetimeOwners
     {
         if(expression is SwitchExpression or CoalesceExpression)
         {
-            var leaves = OwnershipAnalyzer.Selected(expression).ToList();
+            var leaves = Operands.Selected(expression).ToList();
             return leaves.Count != 0 && leaves.All(IsView);
         }
 
@@ -304,7 +304,7 @@ internal sealed class LifetimeOwners
         }
         else
         {
-            foreach(var leaf in OwnershipAnalyzer.Selected(scope.Value))
+            foreach(var leaf in Operands.Selected(scope.Value))
             {
                 if(OwnerOf(leaf) is { } owner)
                 {

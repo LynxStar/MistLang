@@ -132,7 +132,7 @@ internal sealed class BodyHolders
             }
         }
 
-        if(expression is InvocationExpression invocation && ThisTiers.ReceiverOf(invocation) is { Type: StructType } receiver)
+        if(expression is InvocationExpression invocation && Operands.ReceiverOf(invocation) is { Type: StructType } receiver)
         {
             yield return receiver;
         }

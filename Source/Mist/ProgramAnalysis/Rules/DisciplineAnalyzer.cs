@@ -49,7 +49,7 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
         foreach(var node in context.Nodes)
         {
             if(node is LocalDeclarationStatement { Local: { Ownership: OwnershipKind.Owned } local, Initializer: { } initializer }
-                && OwnershipAnalyzer.Substructural(local.Type) is not SubstructuralDiscipline.None and var discipline)
+                && OwnedTypes.Substructural(local.Type) is not SubstructuralDiscipline.None and var discipline)
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.OwnedSubstructuralBinding, initializer.Node, [initializer],
@@ -88,7 +88,7 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
 
     internal static SubstructuralDiscipline? ArrayRefuses(IMistType element)
     {
-        var held = element is TypeParameter parameter ? Constrained(parameter) : OwnershipAnalyzer.Substructural(element);
+        var held = element is TypeParameter parameter ? Constrained(parameter) : OwnedTypes.Substructural(element);
         return held is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine && !RefStructs.Is(element) ? held : null;
     }
 
@@ -129,7 +129,7 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            JudgeField(context, container, field, OwnershipAnalyzer.Substructural(field.Type), at);
+            JudgeField(context, container, field, OwnedTypes.Substructural(field.Type), at);
         }
     }
 

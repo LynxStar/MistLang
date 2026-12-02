@@ -62,10 +62,10 @@ internal sealed partial class Origins
                     MarkHanded(invocation.Arguments, invocation.Parameters);
                     if(invocation.Method is not { Modifiers: { IsReadonly: true } or { IsPure: true } })
                     {
-                        MarkStructAssigned(ThisTiers.ReceiverOf(invocation));
+                        MarkStructAssigned(Operands.ReceiverOf(invocation));
                     }
 
-                    if(invocation.Method is { Modifiers.IsStatic: false } called && ThisTiers.ReceiverOf(invocation) is { } receiver && ThisEscapes.Leaks(called))
+                    if(invocation.Method is { Modifiers.IsStatic: false } called && Operands.ReceiverOf(invocation) is { } receiver && ThisEscapes.Leaks(called))
                     {
                         MarkEscaped(receiver);
                     }
@@ -171,7 +171,7 @@ internal sealed partial class Origins
         if(pattern?.Binding is { } binding)
         {
             var level = hops.Count == 0 ? scrutinee.Type : hops[^1].Field.Type;
-            bound[binding] = new Bound(scrutinee, hops, IsOwnCopy(binding.Type) && !ThisTiers.IsValue(level), Narrows(level, binding.Type));
+            bound[binding] = new Bound(scrutinee, hops, IsOwnCopy(binding.Type) && !OwnedTypes.IsValue(level), Narrows(level, binding.Type));
         }
 
         switch(pattern)
@@ -311,9 +311,9 @@ internal sealed partial class Origins
     {
         return expression switch
         {
-            LocalReferenceExpression reference when ThisTiers.IsValue(reference.Local.Type) => reference.Local,
-            MemberAccessExpression { Member: FieldResult } access when ThisTiers.IsValue(access.Receiver.Type) => StructRoot(access.Receiver),
-            IndexExpression { Indexer: null } index when ThisTiers.IsValue(index.Receiver.Type) => StructRoot(index.Receiver),
+            LocalReferenceExpression reference when OwnedTypes.IsValue(reference.Local.Type) => reference.Local,
+            MemberAccessExpression { Member: FieldResult } access when OwnedTypes.IsValue(access.Receiver.Type) => StructRoot(access.Receiver),
+            IndexExpression { Indexer: null } index when OwnedTypes.IsValue(index.Receiver.Type) => StructRoot(index.Receiver),
             _ => null,
         };
     }

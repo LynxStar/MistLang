@@ -101,7 +101,7 @@ internal sealed partial class Origins
         return expression switch
         {
             NewExpression allocation when IsView(allocation.Type) => Origin.External,
-            NewExpression allocation => ThisTiers.IsValue(allocation.Type) || !ThisEscapes.Of(allocation) ? Origin.Own : Origin.External,
+            NewExpression allocation => OwnedTypes.IsValue(allocation.Type) || !ThisEscapes.Of(allocation) ? Origin.Own : Origin.External,
             CloneExpression clone => OfClone(clone),
             ArrayCreationExpression or ArrayLiteralExpression or TupleLiteralExpression
                 or AnonymousObjectExpression or StackallocExpression or LambdaExpression
@@ -131,8 +131,8 @@ internal sealed partial class Origins
             MemberAccessExpression { Member: FieldResult found } access => Through(Of(access.Receiver), found.Field, HolderTypeOf(access.Receiver)),
             MemberAccessExpression { Member: EnumMemberResult } variant => IsUnchangeable(variant.Type) ? Origin.Own : Origin.External,
             BackingFieldReferenceExpression backing => Through(This, backing.Property, thisType),
-            IndexExpression { Indexer: null } element => ThisTiers.IsValue(element.Type) ? Of(element.Receiver) : Origin.External,
-            _ => ThisTiers.IsValue(expression.Type) && !IsView(expression.Type) ? Origin.Own : Origin.External,
+            IndexExpression { Indexer: null } element => OwnedTypes.IsValue(element.Type) ? Of(element.Receiver) : Origin.External,
+            _ => OwnedTypes.IsValue(expression.Type) && !IsView(expression.Type) ? Origin.Own : Origin.External,
         };
     }
 
@@ -143,12 +143,12 @@ internal sealed partial class Origins
             return Origin.External;
         }
 
-        if(ThisTiers.IsValue(field.Type))
+        if(OwnedTypes.IsValue(field.Type))
         {
             return IsView(field.Type) ? Origin.External : holder;
         }
 
-        return ThisTiers.IsOwned(field) && (holderType is null || !ThisTiers.IsValue(holderType)) ? holder : Origin.External;
+        return ThisTiers.IsOwned(field) && (holderType is null || !OwnedTypes.IsValue(holderType)) ? holder : Origin.External;
     }
 
     public static Origin Through(Origin holder, Property property, IMistType? holderType)
@@ -158,12 +158,12 @@ internal sealed partial class Origins
             return Origin.External;
         }
 
-        if(ThisTiers.IsValue(property.Type))
+        if(OwnedTypes.IsValue(property.Type))
         {
             return holder;
         }
 
-        return property.Modifiers.IsOwned && (holderType is null || !ThisTiers.IsValue(holderType)) ? holder : Origin.External;
+        return property.Modifiers.IsOwned && (holderType is null || !OwnedTypes.IsValue(holderType)) ? holder : Origin.External;
     }
 
     public static bool IsView(IMistType type)
@@ -193,7 +193,7 @@ internal sealed partial class Origins
             _ => null,
         };
 
-        return declaring is { } type && ThisTiers.IsValue(type) ? type : null;
+        return declaring is { } type && OwnedTypes.IsValue(type) ? type : null;
     }
 
     public static Origin Worst(Origin left, Origin right)
@@ -266,7 +266,7 @@ internal sealed partial class Origins
             {
                 LocalReferenceExpression reference when !names.Contains(reference.Local) => OfLocal(reference.Local),
                 ThisExpression or FieldReferenceExpression or PropertyReferenceExpression or BackingFieldReferenceExpression => This,
-                InvocationExpression { Method: { DeclaringType: not null, Modifiers.IsStatic: false } } call when ThisTiers.ReceiverOf(call) is null => This,
+                InvocationExpression { Method: { DeclaringType: not null, Modifiers.IsStatic: false } } call when Operands.ReceiverOf(call) is null => This,
                 InvocationExpression { Method: { DeclaringType: null } called } when FunctionOf(called) is { } function => OfCaptures(function, visited),
                 InvocationExpression { Method: null, Receiver: LocalReferenceExpression { Local: var holder } } when LambdaHeldBy(holder) is { } held => OfCaptures(held, visited),
                 _ => Origin.Own,
@@ -309,7 +309,7 @@ internal sealed partial class Origins
             TypeAlias { AliasedType: { } aliased } => IsUnchangeable(aliased, visiting),
             RefinedType refined => IsUnchangeable(refined.BaseType, visiting),
             Newtype { SourceType: { } source } => IsUnchangeable(source, visiting),
-            _ when ThisTiers.IsValue(type) => !IsView(type),
+            _ when OwnedTypes.IsValue(type) => !IsView(type),
             EnumType { UnderlyingType: { } underlying } => IsUnchangeable(underlying, visiting),
             _ when OptionalUnion.IsVoid(type) || IsString(type) || type is EnumType => true,
             _ => Declarations.IsReadonly(type) && HoldsNothingChangeable(type, visiting),
@@ -370,7 +370,7 @@ internal sealed partial class Origins
             return Origin.Own;
         }
 
-        return ThisTiers.ReceiverOf(call) is { } receiver ? Of(receiver) : This;
+        return Operands.ReceiverOf(call) is { } receiver ? Of(receiver) : This;
     }
 
     private Origin OfOwnedConversion(CastOperator called, Expression operand)
@@ -495,7 +495,7 @@ internal sealed partial class Origins
     {
         var (byRef, isStatic, receiver) = Unwrapped(referent) switch
         {
-            InvocationExpression { Signature: { } method } call => (method.Modifiers.IsRef, method.Modifiers.IsStatic, call.Method is null ? call.Receiver : ThisTiers.ReceiverOf(call)),
+            InvocationExpression { Signature: { } method } call => (method.Modifiers.IsRef, method.Modifiers.IsStatic, call.Method is null ? call.Receiver : Operands.ReceiverOf(call)),
             IndexExpression { Indexer: { } indexer } index => (indexer.Modifiers.IsRef, false, index.Receiver),
             MemberAccessExpression { Member: PropertyResult { Property: var property } } access => (property.Modifiers.IsRef, property.Modifiers.IsStatic, access.Receiver),
             PropertyReferenceExpression { Property: var property } => (property.Modifiers.IsRef, property.Modifiers.IsStatic, null),
@@ -539,7 +539,7 @@ internal sealed partial class Origins
 
     private static bool IsOwnCopy(IMistType type)
     {
-        return ResultTransfers.Payloads(type).Count > 0 ? IsUnchangeable(type) : ThisTiers.IsValue(type) && !IsView(type);
+        return ResultTransfers.Payloads(type).Count > 0 ? IsUnchangeable(type) : OwnedTypes.IsValue(type) && !IsView(type);
     }
 
     private static Origin ThroughHops(Origin origin, IReadOnlyList<Hop> hops)

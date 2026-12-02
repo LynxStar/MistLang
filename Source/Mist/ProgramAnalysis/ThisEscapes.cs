@@ -137,8 +137,8 @@ internal static class ThisEscapes
             case FunctionReferenceExpression { Method.Modifiers.IsStatic: false, Receiver: null or ThisExpression }:
                 return true;
 
-            case InvocationExpression { Method: { Modifiers.IsStatic: false } method } call when ThisTiers.ReceiverOf(call) is null or ThisExpression:
-                if(method.DeclaringType is null && ThisTiers.ReceiverOf(call) is ThisExpression && !method.Modifiers.IsPure)
+            case InvocationExpression { Method: { Modifiers.IsStatic: false } method } call when Operands.ReceiverOf(call) is null or ThisExpression:
+                if(method.DeclaringType is null && Operands.ReceiverOf(call) is ThisExpression && !method.Modifiers.IsPure)
                 {
                     return true;
                 }
@@ -188,7 +188,7 @@ internal static class ThisEscapes
     {
         return node is ThisExpression or FieldReferenceExpression { Field.Modifiers.IsStatic: false } or PropertyReferenceExpression { Property.Modifiers.IsStatic: false }
             or BackingFieldReferenceExpression
-            || (node is InvocationExpression { Method: { Modifiers.IsStatic: false, DeclaringType: not null } } call && ThisTiers.ReceiverOf(call) is null);
+            || (node is InvocationExpression { Method: { Modifiers.IsStatic: false, DeclaringType: not null } } call && Operands.ReceiverOf(call) is null);
     }
 
     private static void Push(PropertyAccessor? getter, PropertyAccessor? setter, Stack<object> pending)

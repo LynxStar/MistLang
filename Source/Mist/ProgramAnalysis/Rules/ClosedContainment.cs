@@ -86,9 +86,9 @@ internal static class ClosedContainment
                     var argument = closing.Apply(parameter, interner);
                     var held = argument is TypeParameter forwarded
                         ? DisciplineAnalyzer.Constrained(forwarded) ?? SubstructuralDiscipline.None
-                        : OwnershipAnalyzer.Substructural(argument);
+                        : OwnedTypes.Substructural(argument);
 
-                    if(DisciplineAnalyzer.Reason(OwnershipAnalyzer.Substructural(closed), held) is { } reason && reported.Add($"{closed.FullyQualifiedName}.{field.Name}"))
+                    if(DisciplineAnalyzer.Reason(OwnedTypes.Substructural(closed), held) is { } reason && reported.Add($"{closed.FullyQualifiedName}.{field.Name}"))
                     {
                         context.Report(
                             ProgramAnalysisDiagnostics.FieldDisciplineContainment, node, [],

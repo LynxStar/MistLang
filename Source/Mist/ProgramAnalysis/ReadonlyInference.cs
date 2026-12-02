@@ -348,7 +348,7 @@ internal sealed partial class ReadonlyInference(Func<object, Promise>? inferred 
     private bool OwnLocalCallee(InvocationExpression invocation, Origins origins)
     {
         return invocation.Method is { Modifiers: { IsStatic: false } modifiers } callee
-            && ThisTiers.ReceiverOf(invocation) is { } receiver
+            && Operands.ReceiverOf(invocation) is { } receiver
             && origins.Of(receiver) is Origin.Own
             && IsLocalMember(callee, modifiers);
     }

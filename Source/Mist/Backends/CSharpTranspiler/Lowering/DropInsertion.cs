@@ -380,7 +380,7 @@ internal static class DropInsertion
     /// </summary>
     private static bool DropsAtScopeExit(IMistType type)
     {
-        return ProgramAnalysis.Rules.OwnershipAnalyzer.Substructural(type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
+        return OwnedTypes.Substructural(type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
     }
 
     /// <summary>

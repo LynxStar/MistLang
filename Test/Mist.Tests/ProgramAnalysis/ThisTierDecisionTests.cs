@@ -72,7 +72,7 @@ public sealed class ThisTierDecisionTests
                 : new MemberAccessExpression(HandBuiltModel.Node(), receiver, property.Name, property.Type, member: new PropertyResult(property, cell, []));
         }
 
-        Assert.Equal(slot, ThisTiers.OwnedSlot(written));
+        Assert.Equal(slot, OwnedSlots.OwnedSlot(written));
     }
 
     [Theory]
@@ -90,7 +90,7 @@ public sealed class ThisTierDecisionTests
             _ => new MethodGroupExpression(HandBuiltModel.Node(), receiver, method.Name, [method], null),
         };
 
-        Assert.Same(receiver, ThisTiers.ReceiverOf(new InvocationExpression(HandBuiltModel.Node(), reached, [], method.ReturnType, method, [])));
+        Assert.Same(receiver, Operands.ReceiverOf(new InvocationExpression(HandBuiltModel.Node(), reached, [], method.ReturnType, method, [])));
     }
 
     [Fact]
@@ -99,6 +99,6 @@ public sealed class ThisTierDecisionTests
         var method = new Method("Run", model.Type("Void"), [], default) { DeclaringType = cell };
         var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method), [], method.ReturnType, method, []);
 
-        Assert.Null(ThisTiers.ReceiverOf(call));
+        Assert.Null(Operands.ReceiverOf(call));
     }
 }

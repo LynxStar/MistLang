@@ -21,7 +21,7 @@ internal static class StorageLocations
         {
             LocalReferenceExpression or FieldReferenceExpression or BackingFieldReferenceExpression or ThisExpression
                 or ElementReadExpression or ErrorExpression or UnresolvedExpression or UnboundLambdaExpression or UnboundContextualExpression => null,
-            MemberAccessExpression { Member: FieldResult found } access => found.Field.Modifiers.IsStatic || !ThisTiers.IsValue(Requirement.Unrefined(access.Receiver.Type))
+            MemberAccessExpression { Member: FieldResult found } access => found.Field.Modifiers.IsStatic || !OwnedTypes.IsValue(Requirement.Unrefined(access.Receiver.Type))
                 ? null
                 : NotALocation(access.Receiver) is { } holder ? $"a field of {holder}" : null,
             InvocationExpression { Signature.Modifiers.IsRef: true } => null,
@@ -67,7 +67,7 @@ internal static class StorageLocations
             TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true } dependent } => $"dependent parameter '{dependent.Name}'",
             TypeReferenceExpression type => $"the type '{TypeDisplay.Mist(type.ReferencedType)}'",
             TypeLiteralExpression type => $"the type '{TypeDisplay.Mist(type.ReferencedType)}'",
-            ThisExpression self when !ThisTiers.IsValue(Requirement.Unrefined(self.Type)) => "'this'",
+            ThisExpression self when !OwnedTypes.IsValue(Requirement.Unrefined(self.Type)) => "'this'",
             TupleLiteralExpression => "a tuple literal",
             _ => NotALocation(target),
         };
@@ -80,7 +80,7 @@ internal static class StorageLocations
 
     private static string? CopiedHolder(bool isStatic, Expression receiver)
     {
-        return !isStatic && ThisTiers.IsValue(Requirement.Unrefined(receiver.Type)) ? NotALocation(receiver) : null;
+        return !isStatic && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) ? NotALocation(receiver) : null;
     }
 
     private static bool HoldsElements(IMistType receiver)

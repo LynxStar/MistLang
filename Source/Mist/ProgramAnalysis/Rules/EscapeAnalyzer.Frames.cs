@@ -71,7 +71,7 @@ internal sealed partial class EscapeAnalyzer
                 break;
 
             case InvocationExpression call:
-                JudgeLent(context, call.Signature, ThisTiers.ReceiverOf(call), call.Arguments, call.Parameters, state);
+                JudgeLent(context, call.Signature, Operands.ReceiverOf(call), call.Arguments, call.Parameters, state);
                 break;
 
             case NewExpression creation:

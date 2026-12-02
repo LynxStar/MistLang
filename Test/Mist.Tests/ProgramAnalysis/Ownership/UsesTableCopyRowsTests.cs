@@ -107,8 +107,11 @@ public sealed class UsesTableCopyRowsTests
 
         Assert.Equal("Temporary tmp", u.Stood(copied));
         Assert.Equal(["e:LiveView"], UsesFragments.Uses(made));
+        var moved = cast("k", Holder.Owner, isStruct: true);
+
         Assert.Equal(new Place(copied), Assert.Single(made.Starts));
-        Assert.Equal(["k:Move"], UsesFragments.Uses(u.At(cast("k", Holder.Owner, isStruct: true))));
+        Assert.Equal(["k:Move"], UsesFragments.Uses(u.At(moved)));
+        Assert.Equal(new Place(moved), Assert.Single(Assert.Single(u.At(moved)).Starts));
         Assert.Equal(["b:LiveView"], UsesFragments.Uses(u.At(cast("b", Holder.Borrowed, isStruct: true))));
     }
 
@@ -129,6 +132,29 @@ public sealed class UsesTableCopyRowsTests
     }
 
     [Fact]
+    public void AnAsOrAConversionWithNoFunctionThatYieldsACopyableValueIsACopyAndReadsItsOperand()
+    {
+        var interner = u.F.Model.Interner;
+        var either = interner.GetOrCreateUnionType([u.F.Engine, u.F.Int32]);
+        var maybe = interner.GetOrCreateUnionType([u.F.Int32, u.F.Model.Type("Void")]);
+        var x = u.Local("x", either);
+        var number = new AsExpression(HandBuiltModel.Node(), UsesFragments.Ref(x), u.F.Int32, AsConversionKind.UnionExtraction, u.F.Int32, maybe);
+        var log = UsesFragments.Call(u.Static("Log", u.F.Int32, new Parameter("n", maybe)), null, number);
+        var cast = new CastExpression(HandBuiltModel.Node(), UsesFragments.Ref(x), u.F.Int32, [], u.F.Int32);
+        var engine = new AsExpression(HandBuiltModel.Node(), UsesFragments.Ref(x), u.F.Engine, AsConversionKind.UnionExtraction, u.F.Engine, u.F.Engine);
+
+        Assert.Equal("Places x", u.Stood(UsesFragments.Ref(x)));
+        Assert.Equal("Copy", u.Stood(number, log));
+        Assert.Equal(["x:Read"], UsesFragments.Uses(u.At(number, log)));
+        Assert.Empty(Assert.Single(u.At(log)).Refused);
+        Assert.Empty(UsesFragments.Uses(u.At(log)));
+        Assert.Equal("Copy", u.Stood(cast));
+        Assert.Equal(["x:Read"], UsesFragments.Uses(u.At(cast)));
+        Assert.Equal("Places x", u.Stood(engine));
+        Assert.Equal(["x:Read"], UsesFragments.Uses(u.At(engine)));
+    }
+
+    [Fact]
     public void WhatHoldsAPendingTaskIsTheLocalItIsBoundToOrTheBlockItsStatementIsIn()
     {
         var poll = u.Method(u.Gauge, "Poll", u.Pending, ThisTier.Frozen);
@@ -139,12 +165,14 @@ public sealed class UsesTableCopyRowsTests
         var bound = UsesFragments.Call(poll, UsesFragments.Ref(g));
         var dropped = UsesFragments.Call(poll, UsesFragments.Ref(g));
         var passed = UsesFragments.Call(poll, UsesFragments.Ref(g));
+        var lifted = UsesFragments.Call(poll, UsesFragments.Ref(g));
         var block = HandBuiltModel.Block(LendFragments.Run(dropped));
 
         Assert.Same(count, UsesTable.HoldOf(count, u.View(count)));
         Assert.Same(awaited, UsesTable.HoldOf(awaited, u.View(u.Await(awaited))));
         Assert.Same(t, UsesTable.HoldOf(bound, u.View(LendFragments.Declare(t, bound))));
         Assert.Same(block, UsesTable.HoldOf(dropped, u.View(block)));
+        Assert.Same(t, UsesTable.HoldOf(lifted, u.View(LendFragments.Declare(t, new AsyncExpression(HandBuiltModel.Node(), lifted, u.Pending, isLift: false)))));
         Assert.Null(UsesTable.HoldOf(passed, u.View(UsesFragments.Call(u.Static("Keep", u.F.Int32, new Parameter("p", u.Pending)), null, passed))));
     }
 
@@ -157,10 +185,12 @@ public sealed class UsesTableCopyRowsTests
         var bound = UsesFragments.Call(poll, UsesFragments.Ref(g));
         var awaited = UsesFragments.Call(poll, UsesFragments.Ref(g));
         var inPlace = UsesFragments.Call(u.Method(u.Meter, "Settle", u.Pending, ThisTier.Borrowed), OwnedSlotFragments.Access(UsesFragments.Ref(g), u.Stats));
+        var watched = UsesFragments.Call(u.Method(u.Meter, "Watch", u.Pending, ThisTier.ReadonlyRef), OwnedSlotFragments.Access(UsesFragments.Ref(g), u.Stats));
 
         var held = Assert.Single(Assert.Single(u.At(bound, LendFragments.Declare(t, bound))).Uses);
         var ended = Assert.Single(Assert.Single(u.At(awaited, u.Await(awaited))).Uses);
         var lent = Assert.Single(Assert.Single(u.At(inPlace, LendFragments.Declare(t, inPlace))).Uses);
+        var viewed = Assert.Single(Assert.Single(u.At(watched, LendFragments.Declare(t, watched))).Uses);
 
         Assert.Equal(UseAction.Freeze, held.Action);
         Assert.Same(t, held.Until);
@@ -168,6 +198,8 @@ public sealed class UsesTableCopyRowsTests
         Assert.Null(ended.Until);
         Assert.Equal(("g.Stats", UseAction.Borrow), (UsesFragments.Name(lent.Place), lent.Action));
         Assert.Same(t, lent.Until);
+        Assert.Equal(("g.Stats", UseAction.LiveView), (UsesFragments.Name(viewed.Place), viewed.Action));
+        Assert.Same(t, viewed.Until);
     }
 
     [Fact]

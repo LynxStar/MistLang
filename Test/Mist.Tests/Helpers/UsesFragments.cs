@@ -100,16 +100,16 @@ internal sealed class UsesFragments
         return property;
     }
 
-    public Indexer Indexer(MemberType owner, ThisTier getter)
+    public Indexer Indexer(MemberType owner, ThisTier getter, params Parameter[] parameters)
     {
-        var indexer = new Indexer(F.Int32, [new Parameter("i", F.Int32)], default) { DeclaringType = owner };
+        var indexer = new Indexer(F.Int32, parameters.Length == 0 ? [new Parameter("i", F.Int32)] : [.. parameters], default) { DeclaringType = owner };
         getters[indexer] = new MemberSignature(getter, [], false, []);
         return indexer;
     }
 
-    public void Signs(object member, ThisTier level)
+    public void Signs(object member, ThisTier level, bool keepsReadonly = false)
     {
-        members[member] = new MemberSignature(level, [], false, []);
+        members[member] = new MemberSignature(level, [], false, []) { Readonly = keepsReadonly };
     }
 
     public static Parameter Taking(string tier, IMistType type)
@@ -144,9 +144,8 @@ internal sealed class UsesFragments
 
     public BodyView View(params object[] roots)
     {
-        return new BodyView(
-            local => tiers.GetValueOrDefault(local, Holder.Owner), This, BodyView.TakersOf(roots), new Signatures(members, getters, setters),
-            new CloneDerivation([.. F.Types, Gauge, Meter, Blade]));
+        return BodyView.Over(
+            roots, local => tiers.GetValueOrDefault(local, Holder.Owner), This, new Signatures(members, getters, setters), new CloneDerivation([.. F.Types, Gauge, Meter, Blade]));
     }
 
     public Stands Operand(object node, object? root = null)

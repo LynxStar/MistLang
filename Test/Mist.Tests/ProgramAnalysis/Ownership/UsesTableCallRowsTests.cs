@@ -78,11 +78,13 @@ public sealed class UsesTableCallRowsTests
         var untiered = u.At(UsesFragments.Call(u.Static("Take", u.F.Int32, new Parameter("p", u.F.Engine)), null, UsesFragments.Ref(e)));
         var ordinary = u.At(UsesFragments.Call(u.Static("Take", u.F.Int32, UsesFragments.Taking("borrowed", u.Top)), null, UsesFragments.Ref(e)));
         var byRef = u.At(UsesFragments.Call(u.Static("Take", u.F.Int32, UsesFragments.Taking("ref", u.F.Engine)), null, UsesFragments.Ref(e)));
+        var filled = u.At(UsesFragments.Call(u.Static("Fill", u.F.Int32, UsesFragments.Taking("out", u.F.Engine)), null, UsesFragments.Ref(e)));
 
         Assert.Equal([RowReason.Shared], UsesFragments.Refused(untiered));
         Assert.Equal([RowReason.Shared], UsesFragments.Refused(ordinary));
         Assert.Equal([RowReason.PassedByRef], UsesFragments.Refused(byRef));
-        Assert.Empty(UsesFragments.Uses([.. untiered, .. ordinary, .. byRef]));
+        Assert.Equal([RowReason.PassedByRef], UsesFragments.Refused(filled));
+        Assert.Empty(UsesFragments.Uses([.. untiered, .. ordinary, .. byRef, .. filled]));
     }
 
     [Fact]
@@ -113,12 +115,14 @@ public sealed class UsesTableCallRowsTests
     }
 
     [Fact]
-    public void ADotNetMemberIsNotCalledOnAnOwnedValueAndItsOwnedResultIsUnproven()
+    public void AMemberThatStatesNoLevelIsNotCalledOnAnOwnedValueAndAnOwnedResultOfDotNetIsUnproven()
     {
         var text = u.Method(u.Gauge, "ToText", u.F.Int32, ThisTier.None, new MemberModifiers { IsClrProjected = true });
+        var plain = u.Method(u.Gauge, "Plain", u.F.Int32, ThisTier.None);
         var make = u.Method(null, "Make", u.F.Engine, ThisTier.None, Foreign);
 
         Assert.Equal([RowReason.ClrMemberOnOwnedValue], UsesFragments.Refused(u.At(UsesFragments.Call(text, UsesFragments.Ref(g)))));
+        Assert.Equal([RowReason.Shared], UsesFragments.Refused(u.At(UsesFragments.Call(plain, UsesFragments.Ref(g)))));
         Assert.Equal([RowReason.ClrResultUnproven], UsesFragments.Refused(u.At(UsesFragments.Call(make, null))));
     }
 
@@ -132,6 +136,19 @@ public sealed class UsesTableCallRowsTests
         Assert.Equal(new Place(make), Assert.Single(Assert.Single(u.At(make)).Starts));
         Assert.Equal("Copy", u.Stood(count));
         Assert.Empty(Assert.Single(u.At(count)).Starts);
+    }
+
+    [Fact]
+    public void WhatACallYieldsIsStartedByTheMembersOwnCallAndNotByOneItsOperandLeft()
+    {
+        var clone = new CloneExpression(HandBuiltModel.Node(), UsesFragments.Ref(u.Local("b", u.F.Engine, Holder.Borrowed)));
+        var wrap = UsesFragments.Call(u.Static("Wrap", u.F.Engine, UsesFragments.Taking("owned", u.F.Engine)), null, clone);
+
+        var calls = u.At(wrap);
+
+        Assert.Equal(2, calls.Length);
+        Assert.Equal(new Place(clone), Assert.Single(calls[0].Starts));
+        Assert.Equal(new Place(wrap), Assert.Single(calls[1].Starts));
     }
 
     [Fact]
@@ -184,8 +201,49 @@ public sealed class UsesTableCallRowsTests
 
         Assert.Equal(["g:Borrow"], UsesFragments.Uses(Assert.Single(forward)));
         Assert.Equal([["g:LiveView"], ["g:Borrow"]], fromEnd.Select(UsesFragments.Uses));
-        Assert.Equal(["g:Freeze"], UsesFragments.Uses(Assert.Single(range)));
+        Assert.Equal([["g:LiveView"], ["g:Freeze"]], range.Select(UsesFragments.Uses));
         Assert.Empty(u.At(index()));
+    }
+
+    [Fact]
+    public void AnIndexerTakesItsIndexByTheTierOfItsParameter()
+    {
+        var keyed = u.Indexer(u.Gauge, ThisTier.Borrowed, UsesFragments.Taking("frozen", u.F.Engine));
+        var index = new IndexExpression(HandBuiltModel.Node(), UsesFragments.Ref(g), UsesFragments.Ref(e), u.F.Int32) { Indexer = keyed };
+
+        Assert.Equal(["g:Borrow", "e:Freeze"], UsesFragments.Uses(Assert.Single(u.At(index))));
+    }
+
+    [Fact]
+    public void TheCountAndTheMemberAfterItAreCalledOnOneReceiverWhateverNodeAsks()
+    {
+        var count = u.Property(u.Gauge, "Count", u.F.Int32, ThisTier.ReadonlyRef);
+        var indexer = u.Indexer(u.Gauge, ThisTier.Borrowed);
+        var slice = u.Method(u.Gauge, "Slice", u.F.Engine, ThisTier.Frozen, default, new Parameter("range", u.F.Int32));
+        var pattern = UsesFragments.Ref(g);
+        var scrutinee = new UsesTable.CallReceiver(Stands.Of(new Place(g)), pattern, u.Gauge);
+        var view = u.View(pattern);
+
+        var read = UsesTable.Counted(scrutinee, count, indexer, [], pattern, view);
+        var sliced = UsesTable.Counted(scrutinee, count, slice, [], pattern, view, new UsesTable.CallResult(pattern, u.F.Engine));
+
+        Assert.Equal([["g:LiveView"], ["g:Borrow"]], read.Select(UsesFragments.Uses));
+        Assert.Equal([["g:LiveView"], ["g:Freeze"]], sliced.Select(UsesFragments.Uses));
+        Assert.Equal(new Place(pattern), Assert.Single(sliced[1].Starts));
+        Assert.Equal(["g:Borrow"], UsesFragments.Uses(Assert.Single(UsesTable.Counted(scrutinee, null, indexer, [], pattern, view))));
+    }
+
+    [Fact]
+    public void WhatTheReceiverLeftToItsTakerRunsOnceBeforeTheCountAndNotAgainBeforeTheMember()
+    {
+        var count = u.Property(u.Gauge, "Count", u.F.Int32, ThisTier.ReadonlyRef);
+        var left = Call.Of(new Use(new Place(e), Holder.Owner, UseAction.LiveView, "e.Clone()"));
+        var at = UsesFragments.Ref(g);
+        var receiver = new UsesTable.CallReceiver(Stands.Of(new Place(g)) with { First = [left] }, at, u.Gauge);
+
+        var calls = UsesTable.Counted(receiver, count, u.Indexer(u.Gauge, ThisTier.Borrowed), [], at, u.View(at));
+
+        Assert.Equal([["e:LiveView"], ["g:LiveView"], ["g:Borrow"]], calls.Select(UsesFragments.Uses));
     }
 
     [Fact]
@@ -199,13 +257,27 @@ public sealed class UsesTableCallRowsTests
         var bump = UsesFragments.Call(u.Method(u.Meter, "Bump", u.F.Int32, ThisTier.Borrowed), stats());
         var peek = UsesFragments.Call(u.Method(u.Meter, "Peek", u.F.Int32, ThisTier.ReadonlyRef), stats());
         var pinned = UsesFragments.Call(u.Method(u.Meter, "Pin", u.F.Int32, ThisTier.Borrowed, new MemberModifiers { IsRef = true }), stats());
-        var trim = UsesFragments.Call(u.Method(u.Text, "Trim", u.F.Int32, ThisTier.None), OwnedSlotFragments.Access(UsesFragments.Ref(g), u.Label));
+        var kept = u.Method(u.Meter, "Total", u.F.Int32, ThisTier.Borrowed);
+        u.Signs(kept, ThisTier.Borrowed, keepsReadonly: true);
 
         Assert.Equal(["g.Stats:Write"], UsesFragments.Uses(u.At(bump)));
         Assert.Empty(u.At(((MemberAccessExpression)bump.Receiver).Receiver, bump));
         Assert.Equal(["g.Stats:Read"], UsesFragments.Uses(u.At(peek)));
+        Assert.Equal(["g.Stats:Read"], UsesFragments.Uses(u.At(UsesFragments.Call(kept, stats()))));
         Assert.Equal([RowReason.PassedByRef], UsesFragments.Refused(u.At(pinned)));
-        Assert.Equal(["g.Label:Read"], UsesFragments.Uses(u.At(trim)));
+    }
+
+    [Fact]
+    public void ACopyableFieldThatIsNoStructIsReadWhereItIsReachedAndTheMemberCalledOnItUsesNothing()
+    {
+        var label = OwnedSlotFragments.Access(UsesFragments.Ref(g), u.Label);
+        var trim = UsesFragments.Call(u.Method(u.Text, "Trim", u.F.Int32, ThisTier.None), label);
+        var take = UsesFragments.Call(u.Static("Take", u.F.Int32, UsesFragments.Taking("owned", u.Gauge)), null, UsesFragments.Ref(g));
+        var append = u.Method(u.Text, "Append", u.F.Int32, ThisTier.None, default, new Parameter("n", u.F.Int32));
+
+        Assert.Equal(["g.Label:Read"], UsesFragments.Uses(u.At(label, trim)));
+        Assert.Empty(UsesFragments.Uses(u.At(trim)));
+        Assert.Empty(u.Walk(UsesFragments.Call(append, OwnedSlotFragments.Access(UsesFragments.Ref(g), u.Label), take)));
     }
 
     [Fact]
@@ -267,6 +339,15 @@ public sealed class UsesTableCallRowsTests
     }
 
     [Fact]
+    public void AnInitializerEntryRunsTheCloneItsValueInsertsBeforeItStores()
+    {
+        var clone = new CloneExpression(HandBuiltModel.Node(), UsesFragments.Ref(u.Local("b", u.F.Engine, Holder.Borrowed)));
+        var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), "Inner", clone, u.F.Engine, member: new FieldResult(u.Inner, u.Gauge, []));
+
+        Assert.Equal([["b:LiveView"], ["tmp:Move", "tmp.Inner:Replace"]], u.At(entry, UsesFragments.New(u.Gauge, null, [], entry)).Select(UsesFragments.Uses));
+    }
+
+    [Fact]
     public void ADeclaredOperatorIsACallOfItsOperandsAndABuiltInComparisonReadsThem()
     {
         var a = u.Local("a", u.F.Engine);
@@ -277,10 +358,12 @@ public sealed class UsesTableCallRowsTests
 
         var declared = new BinaryExpression(HandBuiltModel.Node(), UsesFragments.Ref(a), BinaryOperatorKind.Add, UsesFragments.Ref(b), u.F.Int32) { Operator = plus };
         var compared = new BinaryExpression(HandBuiltModel.Node(), UsesFragments.Ref(a), BinaryOperatorKind.Equal, UsesFragments.Ref(b), u.F.Int32);
+        var differs = new BinaryExpression(HandBuiltModel.Node(), UsesFragments.Ref(a), BinaryOperatorKind.NotEqual, UsesFragments.Ref(b), u.F.Int32);
         var negated = new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, UsesFragments.Ref(a), u.F.Int32) { Operator = minus };
 
         Assert.Equal(["a:Freeze", "b:Borrow"], UsesFragments.Uses(u.At(declared)));
         Assert.Equal(["a:Read", "b:Read"], UsesFragments.Uses(u.At(compared)));
+        Assert.Equal(["a:Read", "b:Read"], UsesFragments.Uses(u.At(differs)));
         Assert.Equal(["a:Borrow"], UsesFragments.Uses(u.At(negated)));
         Assert.Empty(u.At(new BinaryExpression(HandBuiltModel.Node(), one, BinaryOperatorKind.Add, one, u.F.Int32)));
         Assert.Empty(u.At(new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, one, u.F.Int32)));

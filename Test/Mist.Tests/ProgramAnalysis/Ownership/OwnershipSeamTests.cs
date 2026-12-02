@@ -1,5 +1,7 @@
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis.Ownership;
 
@@ -25,6 +27,40 @@ public sealed class OwnershipSeamTests
 
         Assert.Equal([Holder.Borrowed, Holder.Frozen, Holder.Owner], uses.Select(use => use.Holder));
         Assert.All(uses, use => Assert.Equal(("Look(h)", "t", UseRole.Receiver), (use.At, use.Until, use.Role)));
+    }
+
+    [Fact]
+    public void ATakerOfTheValueMakesNoUseOfACopyAndATakerOfTheLocationUsesWhereItIs()
+    {
+        var field = new Stands(StandsAs.Copy, [A.Field("v"), B.Field("v")], []);
+
+        Assert.Empty(Takes.By(field, UseAction.Read, "Log(g.V)", View()));
+        Assert.Equal([A.Field("v"), B.Field("v")], Takes.Location(field, UseAction.Write, "g.V = 1", View()).Select(use => use.Place));
+        Assert.Equal([A], Takes.Location(Stands.Of(A, A), UseAction.Borrow, "Fill(ref a)", View()).Select(use => use.Place));
+    }
+
+    [Fact]
+    public void ASignatureIsTheDeclarationsWhicheverCopyOfItIsNamed()
+    {
+        var rack = HandBuiltModel.Class("Rack");
+        var declared = new Method("Tune", rack, [], default);
+        var closed = new Method("Tune", rack, [], default) { SourceDeclaration = declared };
+        var accessor = new PropertyAccessor();
+        var items = new Property("Items", rack, default) { DeclaringType = rack, Getter = accessor };
+        var projected = new Property("Items1", rack, default) { DeclaringType = rack, Getter = accessor };
+        var other = new Property("Other", rack, default) { DeclaringType = rack, Getter = new PropertyAccessor() };
+        var borrowed = new MemberSignature(ThisTier.Borrowed, [], false, []);
+        var frozen = new MemberSignature(ThisTier.Frozen, [], false, []);
+        rack.PropertiesList.Add(items);
+        var signatures = new Signatures(
+            new Dictionary<object, MemberSignature> { [declared] = borrowed },
+            new Dictionary<object, MemberSignature> { [items] = frozen },
+            new Dictionary<object, MemberSignature> { [items] = borrowed });
+
+        Assert.Equal(borrowed, signatures.Of(closed));
+        Assert.Equal(frozen, signatures.OfGetter(projected));
+        Assert.Equal(borrowed, signatures.OfSetter(projected));
+        Assert.Equal(MemberSignature.Nothing, signatures.OfGetter(other));
     }
 
     [Fact]

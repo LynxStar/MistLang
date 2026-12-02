@@ -1,3 +1,5 @@
+using Mist.ProgramModel.Model.Members;
+
 namespace Mist.ProgramAnalysis.Ownership;
 
 /// <summary>
@@ -11,16 +13,23 @@ internal sealed class Signatures(IReadOnlyDictionary<object, MemberSignature> me
 
     public MemberSignature Of(object member)
     {
-        return members.GetValueOrDefault(member, MemberSignature.Nothing);
+        return members.GetValueOrDefault(member is Method { SourceDeclaration: { } declared } ? declared : member, MemberSignature.Nothing);
     }
 
     public MemberSignature OfGetter(object property)
     {
-        return getters.GetValueOrDefault(property, MemberSignature.Nothing);
+        return getters.GetValueOrDefault(Declared(property), MemberSignature.Nothing);
     }
 
     public MemberSignature OfSetter(object property)
     {
-        return setters.GetValueOrDefault(property, MemberSignature.Nothing);
+        return setters.GetValueOrDefault(Declared(property), MemberSignature.Nothing);
+    }
+
+    private static object Declared(object accessed)
+    {
+        return accessed is Property { DeclaringType: { } declaring } property && (property.Getter ?? property.Setter) is not null
+            ? declaring.PropertiesList.Find(declared => ReferenceEquals(declared.Getter, property.Getter) && ReferenceEquals(declared.Setter, property.Setter)) ?? accessed
+            : accessed;
     }
 }

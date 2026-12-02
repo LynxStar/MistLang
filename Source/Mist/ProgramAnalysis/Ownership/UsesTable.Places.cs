@@ -1,11 +1,11 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
@@ -22,31 +22,36 @@ internal static partial class UsesTable
         return view.IsOwnedValue(node.Type) ? Stands.Temporary(node) : Stands.Copy;
     }
 
-    private static Stands Local(LocalReferenceExpression node, BodyView view)
+    private static Stands Held(object node, LocalVariable local, BodyView view)
     {
-        var type = node.Local.Type;
-
-        return view.IsOwnedValue(type) || TaskResult.Awaits(type) ? Stands.Of(new Place(node.Local)) : Stands.Copy;
+        return view.IsOwnedValue(local.Type) || TaskResult.Awaits(local.Type) ? Stands.Of(Named(node, new Place(local), view)) : Stands.Copy;
     }
 
     private static Stands OfThis(Expression node, object slot, bool isStatic, IMistType? holder, BodyView view)
     {
-        return isStatic || holder is null || !view.IsOwnedValue(holder) ? Stands.Copy : Field(Stands.Of(BodyView.ThisPlace), slot, node.Type, view);
+        return isStatic || holder is null || !view.IsOwnedValue(holder)
+            ? Stands.Copy
+            : Field(Stands.Of(Named(node, BodyView.ThisPlace, view)), [slot], node.Type, view);
     }
 
-    private static Stands Field(Stands holder, object slot, IMistType type, BodyView view)
+    private static Stands Field(Stands holder, IReadOnlyList<object> keys, IMistType type, BodyView view)
     {
         return holder.Places.IsEmpty
             ? Stands.Copy
-            : new Stands(view.IsOwnedValue(type) ? StandsAs.Places : StandsAs.Copy, [.. holder.Places.Select(place => place.Field(slot))], holder.First);
+            : new Stands(
+                view.IsOwnedValue(type) ? StandsAs.Places : StandsAs.Copy,
+                [.. holder.Places.Select(place => keys.Aggregate(place, (at, key) => at.Field(key)))],
+                holder.First);
     }
 
     private static Stands Accessed(MemberAccessExpression node, BodyView view)
     {
         return node.Member switch
         {
-            FieldResult { Field.Modifiers.IsStatic: true } => Stands.Copy,
-            FieldResult { Field: var field } => Field(Operand(node.Receiver, view), Slot(field, node.Receiver.Type), node.Type, view),
+            FieldResult { Field: var field } when Operand(node.Receiver, view) is var holder
+                => holder.As == StandsAs.Copy && !HeldInPlace(node.Receiver.Type)
+                    ? Stands.Copy
+                    : Field(holder, LocalStoragePath.Keys(Inner(node.Receiver.Type), field), node.Type, view),
             PropertyResult => Yielded(node, view),
             _ => Stands.Nothing,
         };
@@ -57,7 +62,8 @@ internal static partial class UsesTable
         return node.Member switch
         {
             FieldResult => Reading(node, view),
-            PropertyResult { Property: var property } => CallOf(property, view.Signatures.OfGetter(property), ReceiverOf(node.Receiver, view), [], node, view, node),
+            PropertyResult { Property: var property }
+                => CallOf(property, view.Signatures.OfGetter(property), ReceiverOf(node.Receiver, view), [], node, view, new CallResult(node, node.Type)),
             _ => [],
         };
     }
@@ -66,36 +72,34 @@ internal static partial class UsesTable
     {
         var stands = Operand(node, view);
 
-        return stands.As != StandsAs.Copy || stands.Places.IsEmpty || IsNamed(node, view) ? [] : [new Call { Uses = Takes.By(stands, UseAction.Read, node, view) }];
+        return stands.As != StandsAs.Copy || stands.Places.IsEmpty || IsNamed(node, view) ? [] : [new Call { Uses = Takes.Location(stands, UseAction.Read, node, view) }];
     }
 
     private static bool IsNamed(Expression node, BodyView view)
     {
         return view.Taker(node) switch
         {
-            MemberAccessExpression or ExtensionPropertyAccessExpression => true,
-            IndexExpression index => ReferenceEquals(index.Receiver, node),
+            MemberAccessExpression { Member: FieldResult } => HeldInPlace(node.Type),
+            MemberAccessExpression or ExtensionPropertyAccessExpression => RunsInPlace(node.Type),
+            IndexExpression index => ReferenceEquals(index.Receiver, node) && RunsInPlace(node.Type),
+            LocalDeclarationStatement { Local.IsRef: true } => true,
             _ => SlotOf(node, view) is { Parameter.Modifier.IsRef: true },
         };
     }
 
-    private static object Slot(Field field, IMistType holder)
+    private static IMistType Inner(IMistType type)
     {
-        var type = OwnedTypes.Unwrapped(OptionalUnion.InnerType(holder) ?? holder);
+        return OwnedTypes.Unwrapped(OptionalUnion.InnerType(type) ?? type);
+    }
 
-        if(field.DeclaringType is null && (type as TupleType ?? (type as NamedTupleType)?.Underlying) is { } tuple)
-        {
-            var position = tuple.PositionalFields.TakeWhile(candidate => !ReferenceEquals(candidate, field)).Count();
+    private static bool RunsInPlace(IMistType? type)
+    {
+        return type is not null && OwnedTypes.IsValue(Inner(type));
+    }
 
-            if(position == tuple.PositionalFields.Count && type is NamedTupleType named)
-            {
-                position = named.ElementNames.TakeWhile(name => name != field.Name).Count();
-            }
-
-            return position < tuple.PositionalFields.Count ? position : field;
-        }
-
-        return field;
+    private static bool HeldInPlace(IMistType type)
+    {
+        return RunsInPlace(type) || Inner(type) is ITupleType;
     }
 
     private static Stands ElementRead(ElementReadExpression node, BodyView view)
@@ -108,7 +112,7 @@ internal static partial class UsesTable
         var position = deconstruction.ElementConversions.TakeWhile(conversion => !ReferenceEquals(conversion?.Operand, node)).Count();
 
         return position < deconstruction.ElementConversions.Count
-            ? Field(Operand(deconstruction.Initializer, view) with { First = [] }, position, node.Type, view)
+            ? Field(Operand(deconstruction.Initializer, view) with { First = [] }, [position], node.Type, view)
             : Stands.Copy;
     }
 
@@ -119,6 +123,6 @@ internal static partial class UsesTable
 
     private static CallReceiver? ThisOf(bool isStatic, IMistType? declaring, object at, BodyView view)
     {
-        return isStatic || declaring is null || !view.IsOwnedValue(declaring) ? null : new CallReceiver(Stands.Of(BodyView.ThisPlace), at, declaring);
+        return isStatic || declaring is null || !view.IsOwnedValue(declaring) ? null : new CallReceiver(Stands.Of(Named(at, BodyView.ThisPlace, view)), at, declaring);
     }
 }

@@ -1,7 +1,9 @@
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 
@@ -91,6 +93,68 @@ public sealed class UsesTablePlaceRowsTests
         Assert.Empty(u.At(shared));
         Assert.Equal("Copy", u.Stood(count));
         Assert.Empty(u.At(count));
+    }
+
+    [Fact]
+    public void AStaticFieldOfAnOwnedTypeNamedBareIsACopyWithNoPlace()
+    {
+        var isStatic = new MemberModifiers { IsStatic = true };
+        var total = new FieldReferenceExpression(HandBuiltModel.Node(), new Field("Total", u.F.Int32, OwnershipKind.Unrestricted, isStatic) { DeclaringType = u.Gauge });
+        var made = new BackingFieldReferenceExpression(HandBuiltModel.Node(), new Property("Made", u.F.Int32, isStatic) { DeclaringType = u.Gauge });
+
+        Assert.Equal("Copy", u.Stood(total));
+        Assert.Empty(u.At(total));
+        Assert.Equal("Copy", u.Stood(made));
+        Assert.Empty(u.At(made));
+    }
+
+    [Fact]
+    public void AStructFieldAMemberRunsOnIsNotReadAtItsOwnStepAndACopyableIndexIs()
+    {
+        MemberAccessExpression stats()
+        {
+            return OwnedSlotFragments.Access(UsesFragments.Ref(u.Local("g", u.Gauge)), u.Stats);
+        }
+
+        var indexed = new IndexExpression(HandBuiltModel.Node(), stats(), HandBuiltModel.Literal(u.F.Int32, 0L), u.F.Int32) { Indexer = u.Indexer(u.Meter, ThisTier.ReadonlyRef) };
+        var worn = new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), stats(), u.Property(u.Meter, "Worn", u.F.Int32, ThisTier.Borrowed), "MeterExtensions", u.F.Int32);
+        var position = OwnedSlotFragments.Access(UsesFragments.Ref(u.Local("h", u.Gauge)), u.V);
+        var keyed = new IndexExpression(HandBuiltModel.Node(), UsesFragments.Ref(u.Local("k", u.Gauge)), position, u.F.Int32) { Indexer = u.Indexer(u.Gauge, ThisTier.Borrowed) };
+
+        Assert.Empty(u.At(indexed.Receiver, indexed));
+        Assert.Equal(["g.Stats:Read"], UsesFragments.Uses(u.At(indexed)));
+        Assert.Empty(u.At(worn.Receiver, worn));
+        Assert.Equal(["g.Stats:Write"], UsesFragments.Uses(u.At(worn)));
+        Assert.Equal(["h.V:Read"], UsesFragments.Uses(u.At(position, keyed)));
+        Assert.Equal(["k:Borrow"], UsesFragments.Uses(u.At(keyed)));
+    }
+
+    [Fact]
+    public void ACopyableFieldARefLocalNamesIsNotReadAtItsOwnStep()
+    {
+        var field = OwnedSlotFragments.Access(UsesFragments.Ref(u.Local("g", u.Gauge)), u.V);
+        var alias = LendFragments.Declare(new LocalVariable("r", u.F.Int32) { IsRef = true, IsReadonly = true }, field);
+        var copied = OwnedSlotFragments.Access(UsesFragments.Ref(u.Local("h", u.Gauge)), u.V);
+
+        Assert.Empty(u.At(field, alias));
+        Assert.Equal(["h.V:Read"], UsesFragments.Uses(u.At(copied, LendFragments.Declare(new LocalVariable("n", u.F.Int32), copied))));
+    }
+
+    [Fact]
+    public void AnElementProjectedOutOfASpreadIsOnePlaceWhicheverAccessNamesIt()
+    {
+        var items = OwnedSlotFragments.Hold(u.Gauge, "Items", u.Top);
+        var g = u.Local("g", u.Gauge);
+        MemberAccessExpression element(int index, IMistType type)
+        {
+            var projected = new Field($"Items{index + 1}", type, items.Ownership, items.Modifiers) { StorageSource = items, StorageElementIndex = index };
+
+            return new MemberAccessExpression(HandBuiltModel.Node(), UsesFragments.Ref(g), projected.Name, type, member: new FieldResult(projected, u.Gauge, []));
+        }
+
+        Assert.Equal("Places g.Items.0", u.Stood(element(0, u.F.Engine)));
+        Assert.Equal(Assert.Single(u.Operand(element(0, u.F.Engine)).Places), Assert.Single(u.Operand(element(0, u.F.Engine)).Places));
+        Assert.Equal("Copy g.Items.1", u.Stood(element(1, u.F.Int32)));
     }
 
     [Fact]

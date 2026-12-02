@@ -1,6 +1,9 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -16,13 +19,23 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// </summary>
 internal static partial class UsesTable
 {
-    internal readonly record struct CallReceiver(Stands Stands, object At, IMistType? Type);
+    internal readonly record struct CallReceiver(Stands Stands, object At, IMistType? Type)
+    {
+        public CallReceiver Again()
+        {
+            return this with { Stands = Stands with { First = [] } };
+        }
+    }
 
     internal readonly record struct CallArgument(Expression Value, Parameter Parameter, bool WrittenRef = false);
 
+    internal readonly record struct CallResult(object Root, IMistType Type);
+
     internal static ImmutableArray<Call> CallOf(
-        object? member, MemberSignature signature, CallReceiver? receiver, IReadOnlyList<CallArgument> arguments, object at, BodyView view, Expression? source = null)
+        object? member, MemberSignature signature, CallReceiver? receiver, IReadOnlyList<CallArgument> arguments, object at, BodyView view,
+        CallResult? result = null, ImmutableArray<object> releases = default)
     {
+        var source = result?.Root as Expression;
         var hold = source is null ? null : HoldOf(source, view);
         var pending = source is not null && !ReferenceEquals(hold, source);
         var operands = new List<Stands>();
@@ -59,19 +72,35 @@ internal static partial class UsesTable
             refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, at));
         }
 
-        var yielded = source is not null && view.IsOwnedValue(source.Type);
+        var yielded = result is { } made && view.IsOwnedValue(made.Type) ? made : (CallResult?)null;
 
-        if(yielded && ForeignMembers.Is(member) && !ClrBoundary.OwnsResult(member, source!.Type, view.Clones))
+        if(yielded is { } owned && ForeignMembers.Is(member) && !ForeignMembers.SuppliesContract(member as Method) && !ClrBoundary.OwnsResult(member, owned.Type, view.Clones))
         {
             refused.Add(new RowRefusal(RowReason.ClrResultUnproven, at));
         }
 
         return Takes.After(operands, new Call
         {
+            Releases = releases.IsDefault ? [] : releases,
             Uses = [.. uses.Select(use => use.Until is null && OwnershipTable.Granted(use.Action) is not null ? use with { Until = pending ? hold : null } : use)],
-            Starts = yielded ? [new Place(source!)] : [],
+            Starts = yielded is { Root: var root } ? [new Place(root)] : [],
             Refused = [.. refused],
         });
+    }
+
+    internal static ImmutableArray<Call> Counted(
+        CallReceiver? receiver, Property? count, object? member, IReadOnlyList<CallArgument> arguments, object at, BodyView view, CallResult? result = null)
+    {
+        var counted = count is null ? [] : CallOf(count, view.Signatures.OfGetter(count), receiver, [], at, view);
+
+        if(member is null)
+        {
+            return counted;
+        }
+
+        var signature = member is Method ? view.Signatures.Of(member) : view.Signatures.OfGetter(member);
+
+        return [.. counted, .. CallOf(member, signature, count is null ? receiver : receiver?.Again(), arguments, at, view, result)];
     }
 
     internal static object? HoldOf(Expression source, BodyView view)
@@ -90,6 +119,15 @@ internal static partial class UsesTable
             ExpressionStatement statement => BlockOf(statement, view),
             _ => null,
         };
+    }
+
+    internal static bool BindsPendingTask(LocalVariable local, BodyView view)
+    {
+        var bound = (view.DeclarationOf(local) as LocalDeclarationStatement)?.Initializer;
+        var call = bound is AsyncExpression lifted ? lifted.Operand : bound;
+
+        return call is InvocationExpression
+            && Of(new FlowStep(FlowStepKind.Evaluate, call), view).Any(made => made.Uses.Any(use => ReferenceEquals(use.Until, local)));
     }
 
     private static Block? BlockOf(Statement statement, BodyView view)
@@ -121,8 +159,12 @@ internal static partial class UsesTable
                 return Refuse(RowReason.PassedByRef, receiver.At);
             }
 
-            var inPlace = receiver.Type is { } held && OwnedTypes.IsValue(OwnedTypes.Unwrapped(held));
-            var action = (inPlace && !CannotChange(member, signature), inPlace && pending) switch
+            if(!RunsInPlace(receiver.Type))
+            {
+                return ([], null);
+            }
+
+            var action = (!CannotChange(member, signature), pending) switch
             {
                 (true, true) => UseAction.Borrow,
                 (true, false) => UseAction.Write,
@@ -130,7 +172,7 @@ internal static partial class UsesTable
                 _ => UseAction.Read,
             };
 
-            return (Takes.By(stands, action, receiver.At, view, role: UseRole.Receiver), null);
+            return (Takes.Location(stands, action, receiver.At, view, role: UseRole.Receiver), null);
         }
 
         var level = Consumes(member, receiver.Type) ? ThisTier.Owned : signature.Level;
@@ -144,21 +186,26 @@ internal static partial class UsesTable
     {
         var (value, parameter) = (argument.Value, argument.Parameter);
 
-        if(stands.Places.IsEmpty)
+        if(parameter.Modifier.IsRef && Operands.Unwrapped(value) is LocalReferenceExpression { Local: var local } && BindsPendingTask(local, view))
         {
-            return ([], null);
+            return Refuse(RowReason.PendingTaskEscapes, value);
         }
 
         if(stands.As == StandsAs.Copy)
         {
-            if(!parameter.Modifier.IsRef)
+            if(!parameter.Modifier.IsRef || stands.Places.IsEmpty)
             {
                 return ([], null);
             }
 
             return ReturnsReference(member)
                 ? Refuse(RowReason.PassedByRef, value)
-                : (Takes.By(stands, parameter.Modifier.IsReadonly ? UseAction.LiveView : UseAction.Borrow, value, view), null);
+                : (Takes.Location(stands, parameter.Modifier.IsReadonly ? UseAction.LiveView : UseAction.Borrow, value, view), null);
+        }
+
+        if(stands.Places.IsEmpty)
+        {
+            return ([], null);
         }
 
         if(!ForeignMembers.Moves(value, view.Clones))
@@ -211,7 +258,7 @@ internal static partial class UsesTable
 
     private static bool CannotChange(object? member, MemberSignature signature)
     {
-        return signature.Level is ThisTier.ReadonlyRef or ThisTier.Frozen || member switch
+        return signature.Readonly || signature.Level is ThisTier.ReadonlyRef or ThisTier.Frozen || member switch
         {
             Method method => method.Modifiers.IsReadonly || method.DeclaringType is { Modifiers.IsReadonly: true },
             Property property => property.Modifiers.IsReadonly || property.DeclaringType is { Modifiers.IsReadonly: true },
@@ -226,11 +273,9 @@ internal static partial class UsesTable
 
         for(var index = 0; parameters is { Count: > 0 } && index < values.Count; index++)
         {
-            var parameter = index < parameters.Count ? parameters[index] : parameters[^1];
-
-            if(index < parameters.Count || parameter.IsFlattened)
+            if(ValuePack.SlotOf(parameters, values.Count, index) is var slot && slot >= 0 && slot < parameters.Count)
             {
-                passed.Add(new CallArgument(values[index], parameter, index < writtenRef.Count && writtenRef[index]));
+                passed.Add(new CallArgument(values[index], parameters[slot], index < writtenRef.Count && writtenRef[index]));
             }
         }
 

@@ -27,11 +27,11 @@ internal sealed record LocalStoragePath(LocalVariable Local, LocalStoragePath? R
         };
     }
 
-    private static LocalStoragePath Member(LocalStoragePath receiver, IMistType type, Field field)
+    internal static IReadOnlyList<object> Keys(IMistType type, Field field)
     {
         if(field.StorageSource is { } aggregate && field.StorageElementIndex is { } projection)
         {
-            return new LocalStoragePath(receiver.Local, Member(receiver, type, aggregate), ElementIndex: projection);
+            return [.. Keys(type, aggregate), projection];
         }
 
         var tuple = type is NamedTupleType named ? named.Underlying : type as TupleType;
@@ -52,12 +52,17 @@ internal sealed record LocalStoragePath(LocalVariable Local, LocalStoragePath? R
             {
                 if(ReferenceEquals(layout.Fields[index].Field, canonical))
                 {
-                    return new LocalStoragePath(receiver.Local, receiver, ElementIndex: index);
+                    return [index];
                 }
             }
         }
 
-        return new LocalStoragePath(receiver.Local, receiver, field);
+        return [field];
+    }
+
+    private static LocalStoragePath Member(LocalStoragePath receiver, IMistType type, Field field)
+    {
+        return Keys(type, field).Aggregate(receiver, (path, key) => new LocalStoragePath(receiver.Local, path, key as Field, key as int?));
     }
 
     private static bool IsValueType(IMistType type)

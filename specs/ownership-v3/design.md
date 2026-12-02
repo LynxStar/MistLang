@@ -424,8 +424,8 @@ parameter. "Refused" means a compile error under the requirement named.
 An awaited task has no node of its own. Wherever a task is awaited, by an explicit `await`, by its
 `Drop()` or by the await a scope's end inserts, the Grants it holds end.
 
-A row is handed its node, and may ask which node takes it, which statement it is in and which root
-of its member that is. It sees nothing else of the body. A name's holder is its Tier: the one
+A row is handed its node, and may ask which node takes it, which statement it is in, which root of
+its member that is, and where a local it names is declared. It sees nothing else of the body. A name's holder is its Tier: the one
 written, the one Requirement 13 infers, or, for a binding of the member's own `with` clause, the
 Tier the member's signature gives that context read. Eight rules hold for every row:
 
@@ -593,6 +593,11 @@ reports a refusal, and applies the use. A refused use is not applied: the Place 
 had, so one mistake is reported once. Two uses of one call that refuse each other are reported
 once, at the later operand, naming the earlier.
 
+Because a refused use is not applied, a loop's entry is only ever added to from one pass to the
+next, so the walk ends on every body, valid or not. Where several moves or Grants refuse one use,
+the reason reported is the outermost moved value, then the Grant of the most restrictive Tier,
+then the earliest in source order.
+
 Once every Tier is known, the check is one walk. Inference runs the walk more than once:
 
 - a local declared from a construction or an `owned` result is `owned`, with nothing to infer. So
@@ -647,7 +652,7 @@ none of them is a second ownership analysis of a body:
 | 7.3 and 8.9, what the caller forgets after a slot is written | the refinement analysis |
 | 8.2, 8.3, 8.4, 8.7 and 8.8, that an exchange's operands are locations, are distinct, are not reached through each other, and are writable and defaultable | one Stage 5 shape rule for the exchange operators, with the assignability and defaultability rules. They judge what the operands are, never a use |
 | 8.6, whether a value may end unconsumed where an exchange ends it | drop-semantics' discipline rules. The check says only where the value ends |
-| 9.2, a field moved out inside the type's own `Drop()` | one more row of the holder table: `this` inside its own `Drop()` is the owner's row with Move allowed on its fields. Nothing ends `this` inside a member |
+| 9.2, a field moved out inside the type's own `Drop()` | one more row of the holder table: `this` inside its own `Drop()` is the owner's row with Move allowed on its own fields, and on no field of a value one of them holds. Nothing ends `this` inside a member |
 | 2.5, 12.3 and 20.6, captures | the uses table, over the nested body's own graph |
 
 A task needs no rule of its own (Requirement 12.5), though a task is not an Owned_Value. The local
@@ -692,7 +697,7 @@ catalogue already has for the requirement the row names. The reports add none:
 | 9.4: a bare `ref` to a location that holds an Owned_Value | `OwnedPassedByRef` |
 | 10.3 and 10.4: a moving pattern on a value its holder may not move; an owned member bound by a pattern | `MovingPatternSourceNotOwner`, `OwnedMemberBoundByPattern` |
 | 11: a .NET member on an owned receiver; an obligation passed to .NET; an owned result .NET cannot prove | `ClrMemberOnOwnedValue`, `ObligationPassedToClr`, `ClrResultUnproven` |
-| 12.5: a pending task that holds a Grant, taken by anything but an await, its own declaration or a statement | `PendingTaskEscapes` |
+| 12.5: a pending task that holds a Grant, taken by anything but an await, its own declaration or a statement; and the local such a task is bound to, assigned, passed by `ref`, aliased or captured at any point of its life | `PendingTaskEscapes` |
 | 13.2: no Tier fits | `NoTierFits` |
 | 20.1: an installed value moved, replaced or lent by slot inside its scope | `InstalledValueConsumed` |
 | 21.9: a Lease of a value nothing owns; an assignment to a Lease name | `LeaseOfUnownedValue`, `LeaseViolation` |
@@ -1094,6 +1099,33 @@ ruling:
   Owned_Value, Requirement 9.4 refuses a bare `ref` to its location and the holder table refuses
   a Replace through any Lease but `borrowed ref` and a `borrowed` name's fields. For an
   Ordinary_Type, Requirement 8.8 applies no ownership rule, so a `ref` parameter is an operand.
+
+**18. What a review of the check's seam asked.** None of these changes a criterion. Each says how
+the two tables, the walk and the rows carry one:
+
+- **an exchange needs its location Live (8.7, 21.2).** An assignment may fill a Moved local, so
+  Replace is allowed on Moved. An exchange may not. The tables carry it as an action of its own,
+  Exchange, with Replace's cells and "no" in the Moved row. The rows for `:=:`, `:=` and `=:` make
+  an Exchange where the table of node kinds says "Replace ... must be Live";
+- **an operand that may be one place on two paths is one use of it (21.7).** `k switch { 0 => a,
+  1 => b, _ => a }` taken by an `owned` parameter is a Move of `a` and a Move of `b`, not two Moves
+  of `a` that refuse each other;
+- **a row's own refusal comes out of the walk's judgment of its step**, beside the tables'
+  refusals, so both are collected once, by the one replay;
+- **two uses of one call that refuse each other** are reported as that pair and nothing else: the
+  later use, and the earlier beside it. Which of the two would stop the other is not part of the
+  report;
+- **a `with` scope that names no binding (20.1, 20.8)** still has a Place for what it holds. No
+  local stands for it, so the Place's root is the installation itself and carries the Tier the
+  value is used at inside the scope. A name or a field path that the scope took resolves to that
+  Place wherever it is written inside the scope, and every row that forms a Place asks for it;
+- **a member's signature carries its readonly promise**, written or inferred, and a member of an
+  ordinary struct has a signature for it. Requirement 21.4's row for a member called on a struct
+  held in a field reads the promise there;
+- **the local a task is bound to (12.5)** is refused an assignment, a `ref`, an alias and a
+  capture for its whole life, the part after its await included. The tables have nothing left to
+  refuse those with once the await ended the Grants, so the rows refuse them, and to do it a row
+  may ask where a local is declared and what its initializer granted.
 
 ## Where the rules live
 

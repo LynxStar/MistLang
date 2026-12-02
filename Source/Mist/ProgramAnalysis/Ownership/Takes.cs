@@ -11,7 +11,7 @@ internal static class Takes
 {
     public static ImmutableArray<Use> By(Stands operand, UseAction action, object at, BodyView view, object? until = null, UseRole role = UseRole.Operand)
     {
-        return [.. operand.Places.Select(place => new Use(place, view.HolderOf(place), action, at, until, role))];
+        return [.. operand.Places.Distinct().Select(place => new Use(place, view.HolderOf(place), action, at, until, role))];
     }
 
     public static ImmutableArray<Call> After(IEnumerable<Stands> operands, params Call[] calls)

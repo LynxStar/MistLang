@@ -6,6 +6,8 @@ namespace Mist.ProgramAnalysis.Ownership;
 
 internal static partial class UsesTable
 {
+    internal static readonly Func<object, Place, BodyView, Place> Named = (_, place, _) => place;
+
     internal static ImmutableArray<Use> ContextArguments(MemberSignature called, object at, BodyView view)
     {
         return called.Reads.IsEmpty ? [] : throw new NotSupportedException($"The uses table has no context arguments written: {at.GetType().Name} under a {view.This} receiver.");

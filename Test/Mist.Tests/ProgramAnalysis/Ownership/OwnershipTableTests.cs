@@ -7,7 +7,7 @@ namespace Mist.Tests.ProgramAnalysis.Ownership;
 public sealed class OwnershipTableTests
 {
     [Theory]
-    [InlineData("Live", "Read Write LiveView Freeze Borrow SlotBorrow Move Replace End")]
+    [InlineData("Live", "Read Write LiveView Freeze Borrow SlotBorrow Move Replace Exchange End")]
     [InlineData("LentReadonly", "Read Write LiveView Freeze")]
     [InlineData("LentFrozen", "Read LiveView Freeze")]
     [InlineData("LentRef", "")]
@@ -20,21 +20,23 @@ public sealed class OwnershipTableTests
     }
 
     [Theory]
-    [InlineData("Owner", false, "Read Write LiveView Freeze Borrow SlotBorrow Move Replace End")]
-    [InlineData("Owner", true, "Read Write LiveView Freeze Borrow SlotBorrow Replace")]
-    [InlineData("BorrowedRef", false, "Read Write LiveView Freeze Borrow SlotBorrow Replace")]
-    [InlineData("BorrowedRef", true, "Read Write LiveView Freeze Borrow SlotBorrow Replace")]
-    [InlineData("Borrowed", false, "Read Write LiveView Freeze Borrow")]
-    [InlineData("Borrowed", true, "Read Write LiveView Freeze Borrow SlotBorrow Replace")]
-    [InlineData("Frozen", false, "Read LiveView Freeze")]
-    [InlineData("Frozen", true, "Read LiveView Freeze")]
-    [InlineData("ReadonlyRef", false, "Read LiveView")]
-    [InlineData("ReadonlyRef", true, "Read LiveView")]
-    [InlineData("Dropping", false, "Read Write LiveView Freeze Borrow SlotBorrow Move Replace End")]
-    [InlineData("Dropping", true, "Read Write LiveView Freeze Borrow SlotBorrow Move Replace")]
-    public void HolderAllowsExactlyItsRow(string holder, bool field, string allowed)
+    [InlineData("Owner", 0, "Read Write LiveView Freeze Borrow SlotBorrow Move Replace Exchange End")]
+    [InlineData("Owner", 1, "Read Write LiveView Freeze Borrow SlotBorrow Replace Exchange")]
+    [InlineData("BorrowedRef", 0, "Read Write LiveView Freeze Borrow SlotBorrow Replace Exchange")]
+    [InlineData("BorrowedRef", 1, "Read Write LiveView Freeze Borrow SlotBorrow Replace Exchange")]
+    [InlineData("Borrowed", 0, "Read Write LiveView Freeze Borrow")]
+    [InlineData("Borrowed", 1, "Read Write LiveView Freeze Borrow SlotBorrow Replace Exchange")]
+    [InlineData("Borrowed", 2, "Read Write LiveView Freeze Borrow SlotBorrow Replace Exchange")]
+    [InlineData("Frozen", 0, "Read LiveView Freeze")]
+    [InlineData("Frozen", 1, "Read LiveView Freeze")]
+    [InlineData("ReadonlyRef", 0, "Read LiveView")]
+    [InlineData("ReadonlyRef", 1, "Read LiveView")]
+    [InlineData("Dropping", 0, "Read Write LiveView Freeze Borrow SlotBorrow Move Replace Exchange End")]
+    [InlineData("Dropping", 1, "Read Write LiveView Freeze Borrow SlotBorrow Move Replace Exchange")]
+    [InlineData("Dropping", 2, "Read Write LiveView Freeze Borrow SlotBorrow Replace Exchange")]
+    public void HolderAllowsExactlyItsRow(string holder, int fieldsFollowed, string allowed)
     {
-        var actual = Enum.GetValues<UseAction>().Where(action => OwnershipTable.HolderAllows(Enum.Parse<Holder>(holder), action, field));
+        var actual = Enum.GetValues<UseAction>().Where(action => OwnershipTable.HolderAllows(Enum.Parse<Holder>(holder), action, fieldsFollowed));
 
         Assert.Equal(Row(allowed), actual);
     }
@@ -80,6 +82,7 @@ public sealed class OwnershipTableTests
     [InlineData("Write", "")]
     [InlineData("Move", "")]
     [InlineData("Replace", "")]
+    [InlineData("Exchange", "")]
     [InlineData("End", "")]
     public void OnlyTheFourLendingActionsGrant(string action, string grant)
     {
@@ -95,7 +98,7 @@ public sealed class OwnershipTableTests
         {
             if(OwnershipTable.Granted(action) is { } grant)
             {
-                Assert.True(OwnershipTable.HolderAllows(grant, action, field: false), $"{grant} cannot pass on {action}");
+                Assert.True(OwnershipTable.HolderAllows(grant, action, fieldsFollowed: 0), $"{grant} cannot pass on {action}");
             }
         }
     }

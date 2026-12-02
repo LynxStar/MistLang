@@ -18,5 +18,7 @@ internal enum UseAction
 
     Replace,
 
+    Exchange,
+
     End,
 }

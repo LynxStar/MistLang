@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace Mist.ProgramAnalysis.Ownership;
 
 /// <summary>
@@ -8,4 +10,6 @@ internal readonly record struct Use(Place Place, Holder Holder, UseAction Action
 
 internal readonly record struct Grant(Place Lender, Holder Tier, object Until, object At);
 
-internal readonly record struct Refusal(Use Use, Holder? Holder = null, Place? Moved = null, Grant? Lent = null, Use? Beside = null);
+internal readonly record struct Refusal(Use Use, Holder? Holder = null, Place? Moved = null, object? MovedAt = null, Grant? Lent = null, Use? Beside = null);
+
+internal readonly record struct StepRefusals(ImmutableArray<Refusal> Uses, ImmutableArray<RowRefusal> Rows);

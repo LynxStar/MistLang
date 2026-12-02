@@ -59,7 +59,7 @@ internal sealed class OwnershipState(ImmutableDictionary<Place, object> moved, I
             return new OwnershipState(Moved.SetItem(use.Place, use.At), Grants);
         }
 
-        if(use.Action == UseAction.Replace)
+        if(use.Action is UseAction.Replace or UseAction.Exchange)
         {
             return new OwnershipState(Moved.RemoveRange(Moved.Keys.Where(moved => Holds(use.Place, moved))), Grants);
         }

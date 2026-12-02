@@ -11,7 +11,7 @@ internal static class OwnershipTable
 {
     private static readonly FrozenDictionary<PlaceState, UseAction[]> ByState = new Dictionary<PlaceState, UseAction[]>
     {
-        [PlaceState.Live] = [UseAction.Read, UseAction.Write, UseAction.LiveView, UseAction.Freeze, UseAction.Borrow, UseAction.SlotBorrow, UseAction.Move, UseAction.Replace, UseAction.End],
+        [PlaceState.Live] = [UseAction.Read, UseAction.Write, UseAction.LiveView, UseAction.Freeze, UseAction.Borrow, UseAction.SlotBorrow, UseAction.Move, UseAction.Replace, UseAction.Exchange, UseAction.End],
         [PlaceState.LentReadonly] = [UseAction.Read, UseAction.Write, UseAction.LiveView, UseAction.Freeze],
         [PlaceState.LentFrozen] = [UseAction.Read, UseAction.LiveView, UseAction.Freeze],
         [PlaceState.LentRef] = [],
@@ -20,19 +20,29 @@ internal static class OwnershipTable
 
     private static readonly FrozenDictionary<Holder, UseAction[]> ByHolder = new Dictionary<Holder, UseAction[]>
     {
-        [Holder.Owner] = [UseAction.Read, UseAction.Write, UseAction.LiveView, UseAction.Freeze, UseAction.Borrow, UseAction.SlotBorrow, UseAction.Move, UseAction.Replace, UseAction.End],
-        [Holder.BorrowedRef] = [UseAction.Read, UseAction.Write, UseAction.LiveView, UseAction.Freeze, UseAction.Borrow, UseAction.SlotBorrow, UseAction.Replace],
+        [Holder.Owner] = [UseAction.Read, UseAction.Write, UseAction.LiveView, UseAction.Freeze, UseAction.Borrow, UseAction.SlotBorrow, UseAction.Move, UseAction.Replace, UseAction.Exchange, UseAction.End],
+        [Holder.BorrowedRef] = [UseAction.Read, UseAction.Write, UseAction.LiveView, UseAction.Freeze, UseAction.Borrow, UseAction.SlotBorrow, UseAction.Replace, UseAction.Exchange],
         [Holder.Borrowed] = [UseAction.Read, UseAction.Write, UseAction.LiveView, UseAction.Freeze, UseAction.Borrow],
         [Holder.Frozen] = [UseAction.Read, UseAction.LiveView, UseAction.Freeze],
         [Holder.ReadonlyRef] = [UseAction.Read, UseAction.LiveView],
-        [Holder.Dropping] = [UseAction.Read, UseAction.Write, UseAction.LiveView, UseAction.Freeze, UseAction.Borrow, UseAction.SlotBorrow, UseAction.Move, UseAction.Replace, UseAction.End],
+        [Holder.Dropping] = [UseAction.Read, UseAction.Write, UseAction.LiveView, UseAction.Freeze, UseAction.Borrow, UseAction.SlotBorrow, UseAction.Move, UseAction.Replace, UseAction.Exchange, UseAction.End],
     }.ToFrozenDictionary();
 
-    private static readonly FrozenDictionary<Holder, UseAction[]> OnItsFieldsOnly = new Dictionary<Holder, UseAction[]>
+    private static readonly FrozenDictionary<Holder, UseAction[]> OnAnyFieldOnly = new Dictionary<Holder, UseAction[]>
     {
         [Holder.Owner] = [],
         [Holder.BorrowedRef] = [],
-        [Holder.Borrowed] = [UseAction.SlotBorrow, UseAction.Replace],
+        [Holder.Borrowed] = [UseAction.SlotBorrow, UseAction.Replace, UseAction.Exchange],
+        [Holder.Frozen] = [],
+        [Holder.ReadonlyRef] = [],
+        [Holder.Dropping] = [],
+    }.ToFrozenDictionary();
+
+    private static readonly FrozenDictionary<Holder, UseAction[]> OnItsOwnFieldsOnly = new Dictionary<Holder, UseAction[]>
+    {
+        [Holder.Owner] = [],
+        [Holder.BorrowedRef] = [],
+        [Holder.Borrowed] = [],
         [Holder.Frozen] = [],
         [Holder.ReadonlyRef] = [],
         [Holder.Dropping] = [UseAction.Move],
@@ -43,14 +53,16 @@ internal static class OwnershipTable
         return ByState[state].Contains(action);
     }
 
-    public static bool HolderAllows(Holder holder, UseAction action, bool field)
+    public static bool HolderAllows(Holder holder, UseAction action, int fieldsFollowed)
     {
-        if(!field)
+        if(fieldsFollowed == 0)
         {
             return ByHolder[holder].Contains(action);
         }
 
-        return OnItsFieldsOnly[holder].Contains(action) || (action is not (UseAction.Move or UseAction.End) && ByHolder[holder].Contains(action));
+        return (fieldsFollowed == 1 && OnItsOwnFieldsOnly[holder].Contains(action))
+            || OnAnyFieldOnly[holder].Contains(action)
+            || (action is not (UseAction.Move or UseAction.End) && ByHolder[holder].Contains(action));
     }
 
     public static PlaceState Lent(Holder grant)

@@ -23,7 +23,10 @@ public sealed class OwnershipJudgeTests
     {
         var moved = Moved(Parent);
 
-        Assert.Equal(Parent, OwnershipWalk.Judge(moved, Owner(Parent, UseAction.Read))?.Moved);
+        var read = OwnershipWalk.Judge(moved, Owner(Parent, UseAction.Read));
+
+        Assert.Equal(Parent, read?.Moved);
+        Assert.Equal("moved here", read?.MovedAt);
         Assert.Null(OwnershipWalk.Judge(moved, Owner(Parent, UseAction.Replace)));
         Assert.Null(OwnershipWalk.Judge(moved, Owner(Parent, UseAction.End)));
     }
@@ -58,6 +61,34 @@ public sealed class OwnershipJudgeTests
         Assert.Null(OwnershipWalk.Judge(OwnershipState.Empty, take));
         Assert.Equal(Holder.Owner, OwnershipWalk.Judge(OwnershipState.Empty, Owner(Inner, UseAction.Move))?.Holder);
         Assert.Equal(Inner, OwnershipWalk.Judge(OwnershipState.Empty.After(take), new Use(Parent, Holder.Dropping, UseAction.Borrow, "this.Log()"))?.Moved);
+    }
+
+    [Fact]
+    public void ADropMovesOutItsOwnFieldsAndNoFieldOfAValueTheyHold()
+    {
+        var deeper = new Use(Inner.Field("Motor"), Holder.Dropping, UseAction.Move, "Release(this.Inner.Motor)");
+
+        Assert.Equal(Holder.Dropping, OwnershipWalk.Judge(OwnershipState.Empty, deeper)?.Holder);
+    }
+
+    [Fact]
+    public void AnExchangeNeedsItsLocationLiveWhereAnAssignmentDoesNot()
+    {
+        Assert.Null(OwnershipWalk.Judge(OwnershipState.Empty, Owner(Parent, UseAction.Exchange)));
+        Assert.Null(OwnershipWalk.Judge(OwnershipState.Empty, Owner(Inner, UseAction.Exchange)));
+        Assert.Equal(Parent, OwnershipWalk.Judge(Moved(Parent), Owner(Parent, UseAction.Exchange))?.Moved);
+        Assert.True(LentRefuses(Lent(Parent, Holder.ReadonlyRef), Owner(Parent, UseAction.Exchange)));
+    }
+
+    [Fact]
+    public void TheOutermostMovedValueIsTheOneNamed()
+    {
+        var both = new OwnershipState(ImmutableDictionary<Place, object>.Empty.Add(Inner, "inner moved").Add(Parent, "parent moved"), []);
+
+        var read = OwnershipWalk.Judge(both, Owner(Inner.Field("V"), UseAction.Read));
+
+        Assert.Equal(Parent, read?.Moved);
+        Assert.Equal("parent moved", read?.MovedAt);
     }
 
     [Fact]
@@ -123,9 +154,35 @@ public sealed class OwnershipJudgeTests
     }
 
     [Fact]
+    public void AMovedPlaceRefusesWhatTheGrantOnItWouldAllow()
+    {
+        var b = new Place("b");
+        var both = new OwnershipState(
+            ImmutableDictionary<Place, object>.Empty.Add(b, "Sink(b)"),
+            [new Grant(b, Holder.Frozen, "y", "y = b")]);
+
+        Assert.Equal(b, OwnershipWalk.Judge(both, Owner(b, UseAction.Freeze))?.Moved);
+        Assert.Equal(b, OwnershipWalk.Judge(both, Owner(b.Field("V"), UseAction.Read))?.Moved);
+    }
+
+    [Fact]
+    public void OfSeveralGrantsThatRefuseTheMostRestrictiveIsNamedThenTheEarliest()
+    {
+        var a = new Place("a");
+        var viewed = new Grant(a, Holder.ReadonlyRef, "r", "view");
+        var late = new Grant(a, Holder.Frozen, "g", "late");
+        var early = new Grant(a, Holder.Frozen, "f", "early");
+        var state = new OwnershipState(ImmutableDictionary<Place, object>.Empty, [viewed, late, early]);
+        string[] source = ["view", "early", "late"];
+
+        Assert.Equal(early, OwnershipWalk.Judge(state, Owner(a, UseAction.Replace), at => Array.IndexOf(source, (string)at))?.Lent);
+        Assert.Equal(Holder.Frozen, OwnershipWalk.Judge(state, Owner(a.Field("V"), UseAction.Write))?.Lent?.Tier);
+    }
+
+    [Fact]
     public void ALeaseNameIsNotRestrictedByTheGrantThatMadeIt()
     {
-        var lent = Lent(Inner, Holder.Frozen);
+        var lent = new OwnershipState(ImmutableDictionary<Place, object>.Empty, [new Grant(Inner, Holder.Frozen, "f", "frozen var f = h.Inner")]);
 
         Assert.Null(OwnershipWalk.Judge(lent, new Use(new Place("f"), Holder.Frozen, UseAction.Freeze, "Look(f)")));
     }

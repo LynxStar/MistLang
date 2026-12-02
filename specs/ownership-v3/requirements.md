@@ -109,10 +109,12 @@ member with no context clause stays transparent.
   - the result of a `Clone()` that Requirement 6.2 has verified;
   - the result of a call to a member whose every return is Fresh.
 - **Gap**: A capability this spec removes that later work is required to restore.
-- **Place**: Something that holds or refers to an Owned_Value and has a state (Requirement 21.1): an
-  Owning_Slot, a field of an Owned_Value through whatever binding it is reached, a Lease, or a
-  temporary. A temporary is an Owned_Value an expression yields that nothing has taken yet. Its
-  statement owns it, and it ends with that statement unless something takes it.
+- **Place**: Something with a state (Requirement 21.1): an Owning_Slot; a field or a tuple element of
+  an Owned_Value, through whatever binding it is reached and whether its own type is owned or
+  copyable; a Lease; or a temporary. A temporary is an Owned_Value an expression yields that nothing
+  has taken yet. The full expression that yields it owns it: a statement's expression, a condition or
+  an initializer. It ends when that expression has been evaluated, on every way out of it, unless
+  something took it.
 - **Holder**: The binding through which a value is used: its owner, or a Lease.
 - **Level**: What a member needs of `this`: `owned`, `borrowed`, `frozen` or `readonly ref`. It is a
   Tier, and never `borrowed ref`.
@@ -165,7 +167,7 @@ value's whole graph is uniquely held and I can trust it without inspecting how i
     - a lambda's parameter;
     - a property;
     - an indexer;
-    - an operator or cast parameter where the grammar takes no ownership specifier.
+    - the result of an operator or of a conversion operator, which has no position for `owned`.
 
     A read from context is not covered: Requirement 20 governs it.
 12. THE Compiler SHALL apply none of Requirements 2, 5.2, 7.1, 9, 10, 11 and 12 to a Copyable_Value,
@@ -382,6 +384,9 @@ owned type and a fresh object for an ordinary type, so that a clone is always sa
    Lease it is a clone (criterion 5).
 7. Expressing criteria 1 and 2 in a single generic signature for `IClonable<T>` needs generic
    disciplines. Until then the rule is stated per kind of type.
+8. Standard SHALL declare `IClonable<T>.Clone()` with a readonly promise, so that a clone can be taken
+   through a `frozen` or `readonly ref` Lease (Requirement 21.6). A `Clone()` that changes its
+   receiver then does not fill it.
 
 ### Requirement 7: Object Borrow and Slot Borrow
 
@@ -454,7 +459,9 @@ so that no owned slot is ever empty and no intrinsic is needed.
    operand. A Storage_Location outside the current scope SHALL be reached only through a `borrowed ref`
    parameter.
 3. **Swap.** `a :=: b;` SHALL be a statement that exchanges the contents of two writable
-   Storage_Locations of the same type. For an Owned_Value type they SHALL be two distinct Owning_Slots.
+   Storage_Locations of the same type. For an Owned_Value type they SHALL be two distinct Owning_Slots,
+   and neither SHALL be reached through the other: `cur :=: cur.Next;` is refused, because the second
+   store would find another location than the one the first read named.
 4. **Take.** `a := b;` SHALL be a statement:
    - it SHALL read `b`'s value, store `b`'s default in `b`, end the old value of `a` (criterion 6),
      and then store the value read into `a`;
@@ -537,8 +544,9 @@ object is always complete.
    and drop-semantics Requirements 10.7 and 12.2 let it consume the object's fields.
 3. Moving out of an owned local or an owned parameter SHALL keep the rules of ownership-v2
    Requirement 6.
-4. A bare `ref` carries no ownership (ownership-v2 Requirement 9.9), so no alias that outlives a call
-   reaches into an Owned_Value:
+4. A bare `ref` carries no ownership (ownership-v2 Requirement 9.9), so no alias reaches into an
+   Owned_Value unseen. This criterion concerns the Owned_Value that holds a location, so criterion
+   1.12 does not switch it off for a Copyable_Value field.
    - IF a `ref` local would alias a location that holds an Owned_Value, or a field of an Owned_Value,
      THEN THE Compiler SHALL report a compile error. A `ref` local names storage, and nothing would
      keep the value that owns that storage in place while the alias lives.
@@ -546,8 +554,10 @@ object is always complete.
      a compile error at the return. This extends ownership-v2 Requirement 9.9 to returns. No
      signature says which location a returned alias names, so no caller could judge it.
    - A bare `ref` argument that names a Copyable_Value field of an Owned_Value SHALL be a Borrow of
-     that value for the length of the call, as ref-parameters Requirement 9.2 made it a temporary
-     borrow. Nothing else may use the value in that call.
+     that field for the length of the call. Two such arguments MAY name two fields of one value.
+   - A `readonly ref` local or argument that names a Copyable_Value field of an Owned_Value SHALL be
+     a Live View of that field, for the name's scope or the length of the call. The value that holds
+     the field cannot be moved, replaced or ended meanwhile (Requirement 21.10).
 5. Awaiting a task held in a field is a move out of that field, so criterion 1 applies to it. A field
    that is awaited is declared optional and taken first:
    `owned ValueTask<T>? pending := this.Pending;`.
@@ -561,8 +571,9 @@ it, so that testing never consumes by accident.
 
 #### Acceptance Criteria
 
-1. WHEN a type pattern `x is T name` matches an Owned_Value, THE Compiler SHALL bind `name` as a Lease
-   of `x` for the pattern's scope.
+1. WHEN a type pattern `x is T name`, or any other pattern that binds the scrutinee itself to a name,
+   matches an Owned_Value, THE Compiler SHALL bind `name` as a Lease of `x` for the pattern's scope
+   (Requirement 21.8).
    - **Tier:** the Lease's Tier is the Tier through which `x` is reached, capped at `borrowed`. For a
      local or a parameter that is its own Tier. For a field it is the Tier of the binding, or of
      `this`, through which the field is reached.
@@ -575,7 +586,9 @@ it, so that testing never consumes by accident.
    its owner, since nothing else holds it.
 3. WHEN the pattern is written `x is owned T name`, THE Compiler SHALL move `x` into `name` on a match.
    `x` is consumed in the matching branch, and `name` is owned. `x` SHALL be an owned local, an owned
-   parameter or a temporary. A field is refused under Requirement 9.1.
+   parameter or a temporary. A field is refused under Requirement 9.1. The move is made at the match.
+   Where a further condition then fails, the branch does not run, and `name` ends with its value at
+   the end of the condition.
 4. IF a property, positional or `var` subpattern binds an Owned_Value member, THEN THE Compiler SHALL
    report a compile error. An example is `x is Node { Next: var rest }`. A member is lent to a name
    by a declaration or by a type pattern on the field itself (Requirement 21.10), not by a
@@ -594,7 +607,10 @@ moves, so that .NET code can never alias an object Mist still counts as owned.
 
 1. WHEN an Owned_Value is passed to a parameter a .NET member declares, of any type, THE Compiler SHALL
    treat it as a move into an `owned` parameter: the argument is consumed. This covers `object`, an
-   interface, and a generic parameter. To keep the original, the caller passes a `Clone()`.
+   interface, and a generic parameter. To keep the original, the caller passes a `Clone()`. IF the
+   value is `linear`, THEN THE Compiler SHALL report a compile error instead: .NET would never drop
+   it, and drop-semantics Requirement 6.1 allows no way to forget a linear value. That holds for a
+   clone Requirement 6.5 would insert as well.
 2. IF a .NET-declared member is called on an Owned_Value receiver, THEN THE Compiler SHALL report a
    compile error. Examples are `engine.ToString()` and the `ToString` call that `$"{engine}"` makes.
    A Mist member serves instead.
@@ -623,19 +639,23 @@ concurrency never duplicates an owner.
 4. Criteria 2 and 3 SHALL apply to an Owned_Value read from context as Requirement 20 states.
 5. A task that holds a Lease passed as an argument SHALL be judged as Requirement 20.5 judges a task
    that holds a Lease read from context:
-   - the Lease ends where the member's own body awaits the call that produced the task, or the local
-     that call's result was bound to. An await inside an async block or a lifted expression does not
-     end it;
-   - a local that holds a task that holds a Lease SHALL NOT be assigned again;
+   - the call SHALL be awaited directly, or its result bound to a local declared for it, as in
+     `var t = Use(a);`. That local SHALL NOT be assigned again, passed by `ref`, aliased by a `ref`
+     local, or captured by a lambda or a local function. Any other first holder of the result is
+     refused, a local that already exists included;
+   - the Lease ends where the member's own body awaits the call or that local. An await inside an
+     async block, a lifted expression, a lambda or a local function does not end it;
    - a task still pending where its lender's scope exits SHALL be awaited there, before the lender
-     ends;
+     ends. The lender may be a Lease name;
    - a task that would leave the scope of a Lease it holds, by being returned or stored in a field or
      a collection, SHALL be refused;
    - a task passed as an argument stays in its caller's scope (structured-concurrency
      Requirement 7.7) and still holds its Leases when that call returns.
 6. A call the `async` functor lifts SHALL hold what it was granted until its task is awaited, as
    criterion 2 states for a Lease. For this requirement the receiver of a call is one of its
-   arguments, lent at the member's level on `this`.
+   arguments, lent at the member's level on `this`. The task of an async block SHALL hold, from the
+   block's creation until that task is awaited, every Grant its body takes as an argument under
+   criterion 3 or reads from context.
 
 ### Requirement 13: Ownership Inference on Locals and Context Bindings
 
@@ -737,7 +757,12 @@ that I know which statement holds.
    | ownership-system | 4.1, 4.2 and 5.1 (a Lease reaches only readonly members): for a method the member's level on `this` decides instead, and for a property or indexer accessor the declaration does | Requirement 21.6 |
    | purity | 3.1 and 3.2 (a promise adds no ownership tier for an ordinary caller, and only a promised scope consults it), for the level of an accessor and of an abstract member; 8.4 (the promise inferred for an abstract member), which sets no level | Requirement 21.6 |
    | ref-parameters | 5 (a `ref` local) and 6.3 (a `ref` return of a field reached through `this`), for a location inside an Owned_Value | Requirement 9.4 |
-   | local-functions | 4.4 (`this` inside a local function): the use counts toward the enclosing member's level | Requirement 21.6 |
+   | local-functions | 4.4 (`this` inside a local function): the local function has a level on `this`, and each call of it is a use of `this` | Requirement 21.6 |
+   | owned-fields | 17.1 (the level counts a use of an instance field) and 17.5 (a method that uses no owned field needs no level): the level counts every use of `this` and is never less than `readonly ref` | Requirement 21.6 |
+   | ownership-system | 4.6 and 13.4 (under a live view the owner may still change the object), for replacing an owned field | Requirement 21.2 |
+   | drop-semantics | 5.8 (the holder of an installed value may be reinitialized inside the scope) | Requirement 20.1 |
+   | structured-concurrency | 7 (a task local is an ordinary variable), for a local that holds a task that holds a Lease | Requirement 12.5 |
+   | ref-parameters | 5 (a `readonly ref` local), for one that names a Copyable_Value field of an Owned_Value | Requirement 9.4 |
    | flow-sensitive-refinement-inference | 8.2 (the element a compound target names is both read and written), for a target reached through an Owned_Value that the value replaces: the store finds the place again | Requirement 21.7 |
    | ownership-system | design: "Scope-based lifetime model", kept as the length of a named Lease | Requirement 21.8 |
    | first-class-functions | 17.3 and 17.4 (a `readonly ref` or `frozen` variable is not reassigned), kept for every Lease name of an Owned_Value; 17.5 (the borrow tier's variable may be reassigned), which does not carry over: a `borrowed` name is bound once too | Requirement 21.9 |
@@ -896,7 +921,11 @@ it.
    when the scope exits, as [drop-semantics](../drop-semantics/requirements.md) Requirement 5 states.
    Nothing else releases it. WHILE the scope lasts, THE Compiler SHALL refuse every operation that
    moves, drops, exchanges out or replaces the installed value, of any Owned_Type, through the `with`
-   binding, the holder it was taken from or any alias.
+   binding, the holder it was taken from or any alias. A Slot Borrow of its location is refused as
+   well, since the callee could replace it. Installing the value needs it Live, as a move does. When
+   the scope exits, a value whose type has a `Drop()` ends there and a holder it was taken from is
+   Moved; a value with no `Drop()` is simply no longer held. This revises drop-semantics
+   Requirement 5.8, which let the holder be reinitialized inside the scope.
 2. A read of an Owned_Value from context SHALL be a Lease of the installed value. THE Compiler SHALL
    treat every call of a reading member, under every rule of this spec, as a call that passes the
    value in context at that call as a Lease argument.
@@ -1004,7 +1033,8 @@ declaration it names whether it compiles.
    Live, LentReadonly, LentFrozen, LentRef or Moved.
    - A Place with Grants of more than one Tier outstanding is in the most restrictive of their
      states, in the order LentReadonly, LentFrozen, LentRef.
-   - A local that has not been assigned yet is Moved: it holds nothing.
+   - A local that has not been assigned yet is Moved: it holds nothing. So is a field of `this`
+     inside a constructor, until its first assignment.
    - Where paths join, a use SHALL be allowed only if it is allowed in the state the Place has on
      each of them. A Place moved on one path and lent on another is refused whatever either state
      refuses.
@@ -1059,9 +1089,12 @@ declaration it names whether it compiles.
    | a `frozen` parameter or name | Freeze |
    | a `readonly ref` parameter or name | Live View |
    | the receiver of a member | the action of the member's level on `this` (criterion 6) |
-   | a Copyable_Value field read, or written | Read, or Write |
+   | a Copyable_Value field read, or written | Read, or Write, of that field |
+   | a member called on a Copyable_Value held in a field | Read of that field when the member keeps a readonly promise, written or inferred from its own body; Write otherwise. A struct member runs on the field in place |
    | a test that binds no name: `x is T`, `x is void`, `x == void` | Read |
-   | a bare `ref` argument that names a Copyable_Value field | Borrow of the value that holds the field (Requirement 9.4) |
+   | a bare `ref` argument that names a Copyable_Value field | Borrow of that field (Requirement 9.4) |
+   | a `readonly ref` local or argument that names a Copyable_Value field | Live View of that field (Requirement 9.4) |
+   | a value installed with `with` | the state a Move needs; then held for the scope (Requirement 20.1) |
    | an Owning_Slot assigned an Owned_Value | Replace. A Lease name is never assigned (criterion 9) |
    | a destination with no Tier | none: refused (Requirement 2) |
 
@@ -1094,29 +1127,34 @@ declaration it names whether it compiles.
    - for a method, the level its `with` clause writes, and with no clause the level owned-fields
      Requirement 17 infers: the least level that every use of `this` in its body needs. That counts
      a use of a field, a call on `this` at the called member's level, and `this` passed, matched or
-     installed in context. What a local function does with `this` counts as its enclosing member's.
-     For a method this level decides what a Lease may call, in place of the readonly-member rule of
-     ownership-system Requirements 4.1, 4.2 and 5.1;
+     installed in context. A local function has a level on `this` of its own, proven from its own
+     body as a method's is, and each call of it is a use of `this` at that level. For a method this
+     level decides what a Lease may call, in place of the readonly-member rule of ownership-system
+     Requirements 4.1, 4.2 and 5.1;
    - for a getter, `readonly ref` when it is an auto accessor, when it writes a readonly promise
      (`local readonly`, `pure`, or `readonly` on the property or indexer), or when its own body
      proves one: purity Requirement 8.2 infers a readonly promise for it, and its body uses `this`
      at no more than `readonly ref`. Otherwise it is `borrowed`. A getter that writes a promise is
-     held to `readonly ref`, and one that keeps none may change its object;
+     held to `readonly ref`, and one that keeps none may change its object. In an abstract type
+     `get;` declares an abstract accessor, not an auto accessor;
    - for a setter or an `init` accessor, `borrowed`;
    - for an abstract member, which has no body to prove a level from: the level its `with` clause
      writes; with no clause and a written readonly promise (`readonly`, `local readonly` or `pure`),
      `readonly ref`; with neither, `borrowed`. IF a member that fills an abstract member needs a
      higher level than the abstract member states, THEN THE Compiler SHALL report a compile error at
      the filling member;
-   - for a member of an extension block, the level stated for its receiver, which is its `this`.
+   - for a member of an extension block, whose receiver is its `this`: the level its `with` clause
+     writes, and with no clause the level inferred for a method.
 
    Inside a constructor and a field initializer, `this` is used at `borrowed`: the object is not yet
-   anyone's to move. A `Drop()` consumes its receiver (Requirement 9.2).
+   anyone's to move. A call of `Drop()` is judged as drop-semantics Requirement 3 states: it consumes
+   an affine or linear receiver.
 7. **When a use is made.** WHEN an operand names the place of an Owned_Value (a local, a parameter,
    `this` or a field path), THE Compiler SHALL make that use when the operation that takes it runs:
    the call, for a receiver or an argument, and the store, for the target of an assignment. Naming the
    place before then is not a use and holds nothing.
-   - Calls SHALL still run in the order written.
+   - Calls SHALL still run in the order written. A `Clone()` the compiler inserts for an operand runs
+     when the call that takes the operand runs, after the calls written among that call's operands.
    - A Copyable_Value is read where it is reached.
    - A compound assignment is its expansion: `t op= v` is `t = t op v`, and `t++` is `t = t + 1`.
      The target is read where it is reached, the value runs, and the store then looks the target's
@@ -1132,24 +1170,33 @@ declaration it names whether it compiles.
    - a grant to a call lasts until the call returns, and where the call produces a task, until that
      task is awaited (Requirement 12);
    - a grant to a name (a Lease local, a pattern variable or a `with` binding) lasts until the end of
-     that name's scope, whether or not the name is used again. A pattern variable's scope is where
-     its pattern has matched: the branch, loop body or arm that runs on a match;
-   - where a scope exits, the Grants to its names end first, then each task that still holds a Grant
-     from a value the scope owns is awaited (Requirement 12.5), and then the values it owns end.
+     that name's scope, whether or not the name is used again. A pattern variable's scope starts
+     where its pattern matches. It covers the rest of the condition, and the branch, loop body or arm
+     that runs on a match;
+   - where a scope exits, what it declared ends in reverse order of declaration, as drop-semantics
+     Requirements 4.5 and 13.1 state: a Lease name's Grant ends, a task local is awaited, and a value
+     ends. A task that still holds a Grant from a name or a value SHALL be awaited before that name
+     or value ends (Requirement 12.5). An early exit, by `return`, `break`, `continue` or `!`, ends
+     every scope it leaves in the same way.
 9. **Lease names.**
    - A Lease name SHALL NOT be assigned after its declaration, whatever its Tier. A Lease has one
      source, and to borrow another value the program declares another Lease.
-   - A Lease name of a class type SHALL NOT be declared from a Fresh value, or from any value nothing
-     owns. A `borrowed` name of a struct type holds its own copy (Requirement 7.1).
+   - A Lease local SHALL be declared with its source: `frozen Gauge f;` is refused.
+   - A Lease local or a pattern variable of a class type SHALL NOT be declared from a Fresh value, or
+     from any value nothing owns. An argument is not a declaration: a temporary MAY be lent to a
+     call, and ends after it. A `borrowed` name of a struct type holds its own copy
+     (Requirement 7.1).
    - A local declared from a construction or an `owned` result is `owned`: nothing else could own
      the value. Requirement 13 chooses a Tier only for a local declared from another Place.
-   - A local declared with `var` from a Lease SHALL be a Lease of the same value, at a Tier the
-     source can grant. It is never made `owned` by a clone.
+   - A local declared without a Tier from a Lease, with `var` or with a type, SHALL be a Lease of
+     the same value, at a Tier the source can grant. It is never made `owned` by a clone.
 10. **Fields.**
     - A field of an Owned_Value MAY be lent to a call or to a name, as in `frozen var f = c.M1;` and
       `c.M1 is Engine e`. The field is in the grant's state for the grant's length (owned-fields
       Requirement 16.3 to 16.5).
-    - Sibling fields SHALL keep their own states (owned-fields Requirement 16.22).
+    - Sibling fields SHALL keep their own states (owned-fields Requirement 16.22). A Copyable_Value
+      field is a Place too: reading or writing it is a use of that field, not of the value as a
+      whole, so a lent sibling does not refuse it.
     - A use of a field SHALL also be allowed by the state of each value it is reached through
       (owned-fields Requirement 16.19 to 16.21). A field of a Moved value cannot be used at all:
       Replace and End are allowed on a Moved Place itself, never through one (owned-fields
@@ -1158,13 +1205,16 @@ declaration it names whether it compiles.
       lending, moving, replacing, exchanging or ending it, installing it in context, or calling a
       member on it. It SHALL also be allowed by the state of each field reachable through the value,
       at any depth. So a value is as restricted as its most restricted field (owned-fields
-      Requirement 16.9, 16.10 and 16.12 to 16.14).
+      Requirement 16.9, 16.10 and 16.12 to 16.14). A value with a Moved field cannot be used as a
+      whole at all: inside a constructor that refuses a call on `this`, and `this` as an argument,
+      until every field has been assigned.
     - A call on a value that has a lent field is a use of the whole value, judged from the called
       member's signature like any other. Owned-fields Requirement 16.23 and 16.24, which judged it by
       the fields the member touches, are removed: no signature states which fields a member touches.
 11. **Conversions.** A conversion that names no function is not a use: an upcast, a widening into a
-    union or an optional, an identity cast, or a narrowing with `as`. Its result is the same value,
-    and whatever takes the result uses the operand. A newtype conversion of an Owned_Value
+    union or an optional, an identity cast, or a narrowing with `as`. Where it succeeds its result is
+    the same value, and whatever takes the result uses the operand. A move through a narrowing moves
+    the operand whether or not it succeeds. A newtype conversion of an Owned_Value
     ([newtypes](../newtypes/requirements.md) Requirements 2.4, 2.5 and 10) is judged as the copy it
     is: for a struct as Requirement 6.6 judges a copy, a Move from its owner and a clone from a
     Lease, and for a class as a `Clone()` call. A conversion operator a program declares is a call,

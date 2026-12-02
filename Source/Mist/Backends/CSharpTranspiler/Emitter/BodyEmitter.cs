@@ -1371,6 +1371,14 @@ internal static partial class BodyEmitter
                 writer.Append(CompoundAssignment(compound, diagnostics));
                 break;
 
+            case SwapExpression swap:
+                EmitSwap(swap, writer, diagnostics);
+                break;
+
+            case ReplaceExpression replace:
+                EmitReplace(replace, writer, diagnostics);
+                break;
+
             case AssignmentExpression assignment:
                 if(assignment.Target is LocalReferenceExpression assigned)
                 {

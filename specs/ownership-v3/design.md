@@ -578,12 +578,50 @@ are rewritten to name the Place, the action, and the reason:
 A refusal is reported at the operand. Requirement 13.2's error is reported at the use that refused
 the local under `readonly ref`.
 
-The check changes nothing in the model. Beside its reports it returns an annotation of the body,
-as the lifetime plan is today, and the emitter reads it:
+The check changes nothing in the model. Beside its reports it publishes two results, and the
+lifetime plan and the emitter read them as the emitter reads the lifetime plan today:
 
-- the Tier inferred for each `var` local;
-- for each operand moved into an owned destination, whether the move is a `Clone()` call
-  (Requirements 6.5 and 6.6).
+- **for each body, an annotation:** the Tier inferred for each `var` local, and for each
+  `CloneExpression` whether it is a `Clone()` call;
+- **for each member, its signature:** its level on `this` and what it reads from context. The Tiers
+  of its parameters and result are on its declaration already.
+
+No lowering or emitter file asks the check a question about a use. Each of the emitter's ownership
+questions is answered by one of those results, by a declaration, or by a type:
+
+| The emitter asks | It reads |
+|---|---|
+| is a drop owed for this local, and is it a view or an owner | the local's Tier: written, or from the annotation |
+| is this copy made | the annotation's answer for the `CloneExpression` |
+| is a struct receiver passed by location; does a member consume `this`; does an async member keep `this` in a cell; which operands a lift evaluates | the called member's level on `this` |
+| must a call in a synchronous context be settled where it stands (Requirement 12.2) | the callee's parameter Tiers, its level on `this` and what it reads from context: whether the call lends anything |
+| how a `borrowed` argument is passed: by reference, by copy or by location | the parameter's Tier and the argument's type |
+| where a value ends: at a scope's exit, where it is overwritten, or where a pattern takes it | the lifetime plan, which reads the Tiers above |
+
+A `readonly ref` name of a struct is a view of the place, so it is a C# `ref readonly` local wherever
+C# allows one. Where C# does not, the backend reports its own limit; the check has no part in it.
+
+**Who places a `CloneExpression`.** The binder does, from declarations and types alone, and it asks
+no analysis. It places one at a destination Requirement 6.5 names (a local written `owned`, a field
+of an Owned_Value, an `owned` parameter, a parameter a .NET member declares) whose operand is not
+Fresh by its own syntax and whose type can be cloned, and at a `borrowed` parameter of a struct type
+that is lent by copy (Requirement 7.1). It places none at a `return`, at the value an exchange
+stores, or at a local with no Tier written. The node marks a position where a copy may be made. The
+check decides each one:
+
+| The `CloneExpression` stands at | Its source is | The check's answer |
+|---|---|---|
+| a destination of Requirement 6.5 | a Lease name | a `Clone()` call; the source stays as it was |
+| a destination of Requirement 6.5 | anything else: an owner's name, a temporary, a field | no call; the taking use moves the source, and the tables judge that Move |
+| a `borrowed` struct parameter | a place | a `Clone()` call; the copy is lent for the call and ends with it |
+| a `borrowed` struct parameter | a temporary | no call; the temporary is the copy |
+| either | one of several places | a `Clone()` call when any of them needs one. It is then a Read of each of them, and none is moved |
+
+`this` is a Lease name here unless its member writes `with owned`: a level is the least that every
+use needs (Requirement 21.6), and the clone needs less than the move.
+
+An operand at such a destination that the binder gave no `CloneExpression`, because its type cannot
+be cloned, is a Move. From a Lease the holder table refuses it.
 
 ### Size, tests and what it replaces
 
@@ -611,6 +649,12 @@ On main it replaces the ownership flow rules (`OwnershipFlow.*`, 8 files and 2,0
 rules beside them: `OwnershipAnalyzer`, `TierAnalyzer`, `OwnedDestinations`, `LocalOwnership`,
 `ThisTiers` and `RefAliases`. Each is read once, then deleted, or kept only for what the declaration
 rules need. No rule of the first ownership-v3 implementation is carried over.
+
+The binder, the lifetime plan and the emitter call helpers that live inside those classes today.
+The ones that answer a question about an expression's shape or about a type, and none about a use,
+move to a home of their own before the classes go: what an expression is once its wrappers are
+removed, which operands a `??` or a `switch` may yield, what a member's receiver is, whether a type
+is a value. The lifetime plan reads the annotation where it reads `LocalOwnership.For` today.
 
 The emitter changes in one place, for Requirement 21.7. Where a later operand of a call or an
 assignment contains a call or an `await`, the emitter computes that operand into a temporary before

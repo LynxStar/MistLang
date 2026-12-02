@@ -32,6 +32,7 @@ public sealed class UnspecializedPackRefusalTests
         _ = DeclarationFragments.Method(holder, "Get", new TupleType([spread, spread]), built.Type("Int32"));
         _ = DeclarationFragments.Method(holder, "Apply", built.Type("Int32"), new FunctionType([spread], built.Type("Int32")));
         _ = DeclarationFragments.Method(holder, "Count", built.Type("Int32"), built.Type("Int32"));
+        holder.IndexersList.Add(new Indexer(spread, [new Parameter("index", built.Type("Int32")), new Parameter("rest", pack)], DeclarationFragments.Public));
         holder.ConstructorsList.Add(new Constructor("Holder", built.Type("Void"), [new Parameter("values", pack)], DeclarationFragments.Public));
 
         var diagnostics = Guard(holder);
@@ -43,7 +44,8 @@ public sealed class UnspecializedPackRefusalTests
             Assert.Equal(("holder.mist", 12, 6), (at.Path, at.Offset, at.Length));
         });
         string[] expected =
-            [Refusal("Holder.Apply(p0)"), Refusal("Holder.Get"), Refusal("Holder.Holder(values)"), Refusal("Holder.Item"), Refusal("Holder.Shape")];
+            [Refusal("Holder.Apply(p0)"), Refusal("Holder.Get"), Refusal("Holder.Holder(values)"), Refusal("Holder.Item"), Refusal("Holder.Shape"),
+            Refusal("Holder.this[]"), Refusal("Holder.this[rest]")];
         Assert.Equal(expected, diagnostics.Select(refusal => refusal.Message).Order(StringComparer.Ordinal));
     }
 

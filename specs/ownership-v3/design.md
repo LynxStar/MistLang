@@ -1086,7 +1086,8 @@ ruling:
   (8.4). `cur.Next := cur;` fills `cur` with its default before it stores, so the store would find
   another location than the one written, or none: the reason Requirement 8.3 gives for a swap.
   `cur := cur.Next;` reaches the source through the receiver, reads it first, and is accepted. The
-  exchange shape rule judges it, with the swap's diagnostic;
+  exchange shape rule judges it. Its diagnostic is its own, since a take refuses one direction and
+  the swap's message speaks of both;
 - that a swap's two locations do not reach each other has one owner, the exchange shape rule. The
   uses table's row makes the two Replace uses and judges no shape (8.3);
 - "reached only through a `borrowed ref` parameter" (8.2) needs no rule of its own. For an

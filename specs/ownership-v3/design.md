@@ -281,9 +281,9 @@ One pass builds a signature for every member: the Tiers of its parameters and re
 for a fact about a member, and it reads each member's own body once.
 
 - A method's level on `this` is the least level that every use of `this` in its body needs. A call
-  on `this` counts at the called member's level, read from that member's signature. A local declared
-  from `this` or from one of its fields counts at the level that local's own uses need, which cuts
-  the circle between a local's Tier and the member's level.
+  on `this` counts at the called member's level, read from that member's signature. A local or a
+  pattern name declared from `this` or from one of its fields counts at the level that name's own
+  uses need, which cuts the circle between a name's Tier and the member's level.
 - Members call each other across types, so the pass starts every unwritten level at `readonly ref`
   and repeats over the whole program until none changes. Levels only rise, so it ends, and each
   member gets the least level that works.
@@ -301,7 +301,7 @@ for a fact about a member, and it reads each member's own body once.
   writes (Requirement 21.6).
 - A member the compiler derives has a signature as well. A derived `Clone()` has level
   `readonly ref`, states no purity promise, and returns a Fresh owned value. A synthesized `Drop()` consumes a
-  linear or affine receiver. Each reads from context what the members it calls read.
+  linear or affine receiver, and needs `borrowed` on any other type. Each reads from context what the members it calls read.
 - A constructor reads from context what its block, its chain and the field initializers it runs
   read (Requirement 20.2).
 
@@ -322,7 +322,7 @@ and a coverage test fails when a node kind has no row.
 | a member called on a struct held in a field | Read of that field when the member cannot change its receiver; Write otherwise. Lent to the task instead where the call's task is not awaited at once |
 | a member called on any other copyable value held in a field | Read of that field |
 | assigning an owned value | Replace of the target; Move of the source |
-| a compound assignment, `++` or `--` | Read of the target where it is reached; the uses of the value; then Write of the target, looked up again |
+| a compound assignment, `++` or `--` | its expansion. A Copyable_Value target: Read of the target where it is reached; the uses of the value; then Write of the target, looked up again. An Owned_Value target: the uses of the value; the operator's call, which uses the target by its parameter's Tier; then, once that call has returned, the store |
 | `:=:`, `:=`, `=:` | Replace of each location taken from, which must be Live. A swap makes its two together, and neither location may be reached through the other. A take reads and refills its source first |
 | a declaration from an owned value | Move into an `owned` name; otherwise a grant to the name, to the end of its scope |
 | `x is T n` | a grant to `n`, for the pattern's scope |
@@ -335,15 +335,17 @@ and a coverage test fails when a node kind has no row.
 | a test that binds no name | Read |
 | a bare `ref` argument that names a copyable field | Borrow of that field, for the call |
 | a `readonly ref` local or argument that names a copyable field | Live View of that field, for the name's scope or the call |
-| `??`, `??=`, `?.`, a `switch` arm | Read for the test. What takes the result uses each place the result may be |
+| `??`, `??=`, a `switch` arm | Read for the test. What takes the result uses each place the result may be |
+| `?.` | the uses of its unconditional form. The test is no use of its own: the access's use of the receiver covers it |
 | a tuple literal | Move of each owned element |
 | a temporary | End when the full expression that yields it has been evaluated, on every way out, unless something took it |
-| an async block | at its creation, a Grant for each value its body takes as an argument or reads from context, until the block's task is awaited. Any other use of an owned local or a Lease of the enclosing scope is refused (Requirement 12.3) |
+| an async block | at its creation, a Grant for each enclosing value, `this` among them, that its body takes as a Lease argument or reads from context, until the block's task is awaited. Any other use of an owned local, a Lease or `this` of the enclosing scope is refused (Requirement 12.3) |
 | a `with` installation | a Move from the holder into the scope. Inside, the holder's name and the binding name the installed value at `borrowed`, so Move, Replace, End and Slot Borrow are refused. At the exit a value with a `Drop()` ends and its holder stays Moved; any other value goes back to its holder (Requirement 20.1). A `with` over a Lease is a Grant to the scope, and both names use the scope's Lease at the Grant's Tier (Requirement 20.8) |
 
-A Move whose source is a Lease's own name becomes a call of `Clone()` (Requirement 6.5), which runs
-when the call that takes the operand runs. A conversion
-that names no function adds no use (Requirement 21.11).
+A Move whose source is a Lease's own name is refused by the holder table. Where the binder placed a
+`CloneExpression` over it, at a destination Requirement 6.5 names, it is a call of `Clone()`
+instead, which runs when the call that takes the operand runs ("Who places a `CloneExpression`",
+below). A conversion that names no function adds no use (Requirement 21.11).
 
 The order inside a statement is Requirement 21.7: calls run in the order written, and a named place
 is used at the step of the operation that takes it. Nothing is held between an operand and its call,
@@ -371,29 +373,29 @@ parameter. "Refused" means a compile error under the requirement named.
 | `MemberAccessExpression` on a field or a tuple element | a place: the receiver's place and that field | Read of the field when it yields a copy |
 | `MemberAccessExpression` that names a method, a static member or an enum variant | none | none: a call's row uses its receiver |
 | `MemberAccessExpression` on a property, `PropertyReferenceExpression`, `ExtensionPropertyAccessExpression` | a temporary | a getter call: the receiver at the getter's level. As the target of an assignment, a setter call at `borrowed` |
-| `MemberAccessExpression` with `?.` | as its unconditional form | Read of the receiver for the test, then the uses of its unconditional form, made on every path |
+| `MemberAccessExpression` with `?.` | as its unconditional form | the uses of its unconditional form, made on every path. The test is no use of its own: the access's use of the receiver covers it |
 | `IndexExpression` | a temporary | an indexer call: the receiver at the accessor's level, each index by its Tier. An index from the end also calls the `Count` getter, and a range calls the slicing member: each is a call on the receiver at its own level. An array element is a copy: arrays hold no Owned_Value (Requirement 4.5) |
 | `ElementReadExpression` | by what it reads: a `foreach` item is a temporary, new each iteration; an element of a deconstructed tuple is a place, that field of the tuple; an error value is a copy | none |
 | `InvocationExpression` | a temporary when the result is `owned` | the receiver at the member's level on `this`, and a call that names an instance member with no receiver has `this` as its receiver. A receiver that is a copyable field is judged by Requirement 21.4's two rows for it, not by a level: a struct by whether the member can change it, anything else as a Read. A member that returns `ref` or `readonly ref` is refused such a receiver, and a `ref` argument that names such a field (Requirement 9.4); each argument by its Tier; one more argument for each context value the member reads (Requirement 20); for a local function, `this` at its level. A .NET member: each owned argument is a Move, a linear argument, an owned receiver and a result of an Owned_Value type are refused (Requirement 11). Each grant lasts until the call returns, or until its task is awaited. An await is a call of a task's `Drop()`: it ends the Grants keyed on the local it names. In a sync context the binder awaits a call at once, so its Grants end with it |
 | `NewExpression`, `ObjectInitializerAssignment` | a temporary | each argument by its Tier, then each initializer entry in order, as an assignment to that member of the new value. An entry that names no member is a call of `Add` on the new value |
-| `AsyncExpression` | a temporary: the task | the lifted call's uses, each lasting until the task is awaited (Requirement 12.6). The Grants are keyed on the local the task is bound to, and binding it also makes a Live View of that local until the await, so the local cannot be assigned, moved or lent by slot meanwhile (Requirement 12.5). A task nothing takes is awaited at the end of its full expression. Any other taker is refused |
-| `AsyncBlockExpression` | a temporary: the task | at creation, one Grant for each use its body makes of an enclosing owned local or Lease as a Lease argument, at that argument's Tier, and one for each value it reads from context, until the task is awaited. Any other use of an owned local or a Lease of the enclosing body, a Move included, is refused (Requirement 12.3). Its body is walked as its own graph. The task is held as an `AsyncExpression`'s is |
+| `AsyncExpression` | a temporary: the task | the lifted call's uses, each lasting until the task is awaited (Requirement 12.6). The Grants are keyed on the local the task is bound to, and binding it also makes a Live View of that local until the await, so the local cannot be assigned, moved or lent by slot meanwhile (Requirement 12.5). What may take the task is the "pending task" rule below |
+| `AsyncBlockExpression` | a temporary: the task | at creation, one Grant of each enclosing owned local, Lease or `this` that its body takes as a Lease argument, a receiver included, at the Tier the body needs of it, and one for each value it reads from context, until the task is awaited. Any other use of one of them in the body, a Move included, is refused (Requirement 12.3). Its body is walked as the "nested body" rule below states. The task is held as an `AsyncExpression`'s is |
 | `LambdaExpression`, `FunctionReferenceExpression`, `MethodGroupExpression` | a copy: a function value | a capture of an owned local, a Lease or an owned receiver is refused (Requirements 2.5 and 20.6). An instance member named with no receiver captures `this`, and so does a lambda or a local function that has a level on `this` (Requirement 21.6). A lambda's body is walked as its own graph |
 | `AssignmentExpression` | a place: its target, when it assigns an Owned_Value; else a copy | to an Owning_Slot: the value's use (a Move, or a `Clone()` call from a Lease name), then Replace of the target. To a copyable field: Write of that field. To a property or an indexer: a setter call. To a Lease name: refused (Requirement 21.9). `??=`: Read of the target for the test, then the assignment on the path where it is `void` |
-| `CompoundAssignmentExpression` | a copy | its expansion (Requirement 21.7): Read of the target where reached, the value's uses, then Write of the target looked up again. A declared operator is a call |
+| `CompoundAssignmentExpression` | a copy | its expansion (Requirement 21.7). A Copyable_Value target: Read of the target where reached, the value's uses, then Write of the target looked up again. An Owned_Value target, whose operator is declared: the value's uses, then the operator's call, which uses the target by its parameter's Tier, then the store as an assignment's, judged after that call has returned |
 | `SwapExpression` | none | Replace of each location, made together; each must be Live, and neither may be reached through the other (Requirement 8.3) |
-| `ReplaceExpression` | a temporary: the old value | the value's use, then Replace of the slot, which must be Live |
-| `CloneExpression` | a temporary where it clones; else its operand | it marks a position where Requirement 6.5 or 6.6 may copy, and the check decides by the holder of the source. From a Lease name: a `Clone()` call, the source at `Clone()`'s level, a Live View that has ended when the taking call's own uses are judged. From an owner: no call, and the taking use moves the source. The model holds no undecided clone |
-| `ImplicitConversionExpression`, `CastExpression` | its operand when it names no function; else a temporary | a declared operator: a call, the operand by its parameter's Tier. A newtype conversion, which is one whose operator the compiler made for a newtype: a copy, judged as Requirement 21.11 states. A conversion of an Owned_Value to an Ordinary_Type: refused (Requirement 2) |
+| `ReplaceExpression` | a temporary: the old value | the value's use, a Move, then Replace of the slot, which must be Live. The value an exchange stores is no clone destination, so a Lease name is refused (Requirement 6.5) |
+| `CloneExpression` | a temporary where it clones; else its operand | it marks a position where Requirement 6.5 or 6.6 may copy, and the check decides by the holder of the source. From a Lease name: a `Clone()` call, the source at `Clone()`'s level, a Live View that has ended when the taking call's own uses are judged. From an owner: no call, and the taking use moves the source. The node carries no decision: the answer is in the annotation ("Who places a `CloneExpression`"). `CopiesOwnedFields` and `IsLifted` say which copy the emitter writes, and change nothing here |
+| `ImplicitConversionExpression`, `CastExpression` | its operand when it names no function; else a temporary | a declared operator: a call, the operand by its parameter's Tier. A newtype conversion, which is one whose operator the compiler made for a newtype: a copy, judged as Requirement 21.11 states. A conversion of an Owned_Value to an Ordinary_Type: refused (Requirement 2). A conditional cast runs a test, and is a Read of its operand as `as` is |
 | `AsExpression` | its operand | Read of the operand, for the test. An identity or a widening runs no test, and is no Read |
 | `ResultIdentityExpression`, `SpreadExpression` | its operand | none |
 | `ResultPropagationExpression` | its operand's payload | Read of the operand for the test; on failure, an early exit from every scope it leaves (Requirement 21.8) |
 | `ResultConstructionExpression` | a copy | an Owned_Value payload is refused (Requirement 5.2, Gap G2) |
 | `CoalesceExpression` | each of its two operands | Read of the left operand, for the test |
-| `SwitchExpression`, `SwitchArm` | each arm's result | Read of the scrutinee; each arm's pattern row, with the guard and the result inside the pattern's scope |
+| `SwitchExpression`, `SwitchArm` | each arm's result. A result that is a place reached through one of the arm's own names stands for what that name was bound to: under a name the pattern lent, the same place under the scrutinee; under a name that owns its value, a temporary, which the arm hands on to the full expression where it would have ended it | for each arm: Read of the scrutinee for its test, then its pattern's row, with the guard and the result inside the pattern's scope |
 | `IsPatternExpression` | a copy | Read of the scrutinee; then the pattern's row |
 | `BinaryExpression`, `UnaryExpression` | a copy, or a temporary from a declared operator | a declared operator: a call, each operand by its Tier. A comparison of an Owned_Value with `void` or with another: Read of each. Built-in arithmetic: none |
-| `TupleLiteralExpression` | a temporary when an element is an Owned_Value | Move of each owned element into the tuple |
+| `TupleLiteralExpression` | a temporary when an element is an Owned_Value | Move of each owned element into the tuple. A tuple literal is no clone destination, so a Lease name is refused (Requirement 6.5) |
 | `ArrayLiteralExpression`, `AnonymousObjectExpression` | a copy | an Owned_Value element goes to a destination with no Tier: refused (Requirements 2 and 4.5) |
 | `InterpolatedStringExpression`, `InterpolatedStringHole`, `InterpolatedStringText` | a copy | an Owned_Value in a hole is a .NET member called on an owned receiver: refused (Requirement 11.2) |
 | `DefaultExpression` | a temporary | none |
@@ -413,21 +415,24 @@ parameter. "Refused" means a compile error under the requirement named.
 | `TypeTestPattern` | | with a name, over a place: a Grant to it from the scrutinee, at the Tier Requirement 10.1 gives. With a name, over a temporary: the name takes the temporary and owns it (Requirement 10.2). With `owned`: Move of the scrutinee at the match, into the name or, with no name, into the pattern's scope (Requirement 10.3). An owned name's value ends where the pattern's scope ends. With neither `owned` nor a name: nothing beyond the Read of the test |
 | `CatchAllPattern` | | with a name: as a `TypeTestPattern` with a name. A discard: none |
 | `PropertyPattern`, `PropertySubpattern` | | each member read is a field Read or a getter call on the scrutinee. A subpattern that binds an Owned_Value member is refused (Requirement 10.4). A name for the whole scrutinee: as a `TypeTestPattern` with a name |
-| `TuplePattern`, `ListPattern`, `ListPatternElement` | | each element read is a Read or an accessor call on the scrutinee. An element pattern that binds an Owned_Value is refused (Requirement 10.4) |
+| `TuplePattern`, `ListPattern`, `ListPatternElement` | | each element read is a Read or an accessor call on the scrutinee. A list pattern first reads the length, and a slice element calls the slicing member. An element that tests and binds nothing is not read. An element pattern that binds an Owned_Value is refused (Requirement 10.4). A `TuplePattern` written `owned` moves the scrutinee as a `TypeTestPattern` does, and its name for the whole scrutinee is as a `TypeTestPattern`'s name |
 | `ComparisonPattern`, `RegexPattern` | | none: they compare copies |
 | `ConjunctionPattern`, `DisjunctionPattern`, `NegatedPattern` | | the rows of their operands |
 
 An awaited task has no node of its own. Wherever a task is awaited, by an explicit `await`, by its
 `Drop()` or by the await a scope's end inserts, the Grants it holds end.
 
-A row is handed its node, and may ask which node takes it and which statement it is in. It sees
-nothing else of the body. Six rules hold for every row:
+A row is handed its node, and may ask which node takes it, which statement it is in and which root
+of its member that is. It sees nothing else of the body. A name's holder is its Tier: the one
+written, the one Requirement 13 infers, or, for a binding of the member's own `with` clause, the
+Tier the member's signature gives that context read. Eight rules hold for every row:
 
 - **Several places.** An operand that may be one of several places, as `a ?? b`, a `switch` and an
   `as` over them are, is a use of each of them, made at the step of what takes it. After a join a
   move or a Grant made on one path counts on every path, so judging each place loses nothing.
 - **`?.`.** The uses of the access are made on every path. Where the receiver is `void` nothing
-  runs, and a use counted there refuses nothing the join after it would not refuse.
+  runs, and a use counted there refuses nothing the join after it would not refuse. The test makes
+  no use of its own.
 - **What ends a Grant** is one of three things: the name it was made to (a Lease local, a pattern
   variable or a `with` binding), the local a task is bound to, or the step itself, for a call that
   returns.
@@ -439,61 +444,115 @@ nothing else of the body. Six rules hold for every row:
   each context value that member reads: a method call, a construction, an accessor, an operator, a
   conversion, and a `Clone()` or a `Drop()` the compiler inserts (Requirement 20.2). The
   `InvocationExpression` row says it once; it holds for all of them.
-- **An End is a call.** Where a value whose type has a `Drop()` ends, that `Drop()` runs, and the
-  End makes the uses a call of it makes.
+- **An End is a call.** Where a value whose type has a `Drop()` ends, that `Drop()` runs. The End
+  is itself the use of the Place, and the call adds what `Drop()` reads from context ("The steps
+  the walk needs").
+- **A pending task.** A call whose task is not awaited at once yields a pending task: an
+  `AsyncExpression`, an `AsyncBlockExpression`, and a call of an async member in an async context.
+  Where that task holds a Grant, one of three things takes it: an `await`; a declaration whose
+  whole initializer it is, which binds it to that local; or an expression statement, which makes it
+  a Discarded_Task that holds its Grants until its block's `Leave`. Any other taker, a `return` and
+  an argument among them, is refused (Requirement 12.5). A task that holds no Grant is a value like
+  any other.
+- **A nested body.** A lambda, a local function and an async block are each walked as their own
+  graph, from a state in which every enclosing Place the body names, `this` among them, is Live.
+  What the body needs of each is part of its signature, found as a member's level on `this` is: the
+  least Tier that every use of it there needs.
+  - In a lambda or a local function, needing anything of an enclosing owned local or Lease is a
+    capture, and is refused (Requirements 2.5 and 20.6). What a local function needs of `this` is
+    its level, used at each call of it. A lambda that needs `this` captures it.
+  - In an async block the one use allowed of an enclosing owned local, a Lease or `this` is as a
+    Lease argument, a receiver included (Requirements 12.3 and 12.6). The block's task holds one
+    Grant of each, at the Tier the body needs, from the block's creation to its await. Its Grant of
+    `this` counts toward the enclosing member's level.
 
 #### The steps the walk needs
 
 The walk stands on `Flow/`, so every use is attached to a step of the body's `FlowGraph`. A use is
 attached to the `Evaluate` step of the node whose operation makes it, unless a table below names
-another step. Today's graph has no step at nine points where one is needed. `FlowGraphBuilder` gains
-two step kinds for them, `Run` and `End`. It changes no step it emits today, so the rules that
-replay the graph now see the same steps in the same order.
+another step. A statement that has no `Evaluate` step puts its uses on the step it does have: a
+`LocalDeclarationStatement` on its `Declare`, a `TupleDeconstructionStatement` on its `Introduce`
+steps with the use of the whole tuple on the first, a `WithBlockStatement` on its `Run`.
+
+Today's graph has no step at several points where one is needed. `FlowGraphBuilder` gains two step
+kinds for them, `Run` and `End`. It changes no step it emits today, so the rules that replay the
+graph now see the same steps in the same order.
 
 `Run` carries a node whose operation runs before steps that follow it in the graph:
 
 | `Run` carries | Emitted | The uses attached to it |
 |---|---|---|
 | a `NewExpression` that has initializer entries | after its arguments' steps, before its entries' | the construction call. Each entry's assignment stays on the entry's own step |
-| an `IsPatternExpression`, a `SwitchExpression` | after the scrutinee's steps, before any step of a pattern | the Read of the test |
-| a `PropertySubpattern`, a `ListPatternElement`, an element of a `TuplePattern` | before the steps of the pattern it holds | the member read: a field Read or an accessor call on the scrutinee |
-| a `CompoundAssignmentExpression` | after the steps of its target's parts, before its value's | the Read of the target. Its `Evaluate` step is the Write |
+| an `IsPatternExpression` | after the scrutinee's steps, before any step of its pattern | the Read of the test |
+| a `SwitchArm` | on the path that reaches the arm, before any step of its pattern | the Read of that arm's test. Each arm tests the scrutinee again, so a scrutinee an earlier arm moved is refused here |
+| a `ListPattern` | before the steps of its elements | the read of the length |
+| a `PropertySubpattern`, an element of a `TuplePattern`, a `ListPatternElement` that tests or binds something | before the steps of the pattern it holds | the member read: a field Read or an accessor call on the scrutinee; for a slice, the call of the slicing member |
+| a pattern written `owned`, named or not | on its matched path, before its `Bind` if it has one | the Move of the scrutinee (Requirement 10.3) |
+| a `CompoundAssignmentExpression` | after the steps of its target's parts, before its value's | for a Copyable_Value target, the Read of the target. For an Owned_Value target, nothing: the operator's use of it is made when the operator runs |
 | a `WithBlockStatement` | after its value's steps, before its binding's `Introduce` | the installation |
+| a `ForEachStatement` | after its collection's steps, before the first iteration | the `GetEnumerator()` call. The `MoveNext` and `Current` calls of each iteration are on that iteration's `Introduce` |
 
 `End` carries a node, and says that what the node scoped ends on this path:
 
 | `End` carries | Emitted | What ends |
 |---|---|---|
-| an `ExpressionStatement` | after its expression's steps | its untaken temporaries, and the names of the patterns in it |
-| the condition of an `IfStatement`, a `WhileStatement` or a `ForStatement` | at the head of each of the condition's two exits | the condition's untaken temporaries |
-| an `IfStatement`, a `WhileStatement` or a `ForStatement` | at the head of the exit taken when its condition is false; at the end of the branch or body taken when it is true, which for a `ForStatement` is after its step expressions; and on each early exit from that branch or body, after the `Leave` of the branch's or body's own block and before the `Leave` of any block outside the statement | the names of the patterns in its condition |
-| a `SwitchArm` | after its result's steps; and at the head of the path where its guard fails | the names of its pattern and its guard |
-| the root, when the root is an expression | after its steps | the owned parameters |
+| an `ExpressionStatement`; a step expression of a `ForStatement` | after its expression's steps | its untaken temporaries, and the names of the patterns in it |
+| the condition of an `IfStatement`, a `WhileStatement` or a `ForStatement`; the guard of a `SwitchArm` | at the head of each of its two exits | its untaken temporaries |
+| an `IfStatement`, a `WhileStatement` or a `ForStatement` | at the head of the exit taken when its condition is false, after the condition's own `End`; and at the end of the branch or body taken when it is true, after the `Leave` of that branch's own block, which for a `ForStatement` is after its step expressions | the names of the patterns in its condition |
+| a `ForEachStatement` | at the head of the loop's exit | the enumerator |
+| a `SwitchArm` | after its result's steps; and at the head of the path taken when the arm is not chosen, because its pattern or its guard failed | the names of its pattern and its guard |
+| a root that is an expression | after its steps | its untaken temporaries and the names of the patterns in it. Where that root is a member's whole body, the owned parameters end after them. A chain argument and an initializer are not a member's body |
+
+An early exit is a `return`, a `break`, a `continue`, or the return a failing `!` makes. It emits
+the `End` of every scope in the table that it leaves, innermost first, each after the `Leave` of
+the blocks inside that scope and before the `Leave` of any block outside it. So a `return` inside
+the branch of an `if` whose condition binds a name ends that name after the branch's locals and
+before the locals of the block that holds the `if`; and a `!` that fails inside a condition ends
+the condition's temporaries and then the statement's names. Ending something twice does nothing the
+second time, so an `End` at a loop's exit that a `break` also reaches is harmless.
 
 Every other end falls on a step the graph has today:
 
 - a `Block`'s `Leave`, which is emitted on every way out of the block, first ends the Grants of
-  the block's Discarded_Tasks, then ends what the block declared, in reverse order of declaration. The `Leave` of the root block then ends the owned
-  parameters, in reverse order. The `Leave` of a `WithBlockStatement`'s body is the `with` exit;
+  the block's Discarded_Tasks, then ends what the block declared, in reverse order of declaration.
+  The `Leave` of a member's root block then ends the owned parameters, in reverse order. The
+  `Leave` of a `WithBlockStatement`'s body is the `with` exit;
 - the `Declare` step of a declaration, the last `Introduce` of a deconstruction and the `Evaluate`
   of a `return` end the untaken temporaries of their own full expression and the names of the
   patterns in it;
-- the `Evaluate` of the `return` that a `!` makes on failure first ends the temporaries its full
-  expression has yielded and nothing has taken: the earlier operands, at every level, of the
-  operations the `!` is inside.
+- where a `!` fails inside a declaration, a deconstruction or a `return`, which have no `End` step,
+  the `Evaluate` of the return it makes first ends the names of the patterns in that full
+  expression and the temporaries it has yielded and nothing has taken: the earlier operands, at
+  every level, of the operations the `!` is inside.
 
 A pattern's name is in scope where the binder puts it: the rest of its condition and the branch or
 body that runs when the condition holds, the rest of its arm, or otherwise the rest of its
 statement. `if (!(x is T n)) { } else { }` does not bring `n` into the `else` branch. A name from a
 `for` loop's condition reaches the loop's body and its step expressions. Such a name was declared
-before anything the branch or body declares, so it ends after them: its `End` follows the `Leave`
-of the branch's own block on every way out.
+before anything the branch or body declares, so it ends after them.
 
-A constructor has several roots: each chain argument, and its block. They are walked in that order,
-each from the state the one before ended in, and the chain call's uses are made between the last
-argument and the block. So a parameter the chain moved is Moved in the block. A field of `this`
-before its first assignment is definite assignment's to judge, not the check's (Requirement 21.1):
-the check gives it no state, so one mistake is reported once, by that analysis.
+A step's uses are an ordered list of calls. The uses of one call are judged together (Requirement
+21.7), and each call is judged in the state the call before it left. Most steps hold one call. These
+hold more:
+
+- an operand that is a `Clone()` call the check decided on: the clone, then the call that takes it;
+- a compound assignment whose operator is declared: the operator call, then the store;
+- a step that ends several things: each `End` in turn, in the order the tables above give;
+- an `End` of a Place: the End itself is the use of the Place, and the state table lets it stand
+  on a Place that was moved on some path, where it ends nothing. The `Drop()` that runs where the
+  value is still held adds only what that member reads from context. It makes no second use of the
+  Place.
+
+A member has one or more roots. A method, an accessor, a lambda, a local function and an async
+block have one: their block or their expression. A constructor has each chain argument and then its
+block. They are walked in that order, each from the state the one before ended in, and the chain
+call's uses are made between the last argument and the block. So a parameter the chain moved is
+Moved in the block. A field or property initializer is a root of its own, walked alone from the
+empty state: it can name no parameter or local of a constructor. Its value is stored in the field,
+so the root's value is a Move into that field, and `Gauge B = this.A;` is refused as any move out
+of a field is (Requirement 9.1). A field of `this` before its first assignment is definite
+assignment's to judge, not the check's (Requirement 21.1): the check gives it no state, so one
+mistake is reported once, by that analysis.
 
 ### 4. One walk
 
@@ -508,15 +567,21 @@ Once every Tier is known, the check is one walk. Inference runs the walk more th
 
 - a local declared from a construction or an `owned` result is `owned`, with nothing to infer. So
   is a local declared with no initializer, which is Moved until it is assigned;
-- the Tier of any other `var` local (Requirement 13) is the first Tier in the order that its source
-  can grant and under which the walk refuses no use that the declaration causes. A declaration
-  causes a refusal when the Grant or the Move it made is the reason, or when the refused use is
-  made through its local. A refusal with any other reason does not count;
+- the Tier of any other local with no Tier written (Requirements 1.9 and 13) is the first Tier in
+  the order `owned`, `borrowed`, `frozen`, `readonly ref` that its source can grant and under which
+  the walk makes no refusal charged to it;
+- a refusal is charged to one inferred local at most. Where its reason is a Move or a Grant that
+  an inferred local's declaration made, it is charged to that local. Otherwise, where the refused
+  use is made through an inferred local, it is charged to that one. Any other refusal is charged
+  to none, and is reported as it stands;
 - the inferred locals of a body are solved together (owned-fields Requirement 18.12). Each starts
-  at its first Tier. The walk runs. Of the declarations that caused a refusal, the first in source
-  order has its local lowered one Tier, and the walk runs again. Each run lowers one local and a
-  local has four Tiers, so it ends. A local that is refused under `readonly ref` too has no Tier,
-  and that refusal is what Requirement 13.2 reports;
+  at the first Tier its source can grant. The walk runs. The first charged refusal in source order
+  has its local lowered one Tier. A local is never above what its source can grant, so every local
+  declared from the lowered one, directly or through others, is lowered with it as far as that
+  takes. The walk runs again. Each run lowers a local and a local has four Tiers, so it ends;
+- a local charged while at `readonly ref` has no Tier. That refusal is the first use in source
+  order that is invalid under `readonly ref`, which is where Requirement 13.2 reports. The local
+  stays at `readonly ref`, and its later refusals are charged to nothing;
 - a local declared from an operand that may be one of several places takes a Tier that each of
   them can grant;
 - a member's level on `this` is collected from the same uses (part 2).
@@ -550,7 +615,7 @@ none of them is a second ownership analysis of a body:
 | 2.3, 20.3, 20.7, and a filler that needs a higher level than its abstract member (21.6) | declaration rules over the signatures the pass built |
 | 6.2, that an ordinary `Clone()` returns a Fresh value | the signature pass, which proves "every return is Fresh" |
 | 7.3 and 8.9, what the caller forgets after a slot is written | the refinement analysis |
-| 8.4, 8.7 and 8.8, that an exchange's operands are distinct, writable and defaultable | the binder's rule for the exchange operators |
+| 8.2, 8.3, 8.4, 8.7 and 8.8, that an exchange's operands are locations, are distinct, are not reached through each other, and are writable and defaultable | one Stage 5 shape rule for the exchange operators, with the assignability and defaultability rules. They judge what the operands are, never a use |
 | 8.6, whether a value may end unconsumed where an exchange ends it | drop-semantics' discipline rules. The check says only where the value ends |
 | 9.2, a field moved out inside the type's own `Drop()` | one more row of the holder table: `this` inside its own `Drop()` is the owner's row with Move allowed on its fields. Nothing ends `this` inside a member |
 | 2.5, 12.3 and 20.6, captures | the uses table, over the nested body's own graph |
@@ -570,7 +635,8 @@ Discarded_Task has no local: its Grants last until its block's `Leave`.
 ### Reports, and what the emitter reads
 
 A refusal has one of three reasons, and each is one diagnostic that main already has. The messages
-are rewritten to name the Place, the action, and the reason:
+are rewritten to name the Place, the action, and the reason, and where a requirement states
+what a message says (9.1, 20.9) it says that:
 
 | Reason | Diagnostic | It names |
 |---|---|---|
@@ -578,8 +644,31 @@ are rewritten to name the Place, the action, and the reason:
 | a Grant is outstanding | `LeaseViolation` | the Grant's Tier, its holder, and where it was made |
 | the holder's Tier does not allow the action | `ThisTierInsufficient` for a receiver, `IncompatibleLend` otherwise | the holder, its Tier, and the Tier the use needs |
 
-A refusal is reported at the operand. Requirement 13.2's error is reported at the use that refused
-the local under `readonly ref`.
+Where the holder's Tier is the reason and the catalogue has a narrower diagnostic for the action,
+that one is used: a Write through a `frozen` or `readonly ref` Lease is `WriteThroughReadingLease`,
+and a Move out of a field is `MoveOutOfOwningSlot`, which names `:=` and `=:` as Requirement 9.1
+asks.
+
+A row's own refusal, one the node-kind table marks "refused", is reported with the diagnostic the
+catalogue already has for the requirement the row names. The reports add none:
+
+| Requirement | Diagnostic |
+|---|---|
+| 2: an Owned_Value handed to a destination with no Tier | `OwnedValueShared` |
+| 2.5 and 20.6: a capture | `LentReferenceEscapes` |
+| 7.4: a Slot Borrow of something that is no Owning_Slot | `NotAnOwningSlot` |
+| 9.4: a bare `ref` to a location that holds an Owned_Value | `OwnedPassedByRef` |
+| 10.3 and 10.4: a moving pattern on a value its holder may not move; an owned member bound by a pattern | `MovingPatternSourceNotOwner`, `OwnedMemberBoundByPattern` |
+| 11: a .NET member on an owned receiver; an obligation passed to .NET; an owned result .NET cannot prove | `ClrMemberOnOwnedValue`, `ObligationPassedToClr`, `ClrResultUnproven` |
+| 12.5: a pending task that holds a Grant, taken by anything but an await, its own declaration or a statement | `PendingTaskEscapes` |
+| 13.2: no Tier fits | `NoTierFits` |
+| 20.1: an installed value moved, replaced or lent by slot inside its scope | `InstalledValueConsumed` |
+| 21.9: a Lease of a value nothing owns; an assignment to a Lease name | `LeaseOfUnownedValue`, `LeaseViolation` |
+
+A refusal is reported at the operand. Where two refusals are compared for which is first, source
+order decides. A refusal at a `Leave` or an `End`, which has no operand, is reported at the
+declaration of the Place that ends, and names where the outstanding Grant was made. Requirement
+13.2's error is reported at the use that refused the local under `readonly ref`.
 
 The check changes nothing in the model. Beside its reports it publishes two results, and the
 lifetime plan and the emitter read them as the emitter reads the lifetime plan today:
@@ -599,6 +688,8 @@ questions is answered by one of those results, by a declaration, or by a type:
 | is a struct receiver passed by location; does a member consume `this`; does an async member keep `this` in a cell; which operands a lift evaluates | the called member's level on `this` |
 | must a call in a synchronous context be settled where it stands (Requirement 12.2) | the callee's parameter Tiers, its level on `this` and what it reads from context: whether the call lends anything |
 | how a `borrowed` argument is passed: by reference, by copy or by location | the parameter's Tier and the argument's type |
+| is a `borrowed` name of a struct type given its own copy where it is declared (Requirement 7.1) | the local's Tier and its type |
+| does a conversion copy (Requirement 21.11) | the conversion operator's declaration |
 | where a value ends: at a scope's exit, where it is overwritten, or where a pattern takes it | the lifetime plan, which reads the Tiers above |
 
 A `readonly ref` name of a struct is a view of the place, so it is a C# `ref readonly` local wherever
@@ -907,6 +998,28 @@ where the text forced a guess. None changes a ruling:
 - a pattern outside a condition lasts for the rest of its statement, and one in a condition lasts
   for the branch that runs when the condition holds, which is where the binder puts the name
   (21.8).
+
+**15. What a second implementer's reading asked.** Again each closes a guess and none changes a
+ruling:
+
+- the binder places a `CloneExpression` from declarations and types alone, and only there can a
+  Move from a Lease name become a `Clone()` call (6.5). A tuple literal, the value an exchange
+  stores and a `return` are not such places;
+- each arm of a `switch` tests the scrutinee again, so an arm reached after an earlier arm moved
+  the scrutinee is refused (10.3, 10.6);
+- an arm's result that is reached through the arm's own name stands for what the name was bound
+  to, as a narrowing with `as` stands for its operand (point 3);
+- the rule for a task that holds a Grant covers a plain call of an async member in an async
+  context, not only a lifted one, and does not touch a task that holds nothing (12.5);
+- `this` is one of the Leases an async block may use only as a Lease argument (12.3);
+- a `?.` test is no use of its own, and a compound assignment through a declared operator stores
+  after the operator's call has returned (21.7);
+- a value that ends where it may already have been moved ends nothing on that path, so a value
+  consumed in one branch needs no `else` (21.2);
+- a refusal while inferring is charged to the declaration whose Move or Grant is its reason, and a
+  local is never above what its source can grant, so lowering one lowers those declared from it
+  (13);
+- a field initializer's value is a Move into the field (9.1).
 
 ## Where the rules live
 

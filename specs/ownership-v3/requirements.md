@@ -649,8 +649,8 @@ concurrency never duplicates an owner.
    lender SHALL stay in the corresponding lent state until then. In a sync context the call is awaited
    at once, so the Lease ends with the call.
 3. An async block, or an expression under the `async` functor, SHALL NOT use an owned local or a
-   Lease of the enclosing scope except as a Lease argument under criterion 2. Moving one into the
-   block is refused. Requirement 2.5 already refuses a capture.
+   Lease of the enclosing scope, `this` among them, except as a Lease argument under criterion 2.
+   Moving one into the block is refused. Requirement 2.5 already refuses a capture.
 4. Criteria 2 and 3 SHALL apply to an Owned_Value read from context as Requirement 20 states.
 5. A task that holds a Lease passed as an argument SHALL be judged as Requirement 20.5 judges a task
    that holds a Lease read from context:
@@ -695,7 +695,8 @@ shared reference.
    first use that is invalid under `readonly ref`.
 3. A local of an Ordinary_Type SHALL be a Shared_Reference, and no Tier SHALL be inferred for it. This
    removes owned-fields Requirement 18.6, 18.7 and 18.10 for Ordinary_Types.
-4. A `with` binding of an Owned_Value SHALL be an owned local of its context, under
+4. A `with` binding of an Owned_Value SHALL NOT be inferred. It names the installed value, held as
+   Requirements 20.1 and 20.8 state, under
    [structured-context](../structured-context/requirements.md)'s rules for installed values.
 
 ### Requirement 14: Gaps This Spec Opens, and the Gate

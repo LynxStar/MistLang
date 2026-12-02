@@ -376,7 +376,7 @@ parameter. "Refused" means a compile error under the requirement named.
 | `MemberAccessExpression` that names a method, a static member or an enum variant | none | none: a call's row uses its receiver |
 | `MemberAccessExpression` on a property, `PropertyReferenceExpression`, `ExtensionPropertyAccessExpression` | a temporary | a getter call: the receiver at the getter's level. As the target of an assignment, a setter call at `borrowed` |
 | `MemberAccessExpression` with `?.` | as its unconditional form | the uses of its unconditional form, made on every path. The test is no use of its own: the access's use of the receiver covers it |
-| `IndexExpression` | a temporary | an indexer call: the receiver at the accessor's level, each index by its Tier. An index from the end also calls the `Count` getter, and a range calls the slicing member: each is a call on the receiver at its own level. An array element is a copy: arrays hold no Owned_Value (Requirement 4.5) |
+| `IndexExpression` | a temporary | an indexer call: the receiver at the accessor's level, each index by its Tier. An index from the end also calls the `Count` getter, and a range calls the count getter the binder recorded for it and then the slicing member: each is a call on the receiver at its own level. An array element is a copy: arrays hold no Owned_Value (Requirement 4.5) |
 | `ElementReadExpression` | by what it reads: a `foreach` item is a temporary, new each iteration; an element of a deconstructed tuple is a place, that field of the tuple; an error value is a copy | none |
 | `InvocationExpression` | a temporary when the result is `owned` | the receiver at the member's level on `this`, and a call that names an instance member with no receiver has `this` as its receiver. A receiver that is a copyable field is judged by Requirement 21.4's two rows for it, not by a level: a struct by whether the member can change it, anything else as a Read. A member that returns `ref` or `readonly ref` is refused such a receiver, and a `ref` argument that names such a field (Requirement 9.4); each argument by its Tier; one more argument for each context value the member reads (Requirement 20); for a local function, `this` at its level. A .NET member: each owned argument is a Move, a linear argument, an owned receiver and a result of an Owned_Value type are refused (Requirement 11). Each grant lasts until the call returns, or until its task is awaited. An await is a call of a task's `Drop()`: it ends the Grants keyed on the local it names. In a sync context the binder awaits a call at once, so its Grants end with it |
 | `NewExpression`, `ObjectInitializerAssignment` | a temporary | each argument by its Tier, then each initializer entry in order, as an assignment to that member of the new value. An entry that names no member is a call of `Add` on the new value |
@@ -756,7 +756,7 @@ check decides each one:
 | a destination of Requirement 6.5 | anything else: an owner's name, a temporary, a field | no call; the taking use moves the source, and the tables judge that Move |
 | a `borrowed` struct parameter | a place | a `Clone()` call; the copy is lent for the call and ends with it |
 | a `borrowed` struct parameter | a temporary | no call; the temporary is the copy |
-| either | one of several places | a `Clone()` call when any of them needs one. It is then a Read of each of them, and none is moved |
+| either | one of several places | a `Clone()` call when any of them needs one. It is then a use of each of them at `Clone()`'s level, as the call's receiver, and none is moved |
 
 `this` is a Lease name wherever its member's level is `borrowed`, `frozen` or `readonly ref`:
 owned-fields Requirement 17.9 makes `this` the member's implicit parameter at that level, and the
@@ -1126,6 +1126,36 @@ the two tables, the walk and the rows carry one:
   capture for its whole life, the part after its await included. The tables have nothing left to
   refuse those with once the await ended the Grants, so the rows refuse them, and to do it a row
   may ask where a local is declared and what its initializer granted.
+
+**19. What a review of the call rows asked.** Again none changes a criterion:
+
+- **a taker of the value and a taker of the location (21.4, 21.7, 21.10).** A copyable field
+  reached through an Owned_Value is a copy to whatever takes its value and a place to whatever
+  takes its location: the target of a store, a `ref` argument or `ref` local, a member that runs
+  on it in place. The seam has one function for each, and only the second makes a use of a copy;
+- **a copyable field that is no struct is read where it is reached (21.7).** A member called on
+  it uses nothing more, so `h.Label.Append(Consume(h))` reads `h.Label` before the move. Only a
+  struct held in a field is used by the call, in place;
+- **an inserted `Clone()` over one of several places (6.5)** uses each of them at `Clone()`'s
+  level. The clone table said "Read of each", which would let a `Clone()` that needs `borrowed`
+  run on a `frozen` name;
+- **a call of a function value (2.1, 2.2, 5.2).** Its parameter types are Ordinary_Type
+  destinations with no Tier, so an Owned_Value handed to one is refused as shared;
+- **an argument is paired with its parameter as the binder paired it**, a value pack that is not
+  last included (variadics Requirement 4.4);
+- **awaiting a `ValueTask<T>` yields its owned result (5.4, 11.3).** The task's `Drop()` is an
+  intrinsic whose contract the emitter supplies, not a .NET member whose result is unproven;
+- **a task local "passed by `ref`" (12.5)** is one passed to any parameter that takes a
+  reference: `ref`, `out`, `readonly ref` or `borrowed ref`;
+- **an `as`, or a conversion that names no function, that yields a Copyable_Value** is a copy.
+  Its operand was read for the test; nothing is moved or shared;
+- **a member projected out of a spread** is the same place, and has the same signature, at every
+  access: a field is keyed by the aggregate it is stored in and its position, and a property by
+  its declaration;
+- **a call may yield a value no expression stands for**: a `foreach`'s enumerator, the value a
+  pattern's getter returns. The call says what its result is rooted at (the statement, the
+  subpattern), and that root is the temporary's Place;
+- **a range index reads the count** the binder recorded for it, then calls the slicing member.
 
 ## Where the rules live
 

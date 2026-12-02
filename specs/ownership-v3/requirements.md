@@ -1231,7 +1231,7 @@ declaration it names whether it compiles.
    - where a scope exits, what it declared ends in reverse order of declaration, as drop-semantics
      Requirements 4.5 and 13.1 state: a Lease name's Grant ends, a task local is awaited, and a value
      ends. A body's owned parameters end at its exit, after every local, in reverse order. A task that still holds a Grant from a name or a value SHALL be awaited before that name
-     or value ends (Requirement 12.5). An early exit, by `return`, `break`, `continue` or `!`, ends
+     or value ends (Requirement 12.5). An early exit, by `return`, `break` or `!`, ends
      every scope it leaves in the same way.
 9. **Lease names.**
    - A Lease name SHALL NOT be assigned after its declaration, whatever its Tier. A Lease has one

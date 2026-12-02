@@ -505,13 +505,25 @@ graph now see the same steps in the same order.
 | a `SwitchArm` | after its result's steps; and at the head of the path taken when the arm is not chosen, because its pattern or its guard failed | the names of its pattern and its guard |
 | a root that is an expression | after its steps | its untaken temporaries and the names of the patterns in it. Where that root is a member's whole body, the owned parameters end after them. A chain argument and an initializer are not a member's body |
 
-An early exit is a `return`, a `break`, a `continue`, or the return a failing `!` makes. It emits
+An early exit is a `return`, a `break`, or the return a failing `!` makes. It emits
 the `End` of every scope in the table that it leaves, innermost first, each after the `Leave` of
 the blocks inside that scope and before the `Leave` of any block outside it. So a `return` inside
 the branch of an `if` whose condition binds a name ends that name after the branch's locals and
 before the locals of the block that holds the `if`; and a `!` that fails inside a condition ends
 the condition's temporaries and then the statement's names. Ending something twice does nothing the
 second time, so an `End` at a loop's exit that a `break` also reaches is harmless.
+
+Four placements follow from how the graph is built:
+
+- a condition or a guard that is a literal has one exit that can be reached, so its `End` stands
+  once, after its `Evaluate`. A `for` with no condition has no `End` for one;
+- the `Run` of a `ListPattern` stands before the match is decided, so both outcomes pass it: the
+  length is read either way;
+- an element of a `TuplePattern` has no node of its own, and the pattern it holds may carry a
+  `Run` itself. So an element's `Run` carries the element's position in its tuple, not the
+  pattern;
+- an early exit from inside a `foreach` loop's collection, or a `with` block's value, leaves no
+  scope of that statement: its `Run` has not happened.
 
 Every other end falls on a step the graph has today:
 

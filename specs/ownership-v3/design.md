@@ -325,7 +325,7 @@ and a coverage test fails when a node kind has no row.
 | a member called on any other copyable value held in a field | Read of that field |
 | assigning an owned value | Replace of the target; Move of the source |
 | a compound assignment, `++` or `--` | its expansion. A Copyable_Value target: Read of the target where it is reached; the uses of the value; then Write of the target, looked up again. An Owned_Value target: the uses of the value; the operator's call, which uses the target by its parameter's Tier; then, once that call has returned, the store |
-| `:=:`, `:=`, `=:` | Replace of each location taken from, which must be Live. A swap makes its two together, and neither location may be reached through the other. A take reads and refills its source first |
+| `:=:`, `:=`, `=:` | Replace of each location taken from, which must be Live. A swap makes its two together. A take reads and refills its source first. That the locations are distinct and that one is not reached through the other is the exchange shape rule's to judge, not a use |
 | a declaration from an owned value | Move into an `owned` name; otherwise a grant to the name, to the end of its scope |
 | `x is T n` | a grant to `n`, for the pattern's scope |
 | `x is owned T n` | Move of `x`, on the matching branch |
@@ -385,7 +385,7 @@ parameter. "Refused" means a compile error under the requirement named.
 | `LambdaExpression`, `FunctionReferenceExpression`, `MethodGroupExpression` | a copy: a function value | a capture of an owned local, a Lease or an owned receiver is refused (Requirements 2.5 and 20.6). An instance member named with no receiver captures `this`, and so does a lambda or a local function that has a level on `this` (Requirement 21.6). A lambda's body is walked as its own graph |
 | `AssignmentExpression` | a place: its target, when it assigns an Owned_Value; else a copy | to an Owning_Slot: the value's use (a Move, or a `Clone()` call from a Lease name), then Replace of the target. To a copyable field: Write of that field. To a property or an indexer: a setter call. To a Lease name: refused (Requirement 21.9). `??=`: Read of the target for the test, then the assignment on the path where it is `void` |
 | `CompoundAssignmentExpression` | a copy | its expansion (Requirement 21.7). A Copyable_Value target: Read of the target where reached, the value's uses, then Write of the target looked up again. An Owned_Value target, whose operator is declared: the value's uses, then the operator's call, which uses the target by its parameter's Tier, then the store as an assignment's, judged after that call has returned |
-| `SwapExpression` | none | Replace of each location, made together; each must be Live, and neither may be reached through the other (Requirement 8.3) |
+| `SwapExpression` | none | Replace of each location, made together; each must be Live. That neither is reached through the other is the exchange shape rule's (Requirement 8.3): the row judges no shape |
 | `ReplaceExpression` | a temporary: the old value | the value's use, a Move, then Replace of the slot, which must be Live. The value an exchange stores is no clone destination, so a Lease name is refused (Requirement 6.5) |
 | `CloneExpression` | a temporary where it clones; else its operand | it marks a position where Requirement 6.5 or 6.6 may copy, and the check decides by the holder of the source. From a Lease name: a `Clone()` call, the source at `Clone()`'s level, a Live View that has ended when the taking call's own uses are judged. From an owner: no call, and the taking use moves the source. The node carries no decision: the answer is in the annotation ("Who places a `CloneExpression`"). `CopiesOwnedFields` and `IsLifted` say which copy the emitter writes, and change nothing here |
 | `ImplicitConversionExpression`, `CastExpression` | its operand when it names no function; else a temporary | a declared operator: a call, the operand by its parameter's Tier. A newtype conversion, which is one whose operator the compiler made for a newtype: a copy, judged as Requirement 21.11 states. A conversion of an Owned_Value to an Ordinary_Type: refused (Requirement 2). A conditional cast runs a test, and is a Read of its operand as `as` is |
@@ -797,8 +797,10 @@ removed, which operands a `??` or a `switch` may yield, what a member's receiver
 is a value. The lifetime plan reads the annotation where it reads `LocalOwnership.For` today.
 
 The emitter changes in one place, for Requirement 21.7. Where a later operand of a call or an
-assignment contains a call or an `await`, the emitter computes that operand into a temporary before
-it reaches for an owned place named earlier. A compound assignment through an owned value is emitted as
+assignment contains a call, an `await`, an assignment or an exchange, the emitter computes that
+operand into a temporary before it reaches for an owned place named earlier. Each of the four can
+store a different value in that place, and C# would already have read the old one:
+`Keep(a, a =: b)` must hand `Keep` the value `a` holds when `Keep` runs, not the one it replaced. A compound assignment through an owned value is emitted as
 its expansion, with the target's calls and indexes held in temporaries. Today it emits C#'s order, which reads the place first.
 
 ### Where this goes beyond the earlier text
@@ -1077,6 +1079,20 @@ ruling:
   clones the receiver and does not consume it (6.5, 21.6);
 - a capture is `CapturedBinding`, the diagnostic main reports for one, and the check is the one
   routine that judges a capture of an Owned_Value (2.5).
+
+**17. What the exchange packets asked.** Three places:
+
+- a take whose receiving location is reached through its source is refused for an Owned_Value
+  (8.4). `cur.Next := cur;` fills `cur` with its default before it stores, so the store would find
+  another location than the one written, or none: the reason Requirement 8.3 gives for a swap.
+  `cur := cur.Next;` reaches the source through the receiver, reads it first, and is accepted. The
+  exchange shape rule judges it, with the swap's diagnostic;
+- that a swap's two locations do not reach each other has one owner, the exchange shape rule. The
+  uses table's row makes the two Replace uses and judges no shape (8.3);
+- "reached only through a `borrowed ref` parameter" (8.2) needs no rule of its own. For an
+  Owned_Value, Requirement 9.4 refuses a bare `ref` to its location and the holder table refuses
+  a Replace through any Lease but `borrowed ref` and a `borrowed` name's fields. For an
+  Ordinary_Type, Requirement 8.8 applies no ownership rule, so a `ref` parameter is an operand.
 
 ## Where the rules live
 

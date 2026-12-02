@@ -473,6 +473,9 @@ so that no owned slot is ever empty and no intrinsic is needed.
      and then store the value read into `a`;
    - `b`'s type SHALL be defaultable, and `T?` always is, since it fills with `void`;
    - `a` and `b` SHALL be distinct;
+   - for an Owned_Value type, `a` SHALL NOT be reached through `b`: `cur.Next := cur;` is refused,
+     because the store would find another location than the one written once `cur` holds its
+     default. `cur := cur.Next;` is accepted;
    - `a` MAY be a new local. Its declared type SHALL be `b`'s type (`owned Node? top := this.head;`),
      or it is inferred from `b` (`owned var top := this.head;`).
 5. **Replace.** `slot =: value` SHALL be an expression:

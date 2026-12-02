@@ -173,7 +173,7 @@ internal sealed class UsesFragments
         var solution = FlowSolution<OwnershipState>.Solve(FlowGraphBuilder.Build(root), walk, OwnershipState.Empty);
         var refused = new List<Refusal>();
 
-        solution.Replay((state, step) => refused.AddRange(walk.Judge(state, step)));
+        solution.Replay((state, step) => refused.AddRange(walk.Judge(state, step).Uses));
 
         return refused;
     }

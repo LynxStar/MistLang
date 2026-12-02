@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 
@@ -27,7 +28,7 @@ public sealed class OwnershipWalkTests
             ("frozen var f = a", Uses(Owner(A, UseAction.Freeze, until: "f"))),
             ("Look(f)", Uses(new Use(new Place("f"), Holder.Frozen, UseAction.Freeze, "Look(f)"))),
             ("Touch(a)", Uses(Owner(A, UseAction.Borrow))),
-            ("}", new StepUses(["f"], [])),
+            ("}", Releasing("f")),
             ("Touch(a) after", Uses(Owner(A, UseAction.Borrow))));
 
         Assert.Equal(["Touch(a)"], refused);
@@ -70,18 +71,7 @@ public sealed class OwnershipWalkTests
     [Fact]
     public void AMoveInsideALoopIsRefusedBecauseTheNextIterationFindsTheValueMoved()
     {
-        var entry = new FlowBlock(0);
-        var header = new FlowBlock(1);
-        var body = new FlowBlock(2);
-        var exit = new FlowBlock(3);
-        entry.Successors.Add(header);
-        header.Successors.Add(body);
-        header.Successors.Add(exit);
-        body.Successors.Add(header);
-        body.Steps.Add(new FlowStep(FlowStepKind.Evaluate, "Eat(a)"));
-        var graph = new FlowGraph(entry, exit, [entry, header, body, exit], [new FlowLoop(header, body, null!)], new Dictionary<object, FlowGraph>());
-
-        var refused = Refused(graph, new Dictionary<string, StepUses> { ["Eat(a)"] = Uses(Owner(A, UseAction.Move)) });
+        var refused = Loop(("Eat(a)", Uses(Owner(A, UseAction.Move))));
 
         Assert.Equal(["Eat(a)"], refused);
     }
@@ -106,7 +96,7 @@ public sealed class OwnershipWalkTests
         var refused = Straight(
             ("var t = Use(a)", Uses(Owner(A, UseAction.Freeze, until: "t"))),
             ("a.V = 9", Uses(Owner(A.Field("V"), UseAction.Write))),
-            ("await t", new StepUses(["t"], [])),
+            ("await t", Releasing("t")),
             ("a.V = 9 after", Uses(Owner(A.Field("V"), UseAction.Write))));
 
         Assert.Equal(["a.V = 9"], refused);
@@ -117,42 +107,115 @@ public sealed class OwnershipWalkTests
     {
         var together = Straight(
             ("frozen var f = h.Inner", Uses(Owner(H.Field("Inner"), UseAction.Freeze, until: "f"))),
-            ("}", new StepUses(["f"], [Owner(H, UseAction.End)])));
+            ("}", Releasing("f", Owner(H, UseAction.End))));
         var outlived = Straight(
             ("frozen var f = h.Inner", Uses(Owner(H.Field("Inner"), UseAction.Freeze, until: "f"))),
-            ("} of h only", new StepUses([], [Owner(H, UseAction.End)])));
+            ("} of h only", Uses(Owner(H, UseAction.End))));
 
         Assert.Empty(together);
         Assert.Equal(["} of h only"], outlived);
     }
 
-    private static Use Owner(Place place, UseAction action, object? until = null)
+    [Fact]
+    public void AMakingStepStartsItsPlaceLiveWhateverTheLastIterationLeft()
     {
-        return new Use(place, Holder.Owner, action, "use", until);
+        var temporary = new Place("new Gauge(1)");
+        var refused = Loop(
+            ("new Gauge(1)", [new Call { Starts = [temporary] }]),
+            ("Sink(new Gauge(1))", Uses(Owner(temporary, UseAction.Move))));
+
+        Assert.Empty(refused);
     }
 
-    private static StepUses Uses(params Use[] uses)
+    [Fact]
+    public void TheCallsOfOneStepAreJudgedInOrderEachInTheStateTheOneBeforeLeft()
     {
-        return new StepUses([], [.. uses]);
+        var cloneThenTake = Straight(("Keep(a)", [Call.Of(Owner(A, UseAction.Borrow)), Call.Of(Owner(A, UseAction.Borrow))]));
+        var moveThenUse = Straight(("a += b", [Call.Of(Owner(A, UseAction.Move)), Call.Of(Owner(A, UseAction.Borrow))]));
+
+        Assert.Empty(cloneThenTake);
+        Assert.Equal(["a += b"], moveThenUse);
     }
 
-    private static string[] Straight(params (string Label, StepUses Uses)[] steps)
+    [Fact]
+    public void ARefusedEndStillRemovesTheState()
+    {
+        var refused = Straight(
+            ("frozen var f = a", Uses(Owner(A, UseAction.Freeze, until: "f"))),
+            ("} of a", Uses(Owner(A, UseAction.End))),
+            ("a made again", Uses(Owner(A, UseAction.Borrow))));
+
+        Assert.Equal(["} of a"], refused);
+    }
+
+    [Fact]
+    public void TwoUsesOfOneCallThatRefuseEachOtherAreReportedOnceAtTheLaterOperandNamingTheEarlier()
+    {
+        var moveFirst = Assert.Single(Refusals(("Take(a, a)", Uses(Owner(A, UseAction.Move, at: "first"), Owner(A, UseAction.Freeze, at: "second")))));
+        var moveLast = Assert.Single(Refusals(("Take(a, a)", Uses(Owner(A, UseAction.Freeze, at: "first"), Owner(A, UseAction.Move, at: "second")))));
+
+        Assert.Equal(("second", "first"), (moveFirst.Use.At, moveFirst.Beside?.At));
+        Assert.Equal(("second", "first"), (moveLast.Use.At, moveLast.Beside?.At));
+    }
+
+    [Fact]
+    public void ARefusedUseIsNotApplied()
+    {
+        var refused = Straight(
+            ("Take(a, a)", Uses(Owner(A, UseAction.Freeze), Owner(A, UseAction.Move))),
+            ("a.V", Uses(Owner(A.Field("V"), UseAction.Read))));
+
+        Assert.Equal(["Take(a, a)"], refused);
+    }
+
+    private static Use Owner(Place place, UseAction action, object? until = null, string at = "use")
+    {
+        return new Use(place, Holder.Owner, action, at, until);
+    }
+
+    private static ImmutableArray<Call> Uses(params Use[] uses)
+    {
+        return [Call.Of(uses)];
+    }
+
+    private static ImmutableArray<Call> Releasing(object name, params Use[] uses)
+    {
+        return [new Call { Releases = [name], Uses = [.. uses] }];
+    }
+
+    private static string[] Straight(params (string Label, ImmutableArray<Call> Calls)[] steps)
+    {
+        return [.. Refusals(steps).Select(refusal => refusal.Step).Distinct()];
+    }
+
+    private static List<(string Step, Use Use, Use? Beside)> Refusals(params (string Label, ImmutableArray<Call> Calls)[] steps)
     {
         var entry = new FlowBlock(0);
         var exit = new FlowBlock(1);
         entry.Successors.Add(exit);
-
-        foreach(var (label, _) in steps)
-        {
-            entry.Steps.Add(new FlowStep(FlowStepKind.Evaluate, label));
-        }
-
+        entry.Steps.AddRange(steps.Select(step => new FlowStep(FlowStepKind.Evaluate, step.Label)));
         var graph = new FlowGraph(entry, exit, [entry, exit], [], new Dictionary<object, FlowGraph>());
 
-        return Refused(graph, steps.ToDictionary(step => step.Label, step => step.Uses));
+        return Refused(graph, steps.ToDictionary(step => step.Label, step => step.Calls));
     }
 
-    private static string[] Diamond((string Label, StepUses Uses)[] then, (string Label, StepUses Uses)[] otherwise, (string Label, StepUses Uses)[] after)
+    private static string[] Loop(params (string Label, ImmutableArray<Call> Calls)[] steps)
+    {
+        var entry = new FlowBlock(0);
+        var header = new FlowBlock(1);
+        var body = new FlowBlock(2);
+        var exit = new FlowBlock(3);
+        entry.Successors.Add(header);
+        header.Successors.Add(body);
+        header.Successors.Add(exit);
+        body.Successors.Add(header);
+        body.Steps.AddRange(steps.Select(step => new FlowStep(FlowStepKind.Evaluate, step.Label)));
+        var graph = new FlowGraph(entry, exit, [entry, header, body, exit], [new FlowLoop(header, body, null!)], new Dictionary<object, FlowGraph>());
+
+        return [.. Refused(graph, steps.ToDictionary(step => step.Label, step => step.Calls)).Select(refusal => refusal.Step).Distinct()];
+    }
+
+    private static string[] Diamond((string Label, ImmutableArray<Call> Calls)[] then, (string Label, ImmutableArray<Call> Calls)[] otherwise, (string Label, ImmutableArray<Call> Calls)[] after)
     {
         var entry = new FlowBlock(0);
         var left = new FlowBlock(1);
@@ -169,23 +232,17 @@ public sealed class OwnershipWalkTests
         join.Steps.AddRange(after.Select(step => new FlowStep(FlowStepKind.Evaluate, step.Label)));
         var graph = new FlowGraph(entry, exit, [entry, left, right, join, exit], [], new Dictionary<object, FlowGraph>());
 
-        return Refused(graph, then.Concat(otherwise).Concat(after).ToDictionary(step => step.Label, step => step.Uses));
+        return [.. Refused(graph, then.Concat(otherwise).Concat(after).ToDictionary(step => step.Label, step => step.Calls)).Select(refusal => refusal.Step).Distinct()];
     }
 
-    private static string[] Refused(FlowGraph graph, Dictionary<string, StepUses> uses)
+    private static List<(string Step, Use Use, Use? Beside)> Refused(FlowGraph graph, Dictionary<string, ImmutableArray<Call>> calls)
     {
-        var walk = new OwnershipWalk(step => uses[(string)step.Node]);
+        var walk = new OwnershipWalk(step => calls[(string)step.Node]);
         var solution = FlowSolution<OwnershipState>.Solve(graph, walk, OwnershipState.Empty);
-        var refused = new List<string>();
+        var refused = new List<(string Step, Use Use, Use? Beside)>();
 
-        solution.Replay((state, step) =>
-        {
-            if(walk.Judge(state, step).Any())
-            {
-                refused.Add((string)step.Node);
-            }
-        });
+        solution.Replay((state, step) => refused.AddRange(walk.Judge(state, step).Select(refusal => ((string)step.Node, refusal.Use, refusal.Beside))));
 
-        return [.. refused.Distinct()];
+        return refused;
     }
 }

@@ -1,13 +1,14 @@
+using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
 /// <summary>
-/// The one walk of ownership-v3 Requirement 21. It is handed uses and never a model node, so no construct
+/// The one walk of ownership-v3 Requirement 21. It is handed calls and never a model node, so no construct
 /// has a rule of its own here: what a statement does is the uses table's to say, and whether a use is
 /// allowed is <see cref="OwnershipTable"/>'s.
 /// </summary>
-internal sealed class OwnershipWalk(Func<FlowStep, StepUses> uses) : IFlowLattice<OwnershipState>
+internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls) : IFlowLattice<OwnershipState>
 {
     private static readonly object TheCall = new();
 
@@ -39,28 +40,12 @@ internal sealed class OwnershipWalk(Func<FlowStep, StepUses> uses) : IFlowLattic
         return null;
     }
 
-    public IEnumerable<Refusal> Judge(OwnershipState state, FlowStep step)
+    public IReadOnlyList<Refusal> Judge(OwnershipState state, FlowStep step)
     {
-        var found = uses(step);
-        var entering = state.Ending(found.Ends);
+        var refused = new List<Refusal>();
+        _ = Step(state, step, refused);
 
-        for(var i = 0; i < found.Uses.Length; i++)
-        {
-            var beside = entering;
-
-            for(var other = 0; other < found.Uses.Length; other++)
-            {
-                if(other != i)
-                {
-                    beside = beside.After(found.Uses[other], TheCall);
-                }
-            }
-
-            if(Judge(beside, found.Uses[i]) is { } refusal)
-            {
-                yield return refusal;
-            }
-        }
+        return refused;
     }
 
     public OwnershipState Join(OwnershipState left, OwnershipState right)
@@ -75,8 +60,51 @@ internal sealed class OwnershipWalk(Func<FlowStep, StepUses> uses) : IFlowLattic
 
     public OwnershipState Transfer(OwnershipState state, FlowStep step)
     {
-        var found = uses(step);
+        return Step(state, step, refused: null);
+    }
 
-        return found.Uses.Aggregate(state.Ending(found.Ends), (current, use) => current.After(use));
+    private static OwnershipState Run(OwnershipState entering, Call call, List<Refusal>? refused)
+    {
+        var after = entering;
+        var allowed = new List<Use>();
+
+        foreach(var use in call.Uses)
+        {
+            var refusal = Judge(entering, use) ?? Beside(entering, allowed, use);
+
+            if(refusal is null)
+            {
+                allowed.Add(use);
+            }
+            else
+            {
+                refused?.Add(refusal.Value);
+            }
+
+            if(refusal is null || use.Action == UseAction.End)
+            {
+                after = after.After(use);
+            }
+        }
+
+        return after.Starting(call.Starts);
+    }
+
+    private static Refusal? Beside(OwnershipState entering, List<Use> earlier, Use use)
+    {
+        foreach(var other in earlier)
+        {
+            if((Judge(entering.After(other, TheCall), use) ?? Judge(entering.After(use, TheCall), other)) is { } refusal)
+            {
+                return refusal with { Use = use, Beside = other };
+            }
+        }
+
+        return null;
+    }
+
+    private OwnershipState Step(OwnershipState state, FlowStep step, List<Refusal>? refused)
+    {
+        return calls(step).Aggregate(state, (current, call) => Run(current.Ending(call.Releases), call, refused));
     }
 }

@@ -40,6 +40,18 @@ internal sealed class OwnershipState(ImmutableDictionary<Place, object> moved, I
         return ends.IsDefaultOrEmpty ? this : new OwnershipState(Moved, Grants.Where(grant => !ends.Contains(grant.Until)).ToImmutableHashSet());
     }
 
+    public OwnershipState Starting(ImmutableArray<Place> places)
+    {
+        if(places.IsDefaultOrEmpty)
+        {
+            return this;
+        }
+
+        return new OwnershipState(
+            Moved.RemoveRange(Moved.Keys.Where(moved => places.Any(place => Holds(place, moved)))),
+            Grants.Where(grant => !places.Any(place => Holds(place, grant.Lender))).ToImmutableHashSet());
+    }
+
     public OwnershipState After(Use use, object? callMarker = null)
     {
         if(use.Action == UseAction.Move)
@@ -47,9 +59,14 @@ internal sealed class OwnershipState(ImmutableDictionary<Place, object> moved, I
             return new OwnershipState(Moved.SetItem(use.Place, use.At), Grants);
         }
 
-        if(use.Action is UseAction.Replace or UseAction.End)
+        if(use.Action == UseAction.Replace)
         {
-            return new OwnershipState(Moved.Remove(use.Place), Grants);
+            return new OwnershipState(Moved.RemoveRange(Moved.Keys.Where(moved => Holds(use.Place, moved))), Grants);
+        }
+
+        if(use.Action == UseAction.End)
+        {
+            return Starting([use.Place]);
         }
 
         if(OwnershipTable.Granted(use.Action) is { } tier && (use.Until ?? callMarker) is { } until)
@@ -58,5 +75,10 @@ internal sealed class OwnershipState(ImmutableDictionary<Place, object> moved, I
         }
 
         return this;
+    }
+
+    private static bool Holds(Place place, Place other)
+    {
+        return place == other || place.IsAncestorOf(other);
     }
 }

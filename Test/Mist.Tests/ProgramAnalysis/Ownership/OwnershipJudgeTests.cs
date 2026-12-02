@@ -41,6 +41,16 @@ public sealed class OwnershipJudgeTests
     }
 
     [Fact]
+    public void AValueWithAMovedFieldCannotBeUsedAsAWholeUntilTheFieldIsAssigned()
+    {
+        var unassigned = Moved(Inner);
+
+        Assert.Equal(Inner, OwnershipWalk.Judge(unassigned, new Use(Parent, Holder.Borrowed, UseAction.Borrow, "this.Helper()"))?.Moved);
+        Assert.Null(OwnershipWalk.Judge(unassigned, new Use(Inner, Holder.Borrowed, UseAction.Replace, "this.Inner = v")));
+        Assert.Null(OwnershipWalk.Judge(unassigned, new Use(Parent.Field("Count"), Holder.Borrowed, UseAction.Write, "this.Count = 0")));
+    }
+
+    [Fact]
     public void ALentFieldRestrictsAUseOfItsParentAsAWhole()
     {
         var lent = Lent(Inner, Holder.Frozen);

@@ -20,7 +20,7 @@ internal sealed class OwnershipWalk(Func<FlowStep, StepUses> uses) : IFlowLattic
 
         foreach(var moved in state.Moved.Keys)
         {
-            if(moved.IsAncestorOf(use.Place) || (moved == use.Place && !OwnershipTable.StateAllows(PlaceState.Moved, use.Action)))
+            if(moved.IsAncestorOf(use.Place) || use.Place.IsAncestorOf(moved) || (moved == use.Place && !OwnershipTable.StateAllows(PlaceState.Moved, use.Action)))
             {
                 return new Refusal(use, Moved: moved);
             }

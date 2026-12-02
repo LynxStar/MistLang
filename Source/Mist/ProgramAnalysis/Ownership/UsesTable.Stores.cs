@@ -10,6 +10,8 @@ internal static partial class UsesTable
         [
             Row.Unwritten<AssignmentExpression>(),
             Row.Unwritten<CompoundAssignmentExpression>(),
+            Row.Unwritten<SwapExpression>(),
+            Row.Unwritten<ReplaceExpression>(),
             Row.Unwritten<ResultIdentityExpression>(),
             Row.Unwritten<SpreadExpression>(),
             Row.Unwritten<ResultPropagationExpression>(),

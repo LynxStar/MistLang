@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 
@@ -15,6 +16,7 @@ internal static partial class UsesTable
             Row.Unwritten<PropertyPattern>(),
             Row.Unwritten<PropertySubpattern>(),
             Row.Unwritten<TuplePattern>(),
+            Row.Unwritten<TupleElement>(),
             Row.Unwritten<ListPattern>(),
             Row.Unwritten<ListPatternElement>(),
             Row.Unwritten<ComparisonPattern>(),

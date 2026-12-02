@@ -37,6 +37,7 @@ internal static class ProgramAnalysisRunner
         new PatternAnalyzer(),
         new RegexAnalyzer(),
         new PositionAnalyzer(),
+        new ExchangeAnalyzer(),
         new AccessorAnalyzer(),
         new InitializerAnalyzer(),
         new DefiniteAssignmentAnalyzer(),

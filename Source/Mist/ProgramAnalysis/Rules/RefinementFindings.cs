@@ -125,6 +125,13 @@ internal static class RefinementFindings
         context.Report(ProgramAnalysisDiagnostics.ConstraintUnproven, at, about, new NameValue(shown), new NameValue(Describe(slot)), new NameValue(parameter), Case(null));
     }
 
+    public static TypeValue Snapshot(IMistType type)
+    {
+        return Requirement.IsAnonymous(type)
+            ? DiagnosticSnapshot.Type(type, $"{TypeDisplay.Mist(type)} where {Describe(type)}")
+            : DiagnosticSnapshot.Type(type);
+    }
+
     private static string Describe(IMistType constituent)
     {
         return Requirement.Refined(constituent) is RefinedType refined

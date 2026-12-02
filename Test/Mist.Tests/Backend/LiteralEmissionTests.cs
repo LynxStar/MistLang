@@ -1,3 +1,4 @@
+using System.Globalization;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -71,6 +72,30 @@ public sealed class LiteralEmissionTests
     {
         var literal = MakeLiteral(value, "Double");
         Assert.Equal(expected, BodyEmitter.EmitLiteral(literal));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(1E+20)]
+    [InlineData(1E-07)]
+    [InlineData(double.Epsilon)]
+    [InlineData(double.MaxValue)]
+    public void DoubleLiteral_WhoseShortestFormHasAnExponent_IsAnUnsuffixedDoubleOfTheSameValue(double value)
+    {
+        var emitted = BodyEmitter.EmitLiteral(MakeLiteral(value, "Double"));
+
+        Assert.Matches($"^{CSharpDoubleLiteral}$", emitted);
+        Assert.Equal(BitConverter.DoubleToInt64Bits(value), BitConverter.DoubleToInt64Bits(ReadBack(emitted)));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void DoubleLiteral_NegativeZero_KeepsItsSign()
+    {
+        var emitted = BodyEmitter.EmitLiteral(MakeLiteral(-0.0, "Double"));
+
+        Assert.Matches($"^-{CSharpDoubleLiteral}$", emitted);
+        Assert.Equal(BitConverter.DoubleToInt64Bits(-0.0), BitConverter.DoubleToInt64Bits(ReadBack(emitted)));
     }
 
     [Theory]
@@ -148,6 +173,15 @@ public sealed class LiteralEmissionTests
     {
         var literal = MakeLiteral(5000000000L, "UInt64");
         Assert.Equal("5000000000UL", BodyEmitter.EmitLiteral(literal));
+    }
+
+    // The C# real_literal spellings with no f or m suffix, which C# types as double; a minus in front is unary
+    // negation, which C# defines to turn 0.0 into -0.0.
+    private const string CSharpDoubleLiteral = @"(?:[0-9]*\.[0-9]+(?:[eE][+-]?[0-9]+)?[dD]?|[0-9]+[eE][+-]?[0-9]+[dD]?|[0-9]+[dD])";
+
+    private static double ReadBack(string emitted)
+    {
+        return double.Parse(emitted, NumberStyles.Float, CultureInfo.InvariantCulture);
     }
 
     private static LiteralExpression MakeLiteral(object? value, string typeName)

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -9,12 +10,18 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// Everything a row may ask beyond its own node: the Tier each name is held at, written or the one inference
 /// is trying; how the body holds <c>this</c>; which node takes a node; and the signatures of what the body
 /// calls. A row asks nothing else, and never for a body it calls (ownership-v3 Requirement 21.5).
+/// <see cref="Body"/> is the root that is the member's whole body, where its <see cref="Parameters"/> end:
+/// a chain argument and an initializer are roots too, and end none.
 /// </summary>
 internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This, Func<object, object?> Taker, Signatures Signatures, CloneDerivation Clones)
 {
     public static object ThisRoot { get; } = new();
 
     public static Place ThisPlace => new(ThisRoot);
+
+    public ImmutableArray<LocalVariable> Parameters { get; init; } = [];
+
+    public object? Body { get; init; }
 
     public static Func<object, object?> TakersOf(IEnumerable<object> roots)
     {

@@ -11,6 +11,11 @@ internal static partial class UsesTable
         return called.Reads.IsEmpty ? [] : throw new NotSupportedException($"The uses table has no context arguments written: {at.GetType().Name} under a {view.This} receiver.");
     }
 
+    internal static ImmutableArray<Call> WithExit(WithBlockStatement installation, BodyView view)
+    {
+        throw new NotSupportedException($"The uses table has no with exit written: {installation.GetType().Name} under a {view.This} receiver.");
+    }
+
     private static Row[] Nested()
     {
         return

@@ -187,6 +187,21 @@ public sealed class ExchangeRefusalTests
         Assert.Contains("'int where > 0' with a 'int'", Assert.Single(Analyze(new AssignabilityAnalyzer(), swap)).Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ATakeOfAnOwnedValueIntoAFieldOfItsOwnSourceIsRefused()
+    {
+        var node = OwnedSlotFragments.Class("Node", new MemberModifiers { IsOwned = true });
+        var optional = h.Built.Interner.GetOrCreateUnionType([node, Void]);
+        var next = OwnedSlotFragments.Hold(node, "Next", optional);
+        var cur = new LocalVariable("cur", optional);
+        var take = Take(OwnedSlotFragments.Access(OwnedSlotFragments.Ref(cur), next), OwnedSlotFragments.Ref(cur));
+
+        var finding = Assert.Single(h.Built.Analyze(new ExchangeAnalyzer(), HandBuiltModel.Block(take), types: [node]));
+
+        Assert.Equal("MIST0583", finding.Number.Value);
+        Assert.Contains("'cur.Next' and 'cur'", finding.Message, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("reached-through")]
     [InlineData("same-location")]

@@ -58,6 +58,18 @@ public sealed class ExchangeAdmissionTests
     }
 
     [Fact]
+    public void ATakeOfAnOrdinaryValueIntoAFieldOfItsOwnSourceIsAdmitted()
+    {
+        var plain = OwnedSlotFragments.Class("Plain", new MemberModifiers());
+        var optional = h.Built.Interner.GetOrCreateUnionType([plain, h.Built.Type("Void")]);
+        var next = OwnedSlotFragments.Hold(plain, "Next", optional);
+        var cur = new LocalVariable("cur", optional);
+        var take = HandBuiltRefinements.Assign(OwnedSlotFragments.Access(OwnedSlotFragments.Ref(cur), next), Taken(OwnedSlotFragments.Ref(cur)));
+
+        Assert.Empty(h.Built.Analyze(new ExchangeAnalyzer(), HandBuiltModel.Block(HandBuiltRefinements.Evaluate(take)), types: [plain]));
+    }
+
+    [Fact]
     public void ATakeDeclarationOfItsSourcesTypeIsAdmitted()
     {
         var declaration = new LocalDeclarationStatement(new LocalVariable("taken", h.Int), Taken(HandBuiltRefinements.Local(h.Int, "source")));

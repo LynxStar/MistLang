@@ -31,9 +31,7 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
                     var right = Judge(context, swap.Right, "swap", ":=:");
                     if(left && right && OwnedTypes.IsOwnedValue(swap.Left.Type, context.Model.Clones) && Overlaps(swap.Left, swap.Right, referent))
                     {
-                        context.Report(
-                            ProgramAnalysisDiagnostics.ExchangeOperandHoldsTheOther, swap.Node, [swap.Left, swap.Right], new EnumValue("swap"),
-                            new NameValue(Spelled(swap.Left) ?? "the first operand"), new NameValue(Spelled(swap.Right) ?? "the second operand"));
+                        Overlap(context, swap, "swap", swap.Left, swap.Right);
                     }
 
                     break;
@@ -43,15 +41,30 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
                     break;
 
                 case AssignmentExpression assignment when Exchanges.TakeOf(assignment) is { } take:
-                    if(Judge(context, assignment.Target, "take into", ":=") && ExchangeDecision.NotAnOperand(take.Slot) is null
-                        && ExchangeDecision.SameLocation(assignment.Target, take.Slot, referent))
+                    if(!Judge(context, assignment.Target, "take into", ":=") || ExchangeDecision.NotAnOperand(take.Slot) is not null)
+                    {
+                        break;
+                    }
+
+                    if(ExchangeDecision.SameLocation(assignment.Target, take.Slot, referent))
                     {
                         context.Report(ProgramAnalysisDiagnostics.TakeFromItself, assignment.Node, [assignment.Target, take.Slot], new NameValue(Described(take.Slot)));
+                    }
+                    else if(ExchangeDecision.ReceiverReachedThroughSource(assignment.Target, take.Slot, context.Model.Clones, referent))
+                    {
+                        Overlap(context, assignment, "take between", assignment.Target, take.Slot);
                     }
 
                     break;
             }
         }
+    }
+
+    private static void Overlap(AnalysisContext context, Expression at, string action, Expression first, Expression second)
+    {
+        context.Report(
+            ProgramAnalysisDiagnostics.ExchangeOperandHoldsTheOther, at.Node, [first, second], new EnumValue(action),
+            new NameValue(Spelled(first) ?? "the first operand"), new NameValue(Spelled(second) ?? "the second operand"));
     }
 
     private static bool Overlaps(Expression left, Expression right, Func<LocalVariable, Expression?> referent)

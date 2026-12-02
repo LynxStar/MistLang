@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -72,6 +73,11 @@ internal static class ExchangeDecision
         }
 
         return false;
+    }
+
+    public static bool ReceiverReachedThroughSource(Expression receiver, Expression source, CloneDerivation clones, Func<LocalVariable, Expression?>? referent = null)
+    {
+        return OwnedTypes.IsOwnedValue(source.Type, clones) && !SameLocation(receiver, source, referent) && Holds(source, receiver, referent);
     }
 
     private static Expression? Receiver(Expression operand)

@@ -13,4 +13,9 @@ internal static class Takes
     {
         return [.. operand.Places.Select(place => new Use(place, view.HolderOf(place), action, at, until, role))];
     }
+
+    public static ImmutableArray<Call> After(IEnumerable<Stands> operands, params Call[] calls)
+    {
+        return [.. operands.SelectMany(operand => operand.First), .. calls];
+    }
 }

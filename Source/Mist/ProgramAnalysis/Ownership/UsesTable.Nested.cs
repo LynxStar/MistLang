@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 
@@ -5,6 +6,11 @@ namespace Mist.ProgramAnalysis.Ownership;
 
 internal static partial class UsesTable
 {
+    internal static ImmutableArray<Use> ContextArguments(MemberSignature called, object at, BodyView view)
+    {
+        return called.Reads.IsEmpty ? [] : throw new NotSupportedException($"The uses table has no context arguments written: {at.GetType().Name} under a {view.This} receiver.");
+    }
+
     private static Row[] Nested()
     {
         return

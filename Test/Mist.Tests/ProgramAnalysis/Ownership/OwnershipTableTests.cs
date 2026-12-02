@@ -30,6 +30,8 @@ public sealed class OwnershipTableTests
     [InlineData("Frozen", true, "Read LiveView Freeze")]
     [InlineData("ReadonlyRef", false, "Read LiveView")]
     [InlineData("ReadonlyRef", true, "Read LiveView")]
+    [InlineData("Dropping", false, "Read Write LiveView Freeze Borrow SlotBorrow Move Replace End")]
+    [InlineData("Dropping", true, "Read Write LiveView Freeze Borrow SlotBorrow Move Replace")]
     public void HolderAllowsExactlyItsRow(string holder, bool field, string allowed)
     {
         var actual = Enum.GetValues<UseAction>().Where(action => OwnershipTable.HolderAllows(Enum.Parse<Holder>(holder), action, field));

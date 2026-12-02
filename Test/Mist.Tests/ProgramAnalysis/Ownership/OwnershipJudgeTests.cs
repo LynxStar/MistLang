@@ -51,6 +51,16 @@ public sealed class OwnershipJudgeTests
     }
 
     [Fact]
+    public void AFieldIsMovedOutOnlyInsideItsTypesOwnDrop()
+    {
+        var take = new Use(Inner, Holder.Dropping, UseAction.Move, "Release(this.Inner)");
+
+        Assert.Null(OwnershipWalk.Judge(OwnershipState.Empty, take));
+        Assert.Equal(Holder.Owner, OwnershipWalk.Judge(OwnershipState.Empty, Owner(Inner, UseAction.Move))?.Holder);
+        Assert.Equal(Inner, OwnershipWalk.Judge(OwnershipState.Empty.After(take), new Use(Parent, Holder.Dropping, UseAction.Borrow, "this.Log()"))?.Moved);
+    }
+
+    [Fact]
     public void ALentFieldRestrictsAUseOfItsParentAsAWhole()
     {
         var lent = Lent(Inner, Holder.Frozen);

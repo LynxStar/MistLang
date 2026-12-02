@@ -25,6 +25,7 @@ internal static class OwnershipTable
         [Holder.Borrowed] = [UseAction.Read, UseAction.Write, UseAction.LiveView, UseAction.Freeze, UseAction.Borrow],
         [Holder.Frozen] = [UseAction.Read, UseAction.LiveView, UseAction.Freeze],
         [Holder.ReadonlyRef] = [UseAction.Read, UseAction.LiveView],
+        [Holder.Dropping] = [UseAction.Read, UseAction.Write, UseAction.LiveView, UseAction.Freeze, UseAction.Borrow, UseAction.SlotBorrow, UseAction.Move, UseAction.Replace, UseAction.End],
     }.ToFrozenDictionary();
 
     private static readonly FrozenDictionary<Holder, UseAction[]> OnItsFieldsOnly = new Dictionary<Holder, UseAction[]>
@@ -34,6 +35,7 @@ internal static class OwnershipTable
         [Holder.Borrowed] = [UseAction.SlotBorrow, UseAction.Replace],
         [Holder.Frozen] = [],
         [Holder.ReadonlyRef] = [],
+        [Holder.Dropping] = [UseAction.Move],
     }.ToFrozenDictionary();
 
     public static bool StateAllows(PlaceState state, UseAction action)
@@ -48,7 +50,7 @@ internal static class OwnershipTable
             return ByHolder[holder].Contains(action);
         }
 
-        return action is not (UseAction.Move or UseAction.End) && (ByHolder[holder].Contains(action) || OnItsFieldsOnly[holder].Contains(action));
+        return OnItsFieldsOnly[holder].Contains(action) || (action is not (UseAction.Move or UseAction.End) && ByHolder[holder].Contains(action));
     }
 
     public static PlaceState Lent(Holder grant)
@@ -58,7 +60,7 @@ internal static class OwnershipTable
             Holder.ReadonlyRef => PlaceState.LentReadonly,
             Holder.Frozen => PlaceState.LentFrozen,
             Holder.Borrowed or Holder.BorrowedRef => PlaceState.LentRef,
-            _ => throw new ArgumentOutOfRangeException(nameof(grant), grant, "An owner is not a grant."),
+            _ => throw new ArgumentOutOfRangeException(nameof(grant), grant, "Only a Lease's Tier is a grant."),
         };
     }
 

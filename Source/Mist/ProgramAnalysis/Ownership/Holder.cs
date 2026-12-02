@@ -11,4 +11,6 @@ internal enum Holder
     Frozen,
 
     ReadonlyRef,
+
+    Dropping,
 }

@@ -19,6 +19,11 @@ internal static class StatementBinder
 {
     public static Statement BindStatement(StatementNode statement, BindingContext ctx, BuilderContext context)
     {
+        if(statement is WhileStatementStatementNode or ForStatementStatementNode or ForeachStatementStatementNode)
+        {
+            BodyScope.Forget(ctx.Scope, OperandFacts.RefArgumentNames(statement));
+        }
+
         return statement switch
         {
             VariableDeclarationStatementStatementNode declaration => BindVariableDeclaration(declaration, ctx, context),
@@ -309,6 +314,11 @@ internal static class StatementBinder
         if(ctx.Scope is BodyScope body)
         {
             OperandFacts.Declared(ctx, body, local, initializer);
+
+            if(local.IsRef && initializer is not null && ArgumentBinder.StorageRoot(initializer) is ({ } referent, var whole))
+            {
+                body.Alias(local, referent, whole);
+            }
         }
 
         return new LocalDeclarationStatement(local, initializer is null ? null : OwnedProvenance.At(context.ProgramModel.Clones, ownership, initializer, local.IsRef));

@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
@@ -75,6 +76,7 @@ internal static class ArgumentBinder
         }
 
         var expressions = argumentList.GetAllExpressions();
+        var written = RefFlags(argumentList);
         var bound = new List<Expression>(expressions.Length);
 
         for(var i = 0; i < expressions.Length; i++)
@@ -98,13 +100,50 @@ internal static class ArgumentBinder
             using(ctx.PushTargetType(target, targetFailures is not null && i < targetFailures.Count && targetFailures[i]))
             using(ctx.PushMethodGroupSettlement(settlesMethodGroups ? ValueOf(expressions[i]) : null))
             {
+                var argument = ExpressionBinder.BindExpression(expressions[i], ctx, context);
                 Add(
-                    ExpressionBinder.BindExpression(expressions[i], ctx, context), target,
+                    written[i] ? Lent(argument, ctx) : argument, target,
                     absorbing is { } slot && slot.Index == i ? slot : null, bound, context);
             }
         }
 
         return bound;
+    }
+
+    /// <summary>
+    /// A local passed by <c>ref</c> is lent as the slot it was declared as, whatever a <c>??=</c> narrowed its reads to, and
+    /// the callee may leave any value of that type in it (ownership-v3 Requirement 7.3), so the narrowing ends here, for
+    /// every name of that storage.
+    /// </summary>
+    private static Expression Lent(Expression argument, BindingContext ctx)
+    {
+        switch(argument)
+        {
+            case LocalReferenceExpression { Local: var local } reference:
+                BodyScope.Forget(ctx.Scope, local);
+                return reference.IsNarrowed ? new LocalReferenceExpression(reference.Node, local) : argument;
+
+            case MemberAccessExpression when StorageRoot(argument) is ({ } holder, _):
+                BodyScope.ForgetInside(ctx.Scope, holder);
+                return argument;
+
+            default:
+                return argument;
+        }
+    }
+
+    internal static (LocalVariable? Root, bool Whole) StorageRoot(Expression location)
+    {
+        var whole = true;
+        var current = location;
+
+        while(current is MemberAccessExpression { Member: FieldResult, Receiver: var receiver })
+        {
+            whole = false;
+            current = receiver;
+        }
+
+        return current is LocalReferenceExpression { Local: var root } ? (root, whole) : (null, whole);
     }
 
     /// <summary>

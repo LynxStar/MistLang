@@ -320,6 +320,7 @@ internal static class BodyBinder
             }
 
             statements.Add(StatementBinder.BindStatement(nodes[i], bindingCtx, context));
+            (bindingCtx.Scope as BodyScope)?.Settle();
         }
 
         return statements;

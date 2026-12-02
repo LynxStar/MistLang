@@ -133,6 +133,26 @@ internal static class OperandFacts
         return names;
     }
 
+    public static IReadOnlySet<string> RefArgumentNames(StormSyntaxNode root)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        CollectRefArguments(root, names);
+        return names;
+    }
+
+    private static void CollectRefArguments(StormSyntaxNode node, HashSet<string> names)
+    {
+        if(node is RefArgumentArgumentNode argument && LeadingIdentifier(argument.Expression) is { } name)
+        {
+            _ = names.Add(name);
+        }
+
+        foreach(var child in node.Children())
+        {
+            CollectRefArguments(child, names);
+        }
+    }
+
     private static void Collect(StormSyntaxNode node, HashSet<string> names)
     {
         if(node is ExpressionNode expression

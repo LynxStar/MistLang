@@ -27,7 +27,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         {
             switch(node)
             {
-                case AssignmentExpression assignment when StorageLocations.NotAssignable(assignment.Target) is { } value:
+                case AssignmentExpression assignment when Exchanges.TakeOf(assignment) is null && StorageLocations.NotAssignable(assignment.Target) is { } value:
                     context.Report(ProgramAnalysisDiagnostics.NotAssignable, assignment.Target.Node, [assignment.Target], new NameValue(value));
                     break;
 

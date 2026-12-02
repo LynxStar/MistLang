@@ -118,21 +118,17 @@ public sealed class ExchangeRefusalTests
     }
 
     [Fact]
-    public void AReadonlyRefParameterIsNotSwappedAndAReadonlyLocalIsNotTakenFrom()
+    public void AReadonlyRefParameterIsNotSwapped()
     {
         var parameter = new LocalVariable("p", h.Int)
         {
             IsRef = true,
             Parameter = new Parameter("p", h.Int, new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.Ref)),
         };
-        var fixedLocal = new LocalVariable("r", Optional) { IsReadonly = true };
 
         var swapped = Assert.Single(Analyze(new PositionAnalyzer(), Swap(HandBuiltRefinements.Read(parameter), HandBuiltRefinements.Local(h.Int, "x"))));
-        var taken = Assert.Single(h.Built.Analyze(new PositionAnalyzer(), HandBuiltModel.Block(Take(HandBuiltRefinements.Local(Optional, "t"), HandBuiltRefinements.Read(fixedLocal)))));
 
         Assert.Equal("MIST0207", swapped.Number.Value);
-        Assert.Equal("MIST0207", taken.Number.Value);
-        Assert.Contains("taken from", taken.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -167,20 +163,7 @@ public sealed class ExchangeRefusalTests
     }
 
     [Fact]
-    public void ATakeThroughARefLocalIntoItsReferentIsRefused()
-    {
-        var a = new LocalVariable("a", Optional);
-        var alias = new LocalVariable("alias", Optional) { IsRef = true };
-        var body = HandBuiltModel.Block(
-            new LocalDeclarationStatement(a, new DefaultExpression(HandBuiltModel.Node(), Optional)),
-            new LocalDeclarationStatement(alias, HandBuiltRefinements.Read(a)),
-            Take(HandBuiltRefinements.Read(alias), HandBuiltRefinements.Read(a)));
-
-        Assert.Equal("MIST0519", Assert.Single(h.Built.Analyze(new ExchangeAnalyzer(), body)).Number.Value);
-    }
-
-    [Fact]
-    public void ASwapOfARefinedParameterNamesTheRefinementItDiffersBy()
+    public void ASwapAcrossARefinementAndItsBaseNamesTheRefinement()
     {
         var swap = Swap(HandBuiltRefinements.Local(h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, name: null), "x"), HandBuiltRefinements.Local(h.Int, "y"));
 
@@ -198,25 +181,113 @@ public sealed class ExchangeRefusalTests
 
         var finding = Assert.Single(h.Built.Analyze(new ExchangeAnalyzer(), HandBuiltModel.Block(take), types: [node]));
 
-        Assert.Equal("MIST0583", finding.Number.Value);
-        Assert.Contains("'cur.Next' and 'cur'", finding.Message, StringComparison.Ordinal);
+        Assert.Equal("MIST0613", finding.Number.Value);
+        Assert.StartsWith("Cannot take 'cur' into 'cur.Next': 'cur.Next' is reached through 'cur'", finding.Message, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("reached-through")]
-    [InlineData("same-location")]
-    public void ASwapOfAnOwnedValueWithItselfOrWithWhatItHoldsIsRefused(string shape)
+    [InlineData("reached-through", "'cur' and 'cur.Next'")]
+    [InlineData("holder-on-the-right", "'cur.Next' and 'cur'")]
+    [InlineData("same-location", "'cur' and 'cur'")]
+    public void ASwapOfAnOwnedValueWithItselfOrWithWhatItHoldsIsRefused(string shape, string named)
     {
         var node = OwnedSlotFragments.Class("Node", new MemberModifiers { IsOwned = true });
         var next = OwnedSlotFragments.Hold(node, "Next", node);
         var cur = new LocalVariable("cur", node);
-        Expression right = shape == "same-location" ? OwnedSlotFragments.Ref(cur) : OwnedSlotFragments.Access(OwnedSlotFragments.Ref(cur), next);
-        var swap = Swap(OwnedSlotFragments.Ref(cur), right);
+        Expression field = OwnedSlotFragments.Access(OwnedSlotFragments.Ref(cur), next);
+        var swap = shape switch
+        {
+            "reached-through" => Swap(OwnedSlotFragments.Ref(cur), field),
+            "holder-on-the-right" => Swap(field, OwnedSlotFragments.Ref(cur)),
+            _ => Swap(OwnedSlotFragments.Ref(cur), OwnedSlotFragments.Ref(cur)),
+        };
 
         var finding = Assert.Single(h.Built.Analyze(new ExchangeAnalyzer(), HandBuiltModel.Block(HandBuiltRefinements.Evaluate(swap)), types: [node]));
 
         Assert.Equal("MIST0583", finding.Number.Value);
-        Assert.Contains(shape == "same-location" ? "'cur' and 'cur'" : "'cur' and 'cur.Next'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains(named, finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ATakeIntoACallResultIsRefusedOnceByTheExchangeRule()
+    {
+        var method = new Method("Make", Optional, [], new MemberModifiers());
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method), [], Optional, method, []);
+
+        var finding = Assert.Single(Together(HandBuiltModel.Block(Take(call, HandBuiltRefinements.Local(Optional, "source"))), new PositionAnalyzer(), new ExchangeAnalyzer()));
+
+        Assert.Equal("MIST0516", finding.Number.Value);
+    }
+
+    [Fact]
+    public void AGetOnlyPropertySwappedIsRefusedOnceByTheExchangeRule()
+    {
+        var property = new Property("Count", h.Int, new MemberModifiers()) { DeclaringType = owner, Getter = new PropertyAccessor() };
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(owner, "holder"), "Count", h.Int, member: new PropertyResult(property, owner, []));
+
+        var finding = Assert.Single(Together(HandBuiltModel.Block(HandBuiltRefinements.Evaluate(Swap(access, HandBuiltRefinements.Local(h.Int, "a")))), new ExchangeAnalyzer(), new AccessorAnalyzer()));
+
+        Assert.Equal("MIST0516", finding.Number.Value);
+    }
+
+    [Fact]
+    public void ATakeFromAnUnknownSourceIsRefusedOnlyAsAnUnknownDefault()
+    {
+        var unknown = UnknownType.Instance;
+        var declaration = new LocalDeclarationStatement(new LocalVariable("t", unknown), Taken(HandBuiltRefinements.Local(unknown, "source")));
+
+        var finding = Assert.Single(Together(HandBuiltModel.Block(declaration), new UnknownClosureAnalyzer(), new DefaultabilityAnalyzer()));
+
+        Assert.Equal("MIST0204", finding.Number.Value);
+    }
+
+    [Theory]
+    [InlineData("swap", "MIST0517")]
+    [InlineData("take-declaration", "MIST0520")]
+    public void AnExchangeAcrossARefinementAndItsBaseIsRefusedOnceAsATypeMismatch(string shape, string expected)
+    {
+        var refined = h.Refine(h.Int, ComparisonKind.GreaterThan, 0L);
+        var positive = HandBuiltRefinements.Local(refined, "positive");
+        var plain = HandBuiltRefinements.Local(h.Int, "plain");
+        Statement exchange = shape == "swap"
+            ? HandBuiltRefinements.Evaluate(Swap(HandBuiltRefinements.Read(positive.Local), HandBuiltRefinements.Read(plain.Local)))
+            : new LocalDeclarationStatement(new LocalVariable("taken", refined), Taken(HandBuiltRefinements.Read(plain.Local)));
+        var body = HandBuiltModel.Block(HandBuiltRefinements.Give(positive, h.Literal(5L)), HandBuiltRefinements.Give(plain, h.Literal(0L)), exchange);
+
+        var finding = Assert.Single(Together(body, new AssignabilityAnalyzer(), new RefinementAnalyzer()));
+
+        Assert.Equal(expected, finding.Number.Value);
+    }
+
+    [Fact]
+    public void ATakeFromANonLocationIsRefusedAsATakeFromAndNothingElse()
+    {
+        var property = new Property("Count", Optional, new MemberModifiers()) { DeclaringType = owner };
+        var source = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(owner, "holder"), "Count", Optional, member: new PropertyResult(property, owner, []));
+        var a = new LocalVariable("a", Optional);
+
+        var finding = Assert.Single(h.Built.Analyze(new ExchangeAnalyzer(), HandBuiltModel.Block(Take(HandBuiltRefinements.Read(a), source))));
+
+        Assert.Equal("MIST0516", finding.Number.Value);
+        Assert.StartsWith("Cannot take from property 'Count'", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("swap")]
+    [InlineData("take-declaration")]
+    [InlineData("replace")]
+    public void AssignabilityLeavesAnOperandThatIsNoLocationToTheExchangeRule(string shape)
+    {
+        var property = new Property("Count", h.Int, new MemberModifiers()) { DeclaringType = owner };
+        var count = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(owner, "holder"), "Count", h.Int, member: new PropertyResult(property, owner, []));
+        Statement exchange = shape switch
+        {
+            "swap" => HandBuiltRefinements.Evaluate(Swap(count, HandBuiltRefinements.Local(h.Built.Type("Int64"), "wide"))),
+            "take-declaration" => new LocalDeclarationStatement(new LocalVariable("wide", h.Built.Type("Int64")), Taken(count)),
+            _ => HandBuiltRefinements.Evaluate(new ReplaceExpression(HandBuiltModel.Node(), count, h.Literal("text"), h.Int)),
+        };
+
+        Assert.Empty(h.Built.Analyze(new AssignabilityAnalyzer(), HandBuiltModel.Block(exchange)));
     }
 
     private EnumType Enum(bool defaultVariant)
@@ -230,6 +301,18 @@ public sealed class ExchangeRefusalTests
     private IMistType Void => h.Built.Type("Void");
 
     private IMistType Optional => h.Built.Interner.GetOrCreateUnionType([owner, Void]);
+
+    private IReadOnlyList<Mist.Common.Diagnostics.Diagnostic> Together(Block body, params Mist.ProgramAnalysis.IProgramAnalyzer[] analyzers)
+    {
+        var diagnostics = new Mist.Common.Diagnostics.DiagnosticBag();
+        var failures = new Mist.ProgramAnalysis.ExpressionFailures();
+        foreach(var analyzer in analyzers)
+        {
+            analyzer.Analyze(h.Built.Context(analyzer, diagnostics, body, owner: owner, failures: failures));
+        }
+
+        return diagnostics.ToImmutableArray();
+    }
 
     private IReadOnlyList<Mist.Common.Diagnostics.Diagnostic> Analyze(Mist.ProgramAnalysis.IProgramAnalyzer analyzer, Expression exchange)
     {

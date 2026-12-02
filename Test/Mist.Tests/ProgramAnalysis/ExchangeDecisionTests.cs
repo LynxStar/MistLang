@@ -129,20 +129,84 @@ public sealed class ExchangeDecisionTests
     }
 
     [Fact]
-    public void ARefLocalIsTheLocationItWasBoundTo()
+    public void ARefLocalIsComparedAsItselfNotAsWhatItWasBoundTo()
     {
         var a = new LocalVariable("a", h.Int);
         var alias = new LocalVariable("alias", h.Int) { IsRef = true };
-        var other = new LocalVariable("other", h.Int) { IsRef = true };
-        Expression? bound(LocalVariable local)
+
+        Assert.True(ExchangeDecision.SameLocation(HandBuiltRefinements.Read(alias), HandBuiltRefinements.Read(alias)));
+        Assert.False(ExchangeDecision.SameLocation(HandBuiltRefinements.Read(alias), HandBuiltRefinements.Read(a)));
+        Assert.False(ExchangeDecision.SameLocation(HandBuiltRefinements.Read(a), HandBuiltRefinements.Read(alias)));
+    }
+
+    [Fact]
+    public void AStaticFieldOfAGenericTypeIsOneLocationPerConstruction()
+    {
+        var cache = HandBuiltModel.Class("Cache");
+        var parameter = new TypeParameter("T", 0, cache.Scope, cache);
+        cache.TypeParametersList.Add(parameter);
+        var count = new Field("Count", h.Int, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = cache };
+        MemberAccessExpression through(IMistType holder)
         {
-            return ReferenceEquals(local, alias) ? HandBuiltRefinements.Read(a) : null;
+            return new MemberAccessExpression(
+                HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), holder), count.Name, h.Int, member: new FieldResult(count, holder, []));
         }
 
-        Assert.True(ExchangeDecision.SameLocation(HandBuiltRefinements.Read(alias), HandBuiltRefinements.Read(a), bound));
-        Assert.True(ExchangeDecision.SameLocation(HandBuiltRefinements.Read(a), HandBuiltRefinements.Read(alias), bound));
-        Assert.False(ExchangeDecision.SameLocation(HandBuiltRefinements.Read(alias), HandBuiltRefinements.Read(a)));
-        Assert.False(ExchangeDecision.SameLocation(HandBuiltRefinements.Read(other), HandBuiltRefinements.Read(a), bound));
+        var ofInt = h.Built.Interner.GetOrCreateConstructedType(cache, [h.Int]);
+        var ofString = h.Built.Interner.GetOrCreateConstructedType(cache, [h.String]);
+        var own = h.Built.Interner.GetOrCreateConstructedType(cache, [parameter]);
+        var bare = new FieldReferenceExpression(HandBuiltModel.Node(), count);
+
+        Assert.False(ExchangeDecision.SameLocation(through(ofInt), through(ofString)));
+        Assert.True(ExchangeDecision.SameLocation(through(ofInt), through(ofInt)));
+        Assert.True(ExchangeDecision.SameLocation(bare, through(own)));
+        Assert.False(ExchangeDecision.SameLocation(bare, through(ofInt)));
+    }
+
+    [Theory]
+    [InlineData("field")]
+    [InlineData("field-of-a-conditional-field")]
+    [InlineData("element-of-a-conditional-field")]
+    public void AConditionalAccessAnywhereInThePathIsRefused(string shape)
+    {
+        var next = Field("Next");
+        var items = new Field("Items", h.Sequence(), OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = owner };
+        var cur = HandBuiltRefinements.Local(owner, "cur");
+        MemberAccessExpression conditional(Field field)
+        {
+            return new MemberAccessExpression(HandBuiltModel.Node(), cur, field.Name, field.Type, isConditional: true, member: new FieldResult(field, owner, []));
+        }
+
+        Expression operand = shape switch
+        {
+            "field" => conditional(next),
+            "field-of-a-conditional-field" => FieldOf(conditional(next), Field("Value")),
+            _ => h.At(conditional(items), h.Literal(0L)),
+        };
+
+        Assert.Equal("a conditional access", ExchangeDecision.NotAnOperand(operand));
+    }
+
+    [Fact]
+    public void ACallWithNoBoundMethodAndAFieldOfAComputedValueAreRefused()
+    {
+        var call = new InvocationExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(h.Int, "f"), [], h.Int, null, []);
+        var computed = FieldOf(new DefaultExpression(HandBuiltModel.Node(), owner), Field("Plain"));
+
+        Assert.Equal("the result of a call", ExchangeDecision.NotAnOperand(call));
+        Assert.Equal("storage reached through a computed value", ExchangeDecision.NotAnOperand(computed));
+    }
+
+    [Fact]
+    public void ThisATypeAndAFieldOfThisWrittenEitherWayAreEachOneLocation()
+    {
+        var plain = Field("Plain");
+        var self = new ThisExpression(HandBuiltModel.Node(), owner);
+
+        Assert.True(ExchangeDecision.SameLocation(self, new ThisExpression(HandBuiltModel.Node(), owner)));
+        Assert.True(ExchangeDecision.SameLocation(new TypeReferenceExpression(HandBuiltModel.Node(), owner), new TypeReferenceExpression(HandBuiltModel.Node(), owner)));
+        Assert.False(ExchangeDecision.SameLocation(new TypeReferenceExpression(HandBuiltModel.Node(), owner), new TypeReferenceExpression(HandBuiltModel.Node(), HandBuiltModel.Class("Other"))));
+        Assert.True(ExchangeDecision.SameLocation(FieldOf(self, plain), new FieldReferenceExpression(HandBuiltModel.Node(), plain)));
     }
 
     [Fact]

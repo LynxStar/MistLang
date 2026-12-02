@@ -19,7 +19,7 @@ public sealed class ExchangeAdmissionTests
     private readonly ClassType owner = HandBuiltModel.Class("Holder");
 
     [Fact]
-    public void TwoElementsOfAnArrayAreSwappedAtDistinctIndices()
+    public void TwoElementsOfOneArrayAreSwapped()
     {
         var items = new LocalVariable("items", h.Sequence());
         var swap = Swap(
@@ -43,6 +43,37 @@ public sealed class ExchangeAdmissionTests
         var a = new LocalVariable("a", h.Int);
 
         Assert.All(Judges, analyzer => Assert.Empty(Analyze(analyzer, Swap(HandBuiltRefinements.Read(a), HandBuiltRefinements.Read(a)))));
+    }
+
+    [Theory]
+    [InlineData("two-locals")]
+    [InlineData("a-field-and-another-local")]
+    public void TwoDistinctOwnedLocationsAreSwapped(string shape)
+    {
+        var node = OwnedSlotFragments.Class("Node", new MemberModifiers { IsOwned = true });
+        var next = OwnedSlotFragments.Hold(node, "Next", node);
+        var cur = new LocalVariable("cur", node);
+        var other = new LocalVariable("other", node);
+        Expression left = shape == "two-locals" ? OwnedSlotFragments.Ref(cur) : OwnedSlotFragments.Access(OwnedSlotFragments.Ref(cur), next);
+        var swap = Swap(left, OwnedSlotFragments.Ref(other));
+
+        Assert.Empty(h.Built.Analyze(new ExchangeAnalyzer(), HandBuiltModel.Block(HandBuiltRefinements.Evaluate(swap)), types: [node]));
+    }
+
+    [Fact]
+    public void ATakeThroughARefLocalIsJudgedAsTheRefLocalNotAsWhatItWasBoundTo()
+    {
+        var nums = new LocalVariable("nums", h.Sequence());
+        var i = new LocalVariable("i", h.Int);
+        var slot = new LocalVariable("slot", h.Int) { IsRef = true };
+        var body = HandBuiltModel.Block(
+            new LocalDeclarationStatement(nums, h.Array(3)),
+            new LocalDeclarationStatement(i, h.Literal(0L)),
+            new LocalDeclarationStatement(slot, h.At(HandBuiltRefinements.Read(nums), HandBuiltRefinements.Read(i))),
+            HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(HandBuiltRefinements.Read(i), h.Literal(2L))),
+            HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(HandBuiltRefinements.Read(slot), Taken(h.At(HandBuiltRefinements.Read(nums), HandBuiltRefinements.Read(i))))));
+
+        Assert.Empty(h.Built.Analyze(new ExchangeAnalyzer(), body));
     }
 
     [Fact]

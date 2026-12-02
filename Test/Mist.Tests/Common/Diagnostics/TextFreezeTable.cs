@@ -204,6 +204,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.TakeFromItself"] = "Cannot take arg0 into itself: the two sides of ':=' must be distinct locations.",
         ["ProgramAnalysisDiagnostics.TakeDeclarationTypeDiffers"] = "Cannot declare 'arg0' as 'arg1' with ':=': a local declared by a take has exactly its source's type, 'arg2'. Declare it as 'arg2', or with 'var'.",
         ["ProgramAnalysisDiagnostics.ExchangeOperandHoldsTheOther"] = "Cannot arg0 'arg1' and 'arg2': for an owned value neither operand may hold the other, or an object would own itself.",
+        ["ProgramAnalysisDiagnostics.TakeIntoItsSource"] = "Cannot take 'arg0' into 'arg1': 'arg1' is reached through 'arg0', which holds its default by the time the take stores.",
         ["ProgramAnalysisDiagnostics.MoveOutOfOwningSlot"] = "Cannot arg0 'arg1': a field or a 'borrowed ref' parameter is never left empty. arg2",
         ["ProgramAnalysisDiagnostics.DuplicateExtensionMethod"] = "Extension method 'arg0' for receiver 'arg1' repeats signature arg2.",
         ["ProgramAnalysisDiagnostics.DuplicateExtensionProperty"] = "Extension property 'arg0' for receiver 'arg1' is already declared.",

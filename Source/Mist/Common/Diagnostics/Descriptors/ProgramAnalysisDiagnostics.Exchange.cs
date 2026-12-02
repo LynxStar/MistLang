@@ -66,6 +66,17 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("action", SlotKind.Enum), new Slot("first", SlotKind.Name), new Slot("second", SlotKind.Name)]);
 
+    public static readonly MistDiagnostic TakeIntoItsSource = new(
+        DiagnosticNumber.Mint("MIST0613"),
+        Title: "Take into part of its source",
+        Template: "Cannot take '{source}' into '{receiver}': '{receiver}' is reached through '{source}', which holds its default by the time the take stores.",
+        Description: "A take reads its source, leaves the source holding its type's default, and then stores the value in the receiving location. When the receiving location is reached through the source, that store would go through the default the take just left, or would make the value hold itself. Store the value in a location that is not part of it.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("source", SlotKind.Name), new Slot("receiver", SlotKind.Name)],
+        Related: [DiagnosticNumber.Mint("MIST0583")]);
+
     public static readonly MistDiagnostic MoveOutOfOwningSlot = new(
         DiagnosticNumber.Mint("MIST0584"),
         Title: "Move out of an owning slot",

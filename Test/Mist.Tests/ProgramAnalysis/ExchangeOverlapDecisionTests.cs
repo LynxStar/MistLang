@@ -37,22 +37,6 @@ public sealed class ExchangeOverlapDecisionTests
     }
 
     [Fact]
-    public void ARefLocalIsHeldThroughTheLocationItAliases()
-    {
-        var a = Local("a");
-        var alias = new LocalVariable("r", node) { IsRef = true };
-        var aliased = new LocalReferenceExpression(HandBuiltModel.Node(), alias);
-        Expression? referent(LocalVariable local)
-        {
-            return ReferenceEquals(local, alias) ? a : null;
-        }
-
-        Assert.True(ExchangeDecision.Holds(aliased, Next(a), referent));
-        Assert.True(ExchangeDecision.SameLocation(aliased, a, referent));
-        Assert.False(ExchangeDecision.Holds(aliased, Next(a)));
-    }
-
-    [Fact]
     public void DistinctRootsHoldNothingOfEachOther()
     {
         Assert.False(ExchangeDecision.Holds(Local("a"), Next(Local("b"))));
@@ -62,7 +46,6 @@ public sealed class ExchangeOverlapDecisionTests
     [InlineData("field-of-the-source", true)]
     [InlineData("nested-field-of-the-source", true)]
     [InlineData("element-of-the-source", true)]
-    [InlineData("field-of-a-ref-local-to-the-source", true)]
     [InlineData("the-source-reached-through-the-receiver", false)]
     [InlineData("ordinary-type", false)]
     [InlineData("unrelated-locations", false)]
@@ -74,26 +57,19 @@ public sealed class ExchangeOverlapDecisionTests
         var plain = OwnedSlotFragments.Class("Plain", new MemberModifiers());
         var link = OwnedSlotFragments.Hold(plain, "Next", plain);
         var cur = Local("cur");
-        var alias = new LocalVariable("r", node) { IsRef = true };
-        Expression? referent(LocalVariable local)
-        {
-            return ReferenceEquals(local, alias) ? cur : null;
-        }
-
         var shared = OwnedSlotFragments.Ref(new LocalVariable("p", plain));
         var (receiver, source) = shape switch
         {
             "field-of-the-source" => ((Expression)Next(cur), (Expression)cur),
             "nested-field-of-the-source" => (Next(Next(cur)), cur),
             "element-of-the-source" => (h.At(OwnedSlotFragments.Access(cur, items), h.Literal(0L)), cur),
-            "field-of-a-ref-local-to-the-source" => (Next(OwnedSlotFragments.Ref(alias)), cur),
             "the-source-reached-through-the-receiver" => (cur, Next(cur)),
             "ordinary-type" => (OwnedSlotFragments.Access(shared, link), shared),
             "unrelated-locations" => (Next(Local("a")), Local("b")),
             _ => (cur, cur),
         };
 
-        Assert.Equal(refused, ExchangeDecision.ReceiverReachedThroughSource(receiver, source, new CloneDerivation([node, plain]), referent));
+        Assert.Equal(refused, ExchangeDecision.ReceiverReachedThroughSource(receiver, source, new CloneDerivation([node, plain])));
     }
 
     private LocalReferenceExpression Local(string name)

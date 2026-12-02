@@ -1,5 +1,5 @@
 using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -9,16 +9,22 @@ namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
 /// What an exchange operator's operands are (ownership-v3 Requirements 8.2 to 8.4), judged from their shape alone. A
-/// property or an indexer is refused even when it returns by reference, and so is a call that does: the operand must be
-/// named from this scope, so a path is followed down to the local, parameter, <c>this</c> or type it starts from. Two
-/// operands are the same location only when that follows from their shape, a ref local read as the location it was
-/// bound to: an index is compared only when both are one literal or one local. One operand holds another when the other
-/// is reached through a field or an element of it.
+/// property or an indexer is refused even when it returns by reference, and so is a call that does, and a conditional
+/// access, which names no location when its receiver is void: the operand must be named from this scope, so a path is
+/// followed down to the local, parameter, <c>this</c> or type it starts from. Two operands are the same location only
+/// when that follows from their shape: an index is compared only when both are one literal or one local, a ref local is
+/// compared as itself, and a static field is one location per construction of its type. One operand holds another when
+/// the other is reached through a field or an element of it.
 /// </summary>
 internal static class ExchangeDecision
 {
     public static string? NotAnOperand(Expression operand)
     {
+        if(Conditional(operand))
+        {
+            return "a conditional access";
+        }
+
         return operand switch
         {
             PropertyReferenceExpression { Property: var property } => $"property '{property.Name}'",
@@ -31,14 +37,14 @@ internal static class ExchangeDecision
         };
     }
 
-    public static bool SameLocation(Expression left, Expression right, Func<LocalVariable, Expression?>? referent = null)
+    public static bool SameLocation(Expression left, Expression right)
     {
-        referent ??= _ => null;
-        var (first, second) = (Normalized(left, referent), Normalized(right, referent));
+        var (first, second) = (Normalized(left), Normalized(right));
 
-        if(StaticField(first) is { } one && StaticField(second) is { } other)
+        if(StaticField(first) is var (one, oneHolder) && StaticField(second) is var (other, otherHolder))
         {
-            return ReferenceEquals(one, other);
+            return ReferenceEquals(one, other)
+                && (ReferenceEquals(oneHolder, otherHolder) || (oneHolder is not null && otherHolder is not null && Assignability.Identical(oneHolder, otherHolder)));
         }
 
         return (first, second) switch
@@ -48,25 +54,24 @@ internal static class ExchangeDecision
             (TypeReferenceExpression a, TypeReferenceExpression b) => ReferenceEquals(a.ReferencedType, b.ReferencedType),
             (BackingFieldReferenceExpression a, BackingFieldReferenceExpression b) => ReferenceEquals(a.Property, b.Property),
             (MemberAccessExpression { Member: FieldResult a } x, MemberAccessExpression { Member: FieldResult b } y)
-                => ReferenceEquals(a.Field, b.Field) && SameLocation(x.Receiver, y.Receiver, referent),
+                => ReferenceEquals(a.Field, b.Field) && SameLocation(x.Receiver, y.Receiver),
             (FieldReferenceExpression a, FieldReferenceExpression b) => ReferenceEquals(a.Field, b.Field),
             (FieldReferenceExpression a, MemberAccessExpression { Member: FieldResult b, Receiver: ThisExpression }) => ReferenceEquals(a.Field, b.Field),
             (MemberAccessExpression { Member: FieldResult a, Receiver: ThisExpression }, FieldReferenceExpression b) => ReferenceEquals(a.Field, b.Field),
             (IndexExpression a, IndexExpression b) when IsElement(a) && IsElement(b)
-                => SameIndex(a.Index, b.Index, referent) && SameLocation(a.Receiver, b.Receiver, referent),
+                => SameIndex(a.Index, b.Index) && SameLocation(a.Receiver, b.Receiver),
             _ => false,
         };
     }
 
-    public static bool Holds(Expression holder, Expression held, Func<LocalVariable, Expression?>? referent = null)
+    public static bool Holds(Expression holder, Expression held)
     {
-        referent ??= _ => null;
-        var current = Normalized(held, referent);
+        var current = Normalized(held);
 
         while(Receiver(current) is { } receiver)
         {
-            current = Normalized(receiver, referent);
-            if(SameLocation(holder, current, referent))
+            current = Normalized(receiver);
+            if(SameLocation(holder, current))
             {
                 return true;
             }
@@ -75,14 +80,36 @@ internal static class ExchangeDecision
         return false;
     }
 
-    public static bool ReceiverReachedThroughSource(Expression receiver, Expression source, CloneDerivation clones, Func<LocalVariable, Expression?>? referent = null)
+    public static bool ReceiverReachedThroughSource(Expression receiver, Expression source, CloneDerivation clones)
     {
-        return OwnedTypes.IsOwnedValue(source.Type, clones) && !SameLocation(receiver, source, referent) && Holds(source, receiver, referent);
+        return OwnedTypes.IsOwnedValue(source.Type, clones) && !SameLocation(receiver, source) && Holds(source, receiver);
+    }
+
+    private static bool Conditional(Expression operand)
+    {
+        var current = Normalized(operand);
+
+        while(true)
+        {
+            switch(current)
+            {
+                case MemberAccessExpression { IsConditional: true }:
+                    return true;
+                case MemberAccessExpression access:
+                    current = Normalized(access.Receiver);
+                    continue;
+                case IndexExpression index:
+                    current = Normalized(index.Receiver);
+                    continue;
+                default:
+                    return false;
+            }
+        }
     }
 
     private static Expression? Receiver(Expression operand)
     {
-        return Normalized(operand, _ => null) switch
+        return Normalized(operand) switch
         {
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver } => receiver,
             IndexExpression element when IsElement(element) => element.Receiver,
@@ -110,29 +137,33 @@ internal static class ExchangeDecision
         return index.Indexer is null && StorageLocations.HoldsElements(index.Receiver.Type);
     }
 
-    private static Field? StaticField(Expression operand)
+    private static (Field Field, IMistType? Holder)? StaticField(Expression operand)
     {
         return operand switch
         {
-            FieldReferenceExpression { Field: { Modifiers.IsStatic: true } field } => field,
-            MemberAccessExpression { Member: FieldResult { Field: { Modifiers.IsStatic: true } field } } => field,
+            FieldReferenceExpression { Field: { Modifiers.IsStatic: true } field } => (field, field.DeclaringType),
+            MemberAccessExpression { Member: FieldResult { Field: { Modifiers.IsStatic: true } field }, Receiver: var receiver }
+                => (field, receiver is TypeReferenceExpression named ? Own(named.ReferencedType) : field.DeclaringType),
             _ => null,
         };
     }
 
-    private static Expression Normalized(Expression operand, Func<LocalVariable, Expression?> referent)
+    private static IMistType Own(IMistType holder)
     {
-        return operand switch
-        {
-            ImplicitConversionExpression { Operator: null } conversion => Normalized(conversion.Operand, referent),
-            LocalReferenceExpression { Local: { Parameter: null } alias } when referent(alias) is { } aliased => Normalized(aliased, referent),
-            _ => operand,
-        };
+        return holder is ConstructedType { Definition: MemberType definition, TypeArguments: var arguments }
+            && arguments.SequenceEqual(definition.TypeParametersList)
+                ? definition
+                : holder;
     }
 
-    private static bool SameIndex(Expression left, Expression right, Func<LocalVariable, Expression?> referent)
+    private static Expression Normalized(Expression operand)
     {
-        return (Normalized(left, referent), Normalized(right, referent)) switch
+        return operand is ImplicitConversionExpression { Operator: null } conversion ? Normalized(conversion.Operand) : operand;
+    }
+
+    private static bool SameIndex(Expression left, Expression right)
+    {
+        return (Normalized(left), Normalized(right)) switch
         {
             (LiteralExpression a, LiteralExpression b) => a.Value is not null && Equals(a.Value, b.Value),
             (LocalReferenceExpression a, LocalReferenceExpression b) => ReferenceEquals(a.Local, b.Local),

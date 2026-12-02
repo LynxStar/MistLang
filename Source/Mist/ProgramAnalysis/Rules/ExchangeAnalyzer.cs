@@ -1,7 +1,5 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -16,12 +14,6 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
 
     public void Analyze(AnalysisContext context)
     {
-        var referents = Referents(context.Nodes);
-        Expression? referent(LocalVariable local)
-        {
-            return referents.GetValueOrDefault(local);
-        }
-
         foreach(var node in context.Nodes)
         {
             switch(node)
@@ -29,9 +21,11 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
                 case SwapExpression swap:
                     var left = Judge(context, swap.Left, "swap", ":=:");
                     var right = Judge(context, swap.Right, "swap", ":=:");
-                    if(left && right && OwnedTypes.IsOwnedValue(swap.Left.Type, context.Model.Clones) && Overlaps(swap.Left, swap.Right, referent))
+                    if(left && right && OwnedTypes.IsOwnedValue(swap.Left.Type, context.Model.Clones) && Overlaps(swap.Left, swap.Right))
                     {
-                        Overlap(context, swap, "swap", swap.Left, swap.Right);
+                        context.Report(
+                            ProgramAnalysisDiagnostics.ExchangeOperandHoldsTheOther, swap.Node, [swap.Left, swap.Right], new EnumValue("swap"),
+                            new NameValue(Spelled(swap.Left)), new NameValue(Spelled(swap.Right)));
                     }
 
                     break;
@@ -46,13 +40,15 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
                         break;
                     }
 
-                    if(ExchangeDecision.SameLocation(assignment.Target, take.Slot, referent))
+                    if(ExchangeDecision.SameLocation(assignment.Target, take.Slot))
                     {
-                        context.Report(ProgramAnalysisDiagnostics.TakeFromItself, assignment.Node, [assignment.Target, take.Slot], new NameValue(Described(take.Slot)));
+                        context.Report(ProgramAnalysisDiagnostics.TakeFromItself, assignment.Node, [assignment.Target, take.Slot], new NameValue($"'{Spelled(take.Slot)}'"));
                     }
-                    else if(ExchangeDecision.ReceiverReachedThroughSource(assignment.Target, take.Slot, context.Model.Clones, referent))
+                    else if(ExchangeDecision.ReceiverReachedThroughSource(assignment.Target, take.Slot, context.Model.Clones))
                     {
-                        Overlap(context, assignment, "take between", assignment.Target, take.Slot);
+                        context.Report(
+                            ProgramAnalysisDiagnostics.TakeIntoItsSource, assignment.Node, [assignment.Target, take.Slot],
+                            new NameValue(Spelled(take.Slot)), new NameValue(Spelled(assignment.Target)));
                     }
 
                     break;
@@ -60,24 +56,9 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void Overlap(AnalysisContext context, Expression at, string action, Expression first, Expression second)
+    private static bool Overlaps(Expression left, Expression right)
     {
-        context.Report(
-            ProgramAnalysisDiagnostics.ExchangeOperandHoldsTheOther, at.Node, [first, second], new EnumValue(action),
-            new NameValue(Spelled(first) ?? "the first operand"), new NameValue(Spelled(second) ?? "the second operand"));
-    }
-
-    private static bool Overlaps(Expression left, Expression right, Func<LocalVariable, Expression?> referent)
-    {
-        return ExchangeDecision.SameLocation(left, right, referent) || ExchangeDecision.Holds(left, right, referent) || ExchangeDecision.Holds(right, left, referent);
-    }
-
-    private static Dictionary<LocalVariable, Expression> Referents(IEnumerable<object> nodes)
-    {
-        return nodes.OfType<LocalDeclarationStatement>()
-            .Where(declaration => declaration.Local is { IsRef: true, Parameter: null } && declaration.Initializer is not null)
-            .DistinctBy(declaration => declaration.Local)
-            .ToDictionary(declaration => declaration.Local, declaration => declaration.Initializer!);
+        return ExchangeDecision.SameLocation(left, right) || ExchangeDecision.Holds(left, right) || ExchangeDecision.Holds(right, left);
     }
 
     private static bool Judge(AnalysisContext context, Expression operand, string action, string symbol)
@@ -87,22 +68,11 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
             return true;
         }
 
-        context.Report(ProgramAnalysisDiagnostics.ExchangeOperandNotALocation, operand.Node, [operand], new EnumValue(action), new NameValue(what), new EnumValue(symbol));
+        context.Refuse(operand, ProgramAnalysisDiagnostics.ExchangeOperandNotALocation, [operand], new EnumValue(action), new NameValue(what), new EnumValue(symbol));
         return false;
     }
 
-    private static string Described(Expression operand)
-    {
-        return operand switch
-        {
-            LocalReferenceExpression local => $"'{local.Local.Name}'",
-            FieldReferenceExpression field => $"field '{field.Field.Name}'",
-            MemberAccessExpression access => $"field '{access.MemberName}'",
-            _ => "an element",
-        };
-    }
-
-    private static string? Spelled(Expression operand)
+    private static string Spelled(Expression operand)
     {
         return operand switch
         {
@@ -110,10 +80,11 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
             LocalReferenceExpression local => local.Local.Name,
             ThisExpression => "this",
             FieldReferenceExpression field => field.Field.Name,
+            BackingFieldReferenceExpression backing => backing.Property.Name,
             TypeReferenceExpression type => type.ReferencedType.Name,
-            MemberAccessExpression access => Spelled(access.Receiver) is { } holder ? $"{holder}.{access.MemberName}" : access.MemberName,
-            IndexExpression index => Spelled(index.Receiver) is { } holder ? $"{holder}[]" : null,
-            _ => null,
+            MemberAccessExpression access => $"{Spelled(access.Receiver)}.{access.MemberName}",
+            IndexExpression index => $"{Spelled(index.Receiver)}[]",
+            _ => "this location",
         };
     }
 }

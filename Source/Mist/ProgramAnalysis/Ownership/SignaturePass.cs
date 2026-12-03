@@ -119,7 +119,8 @@ internal sealed partial class SignaturePass
 
             foreach(var sum in sums)
             {
-                changed |= Raise(sum.Into, sum.Key, ThisTier.None, sum.From.GetValueOrDefault(sum.Source, MemberSignature.Nothing).Reads);
+                var read = UsesTable.ClosedByChain(sum.From.GetValueOrDefault(sum.Source, MemberSignature.Nothing), sum.Deriving);
+                changed |= Raise(sum.Into, sum.Key, ThisTier.None, read.Reads, summed: true);
             }
         }
     }
@@ -144,35 +145,38 @@ internal sealed partial class SignaturePass
         }
     }
 
-    private static bool Raise(Dictionary<object, MemberSignature> table, object key, ThisTier level, ImmutableArray<ContextRead> reads, ImmutableArray<Need>? needs = null)
+    private static bool Raise(
+        Dictionary<object, MemberSignature> table, object key, ThisTier level, ImmutableArray<ContextRead> reads, ImmutableArray<Need>? needs = null, bool summed = false)
     {
         var known = table.GetValueOrDefault(key, MemberSignature.Nothing);
-        var summed = known.Reads.ToList();
+        var read = known.Reads.ToList();
 
-        foreach(var read in reads)
+        foreach(var made in reads)
         {
-            var held = summed.FindIndex(other => ContextKeys.Same(other.Type, read.Type));
+            var held = read.FindIndex(other => ContextKeys.Same(other.Type, made.Type));
 
             if(held < 0)
             {
-                summed.Add(read);
+                read.Add(made);
+                continue;
             }
-            else if(read.Tier == Holder.Borrowed)
+
+            read[held] = read[held] with
             {
-                summed[held] = summed[held] with { Tier = Holder.Borrowed };
-            }
+                Tier = made.Tier == Holder.Borrowed ? Holder.Borrowed : read[held].Tier,
+                Through = summed ? read[held].Through ?? made.Through : made.Through ?? read[held].Through,
+            };
         }
 
-        var raised = known with { Level = level > known.Level ? level : known.Level, Reads = [.. summed], Needs = needs ?? known.Needs };
+        var raised = known with { Level = level > known.Level ? level : known.Level, Reads = [.. read], Needs = needs ?? known.Needs };
+        var changed = !raised.Equals(known);
 
-        if(raised.Equals(known))
+        if(changed || table.ContainsKey(key))
         {
-            return false;
+            table[key] = raised;
         }
 
-        table[key] = raised;
-
-        return true;
+        return changed;
     }
 
     private static ThisTier LevelOf(Checked body, ThisTier proved)
@@ -205,5 +209,8 @@ internal sealed partial class SignaturePass
         public bool Fresh { get; set; }
     }
 
-    private readonly record struct Sum(Dictionary<object, MemberSignature> Into, object Key, Dictionary<object, MemberSignature> From, object Source);
+    private readonly record struct Sum(Dictionary<object, MemberSignature> Into, object Key, Dictionary<object, MemberSignature> From, object Source)
+    {
+        public ConcreteType? Deriving { get; init; }
+    }
 }

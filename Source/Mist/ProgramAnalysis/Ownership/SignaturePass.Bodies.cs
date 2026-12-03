@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -36,7 +37,9 @@ internal sealed partial class SignaturePass
         {
             Constructor or Field => Holder.Borrowed,
             Property when accessor is null => Holder.Borrowed,
-            Method { DeclaringType: ConcreteType } drop when OwnedTypes.IsDrop(drop) => Holder.Dropping,
+            Method { DeclaringType: ConcreteType, DeclaredThisTier: var written } drop when OwnedTypes.IsDrop(drop)
+                => written is ThisTier.ReadonlyRef or ThisTier.Frozen ? BodyCheck.Held(written.Value) : Holder.Dropping,
+            _ when shape.Initializes is not null => Holder.Borrowed,
             _ => BodyCheck.Held(tried.Level),
         };
 
@@ -51,7 +54,7 @@ internal sealed partial class SignaturePass
         // would be read as that nested body, and the expression that makes it would then stand in no checked body.
         return (member, run) switch
         {
-            (SourceRoot bare, _) => new CheckedBody(bare.Root, [bare.Root], Holder.ReadonlyRef),
+            (SourceRoot bare, _) => new CheckedBody(bare.Root, [bare.Root], Holder.ReadonlyRef) { Initializes = bare.Initializes },
             (Constructor constructor, _) => Rooted(member, [.. constructor.ChainArgumentsList, constructor.Body!], constructor.Body!, constructor.ParametersList),
             (Method method, _) => Rooted(member, [method.Body!], method.Body!, method.ParametersList),
             (Property property, { } ran) => Rooted(member, [ran], ran, []) with { Returns = Result(property.Getter, accessor, property.Type, property.Modifiers.IsRef) },
@@ -230,29 +233,39 @@ internal sealed partial class SignaturePass
             }
         }
 
-        for(var holder = type; type.DerivedClone is { } derived && holder is not null; holder = holder.BaseType is { } inherited ? PurityJudge.DefinitionOf(inherited) as ConcreteType : null)
+        var closing = TypeSubstitution.Empty;
+
+        for(var holder = type; type.DerivedClone is { } derived && holder is not null;)
         {
-            var copiers = holder.FieldsList.Where(field => !field.Modifiers.IsStatic).SelectMany(field => Copiers(field.Type));
+            var copiers = InstanceStorage.Of(holder).SelectMany(slot => Copiers(closing.Apply(slot.Type, interner: null))).ToList();
+            var inherited = holder.BaseType is { } written ? closing.Apply(written, interner: null) : null;
 
             sums.AddRange(copiers.Select(called => new Sum(members, derived, members, called.SourceDeclaration ?? called)));
+            closing = TypeSubstitution.ForReceiver(inherited as ConstructedType);
+            holder = inherited is null ? null : PurityJudge.DefinitionOf(inherited) as ConcreteType;
         }
 
         var constructors = type.ConstructorsList.FindAll(constructor => !constructor.Modifiers.IsStatic);
 
         foreach(var constructor in constructors)
         {
-            Runs(constructor, PurityInference.InstanceInitializers(constructor), constructor.ChainedConstructor is null ? PurityJudge.ChainedOf(constructor) : null);
+            Runs(constructor, PurityInference.InstanceInitializers(constructor), constructor.ChainedConstructor is null ? PurityJudge.ChainedOf(constructor) : null, UsesTable.Deriving(constructor));
         }
 
         if(constructors.Count == 0 && !type.IsIntrinsic)
         {
-            Runs(type, PurityInference.InstanceInitializers(type), PurityJudge.ChainedOf(type));
+            Runs(type, PurityInference.InstanceInitializers(type), PurityJudge.ChainedOf(type), type);
         }
     }
 
     private IEnumerable<Method> Copiers(IMistType held)
     {
         var copied = OwnedTypes.Unwrapped(held);
+
+        if(ResultTransfers.Payloads(copied) is { Count: > 0 } payloads)
+        {
+            return payloads.SelectMany(Copiers);
+        }
 
         if(copied is UnionType union)
         {
@@ -285,13 +298,13 @@ internal sealed partial class SignaturePass
         return [];
     }
 
-    private void Runs(object constructor, IEnumerable<Expression> stored, object? chained)
+    private void Runs(object constructor, IEnumerable<Expression> stored, object? chained, ConcreteType? deriving)
     {
         sums.AddRange(stored.Select(initializer => new Sum(members, constructor, initializers, initializer)));
 
         if(chained is not null)
         {
-            sums.Add(new Sum(members, constructor, members, chained));
+            sums.Add(new Sum(members, constructor, members, chained) { Deriving = deriving });
         }
     }
 
@@ -309,7 +322,7 @@ internal sealed partial class SignaturePass
 
     private ImmutableArray<ContextRead> Clauses(Method method)
     {
-        return [.. method.ContextBindingsList.Where(binding => OwnedTypes.IsOwnedValue(binding.ContextType, clones)).Select(binding => new ContextRead(binding.ContextType, Holder.Frozen))];
+        return [.. method.ContextBindingsList.Where(binding => OwnedTypes.IsOwnedValue(binding.ContextType, clones)).Select(binding => new ContextRead(binding.ContextType, Holder.Frozen, method))];
     }
 
     private static Promise Stated(MemberModifiers modifiers, PropertyAccessor accessor)

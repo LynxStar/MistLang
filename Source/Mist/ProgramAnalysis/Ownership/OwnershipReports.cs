@@ -292,7 +292,7 @@ internal static class OwnershipReports
         {
             LocalVariable local => local.Name,
             Installed { Scope: IMistType context } => $"the context value of '{TypeDisplay.Mist(context)}'",
-            Installed => "the value this 'with' installs",
+            Installed => "the value this with scope installs",
             var root when ReferenceEquals(root, BodyView.ThisRoot) => "this",
             _ => "the value of this expression",
         };
@@ -332,6 +332,7 @@ internal static class OwnershipReports
     {
         return member switch
         {
+            Constructor constructor => MistType.StripArity(constructor.Name),
             Method method => method.Name,
             Property property => property.Name,
             Indexer => "this[]",

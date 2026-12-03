@@ -97,6 +97,21 @@ internal sealed class ReportFragments
         return Assert.Single(OwnershipReports.Of(new FlowStep(FlowStepKind.Evaluate, row.At), new StepRefusals([], [row]), view));
     }
 
+    public static void Pinned(Action report, string descriptor)
+    {
+        var missing = Assert.Throws<NotSupportedException>(report);
+
+        Assert.Contains(descriptor, missing.Message, StringComparison.Ordinal);
+    }
+
+    public static void Unreported(Action report, string closest)
+    {
+        var missing = Assert.Throws<NotSupportedException>(report);
+
+        Assert.Contains("no descriptor in the catalogue", missing.Message, StringComparison.Ordinal);
+        Assert.Contains(closest, missing.Message, StringComparison.Ordinal);
+    }
+
     public static string[] Args(Finding finding)
     {
         return [.. finding.Args.Select(Shown)];

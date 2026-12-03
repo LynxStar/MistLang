@@ -116,7 +116,7 @@ internal static partial class UsesTable
             }
         }
 
-        uses.AddRange(ContextArguments(signature, node, view, node).Select(use => use with { Until = until }));
+        uses.AddRange(ContextArguments(signature, node, view).Select(use => use with { Until = until, For = use.For is ReadThrough { Member: null } bare ? bare with { Member = node } : use.For }));
 
         if(hold is null && uses.Count > 0)
         {

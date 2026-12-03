@@ -14,7 +14,8 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// entered, each under the source root it was entered by: a body with a signature is a body checked, a nested
 /// body is found under the root that holds it, and a constructor's chain arguments and block are one body
 /// under its block. Purity is seeded over the whole program whatever scope asks first, since a narrower seed
-/// leaves most callees to be discovered one at a time.
+/// leaves most callees to be discovered one at a time. A Tier is held only for a name of an Owned_Value type: the
+/// walk gives every name it starts a holder, and a name of an Ordinary_Type has no Tier (Requirement 13.3).
 /// </summary>
 internal sealed class OwnershipResults
 {
@@ -37,7 +38,7 @@ internal sealed class OwnershipResults
 
             under.Add((body.Member, found));
 
-            foreach(var (local, tier) in found.Annotation.Tiers)
+            foreach(var (local, tier) in found.Annotation.Tiers.Where(named => OwnedTypes.IsOwnedValue(named.Key.Type, derivation)))
             {
                 tiers[local] = tier;
             }

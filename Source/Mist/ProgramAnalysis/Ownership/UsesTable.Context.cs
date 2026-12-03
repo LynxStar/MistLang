@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -45,11 +46,37 @@ internal static partial class UsesTable
             {
                 var holder = view.HolderOf(held);
 
-                uses.Add(new Use(held, holder, read.Tier == Holder.Frozen && holder == Holder.ReadonlyRef ? UseAction.LiveView : Lends(read.Tier) ?? UseAction.Borrow, at, Role: UseRole.Installed, For: new ReadThrough(read.Type, through)));
+                uses.Add(new Use(held, holder, read.Tier == Holder.Frozen && holder == Holder.ReadonlyRef ? UseAction.LiveView : Lends(read.Tier) ?? UseAction.Borrow, at, Role: UseRole.Installed, For: new ReadThrough(read.Type, through ?? Reached(read, view))));
             }
         }
 
         return uses.ToImmutable();
+    }
+
+    private static object? Reached(ContextRead read, BodyView view)
+    {
+        var through = read.Through;
+
+        while(through is AsyncBlockExpression block && view.Signatures.Of(block).Reads.FirstOrDefault(inner => ContextKeys.Same(inner.Type, read.Type)) is { Through: { } nearer })
+        {
+            through = nearer;
+        }
+
+        return through;
+    }
+
+    internal static ConcreteType? Deriving(Constructor chaining)
+    {
+        return chaining.ChainKind == ConstructorChainKind.This ? null : chaining.DeclaringType as ConcreteType;
+    }
+
+    internal static MemberSignature ClosedByChain(MemberSignature chained, ConcreteType? deriving)
+    {
+        var closing = TypeSubstitution.ForReceiver(deriving?.BaseType as ConstructedType);
+
+        return ReferenceEquals(closing, TypeSubstitution.Empty)
+            ? chained
+            : chained with { Reads = [.. chained.Reads.Select(read => read with { Type = closing.Apply(read.Type, interner: null) })] };
     }
 
     internal static ImmutableArray<Call> WithExit(WithBlockStatement installation, BodyView view)

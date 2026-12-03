@@ -103,7 +103,7 @@ internal static class BodyCheck
                 tiers.Inferred,
                 body.Roots.SelectMany(Within).OfType<CloneExpression>().ToImmutableDictionary(clone => clone, clone => UsesTable.IsCloneCall(clone, view)));
 
-            var proved = Proved(body, tiers, raw.Values.SelectMany(calls => calls).SelectMany(used => used.Uses)) with { ReturnsFresh = UsesTable.ReturnsFresh(view) };
+            var proved = Proved(body, tiers, raw.Values.SelectMany(calls => calls).SelectMany(used => used.Uses), view.Order) with { ReturnsFresh = UsesTable.ReturnsFresh(view) };
 
             return new BodyFindings(annotation, refused, rows, [.. tiers.Untiered], proved, view);
         }
@@ -157,10 +157,11 @@ internal static class BodyCheck
         return [.. calls.Select(call => call with { Uses = [.. call.Uses.Select(use => Encloses(body, tiers, use) ? use with { Holder = Holder.Owner } : use)] })];
     }
 
-    private static MemberSignature Proved(CheckedBody body, BodyTiers tiers, IEnumerable<Use> made)
+    private static MemberSignature Proved(CheckedBody body, BodyTiers tiers, IEnumerable<Use> made, Func<object, int> order)
     {
         var level = ThisTier.None;
         var reads = new Dictionary<IMistType, Holder>(ReferenceEqualityComparer.Instance);
+        var through = new Dictionary<IMistType, (object Member, int At)>(ReferenceEqualityComparer.Instance);
         var needed = new List<Need>();
 
         foreach(var use in made)
@@ -184,15 +185,25 @@ internal static class BodyCheck
                 {
                     var changes = !OwnershipTable.HolderAllows(Holder.Frozen, asked, depth) && OwnershipTable.HolderAllows(Holder.Borrowed, asked, depth);
                     reads[read] = changes || reads.GetValueOrDefault(read, Holder.Frozen) == Holder.Borrowed ? Holder.Borrowed : Holder.Frozen;
+
+                    if(use.For is ReadThrough { Member: { } member } && order(use.At) is var at && (!through.TryGetValue(read, out var first) || at < first.At))
+                    {
+                        through[read] = (use.At is AsyncBlockExpression ? use.At : member, at);
+                    }
                 }
             }
         }
 
         return new MemberSignature(
             level,
-            [.. reads.Select(read => new ContextRead(read.Key, read.Value))],
+            [.. reads.Select(read => new ContextRead(read.Key, read.Value, Declares(body.Member, read.Key) ? body.Member : through.TryGetValue(read.Key, out var first) ? first.Member : null))],
             ReturnsFresh: false,
             [.. needed.GroupBy(need => (need.Of, need.AsLeaseArgument)).Select(group => group.MinBy(need => need.Tier))]);
+    }
+
+    private static bool Declares(object member, IMistType read)
+    {
+        return member is Method declared && declared.ContextBindingsList.Exists(binding => ContextKeys.Same(binding.ContextType, read));
     }
 
     private static Need Needed(Use use, BodyTiers tiers)

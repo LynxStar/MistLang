@@ -52,6 +52,38 @@ public sealed class UsesTableCopyRowsTests
     }
 
     [Fact]
+    public void ATestRunsTheCloneItsOperandLeftToItAndHandsTheOperandOnWithNoneLeftToRun()
+    {
+        CloneExpression copied(string name)
+        {
+            return new CloneExpression(HandBuiltModel.Node(), UsesFragments.Ref(u.Local(name, u.F.Dog, Holder.Borrowed)));
+        }
+
+        var compared = new BinaryExpression(HandBuiltModel.Node(), copied("b"), BinaryOperatorKind.Equal, UsesFragments.Ref(u.Local("d", u.F.Dog)), u.F.Int32);
+        var narrowed = new AsExpression(HandBuiltModel.Node(), copied("a"), u.F.Dog, AsConversionKind.Narrowing, null, u.F.Dog);
+        var widened = new AsExpression(HandBuiltModel.Node(), copied("w"), u.F.Animal, AsConversionKind.Widening, null, u.F.Animal);
+        var absent = new CastExpression(HandBuiltModel.Node(), copied("c"), u.F.Dog, [], u.F.Dog) { IsConditional = true };
+
+        Assert.Equal([["b:LiveView"], ["tmp:Read", "d:Read"]], u.At(compared).Select(UsesFragments.Uses));
+        Assert.Equal([["a:LiveView"], ["tmp:Read"]], u.At(narrowed).Select(UsesFragments.Uses));
+        Assert.Empty(u.Operand(narrowed).First);
+        Assert.Empty(u.At(widened));
+        _ = Assert.Single(u.Operand(widened).First);
+        Assert.Equal([["c:LiveView"], ["tmp:Read"]], u.At(absent).Select(UsesFragments.Uses));
+        Assert.Empty(u.Operand(absent).First);
+    }
+
+    [Fact]
+    public void AConditionalCastThroughADeclaredConversionRunsItsOperandsCloneOnceBeforeTheTest()
+    {
+        var measure = new CastOperator(u.F.Int32, UsesFragments.Taking("owned", u.F.Engine), true, Static) { DeclaringType = u.F.Engine };
+        var copied = new CloneExpression(HandBuiltModel.Node(), UsesFragments.Ref(u.Local("b", u.F.Engine, Holder.Borrowed)));
+        var cast = new CastExpression(HandBuiltModel.Node(), copied, u.F.Int32, [new ConversionFunction(measure, u.F.Engine, u.F.Int32)], u.F.Int32) { IsConditional = true };
+
+        Assert.Equal([["b:LiveView"], ["tmp:Read"], ["tmp:Move"]], u.At(cast).Select(UsesFragments.Uses));
+    }
+
+    [Fact]
     public void AConversionWithNoFunctionIsItsOperand()
     {
         var widened = new ImplicitConversionExpression(HandBuiltModel.Node(), UsesFragments.Ref(u.Local("d", u.F.Dog)), u.F.Animal, []);

@@ -11,8 +11,6 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Tests.Helpers;
 
-// The statement rows and the ends handler belong to another group of the uses table, so Walk makes no call for
-// their steps and hands a with body's Leave to UsesTable.WithExit itself, which is what that handler does with it.
 internal sealed class NestedFragments
 {
     private readonly Dictionary<object, MemberSignature> signed = new(ReferenceEqualityComparer.Instance);
@@ -100,7 +98,7 @@ internal sealed class NestedFragments
     public StepRefusals Walk(Block body)
     {
         var view = View(body);
-        var walk = new OwnershipWalk(step => Calls(step, view), view.Order);
+        var walk = new OwnershipWalk(step => UsesTable.Of(step, view), view.Order);
         var solution = FlowSolution<OwnershipState>.Solve(FlowGraphBuilder.Build(body), walk, OwnershipState.Empty);
         var uses = new List<Refusal>();
         var rows = new List<RowRefusal>();
@@ -113,15 +111,5 @@ internal sealed class NestedFragments
         });
 
         return new StepRefusals([.. uses], [.. rows]);
-    }
-
-    private static ImmutableArray<Call> Calls(FlowStep step, BodyView view)
-    {
-        return step switch
-        {
-            { Kind: FlowStepKind.Leave, Node: Block left } when view.Taker(left) is WithBlockStatement scope => UsesTable.WithExit(scope, view),
-            { Kind: FlowStepKind.Leave or FlowStepKind.End } or { Node: ExpressionStatement or LocalDeclarationStatement } => [],
-            _ => UsesTable.Of(step, view),
-        };
     }
 }

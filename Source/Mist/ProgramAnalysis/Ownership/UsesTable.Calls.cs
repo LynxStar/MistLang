@@ -45,18 +45,18 @@ internal static partial class UsesTable
             Row.For<InvocationExpression>(Yielded, (node, _, view) => Invoking(node, view)),
             Row.For<NewExpression>(
                 Yielded,
-                (node, step, view) => step.Kind == (node.Initializer.Count > 0 ? FlowStepKind.Run : FlowStepKind.Evaluate) ? Constructing(node, view) : []),
+                (node, step, view) => step.Kind == Ran(node).Kind ? Constructing(node, view) : []),
             Row.For<ObjectInitializerAssignment>((_, _) => Stands.Nothing, (node, _, view) => Initializing(node, view)),
             Row.For<CloneExpression>(Cloned, (_, _, _) => []),
             Row.For<ImplicitConversionExpression>(
-                (node, view) => Converted(node, node.Operand, node.Operator, view),
+                (node, view) => Converted(node, node.Operand, node.Operator, isConditional: false, view),
                 (node, _, view) => Converting(node, node.Operand, node.Operator, isConditional: false, view)),
             Row.For<CastExpression>(
-                (node, view) => Converted(node, node.Operand, node.Operator, view),
+                (node, view) => Converted(node, node.Operand, node.Operator, node.IsConditional, view),
                 (node, _, view) => Converting(node, node.Operand, node.Operator, node.IsConditional, view)),
             Row.For<AsExpression>(
-                (node, view) => YieldsCopy(node, view) ? Stands.Copy : Operand(node.Operand, view),
-                (node, _, view) => node.Kind is AsConversionKind.Narrowing or AsConversionKind.UnionExtraction || YieldsCopy(node, view) ? Testing(view, node.Operand) : []),
+                (node, view) => YieldsCopy(node, view) ? Stands.Copy : HandedOn(node.Operand, Tests(node, view), view),
+                (node, _, view) => Tests(node, view) ? Testing(view, node.Operand) : []),
             Row.For<BinaryExpression>(
                 Yielded,
                 (node, _, view) => node switch
@@ -93,11 +93,23 @@ internal static partial class UsesTable
         return OwnedTypes.IsCopyable(node.Type, view.Clones);
     }
 
+    private static bool Tests(AsExpression node, BodyView view)
+    {
+        return node.Kind is AsConversionKind.Narrowing or AsConversionKind.UnionExtraction || YieldsCopy(node, view);
+    }
+
     private static ImmutableArray<Call> Testing(BodyView view, params Expression[] operands)
     {
-        var uses = operands.SelectMany(operand => Takes.By(Operand(operand, view), UseAction.Read, operand, view)).ToImmutableArray();
+        var tested = operands.Select(operand => Operand(operand, view)).ToList();
 
-        return uses.IsEmpty ? [] : [new Call { Uses = uses }];
+        return Takes.After(tested, [.. Made([.. tested.Zip(operands, (stands, operand) => Takes.By(stands, UseAction.Read, operand, view)).SelectMany(uses => uses)])]);
+    }
+
+    private static Stands HandedOn(Expression operand, bool tested, BodyView view)
+    {
+        var stands = Operand(operand, view);
+
+        return tested ? stands with { First = [] } : stands;
     }
 
     private static ImmutableArray<Call> Invoking(InvocationExpression node, BodyView view)
@@ -214,7 +226,7 @@ internal static partial class UsesTable
         return (type is ConstructedType constructed ? constructed.Definition : type) as ConcreteType;
     }
 
-    private static Stands Converted(Expression node, Expression operand, CastOperator? called, BodyView view)
+    private static Stands Converted(Expression node, Expression operand, CastOperator? called, bool isConditional, BodyView view)
     {
         if(called is not null)
         {
@@ -226,28 +238,32 @@ internal static partial class UsesTable
             return Stands.Copy;
         }
 
-        return SharesOwned(node, operand, view) ? Stands.Nothing : Operand(operand, view);
+        return SharesOwned(node, operand, view) ? Stands.Nothing : HandedOn(operand, isConditional, view);
     }
 
     private static ImmutableArray<Call> Converting(Expression node, Expression operand, CastOperator? called, bool isConditional, BodyView view)
     {
-        var test = isConditional || (called is null && YieldsCopy(node, view)) ? Testing(view, operand) : [];
+        var stands = Operand(operand, view);
+        var tests = isConditional || (called is null && YieldsCopy(node, view));
+        var test = tests ? Made(Takes.By(stands, UseAction.Read, operand, view)) : [];
 
         if(called is null)
         {
-            return SharesOwned(node, operand, view) ? [.. test, new Call { Refused = [new RowRefusal(RowReason.Shared, operand)] }] : test;
+            ImmutableArray<Call> shared = SharesOwned(node, operand, view) ? [new Call { Refused = [new RowRefusal(RowReason.Shared, operand)] }] : [];
+
+            return tests ? Takes.After([stands], [.. test, .. shared]) : shared;
         }
 
         if(called is { CopiesClone: false, ClonesThrough: null })
         {
-            return [.. test, .. CallOf(called, view.Signatures.Of(called), null, [new CallArgument(operand, called.SourceParameter)], node, view, Result(node))];
-        }
+            var calls = CallOf(called, view.Signatures.Of(called), null, [new CallArgument(operand, called.SourceParameter)], node, view, Result(node));
 
-        var stands = Operand(operand, view);
+            return [.. calls[..^1], .. test, calls[^1]];
+        }
 
         if(!HandsOwned(stands, operand, view))
         {
-            return test;
+            return Takes.After([stands], [.. test]);
         }
 
         var moves = OwnedTypes.IsValue(OwnedTypes.Unwrapped(operand.Type)) && !stands.Places.Any(place => IsLeaseName(place, view));
@@ -255,7 +271,7 @@ internal static partial class UsesTable
             ? new Call { Uses = Takes.By(stands, UseAction.Move, operand, view), Starts = [new Place(node)] }
             : Copying(stands, operand, called.ClonesThrough ?? CloneOf(operand.Type), node, view);
 
-        return [.. test, .. Takes.After([stands], copy)];
+        return Takes.After([stands], [.. test, copy]);
     }
 
     private static bool SharesOwned(Expression node, Expression operand, BodyView view)

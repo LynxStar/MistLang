@@ -150,6 +150,85 @@ public sealed class UsesTableEndsTests
     }
 
     [Fact]
+    public void AConditionOrAGuardEndsNoNameItsPatternBoundAndReleasesNothing()
+    {
+        IsPatternExpression bound()
+        {
+            return new IsPatternExpression(
+                HandBuiltModel.Node(), UsesFragments.Ref(g), new TypeTestPattern(HandBuiltModel.Node(), u.F.Engine, u.Local("f", u.F.Engine, Holder.Frozen)), u.F.Int32);
+        }
+
+        var tested = bound();
+        var counted = bound();
+        var guarded = bound();
+        var test = new IfStatement(tested, HandBuiltModel.Block(), null, conditionBinds: true);
+        var loop = new ForStatement(null, counted, null, HandBuiltModel.Block());
+        var arm = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), u.F.Int32, null), guarded, HandBuiltModel.Literal(u.F.Int32, 1L));
+
+        Assert.Empty(s.At(FlowStepKind.End, tested, test));
+        Assert.Empty(s.At(FlowStepKind.End, counted, loop));
+        Assert.Empty(s.At(FlowStepKind.End, guarded, arm));
+    }
+
+    [Fact]
+    public void TheEndAtALoopsExitEndsTheNameItsConditionBoundOnThePathABreakDidNotAlreadyEndItOn()
+    {
+        var c = u.Local("c", u.F.Int32);
+        var e = u.Local("e", u.F.Engine);
+        var kept = u.Local("kept", u.F.Engine);
+        IsPatternExpression bound(LocalVariable from, LocalVariable name, bool moves)
+        {
+            return new IsPatternExpression(
+                HandBuiltModel.Node(), UsesFragments.Ref(from), new TypeTestPattern(HandBuiltModel.Node(), u.F.Engine, name) { MovesScrutinee = moves }, u.F.Int32);
+        }
+
+        BinaryExpression both(Expression left)
+        {
+            return new BinaryExpression(HandBuiltModel.Node(), left, BinaryOperatorKind.LogicalAnd, UsesFragments.Ref(c), u.F.Int32);
+        }
+
+        var n = u.Local("n", u.F.Engine);
+        var lending = new WhileStatement(both(bound(e, u.Local("f", u.F.Engine, Holder.Frozen), moves: false)), HandBuiltModel.Block(new BreakStatement()), conditionBinds: true);
+        var owning = new WhileStatement(both(bound(kept, n, moves: true)), HandBuiltModel.Block(Sunk(UsesFragments.Ref(n)), new BreakStatement()), conditionBinds: true);
+
+        Assert.True(s.Walk(HandBuiltModel.Block(lending, Sunk(UsesFragments.Ref(e))), e).IsClean);
+        Assert.True(s.Walk(HandBuiltModel.Block(owning), kept).IsClean);
+    }
+
+    [Fact]
+    public void AnExpressionThatIsAMembersWholeBodyIsReturnedBeforeItsTemporariesAndItsParametersEnd()
+    {
+        var p = u.Local("p", u.F.Engine);
+        var lease = u.Local("l", u.F.Engine, Holder.Frozen);
+        var named = UsesFragments.Ref(p);
+        var made = UsesFragments.Call(u.Static("Make", u.F.Engine), null);
+        var field = OwnedSlotFragments.Access(new ThisExpression(HandBuiltModel.Node(), u.Gauge), u.Inner);
+
+        Assert.Equal([["~p", "p:End"]], StatementUsesFragments.Told(s.At(FlowStepKind.End, named, null, null, p)));
+
+        s.Returns = new BodyResult(u.F.Engine, IsRef: false);
+
+        Assert.Equal([["p:Move"], ["~p", "p:End"]], StatementUsesFragments.Told(s.At(FlowStepKind.End, named, null, null, p)));
+        Assert.Equal([["tmp:Move"], ["tmp:End"], ["~p", "p:End"]], StatementUsesFragments.Told(s.At(FlowStepKind.End, made, null, null, p)));
+        Assert.True(s.Walk(named, p).IsClean);
+        Assert.True(s.Walk(made, p).IsClean);
+
+        var kept = Assert.Single(s.Walk(UsesFragments.Ref(lease)).Uses);
+        var refused = Assert.Single(s.Walk(field).Uses);
+
+        Assert.Equal((UseAction.Move, Holder.Frozen), (kept.Use.Action, kept.Holder));
+        Assert.Equal((field, UseAction.Move, Holder.Borrowed), (refused.Use.At, refused.Use.Action, refused.Holder));
+
+        s.Returns = new BodyResult(u.Top, IsRef: false);
+
+        Assert.Equal([["!Shared"], ["~p", "p:End"]], StatementUsesFragments.Told(s.At(FlowStepKind.End, named, null, null, p)));
+
+        s.Returns = new BodyResult(u.F.Engine, IsRef: true);
+
+        Assert.Equal([["!PassedByRef"]], StatementUsesFragments.Told(s.At(FlowStepKind.End, field)));
+    }
+
+    [Fact]
     public void ARootExpressionEndsItsTemporariesAndThenTheOwnedParametersWhereItIsTheBody()
     {
         var p = u.Local("p", u.F.Engine);

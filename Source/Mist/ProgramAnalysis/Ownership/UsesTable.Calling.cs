@@ -65,7 +65,7 @@ internal static partial class UsesTable
             take(Pass(argument, stands, member, view));
         }
 
-        uses.AddRange(ContextArguments(signature, at, view));
+        uses.AddRange(ContextArguments(ReadAt(signature, member, at), at, view));
 
         if(pending && hold is null && uses.Exists(use => OwnershipTable.Granted(use.Action) is not null))
         {
@@ -124,10 +124,19 @@ internal static partial class UsesTable
     internal static bool BindsPendingTask(LocalVariable local, BodyView view)
     {
         var bound = (view.DeclarationOf(local) as LocalDeclarationStatement)?.Initializer;
-        var call = bound is AsyncExpression lifted ? lifted.Operand : bound;
+        IEnumerable<Expression> tasks = bound switch
+        {
+            AsyncExpression lifted => [lifted.Operand, lifted],
+            InvocationExpression or AsyncBlockExpression => [bound],
+            _ => [],
+        };
 
-        return call is InvocationExpression
-            && Of(new FlowStep(FlowStepKind.Evaluate, call), view).Any(made => made.Uses.Any(use => ReferenceEquals(use.Until, local)));
+        return tasks.SelectMany(task => Of(Ran(task), view)).Any(made => made.Uses.Any(use => ReferenceEquals(use.Until, local)));
+    }
+
+    private static FlowStep Ran(Expression node)
+    {
+        return new FlowStep(node is NewExpression { Initializer.Count: > 0 } ? FlowStepKind.Run : FlowStepKind.Evaluate, node);
     }
 
     private static Block? BlockOf(Statement statement, BodyView view)
@@ -186,7 +195,7 @@ internal static partial class UsesTable
     {
         var (value, parameter) = (argument.Value, argument.Parameter);
 
-        if(parameter.Modifier.IsRef && Operands.Unwrapped(value) is LocalReferenceExpression { Local: var local } && BindsPendingTask(local, view))
+        if(parameter.Modifier.IsRef && AliasesPendingTask(value, view))
         {
             return Refuse(RowReason.PendingTaskEscapes, value);
         }
@@ -252,7 +261,7 @@ internal static partial class UsesTable
 
     private static bool Consumes(object? member, IMistType? receiver)
     {
-        return member is Method { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false } && receiver is not null
+        return member is Method called && OwnedTypes.IsDrop(called) && receiver is not null
             && OwnedTypes.DisciplineOf(receiver) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine;
     }
 

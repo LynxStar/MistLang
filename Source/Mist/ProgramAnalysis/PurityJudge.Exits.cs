@@ -260,7 +260,7 @@ internal static partial class PurityJudge
             yield break;
         }
 
-        var declared = Parameterless(concrete, "Drop");
+        var declared = OwnedTypes.DeclaredDrop(concrete);
 
         if(concrete.IsIntrinsic)
         {

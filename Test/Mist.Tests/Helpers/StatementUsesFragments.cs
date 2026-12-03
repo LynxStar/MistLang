@@ -23,6 +23,8 @@ internal sealed class StatementUsesFragments
 
     public IMistType Pair { get; }
 
+    public BodyResult? Returns { get; set; }
+
     public LocalVariable Alias(string name, IMistType type, bool isReadonly, Holder tier = Holder.Owner)
     {
         var local = new LocalVariable(name, type) { IsRef = true, IsReadonly = isReadonly };
@@ -39,6 +41,7 @@ internal sealed class StatementUsesFragments
             TierOf = local => aliases.TryGetValue(local, out var tier) ? tier : view.TierOf(local),
             Body = root,
             Parameters = [.. parameters],
+            Returns = Returns,
         };
     }
 

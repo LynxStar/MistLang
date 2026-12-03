@@ -39,19 +39,42 @@ internal static partial class UsesTable
         ];
     }
 
+    // The steps under the operand are read off the operand's own graph, so the builder stays the one place that
+    // says which node carries which step. A lambda and an async block inside it are graphs of their own there.
     private static ImmutableArray<Call> Lifting(AsyncExpression node, BodyView view)
     {
-        var ran = node.Operand is NewExpression { Initializer.Count: > 0 } ? FlowStepKind.Run : FlowStepKind.Evaluate;
-        ImmutableArray<RowRefusal> refused =
-        [
-            .. Of(new FlowStep(ran, node.Operand), view).SelectMany(made => made.Uses)
-                .Where(use => OwnershipTable.Granted(use.Action) is null && !InPlace(use) && IsEnclosing(use.Place, view))
-                .Select(use => new RowRefusal(RowReason.Captured, use.At, use.Place.Root))
-                .Distinct(),
-        ];
+        var hold = HoldOf(node.Operand, view);
+        var inside = Within(node.Operand).ToHashSet(ReferenceEqualityComparer.Instance);
+        var held = new List<Use>();
+        var refused = new List<RowRefusal>();
+
+        foreach(var step in FlowGraphBuilder.Build(node.Operand).Blocks.SelectMany(block => block.Steps).Where(step => step.Kind is not (FlowStepKind.End or FlowStepKind.Leave)))
+        {
+            var nested = !ReferenceEquals(step.Node, node.Operand);
+
+            foreach(var use in Of(step, view).SelectMany(made => made.Uses).Where(use => IsEnclosing(use.Place, view) && !IsDeclaredIn(inside, use.Place, view)))
+            {
+                var lent = InPlace(use) ? use with { Action = use.Action == UseAction.Read ? UseAction.LiveView : UseAction.Borrow } : use;
+
+                if(OwnershipTable.Granted(lent.Action) is null || (nested && lent.Until is not null))
+                {
+                    refused.Add(new RowRefusal(RowReason.Captured, use.At, use.Place.Root));
+                }
+                else if(nested && !ReferenceEquals(hold, node.Operand))
+                {
+                    held.Add(lent with { Until = hold });
+                }
+            }
+        }
+
+        if(hold is null && held.Count > 0)
+        {
+            refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, node));
+        }
+
         ImmutableArray<Place> made = node.IsLift && view.IsOwnedValue(node.Type) ? [new Place(node)] : [];
 
-        return refused.IsEmpty && made.IsEmpty ? [] : [new Call { Starts = made, Refused = refused }];
+        return held.Count == 0 && refused.Count == 0 && made.IsEmpty ? [] : [new Call { Uses = [.. held], Starts = made, Refused = [.. refused.Distinct()] }];
     }
 
     private static ImmutableArray<Call> Spawning(AsyncBlockExpression node, BodyView view)
@@ -64,11 +87,11 @@ internal static partial class UsesTable
 
         foreach(var need in signature.Needs)
         {
-            if(need.AsLeaseArgument && need.Tier is not (Holder.Owner or Holder.Dropping))
+            if(need.AsLeaseArgument && Lends(need.Tier) is { } lent)
             {
                 var lender = Named(node, need.Of is Place place ? place : new Place(need.Of), view);
 
-                uses.Add(new Use(lender, view.HolderOf(lender), Lending(need.Tier), node, until));
+                uses.Add(new Use(lender, view.HolderOf(lender), lent, node, until));
             }
             else
             {
@@ -102,7 +125,7 @@ internal static partial class UsesTable
         {
             refused.Add(new RowRefusal(RowReason.Captured, receiver));
         }
-        else if(receiver is not null && Operands.Unwrapped(receiver) is LocalReferenceExpression { Local: var task } && HoldsPendingTask(task, view))
+        else if(receiver is not null && AliasesPendingTask(receiver, view))
         {
             refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, receiver));
         }
@@ -121,7 +144,7 @@ internal static partial class UsesTable
                 refused.AddRange(Capture(BodyView.ThisRoot, node, view, byFunction: true));
             }
 
-            refused.AddRange(Kept(local ? signature : signature with { Level = ThisTier.None }, node, view));
+            refused.AddRange(Kept(ReadAt(local ? signature : signature with { Level = ThisTier.None }, method, node), node, view));
         }
 
         return Takes.After([written], [.. Refusing(refused)]);
@@ -155,7 +178,7 @@ internal static partial class UsesTable
     {
         var root = of is Place place ? place.Root : of;
 
-        if(byFunction && root is LocalVariable task && HoldsPendingTask(task, view))
+        if(byFunction && root is LocalVariable task && BindsPendingTask(task, view))
         {
             return [new RowRefusal(RowReason.PendingTaskEscapes, at, root)];
         }
@@ -168,15 +191,13 @@ internal static partial class UsesTable
         return place.Root is Installed || ReferenceEquals(place.Root, BodyView.ThisRoot) || (place.Root is LocalVariable local && view.IsOwnedValue(local.Type));
     }
 
+    private static bool IsDeclaredIn(HashSet<object> nodes, Place place, BodyView view)
+    {
+        return place.Root is LocalVariable local && view.DeclarationOf(local) is { } declared && nodes.Contains(declared);
+    }
+
     private static bool InPlace(Use use)
     {
         return use is { Role: UseRole.Receiver, Action: UseAction.Read or UseAction.Write };
-    }
-
-    private static bool HoldsPendingTask(LocalVariable local, BodyView view)
-    {
-        return BindsPendingTask(local, view)
-            || (view.DeclarationOf(local) is LocalDeclarationStatement { Initializer: AsyncBlockExpression block }
-                && Spawning(block, view).Any(made => made.Uses.Any(use => ReferenceEquals(use.Until, local))));
     }
 }

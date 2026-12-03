@@ -88,6 +88,18 @@ internal static class OwnershipTable
         };
     }
 
+    public static UseAction? Lends(Holder tier)
+    {
+        return tier switch
+        {
+            Holder.ReadonlyRef => UseAction.LiveView,
+            Holder.Frozen => UseAction.Freeze,
+            Holder.Borrowed => UseAction.Borrow,
+            Holder.BorrowedRef => UseAction.SlotBorrow,
+            _ => null,
+        };
+    }
+
     public static UseAction Receiver(ThisTier level)
     {
         return level switch

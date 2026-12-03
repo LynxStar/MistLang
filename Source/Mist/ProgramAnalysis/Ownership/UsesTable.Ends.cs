@@ -41,7 +41,8 @@ internal static partial class UsesTable
                 IfStatement or WhileStatement => Finished(full, view, names: false),
                 ForStatement loop when ReferenceEquals(loop.Condition, full) => Finished(full, view, names: false),
                 SwitchArm arm when ReferenceEquals(arm.Guard, full) => Finished(full, view, names: false),
-                _ => [.. Finished(full, view), .. ReferenceEquals(full, view.Body) ? Parameters(full, view) : []],
+                _ when ReferenceEquals(full, view.Body) => [.. view.Returns is { } result ? Returned(full, result, view) : [], .. Finished(full, view), .. Parameters(full, view)],
+                _ => Finished(full, view),
             },
             _ => throw Row.Missing(step.Node.GetType()),
         };
@@ -104,7 +105,7 @@ internal static partial class UsesTable
         return new Call { Releases = [name], Uses = TaskResult.Awaits(name.Type) ? DropReads(name.Type, made, view) : [] };
     }
 
-    private static ImmutableArray<Call> Finished(object full, BodyView view, bool names = true)
+    private static ImmutableArray<Call> Finished(object full, BodyView view, bool names = true, ImmutableArray<Place> taken = default)
     {
         var nodes = Within(full).ToList();
         var ended = new List<(Place Place, IMistType? Type)>();
@@ -116,9 +117,9 @@ internal static partial class UsesTable
                 continue;
             }
 
-            foreach(var place in made.Places.Where(place => !ended.Exists(known => known.Place == place)))
+            foreach(var place in made.Places.Where(place => !ended.Exists(known => known.Place == place) && (taken.IsDefault || !taken.Contains(place))))
             {
-                ended.Add((place, (place.Root as Expression ?? node as Expression)?.Type));
+                ended.Add((place, Yields(place.Root) ?? Yields(node)));
             }
         }
 
@@ -137,29 +138,18 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Use> DropReads(IMistType? type, object at, BodyView view)
     {
-        return [.. DropsOf(type).SelectMany(drop => ContextArguments(view.Signatures.Of(drop), at, view))];
+        return type is null ? [] : ContextArguments(ReadTogether(Drops(type).OfType<Method>().Select(view.Signatures.Of)), at, view);
     }
 
-    private static IEnumerable<Method> DropsOf(IMistType? type)
+    private static IMistType? Yields(object root)
     {
-        if(type is null)
+        return root switch
         {
-            return [];
-        }
-
-        var held = OwnedTypes.Unwrapped(type);
-
-        if(UnionMembers.Of(held) is { } members)
-        {
-            return members.SelectMany(DropsOf);
-        }
-
-        if(held is ITupleType tuple)
-        {
-            return tuple.ElementTypes.SelectMany(DropsOf);
-        }
-
-        return PurityJudge.Drops(held, awaitable: true).Select(dropped => dropped.Drop);
+            Expression expression => expression.Type,
+            PropertySubpattern read => read.MemberType,
+            ListPatternElement item => item.ScrutineeType,
+            _ => null,
+        };
     }
 
     private static IEnumerable<object> Within(object full)

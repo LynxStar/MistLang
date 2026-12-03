@@ -45,7 +45,7 @@ internal static partial class UsesTable
             {
                 var holder = view.HolderOf(held);
 
-                uses.Add(new Use(held, holder, read.Tier == Holder.Frozen && holder == Holder.ReadonlyRef ? UseAction.LiveView : Lending(read.Tier), at, Role: UseRole.Installed));
+                uses.Add(new Use(held, holder, read.Tier == Holder.Frozen && holder == Holder.ReadonlyRef ? UseAction.LiveView : Lends(read.Tier) ?? UseAction.Borrow, at, Role: UseRole.Installed));
             }
         }
 
@@ -54,27 +54,32 @@ internal static partial class UsesTable
 
     internal static ImmutableArray<Call> WithExit(WithBlockStatement installation, BodyView view)
     {
+        var holder = Operand(installation.Value, view);
+        var taken = TakesValue(installation, view);
+
+        return [.. Releasing(installation, holder, taken, view), .. Finished(installation.Value, view, taken: taken ? holder.Places : [])];
+    }
+
+    private static ImmutableArray<Call> Releasing(WithBlockStatement installation, Stands holder, bool taken, BodyView view)
+    {
         if(!HoldsOwned(installation, view))
         {
             return [];
         }
 
-        if(!TakesValue(installation, view))
+        if(!taken)
         {
             return [new Call { Releases = [Until(installation)] }];
         }
 
-        var holder = Operand(installation.Value, view);
-        var drops = Drops(installation.Value.Type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance)).ToList();
-
-        if(holder.As == StandsAs.Places && drops.Count == 0)
+        if(holder.As == StandsAs.Places && Drops(installation.Value.Type).Count == 0)
         {
             return [new Call { Uses = Takes.By(holder, UseAction.Replace, installation.Value, view, role: UseRole.Installed) }];
         }
 
         var ended = new Use(PlaceOf(installation, view), Holder.Owner, UseAction.End, installation, Role: UseRole.Installed);
 
-        return [new Call { Uses = [ended, .. ContextArguments(ReadTogether(drops.OfType<Method>().Select(view.Signatures.Of)), installation, view)] }];
+        return [new Call { Uses = [ended, .. DropReads(installation.Value.Type, installation, view)] }];
     }
 
     internal static bool TakesValue(WithBlockStatement scope, BodyView view)
@@ -101,7 +106,7 @@ internal static partial class UsesTable
         var held = PlaceOf(scope, view);
         var uses = TakesValue(scope, view)
             ? Takes.By(value, UseAction.Move, scope.Value, view, role: UseRole.Installed)
-            : Takes.By(value, Lending(view.HolderOf(held)), scope.Value, view, Until(scope), UseRole.Installed);
+            : Takes.By(value, Lends(view.HolderOf(held)) ?? UseAction.Borrow, scope.Value, view, Until(scope), UseRole.Installed);
 
         return Takes.After([value], new Call { Uses = uses, Starts = [held] });
     }
@@ -143,17 +148,6 @@ internal static partial class UsesTable
         return (object?)scope.Binding ?? scope;
     }
 
-    private static UseAction Lending(Holder tier)
-    {
-        return tier switch
-        {
-            Holder.ReadonlyRef => UseAction.LiveView,
-            Holder.Frozen => UseAction.Freeze,
-            Holder.BorrowedRef => UseAction.SlotBorrow,
-            _ => UseAction.Borrow,
-        };
-    }
-
     private static Place? InContext(IMistType type, object at, BodyView view)
     {
         foreach(var scope in Enclosing(at, view))
@@ -174,9 +168,9 @@ internal static partial class UsesTable
 
     private static IEnumerable<WithBlockStatement> Enclosing(object node, BodyView view)
     {
-        var inner = node;
+        var inner = node is LocalVariable local ? view.DeclarationOf(local) : node;
 
-        while(view.Taker(inner) is { } taker and not (LambdaExpression or LocalFunctionStatement or AsyncBlockExpression))
+        while(inner is not null && view.Taker(inner) is { } taker and not (LambdaExpression or LocalFunctionStatement or AsyncBlockExpression))
         {
             if(taker is WithBlockStatement scope && ReferenceEquals(scope.Body, inner))
             {
@@ -185,6 +179,29 @@ internal static partial class UsesTable
 
             inner = taker;
         }
+    }
+
+    private static MemberSignature ReadAt(MemberSignature called, object? member, object at)
+    {
+        var closed = at switch
+        {
+            InvocationExpression call when ReferenceEquals(call.Method, member) => call.ContextTypes,
+            NewExpression creation when ReferenceEquals(creation.Constructor, member) => creation.ContextTypes,
+            FunctionReferenceExpression reference when ReferenceEquals(reference.Method, member) => reference.ContextTypes,
+            _ => [],
+        };
+
+        if(closed.Count == 0 || member is not Method method)
+        {
+            return called;
+        }
+
+        var declared = (method.SourceDeclaration ?? method).ContextBindingsList;
+
+        return called with
+        {
+            Reads = [.. called.Reads.Select(read => declared.FindIndex(binding => ContextKeys.Same(binding.ContextType, read.Type)) is var clause and >= 0 && clause < closed.Count ? read with { Type = closed[clause] } : read)],
+        };
     }
 
     private static Place Rerooted(Place place, Place from, Place to)
@@ -215,13 +232,18 @@ internal static partial class UsesTable
 
     // A null entry is a drop that runs and that the model names no member for. It counts all the same: only an
     // empty answer hands the value back to its holder.
-    private static IEnumerable<Method?> Drops(IMistType type, HashSet<IMistType> seen)
+    private static List<Method?> Drops(IMistType type, HashSet<IMistType>? seen = null)
     {
         var value = Inner(type);
 
-        if(!seen.Add(value))
+        if(!(seen ??= new HashSet<IMistType>(ReferenceEqualityComparer.Instance)).Add(value))
         {
             return [];
+        }
+
+        if(value is TypeParameter parameter)
+        {
+            return OwnedTypes.ConstrainedOwned(parameter) ? [null] : [];
         }
 
         IEnumerable<IMistType>? parts = value switch
@@ -245,7 +267,7 @@ internal static partial class UsesTable
 
         foreach(var declared in declarations)
         {
-            if((declared.MethodsList.Find(IsDrop) ?? declared.SynthesizedDrop) is { } written)
+            if((OwnedTypes.DeclaredDrop(declared) ?? declared.SynthesizedDrop) is { } written)
             {
                 return [written];
             }
@@ -258,10 +280,5 @@ internal static partial class UsesTable
 
         return [.. declarations.SelectMany(declared => declared.FieldsList).Where(field => !field.Modifiers.IsStatic)
             .SelectMany(field => Drops(value is ConstructedType closing ? TypeSubstitution.ForReceiver(closing).Apply(field.Type, interner: null) : field.Type, seen))];
-    }
-
-    private static bool IsDrop(Method method)
-    {
-        return method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false };
     }
 }

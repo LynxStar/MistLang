@@ -20,6 +20,8 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// its Place with the Tier it is held at: a context type the member reads and no <c>with</c> block of the body
 /// installs, as <c>Scope</c>, at the Tier the member's own signature gives that read; and a <c>with</c> block
 /// that names no binding and installs a Lease, at the Tier ownership-v3 Requirement 20.8 gives its scope.
+/// <see cref="Returns"/> says how the value of a <see cref="Body"/> that is an expression leaves the member:
+/// null where it does not, as in a member with no result, and otherwise as a <c>return</c> of it would.
 /// </summary>
 internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This, Func<object, object?> Taker, Signatures Signatures, CloneDerivation Clones)
 {
@@ -36,6 +38,8 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
     public Func<LocalVariable, object?> DeclarationOf { get; init; } = _ => null;
 
     public ImmutableArray<Installed> Context { get; init; } = [];
+
+    public BodyResult? Returns { get; init; }
 
     public static BodyView Over(IReadOnlyList<object> roots, Func<LocalVariable, Holder> tierOf, Holder self, Signatures signatures, CloneDerivation clones)
     {
@@ -155,3 +159,5 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
         };
     }
 }
+
+internal readonly record struct BodyResult(IMistType? Type, bool IsRef);

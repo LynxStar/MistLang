@@ -103,6 +103,21 @@ public sealed class OwnershipTableTests
         }
     }
 
+    [Fact]
+    public void ALeaseTierLendsByTheActionThatGrantsItAndAnOwnerLendsByNone()
+    {
+        foreach(var action in Enum.GetValues<UseAction>())
+        {
+            if(OwnershipTable.Granted(action) is { } grant)
+            {
+                Assert.Equal(action, OwnershipTable.Lends(grant));
+            }
+        }
+
+        Assert.Null(OwnershipTable.Lends(Holder.Owner));
+        Assert.Null(OwnershipTable.Lends(Holder.Dropping));
+    }
+
     [Theory]
     [InlineData(ThisTier.ReadonlyRef, "LiveView")]
     [InlineData(ThisTier.Frozen, "Freeze")]

@@ -4,6 +4,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis;
@@ -90,8 +91,17 @@ internal static class OwnedTypes
 
     private static bool DeclaresDrop(ConcreteType declaration)
     {
-        return declaration.HasDrop
-            || declaration.MethodsList.Exists(method => method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false });
+        return declaration.HasDrop || DeclaredDrop(declaration) is not null;
+    }
+
+    internal static Method? DeclaredDrop(ConcreteType declaration)
+    {
+        return declaration.MethodsList.Find(IsDrop);
+    }
+
+    internal static bool IsDrop(Method method)
+    {
+        return method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false };
     }
 
     internal static bool ConstrainedOwned(TypeParameter parameter)

@@ -5,6 +5,8 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -297,21 +299,122 @@ public sealed class UsesTableContextRowsTests
     [Fact]
     public void ADropMadeOfSeveralFieldsDropsReadsEachContextValueOnceAtTheStrongestTierAmongThem()
     {
-        ClassType dropping(string name, Holder tier)
-        {
-            var type = OwnedSlotFragments.Class(name, new MemberModifiers { IsOwned = true });
-            type.MethodsList.Add(n.Signed(new Method("Drop", u.F.Int32, [], default) { DeclaringType = type }, NestedFragments.Reading(n.Conn, tier)));
-            return type;
-        }
-
         var trio = OwnedSlotFragments.Class("Trio", new MemberModifiers { IsOwned = true });
-        _ = OwnedSlotFragments.Hold(trio, "A", dropping("A", Holder.Frozen));
-        _ = OwnedSlotFragments.Hold(trio, "B", dropping("B", Holder.Borrowed));
-        _ = OwnedSlotFragments.Hold(trio, "C", dropping("C", Holder.Frozen));
+        _ = OwnedSlotFragments.Hold(trio, "A", Dropping("A", Holder.Frozen));
+        _ = OwnedSlotFragments.Hold(trio, "B", Dropping("B", Holder.Borrowed));
+        _ = OwnedSlotFragments.Hold(trio, "C", Dropping("C", Holder.Frozen));
         var scope = NestedFragments.With(UsesFragments.Ref(u.Local("p", trio)), u.Local("q", trio, Holder.Borrowed));
         var outer = NestedFragments.With(UsesFragments.Ref(h), c, scope);
 
         Assert.Equal(["q:End", "c:Borrow"], UsesFragments.Uses(UsesTable.WithExit(scope, n.View(outer))));
+    }
+
+    private ClassType Dropping(string name, Holder tier)
+    {
+        var type = OwnedSlotFragments.Class(name, new MemberModifiers { IsOwned = true });
+        type.MethodsList.Add(n.Signed(new Method("Drop", u.F.Int32, [], default) { DeclaringType = type }, NestedFragments.Reading(n.Conn, tier)));
+        return type;
+    }
+
+    [Fact]
+    public void AValueWithNoDropOfItsOwnEndsByItsFieldsDropsWhichReadEachContextValueOnce()
+    {
+        var one = OwnedSlotFragments.Class("One", new MemberModifiers { IsOwned = true });
+        _ = OwnedSlotFragments.Hold(one, "A", Dropping("A", Holder.Frozen));
+        var two = OwnedSlotFragments.Class("Two", new MemberModifiers { IsOwned = true });
+        _ = OwnedSlotFragments.Hold(two, "A", Dropping("A", Holder.Frozen));
+        _ = OwnedSlotFragments.Hold(two, "B", Dropping("B", Holder.Borrowed));
+        var scope = NestedFragments.With(
+            UsesFragments.Ref(h),
+            c,
+            LendFragments.Declare(u.Local("p", one), UsesFragments.New(one, null, [])),
+            LendFragments.Declare(u.Local("q", two), UsesFragments.New(two, null, [])));
+
+        var left = n.At(scope.Body, scope, FlowStepKind.Leave);
+
+        Assert.Equal([[], ["q:End", "c:Borrow"], ["p:End", "c:Freeze"], ["c:End"]], left.Select(UsesFragments.Uses));
+        Assert.All(left.SelectMany(call => call.Uses).Where(use => use.Action != UseAction.End), read => Assert.Equal(UseRole.Installed, read.Role));
+    }
+
+    [Fact]
+    public void AnOwnedParameterWhoseDropReadsContextEndsWithThatReadOfWhatTheMemberWasGiven()
+    {
+        var p = u.Local("p", Dropping("Reader", Holder.Frozen));
+        var body = HandBuiltModel.Block();
+        var read = new Installed(n.Conn, Holder.Frozen);
+        n.Context.Add(read);
+
+        var ended = UsesTable.Of(new FlowStep(FlowStepKind.Leave, body), n.View(body) with { Body = body, Parameters = [p] })[^1];
+
+        Assert.Equal([new Place(p), new Place(read)], ended.Uses.Select(use => use.Place));
+        Assert.Equal([UseAction.End, UseAction.Freeze], ended.Uses.Select(use => use.Action));
+    }
+
+    [Fact]
+    public void ATemporaryAPatternsGetterYieldsEndsWithItsDropsContextRead()
+    {
+        var held = new Property("Held", Dropping("Reader", Holder.Frozen), default) { DeclaringType = u.Gauge };
+        var condition = new IsPatternExpression(
+            HandBuiltModel.Node(),
+            UsesFragments.Ref(g),
+            PatternFragments.Members(u.Gauge, null, PatternFragments.On(held, u.Gauge, PatternFragments.Test(held.Type))),
+            u.F.Int32);
+        var test = new IfStatement(condition, HandBuiltModel.Block(), null);
+        var scope = NestedFragments.With(UsesFragments.Ref(h), c, test);
+
+        var ended = Assert.Single(n.At(condition, scope, FlowStepKind.End));
+
+        Assert.Equal(["tmp:End", "c:Freeze"], UsesFragments.Uses(ended));
+        _ = Assert.IsType<PropertySubpattern>(ended.Uses[0].Place.Root);
+    }
+
+    [Fact]
+    public void AScopeThatTookAValueOfATypeParameterConstrainedOwnedEndsItAndHandsNothingBack()
+    {
+        var p = u.Local("p", u.F.Item.Type);
+        var scope = NestedFragments.With(UsesFragments.Ref(p), u.Local("q", u.F.Item.Type, Holder.Borrowed));
+
+        var ended = Assert.Single(Assert.Single(UsesTable.WithExit(scope, n.View(scope))).Uses);
+
+        Assert.Equal((new Place(scope.Binding!), Holder.Owner, UseAction.End), (ended.Place, ended.Holder, ended.Action));
+    }
+
+    [Fact]
+    public void AScopeOverAFieldOfATemporaryEndsThatTemporaryAfterItsOwnGrant()
+    {
+        var made = UsesFragments.Call(n.Static("Make", u.Gauge, MemberSignature.Nothing), null);
+        var scope = NestedFragments.With(OwnedSlotFragments.Access(made, u.Inner), null);
+        var copied = NestedFragments.With(OwnedSlotFragments.Access(UsesFragments.Call(n.Static("Make", u.Gauge, MemberSignature.Nothing), null), u.V), null);
+
+        var left = UsesTable.WithExit(scope, n.View(scope));
+
+        Assert.Equal(2, left.Length);
+        Assert.Equal<object>([scope], left[0].Releases);
+        Assert.Empty(left[0].Uses);
+        Assert.Equal((new Place(made), UseAction.End), (Assert.Single(left[1].Uses).Place, left[1].Uses[0].Action));
+        Assert.Equal(["tmp:End"], UsesFragments.Uses(UsesTable.WithExit(copied, n.View(copied))));
+        Assert.Empty(n.Walk(HandBuiltModel.Block(scope)).Uses);
+    }
+
+    [Fact]
+    public void AReadTypedByTheCalleesOwnTypeParameterIsMatchedByTheTypeTheCallClosedItTo()
+    {
+        var open = u.F.Item.Type;
+        var fetch = n.Static("Fetch", u.F.Int32, NestedFragments.Reading(open, Holder.Frozen));
+        fetch.ContextBindingsList.Add(new ContextBinding(open, "held"));
+        InvocationExpression calling(params IMistType[] closed)
+        {
+            return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), fetch), [], u.F.Int32, fetch, []) { ContextTypes = closed };
+        }
+
+        var closed = calling(n.Conn);
+        var other = calling(u.F.Engine);
+        var named = new FunctionReferenceExpression(HandBuiltModel.Node(), null, fetch, u.Top) { ContextTypes = [n.Conn] };
+        var scope = NestedFragments.With(UsesFragments.Ref(h), c, NestedFragments.Run(closed), NestedFragments.Run(other), NestedFragments.Run(named));
+
+        Assert.Equal(["c:Freeze"], UsesFragments.Uses(n.At(closed, scope)));
+        Assert.Empty(UsesFragments.Uses(n.At(other, scope)));
+        Assert.Equal<RowRefusal>([new RowRefusal(RowReason.Captured, named, n.Conn)], Assert.Single(n.At(named, scope)).Refused);
     }
 
     [Fact]

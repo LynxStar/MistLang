@@ -168,7 +168,7 @@ internal sealed class UsesFragments
     public List<Refusal> Walk(Expression root)
     {
         var view = View(root);
-        var walk = new OwnershipWalk(step => step.Kind == FlowStepKind.End ? [] : UsesTable.Of(step, view));
+        var walk = new OwnershipWalk(step => UsesTable.Of(step, view));
         var solution = FlowSolution<OwnershipState>.Solve(FlowGraphBuilder.Build(root), walk, OwnershipState.Empty);
         var refused = new List<Refusal>();
 

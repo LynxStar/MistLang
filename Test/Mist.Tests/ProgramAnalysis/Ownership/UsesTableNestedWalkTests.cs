@@ -1,5 +1,7 @@
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis.Ownership;
@@ -81,6 +83,30 @@ public sealed class UsesTableNestedWalkTests
 
         Assert.Equal((early, UseAction.Write), (refused.Use.At, refused.Use.Action));
         Assert.Equal((Holder.Frozen, t), (refused.Lent?.Tier, refused.Lent?.Until));
+    }
+
+    [Fact]
+    public void AValueLentByACallNestedUnderTheAsyncFunctorStaysLentUntilTheTaskIsAwaited()
+    {
+        var t = u.Local("t", u.Pending);
+        var e = u.Local("e", u.F.Engine);
+        var look = n.Static("Look", u.F.Int32, MemberSignature.Nothing, UsesFragments.Taking("frozen", u.F.Engine));
+        var tune = n.Static("Tune", u.F.Int32, MemberSignature.Nothing, UsesFragments.Taking("borrowed", u.F.Engine));
+        var outer = n.Static("Outer", u.F.Int32, MemberSignature.Nothing, new Parameter("n", u.F.Int32));
+        var early = UsesFragments.Ref(e);
+        var lifted = new AsyncExpression(HandBuiltModel.Node(), UsesFragments.Call(outer, null, UsesFragments.Call(look, null, UsesFragments.Ref(e))), u.Pending, isLift: true);
+        var body = HandBuiltModel.Block(
+            LendFragments.Declare(t, lifted),
+            NestedFragments.Run(UsesFragments.Call(tune, null, early)),
+            NestedFragments.Run(u.Await(UsesFragments.Ref(t))),
+            NestedFragments.Run(UsesFragments.Call(tune, null, UsesFragments.Ref(e))));
+
+        var judged = n.Walk(body);
+        var refused = Assert.Single(judged.Uses);
+
+        Assert.Equal((early, UseAction.Borrow), (refused.Use.At, refused.Use.Action));
+        Assert.Equal((Holder.Frozen, t), (refused.Lent?.Tier, refused.Lent?.Until));
+        Assert.Empty(judged.Rows);
     }
 
     [Fact]

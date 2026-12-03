@@ -4,7 +4,9 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis.Ownership;
@@ -148,6 +150,89 @@ public sealed class UsesTableNestedRowsTests
         Assert.Empty(n.At(fresh, HandBuiltModel.Block(LendFragments.Declare(t, fresh))));
         Assert.Equal<RowRefusal>([new RowRefusal(RowReason.Captured, held, e)], Assert.Single(n.At(built, HandBuiltModel.Block(LendFragments.Declare(t, built)))).Refused);
         Assert.Empty(n.At(counted, HandBuiltModel.Block(NestedFragments.Run(u.Await(counted)))));
+    }
+
+    [Fact]
+    public void AUseNestedUnderTheAsyncFunctorIsRefusedUnlessItLendsAndALeaseItLendsIsHeldByTheTask()
+    {
+        var sink = n.Static("Sink", u.F.Int32, MemberSignature.Nothing, UsesFragments.Taking("owned", u.F.Engine));
+        var look = n.Static("Look", u.F.Int32, MemberSignature.Nothing, UsesFragments.Taking("frozen", u.F.Engine));
+        var bump = n.Method(u.Meter, "Bump", u.F.Int32, MemberSignature.Nothing);
+        var outer = n.Static("Outer", u.F.Int32, MemberSignature.Nothing, new Parameter("n", u.F.Int32), new Parameter("m", u.F.Int32), new Parameter("k", u.F.Int32));
+        var moved = UsesFragments.Ref(e);
+        var lent = UsesFragments.Ref(e);
+        var read = OwnedSlotFragments.Access(UsesFragments.Ref(g), u.V);
+        var counted = OwnedSlotFragments.Access(UsesFragments.Ref(g), u.Stats);
+        AsyncExpression lifting(params Expression[] arguments)
+        {
+            return new AsyncExpression(HandBuiltModel.Node(), UsesFragments.Call(outer, null, arguments), u.Pending, isLift: true);
+        }
+
+        var taking = lifting(UsesFragments.Call(sink, null, moved), read, HandBuiltModel.Literal(u.F.Int32, 1L));
+        var lending = lifting(UsesFragments.Call(look, null, lent), UsesFragments.Call(bump, counted), HandBuiltModel.Literal(u.F.Int32, 1L));
+        var awaited = lifting(UsesFragments.Call(look, null, UsesFragments.Ref(e)), HandBuiltModel.Literal(u.F.Int32, 1L), HandBuiltModel.Literal(u.F.Int32, 1L));
+        var passed = lifting(UsesFragments.Call(look, null, UsesFragments.Ref(e)), HandBuiltModel.Literal(u.F.Int32, 1L), HandBuiltModel.Literal(u.F.Int32, 1L));
+
+        var held = Assert.Single(n.At(lending, HandBuiltModel.Block(LendFragments.Declare(t, lending))));
+
+        Assert.Equal<RowRefusal>(
+            [new RowRefusal(RowReason.Captured, moved, e), new RowRefusal(RowReason.Captured, read, g)],
+            Assert.Single(n.At(taking, HandBuiltModel.Block(LendFragments.Declare(t, taking)))).Refused);
+        Assert.Equal(["e:Freeze", "g.Stats:Borrow"], UsesFragments.Uses(held));
+        Assert.All(held.Uses, use => Assert.Same(t, use.Until));
+        Assert.Equal((lent, counted), (held.Uses[0].At, held.Uses[1].At));
+        Assert.Empty(held.Refused);
+        Assert.Empty(n.At(awaited, HandBuiltModel.Block(NestedFragments.Run(u.Await(awaited)))));
+        Assert.Equal<RowRefusal>(
+            [new RowRefusal(RowReason.PendingTaskEscapes, passed)],
+            Assert.Single(n.At(passed, UsesFragments.Call(n.Static("Keep", u.F.Int32, MemberSignature.Nothing, new Parameter("task", u.Pending)), null, passed))).Refused);
+    }
+
+    [Fact]
+    public void ANameAPatternUnderTheAsyncFunctorBindsIsTheTasksOwnAndBindingItFromAnEnclosingValueIsNoLeaseArgument()
+    {
+        var f = u.Local("f", u.F.Engine, Holder.Frozen);
+        var look = n.Static("Look", u.F.Int32, MemberSignature.Nothing, UsesFragments.Taking("frozen", u.F.Engine));
+        var outer = n.Static("Outer", u.F.Int32, MemberSignature.Nothing, new Parameter("n", u.F.Int32), new Parameter("m", u.F.Int32));
+        var test = new IsPatternExpression(HandBuiltModel.Node(), UsesFragments.Ref(e), new TypeTestPattern(HandBuiltModel.Node(), u.F.Engine, f), u.F.Int32);
+        var lifted = new AsyncExpression(HandBuiltModel.Node(), UsesFragments.Call(outer, null, test, UsesFragments.Call(look, null, UsesFragments.Ref(f))), u.Pending, isLift: true);
+
+        var made = Assert.Single(n.At(lifted, HandBuiltModel.Block(LendFragments.Declare(t, lifted))));
+
+        Assert.Equal<RowRefusal>([new RowRefusal(RowReason.Captured, test.Scrutinee, e)], made.Refused);
+        Assert.Empty(made.Uses);
+    }
+
+    [Fact]
+    public void ALocalIsBoundToAPendingTaskWhateverMakesTheTaskThatHoldsAGrant()
+    {
+        var look = n.Static("Look", u.F.Int32, MemberSignature.Nothing, UsesFragments.Taking("frozen", u.F.Engine));
+        var box = OwnedSlotFragments.Class("Box", new MemberModifiers { IsOwned = true });
+        var into = n.Signed(new Constructor("Box", box, [new Parameter("n", u.F.Int32)], default) { DeclaringType = box }, MemberSignature.Nothing);
+        var keep = n.Static("Keep", u.F.Int32, MemberSignature.Nothing, UsesFragments.Taking("borrowed ref", u.Pending));
+        var spawned = u.Local("spawned", u.Pending);
+        var built = u.Local("built", u.Pending);
+        var idle = u.Local("idle", u.Pending);
+        var building = LendFragments.Declare(
+            built,
+            new AsyncExpression(HandBuiltModel.Node(), UsesFragments.New(box, into, [UsesFragments.Call(look, null, UsesFragments.Ref(e))]), u.Pending, isLift: true));
+        Expression[] named = [UsesFragments.Ref(spawned), UsesFragments.Ref(built), UsesFragments.Ref(idle)];
+        var body = HandBuiltModel.Block(
+            LendFragments.Declare(spawned, n.Spawn(new Need(g, Holder.Frozen, AsLeaseArgument: true))),
+            building,
+            LendFragments.Declare(idle, n.Spawn()),
+            NestedFragments.Run(UsesFragments.Call(keep, null, named[0])),
+            NestedFragments.Run(UsesFragments.Call(keep, null, named[1])),
+            NestedFragments.Run(UsesFragments.Call(keep, null, named[2])));
+        var view = n.View(body);
+
+        Assert.True(UsesTable.BindsPendingTask(spawned, view));
+        Assert.True(UsesTable.BindsPendingTask(built, view));
+        Assert.False(UsesTable.BindsPendingTask(idle, view));
+        Assert.Equal([RowReason.PendingTaskEscapes], UsesFragments.Refused(n.At(((ExpressionStatement)body.Statements[3]).Expression, body)));
+        Assert.Equal([RowReason.PendingTaskEscapes], UsesFragments.Refused(n.At(((ExpressionStatement)body.Statements[4]).Expression, body)));
+        Assert.Empty(UsesFragments.Refused(n.At(((ExpressionStatement)body.Statements[5]).Expression, body)));
+        Assert.Contains(n.At(building, body, FlowStepKind.Declare, built), call => call.Uses.Any(use => use is { Action: UseAction.LiveView, Until: var until } && ReferenceEquals(until, built)));
     }
 
     [Fact]

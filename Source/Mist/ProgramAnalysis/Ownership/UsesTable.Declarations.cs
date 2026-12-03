@@ -35,14 +35,7 @@ internal static partial class UsesTable
 
     private static UseAction? Lends(Holder tier)
     {
-        return tier switch
-        {
-            Holder.BorrowedRef => UseAction.SlotBorrow,
-            Holder.Borrowed => UseAction.Borrow,
-            Holder.Frozen => UseAction.Freeze,
-            Holder.ReadonlyRef => UseAction.LiveView,
-            _ => null,
-        };
+        return OwnershipTable.Lends(tier);
     }
 
     private static bool HoldsItsCopy(LocalVariable name, Place place, BodyView view)
@@ -184,19 +177,21 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Returning(ReturnStatement node, BodyView view)
     {
-        if(node.Value is not { } returned)
-        {
-            return Failing(node, view);
-        }
+        return node.Value is { } returned
+            ? [.. Returned(returned, new BodyResult(node.TargetType, node.IsRef), view), .. Finished(returned, view), .. Failing(node, view)]
+            : Failing(node, view);
+    }
 
+    private static ImmutableArray<Call> Returned(Expression returned, BodyResult result, BodyView view)
+    {
         var value = Operand(returned, view);
         var owned = HandsOwned(value, returned, view);
-        var call = node.IsRef && AliasesPendingTask(returned, view) ? RefusedAt(RowReason.PendingTaskEscapes, returned)
-            : node.IsRef && NamesOwnedLocation(value, returned, view) ? RefusedAt(RowReason.PassedByRef, returned)
-            : owned && node.TargetType is { } target and not ErrorType && !OwnedTypes.IsOwnedType(target, view.Clones) ? RefusedAt(RowReason.Shared, returned)
-            : new Call { Uses = node.IsRef ? [] : Takes.By(value, UseAction.Move, returned, view) };
+        var call = result.IsRef && AliasesPendingTask(returned, view) ? RefusedAt(RowReason.PendingTaskEscapes, returned)
+            : result.IsRef && NamesOwnedLocation(value, returned, view) ? RefusedAt(RowReason.PassedByRef, returned)
+            : owned && result.Type is { } target and not ErrorType && !OwnedTypes.IsOwnedType(target, view.Clones) ? RefusedAt(RowReason.Shared, returned)
+            : new Call { Uses = result.IsRef ? [] : Takes.By(value, UseAction.Move, returned, view) };
 
-        return [.. Takes.After([value], call), .. Finished(returned, view), .. Failing(node, view)];
+        return Takes.After([value], call);
     }
 
     private static ImmutableArray<Call> Failing(ReturnStatement node, BodyView view)

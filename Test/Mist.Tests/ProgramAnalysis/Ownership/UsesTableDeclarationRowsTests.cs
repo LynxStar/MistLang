@@ -49,6 +49,20 @@ public sealed class UsesTableDeclarationRowsTests
     }
 
     [Fact]
+    public void ALeaseLocalMayBeDeclaredFromAValueAScopeHoldsUnderNoName()
+    {
+        var lease = u.Local("f", u.F.Engine, Holder.Frozen);
+        var declared = StatementUsesFragments.Declare(lease, UsesFragments.Ref(e));
+        var scope = new WithBlockStatement(UsesFragments.Ref(e), HandBuiltModel.Block(declared), null);
+
+        var made = Assert.Single(s.Declared(declared, scope));
+        var lent = Assert.Single(made.Uses);
+
+        Assert.Equal((new Place(new Installed(scope, Holder.Borrowed)), UseAction.Freeze, lease), (lent.Place, lent.Action, lent.Until));
+        Assert.Empty(made.Refused);
+    }
+
+    [Fact]
     public void ALeaseLocalIsGrantedItsSourceUntilTheNamesScopeEnds()
     {
         void granted(Holder tier, UseAction action)

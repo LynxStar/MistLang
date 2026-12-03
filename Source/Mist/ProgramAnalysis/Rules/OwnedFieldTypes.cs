@@ -1,5 +1,6 @@
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -29,6 +30,32 @@ internal static class OwnedFieldTypes
     public static IEnumerable<Field> OrdinaryHolds(ConcreteType ordinary, CloneDerivation clones)
     {
         return ordinary.FieldsList.Where(field => !field.Modifiers.IsStatic && OwnedTypes.IsOwnedValue(field.Type, clones));
+    }
+
+    public static CompositeMember? CompositeRefusal(CompositeKind kind, IReadOnlyList<IMistType> parts, CloneDerivation clones)
+    {
+        if(parts.FirstOrDefault(part => OwnedTypes.IsOwnedValue(part, clones)) is not { } owned)
+        {
+            return null;
+        }
+
+        foreach(var part in parts.Where(part => !ReferenceEquals(part, owned)))
+        {
+            if(Refusal(part, clones) is var (member, predicate))
+            {
+                return new CompositeMember(kind, owned, member, predicate);
+            }
+        }
+
+        return null;
+    }
+
+    public static CompositeMember? CompositeRefusal(IMistType type, CloneDerivation clones)
+    {
+        var unwrapped = OwnedTypes.Unwrapped(type);
+        return Parts(unwrapped) is not { } parts ? null
+            : CompositeRefusal(unwrapped is UnionType ? CompositeKind.Union : CompositeKind.Tuple, parts, clones)
+                ?? parts.Select(part => CompositeRefusal(part, clones)).FirstOrDefault(found => found is not null);
     }
 
     private static (IMistType Member, string Predicate)? Refusal(IMistType type, CloneDerivation clones)
@@ -70,4 +97,6 @@ internal static class OwnedFieldTypes
     }
 
     public sealed record Violation(InstanceStorage Slot, IMistType Type, string Reason);
+
+    public sealed record CompositeMember(CompositeKind Kind, IMistType Owned, IMistType Member, string Predicate);
 }

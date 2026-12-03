@@ -384,7 +384,7 @@ parameter. "Refused" means a compile error under the requirement named.
 | `AsyncBlockExpression` | a temporary: the task | at creation, one Grant of each enclosing owned local, Lease or `this` that its body takes as a Lease argument, a receiver included, at the Tier the body needs of it, and one for each value it reads from context, until the task is awaited. Any other use of one of them in the body, a Move included, is refused (Requirement 12.3). Its body is walked as the "nested body" rule below states. The task is held as an `AsyncExpression`'s is |
 | `LambdaExpression`, `FunctionReferenceExpression`, `MethodGroupExpression` | a copy: a function value | a capture of an owned local, a Lease or an owned receiver is refused (Requirements 2.5 and 20.6). An instance member named with no receiver captures `this`, and so does a lambda or a local function that has a level on `this` (Requirement 21.6). A lambda's body is walked as its own graph |
 | `AssignmentExpression` | a place: its target, when it assigns an Owned_Value; else a copy | to an Owning_Slot: the value's use (a Move, or a `Clone()` call from a Lease name), then Replace of the target. To a copyable field: Write of that field. To a property or an indexer: a setter call. To a Lease name: refused (Requirement 21.9). `??=`: Read of the target for the test, then the assignment on the path where it is `void` |
-| `CompoundAssignmentExpression` | a copy | its expansion (Requirement 21.7). A Copyable_Value target: Read of the target where reached, the value's uses, then Write of the target looked up again. An Owned_Value target, whose operator is declared: the value's uses, then the operator's call, which uses the target by its parameter's Tier, then the store as an assignment's, judged after that call has returned |
+| `CompoundAssignmentExpression` | a place: its target, when the target holds an Owned_Value; else a copy | its expansion (Requirement 21.7). A Copyable_Value target: Read of the target where reached, the value's uses, then Write of the target looked up again. An Owned_Value target, whose operator is declared: the value's uses, then the operator's call, which uses the target by its parameter's Tier, then the store as an assignment's, judged after that call has returned |
 | `SwapExpression` | none | Replace of each location, made together; each must be Live. That neither is reached through the other is the exchange shape rule's (Requirement 8.3): the row judges no shape |
 | `ReplaceExpression` | a temporary: the old value | the value's use, a Move, then Replace of the slot, which must be Live. The value an exchange stores is no clone destination, so a Lease name is refused (Requirement 6.5) |
 | `CloneExpression` | a temporary where it clones; else its operand | it marks a position where Requirement 6.5 or 6.6 may copy, and the check decides by the holder of the source. From a Lease name: a `Clone()` call, the source at `Clone()`'s level, a Live View that has ended when the taking call's own uses are judged. From an owner: no call, and the taking use moves the source. The node carries no decision: the answer is in the annotation ("Who places a `CloneExpression`"). `CopiesOwnedFields` and `IsLifted` say which copy the emitter writes, and change nothing here |
@@ -491,6 +491,7 @@ graph now see the same steps in the same order.
 | a `PropertySubpattern`, an element of a `TuplePattern`, a `ListPatternElement` that tests or binds something | before the steps of the pattern it holds | the member read: a field Read or an accessor call on the scrutinee; for a slice, the call of the slicing member |
 | a pattern written `owned` | on its matched path, before its `Bind` | the Move of the scrutinee (Requirement 10.3) |
 | a `CompoundAssignmentExpression` | after the steps of its target's parts, before its value's | for a Copyable_Value target, the Read of the target. For an Owned_Value target, nothing: the operator's use of it is made when the operator runs |
+| an `AssignmentExpression` written `??=` | after the steps of its target's parts, before the paths split | the Read of the target for the test. The store stays on the assignment's `Evaluate`, on the path where the target was `void` |
 | a `WithBlockStatement` | after its value's steps, before its binding's `Introduce` | the installation |
 | a `ForEachStatement` | after its collection's steps, before the first iteration | the `GetEnumerator()` call. The `MoveNext` and `Current` calls of each iteration are on that iteration's `Introduce` |
 
@@ -1209,6 +1210,40 @@ reading the rows now hold:
 - **a context read is matched by the call's own context types**, which the binder closed, so a
   generic member's read of `T` finds the installation of the type `T` was closed to;
 - **what a local function needs of `this` is its level**, never a capture where it is declared.
+
+**21. What the store rows and the merged table asked.** None changes a criterion:
+
+- **a property or an indexer takes no Owned_Value (1.11)**, so a store of one through a setter,
+  and an initializer entry that names a property, hands it to a destination with no Tier and is
+  refused as shared;
+- **a compound assignment over an Owned_Value target stands for its target**, as the assignment
+  it expands to does (21.7). The table of node kinds said "a copy", under which
+  `Sink(a += b)` would use nothing of `a`;
+- **the test of a `??=` runs before its value.** It has a `Run` step of its own, before the
+  paths split, so `a ??= Consume(a)` reads `a` first, and a test of a moved target is reported
+  on either path;
+- **a store is one call**: the value's use and the target's Replace are judged together, so
+  `a.Next = a` is refused as two uses of one call that refuse each other;
+- **an arm's result reached through names the arm itself bound** stands for what the chain of
+  those names ends at: the scrutinee's place where every name on the way was lent, the owning
+  name where one of them owns its value. Where an arm is passed over, an owning name it would
+  have handed on ends with the full expression: both placements of the arm's `End` are one
+  step;
+- **a list pattern read that the target supplies** (an array's, a string's, a span's, a .NET
+  collection's) is refused on an Owned_Value scrutinee (11.2), is a Read in place of a struct
+  held in a field, and is nothing on a copy;
+- **under a functor that lifts**, the whole operand runs inside the task. A temporary made
+  under it is the task's own: the enclosing statement does not end it, and the task holds no
+  Grant of it. Of each enclosing Place the task holds ONE Grant, at the strongest Tier that the
+  lifted call or any call nested under the operand lends it at, as an async block's task does.
+  Where the functor does not lift, its operand is an async member's call and its arguments are
+  the caller's;
+- **the drops lookup returns for every type.** In one lookup each definition is expanded once.
+  Where the lookup meets that definition again, closed over other arguments, it takes the drops
+  of those arguments in place of the definition's fields. That can name a drop no field holds,
+  which refuses more and never less;
+- **a local named inside its own initializer** is bound to nothing yet, so it is no local a
+  pending task is bound to.
 
 ## Where the rules live
 

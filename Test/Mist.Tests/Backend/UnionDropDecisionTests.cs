@@ -1,9 +1,11 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -61,6 +63,34 @@ public sealed class UnionDropDecisionTests
         Assert.Equal("u.DropAtScopeExit()", DropInsertion.ScopeExitChain("u", new UnionType([f.Once, f.Token])));
         Assert.Equal("u.Drop()", DropInsertion.ScopeExitChain("u", new UnionType([f.Token, Text])));
         Assert.Equal("m?.Drop()", DropInsertion.ScopeExitChain("m", new UnionType([f.Token, f.Void])));
+    }
+
+    [Fact]
+    public void AUnionOwesAReleaseAtScopeExitWhenAMemberIsLinearOrRelevant()
+    {
+        var item = new TypeParameter("T", 0, new Scope(null), null);
+        item.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
+
+        Assert.True(DropInsertion.Releases(new UnionType([f.Token, Text])));
+        Assert.True(DropInsertion.Releases(new UnionType([f.Once, f.Token])));
+        Assert.True(DropInsertion.Releases(new UnionType([item, f.Void])));
+        Assert.False(DropInsertion.Releases(new UnionType([f.Once, Text])));
+        Assert.False(DropInsertion.Releases(new UnionType([Text, f.Void])));
+    }
+
+    [Fact]
+    public void ACalleeLeavesAFrozenOrBorrowedUnionParameterToItsCaller()
+    {
+        var owned = LifetimeFragments.Owned("o", f.Optional(f.Token));
+        var method = f.Function(
+            "Peek",
+            HandBuiltModel.Block(),
+            LifetimeFragments.Owned("a", f.Optional(f.Token), OwnershipKind.Frozen),
+            LifetimeFragments.Owned("b", f.Optional(f.Token), OwnershipKind.Borrowed),
+            LifetimeFragments.Owned("c", f.TokenOrText, OwnershipKind.Frozen),
+            owned);
+
+        Assert.Equal([(owned, LifetimeRelease.AtExit)], DropInsertion.ReleasedParameters(method, method.Body!, LifetimePlan.Empty));
     }
 
     [Fact]

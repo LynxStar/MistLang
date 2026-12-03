@@ -402,7 +402,9 @@ internal static partial class DropInsertion
     /// </summary>
     internal static bool DropsAtScopeExit(IMistType type)
     {
-        return OwnedTypes.Substructural(type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
+        return UnionMembers.Of(type) is { } members
+            ? members.Any(DropsAtScopeExit)
+            : OwnedTypes.DisciplineOf(type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
     }
 
     /// <summary>

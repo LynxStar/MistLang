@@ -54,7 +54,7 @@ internal sealed class TypeSlotBuilder
 
         if(slotDecl.ConstraintClause is { } bound)
         {
-            constraintResolver.ResolveConstraintList(bound, slot.ConstraintsList, slotScope);
+            constraintResolver.ResolveConstraintList(bound, slot, slotScope);
         }
 
         constraintResolver.Resolve(slotDecl.Group0?.SlotWhereConstraints ?? default, slot.TypeParametersList, slotScope);

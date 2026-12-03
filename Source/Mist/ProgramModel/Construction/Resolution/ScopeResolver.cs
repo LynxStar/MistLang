@@ -117,6 +117,7 @@ internal sealed partial class ScopeResolver
             return ErrorType.Instance;
         }
 
+        context.ProgramModel.CompositeApplications.Record(CompositeKind.Function, typeArguments, node, scope);
         return context.ProgramModel.TypeInterner.GetOrCreateFunctionType(
             [.. typeArguments.Take(typeArguments.Count - 1)], typeArguments[^1]);
     }
@@ -316,8 +317,9 @@ internal sealed partial class ScopeResolver
         {
             var typeArgs = BindPack(baseType, written, node);
 
-            if(AsFunctionType(baseType, typeArgs) is { } functionType)
+            if(AsFunctionType(baseType, typeArgs) is FunctionType functionType)
             {
+                context.ProgramModel.CompositeApplications.Record(CompositeKind.Function, [.. functionType.ParameterTypes, functionType.ReturnType], node, scope);
                 return functionType;
             }
 

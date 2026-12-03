@@ -64,6 +64,7 @@ public sealed class UsesTableCallSeamTests
         var handed = u.At(invoke(UsesFragments.Ref(e), u.F.Engine));
 
         Assert.Equal([RowReason.Shared], UsesFragments.Refused(handed));
+        Assert.Same(u.F.Engine, Assert.IsType<Parameter>(ReportFactFragments.Subject(handed)).Type);
         Assert.Empty(UsesFragments.Uses(handed));
         Assert.Empty(UsesFragments.Refused(u.At(invoke(HandBuiltModel.Literal(u.F.Int32, 1L), u.F.Int32))));
     }
@@ -124,6 +125,7 @@ public sealed class UsesTableCallSeamTests
 
         Assert.Equal([RowReason.PendingTaskEscapes], UsesFragments.Refused(byRef));
         _ = Assert.IsType<LocalReferenceExpression>(Assert.Single(Assert.Single(byRef).Refused).At);
+        Assert.Equal(new Place(g), ReportFactFragments.Subject(byRef));
         Assert.Empty(UsesFragments.Uses(byRef));
         Assert.Equal([RowReason.PendingTaskEscapes], UsesFragments.Refused(passed("out", t)));
         Assert.Equal([RowReason.PendingTaskEscapes], UsesFragments.Refused(passed("readonly ref", t)));

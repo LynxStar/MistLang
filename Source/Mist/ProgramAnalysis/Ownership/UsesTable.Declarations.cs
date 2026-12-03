@@ -44,14 +44,14 @@ internal static partial class UsesTable
             && OwnedTypes.DisciplineOf(name.Type) is not (SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine);
     }
 
-    private static bool AliasesPendingTask(Expression named, BodyView view)
+    private static Place? LenderOf(Expression named, BodyView view)
     {
-        return Operands.Unwrapped(named) is LocalReferenceExpression { Local: var local } && HoldsPendingTask(local, named, view);
+        return Operands.Unwrapped(named) is LocalReferenceExpression { Local: var local } ? PendingLender(local, named, view) : null;
     }
 
     // A local named inside its own initializer is bound to nothing yet. Asking what that initializer granted would
     // ask the row that is naming the local again, so the answer there is given without reading the initializer.
-    private static bool HoldsPendingTask(LocalVariable local, object at, BodyView view)
+    private static Place? PendingLender(LocalVariable local, object at, BodyView view)
     {
         var initializer = (view.DeclarationOf(local) as LocalDeclarationStatement)?.Initializer;
 
@@ -59,11 +59,11 @@ internal static partial class UsesTable
         {
             if(ReferenceEquals(inside, initializer))
             {
-                return false;
+                return null;
             }
         }
 
-        return BindsPendingTask(local, view);
+        return Lender(local, view);
     }
 
     private static bool NamesOwnedLocation(Stands value, Expression named, BodyView view)
@@ -76,9 +76,9 @@ internal static partial class UsesTable
         return place.Root is LocalVariable or Installed || ReferenceEquals(place.Root, BodyView.ThisRoot);
     }
 
-    private static Call RefusedAt(RowReason reason, object at, params Place[] starts)
+    private static Call RefusedAt(RowReason reason, object at, object? subject, params Place[] starts)
     {
-        return new Call { Starts = [.. starts], Refused = [new RowRefusal(reason, at)] };
+        return new Call { Starts = [.. starts], Refused = [new RowRefusal(reason, at, subject)] };
     }
 
     private static ImmutableArray<Call> Declaring(LocalDeclarationStatement node, BodyView view)
@@ -89,7 +89,7 @@ internal static partial class UsesTable
         if(node.Initializer is not { } initializer)
         {
             return view.IsOwnedValue(local.Type) && Lends(view.HolderOf(place)) is not null
-                ? [RefusedAt(RowReason.LeaseOfUnownedValue, node, place)]
+                ? [RefusedAt(RowReason.LeaseOfUnownedValue, node, local, place)]
                 : [new Call { Starts = [place] }];
         }
 
@@ -104,14 +104,14 @@ internal static partial class UsesTable
 
     private static Call? Aliasing(LocalVariable local, Place place, Stands value, Expression initializer, BodyView view)
     {
-        if(AliasesPendingTask(initializer, view))
+        if(LenderOf(initializer, view) is { } lender)
         {
-            return RefusedAt(RowReason.PendingTaskEscapes, initializer, place);
+            return RefusedAt(RowReason.PendingTaskEscapes, initializer, lender, place);
         }
 
         if(!local.IsReadonly && NamesOwnedLocation(value, initializer, view))
         {
-            return RefusedAt(RowReason.PassedByRef, initializer, place);
+            return RefusedAt(RowReason.PassedByRef, initializer, local, place);
         }
 
         return view.IsOwnedValue(local.Type)
@@ -126,7 +126,7 @@ internal static partial class UsesTable
         if(!view.IsOwnedValue(local.Type))
         {
             return owned && local.Type is not ErrorType && !OwnedTypes.IsOwnedType(local.Type, view.Clones)
-                ? [RefusedAt(RowReason.Shared, from, place)]
+                ? [RefusedAt(RowReason.Shared, from, local, place)]
                 : Takes.After([value], new Call { Uses = owned ? [] : Takes.By(value, UseAction.Read, from, view), Starts = [place] });
         }
 
@@ -143,7 +143,7 @@ internal static partial class UsesTable
         var unowned = value.As != StandsAs.Nothing && (value.As != StandsAs.Places || value.Places.Any(lender => !IsHeldByAName(lender)));
 
         return unowned && !HeldInPlace(local.Type)
-            ? [RefusedAt(RowReason.LeaseOfUnownedValue, from, place)]
+            ? [RefusedAt(RowReason.LeaseOfUnownedValue, from, local, place)]
             : Takes.After([value], new Call { Uses = Takes.By(value, grant, from, view, local), Starts = [place] });
     }
 
@@ -203,9 +203,9 @@ internal static partial class UsesTable
     {
         var value = Operand(returned, view);
         var owned = HandsOwned(value, returned, view);
-        var call = result.IsRef && AliasesPendingTask(returned, view) ? RefusedAt(RowReason.PendingTaskEscapes, returned)
-            : result.IsRef && NamesOwnedLocation(value, returned, view) ? RefusedAt(RowReason.PassedByRef, returned)
-            : owned && result.Type is { } target and not ErrorType && !OwnedTypes.IsOwnedType(target, view.Clones) ? RefusedAt(RowReason.Shared, returned)
+        var call = result.IsRef && LenderOf(returned, view) is { } lender ? RefusedAt(RowReason.PendingTaskEscapes, returned, lender)
+            : result.IsRef && NamesOwnedLocation(value, returned, view) ? RefusedAt(RowReason.PassedByRef, returned, result.Type)
+            : owned && result.Type is { } target and not ErrorType && !OwnedTypes.IsOwnedType(target, view.Clones) ? RefusedAt(RowReason.Shared, returned, target)
             : new Call { Uses = result.IsRef ? [] : Takes.By(value, UseAction.Move, returned, view) };
 
         return Takes.After([value], call);

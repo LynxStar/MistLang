@@ -56,7 +56,7 @@ internal static partial class UsesTable
         return
         [
             .. Shares(value, full, stored, view)
-                ? [RefusedAt(RowReason.Shared, full)]
+                ? [RefusedAt(RowReason.Shared, full, view.Initializes)]
                 : Running([value], new Call { Uses = Takes.By(value, UseAction.Move, full, view) }),
             .. Finished(full, view),
         ];

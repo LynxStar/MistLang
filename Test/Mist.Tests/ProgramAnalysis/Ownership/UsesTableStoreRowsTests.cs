@@ -158,6 +158,7 @@ public sealed class UsesTableStoreRowsTests
 
         Assert.Equal(["!PendingTaskEscapes"], StatementUsesFragments.Told(refilled));
         Assert.Same(replaced.Slot, Assert.Single(refilled.Refused).At);
+        Assert.Equal(new Place(g), Assert.Single(refilled.Refused).Subject);
         Assert.Equal(["!PendingTaskEscapes"], StatementUsesFragments.Told(emptied));
         Assert.Same(taken.Slot, Assert.Single(emptied.Refused).At);
     }
@@ -175,6 +176,7 @@ public sealed class UsesTableStoreRowsTests
         Assert.Equal([["!Shared"]], f.Told(kept));
         Assert.Equal([["!Shared"]], f.Told(Assign(element, UsesFragments.Ref(a))));
         Assert.Same(plain.Value, Assert.Single(Assert.Single(f.At(plain)).Refused).At);
+        Assert.Same(u.Seen, ReportFactFragments.Subject(f.At(seen)));
     }
 
     [Fact]

@@ -65,18 +65,18 @@ internal static partial class UsesTable
             take(Pass(argument, stands, member, view));
         }
 
-        uses.AddRange(ContextArguments(ReadAt(signature, member, at), at, view));
+        uses.AddRange(ContextArguments(ReadAt(signature, member, at), at, view, member));
 
-        if(pending && hold is null && uses.Exists(use => OwnershipTable.Granted(use.Action) is not null))
+        if(pending && hold is null && uses.FindIndex(use => OwnershipTable.Granted(use.Action) is not null) is var lent and >= 0)
         {
-            refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, at));
+            refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, at, uses[lent].Place));
         }
 
         var yielded = result is { } made && view.IsOwnedValue(made.Type) ? made : (CallResult?)null;
 
         if(yielded is { } owned && ForeignMembers.Is(member) && !ForeignMembers.SuppliesContract(member as Method) && !ClrBoundary.OwnsResult(member, owned.Type, view.Clones))
         {
-            refused.Add(new RowRefusal(RowReason.ClrResultUnproven, at));
+            refused.Add(new RowRefusal(RowReason.ClrResultUnproven, at, member));
         }
 
         return Takes.After(operands, new Call
@@ -123,6 +123,11 @@ internal static partial class UsesTable
 
     internal static bool BindsPendingTask(LocalVariable local, BodyView view)
     {
+        return Lender(local, view) is not null;
+    }
+
+    private static Place? Lender(LocalVariable local, BodyView view)
+    {
         var bound = (view.DeclarationOf(local) as LocalDeclarationStatement)?.Initializer;
         IEnumerable<Expression> tasks = bound switch
         {
@@ -131,7 +136,7 @@ internal static partial class UsesTable
             _ => [],
         };
 
-        return tasks.SelectMany(task => Of(Ran(task), view)).Any(made => made.Uses.Any(use => ReferenceEquals(use.Until, local)));
+        return tasks.SelectMany(task => Of(Ran(task), view)).SelectMany(made => made.Uses).Where(use => ReferenceEquals(use.Until, local)).Select(use => (Place?)use.Place).FirstOrDefault();
     }
 
     private static FlowStep Ran(Expression node)
@@ -165,7 +170,7 @@ internal static partial class UsesTable
         {
             if(ReturnsReference(member))
             {
-                return Refuse(RowReason.PassedByRef, receiver.At);
+                return Refuse(RowReason.PassedByRef, receiver.At, member);
             }
 
             if(!RunsInPlace(receiver.Type))
@@ -173,14 +178,14 @@ internal static partial class UsesTable
                 return ([], null);
             }
 
-            return (Takes.Location(stands, RunOn(!CannotChange(member, signature), pending), receiver.At, view, role: UseRole.Receiver), null);
+            return (For(Takes.Location(stands, RunOn(!CannotChange(member, signature), pending), receiver.At, view, role: UseRole.Receiver), member), null);
         }
 
         var level = Consumes(member, receiver.Type) ? ThisTier.Owned : signature.Level;
 
         return level == ThisTier.None
-            ? Refuse(ForeignMembers.Is(member) ? RowReason.ClrMemberOnOwnedValue : RowReason.Shared, receiver.At)
-            : (Takes.By(stands, OwnershipTable.Receiver(level), receiver.At, view, role: UseRole.Receiver), null);
+            ? Refuse(ForeignMembers.Is(member) ? RowReason.ClrMemberOnOwnedValue : RowReason.Shared, receiver.At, member)
+            : (For(Takes.By(stands, OwnershipTable.Receiver(level), receiver.At, view, role: UseRole.Receiver), member), null);
     }
 
     private static UseAction RunOn(bool changes, bool pending)
@@ -198,9 +203,9 @@ internal static partial class UsesTable
     {
         var (value, parameter) = (argument.Value, argument.Parameter);
 
-        if(parameter.Modifier.IsRef && AliasesPendingTask(value, view))
+        if(parameter.Modifier.IsRef && LenderOf(value, view) is { } lender)
         {
-            return Refuse(RowReason.PendingTaskEscapes, value);
+            return Refuse(RowReason.PendingTaskEscapes, value, lender);
         }
 
         if(stands.As == StandsAs.Copy)
@@ -211,8 +216,8 @@ internal static partial class UsesTable
             }
 
             return ReturnsReference(member)
-                ? Refuse(RowReason.PassedByRef, value)
-                : (Takes.Location(stands, parameter.Modifier.IsReadonly ? UseAction.LiveView : UseAction.Borrow, value, view), null);
+                ? Refuse(RowReason.PassedByRef, value, parameter)
+                : (For(Takes.Location(stands, parameter.Modifier.IsReadonly ? UseAction.LiveView : UseAction.Borrow, value, view), parameter), null);
         }
 
         if(stands.Places.IsEmpty)
@@ -222,39 +227,44 @@ internal static partial class UsesTable
 
         if(!ForeignMembers.Moves(value, view.Clones))
         {
-            return (Takes.By(stands, parameter.Modifier is { IsRef: true, IsReadonly: false } ? UseAction.SlotBorrow : UseAction.Read, value, view), null);
+            return (For(Takes.By(stands, parameter.Modifier is { IsRef: true, IsReadonly: false } ? UseAction.SlotBorrow : UseAction.Read, value, view), parameter), null);
         }
 
         var foreign = ForeignMembers.Is(member);
 
         if(!foreign && !OwnedTypes.IsOwnedType(parameter.Type, view.Clones))
         {
-            return Refuse(RowReason.Shared, value);
+            return Refuse(RowReason.Shared, value, parameter);
         }
 
         var taken = ForeignMembers.Taken(parameter, member, value, view.Clones, argument.WrittenRef);
 
         if(Levels.OfArgument(taken) is not { } action)
         {
-            return Refuse(taken is { IsRef: true, Ownership: OwnershipKind.Unrestricted } ? RowReason.PassedByRef : RowReason.Shared, value);
+            return Refuse(taken is { IsRef: true, Ownership: OwnershipKind.Unrestricted } ? RowReason.PassedByRef : RowReason.Shared, value, parameter);
         }
 
         if(foreign && action == UseAction.Move && Operands.Selected(value).Any(leaf => ClrBoundary.Obligation(leaf.Type)))
         {
-            return Refuse(RowReason.ObligationPassedToClr, value);
+            return Refuse(RowReason.ObligationPassedToClr, value, new Passed(member, parameter));
         }
 
         if(action == UseAction.SlotBorrow && (stands.As == StandsAs.Temporary || stands.Places.Contains(BodyView.ThisPlace)))
         {
-            return Refuse(RowReason.NotAnOwningSlot, value);
+            return Refuse(RowReason.NotAnOwningSlot, value, parameter);
         }
 
-        return (Takes.By(stands, action, value, view), null);
+        return (For(Takes.By(stands, action, value, view), parameter), null);
     }
 
-    private static (ImmutableArray<Use> Uses, RowRefusal? Refused) Refuse(RowReason reason, object at)
+    private static (ImmutableArray<Use> Uses, RowRefusal? Refused) Refuse(RowReason reason, object at, object? subject)
     {
-        return ([], new RowRefusal(reason, at));
+        return ([], new RowRefusal(reason, at, subject));
+    }
+
+    private static ImmutableArray<Use> For(ImmutableArray<Use> uses, object? made)
+    {
+        return [.. uses.Select(use => use with { For = made })];
     }
 
     private static bool ReturnsReference(object? member)

@@ -99,6 +99,7 @@ public sealed class UsesTableDeclarationRowsTests
         Assert.Equal([RowReason.LeaseOfUnownedValue], UsesFragments.Refused(fresh));
         Assert.Equal([RowReason.LeaseOfUnownedValue], UsesFragments.Refused(inside));
         Assert.Equal([RowReason.LeaseOfUnownedValue], UsesFragments.Refused(bare));
+        Assert.Equal(["f", "i", "b"], new[] { fresh, inside, bare }.Select(refused => Assert.IsType<LocalVariable>(ReportFactFragments.Subject(refused)).Name));
         Assert.Equal([["+f", "!LeaseOfUnownedValue"], ["tmp:End"]], StatementUsesFragments.Told(fresh));
         Assert.Equal([["+v", "!LeaseOfUnownedValue"]], StatementUsesFragments.Told(absent));
         Assert.Empty(UsesFragments.Refused(unassigned));
@@ -127,6 +128,7 @@ public sealed class UsesTableDeclarationRowsTests
         var shared = s.Declared(StatementUsesFragments.Declare(u.Local("o", u.Top), UsesFragments.Ref(e)));
 
         Assert.Equal([RowReason.Shared], UsesFragments.Refused(shared));
+        Assert.Equal("o", Assert.IsType<LocalVariable>(ReportFactFragments.Subject(shared)).Name);
         Assert.Empty(UsesFragments.Uses(shared));
     }
 
@@ -144,6 +146,7 @@ public sealed class UsesTableDeclarationRowsTests
 
         Assert.Equal([RowReason.PassedByRef], UsesFragments.Refused(whole));
         Assert.Equal([RowReason.PassedByRef], UsesFragments.Refused(part));
+        Assert.Equal("r", Assert.IsType<LocalVariable>(ReportFactFragments.Subject(whole)).Name);
         Assert.Empty(UsesFragments.Uses([.. whole, .. part]));
         Assert.Equal(["g.V:LiveView", "+v"], StatementUsesFragments.Told(made));
         Assert.Same(viewing, Assert.Single(made.Uses).Until);
@@ -168,6 +171,7 @@ public sealed class UsesTableDeclarationRowsTests
         Assert.Same(t, Assert.Single(held[1].Uses).Until);
         Assert.Equal([["+s"]], StatementUsesFragments.Told(s.Declared(idle, body)));
         Assert.Equal([RowReason.PendingTaskEscapes], UsesFragments.Refused(s.Declared(aliased, body)));
+        Assert.Equal(new Place(g), ReportFactFragments.Subject(s.Declared(aliased, body)));
         Assert.Equal([["t:Read", "+c"]], StatementUsesFragments.Told(s.Declared(copied, body)));
     }
 

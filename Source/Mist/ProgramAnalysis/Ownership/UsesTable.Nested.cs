@@ -82,7 +82,7 @@ internal static partial class UsesTable
 
         if(hold is null && held.Count > 0)
         {
-            refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, node));
+            refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, node, held[0].Place));
         }
 
         ImmutableArray<Use> granted = node.IsLift ? [.. held.GroupBy(use => use.Place).Select(asked => asked.MaxBy(use => use.Action))] : [.. held];
@@ -116,11 +116,11 @@ internal static partial class UsesTable
             }
         }
 
-        uses.AddRange(ContextArguments(signature, node, view).Select(use => use with { Until = until }));
+        uses.AddRange(ContextArguments(signature, node, view, node).Select(use => use with { Until = until }));
 
         if(hold is null && uses.Count > 0)
         {
-            refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, node));
+            refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, node, uses[0].Place));
         }
 
         ImmutableArray<Place> made = view.IsOwnedValue(node.Type) ? [new Place(node)] : [];
@@ -140,11 +140,11 @@ internal static partial class UsesTable
 
         if(receiver is not null && view.IsOwnedValue(receiver.Type) && written.As is StandsAs.Places or StandsAs.Temporary)
         {
-            refused.Add(new RowRefusal(RowReason.Captured, receiver));
+            refused.Add(new RowRefusal(RowReason.Captured, receiver, written.Places[0].Root));
         }
-        else if(receiver is not null && AliasesPendingTask(receiver, view))
+        else if(receiver is not null && LenderOf(receiver, view) is { } lender)
         {
-            refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, receiver));
+            refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, receiver, lender));
         }
 
         foreach(var method in candidates)
@@ -195,9 +195,9 @@ internal static partial class UsesTable
     {
         var root = of is Place place ? place.Root : of;
 
-        if(byFunction && root is LocalVariable task && HoldsPendingTask(task, at, view))
+        if(byFunction && root is LocalVariable task && PendingLender(task, at, view) is { } lender)
         {
-            return [new RowRefusal(RowReason.PendingTaskEscapes, at, root)];
+            return [new RowRefusal(RowReason.PendingTaskEscapes, at, lender)];
         }
 
         return IsEnclosing(new Place(root), view) ? [new RowRefusal(RowReason.Captured, at, root)] : [];

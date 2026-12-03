@@ -97,7 +97,7 @@ public sealed class BodyCheckRowsTests
         Assert.Equal((read, UseAction.Move), (Assert.Single(stored.Uses).Refusal.Use.At, stored.Uses[0].Refusal.Use.Action));
         Assert.Empty(made.Uses);
         Assert.Empty(made.Rows);
-        Assert.Equal((RowReason.Shared, shared), (Assert.Single(kept.Rows).Refusal.Reason, kept.Rows[0].Refusal.At));
+        Assert.Equal((RowReason.Shared, shared, u.Seen), (Assert.Single(kept.Rows).Refusal.Reason, kept.Rows[0].Refusal.At, kept.Rows[0].Refusal.Subject));
     }
 
     [Fact]

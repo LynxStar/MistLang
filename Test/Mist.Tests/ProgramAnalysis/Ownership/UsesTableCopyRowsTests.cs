@@ -130,6 +130,7 @@ public sealed class UsesTableCopyRowsTests
         var tested = new CastExpression(HandBuiltModel.Node(), UsesFragments.Ref(u.Local("t", u.F.Engine)), u.Top, [], u.Top) { IsConditional = true };
 
         Assert.Equal([RowReason.Shared], UsesFragments.Refused(u.At(shared)));
+        Assert.Same(u.Top, ReportFactFragments.Subject(u.At(shared)));
         Assert.Equal("Nothing", u.Stood(shared));
         Assert.Equal([RowReason.Shared], UsesFragments.Refused(u.At(tested)));
         Assert.Equal(["t:Read"], UsesFragments.Uses(u.At(tested)));
@@ -271,12 +272,14 @@ public sealed class UsesTableCopyRowsTests
     public void APendingCallThatLendsAndIsHeldByNothingIsRefused()
     {
         var keep = u.Static("Keep", u.F.Int32, new Parameter("p", u.Pending));
-        var lending = UsesFragments.Call(u.Method(u.Gauge, "Poll", u.Pending, ThisTier.Frozen), UsesFragments.Ref(u.Local("g", u.Gauge)));
+        var g = u.Local("g", u.Gauge);
+        var lending = UsesFragments.Call(u.Method(u.Gauge, "Poll", u.Pending, ThisTier.Frozen), UsesFragments.Ref(g));
         var idle = UsesFragments.Call(u.Static("Sleep", u.Pending), null);
 
         var escaped = u.At(lending, UsesFragments.Call(keep, null, lending));
 
         Assert.Equal([RowReason.PendingTaskEscapes], UsesFragments.Refused(escaped));
+        Assert.Equal(new Place(g), ReportFactFragments.Subject(escaped));
         Assert.Equal(["g:Freeze"], UsesFragments.Uses(escaped));
         Assert.Empty(UsesFragments.Refused(u.At(idle, UsesFragments.Call(keep, null, idle))));
     }

@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -28,6 +29,19 @@ public sealed class OwnershipReportsTests
         var missing = Assert.Throws<NotSupportedException>(report);
 
         Assert.Contains(descriptor, missing.Message, StringComparison.Ordinal);
+    }
+
+    private static void Unreported(Action report, string closest)
+    {
+        var missing = Assert.Throws<NotSupportedException>(report);
+
+        Assert.Contains("no descriptor in the catalogue", missing.Message, StringComparison.Ordinal);
+        Assert.Contains(closest, missing.Message, StringComparison.Ordinal);
+    }
+
+    private Method Member(string name, params Parameter[] parameters)
+    {
+        return new Method(name, r.Gauge, [.. parameters], default);
     }
 
     private static Refusal Beside(Use later, Use earlier)
@@ -66,29 +80,49 @@ public sealed class OwnershipReportsTests
     }
 
     [Fact]
-    public void AReceiverRefusedByItsHoldersTierIsThisTierInsufficientWhoseMemberNoFindingCarries()
+    public void AReceiverRefusedByItsHoldersTierIsThisTierMismatchNamingTheMemberAndTheLevelItNeeds()
     {
         var f = r.Local("f", Holder.Frozen);
+        var at = Ref(f, 5);
+        var found = Single(new Refusal(Use(new Place(f), UseAction.Borrow, at, Holder.Frozen, UseRole.Receiver, Member("Tune")), Holder: Holder.Frozen), r.View());
 
-        Pinned(() => Single(new Refusal(Use(new Place(f), UseAction.Borrow, Ref(f), Holder.Frozen, UseRole.Receiver), Holder: Holder.Frozen), r.View()), nameof(D.ThisTierInsufficient));
+        Assert.Same(D.ThisTierMismatch, found.Descriptor);
+        Assert.Same(at.Node, found.At);
+        Assert.Equal(["Tune", "borrowed", "f", "frozen"], Args(found));
+        Pinned(() => Single(new Refusal(Use(new Place(f), UseAction.Borrow, at, Holder.Frozen, UseRole.Receiver), Holder: Holder.Frozen), r.View()), nameof(D.ThisTierMismatch));
     }
 
     [Fact]
-    public void AReceiverThatWouldConsumeAnInstalledValueIsStillThisTierInsufficient()
+    public void AReceiverThatWouldConsumeAnInstalledValueIsStillThisTierMismatch()
     {
         var c = r.Local("c", Holder.Borrowed);
         var scope = new WithBlockStatement(Ref(g), HandBuiltModel.Block(), c);
         r.Declares(scope, c);
+        var found = Single(new Refusal(Use(new Place(c), UseAction.Move, scope.Value, Holder.Borrowed, UseRole.Receiver, Member("Drop")), Holder: Holder.Borrowed), r.View());
 
-        Pinned(() => Single(new Refusal(Use(new Place(c), UseAction.Move, scope.Value, Holder.Borrowed, UseRole.Receiver), Holder: Holder.Borrowed), r.View()), nameof(D.ThisTierInsufficient));
+        Assert.Same(D.ThisTierMismatch, found.Descriptor);
+        Assert.Equal(["Drop", "owned", "c", "borrowed"], Args(found));
     }
 
     [Fact]
-    public void AnOperandLentBelowWhatItsParameterNeedsIsIncompatibleLendWhoseParameterNoFindingCarries()
+    public void AnOperandLentBelowWhatItsParameterNeedsIsIncompatibleLendNamingTheParameter()
     {
         var f = r.Local("f", Holder.Frozen);
+        var at = Ref(f, 6);
+        var found = Single(new Refusal(Use(new Place(f), UseAction.Borrow, at, Holder.Frozen, made: new Parameter("p", r.Gauge)), Holder: Holder.Frozen), r.View());
 
-        Pinned(() => Single(new Refusal(Use(new Place(f), UseAction.Borrow, Ref(f), Holder.Frozen), Holder: Holder.Frozen), r.View()), nameof(D.IncompatibleLend));
+        Assert.Same(D.IncompatibleLend, found.Descriptor);
+        Assert.Same(at.Node, found.At);
+        Assert.Equal(["frozen", "'f'", "borrowed", "p"], Args(found));
+        Pinned(() => Single(new Refusal(Use(new Place(f), UseAction.Borrow, at, Holder.Frozen), Holder: Holder.Frozen), r.View()), nameof(D.IncompatibleLend));
+    }
+
+    [Fact]
+    public void AUseOfThisItsWrittenLevelDoesNotAllowIsThisTierInsufficientWhoseMemberNoFindingCarries()
+    {
+        var self = new ThisExpression(HandBuiltModel.Node(9), r.Gauge);
+
+        Pinned(() => Single(new Refusal(Use(BodyView.ThisPlace, UseAction.Borrow, self, Holder.Frozen, made: new Parameter("p", r.Gauge)), Holder: Holder.Frozen), r.View()), nameof(D.ThisTierInsufficient));
     }
 
     [Fact]
@@ -113,11 +147,21 @@ public sealed class OwnershipReportsTests
     }
 
     [Fact]
-    public void AMoveFromALeaseNameIsLentReferenceEscapesWhoseDestinationNoFindingCarries()
+    public void AMoveFromALeaseNameIsLentReferenceEscapesNamingWhereItWouldGo()
     {
         var b = r.Local("b", Holder.Borrowed);
+        var passed = Ref(b, 14);
+        var returned = Ref(b, 15);
+        var kept = Ref(b, 16);
+        r.Takes(new ReturnStatement(returned, r.Gauge), returned);
+        r.Takes(HandBuiltModel.Block(), kept);
+        var found = Single(new Refusal(Use(new Place(b), UseAction.Move, passed, Holder.Borrowed, made: new Parameter("sink", r.Gauge)), Holder: Holder.Borrowed), r.View());
 
-        Pinned(() => Single(new Refusal(Use(new Place(b), UseAction.Move, Ref(b), Holder.Borrowed), Holder: Holder.Borrowed), r.View()), nameof(D.LentReferenceEscapes));
+        Assert.Same(D.LentReferenceEscapes, found.Descriptor);
+        Assert.Same(passed.Node, found.At);
+        Assert.Equal(["pass", "borrowed", "b", "to parameter 'sink'"], Args(found));
+        Assert.Equal(["return", "borrowed", "b", "from this member"], Args(Single(new Refusal(Use(new Place(b), UseAction.Move, returned, Holder.Borrowed), Holder: Holder.Borrowed), r.View())));
+        Pinned(() => Single(new Refusal(Use(new Place(b), UseAction.Move, kept, Holder.Borrowed), Holder: Holder.Borrowed), r.View()), nameof(D.LentReferenceEscapes));
     }
 
     [Fact]
@@ -192,10 +236,12 @@ public sealed class OwnershipReportsTests
     }
 
     [Fact]
-    public void AChangingContextReadUnderAFrozenInstallationIsNotInstalledValueConsumed()
+    public void AChangingContextReadUnderAFrozenInstallationIsNotInstalledValueConsumedAndHasNoDescriptor()
     {
         var installed = new Installed(new WithBlockStatement(Ref(g), HandBuiltModel.Block()), Holder.Frozen);
+        var read = new ReadThrough(r.Gauge, Member("Tune"));
 
+        Unreported(() => Single(new Refusal(Use(new Place(installed), UseAction.Borrow, gRef, Holder.Frozen, UseRole.Installed, read), Holder: Holder.Frozen), r.View()), nameof(D.IncompatibleLend));
         Pinned(() => Single(new Refusal(Use(new Place(installed), UseAction.Borrow, gRef, Holder.Frozen, UseRole.Installed), Holder: Holder.Frozen), r.View()), nameof(D.IncompatibleLend));
     }
 
@@ -310,21 +356,43 @@ public sealed class OwnershipReportsTests
     }
 
     [Fact]
-    public void AContextReadRefusedByAGrantNamesAContextTypeAndMemberNoFindingCarries()
+    public void AContextReadRefusedByAGrantOrAMoveHasNoDescriptorThatNamesItsContextTypeAndMember()
     {
         var conn = r.Local("conn", Holder.Borrowed);
         var scope = new WithBlockStatement(Ref(g), HandBuiltModel.Block(), conn);
-        var read = new Use(new Place(conn), Holder.Borrowed, UseAction.Borrow, gRef, Role: UseRole.Installed);
+        var read = new Use(new Place(conn), Holder.Borrowed, UseAction.Borrow, gRef, Role: UseRole.Installed, For: new ReadThrough(r.Gauge, Member("Tune")));
         r.Declares(scope, conn);
 
-        Pinned(() => Single(new Refusal(read, Lent: new Grant(new Place(conn), Holder.Frozen, g, gRef)), r.View()), nameof(D.LeaseViolation));
-        Pinned(() => Single(new Refusal(read, Moved: new Place(conn)), r.View()), nameof(D.UseAfterMove));
+        Unreported(() => Single(new Refusal(read, Lent: new Grant(new Place(conn), Holder.Frozen, g, gRef)), r.View()), nameof(D.LeaseViolation));
+        Unreported(() => Single(new Refusal(read, Moved: new Place(conn)), r.View()), nameof(D.UseAfterMove));
     }
 
     [Fact]
-    public void AnOwnedValueSharedIsMist0486WhoseDestinationNoFindingCarries()
+    public void AnInstallationRefusedByAGrantIsALeaseViolationOfTheValueItInstalls()
     {
-        Pinned(() => Single(new RowRefusal(RowReason.Shared, gRef), r.View()), nameof(D.OwnedValueInNonOwningField));
+        var installing = new Use(new Place(g), Holder.Owner, UseAction.Freeze, gRef, Role: UseRole.Installed);
+        var found = Single(new Refusal(installing, Lent: new Grant(new Place(g), Holder.Borrowed, g, gRef)), r.View());
+
+        Assert.Same(D.LeaseViolation, found.Descriptor);
+        Assert.Equal(["g", "freeze", "borrowed"], Args(found));
+    }
+
+    [Fact]
+    public void AnOwnedValueSharedWithAFieldIsMist0486NamingTheField()
+    {
+        var field = new Field("Kept", r.Gauge, OwnershipKind.Unrestricted, default);
+        var found = Single(new RowRefusal(RowReason.Shared, gRef, field), r.View());
+
+        Assert.Same(D.OwnedValueInNonOwningField, found.Descriptor);
+        Assert.Same(gRef.Node, found.At);
+        Assert.Equal(["g", "Kept"], Args(found));
+    }
+
+    [Fact]
+    public void AnOwnedValueSharedWithADestinationThatIsNoFieldHasNoDescriptor()
+    {
+        Unreported(() => Single(new RowRefusal(RowReason.Shared, gRef, new Parameter("p", r.Gauge)), r.View()), nameof(D.OwnedValueInNonOwningField));
+        Unreported(() => Single(new RowRefusal(RowReason.Shared, gRef, r.Local("x")), r.View()), nameof(D.OwnedValueInNonOwningField));
     }
 
     [Fact]
@@ -413,15 +481,31 @@ public sealed class OwnershipReportsTests
     }
 
     [Fact]
-    public void ASlotBorrowOfNoOwningSlotIsNotAnOwningSlotWhoseReasonNoFindingCarries()
+    public void ASlotBorrowOfThisOrOfATemporaryIsNotAnOwningSlotSayingWhy()
     {
-        Pinned(() => Single(new RowRefusal(RowReason.NotAnOwningSlot, gRef), r.View()), nameof(D.NotAnOwningSlot));
+        var self = new ThisExpression(HandBuiltModel.Node(17), r.Gauge);
+        var made = HandBuiltModel.Literal(r.Gauge, 1L);
+        var swap = new Parameter("slot", r.Gauge);
+        var found = Single(new RowRefusal(RowReason.NotAnOwningSlot, self, swap), r.View());
+
+        Assert.Same(D.NotAnOwningSlot, found.Descriptor);
+        Assert.Same(self.Node, found.At);
+        Assert.Equal(["lend the slot of", "this", "'this' is no location of the member"], Args(found));
+        Assert.Equal(["lend the slot of", "the value of this expression", "a temporary is held in no location"], Args(Single(new RowRefusal(RowReason.NotAnOwningSlot, made, swap), r.View())));
     }
 
     [Fact]
-    public void ABareRefToAnOwnedLocationIsOwnedPassedByRefWhoseParameterNoFindingCarries()
+    public void ABareRefToAnOwnedLocationIsOwnedPassedByRefNamingTheParameter()
     {
-        Pinned(() => Single(new RowRefusal(RowReason.PassedByRef, gRef), r.View()), nameof(D.OwnedPassedByRef));
+        var engine = r.Local("engine", type: r.Engine);
+        var at = Ref(engine, 18);
+        var found = Single(new RowRefusal(RowReason.PassedByRef, at, new Parameter("p", r.Engine)), r.View());
+
+        Assert.Same(D.OwnedPassedByRef, found.Descriptor);
+        Assert.Same(at.Node, found.At);
+        Assert.Equal(["owned binding", "engine", "p"], Args(found));
+        Unreported(() => Single(new RowRefusal(RowReason.PassedByRef, at, engine), r.View()), nameof(D.OwnedPassedByRef));
+        Unreported(() => Single(new RowRefusal(RowReason.PassedByRef, gRef, new Parameter("p", r.Gauge)), r.View()), nameof(D.OwnedPassedByRef));
     }
 
     [Fact]
@@ -437,22 +521,68 @@ public sealed class OwnershipReportsTests
     }
 
     [Fact]
-    public void TheDotNetBoundaryReasonsNameAMemberNoFindingCarries()
+    public void ADotNetMemberOnAnOwnedValueNamesTheMemberAndTheValue()
     {
+        var found = Single(new RowRefusal(RowReason.ClrMemberOnOwnedValue, gRef, Member("ToText")), r.View());
+
+        Assert.Same(D.ClrMemberOnOwnedValue, found.Descriptor);
+        Assert.Same(gRef.Node, found.At);
+        Assert.Equal(["ToText", "'g'", "Gauge"], Args(found)[..3]);
         Pinned(() => Single(new RowRefusal(RowReason.ClrMemberOnOwnedValue, gRef), r.View()), nameof(D.ClrMemberOnOwnedValue));
-        Pinned(() => Single(new RowRefusal(RowReason.ObligationPassedToClr, gRef), r.View()), nameof(D.ObligationPassedToClr));
+    }
+
+    [Fact]
+    public void AnObligationPassedToDotNetNamesTheMemberAndTheParameter()
+    {
+        var k = r.Local("k", type: r.Ticket);
+        var at = Ref(k, 19);
+        var found = Single(new RowRefusal(RowReason.ObligationPassedToClr, at, new Passed(Member("Sink"), new Parameter("p", r.Ticket))), r.View());
+
+        Assert.Same(D.ObligationPassedToClr, found.Descriptor);
+        Assert.Same(at.Node, found.At);
+        Assert.Equal(["'k'", "linear", "Ticket", "p", "Sink"], Args(found));
+        Pinned(() => Single(new RowRefusal(RowReason.ObligationPassedToClr, at), r.View()), nameof(D.ObligationPassedToClr));
+    }
+
+    [Fact]
+    public void AnOwnedResultOfDotNetNamesTheMemberAndTheTypeTheCallYields()
+    {
+        var make = new Method("Make", r.Engine, [], default);
+        var loop = HandBuiltModel.Block();
+        var found = Single(new RowRefusal(RowReason.ClrResultUnproven, gRef, make), r.View());
+
+        Assert.Same(D.ClrResultUnproven, found.Descriptor);
+        Assert.Equal(["Make", "Gauge"], Args(found));
+        Assert.Equal(["Make", "Engine"], Args(Single(new RowRefusal(RowReason.ClrResultUnproven, loop, make), r.View())));
         Pinned(() => Single(new RowRefusal(RowReason.ClrResultUnproven, gRef), r.View()), nameof(D.ClrResultUnproven));
     }
 
     [Fact]
-    public void APendingTaskThatEscapesNamesALenderNoFindingCarries()
+    public void APendingTaskThatEscapesNamesWhatTakesItAndItsLender()
     {
+        var t = r.Local("t");
+        var passed = Ref(t, 20);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(21), [], gRef, null, false, r.Gauge);
+        var context = new Place(new Installed(r.Engine, Holder.Frozen));
+        r.Takes(UsesFragments.Call(Member("Keep", new Parameter("task", r.Gauge)), null, passed), passed);
+        var found = Single(new RowRefusal(RowReason.PendingTaskEscapes, passed, new Place(g)), r.View());
+
+        Assert.Same(D.PendingTaskEscapes, found.Descriptor);
+        Assert.Same(passed.Node, found.At);
+        Assert.Equal(["pass", "task 't'", "g", "(none)"], Args(found));
+        Assert.Equal(["capture", "a task it captures", "Engine", "The call reads that value from context"], Args(Single(new RowRefusal(RowReason.PendingTaskEscapes, lambda, context), r.View())));
         Pinned(() => Single(new RowRefusal(RowReason.PendingTaskEscapes, gRef), r.View()), nameof(D.PendingTaskEscapes));
     }
 
     [Fact]
-    public void ALeaseOfAValueNothingOwnsNamesALocalNoFindingCarries()
+    public void ALeaseOfAValueNothingOwnsNamesTheLocalAndItsTier()
     {
+        var b = r.Local("b", Holder.Borrowed);
+        var found = Single(new RowRefusal(RowReason.LeaseOfUnownedValue, gRef, b), r.View());
+
+        Assert.Same(D.LeaseOfUnownedValue, found.Descriptor);
+        Assert.Same(gRef.Node, found.At);
+        Assert.Equal(["borrowed", "b", "the value of this expression"], Args(found));
         Pinned(() => Single(new RowRefusal(RowReason.LeaseOfUnownedValue, gRef), r.View()), nameof(D.LeaseOfUnownedValue));
     }
 
@@ -490,6 +620,17 @@ public sealed class OwnershipReportsTests
             {
             }
         }
+    }
+
+    [Fact]
+    public void WhatAUseIsMadeForTakesNoPartInItsEquality()
+    {
+        var plain = Use(new Place(g), UseAction.Borrow, gRef);
+        var passed = Use(new Place(g), UseAction.Borrow, gRef, made: new Parameter("p", r.Gauge));
+
+        Assert.Equal(plain, passed);
+        Assert.Equal(plain.GetHashCode(), passed.GetHashCode());
+        Assert.NotEqual(plain, plain with { Until = g });
     }
 
     [Fact]

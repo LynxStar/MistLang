@@ -186,6 +186,7 @@ public sealed class UsesTableContextRowsTests
         var read = Assert.Single(Assert.Single(n.At(first, body)).Uses);
 
         Assert.Equal((new Place(c), UseAction.Freeze, UseRole.Installed, first, null), (read.Place, read.Action, read.Role, read.At, read.Until));
+        Assert.Equal(new ReadThrough(n.Conn, fetch), read.For);
         Assert.Equal(["d:Freeze"], UsesFragments.Uses(n.At(second, body)));
         Assert.Empty(UsesFragments.Uses(n.At(outside, body)));
     }
@@ -302,12 +303,14 @@ public sealed class UsesTableContextRowsTests
     {
         var trio = OwnedSlotFragments.Class("Trio", new MemberModifiers { IsOwned = true });
         _ = OwnedSlotFragments.Hold(trio, "A", Dropping("A", Holder.Frozen));
-        _ = OwnedSlotFragments.Hold(trio, "B", Dropping("B", Holder.Borrowed));
+        var b = Dropping("B", Holder.Borrowed);
+        _ = OwnedSlotFragments.Hold(trio, "B", b);
         _ = OwnedSlotFragments.Hold(trio, "C", Dropping("C", Holder.Frozen));
         var scope = NestedFragments.With(UsesFragments.Ref(u.Local("p", trio)), u.Local("q", trio, Holder.Borrowed));
         var outer = NestedFragments.With(UsesFragments.Ref(h), c, scope);
 
         Assert.Equal(["q:End", "c:Borrow"], UsesFragments.Uses(UsesTable.WithExit(scope, n.View(outer))));
+        Assert.Equal(new ReadThrough(n.Conn, b.MethodsList[0]), UsesTable.WithExit(scope, n.View(outer)).SelectMany(call => call.Uses).Last().For);
     }
 
     private ClassType Dropping(string name, Holder tier)

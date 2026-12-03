@@ -186,7 +186,7 @@ internal static partial class UsesTable
 
         return OwnedTypes.IsOwnedType(field.Type, view.Clones)
             ? Takes.After([value], new Call { Uses = [.. Takes.By(value, UseAction.Move, node.Value, view), .. Takes.Location(slot, UseAction.Replace, node, view)] })
-            : [new Call { Refused = [new RowRefusal(RowReason.Shared, node.Value)] }];
+            : [new Call { Refused = [new RowRefusal(RowReason.Shared, node.Value, field)] }];
     }
 
     private static Stands Cloned(CloneExpression node, BodyView view)
@@ -249,7 +249,7 @@ internal static partial class UsesTable
 
         if(called is null)
         {
-            ImmutableArray<Call> shared = SharesOwned(node, operand, view) ? [new Call { Refused = [new RowRefusal(RowReason.Shared, operand)] }] : [];
+            ImmutableArray<Call> shared = SharesOwned(node, operand, view) ? [new Call { Refused = [new RowRefusal(RowReason.Shared, operand, node.Type)] }] : [];
 
             return tests ? Takes.After([stands], [.. test, .. shared]) : shared;
         }

@@ -138,7 +138,16 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Use> DropReads(IMistType? type, object at, BodyView view)
     {
-        return type is null ? [] : ContextArguments(ReadTogether(Drops(type).OfType<Method>().Select(view.Signatures.Of)), at, view);
+        var drops = type is null ? [] : Drops(type).OfType<Method>().ToList();
+
+        return [.. ContextArguments(ReadTogether(drops.Select(view.Signatures.Of)), at, view).Select(use => use.For is ReadThrough read ? use with { For = read with { Member = DropReading(drops, read.Context, view) } } : use)];
+    }
+
+    private static Method? DropReading(List<Method> drops, IMistType context, BodyView view)
+    {
+        var reading = drops.Where(drop => view.Signatures.Of(drop).Reads.Any(read => ContextKeys.Same(read.Type, context))).ToList();
+
+        return reading.Find(drop => view.Signatures.Of(drop).Reads.Any(read => ContextKeys.Same(read.Type, context) && read.Tier == Holder.Borrowed)) ?? reading.FirstOrDefault();
     }
 
     private static IMistType? Yields(object root)

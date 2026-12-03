@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -25,6 +26,8 @@ internal sealed class ReportFragments
         Inner = new Field("Inner", Gauge, OwnershipKind.Owned, default) { DeclarationNode = HandBuiltModel.Node() };
         V = new Field("V", Gauge, OwnershipKind.Unrestricted, default);
         Shapes = new Field("Shapes", new TupleType([new SpreadType(Gauge)]), OwnershipKind.Unrestricted, default);
+        Engine = OwnedSlotFragments.Class("Engine", new MemberModifiers { IsOwned = true });
+        Ticket = OwnedSlotFragments.Class("Ticket", new MemberModifiers { Discipline = SubstructuralDiscipline.Linear });
     }
 
     public ClassType Gauge { get; }
@@ -35,11 +38,15 @@ internal sealed class ReportFragments
 
     public Field Shapes { get; }
 
+    public ClassType Engine { get; }
+
+    public ClassType Ticket { get; }
+
     public Holder This { get; set; } = Holder.Borrowed;
 
-    public LocalVariable Local(string name, Holder tier = Holder.Owner, int declaredAt = 0)
+    public LocalVariable Local(string name, Holder tier = Holder.Owner, int declaredAt = 0, IMistType? type = null)
     {
-        var local = new LocalVariable(name, Gauge) { DeclarationNode = declaredAt == 0 ? null : HandBuiltModel.Node(declaredAt) };
+        var local = new LocalVariable(name, type ?? Gauge) { DeclarationNode = declaredAt == 0 ? null : HandBuiltModel.Node(declaredAt) };
         tiers[local] = tier;
         return local;
     }
@@ -70,9 +77,9 @@ internal sealed class ReportFragments
         };
     }
 
-    public static Use Use(Place place, UseAction action, object at, Holder holder = Holder.Owner, UseRole role = UseRole.Operand)
+    public static Use Use(Place place, UseAction action, object at, Holder holder = Holder.Owner, UseRole role = UseRole.Operand, object? made = null)
     {
-        return new Use(place, holder, action, at, Role: role);
+        return new Use(place, holder, action, at, Role: role, For: made);
     }
 
     public static Place Under(object root, params object[] path)
@@ -102,6 +109,7 @@ internal sealed class ReportFragments
             NameValue name => name.Name,
             EnumValue token => token.Token,
             TextValue text => text.Text,
+            TypeValue type => type.Spelling,
             OptionalValue { Value: null } => "(none)",
             OptionalValue { Value: { } some } => Shown(some),
             _ => value.ToString(),

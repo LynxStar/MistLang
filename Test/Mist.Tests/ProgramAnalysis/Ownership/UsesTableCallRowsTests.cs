@@ -41,11 +41,13 @@ public sealed class UsesTableCallRowsTests
     [Fact]
     public void TheReceiversUseIsMarkedAsTheReceivers()
     {
-        var call = UsesFragments.Call(u.Method(u.Gauge, "Mix", u.F.Int32, ThisTier.Borrowed, default, UsesFragments.Taking("frozen", u.F.Engine)), UsesFragments.Ref(g), UsesFragments.Ref(e));
+        var mix = u.Method(u.Gauge, "Mix", u.F.Int32, ThisTier.Borrowed, default, UsesFragments.Taking("frozen", u.F.Engine));
+        var call = UsesFragments.Call(mix, UsesFragments.Ref(g), UsesFragments.Ref(e));
 
         var uses = Assert.Single(u.At(call)).Uses;
 
         Assert.Equal([UseRole.Receiver, UseRole.Operand], uses.Select(use => use.Role));
+        Assert.Equal([mix, mix.ParametersList[0]], uses.Select(use => use.For));
         Assert.Equal(["g:Borrow", "e:Freeze"], uses.Select(use => $"{UsesFragments.Name(use.Place)}:{use.Action}"));
     }
 
@@ -84,6 +86,7 @@ public sealed class UsesTableCallRowsTests
         Assert.Equal([RowReason.Shared], UsesFragments.Refused(ordinary));
         Assert.Equal([RowReason.PassedByRef], UsesFragments.Refused(byRef));
         Assert.Equal([RowReason.PassedByRef], UsesFragments.Refused(filled));
+        Assert.Equal(["p", "p"], new[] { untiered, byRef }.Select(refused => Assert.IsType<Parameter>(ReportFactFragments.Subject(refused)).Name));
         Assert.Empty(UsesFragments.Uses([.. untiered, .. ordinary, .. byRef, .. filled]));
     }
 
@@ -98,6 +101,7 @@ public sealed class UsesTableCallRowsTests
 
         Assert.Equal([RowReason.NotAnOwningSlot], UsesFragments.Refused(temporary));
         Assert.Equal([RowReason.NotAnOwningSlot], UsesFragments.Refused(self));
+        Assert.Same(engines.ParametersList[0], ReportFactFragments.Subject(temporary));
     }
 
     [Fact]
@@ -111,6 +115,7 @@ public sealed class UsesTableCallRowsTests
         Assert.Equal(["e:Move"], UsesFragments.Uses(moved));
         Assert.Empty(UsesFragments.Refused(moved));
         Assert.Equal([RowReason.ObligationPassedToClr], UsesFragments.Refused(owed));
+        Assert.Equal(new Passed(sink, sink.ParametersList[0]), ReportFactFragments.Subject(owed));
         Assert.Empty(UsesFragments.Uses(owed));
     }
 
@@ -124,6 +129,7 @@ public sealed class UsesTableCallRowsTests
         Assert.Equal([RowReason.ClrMemberOnOwnedValue], UsesFragments.Refused(u.At(UsesFragments.Call(text, UsesFragments.Ref(g)))));
         Assert.Equal([RowReason.Shared], UsesFragments.Refused(u.At(UsesFragments.Call(plain, UsesFragments.Ref(g)))));
         Assert.Equal([RowReason.ClrResultUnproven], UsesFragments.Refused(u.At(UsesFragments.Call(make, null))));
+        Assert.Equal([text, plain, make], new[] { UsesFragments.Call(text, UsesFragments.Ref(g)), UsesFragments.Call(plain, UsesFragments.Ref(g)), UsesFragments.Call(make, null) }.Select(call => ReportFactFragments.Subject(u.At(call))));
     }
 
     [Fact]
@@ -334,6 +340,7 @@ public sealed class UsesTableCallRowsTests
         Assert.Equal(["e:Move", "tmp.Inner:Replace"], UsesFragments.Uses(u.At(owned, made)));
         Assert.Equal(["tmp.V:Write"], UsesFragments.Uses(u.At(copyable, made)));
         Assert.Equal([RowReason.Shared], UsesFragments.Refused(u.At(shared, made)));
+        Assert.Same(u.Seen, ReportFactFragments.Subject(u.At(shared, made)));
         Assert.Equal(["tmp:Borrow"], UsesFragments.Uses(u.At(set, made)));
         Assert.Equal(["tmp:Borrow", "e:Move"], UsesFragments.Uses(u.At(added, made)));
     }

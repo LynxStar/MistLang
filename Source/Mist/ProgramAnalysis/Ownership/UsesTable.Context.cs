@@ -35,7 +35,7 @@ internal static partial class UsesTable
         return named;
     }
 
-    internal static ImmutableArray<Use> ContextArguments(MemberSignature called, object at, BodyView view)
+    internal static ImmutableArray<Use> ContextArguments(MemberSignature called, object at, BodyView view, object? through = null)
     {
         var uses = ImmutableArray.CreateBuilder<Use>();
 
@@ -45,7 +45,7 @@ internal static partial class UsesTable
             {
                 var holder = view.HolderOf(held);
 
-                uses.Add(new Use(held, holder, read.Tier == Holder.Frozen && holder == Holder.ReadonlyRef ? UseAction.LiveView : Lends(read.Tier) ?? UseAction.Borrow, at, Role: UseRole.Installed));
+                uses.Add(new Use(held, holder, read.Tier == Holder.Frozen && holder == Holder.ReadonlyRef ? UseAction.LiveView : Lends(read.Tier) ?? UseAction.Borrow, at, Role: UseRole.Installed, For: new ReadThrough(read.Type, through)));
             }
         }
 

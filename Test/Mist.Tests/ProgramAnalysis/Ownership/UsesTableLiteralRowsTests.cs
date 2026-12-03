@@ -42,6 +42,7 @@ public sealed class UsesTableLiteralRowsTests
         Assert.Empty(UsesFragments.Refused(f.At(lease)));
         Assert.Equal((UseAction.Move, Holder.Borrowed), (refused.Use.Action, refused.Holder));
         Assert.Equal([["!Shared"]], f.Told(shared));
+        Assert.Same(u.Top, ReportFactFragments.Subject(f.At(shared)));
     }
 
     [Fact]

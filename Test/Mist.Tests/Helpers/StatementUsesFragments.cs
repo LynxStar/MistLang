@@ -107,6 +107,7 @@ internal sealed class StatementUsesFragments
             .. call.Releases.Select(ended => $"~{(ended as LocalVariable)?.Name ?? ended.GetType().Name}"),
             .. call.Uses.Select(use => $"{Name(use.Place)}:{use.Action}"),
             .. call.Starts.Select(place => $"+{Name(place)}"),
+            .. call.Refused.Select(refusal => $"!{refusal.Reason}"),
         ];
     }
 

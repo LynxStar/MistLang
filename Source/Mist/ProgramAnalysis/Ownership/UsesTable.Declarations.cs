@@ -151,7 +151,7 @@ internal static partial class UsesTable
         var from = (Expression?)conversion ?? node.Initializer;
         var read = conversion is null ? Field(node, tuple with { First = [] }, [index], node.Targets[index].Type, view) : Operand(conversion.Operand, view);
         var value = conversion is null ? read : Operand(conversion, view);
-        var moves = HandsOwned(tuple, node.Initializer, view) && !tuple.Places.Any(place => view.HolderOf(place) is Holder.Borrowed or Holder.Frozen or Holder.ReadonlyRef);
+        var moves = HandsOwned(tuple, node.Initializer, view) && !tuple.Places.Any(place => Lends(view.HolderOf(place)) is not null);
         var calls = new List<Call>();
 
         if(index == 0)

@@ -61,9 +61,14 @@ public sealed class UsesTableDeclarationRowsTests
             Assert.Equal(new Place(lease), Assert.Single(made.Starts));
         }
 
+        var held = u.Local("h", u.F.Engine, Holder.Frozen);
+        var ofThis = Assert.Single(s.Declared(StatementUsesFragments.Declare(held, new FieldReferenceExpression(HandBuiltModel.Node(), u.Inner))));
+
         granted(Holder.Borrowed, UseAction.Borrow);
         granted(Holder.Frozen, UseAction.Freeze);
         granted(Holder.ReadonlyRef, UseAction.LiveView);
+        Assert.Equal(["this.Inner:Freeze", "+h"], StatementUsesFragments.Told(ofThis));
+        Assert.Same(held, Assert.Single(ofThis.Uses).Until);
     }
 
     [Fact]
@@ -73,12 +78,15 @@ public sealed class UsesTableDeclarationRowsTests
         var fresh = s.Declared(StatementUsesFragments.Declare(u.Local("f", u.F.Engine, Holder.Frozen), UsesFragments.New(u.F.Engine, null, [])));
         var inside = s.Declared(StatementUsesFragments.Declare(u.Local("i", u.F.Engine, Holder.Borrowed), OwnedSlotFragments.Access(make, u.Inner)));
         var bare = s.Declared(StatementUsesFragments.Declare(u.Local("b", u.F.Engine, Holder.Frozen)));
+        var absent = s.Declared(StatementUsesFragments.Declare(
+            u.Local("v", u.F.Engine, Holder.Frozen), new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, u.F.Engine)));
         var unassigned = s.Declared(StatementUsesFragments.Declare(u.Local("o", u.F.Engine)));
 
         Assert.Equal([RowReason.LeaseOfUnownedValue], UsesFragments.Refused(fresh));
         Assert.Equal([RowReason.LeaseOfUnownedValue], UsesFragments.Refused(inside));
         Assert.Equal([RowReason.LeaseOfUnownedValue], UsesFragments.Refused(bare));
-        Assert.Equal([["+f"], ["tmp:End"]], StatementUsesFragments.Told(fresh));
+        Assert.Equal([["+f", "!LeaseOfUnownedValue"], ["tmp:End"]], StatementUsesFragments.Told(fresh));
+        Assert.Equal([["+v", "!LeaseOfUnownedValue"]], StatementUsesFragments.Told(absent));
         Assert.Empty(UsesFragments.Refused(unassigned));
         Assert.Equal([["+o"]], StatementUsesFragments.Told(unassigned));
     }
@@ -172,6 +180,10 @@ public sealed class UsesTableDeclarationRowsTests
         var n = u.Local("n", u.F.Int32);
         var lent = new TupleDeconstructionStatement([f, n], UsesFragments.Ref(p));
         var owning = new TupleDeconstructionStatement([u.Local("a", u.F.Engine), n], UsesFragments.Ref(p));
+        var slot = u.Local("slot", s.Pair, Holder.BorrowedRef);
+        var slotted = new TupleDeconstructionStatement([f, n], UsesFragments.Ref(slot));
+        var o = u.Local("o", u.Top);
+        var plain = new TupleDeconstructionStatement([f, o], UsesFragments.Ref(u.Local("mixed", OwnedSlotFragments.Tuple(u.F.Engine, u.Top), Holder.Borrowed)));
 
         var first = Assert.Single(s.At(FlowStepKind.Introduce, lent, variable: f));
 
@@ -179,6 +191,10 @@ public sealed class UsesTableDeclarationRowsTests
         Assert.Same(f, Assert.Single(first.Uses).Until);
         Assert.Equal([["p.1:Read"], ["+n"]], StatementUsesFragments.Told(s.At(FlowStepKind.Introduce, lent, variable: n)));
         Assert.Equal([["p.0:Move", "+a"]], StatementUsesFragments.Told(s.At(FlowStepKind.Introduce, owning, variable: owning.Targets[0])));
+        Assert.Equal([["slot.0:Freeze", "+f"]], StatementUsesFragments.Told(s.At(FlowStepKind.Introduce, slotted, variable: f)));
+        Assert.Equal([["slot.1:Read"], ["+n"]], StatementUsesFragments.Told(s.At(FlowStepKind.Introduce, slotted, variable: n)));
+        Assert.True(s.Walk(HandBuiltModel.Block(slotted), slot).IsClean);
+        Assert.Equal([["mixed.1:Read"], ["+o"]], StatementUsesFragments.Told(s.At(FlowStepKind.Introduce, plain, variable: o)));
     }
 
     [Fact]
@@ -281,9 +297,12 @@ public sealed class UsesTableDeclarationRowsTests
     public void ALoopOverASequenceTheTargetSuppliesCallsNothing()
     {
         var n = u.Local("n", u.F.Int32);
+        var o = u.Local("o", u.Top);
         var loop = new ForEachStatement(n, UsesFragments.Ref(u.Local("all", u.Top)), HandBuiltModel.Block());
+        var plain = new ForEachStatement(o, UsesFragments.Ref(u.Local("each", u.Top)), HandBuiltModel.Block());
 
         Assert.Empty(s.At(FlowStepKind.Run, loop));
         Assert.Equal([["+n"]], StatementUsesFragments.Told(s.At(FlowStepKind.Introduce, loop, variable: n)));
+        Assert.Equal([["+o"]], StatementUsesFragments.Told(s.At(FlowStepKind.Introduce, plain, variable: o)));
     }
 }

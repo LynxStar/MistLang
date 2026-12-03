@@ -159,15 +159,7 @@ internal static partial class UsesTable
             return tuple.ElementTypes.SelectMany(DropsOf);
         }
 
-        for(var current = Definition(held); current is not null; current = Definition(current.BaseType))
-        {
-            if((current.MethodsList.Find(method => method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false }) ?? current.SynthesizedDrop) is { } found)
-            {
-                return [found];
-            }
-        }
-
-        return [];
+        return PurityJudge.Drops(held, awaitable: true).Select(dropped => dropped.Drop);
     }
 
     private static IEnumerable<object> Within(object full)

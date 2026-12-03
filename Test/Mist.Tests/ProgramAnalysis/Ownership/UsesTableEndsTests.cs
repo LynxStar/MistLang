@@ -95,6 +95,17 @@ public sealed class UsesTableEndsTests
     }
 
     [Fact]
+    public void TheLoopVariableOfAForEachEndsAfterEverythingItsBodyDeclared()
+    {
+        var each = u.Local("each", u.F.Engine);
+        var loop = s.Loop(each, UsesFragments.Ref(g), HandBuiltModel.Block(
+            StatementUsesFragments.Declare(u.Local("f", u.F.Engine, Holder.Frozen), UsesFragments.Ref(each))));
+
+        Assert.Equal([["~Block"], ["~f"], ["~each", "each:End"]], StatementUsesFragments.Told(s.At(FlowStepKind.Leave, loop.Body, loop)));
+        Assert.True(s.Walk(HandBuiltModel.Block(loop), g).IsClean);
+    }
+
+    [Fact]
     public void AStatementEndsEveryTemporaryOfItsExpressionLatestFirst()
     {
         var both = u.Static("Both", u.F.Int32, UsesFragments.Taking("frozen", u.F.Engine), UsesFragments.Taking("owned", u.F.Engine));
@@ -125,6 +136,8 @@ public sealed class UsesTableEndsTests
         var counted = new ForStatement(null, check, null, HandBuiltModel.Block());
         var owning = new IfStatement(bound(owner), HandBuiltModel.Block(), null, conditionBinds: true);
         var leasing = new WhileStatement(bound(lease), HandBuiltModel.Block(), conditionBinds: true);
+        var stepping = new ForStatement(null, bound(owner), null, HandBuiltModel.Block());
+        var viewing = new ForStatement(null, bound(lease), null, HandBuiltModel.Block());
 
         Assert.Equal([["tmp:End"]], StatementUsesFragments.Told(s.At(FlowStepKind.End, check, tested)));
         Assert.Equal([["tmp:End"]], StatementUsesFragments.Told(s.At(FlowStepKind.End, check, looped)));
@@ -132,6 +145,8 @@ public sealed class UsesTableEndsTests
         Assert.Empty(s.At(FlowStepKind.End, tested));
         Assert.Equal([["~n", "n:End"]], StatementUsesFragments.Told(s.At(FlowStepKind.End, owning)));
         Assert.Equal([["~f"]], StatementUsesFragments.Told(s.At(FlowStepKind.End, leasing)));
+        Assert.Equal([["~n", "n:End"]], StatementUsesFragments.Told(s.At(FlowStepKind.End, stepping)));
+        Assert.Equal([["~f"]], StatementUsesFragments.Told(s.At(FlowStepKind.End, viewing)));
     }
 
     [Fact]
@@ -200,11 +215,18 @@ public sealed class UsesTableEndsTests
     }
 
     [Fact]
-    public void ATemporaryLentToACallEndsWithItsStatementAndOneMovedIntoACallEndsNothingMore()
+    public void ATemporaryStillLentWhereItsStatementEndsIsRefusedThereAndOneMovedIntoACallLeavesNoMark()
     {
-        var walked = s.Walk(HandBuiltModel.Block(Sunk(Fresh(), "borrowed"), Sunk(Fresh())));
+        var poll = u.Method(u.Gauge, "Poll", u.Pending, ThisTier.Borrowed);
+        var lent = UsesFragments.New(u.Gauge, null, []);
 
-        Assert.True(walked.IsClean);
+        var held = s.Walk(HandBuiltModel.Block(StatementUsesFragments.Run(UsesFragments.Call(poll, lent))));
+        var refused = Assert.Single(held.Uses);
+
+        Assert.Equal((UseAction.End, new Place(lent)), (refused.Use.Action, refused.Use.Place));
+        Assert.True(refused.Lent.HasValue);
+        Assert.Empty(held.Exit.Grants);
+        Assert.True(s.Walk(HandBuiltModel.Block(Sunk(Fresh()))).IsClean);
     }
 
     [Fact]
@@ -222,7 +244,7 @@ public sealed class UsesTableEndsTests
     }
 
     [Fact]
-    public void ABreakEndsTheScopesItLeavesAndTheLoopsExitEndsThemAgainHarmlessly()
+    public void ABreakLeavesTheLoopsBodyEndingALeaseNamesGrantBeforeTheValueItWasLentFrom()
     {
         var c = u.Local("c", u.F.Int32);
         var a = u.Local("a", u.F.Engine);
@@ -272,7 +294,7 @@ public sealed class UsesTableEndsTests
     }
 
     [Fact]
-    public void AForEachOwnsItsEnumeratorForTheLoopAndEachItemForARound()
+    public void AForEachLeavesNoMarkOfAnItemOrOfALoopVariableItsBodyMovedAndABreakOutOfOneIsNotRefused()
     {
         var each = u.Local("each", u.F.Engine);
         var loop = s.Loop(each, UsesFragments.Ref(g), HandBuiltModel.Block(Sunk(UsesFragments.Ref(each))));

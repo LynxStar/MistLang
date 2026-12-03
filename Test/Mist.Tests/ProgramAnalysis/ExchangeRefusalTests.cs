@@ -290,6 +290,53 @@ public sealed class ExchangeRefusalTests
         Assert.Empty(h.Built.Analyze(new AssignabilityAnalyzer(), HandBuiltModel.Block(exchange)));
     }
 
+    [Fact]
+    public void AReadonlyLocalIsNotSwapped()
+    {
+        var fixedLocal = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("r", h.Int) { IsReadonly = true });
+
+        Assert.Equal("MIST0207", Assert.Single(Analyze(new PositionAnalyzer(), Swap(fixedLocal, HandBuiltRefinements.Local(h.Int, "x")))).Number.Value);
+    }
+
+    [Fact]
+    public void ASwapReadsBothOperandsButATakeOnlyWritesItsReceiver()
+    {
+        var unassigned = new LocalVariable("u", h.Int);
+        var receiver = new LocalVariable("t", Optional);
+        var swapped = HandBuiltModel.Block(
+            new LocalDeclarationStatement(unassigned, null),
+            HandBuiltRefinements.Give(HandBuiltRefinements.Local(h.Int, "x"), h.Literal(1L)),
+            HandBuiltRefinements.Evaluate(new SwapExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(unassigned), HandBuiltRefinements.Local(h.Int, "x"), Void)));
+        var taken = HandBuiltModel.Block(
+            new LocalDeclarationStatement(receiver, null),
+            Take(HandBuiltRefinements.Read(receiver), HandBuiltRefinements.Local(Optional, "source")));
+
+        Assert.Equal("MIST0220", Assert.Single(h.Built.Analyze(new DefiniteAssignmentAnalyzer(), swapped)).Number.Value);
+        Assert.Empty(h.Built.Analyze(new DefiniteAssignmentAnalyzer(), taken));
+    }
+
+    [Fact]
+    public void AReplacedValueMustSatisfyTheSlotsRefinement()
+    {
+        var count = HandBuiltRefinements.Local(h.Refine(h.Int, ComparisonKind.GreaterThan, 0L), "count");
+        var body = HandBuiltModel.Block(
+            HandBuiltRefinements.Give(count, h.Literal(3L)),
+            HandBuiltRefinements.Evaluate(new ReplaceExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(count.Local), h.Literal(0L), count.Type)));
+
+        Assert.Equal("MIST0271", Assert.Single(h.Built.Analyze(new RefinementAnalyzer(), body)).Number.Value);
+    }
+
+    [Fact]
+    public void AReadonlyLocalIsNotTakenFrom()
+    {
+        var fixedLocal = new LocalVariable("r", Optional) { IsReadonly = true };
+
+        var taken = Assert.Single(h.Built.Analyze(new PositionAnalyzer(), HandBuiltModel.Block(Take(HandBuiltRefinements.Local(Optional, "t"), HandBuiltRefinements.Read(fixedLocal)))));
+
+        Assert.Equal("MIST0207", taken.Number.Value);
+        Assert.Contains("taken from", taken.Message, StringComparison.Ordinal);
+    }
+
     private EnumType Enum(bool defaultVariant)
     {
         var type = new EnumType("Color", "Probe", null, null, null) { UnderlyingType = h.Int };

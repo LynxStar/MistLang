@@ -46,6 +46,7 @@ internal static class ProgramAnalysisRunner
         new TierAnalyzer(),
         new DisciplineAnalyzer(),
         new OwnedFieldTypeAnalyzer(),
+        new OwnedCompositeAnalyzer(),
         new RefStructPositionAnalyzer(),
         new ReadonlyAnalyzer(),
         new PurityAnalyzer(),

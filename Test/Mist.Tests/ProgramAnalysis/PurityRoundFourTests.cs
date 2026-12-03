@@ -51,6 +51,25 @@ public sealed class PurityRoundFourTests
         Admitted("with-frozen-receiver-through-a-frozen-parameter");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFunctionReferenceRetainsAFrozenReceiverRequirementOnAnOwnedType(bool owned)
+    {
+        var diagnostics = new PurityFragments().FrozenReceiverFunctionReference(owned);
+
+        if(owned)
+        {
+            var diagnostic = Assert.Single(diagnostics);
+            Assert.Equal(PureFunctionRequired, diagnostic.Number.Value);
+            Assert.Contains("pure only while its receiver is frozen", diagnostic.Message, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Empty(diagnostics);
+        }
+    }
+
     [Fact]
     public void FrozenParameterErasedByPureFunctionTypeConversion()
     {

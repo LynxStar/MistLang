@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -99,7 +100,7 @@ internal static partial class UsesTable
             return [new Call { Releases = [Until(installation)] }];
         }
 
-        if(holder.As == StandsAs.Places && Drops(installation.Value.Type).Count == 0)
+        if(holder.As == StandsAs.Places && Drops(installation.Value.Type, view).Count == 0)
         {
             return [new Call { Uses = Takes.By(holder, UseAction.Replace, installation.Value, view, role: UseRole.Installed) }];
         }
@@ -271,63 +272,99 @@ internal static partial class UsesTable
     }
 
     // A null entry is a drop that runs and that the model names no member for. It counts all the same: only an
-    // empty answer hands the value back to its holder. A type already seen is told by its structure, because
-    // closing a field's type builds a new type each time and a type that holds itself is never one object twice.
-    // A definition is expanded once in one lookup, or a field that closes its own type over an ever larger
-    // argument would never repeat a type: met again under other arguments it answers with their drops, which
-    // names every drop its fields could hold and may name one no field holds.
-    private static List<Method?> Drops(IMistType type, List<IMistType>? seen = null)
+    // empty answer hands the value back to its holder. Every drop the emitted program may run is named, and one it
+    // does not run may be: a declared Drop() still owes the slots of its type and the Drop() of its base, a value
+    // typed as a class may be any subclass of it, and a value a Drop() hands back is dropped in turn. A type is
+    // expanded once in one lookup and told by its structure, because closing a field's type builds a new type each
+    // time. Only a definition met inside its own expansion is cut: the same closing adds nothing, and another
+    // answers by its arguments, or a field that closes its own type over an ever larger argument would never repeat
+    // a type. That names every drop its fields could hold and may name one none holds. A closing met beside the
+    // first is expanded afresh, so two closings held side by side answer the same in either order.
+    private static List<Method?> Drops(IMistType type, BodyView view, List<IMistType>? within = null, List<IMistType>? expanded = null)
     {
         var value = Inner(type);
+        within ??= [];
+        expanded ??= [];
 
-        if((seen ??= []).Exists(known => ContextKeys.Same(known, value)))
+        if(value is TypeParameter parameter)
+        {
+            return OwnedTypes.ConstrainedOwned(parameter) || OwnedTypes.DisciplineOf(parameter) != SubstructuralDiscipline.None ? [null] : [];
+        }
+
+        if(Definition(value) is { } met && within.Exists(outer => ReferenceEquals(Definition(outer), met)))
+        {
+            return within.Exists(outer => ContextKeys.Same(outer, value)) ? [] : each(Closing(value as ConstructedType));
+        }
+
+        if(expanded.Exists(known => ContextKeys.Same(known, value)))
         {
             return [];
         }
 
-        var expanded = Definition(value) is { } met && seen.Exists(known => ReferenceEquals(Definition(known), met));
-        seen.Add(value);
+        expanded.Add(value);
+        within.Add(value);
 
-        if(value is TypeParameter parameter)
+        try
         {
-            return OwnedTypes.ConstrainedOwned(parameter) ? [null] : [];
-        }
-
-        var parts = value switch
-        {
-            UnionType union => union.Constituents,
-            ITupleType tuple => tuple.ElementTypes,
-            _ when expanded => Closing(value as ConstructedType),
-            _ => null,
-        };
-
-        if(parts is not null)
-        {
-            return [.. parts.SelectMany(part => Drops(part, seen))];
-        }
-
-        var declarations = new List<ConcreteType>();
-
-        for(var current = Definition(value); current is not null && !declarations.Contains(current); current = Definition(current.BaseType))
-        {
-            declarations.Add(current);
-        }
-
-        foreach(var declared in declarations)
-        {
-            if((OwnedTypes.DeclaredDrop(declared) ?? declared.SynthesizedDrop) is { } written)
+            return value switch
             {
-                return [written];
+                UnionType union => each(union.Constituents),
+                ITupleType tuple => each(tuple.ElementTypes),
+                _ => Expanded(value, view, within, expanded),
+            };
+        }
+        finally
+        {
+            within.RemoveAt(within.Count - 1);
+        }
+
+        List<Method?> each(IEnumerable<IMistType> parts)
+        {
+            return [.. parts.SelectMany(part => Drops(part, view, within, expanded))];
+        }
+    }
+
+    private static List<Method?> Expanded(IMistType value, BodyView view, List<IMistType> within, List<IMistType> expanded)
+    {
+        var drops = new List<Method?>();
+        var asked = walk(PurityJudge.DefinitionOf(value) as MemberType, TypeSubstitution.ForReceiver(value as ConstructedType), []);
+
+        foreach(var subclass in asked is [ConcreteType held, ..] ? view.Clones.SubclassesOf(held) : [])
+        {
+            _ = walk(subclass, TypeSubstitution.Empty, asked);
+        }
+
+        return drops;
+
+        List<MemberType> walk(MemberType? declared, TypeSubstitution closing, List<MemberType> above)
+        {
+            var walked = new List<MemberType>();
+
+            while(declared is not null && !walked.Contains(declared) && !above.Contains(declared))
+            {
+                var concrete = declared as ConcreteType;
+                walked.Add(declared);
+
+                if((declared.MethodsList.Find(OwnedTypes.IsDrop) ?? concrete?.SynthesizedDrop) is { } written)
+                {
+                    drops.Add(written);
+                    drops.AddRange(Drops(closing.Apply(written.ReturnType, interner: null), view, within, expanded));
+                }
+
+                if(concrete is { HasDrop: true })
+                {
+                    drops.Add(PurityJudge.Drops(concrete, awaitable: false).Select(drop => drop.Drop).FirstOrDefault());
+                }
+
+                drops.AddRange((concrete is null ? [] : InstanceStorage.Of(concrete)).SelectMany(slot => Drops(closing.Apply(slot.Type, interner: null), view, within, expanded)));
+
+                var inherited = concrete?.BaseType is { } named ? closing.Apply(named, interner: null) : null;
+                closing = TypeSubstitution.ForReceiver(inherited as ConstructedType);
+                declared = inherited is null ? null : PurityJudge.DefinitionOf(inherited) as MemberType;
             }
 
-            if(declared.HasDrop)
-            {
-                return [PurityJudge.Drops(declared, awaitable: false).Select(drop => drop.Drop).FirstOrDefault()];
-            }
+            return walked;
         }
-
-        return [.. declarations.SelectMany(declared => declared.FieldsList).Where(field => !field.Modifiers.IsStatic)
-            .SelectMany(field => Drops(value is ConstructedType closing ? TypeSubstitution.ForReceiver(closing).Apply(field.Type, interner: null) : field.Type, seen))];
     }
 
     private static IEnumerable<IMistType> Closing(ConstructedType? closed)

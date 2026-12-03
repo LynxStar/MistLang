@@ -1,98 +1,73 @@
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
-/// <summary>
-/// This restriction uses declared types, not provenance (owned-fields Requirement 5.3). Structs
-/// holding changeable objects need the same graph guarantee as references.
-/// An owned base judges its own storage, so the inherited-slot walk stops there.
-/// </summary>
 internal static class OwnedFieldTypes
 {
     public static IEnumerable<Violation> Of(ConcreteType owned, CloneDerivation clones)
     {
-        var visited = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
-        var substitution = TypeSubstitution.Empty;
-
-        for(var declaring = owned; visited.Add(declaring);)
+        foreach(var slot in InstanceStorage.Of(owned))
         {
-            foreach(var slot in InstanceStorage.Of(declaring))
+            if(WhyRefused(slot.Type, clones) is { } reason)
             {
-                var type = substitution.Apply(slot.Type, interner: null);
-
-                if(WhyRefused(type, clones) is { } reason)
-                {
-                    yield return new Violation(slot, ReferenceEquals(declaring, owned) ? null : declaring, type, reason);
-                }
+                yield return new Violation(slot, slot.Type, reason);
             }
-
-            var baseType = declaring.BaseType is { } written ? substitution.Apply(written, interner: null) : null;
-
-            if((baseType is ConstructedType constructed ? constructed.Definition : baseType) is not ConcreteType { IsOwned: false, IsIntrinsic: false } next)
-            {
-                yield break;
-            }
-
-            substitution = TypeSubstitution.ForReceiver(baseType as ConstructedType);
-            declaring = next;
         }
     }
 
     public static string? WhyRefused(IMistType type, CloneDerivation clones)
     {
-        type = Unaliased(type);
+        return Refusal(type, clones) is var (member, predicate)
+            ? ReferenceEquals(member, type) ? $"which {predicate}" : $"whose member '{TypeDisplay.Mist(member)}' {predicate}"
+            : null;
+    }
 
-        if(type is UnionType union)
-        {
-            return union.Constituents.Where(constituent => !OptionalUnion.IsVoid(constituent)).Select(constituent => WhyRefused(constituent, clones)).FirstOrDefault(reason => reason is not null);
-        }
+    public static IEnumerable<Field> OrdinaryHolds(ConcreteType ordinary, CloneDerivation clones)
+    {
+        return ordinary.FieldsList.Where(field => !field.Modifiers.IsStatic && OwnedTypes.IsOwnedValue(field.Type, clones));
+    }
 
-        if(type is TypeParameter)
-        {
-            return Admits(type, clones) ? null : "a type parameter not constrained to an owned type or 'IClonable<T>'";
-        }
-
-        if((!IsReference(type) && type is not (StructType or ITupleType or ConstructedType { Definition: StructType })) || Admits(type, clones))
+    private static (IMistType Member, string Predicate)? Refusal(IMistType type, CloneDerivation clones)
+    {
+        if(OwnedTypes.Holdable(type, clones))
         {
             return null;
         }
 
-        return CloneDerivation.IsInMist((type as ConstructedType)?.Definition as MistType ?? type as MistType) && clones.Judge(type).Refusal is { } refusal
-            ? $"which is neither owned, clonable nor an unchangeable value type ({CloneDerivation.Describe(type, refusal)})"
-            : "which is neither owned, clonable nor an unchangeable value type";
-    }
+        var unwrapped = OwnedTypes.Unwrapped(type);
 
-    private static bool IsReference(IMistType type)
-    {
-        return type is ClassType or AbstractType or IFunctionType or ConstructedType { Definition: ClassType or AbstractType };
-    }
-
-    private static bool Admits(IMistType type, CloneDerivation clones)
-    {
-        return Unaliased(type) switch
+        if(unwrapped is SpreadType spread)
         {
-            ConcreteType { IsOwned: true } or ConstructedType { Definition: ConcreteType { IsOwned: true } } => true,
-            TypeParameter parameter when parameter.ConstraintsList.Exists(constraint => constraint.Kind is TypeParameterConstraintKind.Owned
-                || (constraint is TypeConstraint { ConstraintType: var bound } && Admits(bound, clones))) => true,
-            var unaliased => clones.Judge(unaliased).Kind != CloneKind.Refused,
+            return Refusal(spread.Operand, clones);
+        }
+
+        if(Parts(unwrapped) is { } parts)
+        {
+            return parts.Select(part => Refusal(part, clones)).FirstOrDefault(found => found is not null);
+        }
+
+        return unwrapped switch
+        {
+            TypeParameter => (type, "is a type parameter not constrained 'owned', 'linear' or 'affine'"),
+            ConstructedType { Definition.FullyQualifiedName: var name } when name == WellKnownTypes.Array.FullyQualifiedName
+                => (type, "is an array, an ordinary type"),
+            _ => (type, "is an ordinary type, neither owned nor unchangeable"),
         };
     }
 
-    private static IMistType Unaliased(IMistType type)
+    private static IReadOnlyList<IMistType>? Parts(IMistType unwrapped)
     {
-        return type switch
+        return unwrapped switch
         {
-            TypeAlias { AliasedType: { } aliased } => Unaliased(aliased),
-            RefinedType refined => Unaliased(refined.BaseType),
-            _ => type,
+            UnionType union => union.Constituents,
+            ITupleType tuple => tuple.ElementTypes,
+            _ => null,
         };
     }
 
-    public sealed record Violation(InstanceStorage Slot, ConcreteType? InheritedFrom, IMistType Type, string Reason);
+    public sealed record Violation(InstanceStorage Slot, IMistType Type, string Reason);
 }

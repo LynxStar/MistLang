@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -59,15 +60,17 @@ internal static partial class PurityJudge
         };
         var holder = owning is { Name: "Drop", DeclaringType: ConcreteType declaring } && declaring.MethodsList.Contains(owning) ? declaring : null;
 
+        var tiers = LocalTiers.Current;
+
         LifetimePlan planned()
         {
-            return lifetimes ??= LocalLifetimes.Plan(start, owning, holder);
+            return lifetimes ??= LocalLifetimes.Plan(start, owning, holder, tiers: tiers);
         }
 
         foreach(var declaration in nodes.OfType<LocalDeclarationStatement>())
         {
             var local = declaration.Local;
-            foreach(var value in LentValues.LoanedBy(declaration, LocalOwnership.For(start)))
+            foreach(var value in LentValues.LoanedBy(declaration, tiers))
             {
                 foreach(var (drop, isAwait) in Drops(value.Type, awaitable: false, []))
                 {

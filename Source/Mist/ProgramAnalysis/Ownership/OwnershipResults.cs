@@ -3,6 +3,8 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Statements;
+using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
@@ -15,13 +17,16 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// body is found under the root that holds it, and a constructor's chain arguments and block are one body
 /// under its block. Purity is seeded over the whole program whatever scope asks first, since a narrower seed
 /// leaves most callees to be discovered one at a time. A Tier is held only for a name of an Owned_Value type: the
-/// walk gives every name it starts a holder, and a name of an Ordinary_Type has no Tier (Requirement 13.3).
+/// walk gives every name it starts a holder, and a name of an Ordinary_Type has no Tier (Requirement 13.3). A
+/// <c>with</c> scope over an Owned_Value, and its binding, answer whether the scope took the value or holds a Lease
+/// (Requirements 20.1 and 20.8).
 /// </summary>
 internal sealed class OwnershipResults
 {
     private readonly Dictionary<object, List<(object Member, BodyFindings Found)>> bodies = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Holder> tiers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<CloneExpression, bool> clones = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, bool> taken = new(ReferenceEqualityComparer.Instance);
 
     private OwnershipResults(SignaturePass pass, CloneDerivation derivation)
     {
@@ -47,14 +52,33 @@ internal sealed class OwnershipResults
             {
                 clones[clone] = runs;
             }
+
+            foreach(var scope in body.Roots.SelectMany(PurityJudge.ScopeNodes).OfType<WithBlockStatement>().Where(scope => found.View.IsOwnedValue(scope.Value.Type)))
+            {
+                taken[scope] = UsesTable.TakesValue(scope, found.View);
+
+                if(scope.Binding is { } binding)
+                {
+                    taken[binding] = taken[scope];
+                }
+            }
         }
+
+        Locals = new LocalTiers(TierOf, Takes);
     }
 
     public Signatures Signatures { get; }
 
+    public LocalTiers Locals { get; }
+
     public static OwnershipResults Of(AnalysisContext context)
     {
         return Of(context.Program, context.Model.TypeInterner, context.Model.Clones);
+    }
+
+    public static OwnershipResults Of(ProgramModelClass model)
+    {
+        return Of(new AnalysisScope([.. SourceTypes.Of(model)], [.. SourceBodies.Of(model)], [.. SourceTypes.ExtensionsOf(model)], []), model.TypeInterner, model.Clones);
     }
 
     public static OwnershipResults Of(AnalysisScope program, TypeInterner interner, CloneDerivation clones, Func<object, Promise>? promises = null)
@@ -70,6 +94,11 @@ internal sealed class OwnershipResults
     public bool? RunsClone(CloneExpression clone)
     {
         return clones.TryGetValue(clone, out var runs) ? runs : null;
+    }
+
+    public bool? Takes(object scope)
+    {
+        return taken.TryGetValue(scope, out var takes) ? takes : null;
     }
 
     public IReadOnlyList<(object Member, BodyFindings Found)> Under(object root)

@@ -30,6 +30,8 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     private object? checking;
 
+    private int making;
+
     private ConditionalWeakTable<object, Body>? Loose { get; init; }
 
     private ProgramModelClass? Model { get; init; }
@@ -70,7 +72,28 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     public OwnershipResults Checked(Func<OwnershipResults> check)
     {
-        return Loose is null ? LazyInitializer.EnsureInitialized(ref this.check, ref checking, check) : check();
+        return Loose is null ? LazyInitializer.EnsureInitialized(ref this.check, ref checking, () => Made(check)) : check();
+    }
+
+    // The check reads purity's promises, purity counts the drops a scope's exit runs, and the lifetime plan behind those asks
+    // here for a local's Tier. So an ask the check makes of itself, on the thread that is making it, is answered with nothing.
+    public OwnershipResults? Check()
+    {
+        return Model is null || making == Environment.CurrentManagedThreadId ? null : check ?? OwnershipResults.Of(Model);
+    }
+
+    private OwnershipResults Made(Func<OwnershipResults> check)
+    {
+        making = Environment.CurrentManagedThreadId;
+
+        try
+        {
+            return check();
+        }
+        finally
+        {
+            making = 0;
+        }
     }
 
     public void Register(object root)

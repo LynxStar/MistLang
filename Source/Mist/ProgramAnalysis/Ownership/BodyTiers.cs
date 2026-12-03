@@ -191,7 +191,7 @@ internal sealed class BodyTiers(CheckedBody body)
             : [(place.Root, place.Path.Length)];
     }
 
-    private static Holder? Written(LocalVariable local)
+    internal static Holder? Written(LocalVariable local)
     {
         var (ownership, isRef, isReadonly) = local.Parameter is { Modifier: var modifier }
             ? (modifier.Ownership, modifier.IsRef, modifier.IsReadonly)

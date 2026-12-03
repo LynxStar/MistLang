@@ -1,0 +1,66 @@
+using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.LifetimeFragments;
+
+namespace Mist.Tests.ProgramAnalysis.Ownership;
+
+[Trait("Tier", "1")]
+public sealed class LocalTiersTests
+{
+    private readonly LifetimeFragments f = new();
+
+    [Theory]
+    [InlineData(OwnershipKind.Owned, false, false, "Owner", false)]
+    [InlineData(OwnershipKind.Borrowed, true, false, "BorrowedRef", true)]
+    [InlineData(OwnershipKind.Unrestricted, true, true, "ReadonlyRef", true)]
+    public void AWrittenTierIsTheAnswerWhateverTheCheckHolds(OwnershipKind written, bool isRef, bool isReadonly, string tier, bool loan)
+    {
+        var local = new LocalVariable("held", f.Token) { Ownership = written, IsRef = isRef, IsReadonly = isReadonly };
+        var contrary = loan ? Holder.Owner : Holder.Frozen;
+        var tiers = new LocalTiers(_ => contrary, _ => null);
+
+        Assert.Equal(Enum.Parse<Holder>(tier), tiers.Of(local));
+        Assert.Equal(loan, tiers.IsLoan(local));
+        Assert.Equal(loan, LocalTiers.Declared.IsView(With(Ref(local), HandBuiltModel.Block())));
+    }
+
+    [Theory]
+    [InlineData("Owner", false)]
+    [InlineData("Frozen", true)]
+    public void ANameThatWritesNoTierHasTheOneTheCheckInferred(string inferred, bool loan)
+    {
+        var local = f.Local("held");
+        var tiers = new LocalTiers(asked => ReferenceEquals(asked, local) ? Enum.Parse<Holder>(inferred) : null, _ => null);
+
+        Assert.Equal(Enum.Parse<Holder>(inferred), tiers.Of(local));
+        Assert.Equal(loan, tiers.IsLoan(local));
+        Assert.Equal(loan, tiers.IsView(With(Ref(local), HandBuiltModel.Block())));
+    }
+
+    [Fact]
+    public void ANameWithNoTierWrittenOrInferredIsNoLoan()
+    {
+        var local = f.Local("shared", f.Plain);
+
+        Assert.Null(LocalTiers.Declared.Of(local));
+        Assert.False(LocalTiers.Declared.IsLoan(local));
+        Assert.False(LocalTiers.Declared.IsView(With(Ref(f.Local("held")), HandBuiltModel.Block())));
+        Assert.False(LocalTiers.Declared.IsView(With(f.New(1), HandBuiltModel.Block())));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AWithBindingIsALoanOnlyWhereItsScopeHoldsALease(bool takes)
+    {
+        var binding = f.Local("installed");
+        var scope = With(f.New(1), HandBuiltModel.Block(), binding);
+        var tiers = new LocalTiers(_ => Holder.Borrowed, asked => ReferenceEquals(asked, scope) || ReferenceEquals(asked, binding) ? takes : null);
+
+        Assert.Equal(Holder.Borrowed, tiers.Of(binding));
+        Assert.Equal(!takes, tiers.IsLoan(binding));
+        Assert.Equal(!takes, tiers.IsView(scope));
+    }
+}

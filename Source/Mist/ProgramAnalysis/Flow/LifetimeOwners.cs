@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -26,11 +27,11 @@ internal sealed class LifetimeOwners
     private readonly Dictionary<object, (WithBlockStatement Scope, object Owner)> scopes = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, object> installs = new(ReferenceEqualityComparer.Instance);
 
-    private readonly LocalOwnership locals;
+    private readonly LocalTiers locals;
 
-    private LifetimeOwners(object root)
+    private LifetimeOwners(LocalTiers locals)
     {
-        locals = LocalOwnership.For(root);
+        this.locals = locals;
     }
 
     public Dictionary<LocalVariable, LocalDeclarationStatement> Declarations { get; } = new(ReferenceEqualityComparer.Instance);
@@ -43,9 +44,9 @@ internal sealed class LifetimeOwners
 
     public IEnumerable<(WithBlockStatement Scope, object Owner)> Scopes => scopes.Values;
 
-    public static LifetimeOwners Of(object root, Method? method, ConcreteType? holder)
+    public static LifetimeOwners Of(object root, Method? method, ConcreteType? holder, LocalTiers? tiers = null)
     {
-        var owners = new LifetimeOwners(root);
+        var owners = new LifetimeOwners(tiers ?? LocalTiers.Current);
 
         if(method is not null && ReferenceEquals(method.Body, root))
         {
@@ -288,7 +289,7 @@ internal sealed class LifetimeOwners
 
     private void Scope(WithBlockStatement scope)
     {
-        if(locals.IsView(scope.Value))
+        if(locals.IsView(scope))
         {
             return;
         }

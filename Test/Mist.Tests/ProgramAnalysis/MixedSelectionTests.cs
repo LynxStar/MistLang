@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -88,8 +89,9 @@ public sealed class MixedSelectionTests
         Assert.True(LocalOwnership.For(body).IsLoan(alias));
         Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body));
         Assert.Empty(f.Model.Analyze(new TierAnalyzer(), body));
-        Assert.Equal(LifetimeRelease.None, LocalLifetimes.Plan(body).ReleaseOf(alias));
-        _ = Assert.Single(LentValues.LoanedBy(declaration, LocalOwnership.For(body)));
+        var tiers = new LocalTiers(local => ReferenceEquals(local, alias) ? Holder.Borrowed : null, _ => null);
+        Assert.Equal(LifetimeRelease.None, LocalLifetimes.Plan(body, tiers: tiers).ReleaseOf(alias));
+        _ = Assert.Single(LentValues.LoanedBy(declaration, tiers));
     }
 
     private NewExpression Initialized(Expression value)

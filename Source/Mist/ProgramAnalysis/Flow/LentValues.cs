@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -33,17 +34,16 @@ internal static class LentValues
         }
     }
 
-    public static List<Expression> Once(Statement statement, LocalOwnership? ownership = null)
+    public static List<Expression> Once(Statement statement, LocalTiers? tiers = null)
     {
         return statement is LocalDeclarationStatement declaration
-            ? [.. In(Roots(statement)), .. LoanedBy(declaration, ownership)]
+            ? [.. In(Roots(statement)), .. LoanedBy(declaration, tiers ?? LocalTiers.Current)]
             : In(Roots(statement));
     }
 
-    public static IEnumerable<Expression> LoanedBy(LocalDeclarationStatement declaration, LocalOwnership? ownership)
+    public static IEnumerable<Expression> LoanedBy(LocalDeclarationStatement declaration, LocalTiers tiers)
     {
-        if(declaration.Initializer is not { } value || !(ownership?.IsLoan(declaration.Local) == true
-            || declaration.Local.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen))
+        if(declaration.Initializer is not { } value || !tiers.IsLoan(declaration.Local))
         {
             return [];
         }

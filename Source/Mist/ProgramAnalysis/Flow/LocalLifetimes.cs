@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -70,16 +71,17 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             && PurityJudge.Drops(type, awaitable: false).Any();
     }
 
-    public static LifetimePlan Plan(object root, Method? method = null, ConcreteType? holder = null, FlowGraph? graph = null)
+    public static LifetimePlan Plan(object root, Method? method = null, ConcreteType? holder = null, FlowGraph? graph = null, LocalTiers? tiers = null)
     {
-        var owners = LifetimeOwners.Of(root, method, holder);
+        var held = tiers ?? LocalTiers.Current;
+        var owners = LifetimeOwners.Of(root, method, holder, held);
 
-        if(owners.Count == 0 && owners.Declarations.Count == 0)
+        if(owners.Count == 0 && owners.Declarations.Count == 0 && ReferenceEquals(held, LocalTiers.Declared))
         {
             return LifetimePlan.Empty;
         }
 
-        var plan = new LifetimePlan(owners.Declarations) { Ownership = LocalOwnership.For(root) };
+        var plan = new LifetimePlan(owners.Declarations) { Tiers = held };
 
         if(owners.Count > 0)
         {

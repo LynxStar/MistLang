@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -27,7 +28,9 @@ public sealed class InferredLoanTests
         Assert.Equal(ThisTier.Borrowed, LocalOwnership.For(body).Of(alias));
         Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body));
         Assert.Empty(f.Model.Analyze(new TierAnalyzer(), body));
-        Assert.Equal(LifetimeRelease.None, LocalLifetimes.Plan(body).ReleaseOf(alias));
+        var borrowed = new LocalTiers(local => ReferenceEquals(local, alias) ? Holder.Borrowed : null, _ => null);
+        Assert.Equal(LifetimeRelease.None, LocalLifetimes.Plan(body, tiers: borrowed).ReleaseOf(alias));
+        Assert.Equal(LifetimeRelease.AtExit, LocalLifetimes.Plan(body).ReleaseOf(alias));
     }
 
     [Theory]

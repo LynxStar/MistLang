@@ -178,14 +178,12 @@ public sealed class OwnershipDecisionTests : ProgramModelProbe
         public linear class Session
         {
             public Handle Held;
-            public Resource Shared;
-            public Task<int> Work;
+            public int Version;
 
-            public Session(Handle h, Resource r, Task<int> w)
+            public Session(Handle h, int version)
             {
                 this.Held = h;
-                this.Shared = r;
-                this.Work = w;
+                this.Version = version;
             }
 
             public void Drop()
@@ -389,7 +387,7 @@ public sealed class OwnershipDecisionTests : ProgramModelProbe
     }
 
     [Theory]
-    [InlineData("var s = new Session(new Handle(1), new Resource(), Task.FromResult(1));")]
+    [InlineData("var s = new Session(new Handle(1), 1);")]
     [InlineData("var b = new LinearBox<Handle>(new Handle(1));")]
     [InlineData("var c = new Counter(1); c.Increment(); c.Safe(); Console.WriteLine(c.Twice());")]
     [InlineData("var c = new Counter(1, 2); Console.WriteLine(c.Peek());")]

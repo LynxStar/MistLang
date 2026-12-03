@@ -137,6 +137,19 @@ internal sealed partial class PurityFragments
         return Judge(new PurityAnalyzer(), read);
     }
 
+    public IReadOnlyList<Diagnostic> FrozenReceiverFunctionReference(bool owned)
+    {
+        box.Modifiers = box.Modifiers with { IsOwned = owned };
+        var get = Method(box, "Get", integer, Pure, Returning(new FieldReferenceExpression(Node(), n)));
+        get.DeclaredThisTier = ThisTier.Frozen;
+        var b = Input("b", box);
+        var f = new LocalVariable("f", Function(pure: true, integer));
+        var reference = new FunctionReferenceExpression(Node(37), Ref(b), get, f.Type);
+        var main = Method(probe, "Main", unit, Static, HandBuiltModel.Block(new LocalDeclarationStatement(f, reference)), b);
+
+        return Judge(new PurityAnalyzer(), main);
+    }
+
     private IReadOnlyList<Diagnostic> TieredParameterErasedByPureFunctionTypeConversion(OwnershipKind tier)
     {
         var xs = Input("xs", box, tier);

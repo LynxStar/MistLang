@@ -14,8 +14,9 @@ namespace Mist.Tests.Construction;
 /// <summary>
 /// The intrinsic-or-body contract a callable member is built against (standard-library spec
 /// Requirements 5.1-5.4 and 5.15, abstract-type-unification's slots), the 'with' tier a
-/// constructor may not choose (MIST0341) and the 'with ref' clause that names no tier (MIST0561). Every refusal is reported once at the declaration and the
-/// member is still recorded, so nothing downstream cascades from it.
+/// constructor may not choose (MIST0341) and the 'with ref' clause that names no tier (MIST0561).
+/// Every refusal is reported once, MIST0561 at its clause and the others at the declaration, and
+/// the member is still recorded, so nothing downstream cascades from it.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class MemberBodyConstructionTests

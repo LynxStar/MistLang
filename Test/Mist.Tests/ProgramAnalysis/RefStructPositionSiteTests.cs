@@ -50,6 +50,14 @@ public sealed class RefStructPositionSiteTests
         Assert.Empty(model.Analyze(new RefStructPositionAnalyzer(), HandBuiltModel.Block()));
     }
 
+    [Fact]
+    public void AWrittenFunctionTypeOverARefStructIsLeftAlone()
+    {
+        model.Model.CompositeApplications.Record(CompositeKind.Function, [cursor, model.Type("String")], HandBuiltModel.Node(37));
+
+        Assert.Empty(model.Analyze(new RefStructPositionAnalyzer(), HandBuiltModel.Block()));
+    }
+
     [Theory]
     [InlineData("tuple", "MIST0249")]
     [InlineData("array", "MIST0249")]

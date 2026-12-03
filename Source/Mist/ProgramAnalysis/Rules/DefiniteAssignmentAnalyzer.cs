@@ -16,9 +16,8 @@ namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
 /// A read settles only the slots it needs to avoid repeated complaints on that path. Pattern bindings
-/// become assigned only on success. Constructor fields exclude type parameters, whose defaults depend
-/// on the closing, and are read-checked only through explicit <c>this</c>: bare reads, calls on
-/// <c>this</c> and handing <c>this</c> away stay admitted. The stricter policy is MIST-120 in Carbonek.
+/// become assigned only on success. A constructor tracks storage whose lack of a default is known,
+/// including fields read through explicit <c>this</c>, exchanged or lent as a slot.
 /// </summary>
 internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 {
@@ -153,7 +152,19 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
         private void Judge(FlowGraph graph, ImmutableHashSet<object> state, FlowStep step)
         {
-            if(step.Kind != FlowStepKind.Evaluate || step.IsStorageReceiver)
+            if(step.IsStorageReceiver)
+            {
+                return;
+            }
+
+            if(constructor is not null && step is
+            { Kind: FlowStepKind.Run, Node: NewExpression } or
+            { Kind: FlowStepKind.Evaluate, Node: InvocationExpression or NewExpression { Initializer.Count: 0 } })
+            {
+                JudgeLentFields(state, (Expression)step.Node);
+            }
+
+            if(step.Kind != FlowStepKind.Evaluate)
             {
                 return;
             }
@@ -203,6 +214,20 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
             }
         }
 
+        private void JudgeLentFields(ImmutableHashSet<object> state, Expression call)
+        {
+            foreach(var site in SlotBorrowArguments.Of(call))
+            {
+                if(SlotBorrowArguments.Location(site.Argument) is FieldReferenceExpression { Field: var field } lent
+                    && storage.Contains(field) && !state.Contains(field))
+                {
+                    context.Report(
+                        ProgramAnalysisDiagnostics.FieldReadBeforeAssignment, lent.Node, [lent],
+                        new NameValue(field.Name), new NameValue(constructor!.Name));
+                }
+            }
+        }
+
         private void JudgeExchanged(ImmutableHashSet<object> state, Expression exchanged)
         {
             if(LocalStoragePath.Of(exchanged) is { } path && slots.Tracks(path) && !slots.Required(path).All(state.Contains))
@@ -235,6 +260,11 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
             if(LocalStoragePath.Of(target) is { } path)
             {
                 return slots.Written(path);
+            }
+
+            if(Operands.Unwrapped(target) is ThisExpression)
+            {
+                return storage;
             }
 
             var member = target switch

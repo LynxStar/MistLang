@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -91,10 +92,11 @@ internal static class SlotBorrowArguments
     {
         for(var i = 0; parameters is not null && i < arguments.Count; i++)
         {
-            if(CallArguments.ParameterAt(parameters, i) is { } parameter && IsSlotBorrow(parameter))
+            var slot = ValuePack.SlotOf(parameters, arguments.Count, i);
+            if(slot >= 0 && slot < parameters.Count && IsSlotBorrow(parameters[slot]))
             {
                 yield return new SlotBorrowSite(
-                    arguments[i], parameter, parameterTypes is not null && i < parameterTypes.Count ? parameterTypes[i] : null, i < written.Count && written[i]);
+                    arguments[i], parameters[slot], parameterTypes is not null && slot < parameterTypes.Count ? parameterTypes[slot] : null, i < written.Count && written[i]);
             }
         }
     }

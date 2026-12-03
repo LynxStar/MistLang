@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -101,13 +102,48 @@ internal sealed class SignatureFragments
         return constructor;
     }
 
-    public Property Property(MemberType owner, string name, object? getter, object? setter = null, MemberModifiers modifiers = default)
+    public Property Property(MemberType owner, string name, object? getter, object? setter = null, MemberModifiers modifiers = default, IMistType? type = null)
     {
-        var property = new Property(name, U.F.Int32, modifiers) { DeclaringType = owner, Getter = Accessor(getter), Setter = setter is null ? null : Accessor(setter) };
+        var property = new Property(name, type ?? U.F.Int32, modifiers) { DeclaringType = owner, Getter = Accessor(getter), Setter = setter is null ? null : Accessor(setter) };
         owner.PropertiesList.Add(property);
-        Rooted((object?)property.Getter?.Body ?? property.Getter?.ExpressionBody, owner, property);
-        Rooted((object?)property.Setter?.Body ?? property.Setter?.ExpressionBody, owner, property);
+        Rooted(owner, property, property.Getter, property.Setter);
         return property;
+    }
+
+    public Indexer Indexer(MemberType owner, IMistType type, object? getter, object? setter, params Parameter[] parameters)
+    {
+        var indexer = new Indexer(type, [.. parameters], default) { DeclaringType = owner, Getter = Accessor(getter), Setter = setter is null ? null : Accessor(setter) };
+        owner.IndexersList.Add(indexer);
+        Rooted(owner, indexer, indexer.Getter, indexer.Setter);
+        return indexer;
+    }
+
+    public T Bodied<T>(T method)
+        where T : Method
+    {
+        Rooted(method.Body, method.DeclaringType, method);
+        return method;
+    }
+
+    public static ExtensionBlock Extension(IMistType receiver, out LocalVariable self)
+    {
+        self = new LocalVariable("self", receiver) { IsReceiver = true };
+        return new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = receiver, Receiver = self };
+    }
+
+    public Property Extends(ExtensionBlock block, string name, IMistType type, Block getter, MemberModifiers modifiers = default)
+    {
+        var property = new Property(name, type, modifiers) { DeclaringBlock = block, Getter = new PropertyAccessor { Body = getter } };
+        block.PropertiesList.Add(property);
+        Rooted(getter, null, property);
+        return property;
+    }
+
+    public SourceRoot Default(MemberType owner, Expression value)
+    {
+        var root = new SourceRoot(value, owner, MistAssembly.Synthetic, null);
+        bodies.Add(root);
+        return root;
     }
 
     public Field Initialized(ConcreteType owner, string name, Expression initializer)
@@ -123,15 +159,21 @@ internal sealed class SignatureFragments
         promised[member] = promise;
     }
 
+    public CloneDerivation Clones()
+    {
+        return new CloneDerivation(types);
+    }
+
     public SignaturePass Solve()
     {
-        return SignaturePass.Solve(new AnalysisScope(types, bodies, [], []), U.F.Model.Interner, new CloneDerivation(types), member => promised.GetValueOrDefault(member));
+        return SignaturePass.Solve(new AnalysisScope(types, bodies, [], []), U.F.Model.Interner, Clones(), member => promised.GetValueOrDefault(member));
     }
 
     private static PropertyAccessor Accessor(object? body)
     {
         return body switch
         {
+            PropertyAccessor written => written,
             Block block => new PropertyAccessor { Body = block },
             Expression expression => new PropertyAccessor { ExpressionBody = expression },
             _ => new PropertyAccessor { IsAuto = true },
@@ -150,7 +192,15 @@ internal sealed class SignatureFragments
         return clause = new LocalVariable("conn", N.Conn) { IsContextBound = true, IsClauseBound = true };
     }
 
-    private void Rooted(object? root, MemberType owner, object member)
+    private void Rooted(MemberType owner, object member, params PropertyAccessor?[] accessors)
+    {
+        foreach(var accessor in accessors)
+        {
+            Rooted((object?)accessor?.Body ?? accessor?.ExpressionBody, owner, member);
+        }
+    }
+
+    private void Rooted(object? root, MistType? owner, object member)
     {
         if(root is not null)
         {

@@ -112,7 +112,60 @@ public sealed class SignaturePassLevelTests
         var property = s.Property(u.Gauge, "Twice", Block(uses), modifiers: new MemberModifiers { IsReadonly = written });
         s.Promises(property.Getter!, new Promise(inferred, false, false));
 
-        Assert.Equal(expected, s.Solve().Signatures.OfGetter(property).Level);
+        var signature = s.Solve().Signatures.OfGetter(property);
+
+        Assert.Equal((expected, inferred || written), (signature.Level, signature.Readonly));
+    }
+
+    [Fact]
+    public void AReadonlyPromiseWrittenOnAGetterItselfCountsAsOneWrittenOnItsProperty()
+    {
+        var getter = new PropertyAccessor
+        {
+            Body = Block(Calls(s.Look, null, OwnedSlotFragments.Access(s.This, u.Inner))),
+            OwnModifiers = new MemberModifiers { IsReadonly = true },
+        };
+        var property = s.Property(u.Gauge, "Peek", getter);
+
+        var signature = s.Solve().Signatures.OfGetter(property);
+
+        Assert.Equal((ThisTier.ReadonlyRef, true), (signature.Level, signature.Readonly));
+    }
+
+    [Fact]
+    public void AnExtensionMethodFollowsTheMethodRuleAndAnExtensionPropertysGetterTheGetterRuleOnTheReceiverOfTheirBlock()
+    {
+        var block = Extension(u.Gauge, out var self);
+        Method extending(string name, params Statement[] body)
+        {
+            return s.Bodied(new Method(name, u.F.Int32, [], default) { DeclaringBlock = block, Body = Block(body) });
+        }
+
+        var lends = Block(Calls(s.Look, null, OwnedSlotFragments.Access(UsesFragments.Ref(self), u.Inner)));
+        var writes = extending("Reset", Run(StoreFragments.Assign(OwnedSlotFragments.Access(UsesFragments.Ref(self), u.V), Literal(u.F.Int32, 1L))));
+        var idle = extending("Idle");
+        var promised = s.Extends(block, "Peek", u.F.Int32, lends, new MemberModifiers { IsReadonly = true });
+        var unpromised = s.Extends(block, "Poke", u.F.Int32, Block(Run(OwnedSlotFragments.Access(UsesFragments.Ref(self), u.V))));
+
+        var signatures = s.Solve().Signatures;
+
+        Assert.Equal((ThisTier.Borrowed, ThisTier.ReadonlyRef), (signatures.Of(writes).Level, signatures.Of(idle).Level));
+        Assert.Equal((ThisTier.ReadonlyRef, ThisTier.Borrowed), (signatures.OfGetter(promised).Level, signatures.OfGetter(unpromised).Level));
+    }
+
+    [Fact]
+    public void AnIndexersGetterAndSetterEachHaveASignatureAndEndTheOwnedParameterTheirBodiesNeverName()
+    {
+        var latch = s.Owned("Latch");
+        _ = s.Method(latch, "Drop", u.F.Int32, Block(Calls(s.Fetch)));
+        var indexer = s.Indexer(u.Gauge, u.F.Int32, Block(Reads(u.V)), Block(), UsesFragments.Taking("owned", latch));
+        s.Promises(indexer.Getter!, new Promise(true, false, false));
+        var dropped = new ContextRead(s.N.Conn, Holder.Frozen);
+
+        var signatures = s.Solve().Signatures;
+
+        Assert.Equal((ThisTier.ReadonlyRef, ThisTier.Borrowed), (signatures.OfGetter(indexer).Level, signatures.OfSetter(indexer).Level));
+        Assert.Equal((dropped, dropped), (Assert.Single(signatures.OfGetter(indexer).Reads), Assert.Single(signatures.OfSetter(indexer).Reads)));
     }
 
     [Fact]
@@ -134,16 +187,20 @@ public sealed class SignaturePassLevelTests
     [InlineData("abstract", ThisTier.Frozen, false, ThisTier.Frozen)]
     [InlineData("intrinsic", null, false, ThisTier.Borrowed)]
     [InlineData("projected", null, true, ThisTier.None)]
+    [InlineData("of a projected type", null, true, ThisTier.None)]
+    [InlineData("static", null, true, ThisTier.None)]
     [InlineData("ordinary", null, true, ThisTier.None)]
     public void AMemberWithNoBodyHasTheLevelItsDeclarationWritesAndADotNetMemberHasNone(string kind, ThisTier? written, bool promised, ThisTier expected)
     {
         MemberType owner = kind switch
         {
-            "abstract" => s.Typed(new AbstractType("IShape", "Probe", new Scope(null), null, null)),
+            "abstract" or "static" => s.Typed(new AbstractType("IShape", "Probe", new Scope(null), null, null)),
+            "of a projected type" => s.Typed(new AbstractType("IHandle", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsClrProjected = true } }),
             "ordinary" => u.F.Counter,
             _ => u.Gauge,
         };
-        var method = s.Method(owner, "Area", u.F.Int32, null, new MemberModifiers { IsReadonly = promised, IsIntrinsic = kind == "intrinsic", IsClrProjected = kind == "projected" });
+        var modifiers = new MemberModifiers { IsReadonly = promised, IsIntrinsic = kind == "intrinsic", IsClrProjected = kind == "projected", IsStatic = kind == "static" };
+        var method = s.Method(owner, "Area", u.F.Int32, null, modifiers);
         method.DeclaredThisTier = written;
 
         Assert.Equal(expected, s.Solve().Signatures.Of(method).Level);

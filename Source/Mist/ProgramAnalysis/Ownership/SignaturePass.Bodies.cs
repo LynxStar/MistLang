@@ -47,8 +47,11 @@ internal sealed partial class SignaturePass
     {
         var run = (object?)accessor?.Body ?? accessor?.ExpressionBody;
 
+        // A root no member owns is handed as its SourceRoot: the node alone may be a lambda or an async block, which
+        // would be read as that nested body, and the expression that makes it would then stand in no checked body.
         return (member, run) switch
         {
+            (SourceRoot bare, _) => new CheckedBody(bare.Root, [bare.Root], Holder.ReadonlyRef),
             (Constructor constructor, _) => Rooted(member, [.. constructor.ChainArgumentsList, constructor.Body!], constructor.Body!, constructor.ParametersList),
             (Method method, _) => Rooted(member, [method.Body!], method.Body!, method.ParametersList),
             (Property property, { } ran) => Rooted(member, [ran], ran, []) with { Returns = Result(property.Getter, accessor, property.Type, property.Modifiers.IsRef) },
@@ -120,7 +123,7 @@ internal sealed partial class SignaturePass
                 break;
 
             default:
-                Add(Slot.Initializer, root.Root, root.Root, null, leveled: false, default);
+                Add(Slot.Initializer, root.Root, root, null, leveled: false, default);
                 break;
         }
     }
@@ -167,7 +170,10 @@ internal sealed partial class SignaturePass
         {
             var level = method is Constructor ? ThisTier.None : Bodiless(method.Modifiers, type, method.DeclaredThisTier, Promise.Declared(method.Modifiers));
 
-            members[method] = new MemberSignature(level, Clauses(method), CloneCalls.IsSlot(method), []) { Readonly = promises(method).Readonly };
+            var slot = CloneCalls.IsSlot(method);
+
+            members[method] = new MemberSignature(level, Clauses(method), slot, []) { Readonly = promises(method).Readonly };
+            cloneSlot = slot ? method : cloneSlot;
         }
 
         foreach(var property in type.PropertiesList)
@@ -180,22 +186,9 @@ internal sealed partial class SignaturePass
             Declare(indexer, indexer.Modifiers, indexer.Getter, indexer.Setter, type);
         }
 
-        if(type is not ConcreteType { DerivedClone: { } clone } concrete)
+        if(type is ConcreteType { DerivedClone: { } clone })
         {
-            return;
-        }
-
-        members[clone] = new MemberSignature(Leveled(clone.Modifiers, type) ? ThisTier.ReadonlyRef : ThisTier.None, [], ReturnsFresh: true, []);
-
-        for(var holder = concrete; holder is not null; holder = holder.BaseType is { } inherited ? PurityJudge.DefinitionOf(inherited) as ConcreteType : null)
-        {
-            foreach(var field in holder.FieldsList.Where(field => !field.Modifiers.IsStatic && clones.Judge(field.Type).IsClonable))
-            {
-                if(PurityJudge.CloneOf(field.Type) is { } called)
-                {
-                    sums.Add(new Sum(members, clone, members, called.SourceDeclaration ?? called));
-                }
-            }
+            members[clone] = new MemberSignature(Leveled(clone.Modifiers, type) ? ThisTier.ReadonlyRef : ThisTier.None, [], ReturnsFresh: true, []);
         }
     }
 
@@ -237,6 +230,13 @@ internal sealed partial class SignaturePass
             }
         }
 
+        for(var holder = type; type.DerivedClone is { } derived && holder is not null; holder = holder.BaseType is { } inherited ? PurityJudge.DefinitionOf(inherited) as ConcreteType : null)
+        {
+            var copiers = holder.FieldsList.Where(field => !field.Modifiers.IsStatic).SelectMany(field => Copiers(field.Type));
+
+            sums.AddRange(copiers.Select(called => new Sum(members, derived, members, called.SourceDeclaration ?? called)));
+        }
+
         var constructors = type.ConstructorsList.FindAll(constructor => !constructor.Modifiers.IsStatic);
 
         foreach(var constructor in constructors)
@@ -248,6 +248,41 @@ internal sealed partial class SignaturePass
         {
             Runs(type, PurityInference.InstanceInitializers(type), PurityJudge.ChainedOf(type));
         }
+    }
+
+    private IEnumerable<Method> Copiers(IMistType held)
+    {
+        var copied = OwnedTypes.Unwrapped(held);
+
+        if(copied is UnionType union)
+        {
+            return union.Constituents.SelectMany(Copiers);
+        }
+
+        if(copied is ITupleType tuple)
+        {
+            return tuple.ElementTypes.SelectMany(Copiers);
+        }
+
+        if(!clones.Judge(copied).IsClonable)
+        {
+            return [];
+        }
+
+        if(copied is TypeParameter)
+        {
+            return cloneSlot is null ? [] : [cloneSlot];
+        }
+
+        for(var current = PurityJudge.DefinitionOf(copied); current is not null; current = current is ConcreteType { BaseType: { } inherited } ? PurityJudge.DefinitionOf(inherited) : null)
+        {
+            if(PurityJudge.CloneOf(current) is { } called)
+            {
+                return [called];
+            }
+        }
+
+        return [];
     }
 
     private void Runs(object constructor, IEnumerable<Expression> stored, object? chained)

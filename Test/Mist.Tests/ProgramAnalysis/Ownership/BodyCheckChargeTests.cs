@@ -33,6 +33,27 @@ public sealed class BodyCheckChargeTests
         Assert.Empty(findings.Untiered);
     }
 
+    [Fact]
+    public void TwoLocalsDeclaredFromOneFieldByOneCallSettleAtFrozenForBoth()
+    {
+        var a = f.Name("a");
+        var inner = new Place(h).Field(f.U.Inner);
+        Use lent(LocalVariable name, BodyView view)
+        {
+            var lends = OwnershipTable.Lends(view.TierOf(name));
+
+            return new Use(inner, view.HolderOf(inner), lends ?? UseAction.Move, "var (a, b)", lends is null ? null : name);
+        }
+
+        var findings = f.Check(f.Body(
+            Holder.Borrowed,
+            Does("var (a, b)", view => [new Call { Uses = [lent(a, view), lent(b, view)], Starts = [new Place(a), new Place(b)] }], FlowStepKind.Declare)));
+
+        Assert.Equal((Holder.Frozen, Holder.Frozen), (findings.Annotation.Tiers[a], findings.Annotation.Tiers[b]));
+        Assert.Empty(findings.Uses);
+        Assert.Empty(findings.Untiered);
+    }
+
     [Theory]
     [InlineData("frozen", "Frozen", 0)]
     [InlineData("readonly ref", "Frozen", 0)]

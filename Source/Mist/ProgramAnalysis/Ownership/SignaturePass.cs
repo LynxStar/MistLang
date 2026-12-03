@@ -34,6 +34,7 @@ internal sealed partial class SignaturePass
     private readonly List<Sum> sums = [];
     private readonly CloneDerivation clones;
     private readonly Func<object, Promise> promises;
+    private Method? cloneSlot;
 
     private SignaturePass(AnalysisScope program, TypeInterner interner, CloneDerivation clones, Func<object, Promise> promises)
     {

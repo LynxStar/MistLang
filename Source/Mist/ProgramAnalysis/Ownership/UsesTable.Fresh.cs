@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Ownership;
@@ -44,11 +45,22 @@ internal static partial class UsesTable
 
     private static bool Creates(Expression leaf, BodyView view)
     {
+        var signatures = view.Signatures;
+
         return Operands.Unwrapped(leaf) switch
         {
             NewExpression or DefaultExpression or ArrayCreationExpression or ArrayLiteralExpression => true,
-            CloneExpression copy => IsCloneCall(copy, view) ? CloneOf(copy.Source.Type) is { } clone && view.Signatures.Of(clone).ReturnsFresh : Creates(copy.Source, view),
-            InvocationExpression { Method: { } called } => view.Signatures.Of(called).ReturnsFresh,
+            CloneExpression copy => IsCloneCall(copy, view) ? CloneOf(copy.Source.Type) is { } clone && signatures.Of(clone).ReturnsFresh : Creates(copy.Source, view),
+            InvocationExpression { Method: { } called } => signatures.Of(called).ReturnsFresh,
+            MemberAccessExpression { Member: PropertyResult { Property: var read } } => signatures.OfGetter(read).ReturnsFresh,
+            PropertyReferenceExpression { Property: var read } => signatures.OfGetter(read).ReturnsFresh,
+            ExtensionPropertyAccessExpression { Property: var read } => signatures.OfGetter(read).ReturnsFresh,
+            IndexExpression { Slice.Method: { } sliced } => signatures.Of(sliced).ReturnsFresh,
+            IndexExpression index when(index.Slice?.Indexer ?? index.Indexer) is { } indexer => signatures.OfGetter(indexer).ReturnsFresh,
+            BinaryExpression { Operator: { } called } => signatures.Of(called).ReturnsFresh,
+            UnaryExpression { Operator: { } called } => signatures.Of(called).ReturnsFresh,
+            CastExpression { Operator: { CopiesClone: false, ClonesThrough: null } called } => signatures.Of(called).ReturnsFresh,
+            ImplicitConversionExpression { Operator: { CopiesClone: false, ClonesThrough: null } called } => signatures.Of(called).ReturnsFresh,
             _ => false,
         };
     }

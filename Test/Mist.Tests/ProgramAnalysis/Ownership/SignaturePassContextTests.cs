@@ -1,4 +1,6 @@
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -87,6 +89,18 @@ public sealed class SignaturePassContextTests
     }
 
     [Fact]
+    public void AnAbstractIndexerReadsTheSumOfWhatTheIndexersThatFillItRead()
+    {
+        var table = s.Typed(new AbstractType("ITable", "Probe", new Scope(null), null, null));
+        var slot = s.Indexer(table, u.F.Int32, getter: null, setter: null, new Parameter("i", u.F.Int32));
+        var rows = s.Typed(Class("Rows"));
+        rows.BaseAbstractTypes.Add(table);
+        _ = s.Indexer(rows, u.F.Int32, Block(Calls(s.Fetch)), setter: null, new Parameter("i", u.F.Int32));
+
+        Assert.Equal(reading, s.Solve().Signatures.OfGetter(slot).Reads);
+    }
+
+    [Fact]
     public void AConstructorReadsWhatItsFieldInitializersAndTheBaseConstructorItRunsUnwrittenRead()
     {
         var box = s.Owned("Box");
@@ -134,6 +148,71 @@ public sealed class SignaturePassContextTests
         Assert.Equal((ThisTier.ReadonlyRef, true, false), (derived.Level, derived.ReturnsFresh, derived.Readonly));
         Assert.Equal(reading, signatures.Of(copies).Reads);
         Assert.Equal(reading, derived.Reads);
+    }
+
+    [Theory]
+    [InlineData("optional")]
+    [InlineData("union")]
+    [InlineData("tuple")]
+    [InlineData("type parameter")]
+    public void ADerivedCloneReadsWhatTheCloneOfEachValueAFieldMayHoldReads(string held)
+    {
+        var part = s.Owned("Part");
+        _ = s.Method(part, "Clone", part, Block(Calls(s.Fetch), new ReturnStatement(UsesFragments.New(part, null, []), part)));
+        var clonable = s.Typed(new AbstractType("IClonable<>", "Standard", new Scope(null), null, null));
+        _ = s.Method(clonable, "Clone", part, null);
+        part.BaseAbstractTypes.Add(clonable);
+        var box = s.Owned("Box<>");
+        var item = DeclarationFragments.Parameter(box, box.Scope, "T");
+        item.ConstraintsList.Add(new TypeConstraint(clonable));
+        _ = OwnedSlotFragments.Hold(box, "Held", held switch
+        {
+            "optional" => new UnionType([part, u.F.Model.Type("Void")]),
+            "union" => new UnionType([u.F.Engine, part]),
+            "tuple" => OwnedSlotFragments.Tuple(u.F.Int32, part),
+            _ => item,
+        });
+        box.DerivedClone = new Method("Clone", box, [], default) { DeclaringType = box, IsDerivedClone = true };
+
+        Assert.Equal(reading, s.Solve().Signatures.Of(box.DerivedClone).Reads);
+    }
+
+    [Fact]
+    public void TheClonableSlotReturnsAFreshValueAndADerivedCloneReadsWhatTheFieldsOfItsBaseClassesClone()
+    {
+        var clonable = s.Typed(new AbstractType("IClonable<>", "Standard", new Scope(null), null, null));
+        var slot = s.Method(clonable, "Clone", u.F.Int32, null);
+        var other = s.Method(clonable, "Other", u.F.Int32, null);
+        var part = s.Owned("Part");
+        _ = s.Method(part, "Clone", part, Block(Calls(s.Fetch), new ReturnStatement(UsesFragments.New(part, null, []), part)));
+        var crate = s.Owned("Crate");
+        _ = OwnedSlotFragments.Hold(crate, "Fitted", part);
+        var lid = s.Owned("Lid", crate);
+        lid.DerivedClone = new Method("Clone", lid, [], default) { DeclaringType = lid, IsDerivedClone = true };
+
+        var signatures = s.Solve().Signatures;
+
+        Assert.Equal((true, false), (signatures.Of(slot).ReturnsFresh, signatures.Of(other).ReturnsFresh));
+        Assert.Equal(reading, signatures.Of(lid.DerivedClone).Reads);
+    }
+
+    [Fact]
+    public void ADefaultEntrysValueIsARootOfItsOwnAndALambdaOrAnAsyncBlockItMakesStillHasItsSignature()
+    {
+        var timer = s.Owned("Timer");
+        var lambda = new LambdaExpression(Node(), [], UsesFragments.Call(s.Fetch, null), null, isStatic: false, u.Top);
+        var block = new AsyncBlockExpression(Node(), Block(Calls(s.Fetch)), u.Pending, isValueTask: false);
+        var made = s.Default(timer, lambda);
+        _ = s.Default(timer, block);
+
+        var signatures = s.Solve().Signatures;
+        var root = SignaturePass.BodyOf(made, null, MemberSignature.Nothing);
+        var refused = Assert.Single(BodyCheck.Check(root, signatures, s.Clones()).Rows).Refusal;
+
+        Assert.Equal((reading[0], reading[0]), (Assert.Single(signatures.Of(lambda).Reads), Assert.Single(signatures.Of(block).Reads)));
+        Assert.Equal<object>([lambda], root.Roots);
+        Assert.Equal((null, Nesting.None), (root.Body, root.Nesting));
+        Assert.Equal(new RowRefusal(RowReason.Captured, lambda, s.N.Conn), refused);
     }
 
     [Fact]
@@ -197,5 +276,40 @@ public sealed class SignaturePassContextTests
         Assert.Null(stored.Body);
         Assert.Equal(Holder.Borrowed, stored.This);
         Assert.Equal((Nesting.Function, Nesting.Task), (SignaturePass.BodyOf(lambda, null, tried).Nesting, SignaturePass.BodyOf(block, null, tried).Nesting));
+    }
+
+    [Fact]
+    public void WhatTheBodyCheckIsHandedForALambdaSaysWhatItsResultLeavesTheLambdaAs()
+    {
+        LambdaExpression lambda(IMistType returns, bool isAsync = false, bool hasBlock = false)
+        {
+            var type = u.F.Model.Interner.GetOrCreateFunctionType([], returns);
+
+            return new LambdaExpression(Node(), [], hasBlock ? null : Literal(u.F.Int32, 1L), hasBlock ? Block() : null, isStatic: false, type) { IsAsync = isAsync };
+        }
+
+        BodyResult? returned(LambdaExpression made)
+        {
+            return SignaturePass.BodyOf(made, null, MemberSignature.Nothing).Returns;
+        }
+
+        Assert.Equal(new BodyResult(u.F.Int32, IsRef: false), returned(lambda(u.F.Int32)));
+        Assert.Equal(new BodyResult(u.Pending, IsRef: false), returned(lambda(u.Pending)));
+        Assert.Equal(new BodyResult(u.F.Int32, IsRef: false), returned(lambda(u.Pending, isAsync: true)));
+        Assert.Null(returned(lambda(u.F.Model.Type("Void"))));
+        Assert.Null(returned(lambda(u.F.Int32, hasBlock: true)));
+    }
+
+    [Fact]
+    public void WhatTheBodyCheckIsHandedForAPropertyInitializerHoldsThisBorrowedAndSaysWhereTheValueIsStored()
+    {
+        var seeded = new Property("Seeded", u.F.Int32, default) { DeclaringType = u.Gauge, Getter = new PropertyAccessor { IsAuto = true }, Initializer = Literal(u.F.Int32, 5L) };
+
+        var stored = SignaturePass.BodyOf(seeded, null, MemberSignature.Nothing);
+
+        Assert.Equal<object>([seeded.Initializer!], stored.Roots);
+        Assert.Same(seeded, stored.Initializes);
+        Assert.Null(stored.Body);
+        Assert.Equal(Holder.Borrowed, stored.This);
     }
 }

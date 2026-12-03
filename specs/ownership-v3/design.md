@@ -1364,6 +1364,41 @@ reading the rows now hold:
   the purity analysis counts a verified Fresh `Clone()` result as created by the scope whether
   or not it is `owned` (6.4).
 
+**26. What the lifetime plan's read of the check asked.** None changes a criterion:
+
+- **the lifetime plan and the emitter ask one type for a local's Tier**: the Tier the name
+  writes, else the Tier the check inferred. It answers only for a name whose type is an
+  Owned_Value (3.2, 13.3). A `readonly ref`, `frozen` or `borrowed` written on a name of an
+  Ordinary_Type gives that name no Tier, and what its scope's exit owes is what its declaration
+  says: a relevant local keeps its drop (drop-semantics 4.4);
+- **a `with` scope's binding is held `borrowed` whether the scope took its value or holds a
+  Lease (20.1)**, so the Tier cannot say whether the scope's exit ends the value. That is a fact
+  of the scope, published beside the Tiers (20.8);
+- **an ask the check makes of itself is answered from the declaration.** The check reads
+  purity's promises, purity counts the drops a scope's exit runs, and the lifetime plan behind
+  that count asks for a local's Tier. While the check is being made, a name is held as it is
+  written: a written Tier, else an owner. That count can include a drop that does not run, where
+  the finished check infers a Lease for a `var` name, and cannot leave out one that does: a
+  written Lease is a Lease in the finished check too. Every ask from outside the making gets the
+  finished check, whoever asks first;
+- **a declared `Drop()` does not end the drops lookup.** The emitted `Drop()` also releases the
+  droppable slots its body did not hand on and then runs its base's (drop-semantics 10.7), so
+  the lookup names the declared `Drop()`, every slot of the type, and the base's. A value a
+  `Drop()` hands back is dropped in turn, and the lookup names that too;
+- **a base's slots are closed by the arguments the deriving type gives its base**, through a
+  generic deriving type as well, so `Full : Crate<Reader>` names `Reader`'s `Drop()`;
+- **a value typed as a class names the drops of every subclass**, since the `Drop()` that runs
+  is the one of the object the value holds; a slot typed by an abstract type that declares
+  `Drop()` names that slot;
+- **the lookup returns for every type**: each distinct type is expanded once in a lookup, and a
+  definition met inside its own expansion, concrete or abstract, answers by the drops of its
+  arguments;
+- **two kinds of value are still named short**, and both wait for an index of the whole program
+  that a body's view does not carry: a generic subclass held through its base, whose own type
+  parameter the base's closing does not fix, and the conformers of an abstract type that
+  declares `Drop()`, each of which also releases its own slots. The check is not registered
+  before the lookup names them.
+
 ## Where the rules live
 
 | Requirement | Stage | Notes |

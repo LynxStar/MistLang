@@ -1,27 +1,253 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
+/// <summary>
+/// The statement rows. A name is declared from a value in one place, <see cref="Bound"/>, whether a declaration, a
+/// deconstruction or a <c>foreach</c> declares it, so the three cannot disagree on what a Tier takes from its
+/// source. A statement with no End step of its own ends its full expression on the step it does have (ownership-v3
+/// design, "Every other end falls on a step the graph has today"); <see cref="Ends"/> holds every other end.
+/// </summary>
 internal static partial class UsesTable
 {
-    private static readonly Func<FlowStep, BodyView, ImmutableArray<Call>> Ends = (step, _) => throw Row.Missing(step.Node.GetType());
-
     private static Row[] Declarations()
     {
         return
         [
-            Row.Unwritten<LocalDeclarationStatement>(),
-            Row.Unwritten<TupleDeconstructionStatement>(),
-            Row.Unwritten<ExpressionStatement>(),
-            Row.Unwritten<ReturnStatement>(),
-            Row.Unwritten<Block>(),
-            Row.Unwritten<ForStatement>(),
-            Row.Unwritten<IfStatement>(),
-            Row.Unwritten<WhileStatement>(),
-            Row.Unwritten<ForEachStatement>(),
-            Row.Unwritten<BreakStatement>(),
+            Row.For<LocalDeclarationStatement>((_, _) => Stands.Nothing, (node, _, view) => Declaring(node, view)),
+            Row.For<TupleDeconstructionStatement>((_, _) => Stands.Nothing, Deconstructing),
+            Row.Inert<ExpressionStatement>(Stands.Nothing),
+            Row.For<ReturnStatement>((_, _) => Stands.Nothing, (node, _, view) => Returning(node, view)),
+            Row.Inert<Block>(Stands.Nothing),
+            Row.Inert<ForStatement>(Stands.Nothing),
+            Row.Inert<IfStatement>(Stands.Nothing),
+            Row.Inert<WhileStatement>(Stands.Nothing),
+            Row.For<ForEachStatement>((_, _) => Stands.Nothing, Iterating),
+            Row.Inert<BreakStatement>(Stands.Nothing),
+        ];
+    }
+
+    private static UseAction? Lends(Holder tier)
+    {
+        return tier switch
+        {
+            Holder.BorrowedRef => UseAction.SlotBorrow,
+            Holder.Borrowed => UseAction.Borrow,
+            Holder.Frozen => UseAction.Freeze,
+            Holder.ReadonlyRef => UseAction.LiveView,
+            _ => null,
+        };
+    }
+
+    private static bool HoldsItsCopy(LocalVariable name, Place place, BodyView view)
+    {
+        return view.HolderOf(place) == Holder.Borrowed && RunsInPlace(name.Type)
+            && OwnedTypes.DisciplineOf(name.Type) is not (SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine);
+    }
+
+    private static bool AliasesPendingTask(Expression named, BodyView view)
+    {
+        return Operands.Unwrapped(named) is LocalReferenceExpression { Local: var local } && BindsPendingTask(local, view);
+    }
+
+    private static bool NamesOwnedLocation(Stands value, Expression named, BodyView view)
+    {
+        return value.Places.Any(place => place.IsField) || HandsOwned(value, named, view);
+    }
+
+    private static bool IsHeldByAName(Place place)
+    {
+        return place.Root is LocalVariable or Installed || ReferenceEquals(place.Root, BodyView.ThisRoot);
+    }
+
+    private static Call RefusedAt(RowReason reason, object at, params Place[] starts)
+    {
+        return new Call { Starts = [.. starts], Refused = [new RowRefusal(reason, at)] };
+    }
+
+    private static ImmutableArray<Call> Declaring(LocalDeclarationStatement node, BodyView view)
+    {
+        var local = node.Local;
+        var place = Named(node, new Place(local), view);
+
+        if(node.Initializer is not { } initializer)
+        {
+            return view.IsOwnedValue(local.Type) && Lends(view.HolderOf(place)) is not null
+                ? [RefusedAt(RowReason.LeaseOfUnownedValue, node, place)]
+                : [new Call { Starts = [place] }];
+        }
+
+        var value = Operand(initializer, view);
+        var bound = local.IsRef && Aliasing(local, place, value, initializer, view) is { } alias
+            ? Takes.After([value], alias)
+            : Bound(local, value, HandsOwned(value, initializer, view), initializer, node, view);
+        ImmutableArray<Call> held = BindsPendingTask(local, view) ? [new Call { Uses = [new Use(place, view.HolderOf(place), UseAction.LiveView, node, local)] }] : [];
+
+        return [.. bound, .. held, .. Finished(initializer, view)];
+    }
+
+    private static Call? Aliasing(LocalVariable local, Place place, Stands value, Expression initializer, BodyView view)
+    {
+        if(AliasesPendingTask(initializer, view))
+        {
+            return RefusedAt(RowReason.PendingTaskEscapes, initializer, place);
+        }
+
+        if(!local.IsReadonly && NamesOwnedLocation(value, initializer, view))
+        {
+            return RefusedAt(RowReason.PassedByRef, initializer, place);
+        }
+
+        return view.IsOwnedValue(local.Type)
+            ? null
+            : new Call { Uses = value.As == StandsAs.Copy ? Takes.Location(value, UseAction.LiveView, initializer, view, local) : [], Starts = [place] };
+    }
+
+    private static ImmutableArray<Call> Bound(LocalVariable local, Stands value, bool owned, Expression from, object at, BodyView view)
+    {
+        var place = Named(at, new Place(local), view);
+
+        if(!view.IsOwnedValue(local.Type))
+        {
+            return owned && local.Type is not ErrorType && !OwnedTypes.IsOwnedType(local.Type, view.Clones)
+                ? [RefusedAt(RowReason.Shared, from, place)]
+                : Takes.After([value], new Call { Uses = owned ? [] : Takes.By(value, UseAction.Read, from, view), Starts = [place] });
+        }
+
+        if(HoldsItsCopy(local, place, view) && value.As == StandsAs.Places)
+        {
+            return Takes.After([value], Copying(value, from, CloneOf(local.Type), from, view) with { Starts = [place] });
+        }
+
+        if(Lends(view.HolderOf(place)) is not { } grant || HoldsItsCopy(local, place, view))
+        {
+            return Takes.After([value], new Call { Uses = Takes.By(value, UseAction.Move, from, view), Starts = [place] });
+        }
+
+        var unowned = value.As != StandsAs.Nothing && (value.As != StandsAs.Places || value.Places.Any(lender => !IsHeldByAName(lender)));
+
+        return unowned && !HeldInPlace(local.Type)
+            ? [RefusedAt(RowReason.LeaseOfUnownedValue, from, place)]
+            : Takes.After([value], new Call { Uses = Takes.By(value, grant, from, view, local), Starts = [place] });
+    }
+
+    private static ImmutableArray<Call> Deconstructing(TupleDeconstructionStatement node, FlowStep step, BodyView view)
+    {
+        var index = node.Targets.TakeWhile(target => !ReferenceEquals(target, step.Variable)).Count();
+
+        if(index == node.Targets.Count)
+        {
+            return [];
+        }
+
+        var tuple = Operand(node.Initializer, view);
+        var conversion = node.ElementConversions[index];
+        var from = (Expression?)conversion ?? node.Initializer;
+        var read = conversion is null ? Field(node, tuple with { First = [] }, [index], node.Targets[index].Type, view) : Operand(conversion.Operand, view);
+        var value = conversion is null ? read : Operand(conversion, view);
+        var moves = HandsOwned(tuple, node.Initializer, view) && !tuple.Places.Any(place => view.HolderOf(place) is Holder.Borrowed or Holder.Frozen or Holder.ReadonlyRef);
+        var calls = new List<Call>();
+
+        if(index == 0)
+        {
+            calls.AddRange(tuple.First);
+            calls.AddRange(node.ElementConversions.OfType<ImplicitConversionExpression>().SelectMany(converted => Of(new FlowStep(FlowStepKind.Evaluate, converted), view)));
+
+            if(moves)
+            {
+                calls.Add(new Call { Uses = Takes.By(tuple, UseAction.Move, node.Initializer, view) });
+            }
+        }
+
+        if(moves && !value.Places.IsEmpty && value.Places.All(place => tuple.Places.Any(held => held.IsAncestorOf(place))))
+        {
+            calls.Add(new Call { Starts = [Named(node, new Place(node.Targets[index]), view)] });
+        }
+        else
+        {
+            if(!moves && tuple.As != StandsAs.Copy && read is { As: StandsAs.Copy, Places.IsEmpty: false })
+            {
+                calls.Add(new Call { Uses = Takes.Location(read, UseAction.Read, from, view) });
+            }
+
+            calls.AddRange(Bound(node.Targets[index], value, conversion is null ? value.As == StandsAs.Places : HandsOwned(value, conversion, view), from, node, view));
+        }
+
+        return index == node.Targets.Count - 1 ? [.. calls, .. Finished(node, view)] : [.. calls];
+    }
+
+    private static ImmutableArray<Call> Returning(ReturnStatement node, BodyView view)
+    {
+        if(node.Value is not { } returned)
+        {
+            return Failing(node, view);
+        }
+
+        var value = Operand(returned, view);
+        var owned = HandsOwned(value, returned, view);
+        var call = node.IsRef && AliasesPendingTask(returned, view) ? RefusedAt(RowReason.PendingTaskEscapes, returned)
+            : node.IsRef && NamesOwnedLocation(value, returned, view) ? RefusedAt(RowReason.PassedByRef, returned)
+            : owned && node.TargetType is { } target and not ErrorType && !OwnedTypes.IsOwnedType(target, view.Clones) ? RefusedAt(RowReason.Shared, returned)
+            : new Call { Uses = node.IsRef ? [] : Takes.By(value, UseAction.Move, returned, view) };
+
+        return [.. Takes.After([value], call), .. Finished(returned, view), .. Failing(node, view)];
+    }
+
+    private static ImmutableArray<Call> Failing(ReturnStatement node, BodyView view)
+    {
+        if(view.Taker(node) is not ResultPropagationExpression propagation)
+        {
+            return [];
+        }
+
+        object full = propagation;
+
+        while(view.Taker(full) is { } taker and not (Statement or LambdaExpression or AsyncBlockExpression))
+        {
+            full = taker;
+        }
+
+        return view.Taker(full) is LocalDeclarationStatement or TupleDeconstructionStatement or ReturnStatement or ForEachStatement or WithBlockStatement
+            ? Finished(full, view)
+            : [];
+    }
+
+    private static ImmutableArray<Call> Iterating(ForEachStatement node, FlowStep step, BodyView view)
+    {
+        if(step.Kind == FlowStepKind.Run)
+        {
+            return node.GetEnumerator is { } made
+                ? CallOf(made, view.Signatures.Of(made), ReceiverOf(node.Collection, view), [], node, view, new CallResult(node, made.ReturnType))
+                : [];
+        }
+
+        if(step.Kind != FlowStepKind.Introduce)
+        {
+            return [];
+        }
+
+        var walker = node.GetEnumerator?.ReturnType;
+        var enumerator = new CallReceiver(walker is not null && view.IsOwnedValue(walker) ? Stands.Temporary(node) : Stands.Copy, node, walker);
+        var conversion = node.ElementConversion;
+        var yielded = node.Current?.Type ?? conversion?.Operand.Type ?? node.Variable.Type;
+        var item = conversion is null && view.IsOwnedValue(yielded) ? Stands.Temporary(node.Body) : Stands.Copy;
+        var value = conversion is null ? item : Operand(conversion, view);
+
+        return
+        [
+            .. node.MoveNext is { } next ? CallOf(next, view.Signatures.Of(next), enumerator, [], node, view) : [],
+            .. node.Current is { } current
+                ? CallOf(current, view.Signatures.OfGetter(current), enumerator, [], node, view, new CallResult((object?)conversion?.Operand ?? node.Body, yielded))
+                : [],
+            .. conversion is null ? [] : Of(new FlowStep(FlowStepKind.Evaluate, conversion), view),
+            .. Bound(node.Variable, value, conversion is null ? item.As == StandsAs.Temporary : HandsOwned(value, conversion, view), conversion ?? node.Collection, node, view),
+            .. conversion is null ? Dropped(item, yielded, node, view) : Finished(conversion, view),
         ];
     }
 }

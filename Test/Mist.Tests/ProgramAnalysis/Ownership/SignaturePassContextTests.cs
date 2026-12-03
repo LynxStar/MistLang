@@ -153,6 +153,16 @@ public sealed class SignaturePassContextTests
     }
 
     [Fact]
+    public void AConstructionOfAClosedGenericTypeThatNamesNoConstructorAsksTheTypesDefinition()
+    {
+        _ = s.Initialized(u.F.Shelf, "Seed", UsesFragments.Call(s.Bump, null));
+        var closed = u.F.Model.Interner.GetOrCreateConstructedType(u.F.Shelf, [u.F.Engine]);
+        var maker = s.Static("Maker", Block(Run(UsesFragments.New(closed, null, []))));
+
+        Assert.Equal(changing, s.Solve().Signatures.Of(maker).Reads);
+    }
+
+    [Fact]
     public void ADeclaredDropHasASignatureLikeAnyMemberAndAnOwnedParameterTheBodyNeverNamesStillEndsWhereItsMemberExits()
     {
         var latch = s.Owned("Latch");

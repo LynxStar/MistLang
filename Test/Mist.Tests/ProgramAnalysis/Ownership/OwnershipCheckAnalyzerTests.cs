@@ -1,8 +1,10 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.CheckFragments;
@@ -76,6 +78,33 @@ public sealed class OwnershipCheckAnalyzerTests
         _ = c.Static("Caller", [failed, g], Run(UsesFragments.Call(tune, At(failed, 50))), Run(UsesFragments.Call(tune, At(g, 51))));
 
         Assert.Equal(51, Offset(Assert.Single(c.Analyze())));
+    }
+
+    [Fact]
+    public void AUseOfThisTheMembersWrittenLevelRefusesNamesThatMemberAndTheLevelItWrites()
+    {
+        var bend = c.Static("Bend", [Lent("e", "borrowed", u.F.Engine)]);
+        var self = new ThisExpression(HandBuiltModel.Node(), u.Gauge);
+        var inner = new MemberAccessExpression(HandBuiltModel.Node(60), self, u.Inner.Name, u.Inner.Type, member: new FieldResult(u.Inner, u.Gauge, []));
+        _ = c.Leveled("Look", ThisTier.Frozen, Run(UsesFragments.Call(bend, null, inner)));
+
+        var found = Assert.Single(c.Analyze());
+
+        Assert.Same(D.ThisTierInsufficient, found.Descriptor);
+        Assert.Equal(60, Offset(found));
+        Assert.Equal("Method 'Look' declares 'with frozen' but its body requires at least borrowed access to 'this'.", found.Message);
+    }
+
+    [Fact]
+    public void OnlyTheBodiesOfTheScopeBeingJudgedAreReported()
+    {
+        var g = Lent("g", "frozen", u.Gauge);
+        var h = Lent("h", "frozen", u.Gauge);
+        var judged = c.Static("Judged", [g], Run(UsesFragments.Call(tune, At(g, 70))));
+        _ = c.Static("Elsewhere", [h], Run(UsesFragments.Call(tune, At(h, 71))));
+
+        Assert.Equal(70, Offset(Assert.Single(c.Analyze(judged))));
+        Assert.Equal([70, 71], c.Analyze().Select(Offset));
     }
 
     private static LocalReferenceExpression At(LocalVariable local, int offset)

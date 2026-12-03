@@ -336,6 +336,7 @@ internal static class OwnershipReports
             Property property => property.Name,
             Indexer => "this[]",
             Field field => field.Name,
+            ConcreteType constructed => MistType.StripArity(constructed.Name),
             _ => throw new NotSupportedException($"ICE: a report names a member, and a {member.GetType().Name} is none."),
         };
     }

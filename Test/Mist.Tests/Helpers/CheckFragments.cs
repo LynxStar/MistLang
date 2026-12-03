@@ -1,8 +1,10 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -57,15 +59,63 @@ internal sealed class CheckFragments
         return Method(name, new MemberModifiers { IsStatic = true }, body, parameters);
     }
 
-    public OwnershipResults Results()
+    public Method Leveled(string name, ThisTier written, params Statement[] body)
     {
-        return OwnershipResults.Of(Context(new DiagnosticBag()));
+        var method = Method(name, default, body, []);
+        method.DeclaredThisTier = written;
+
+        return method;
     }
 
-    public IReadOnlyList<Diagnostic> Analyze()
+    public Property Getter(string name, params Statement[] body)
+    {
+        var property = new Property(name, U.F.Int32, default) { DeclaringType = U.Gauge, Getter = new PropertyAccessor { Body = HandBuiltModel.Block(body) } };
+        U.Gauge.PropertiesList.Add(property);
+        bodies.Add(new SourceRoot(property.Getter.Body, U.Gauge, MistAssembly.Synthetic, property));
+
+        return property;
+    }
+
+    public Indexer Indexed(params Statement[] body)
+    {
+        var indexer = new Indexer(U.F.Int32, [new Parameter("i", U.F.Int32)], default) { DeclaringType = U.Gauge, Getter = new PropertyAccessor { Body = HandBuiltModel.Block(body) } };
+        U.Gauge.IndexersList.Add(indexer);
+        bodies.Add(new SourceRoot(indexer.Getter.Body, U.Gauge, MistAssembly.Synthetic, indexer));
+
+        return indexer;
+    }
+
+    public Field Initialized(string name, Expression initializer)
+    {
+        var field = OwnedSlotFragments.Hold(U.Gauge, name, initializer.Type);
+        field.Initializer = initializer;
+        bodies.Add(new SourceRoot(initializer, U.Gauge, MistAssembly.Synthetic, field));
+
+        return field;
+    }
+
+    public SourceRoot Default(Expression value)
+    {
+        var root = new SourceRoot(value, U.Gauge, MistAssembly.Synthetic, null);
+        bodies.Add(root);
+
+        return root;
+    }
+
+    public OwnershipResults Results()
+    {
+        return OwnershipResults.Of(Context(new DiagnosticBag(), []));
+    }
+
+    public OwnershipResults Results(Func<object, Promise> promised)
+    {
+        return OwnershipResults.Of(Program, U.F.Model.Interner, new CloneDerivation(types), promised);
+    }
+
+    public IReadOnlyList<Diagnostic> Analyze(params Method[] judged)
     {
         var diagnostics = new DiagnosticBag();
-        new OwnershipCheckAnalyzer().Analyze(Context(diagnostics));
+        new OwnershipCheckAnalyzer().Analyze(Context(diagnostics, judged));
 
         return diagnostics.ToImmutableArray();
     }
@@ -79,11 +129,12 @@ internal sealed class CheckFragments
         return method;
     }
 
-    private AnalysisContext Context(DiagnosticBag diagnostics)
+    private AnalysisContext Context(DiagnosticBag diagnostics, Method[] judged)
     {
+        var scope = judged.Length == 0 ? Program : Program with { Bodies = [.. bodies.Where(body => judged.Any(method => ReferenceEquals(method, body.Member)))] };
         var roots = new Dictionary<object, SourceRoot>(ReferenceEqualityComparer.Instance);
 
-        foreach(var body in bodies)
+        foreach(var body in scope.Bodies)
         {
             foreach(var node in BodyWalker.DescendantsAndSelf(body.Root))
             {
@@ -92,7 +143,7 @@ internal sealed class CheckFragments
         }
 
         return new AnalysisContext(
-            U.F.Model.Model, Program, [.. roots.Keys], roots, new Dictionary<object, Expression>(ReferenceEqualityComparer.Instance),
-            new HashSet<string>(StringComparer.Ordinal) { "hand-built.mist" }, diagnostics, new OwnershipCheckAnalyzer().Id, CloneConversionRefusals.None);
+            U.F.Model.Model, scope, [.. roots.Keys], roots, new Dictionary<object, Expression>(ReferenceEqualityComparer.Instance),
+            new HashSet<string>(StringComparer.Ordinal) { "hand-built.mist" }, diagnostics, new OwnershipCheckAnalyzer().Id, CloneConversionRefusals.None, program: Program);
     }
 }

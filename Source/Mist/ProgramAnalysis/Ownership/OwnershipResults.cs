@@ -56,9 +56,9 @@ internal sealed class OwnershipResults
         return Of(context.Program, context.Model.TypeInterner, context.Model.Clones);
     }
 
-    public static OwnershipResults Of(AnalysisScope program, TypeInterner interner, CloneDerivation clones)
+    public static OwnershipResults Of(AnalysisScope program, TypeInterner interner, CloneDerivation clones, Func<object, Promise>? promises = null)
     {
-        return FlowGraphs.Shared.Checked(() => new OwnershipResults(SignaturePass.Solve(program, interner, clones, new PurityInference(program, interner).Of), clones));
+        return FlowGraphs.Shared.Checked(() => new OwnershipResults(SignaturePass.Solve(program, interner, clones, promises ?? new PurityInference(program, interner).Of), clones));
     }
 
     public Holder? TierOf(LocalVariable local)

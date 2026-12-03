@@ -13,14 +13,15 @@ namespace Mist.Tests.Construction;
 
 /// <summary>
 /// The intrinsic-or-body contract a callable member is built against (standard-library spec
-/// Requirements 5.1-5.4 and 5.15, abstract-type-unification's slots) and the 'with' tier a
-/// constructor may not choose (MIST0341). Every refusal is reported once at the declaration and the
+/// Requirements 5.1-5.4 and 5.15, abstract-type-unification's slots), the 'with' tier a
+/// constructor may not choose (MIST0341) and the 'with ref' clause that names no tier (MIST0561). Every refusal is reported once at the declaration and the
 /// member is still recorded, so nothing downstream cascades from it.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class MemberBodyConstructionTests
 {
     private const int MemberOffset = 40;
+    private const int ClauseOffset = 60;
 
     private readonly BindingFragments f = new();
 
@@ -126,6 +127,41 @@ public sealed class MemberBodyConstructionTests
         Assert.NotNull(constructor.Body);
     }
 
+    [Theory]
+    [InlineData("an owned class", "write 'with owned', 'with borrowed', 'with frozen' or 'with readonly ref', or remove the clause")]
+    [InlineData("an ordinary class", "on a type that is not owned remove the clause, or write 'with readonly ref' for a member that only reads 'this'")]
+    [InlineData("an extension of an owned class", "write 'with owned', 'with borrowed', 'with frozen' or 'with readonly ref', or remove the clause")]
+    [InlineData("an extension of an ordinary class", "on a type that is not owned remove the clause, or write 'with readonly ref' for a member that only reads 'this'")]
+    public void AWithRefClauseIsRefusedWithTheTiersItsReceiverTypeTakesAndTheMethodIsStillRecorded(string host, string remedy)
+    {
+        IMethodHost resolved = host switch
+        {
+            "an owned class" => Class(intrinsic: false, owned: true),
+            "an ordinary class" => Class(intrinsic: false),
+            _ => new ExtensionBlock("self", "Probe", new ExtensionScope(f.Types), null)
+            {
+                ResolvedReceiverType = Class(intrinsic: false, owned: host == "an extension of an owned class"),
+            },
+        };
+        var declaration = Method(intrinsic: false, withBody: true);
+        declaration.WithClauses = [RefClause()];
+
+        var method = Build(resolved, declaration);
+
+        var diagnostic = AssertRefusedOnce("MIST0561", ClauseOffset);
+        Assert.Equal($"A 'with ref' clause gives 'this' no tier; {remedy}.", diagnostic.Message);
+        Assert.Null(method.DeclaredThisTier);
+    }
+
+    [Fact]
+    public void AConstructorWithARefClauseIsRefusedOnceAsGivingNoTier()
+    {
+        var constructor = BuildConstructor([], RefClause());
+
+        _ = AssertRefusedOnce("MIST0561", ClauseOffset);
+        Assert.NotNull(constructor.Body);
+    }
+
     [Fact]
     public void AnAsyncConstructorThatChoosesTheTierOfThisIsRefusedForBoth()
     {
@@ -149,12 +185,12 @@ public sealed class MemberBodyConstructionTests
         Assert.Equal("clock", Assert.Single(constructor.ContextBindingsList).Identifier);
     }
 
-    private Diagnostic AssertRefusedOnce(string number)
+    private Diagnostic AssertRefusedOnce(string number, int offset = MemberOffset)
     {
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal(number, diagnostic.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
-        Assert.Equal(MemberOffset + 1, diagnostic.Position().Start.Column);
+        Assert.Equal(offset + 1, diagnostic.Position().Start.Column);
         return diagnostic;
     }
 
@@ -183,11 +219,11 @@ public sealed class MemberBodyConstructionTests
         return Assert.Single(host.ConstructorsList);
     }
 
-    private ClassType Class(bool intrinsic)
+    private ClassType Class(bool intrinsic, bool owned = false)
     {
         return new ClassType("Holder", "Probe", f.Types, null, null)
         {
-            Modifiers = new MemberModifiers { IsIntrinsic = intrinsic },
+            Modifiers = new MemberModifiers { IsIntrinsic = intrinsic, IsOwned = owned },
         };
     }
 
@@ -214,6 +250,13 @@ public sealed class MemberBodyConstructionTests
             ? new CallableBlockBodyCallableBodyNode { Block = new BlockNode() }
             : new CallableNoBodyCallableBodyNode();
         return method;
+    }
+
+    private static ThisTierWithClauseWithClauseNode RefClause()
+    {
+        var clause = BindingFragments.At<ThisTierWithClauseWithClauseNode>(ClauseOffset);
+        clause.Tier = new RefSpecifierOwnershipSpecifierNode();
+        return clause;
     }
 
     private static OwnershipSpecifierNode Tier(string tier)

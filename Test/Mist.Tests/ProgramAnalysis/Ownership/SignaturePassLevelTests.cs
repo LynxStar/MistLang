@@ -79,6 +79,22 @@ public sealed class SignaturePassLevelTests
         Assert.Equal((expected, expected), (signatures.Of(ping).Level, signatures.Of(pong).Level));
     }
 
+    [Theory]
+    [InlineData(true, ThisTier.Borrowed)]
+    [InlineData(false, ThisTier.None)]
+    public void ADeclaredDropOfAnOwnedTypeNeedsAtLeastBorrowedWhateverItsBodyUses(bool owned, ThisTier expected)
+    {
+        var latch = owned ? s.Owned("Latch") : s.Typed(OwnedSlotFragments.Class("Latch", default));
+        var count = OwnedSlotFragments.Hold(latch, "N", u.F.Int32);
+        var drop = s.Method(latch, "Drop", u.F.Int32, Block(Reads(count)));
+        var other = s.Method(latch, "Peek", u.F.Int32, Block(Reads(count)));
+
+        var signatures = s.Solve().Signatures;
+
+        Assert.Equal(expected, signatures.Of(drop).Level);
+        Assert.Equal(owned ? ThisTier.ReadonlyRef : ThisTier.None, signatures.Of(other).Level);
+    }
+
     [Fact]
     public void ALevelADeclarationWritesIsNeverInferredOver()
     {

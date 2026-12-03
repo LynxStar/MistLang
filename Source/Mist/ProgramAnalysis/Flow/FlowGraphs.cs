@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -7,9 +8,10 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.ProgramAnalysis.Flow;
 
-// A compile holds its bodies' graphs and inferred ownership strongly under one weak entry for its model, ambient on the thread
-// while analysis or emission runs so that a consumer handed only a body reaches them. A weak entry per body is a handle every
-// collection visits, so only a body outside any compile gets one.
+// A compile holds its bodies' graphs, their inferred ownership and what the ownership check found strongly under one weak entry
+// for its model, ambient on the thread while analysis or emission runs so that a consumer handed only a body reaches them. A
+// weak entry per body is a handle every collection visits, so only a body outside any compile gets one. Outside a compile
+// nothing says which program a check was of, so it is made again on each ask and never kept.
 internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariable>, FlowGraph>? build = null)
 {
     private static readonly ConditionalWeakTable<ProgramModelClass, FlowGraphs> Compiles = new();
@@ -20,6 +22,10 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
     private static FlowGraphs? entered;
 
     private readonly ConcurrentDictionary<object, Body> held = new(ReferenceEqualityComparer.Instance);
+
+    private OwnershipResults? check;
+
+    private object? checking;
 
     private ConditionalWeakTable<object, Body>? Loose { get; init; }
 
@@ -53,6 +59,11 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
         var inferred = infer(root);
 
         return Interlocked.CompareExchange(ref body.Ownership, inferred, null) ?? inferred;
+    }
+
+    public OwnershipResults Checked(Func<OwnershipResults> check)
+    {
+        return Loose is null ? LazyInitializer.EnsureInitialized(ref this.check, ref checking, check) : check();
     }
 
     public void Register(object root)

@@ -16,8 +16,9 @@ namespace Mist.ProgramAnalysis.Ownership;
 
 /// <summary>
 /// Turns what the ownership check found into the diagnostics the catalogue holds (ownership-v3 design,
-/// "Reports, and what the emitter reads"). It reads only the finding, the nodes the finding names and the
-/// view's answers about where a node stands, and judges nothing. Where a descriptor needs a fact no finding
+/// "Reports, and what the emitter reads"). It reads only the finding, the nodes the finding names, the
+/// view's answers about where a node stands and the declaration of the member the body is, which names the
+/// level a use of <c>this</c> was refused under, and judges nothing. Where a descriptor needs a fact no finding
 /// carries, or no descriptor in the catalogue names what the finding is, it throws
 /// <see cref="NotSupportedException"/> saying which, rather than bending another argument into that slot or
 /// finding the fact again in the body.
@@ -28,9 +29,9 @@ internal static class OwnershipReports
 
     private const string ForeignRemedy = "Declare the member on the owned type, or read the fields you need and pass those to .NET.";
 
-    public static IEnumerable<Finding> Of(FlowStep step, StepRefusals refused, BodyView view)
+    public static IEnumerable<Finding> Of(FlowStep step, StepRefusals refused, BodyView view, object? within = null)
     {
-        return Once([.. refused.Uses.Select(refusal => Walked(step, refusal, view)), .. refused.Rows.Select(row => Rowed(row, view))]);
+        return Once([.. refused.Uses.Select(refusal => Walked(step, refusal, view, within)), .. refused.Rows.Select(row => Rowed(row, view))]);
     }
 
     public static IEnumerable<Finding> NoTierFits(LocalVariable local, Refusal refusal, BodyView view)
@@ -53,7 +54,7 @@ internal static class OwnershipReports
         return kept;
     }
 
-    private static Finding Walked(FlowStep step, Refusal refusal, BodyView view)
+    private static Finding Walked(FlowStep step, Refusal refusal, BodyView view, object? within)
     {
         var use = refusal.Use;
 
@@ -65,13 +66,13 @@ internal static class OwnershipReports
                 => throw Unreported(use.Action == UseAction.Move || other.Action == UseAction.Move ? nameof(D.UseAfterMove) : nameof(D.LeaseViolation), "a context read refused beside another use of the same call"),
             { Moved: { } moved } => Report(D.UseAfterMove, use, view, new NameValue(Spell(moved)), new EnumValue("moved")),
             { Lent: { } grant } => Report(D.LeaseViolation, use, view, new NameValue(Spell(use.Place)), new EnumValue(Verb(use.Action)), new EnumValue(Tier(grant.Tier))),
-            { Holder: { } holder } => Held(step, use, holder, view),
+            { Holder: { } holder } => Held(step, use, holder, view, within),
             { Beside: { } earlier } => Paired(use, earlier, view),
             _ => throw new ArgumentException("ICE: a refusal of the ownership walk names no reason.", nameof(refusal)),
         };
     }
 
-    private static Finding Held(FlowStep step, Use use, Holder holder, BodyView view)
+    private static Finding Held(FlowStep step, Use use, Holder holder, BodyView view, object? within)
     {
         var place = use.Place;
 
@@ -114,7 +115,9 @@ internal static class OwnershipReports
 
         if(ReferenceEquals(place.Root, BodyView.ThisRoot))
         {
-            throw Missing(nameof(D.ThisTierInsufficient), "the member whose written level does not allow this use of 'this'");
+            return within is Method { DeclaredThisTier: { } written } declaring
+                ? Report(D.ThisTierInsufficient, use, view, new NameValue(declaring.Name), new EnumValue(Tier(BodyCheck.Held(written))), new EnumValue(Needs(use)))
+                : throw Missing(nameof(D.ThisTierInsufficient), "a level the member writes, where the member that makes this use of 'this' writes none");
         }
 
         return use.For is Parameter parameter

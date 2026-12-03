@@ -18,6 +18,15 @@ public sealed class LevelsTests
         Assert.Equal(expected, Levels.OfMethod(written, inferred));
     }
 
+    [Theory]
+    [InlineData(null, ThisTier.None, ThisTier.Borrowed)]
+    [InlineData(null, ThisTier.Owned, ThisTier.Owned)]
+    [InlineData(ThisTier.Frozen, ThisTier.Borrowed, ThisTier.Frozen)]
+    public void ADeclaredDropNeedsAtLeastBorrowedAndOtherwiseWhatAMethodNeeds(ThisTier? written, ThisTier inferred, ThisTier expected)
+    {
+        Assert.Equal(expected, Levels.OfDrop(written, inferred));
+    }
+
     [Fact]
     public void AMethodThatUsesNothingOfThisStillNeedsReadonlyRef()
     {

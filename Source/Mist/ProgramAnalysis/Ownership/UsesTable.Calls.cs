@@ -147,7 +147,7 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Constructing(NewExpression node, BodyView view)
     {
-        var signature = node.Constructor is { } constructor ? view.Signatures.Of(constructor) : MemberSignature.Nothing;
+        var signature = ((object?)node.Constructor ?? Definition(node.Type)) is { } made ? view.Signatures.Of(made) : MemberSignature.Nothing;
 
         return CallOf(node.Constructor, signature, null, Arguments(node.Arguments, node.Constructor?.ParametersList, node.WrittenRef), node, view, Result(node));
     }

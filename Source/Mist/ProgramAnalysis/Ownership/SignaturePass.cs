@@ -40,7 +40,7 @@ internal sealed partial class SignaturePass
     {
         this.clones = clones;
         this.promises = promises;
-        Signatures = new Signatures(members, getters, setters);
+        Signatures = new Signatures(members, getters, setters, initializers);
 
         foreach(var root in program.Bodies)
         {
@@ -83,6 +83,8 @@ internal sealed partial class SignaturePass
     public int Rising { get; private set; }
 
     public int Falling { get; private set; }
+
+    public IEnumerable<(object Root, CheckedBody Body)> Final => bodies.Select(body => (body.Root, BodyOf(body, Table(body.Slot)[body.Key])));
 
     public static Signatures Build(ProgramModelClass model, CloneDerivation clones, Func<object, Promise> promises)
     {
@@ -179,6 +181,7 @@ internal sealed partial class SignaturePass
         {
             LambdaExpression or LocalFunctionStatement => proved,
             Constructor => ThisTier.None,
+            Method { DeclaringType: ConcreteType } drop when body.HasLevel && OwnedTypes.IsDrop(drop) => Levels.OfDrop(drop.DeclaredThisTier, proved),
             Method method when method.DeclaredThisTier is not null || body.HasLevel => Levels.OfMethod(method.DeclaredThisTier, proved),
             Property or Indexer when body.HasLevel && body.Slot == Slot.Setter => Levels.OfSetter(),
             Property or Indexer when body.HasLevel && body.Slot == Slot.Getter => Levels.OfGetter(auto: false, body.Written, body.Inferred, proved),
@@ -197,7 +200,7 @@ internal sealed partial class SignaturePass
         };
     }
 
-    private sealed record Checked(Slot Slot, object Key, object Member, PropertyAccessor? Accessor, CheckedBody Shape, bool HasLevel, Promise Written, Promise Inferred)
+    private sealed record Checked(object Root, Slot Slot, object Key, object Member, PropertyAccessor? Accessor, CheckedBody Shape, bool HasLevel, Promise Written, Promise Inferred)
     {
         public bool Fresh { get; set; }
     }

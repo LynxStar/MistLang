@@ -141,14 +141,6 @@ public sealed class OwnershipReportsTests
     }
 
     [Fact]
-    public void AUseOfThisItsWrittenLevelDoesNotAllowIsThisTierInsufficientWhoseMemberNoFindingCarries()
-    {
-        var self = new ThisExpression(HandBuiltModel.Node(9), r.Gauge);
-
-        Pinned(() => Single(new Refusal(Use(BodyView.ThisPlace, UseAction.Borrow, self, Holder.Frozen, made: new Parameter("p", r.Gauge)), Holder: Holder.Frozen), r.View()), nameof(D.ThisTierInsufficient));
-    }
-
-    [Fact]
     public void AWriteThroughAFrozenLeaseIsWriteThroughReadingLease()
     {
         var f = r.Local("f", Holder.Frozen);

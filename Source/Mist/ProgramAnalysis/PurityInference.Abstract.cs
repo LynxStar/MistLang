@@ -17,10 +17,9 @@ internal sealed partial class PurityInference
             return known;
         }
 
-        var interner = context.Model.TypeInterner;
         var found = new List<object>();
 
-        foreach(var concrete in context.Types.OfType<ConcreteType>())
+        foreach(var concrete in seeded.Types.OfType<ConcreteType>())
         {
             var reaches = concrete.BaseAbstractTypes.Concat(concrete.ConformancesList.Select(conformance => conformance.AbstractType));
 

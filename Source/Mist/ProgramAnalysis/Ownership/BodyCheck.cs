@@ -41,7 +41,8 @@ internal sealed record BodyFindings(
     ImmutableArray<Found<Refusal>> Uses,
     ImmutableArray<Found<RowRefusal>> Rows,
     ImmutableArray<(LocalVariable Local, Refusal Refused)> Untiered,
-    MemberSignature Proved);
+    MemberSignature Proved,
+    BodyView View);
 
 /// <summary>
 /// The one routine that checks one member's body (ownership-v3 design, "One walk"): it walks the roots in order,
@@ -104,7 +105,7 @@ internal static class BodyCheck
 
             var proved = Proved(body, tiers, raw.Values.SelectMany(calls => calls).SelectMany(used => used.Uses)) with { ReturnsFresh = UsesTable.ReturnsFresh(view) };
 
-            return new BodyFindings(annotation, refused, rows, [.. tiers.Untiered], proved);
+            return new BodyFindings(annotation, refused, rows, [.. tiers.Untiered], proved, view);
         }
     }
 

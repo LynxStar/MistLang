@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -50,7 +51,7 @@ internal readonly record struct Promise(bool Readonly, bool Local, bool Pure)
 /// Discovered callees join the fixed point. Constructors include the initializers they run;
 /// sibling chains delegate them. Implicit constructors key by type and use its initializers.
 /// </summary>
-internal sealed partial class PurityInference(AnalysisContext context)
+internal sealed partial class PurityInference(AnalysisScope seeded, TypeInterner interner)
 {
     private readonly Dictionary<object, Promise> inferred = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, List<object>> roots = new(ReferenceEqualityComparer.Instance);
@@ -67,6 +68,11 @@ internal sealed partial class PurityInference(AnalysisContext context)
     private bool built;
     private bool running;
     private bool dirty;
+
+    public PurityInference(AnalysisContext context)
+        : this(new AnalysisScope(context.Types, context.Bodies, context.Extensions, []), context.Model.TypeInterner)
+    {
+    }
 
     public FormattingCallbacks Formatting { get; } = new();
 

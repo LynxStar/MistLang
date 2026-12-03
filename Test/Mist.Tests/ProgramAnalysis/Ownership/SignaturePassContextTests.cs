@@ -122,6 +122,37 @@ public sealed class SignaturePassContextTests
     }
 
     [Fact]
+    public void AnInitializerAndARootNoMemberOwnsHaveASignatureUnderTheRootThatSaysWhatTheyRead()
+    {
+        var box = s.Owned("Box");
+        var seed = s.Initialized(box, "Seed", UsesFragments.Call(s.Fetch, null));
+        var entry = s.Default(box, UsesFragments.Call(s.Bump, null));
+
+        var signatures = s.Solve().Signatures;
+
+        Assert.Equal(reading, signatures.OfRoot(seed.Initializer!).Reads);
+        Assert.Equal(changing, signatures.OfRoot(entry.Root).Reads);
+        Assert.Equal(reading, SignaturePass.BodyOf(seed, null, signatures.OfRoot(seed.Initializer!)).Reads);
+        Assert.Same(MemberSignature.Nothing, signatures.OfRoot(seed));
+        Assert.Same(MemberSignature.Nothing, Signatures.Empty.OfRoot(entry.Root));
+    }
+
+    [Fact]
+    public void AConstructionThatNamesNoConstructorReadsWhatTheTypesFieldInitializersRead()
+    {
+        var tray = s.Owned("Tray");
+        _ = s.Initialized(tray, "Seed", UsesFragments.Call(s.Bump, null));
+        var bare = s.Owned("Bare");
+        var maker = s.Static("Maker", Block(Run(UsesFragments.New(tray, null, []))));
+        var other = s.Static("Other", Block(Run(UsesFragments.New(bare, null, []))));
+
+        var signatures = s.Solve().Signatures;
+
+        Assert.Equal(changing, signatures.Of(maker).Reads);
+        Assert.Empty(signatures.Of(other).Reads);
+    }
+
+    [Fact]
     public void ADeclaredDropHasASignatureLikeAnyMemberAndAnOwnedParameterTheBodyNeverNamesStillEndsWhereItsMemberExits()
     {
         var latch = s.Owned("Latch");
@@ -130,7 +161,7 @@ public sealed class SignaturePassContextTests
 
         var signatures = s.Solve().Signatures;
 
-        Assert.Equal((ThisTier.ReadonlyRef, reading[0]), (signatures.Of(drop).Level, Assert.Single(signatures.Of(drop).Reads)));
+        Assert.Equal((ThisTier.Borrowed, reading[0]), (signatures.Of(drop).Level, Assert.Single(signatures.Of(drop).Reads)));
         Assert.Equal(reading, signatures.Of(takes).Reads);
     }
 

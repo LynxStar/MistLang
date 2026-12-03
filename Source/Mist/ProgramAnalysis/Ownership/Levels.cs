@@ -14,6 +14,11 @@ internal static class Levels
         return AtLeastReadonlyRef(written ?? inferred);
     }
 
+    public static ThisTier OfDrop(ThisTier? written, ThisTier inferred)
+    {
+        return OfMethod(written, inferred < ThisTier.Borrowed ? ThisTier.Borrowed : inferred);
+    }
+
     public static ThisTier OfAbstractMember(ThisTier? written, Promise writtenPromise)
     {
         return AtLeastReadonlyRef(written ?? (writtenPromise.Readonly ? ThisTier.ReadonlyRef : ThisTier.Borrowed));

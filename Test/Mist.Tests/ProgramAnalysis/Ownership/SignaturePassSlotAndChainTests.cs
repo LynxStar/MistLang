@@ -2,7 +2,9 @@ using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
 using static Mist.Tests.Helpers.SignatureFragments;
@@ -26,13 +28,21 @@ public sealed class SignaturePassSlotAndChainTests
     [InlineData("auto-property")]
     [InlineData("result")]
     [InlineData("closed by the base clause")]
+    [InlineData("closed through two base clauses")]
     public void ADerivedCloneReadsThroughEverySlotTheCopyCopiesAsTheCloneDerivationJudgesIt(string slot)
     {
         var part = s.Owned("Part");
         _ = s.Method(part, "Clone", part, Block(Calls(s.Fetch), new ReturnStatement(UsesFragments.New(part, null, []), part)));
         var crate = s.Owned("Crate<>");
         var item = DeclarationFragments.Parameter(crate, crate.Scope, "T");
-        var box = s.Owned("Box", slot == "closed by the base clause" ? u.F.Model.Interner.GetOrCreateConstructedType(crate, [part]) : null);
+        var bin = s.Owned("Bin<>");
+        bin.BaseType = u.F.Model.Interner.GetOrCreateConstructedType(crate, [DeclarationFragments.Parameter(bin, bin.Scope, "U")]);
+        var box = s.Owned("Box", slot switch
+        {
+            "closed by the base clause" => u.F.Model.Interner.GetOrCreateConstructedType(crate, [part]),
+            "closed through two base clauses" => u.F.Model.Interner.GetOrCreateConstructedType(bin, [part]),
+            _ => null,
+        });
 
         _ = slot switch
         {
@@ -44,6 +54,23 @@ public sealed class SignaturePassSlotAndChainTests
         box.DerivedClone = new Method("Clone", box, [], default) { DeclaringType = box, IsDerivedClone = true };
 
         Assert.Equal(reading, s.Solve().Signatures.Of(box.DerivedClone).Reads);
+    }
+
+    [Fact]
+    public void ASlotTypedByTheTypesOwnParameterReadsWhatTheClonableSlotReadsWhateverConstrainsTheParameter()
+    {
+        var clonable = s.Typed(new AbstractType("IClonable<>", "Standard", new Scope(null), null, null));
+        var part = s.Owned("Part");
+        _ = s.Method(clonable, "Clone", part, null);
+        _ = s.Method(part, "Clone", part, Block(Calls(s.Fetch), new ReturnStatement(UsesFragments.New(part, null, []), part)));
+        part.BaseAbstractTypes.Add(clonable);
+        var crate = s.Owned("Crate<>");
+        var item = DeclarationFragments.Parameter(crate, crate.Scope, "T");
+        item.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+        _ = OwnedSlotFragments.Hold(crate, "Fitted", item);
+        crate.DerivedClone = new Method("Clone", crate, [], default) { DeclaringType = crate, IsDerivedClone = true };
+
+        Assert.Equal(reading, s.Solve().Signatures.Of(crate.DerivedClone).Reads);
     }
 
     [Theory]

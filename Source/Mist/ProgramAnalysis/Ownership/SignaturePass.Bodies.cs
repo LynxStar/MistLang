@@ -277,14 +277,16 @@ internal sealed partial class SignaturePass
             return tuple.ElementTypes.SelectMany(Copiers);
         }
 
-        if(!clones.Judge(copied).IsClonable)
-        {
-            return [];
-        }
-
+        // A slot still typed by a parameter is one the derivation admitted for the type that declares the parameter,
+        // which a judgment made outside that type refuses unless a constraint names IClonable.
         if(copied is TypeParameter)
         {
             return cloneSlot is null ? [] : [cloneSlot];
+        }
+
+        if(!clones.Judge(copied).IsClonable)
+        {
+            return [];
         }
 
         for(var current = PurityJudge.DefinitionOf(copied); current is not null; current = current is ConcreteType { BaseType: { } inherited } ? PurityJudge.DefinitionOf(inherited) : null)

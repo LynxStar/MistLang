@@ -27,20 +27,34 @@ public sealed class CloneResultPurityTests
         integer.Modifiers = new MemberModifiers { IsReadonly = true, IsIntrinsic = true };
     }
 
-    [Fact]
-    public void ADerivedCloneThatIsNotOwnedGivesTheScopeItsOwnObject_SoAPureBodyMayChangeIt()
+    [Theory]
+    [InlineData(Copy.Call)]
+    [InlineData(Copy.Clone)]
+    [InlineData(Copy.Conversion)]
+    public void ADerivedCloneThatIsNotOwnedGivesTheScopeItsOwnObject_SoAPureBodyMayChangeIt(Copy form)
     {
-        Assert.Empty(Bump(derived: true));
+        Assert.DoesNotContain(Bump(derived: true, form), finding => finding.Number.Value == Writes);
     }
 
-    [Fact]
-    public void AWrittenCloneOfAnOrdinaryTypeIsNotVerifiedFresh_SoChangingItsResultIsAWrite()
+    [Theory]
+    [InlineData(Copy.Call)]
+    [InlineData(Copy.Clone)]
+    [InlineData(Copy.Conversion)]
+    public void AWrittenCloneOfAnOrdinaryTypeIsNotVerifiedFresh_SoChangingItsResultIsAWrite(Copy form)
     {
-        Assert.Contains(Bump(derived: false), finding => finding.Number.Value == Writes);
+        Assert.Contains(Bump(derived: false, form), finding => finding.Number.Value == Writes);
     }
 
-    // pure int Bump(Point p) { var c = p.Clone(); c.X = c.X + 1; return c.X; }
-    private IReadOnlyList<Diagnostic> Bump(bool derived)
+    public enum Copy
+    {
+        Call,
+        Clone,
+        Conversion,
+    }
+
+    // pure int Bump(Point p) { var c = p.Clone(); c.X = c.X + 1; return c.X; }, with the copy made by a call of
+    // Clone(), by an inserted clone, or by a conversion that clones through Clone().
+    private IReadOnlyList<Diagnostic> Bump(bool derived, Copy form)
     {
         var x = new Field("X", integer, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = point };
         point.FieldsList.Add(x);
@@ -60,7 +74,17 @@ public sealed class CloneResultPurityTests
 
         var p = new LocalVariable("p", point) { Parameter = new Parameter("p", point) };
         var c = new LocalVariable("c", point);
-        var copied = new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), Ref(p), "Clone", point), [], point, clone, []);
+        var conversion = new CastOperator(point, new Parameter("value", point), false, new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true, IsPure = true })
+        {
+            DeclaringType = point,
+            ClonesThrough = clone,
+        };
+        Expression copied = form switch
+        {
+            Copy.Clone => new CloneExpression(HandBuiltModel.Node(), Ref(p)),
+            Copy.Conversion => new CastExpression(HandBuiltModel.Node(), Ref(p), point, [new ConversionFunction(conversion, point, point)], point),
+            _ => new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), Ref(p), "Clone", point), [], point, clone, []),
+        };
         var sum = new BinaryExpression(HandBuiltModel.Node(), Read(c, x), BinaryOperatorKind.Add, HandBuiltModel.Literal(integer, 1L), integer);
         var bump = new Method("Bump", integer, [p.Parameter], new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true, IsPure = true })
         {

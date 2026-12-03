@@ -1,0 +1,105 @@
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.ProgramAnalysis;
+
+[Trait("Tier", "2")]
+public sealed class PurityOwnedTypeTests
+{
+    private const string CallsImpure = "MIST0139";
+    private const string StoresUnowned = "MIST0141";
+
+    private static readonly MemberModifiers Public = new() { Accessibility = Accessibility.Public };
+
+    private readonly HandBuiltModel model = new();
+    private readonly ClassType integer;
+    private readonly ClassType unit;
+    private readonly ClassType hoard = HandBuiltModel.OwnedClass("Hoard");
+    private readonly ClassType globals = HandBuiltModel.Class("Globals");
+
+    public PurityOwnedTypeTests()
+    {
+        integer = model.Type("Int32");
+        integer.Modifiers = new MemberModifiers { IsReadonly = true, IsIntrinsic = true };
+        unit = model.Type("Void");
+        unit.Modifiers = new MemberModifiers { IsReadonly = true, IsIntrinsic = true };
+        hoard.FieldsList.Add(new Field("Count", integer, OwnershipKind.Unrestricted, Public) { DeclaringType = hoard });
+    }
+
+    // local void M(borrowed Hoard other) { Slot = other; } on Heir, whose base is the owned Root or the plain Root.
+    [Theory]
+    [InlineData(true, StoresUnowned)]
+    [InlineData(false, null)]
+    public void AFieldOfAClassWhoseBaseIsOwnedIsAnOwningSlot(bool ownedBase, string? expected)
+    {
+        var root = ownedBase ? HandBuiltModel.OwnedClass("Root") : HandBuiltModel.Class("Root");
+        var heir = HandBuiltModel.Class("Heir", root);
+        var slot = new Field("Slot", hoard, OwnershipKind.Unrestricted, Public) { DeclaringType = heir };
+        heir.FieldsList.Add(slot);
+        var other = Input("other", hoard, OwnershipKind.Borrowed);
+        var store = new AssignmentExpression(HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), slot), Ref(other), hoard);
+        var m = new Method("M", unit, [other.Parameter!], Public with { IsLocal = true })
+        {
+            DeclaringType = heir,
+            Body = HandBuiltModel.Block(new ExpressionStatement(store)),
+        };
+        heir.MethodsList.Add(m);
+
+        Assert.Equal(expected, Single(model.Analyze(new PurityAnalyzer(), m.Body, [root, heir, hoard], heir, m)));
+    }
+
+    [Theory]
+    [InlineData(true, CallsImpure)]
+    [InlineData(false, null)]
+    public void AFrozenTierMethodAsksForAFrozenReceiverOnlyOnAnOwnedType(bool owned, string? expected)
+    {
+        var store = owned ? HandBuiltModel.OwnedClass("Store") : HandBuiltModel.Class("Store");
+        var level = new Field("Level", integer, OwnershipKind.Unrestricted, Public) { DeclaringType = store };
+        store.FieldsList.Add(level);
+        var peek = new Method("Peek", integer, [], Public with { IsPure = true, IsReadonly = true })
+        {
+            DeclaringType = store,
+            DeclaredThisTier = ThisTier.Frozen,
+            Body = HandBuiltModel.Block(new ReturnStatement(new FieldReferenceExpression(HandBuiltModel.Node(), level), integer)),
+        };
+        store.MethodsList.Add(peek);
+        var held = new Field("Store", store, OwnershipKind.Unrestricted, Public with { IsStatic = true, IsReadonly = true }) { DeclaringType = globals };
+        globals.FieldsList.Add(held);
+        var receiver = new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), globals), held.Name, store, member: new FieldResult(held, globals, []));
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), receiver, peek.Name, integer), [], integer, peek, []);
+        var m = new Method("M", integer, [], Public with { IsStatic = true, IsPure = true, IsReadonly = true })
+        {
+            DeclaringType = globals,
+            Body = HandBuiltModel.Block(new ReturnStatement(call, integer)),
+        };
+        globals.MethodsList.Add(m);
+
+        var findings = model.Analyze(new PurityAnalyzer(), m.Body, [store, globals], globals, m);
+
+        Assert.Equal(expected, Single(findings));
+        Assert.All(findings, finding => Assert.Contains("only while its receiver is frozen", finding.Message, StringComparison.Ordinal));
+    }
+
+    private static string? Single(IReadOnlyList<Diagnostic> findings)
+    {
+        return findings.Count == 0 ? null : Assert.Single(findings).Number.Value;
+    }
+
+    private static LocalVariable Input(string name, ClassType type, OwnershipKind ownership)
+    {
+        return new LocalVariable(name, type) { Ownership = ownership, Parameter = new Parameter(name, type, new ParameterModifier(false, false, ownership)) };
+    }
+
+    private static LocalReferenceExpression Ref(LocalVariable local)
+    {
+        return new LocalReferenceExpression(HandBuiltModel.Node(), local);
+    }
+}

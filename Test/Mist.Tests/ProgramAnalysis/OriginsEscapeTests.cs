@@ -4,6 +4,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -51,6 +52,96 @@ public sealed class OriginsEscapeTests
         { DeclaringType = box };
         var sum = new BinaryExpression(HandBuiltModel.Node(), Ref(a), BinaryOperatorKind.Add, Ref(a), box) { Operator = plus };
         var origins = Survey(Made(a), new LocalDeclarationStatement(new LocalVariable("sum", box), sum));
+
+        Assert.Equal(escapes, origins.Escapes(a));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AnOperandOfADeclaredCompoundOperatorIsHandedToIt(bool intrinsic, bool escapes)
+    {
+        var a = new LocalVariable("a", box);
+        var total = new LocalVariable("total", box);
+        var plus = Declared(OperatorKind.Plus, intrinsic, new Parameter("left", box), new Parameter("right", box));
+        var add = new CompoundAssignmentExpression(HandBuiltModel.Node(), Ref(total), BinaryOperatorKind.Add, Ref(a), box, plus, IncrementForm.None);
+        var origins = Survey(Made(a), Made(total), Run(add));
+
+        Assert.Equal(escapes, origins.Escapes(a));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AnOperandOfADeclaredUnaryOperatorIsHandedToIt(bool intrinsic, bool escapes)
+    {
+        var a = new LocalVariable("a", box);
+        var minus = Declared(OperatorKind.Minus, intrinsic, new Parameter("value", box));
+        var negated = new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, Ref(a), box) { Operator = minus };
+        var origins = Survey(Made(a), new LocalDeclarationStatement(new LocalVariable("negated", box), negated));
+
+        Assert.Equal(escapes, origins.Escapes(a));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnIndexIsHandedToTheIndexer_AndTheReceiverEscapesOnlyWhenAnAccessorLeaksIt(bool getterLeaks)
+    {
+        var a = new LocalVariable("a", box);
+        var holder = new LocalVariable("holder", box);
+        var indexer = new Indexer(box, [new Parameter("at", box)], default) { DeclaringType = box, Getter = Accessor(getterLeaks) };
+        var element = new IndexExpression(HandBuiltModel.Node(), Ref(holder), Ref(a), box) { Indexer = indexer };
+        var origins = Survey(Made(a), Made(holder), Run(element));
+
+        Assert.True(origins.Escapes(a));
+        Assert.Equal(getterLeaks, origins.Escapes(holder));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AReceiverEscapesWhenItsPropertysAccessorLeaksIt(bool getterLeaks)
+    {
+        var a = new LocalVariable("a", box);
+        var shown = new Property("Shown", box, default) { DeclaringType = box, Getter = Accessor(getterLeaks) };
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), Ref(a), shown.Name, box, member: new PropertyResult(shown, box, []));
+        var origins = Survey(Made(a), Run(read));
+
+        Assert.Equal(getterLeaks, origins.Escapes(a));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void AConversionOperandIsHandedToItOnlyWhenTheCloneItRunsThroughRetainsIt(bool isImplicit, bool cloneLeaks)
+    {
+        var a = new LocalVariable("a", box);
+        var clone = new Method("Clone", box, [], default)
+        {
+            DeclaringType = box,
+            Body = cloneLeaks ? HandBuiltModel.Block(Run(new ThisExpression(HandBuiltModel.Node(), box))) : HandBuiltModel.Block(),
+        };
+        var conversion = new CastOperator(box, new Parameter("value", box), isImplicit, new MemberModifiers { IsStatic = true }) { DeclaringType = box, ClonesThrough = clone };
+        ConversionFunction[] chosen = [new ConversionFunction(conversion, box, box)];
+        Expression converted = isImplicit
+            ? new ImplicitConversionExpression(HandBuiltModel.Node(), Ref(a), box, chosen)
+            : new CastExpression(HandBuiltModel.Node(), Ref(a), box, chosen, box);
+        var origins = Survey(Made(a), new LocalDeclarationStatement(new LocalVariable("copy", box), converted));
+
+        Assert.Equal(cloneLeaks, origins.Escapes(a));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void AValueStoredThroughARefParameterEscapes(bool isRef, bool escapes)
+    {
+        var a = new LocalVariable("a", box);
+        var slot = new LocalVariable("slot", box) { Parameter = new Parameter("slot", box, new ParameterModifier(false, isRef, OwnershipKind.Unrestricted)) };
+        var origins = Survey(Made(a), Run(new AssignmentExpression(HandBuiltModel.Node(), Ref(slot), Ref(a), box)));
 
         Assert.Equal(escapes, origins.Escapes(a));
     }
@@ -106,6 +197,18 @@ public sealed class OriginsEscapeTests
         var method = new Method(name, box, [parameter], new MemberModifiers { IsStatic = true }) { DeclaringType = probe };
         probe.MethodsList.Add(method);
         return method;
+    }
+
+    private Operator Declared(OperatorKind kind, bool intrinsic, params Parameter[] parameters)
+    {
+        return new Operator(kind, box, [.. parameters], new MemberModifiers { IsStatic = true, IsIntrinsic = intrinsic }) { DeclaringType = box };
+    }
+
+    private PropertyAccessor Accessor(bool leaks)
+    {
+        return leaks
+            ? new PropertyAccessor { Body = HandBuiltModel.Block(Run(new ThisExpression(HandBuiltModel.Node(), box))) }
+            : new PropertyAccessor { IsAuto = true };
     }
 
     private static InvocationExpression Call(Method method, params Expression[] arguments)

@@ -72,11 +72,81 @@ public sealed class ThisEscapesTests
         Assert.Equal(leaks, ThisEscapes.LeaksReceiver(getter, self));
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AConstructorCallingAnExtensionMethodOnThisLeaksWhatTheExtensionDoesWithItsReceiver(bool onlyReadThrough, bool leaks)
+    {
+        var (block, self) = Block();
+        var touch = new Method("Touch", integer, [], default) { DeclaringBlock = block, Body = HandBuiltModel.Block(new ExpressionStatement(Used(self, onlyReadThrough))) };
+
+        Assert.Equal(leaks, ThisEscapes.Leaks(Constructor(false, OnThis(touch))));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AClosedExtensionMethodIsJudgedByTheDeclarationItWasClosedFrom(bool onlyReadThrough, bool leaks)
+    {
+        var (block, self) = Block();
+        var declaration = new Method("Touch", integer, [], default) { DeclaringBlock = block, Body = HandBuiltModel.Block(new ExpressionStatement(Used(self, onlyReadThrough))) };
+        var closed = new Method("Touch", integer, [], default) { ClosedBlock = block, SourceDeclaration = declaration };
+
+        Assert.Equal(leaks, ThisEscapes.Leaks(Constructor(false, OnThis(closed))));
+    }
+
+    [Theory]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    public void AConstructorReadingAnExtensionPropertyOnThisLeaksWhatItsAccessorDoesWithTheReceiver(bool inBlock, bool onlyReadThrough, bool leaks)
+    {
+        var (block, self) = Block();
+        var getter = new PropertyAccessor { Body = HandBuiltModel.Block(new ExpressionStatement(Used(self, onlyReadThrough))) };
+        var shown = new Property("Shown", integer, default) { DeclaringBlock = block, Getter = getter };
+        var read = new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), This(), shown, "WidgetExtensions", integer) { Block = inBlock ? block : null };
+
+        Assert.Equal(leaks, ThisEscapes.Leaks(Constructor(false, new ExpressionStatement(read))));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void APureConstructorIsTrustedUnread(bool pure, bool leaks)
+    {
+        Assert.Equal(leaks, ThisEscapes.Leaks(Constructor(pure, new ExpressionStatement(This()))));
+    }
+
     private Method Method(string name, params Statement[] statements)
     {
         var method = new Method(name, integer, [], default) { DeclaringType = widget, Body = HandBuiltModel.Block(statements) };
         widget.MethodsList.Add(method);
         return method;
+    }
+
+    private Constructor Constructor(bool pure, params Statement[] statements)
+    {
+        var made = new Constructor("Widget", widget, [], new MemberModifiers { IsPure = pure }) { DeclaringType = widget, Body = HandBuiltModel.Block(statements) };
+        widget.ConstructorsList.Add(made);
+        return made;
+    }
+
+    private (ExtensionBlock Block, LocalVariable Self) Block()
+    {
+        var self = new LocalVariable("self", widget) { IsReceiver = true };
+        return (new ExtensionBlock("self", "Probe", new Scope(null), null) { Receiver = self }, self);
+    }
+
+    private Expression Used(LocalVariable self, bool onlyReadThrough)
+    {
+        return onlyReadThrough
+            ? new MemberAccessExpression(HandBuiltModel.Node(), Ref(self), "Level", integer, member: new FieldResult(level, widget, []))
+            : Ref(self);
+    }
+
+    private ExpressionStatement OnThis(Method extension)
+    {
+        return new ExpressionStatement(new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), This(), extension.Name, integer), [], integer, extension, null));
     }
 
     private ThisExpression This()

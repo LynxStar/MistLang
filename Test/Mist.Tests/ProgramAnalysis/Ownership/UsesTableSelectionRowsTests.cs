@@ -63,6 +63,21 @@ public sealed class UsesTableSelectionRowsTests
     }
 
     [Fact]
+    public void ACoalesceRunsItsLeftOperandsCloneAtItsOwnTestAndLeavesItsRightOperandsToItsTaker()
+    {
+        var lease = u.Local("l", u.F.Engine, Holder.Borrowed);
+        var left = Coalesce(new CloneExpression(HandBuiltModel.Node(), UsesFragments.Ref(lease)), UsesFragments.Ref(b));
+        var right = Coalesce(UsesFragments.Ref(a), new CloneExpression(HandBuiltModel.Node(), UsesFragments.Ref(lease)));
+        var early = UsesFragments.Call(f.S.Sink(), null, left);
+        var late = UsesFragments.Call(f.S.Sink(), null, right);
+
+        Assert.Equal([["l:LiveView", "+tmp"], ["tmp:Read"]], f.Told(left, early));
+        Assert.Equal([["tmp:Move", "b:Move"]], f.Told(early));
+        Assert.Equal([["a:Read"]], f.Told(right, late));
+        Assert.Equal([["l:LiveView", "+tmp"], ["a:Move", "tmp:Move"]], f.Told(late));
+    }
+
+    [Fact]
     public void ASwitchStandsForEachPlaceItsArmsMayYieldAndAPlaceTwoArmsYieldIsOneUse()
     {
         var switched = Switch(
@@ -85,7 +100,10 @@ public sealed class UsesTableSelectionRowsTests
         var first = Arm(Test(u.Gauge), f.One());
         var second = Arm(Test(u.Gauge), f.One());
         var cloned = Switch(new CloneExpression(HandBuiltModel.Node(), UsesFragments.Ref(lease)), u.F.Int32, first, second);
+        var only = Arm(Any(u.Gauge), f.One());
+        var untested = Switch(new CloneExpression(HandBuiltModel.Node(), UsesFragments.Ref(lease)), u.F.Int32, only);
 
+        Assert.Equal([["l:LiveView", "+tmp"]], f.Told(only, untested, FlowStepKind.Run));
         Assert.Equal([["g:Read"]], f.Told(tested, switched, FlowStepKind.Run));
         Assert.Empty(f.At(discard, switched, FlowStepKind.Run));
         Assert.Empty(f.At(copied, Switch(UsesFragments.Ref(k), u.F.Int32, copied), FlowStepKind.Run));
@@ -107,6 +125,65 @@ public sealed class UsesTableSelectionRowsTests
         Assert.Equal("Places g.Inner", f.Stood(inner, reached));
         Assert.Equal("Places g.Inner", f.Stood(reached));
         Assert.Equal([["~n"]], f.Told(whole, switched, FlowStepKind.End));
+    }
+
+    [Fact]
+    public void AnArmsResultReachedThroughANameItsGuardLentStandsUnderWhatTheGuardTested()
+    {
+        var n = u.Local("n", u.Gauge, Holder.Borrowed);
+        var guarded = Arm(Any(u.Gauge), UsesFragments.Ref(n), f.Is(UsesFragments.Ref(g), Test(u.Gauge, n)));
+        var switched = Switch(UsesFragments.Ref(g), u.Gauge, guarded);
+
+        Assert.Equal("Places g", f.Stood(guarded, switched));
+        Assert.Equal("Places g", f.Stood(switched));
+        Assert.Equal([["~n"]], f.Told(guarded, switched, FlowStepKind.End));
+    }
+
+    [Fact]
+    public void AnArmsResultReachedThroughAChainOfItsOwnLentNamesStandsUnderTheScrutinee()
+    {
+        var n = u.Local("n", u.Gauge, Holder.Borrowed);
+        var d = u.Local("d", u.Gauge, Holder.Borrowed);
+        var e = u.Local("e", u.F.Engine, Holder.Borrowed);
+        var m = u.Local("m", u.Gauge);
+        var narrowed = Arm(Test(u.Gauge, n), UsesFragments.Ref(d), f.Is(UsesFragments.Ref(n), Test(u.Gauge, d)));
+        var inner = Arm(Test(u.Gauge, n), UsesFragments.Ref(e), f.Is(OwnedSlotFragments.Access(UsesFragments.Ref(n), u.Inner), Test(u.F.Engine, e)));
+        var owning = Arm(Test(u.Gauge, m, moves: true), UsesFragments.Ref(d), f.Is(UsesFragments.Ref(m), Test(u.Gauge, d)));
+        var switched = Switch(UsesFragments.Ref(g), u.Gauge, narrowed);
+        var reached = Switch(UsesFragments.Ref(g), u.F.Engine, inner);
+        var handed = Switch(UsesFragments.Ref(g), u.Gauge, owning);
+
+        Assert.Equal("Places g", f.Stood(narrowed, switched));
+        Assert.Equal("Places g", f.Stood(switched));
+        Assert.Equal([["~d"], ["~n"]], f.Told(narrowed, switched, FlowStepKind.End));
+        Assert.Equal("Places g.Inner", f.Stood(inner, reached));
+        Assert.Equal("Places g.Inner", f.Stood(reached));
+        Assert.Equal("Temporary m", f.Stood(owning, handed));
+        Assert.Equal("Temporary m", f.Stood(handed));
+        Assert.Equal([["~d"]], f.Told(owning, handed, FlowStepKind.End));
+    }
+
+    [Fact]
+    public void ALeaseOfAResultNarrowedInAnArmsGuardLendsTheScrutineeForTheLeasesLength()
+    {
+        var n = u.Local("n", u.Gauge, Holder.Borrowed);
+        var d = u.Local("d", u.Gauge, Holder.Borrowed);
+        var other = u.Local("other", u.Gauge);
+        var switched = Switch(
+            UsesFragments.Ref(g),
+            u.Gauge,
+            Arm(Test(u.Gauge, n), UsesFragments.Ref(d), f.Is(UsesFragments.Ref(n), Test(u.Gauge, d))),
+            Arm(Any(u.Gauge), UsesFragments.Ref(other)));
+        var sunk = UsesFragments.Call(f.S.Sink("owned", u.Gauge), null, UsesFragments.Ref(g));
+
+        var refused = Assert.Single(f.Walk(HandBuiltModel.Block(
+            StatementUsesFragments.Declare(g, UsesFragments.New(u.Gauge, null, [])),
+            StatementUsesFragments.Declare(other, UsesFragments.New(u.Gauge, null, [])),
+            StatementUsesFragments.Declare(u.Local("r", u.Gauge, Holder.Frozen), switched),
+            StatementUsesFragments.Run(sunk))).Uses);
+
+        Assert.Same(sunk.Arguments[0], refused.Use.At);
+        Assert.Equal((new Place(g), UseAction.Move, Holder.Frozen), (refused.Use.Place, refused.Use.Action, refused.Lent?.Tier));
     }
 
     [Fact]

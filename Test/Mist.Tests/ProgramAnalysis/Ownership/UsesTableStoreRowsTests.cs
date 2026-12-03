@@ -81,15 +81,53 @@ public sealed class UsesTableStoreRowsTests
         var keyed = f.Indexer(u.Gauge, u.F.Int32, ThisTier.Frozen, UsesFragments.Taking("frozen", u.F.Engine));
         var indexer = f.Indexer(u.Gauge, u.F.Int32, ThisTier.Frozen);
         var fromEnd = new IndexExpression(HandBuiltModel.Node(), UsesFragments.Ref(g), f.One(), u.F.Int32) { Indexer = indexer, FromEnd = new CountedIndexer(indexer, u.F.Int32, count) };
-        var element = new IndexExpression(HandBuiltModel.Node(), UsesFragments.Ref(u.Local("all", u.Top)), f.One(), u.Top);
+        var worn = new ExtensionPropertyAccessExpression(
+            HandBuiltModel.Node(), UsesFragments.Ref(g), f.Property(u.Gauge, "Worn", u.F.Int32, ThisTier.ReadonlyRef), "GaugeExtensions", u.F.Int32);
 
         Assert.Equal([["g:Borrow"]], f.Told(Assign(UsesFragments.Get(UsesFragments.Ref(g), level), f.One())));
         Assert.Equal([["this:Borrow"]], f.Told(Assign(new PropertyReferenceExpression(HandBuiltModel.Node(), level), f.One())));
+        Assert.Equal([["g:Borrow"]], f.Told(Assign(worn, f.One())));
         Assert.Equal(
             [["g:Borrow", "a:Freeze"]],
             f.Told(Assign(new IndexExpression(HandBuiltModel.Node(), UsesFragments.Ref(g), UsesFragments.Ref(a), u.F.Int32) { Indexer = keyed }, f.One())));
         Assert.Equal([["g:LiveView"], ["g:Borrow"]], f.Told(Assign(fromEnd, f.One())));
-        Assert.Equal([RowReason.Shared], UsesFragments.Refused(f.At(Assign(element, UsesFragments.Ref(a)))));
+    }
+
+    [Fact]
+    public void TheValueASetterTakesIsAnArgumentOfItsCall()
+    {
+        var lease = u.Local("l", u.F.Engine, Holder.Borrowed);
+        var motor = f.Property(u.Gauge, "Motor", u.F.Engine, ThisTier.ReadonlyRef);
+        var stored = Assign(UsesFragments.Get(UsesFragments.Ref(g), motor), UsesFragments.Ref(a));
+        var cloned = Assign(UsesFragments.Get(UsesFragments.Ref(g), motor), new CloneExpression(HandBuiltModel.Node(), UsesFragments.Ref(lease)));
+
+        var made = Assert.Single(f.At(stored));
+
+        Assert.Equal(["g:Borrow", "!Shared"], StatementUsesFragments.Told(made));
+        Assert.Same(stored.Value, Assert.Single(made.Refused).At);
+        Assert.Equal([["l:LiveView", "+tmp"], ["g:Borrow", "!Shared"]], f.Told(cloned));
+    }
+
+    [Fact]
+    public void AStoreThatFollowsItsTargetsOwnReadLooksTheTargetUpAgainAndRunsNoneOfItsCallsTwice()
+    {
+        var lease = u.Local("l", u.Gauge, Holder.Borrowed);
+        var level = f.Property(u.Gauge, "Level", u.F.Int32, ThisTier.ReadonlyRef);
+        var count = f.Property(u.Gauge, "Count", u.F.Int32, ThisTier.ReadonlyRef);
+        var indexer = f.Indexer(u.Gauge, u.F.Int32, ThisTier.Frozen);
+        IndexExpression fromEnd()
+        {
+            return new IndexExpression(HandBuiltModel.Node(), UsesFragments.Ref(g), f.One(), u.F.Int32) { Indexer = indexer, FromEnd = new CountedIndexer(indexer, u.F.Int32, count) };
+        }
+
+        var counted = Compound(fromEnd(), f.One());
+        var copied = Compound(UsesFragments.Get(new CloneExpression(HandBuiltModel.Node(), UsesFragments.Ref(lease)), level), f.One());
+
+        Assert.Equal([["g:LiveView"], ["g:Freeze"]], f.Told(counted, kind: FlowStepKind.Run));
+        Assert.Equal([["g:Borrow"]], f.Told(counted));
+        Assert.Equal([["g:Borrow"]], f.Told(Assign(fromEnd(), f.One(), isCoalescing: true)));
+        Assert.Equal([["l:LiveView", "+tmp"], ["tmp:LiveView"]], f.Told(copied, kind: FlowStepKind.Run));
+        Assert.Equal([["tmp:Borrow"]], f.Told(copied));
     }
 
     [Fact]
@@ -108,15 +146,34 @@ public sealed class UsesTableStoreRowsTests
     }
 
     [Fact]
+    public void AReplaceOrATakeOfALocalAPendingTaskIsBoundToIsRefusedAtItsSlot()
+    {
+        var t = u.Local("t", u.Pending);
+        var bound = StatementUsesFragments.Declare(t, UsesFragments.Call(f.Method(u.Gauge, "Poll", u.Pending, ThisTier.Frozen), UsesFragments.Ref(g)));
+        var replaced = Replace(UsesFragments.Ref(t), UsesFragments.Ref(u.Local("spare", u.Pending)));
+        var taken = Take(UsesFragments.Ref(t));
+
+        var refilled = Assert.Single(f.At(replaced, HandBuiltModel.Block(bound, StatementUsesFragments.Run(replaced))));
+        var emptied = Assert.Single(f.At(taken, HandBuiltModel.Block(bound, StatementUsesFragments.Run(taken))));
+
+        Assert.Equal(["!PendingTaskEscapes"], StatementUsesFragments.Told(refilled));
+        Assert.Same(replaced.Slot, Assert.Single(refilled.Refused).At);
+        Assert.Equal(["!PendingTaskEscapes"], StatementUsesFragments.Told(emptied));
+        Assert.Same(taken.Slot, Assert.Single(emptied.Refused).At);
+    }
+
+    [Fact]
     public void AnOwnedValueStoredWhereTheDestinationsTypeIsOrdinaryIsShared()
     {
         var plain = Assign(UsesFragments.Ref(u.Local("o", u.Top)), UsesFragments.Ref(a));
         var seen = Assign(OwnedSlotFragments.Access(UsesFragments.Ref(g), u.Seen), UsesFragments.Ref(a));
         var kept = Replace(UsesFragments.Ref(u.Local("p", u.Top)), UsesFragments.Ref(a));
+        var element = new IndexExpression(HandBuiltModel.Node(), UsesFragments.Ref(u.Local("all", u.Top)), f.One(), u.Top);
 
         Assert.Equal([["!Shared"]], f.Told(plain));
         Assert.Equal([["!Shared"]], f.Told(seen));
         Assert.Equal([["!Shared"]], f.Told(kept));
+        Assert.Equal([["!Shared"]], f.Told(Assign(element, UsesFragments.Ref(a))));
         Assert.Same(plain.Value, Assert.Single(Assert.Single(f.At(plain)).Refused).At);
     }
 

@@ -34,17 +34,17 @@ internal static class LentValues
         }
     }
 
-    public static List<Expression> Once(Statement statement, LocalTiers? tiers = null)
+    public static List<Expression> Once(Statement statement, LocalTiers? tiers = null, object? root = null)
     {
         return statement is LocalDeclarationStatement declaration
-            ? [.. In(Roots(statement)), .. LoanedBy(declaration, tiers ?? LocalTiers.Current)]
+            ? [.. In(Roots(statement)), .. LoanedBy(declaration, tiers ?? LocalTiers.Current, root)]
             : In(Roots(statement));
     }
 
-    public static IEnumerable<Expression> LoanedBy(LocalDeclarationStatement declaration, LocalTiers tiers)
+    public static IEnumerable<Expression> LoanedBy(LocalDeclarationStatement declaration, LocalTiers tiers, object? root)
     {
         if(declaration.Initializer is not { } value
-            || !(tiers.IsLoan(declaration.Local) || declaration.Local.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen))
+            || !(LifetimeOwners.IsLoan(tiers, declaration.Local, root) || declaration.Local.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen))
         {
             return [];
         }

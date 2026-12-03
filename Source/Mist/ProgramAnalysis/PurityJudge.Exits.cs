@@ -70,7 +70,7 @@ internal static partial class PurityJudge
         foreach(var declaration in nodes.OfType<LocalDeclarationStatement>())
         {
             var local = declaration.Local;
-            foreach(var value in LentValues.LoanedBy(declaration, tiers))
+            foreach(var value in LentValues.LoanedBy(declaration, tiers, start))
             {
                 foreach(var (drop, isAwait) in Drops(value.Type, awaitable: false, []))
                 {

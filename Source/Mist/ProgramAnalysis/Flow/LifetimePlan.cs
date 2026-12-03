@@ -33,6 +33,8 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
 
     public LocalTiers Tiers { get; init; } = LocalTiers.Declared;
 
+    public object? Root { get; init; }
+
     public bool Covers(LocalDeclarationStatement declaration)
     {
         return declarations.TryGetValue(declaration.Local, out var covering) && ReferenceEquals(covering, declaration);

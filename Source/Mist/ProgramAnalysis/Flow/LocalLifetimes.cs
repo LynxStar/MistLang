@@ -81,7 +81,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             return LifetimePlan.Empty;
         }
 
-        var plan = new LifetimePlan(owners.Declarations) { Tiers = held };
+        var plan = new LifetimePlan(owners.Declarations) { Tiers = held, Root = root };
 
         if(owners.Count > 0)
         {

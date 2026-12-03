@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -27,11 +28,15 @@ internal sealed class LifetimeOwners
     private readonly Dictionary<object, (WithBlockStatement Scope, object Owner)> scopes = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, object> installs = new(ReferenceEqualityComparer.Instance);
 
-    private readonly LocalTiers locals;
+    private static readonly CloneDerivation Alone = new([]);
 
-    private LifetimeOwners(LocalTiers locals)
+    private readonly LocalTiers locals;
+    private readonly object root;
+
+    private LifetimeOwners(LocalTiers locals, object root)
     {
         this.locals = locals;
+        this.root = root;
     }
 
     public Dictionary<LocalVariable, LocalDeclarationStatement> Declarations { get; } = new(ReferenceEqualityComparer.Instance);
@@ -46,7 +51,7 @@ internal sealed class LifetimeOwners
 
     public static LifetimeOwners Of(object root, Method? method, ConcreteType? holder, LocalTiers? tiers = null)
     {
-        var owners = new LifetimeOwners(tiers ?? LocalTiers.Current);
+        var owners = new LifetimeOwners(tiers ?? LocalTiers.Current, root);
 
         if(method is not null && ReferenceEquals(method.Body, root))
         {
@@ -185,6 +190,30 @@ internal sealed class LifetimeOwners
             && !isRef && ownership is not (OwnershipKind.Frozen or OwnershipKind.Borrowed);
     }
 
+    /// <summary>
+    /// A local of a tracked or scoped type that is no Owned_Value has no Tier (Requirement 13.3), while the rules
+    /// still registered, <see cref="Rules.OwnershipAnalyzer"/> and <see cref="Rules.TierAnalyzer"/>, accept a later
+    /// use of its source wherever <see cref="LocalOwnership"/> calls it a loan; so such a local is a loan where that
+    /// inference says so, and this reading goes when <see cref="LocalOwnership"/> goes. With no root to infer over,
+    /// the Tiers alone answer.
+    /// </summary>
+    public static bool IsLoan(LocalTiers tiers, LocalVariable local, object? root)
+    {
+        return tiers.IsLoan(local)
+            || (root is not null && tiers.Of(local) is null
+                && (LocalLifetimes.IsTracked(local.Type) || LocalLifetimes.IsScoped(local.Type))
+                && !OwnedTypes.IsOwnedValue(local.Type, Alone)
+                && LocalOwnership.For(root).IsLoan(local));
+    }
+
+    public static bool IsView(LocalTiers tiers, WithBlockStatement scope, object? root)
+    {
+        return tiers.IsView(scope)
+            || (root is not null && !OwnedTypes.IsOwnedValue(scope.Value.Type, Alone)
+                && Operands.Selected(scope.Value).ToList() is { Count: > 0 } leaves
+                && leaves.TrueForAll(leaf => IsView(leaf) || (leaf is LocalReferenceExpression { Local: var local } && IsLoan(tiers, local, root))));
+    }
+
     public static bool AutomaticallyDrops(object owner)
     {
         return owner switch
@@ -269,7 +298,7 @@ internal sealed class LifetimeOwners
 
     private void Declare(LocalDeclarationStatement declaration, object home)
     {
-        if(!LocalLifetimes.IsTracked(declaration.Local.Type) && !LocalLifetimes.IsScoped(declaration.Local.Type) && !locals.IsLoan(declaration.Local))
+        if(!LocalLifetimes.IsTracked(declaration.Local.Type) && !LocalLifetimes.IsScoped(declaration.Local.Type) && !IsLoan(locals, declaration.Local, root))
         {
             return;
         }
@@ -289,7 +318,7 @@ internal sealed class LifetimeOwners
 
     private void Scope(WithBlockStatement scope)
     {
-        if(locals.IsView(scope))
+        if(IsView(locals, scope, root))
         {
             return;
         }
@@ -368,6 +397,6 @@ internal sealed class LifetimeOwners
 
     private bool Owns(LocalVariable local)
     {
-        return !locals.IsLoan(local) && Owns(local.Type, local.IsRef, local.Ownership);
+        return !IsLoan(locals, local, root) && Owns(local.Type, local.IsRef, local.Ownership);
     }
 }

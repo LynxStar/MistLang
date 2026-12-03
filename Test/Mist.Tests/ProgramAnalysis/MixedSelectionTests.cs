@@ -91,7 +91,7 @@ public sealed class MixedSelectionTests
         Assert.Empty(f.Model.Analyze(new TierAnalyzer(), body));
         var tiers = new LocalTiers(local => ReferenceEquals(local, alias) ? Holder.Borrowed : null, _ => null);
         Assert.Equal(LifetimeRelease.None, LocalLifetimes.Plan(body, tiers: tiers).ReleaseOf(alias));
-        _ = Assert.Single(LentValues.LoanedBy(declaration, tiers));
+        _ = Assert.Single(LentValues.LoanedBy(declaration, tiers, null));
     }
 
     private NewExpression Initialized(Expression value)

@@ -50,7 +50,7 @@ public sealed class LocalTiersTests
         var declaration = Declare(f.Local("held", carrying, OwnershipKind.Frozen), made);
 
         Assert.False(LocalTiers.Declared.IsLoan(declaration.Local));
-        Assert.Same(made, Assert.Single(LentValues.LoanedBy(declaration, LocalTiers.Declared)));
+        Assert.Same(made, Assert.Single(LentValues.LoanedBy(declaration, LocalTiers.Declared, null)));
     }
 
     [Theory]

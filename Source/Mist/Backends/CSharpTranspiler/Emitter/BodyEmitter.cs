@@ -723,7 +723,7 @@ internal static partial class BodyEmitter
                     EmitGuarded(flag, $"{DropInsertion.DropChain(bound, withBlock.Value.Type)};", writer);
                 }
             }
-            else if(!plan.Tiers.IsView(withBlock) && DropInsertion.ReleasesInstalled(withBlock.Value.Type))
+            else if(!LifetimeOwners.IsView(plan.Tiers, withBlock, plan.Root) && DropInsertion.ReleasesInstalled(withBlock.Value.Type))
             {
                 writer.WriteLine($"{DropInsertion.DropChain(bound, withBlock.Value.Type)};");
             }

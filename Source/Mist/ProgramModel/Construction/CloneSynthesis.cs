@@ -26,7 +26,7 @@ internal static class CloneSynthesis
         foreach(var type in deriving)
         {
             IMistType itself = type.TypeParametersList.Count == 0 ? type : model.TypeInterner.GetOrCreateConstructedType(type, type.TypeParametersList);
-            var modifiers = new MemberModifiers { Accessibility = Accessibility.Public, IsOwned = true, IsReadonly = true };
+            var modifiers = new MemberModifiers { Accessibility = Accessibility.Public, IsOwned = OwnedDeclarations.IsOwned(type), IsReadonly = true };
             var clone = new Method("Clone", itself, [], modifiers)
             {
                 DeclaringType = type,

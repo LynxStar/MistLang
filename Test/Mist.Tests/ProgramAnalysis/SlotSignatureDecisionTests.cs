@@ -1,4 +1,6 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -291,6 +293,37 @@ public sealed class SlotSignatureDecisionTests
 
         Assert.Equal("T Act<T>(ref T, readonly ref int)", SlotSignatures.Display(slot, TypeSubstitution.Empty, built.Interner));
         Assert.Equal("ref int this[ref int]", SlotSignatures.Display(indexer, TypeSubstitution.Empty, built.Interner));
+    }
+
+    [Theory]
+    [InlineData("owned-value", true)]
+    [InlineData("ordinary", false)]
+    [InlineData("copyable-owned-struct", false)]
+    public void TheIClonableSlotOwesAnOwnedReturnExactlyWhenItIsClosedOverAnOwnedValue(string argument, bool owed)
+    {
+        var clones = new CloneFragments();
+        var point = new StructType("Point", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
+        {
+            Modifiers = DeclarationFragments.Public with { IsOwned = true, IsReadonly = true },
+        };
+        IMistType closing = argument switch
+        {
+            "owned-value" => CloneFragments.Class("Engine", owned: true),
+            "ordinary" => CloneFragments.Class("Cache"),
+            _ => point,
+        };
+        var substitution = TypeSubstitution.Empty.With(clones.Clonable.TypeParametersList[0], closing);
+
+        Assert.Equal(owed, SlotSignatures.OwesOwnedReturn(clones.Slot, substitution, built.Interner, new CloneDerivation([point])));
+        Assert.Equal(owed, SlotSignatures.Display(clones.Slot, substitution, built.Interner, owed).StartsWith("owned ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AnOwnedSlotOwesAnOwnedReturnWhateverItIsClosedOver()
+    {
+        var slot = Declare(shape, "Make", Int, [], DeclarationFragments.Public with { IsOwned = true });
+
+        Assert.True(SlotSignatures.OwesOwnedReturn(slot, TypeSubstitution.Empty, built.Interner, new CloneDerivation([])));
     }
 
     private static Method Declare(

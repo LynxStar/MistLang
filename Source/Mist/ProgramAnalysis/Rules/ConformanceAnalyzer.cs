@@ -88,11 +88,11 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                     continue;
                 }
 
-                if(SlotSignatures.ReturnsOwned(slot) && !SlotSignatures.ReturnsOwned(answering))
+                if(SlotSignatures.OwesOwnedReturn(slot, substitution, interner, context.Model.Clones) && !SlotSignatures.ReturnsOwned(answering))
                 {
                     context.Report(
                         ProgramAnalysisDiagnostics.SlotReturnNotOwned, answering.DeclarationNode ?? at, [],
-                        DiagnosticSnapshot.Type(concrete), new NameValue(SlotSignatures.Display(slot, substitution, interner)), DiagnosticSnapshot.Type(abstractType), new NameValue(answering.Name));
+                        DiagnosticSnapshot.Type(concrete), new NameValue(SlotSignatures.Display(slot, substitution, interner, owed: true)), DiagnosticSnapshot.Type(abstractType), new NameValue(answering.Name));
                 }
                 else if(slot is { Modifiers.IsReadonly: true } && !inference.IsReadonly(answering))
                 {

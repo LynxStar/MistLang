@@ -62,7 +62,7 @@ public sealed class DerivedCloneEmissionTests : ProgramModelProbe
 
         public abstract IClonable<T>
         {
-            owned T Clone();
+            T Clone() with readonly ref;
         }
         """;
 

@@ -44,6 +44,46 @@ public sealed class ExpandingClosingTests
         Assert.True(OwnedTypes.IsCopyable(new ConstructedType(chain, [int32]), Clones()));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADefinitionClosedTwiceSideBySideIsExpandedForEachClosingWhateverTheFieldOrder(bool changeableFirst)
+    {
+        var customer = Type(new ClassType("Customer", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()), default);
+        Hold(customer, "Name", int32);
+
+        var token = SideBySide("Token", customer, changeableFirst);
+
+        Assert.Equal(CloneKind.Unchangeable, Clones().Judge(token).Kind);
+        Assert.True(OwnedTypes.IsCopyable(token, Clones()));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADefinitionClosedOverARestrictedArgumentItDoesNotHoldLeavesItsHolderCopyableWhateverTheFieldOrder(bool restrictedFirst)
+    {
+        var ticket = Type(new StructType("Ticket", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()), default);
+        ticket.Modifiers = DeclarationFragments.Public with { Discipline = SubstructuralDiscipline.Affine };
+        Hold(ticket, "N", int32);
+
+        Assert.True(OwnedTypes.IsCopyable(SideBySide("Pass", ticket, restrictedFirst), Clones()));
+    }
+
+    private StructType SideBySide(string name, IMistType argument, bool argumentFirst)
+    {
+        var id = Type(new StructType("Id<>", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()), new MemberModifiers { IsReadonly = true });
+        _ = DeclarationFragments.Parameter(id, id.Scope, "T");
+        Hold(id, "Value", int32);
+
+        var holder = Type(new StructType(name, "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()), new MemberModifiers { IsOwned = true });
+        IMistType plain = new ConstructedType(id, [int32]);
+        IMistType closed = new ConstructedType(id, [argument]);
+        Hold(holder, "A", argumentFirst ? closed : plain);
+        Hold(holder, "B", argumentFirst ? plain : closed);
+        return holder;
+    }
+
     private CloneDerivation Clones()
     {
         return new CloneDerivation(declared);

@@ -111,8 +111,6 @@ internal static partial class UsesTable
             PropertySubpattern member => new Matched(Operand(member, view), member, member.MemberType, member),
             ListPatternElement item => new Matched(Operand(item, view), item, item.ScrutineeType ?? pattern.NarrowedType, item),
             TuplePattern tuple when PositionOf(tuple, pattern) is { } element => new Matched(Operand(element, view), element, ElementType(element), element),
-            TypeTestPattern refined when ReferenceEquals(refined.Refinement, pattern)
-                => throw new NotSupportedException($"The uses table cannot match a refinement's predicate under {refined.NarrowedType.Name}: the model binds it once and shares it among every test of that type."),
             Pattern outer => Scrutinee(outer, view),
             var taker => throw new InvalidOperationException($"ICE: a {pattern.GetType().Name} taken by {taker?.GetType().Name ?? "nothing"} is matched against nothing."),
         };
@@ -206,19 +204,14 @@ internal static partial class UsesTable
     {
         var holder = Reached(node, view);
 
-        if((node.Reads?.Count ?? node.Slice?.Count) is not { } count)
-        {
-            Unrecorded(holder, node, "count");
-
-            return [];
-        }
-
-        return Counted(new CallReceiver(holder.Stands, holder.At, node.NarrowedType), count, null, [], node, view);
+        return (node.Reads?.Count ?? node.Count ?? node.Slice?.Count) is { } count
+            ? Counted(new CallReceiver(holder.Stands, holder.At, node.NarrowedType), count, null, [], node, view)
+            : node.Indexer is null ? Supplied(holder, node, view) : [];
     }
 
     private static object? ItemMember(ListPatternElement node, ListPattern list)
     {
-        return node.IsSlice ? (object?)list.Slice?.Indexer ?? list.Slice?.Method : list.Reads?.Indexer;
+        return node.IsSlice ? (object?)list.Slice?.Indexer ?? list.Slice?.Method : list.Reads?.Indexer ?? list.Indexer;
     }
 
     private static Stands ItemOf(ListPatternElement node, BodyView view)
@@ -228,14 +221,7 @@ internal static partial class UsesTable
             return Stands.Nothing;
         }
 
-        if(ItemMember(node, list) is null)
-        {
-            Unrecorded(Reached(list, view), list, node.IsSlice ? "slicing member" : "indexer");
-
-            return Stands.Copy;
-        }
-
-        return node.ScrutineeType is { } type && view.IsOwnedValue(type) ? Stands.Temporary(node) : Stands.Copy;
+        return ItemMember(node, list) is not null && node.ScrutineeType is { } type && view.IsOwnedValue(type) ? Stands.Temporary(node) : Stands.Copy;
     }
 
     private static ImmutableArray<Call> ReadingItem(ListPatternElement node, BodyView view)
@@ -249,9 +235,7 @@ internal static partial class UsesTable
 
         if(ItemMember(node, list) is not { } member)
         {
-            Unrecorded(holder, list, node.IsSlice ? "slicing member" : "indexer");
-
-            return [];
+            return Supplied(holder, list, view);
         }
 
         var result = new CallResult(node, node.ScrutineeType ?? subpattern.NarrowedType);
@@ -259,12 +243,27 @@ internal static partial class UsesTable
         return Counted(new CallReceiver(holder.Stands, holder.At, list.NarrowedType), null, member, [], node, view, result);
     }
 
-    private static void Unrecorded(Matched holder, ListPattern list, string what)
+    /// <summary>
+    /// A read the model records no member for is the target's own: an array's, a string's or a span's length,
+    /// element or slice. On an Owned_Value that is a .NET member run on an owned receiver (ownership-v3
+    /// Requirement 11.2); on a struct held in a field it reads that field in place; a copy was read where it was
+    /// reached.
+    /// </summary>
+    private static ImmutableArray<Call> Supplied(Matched holder, ListPattern list, BodyView view)
     {
-        if(!holder.Stands.Places.IsEmpty && (holder.Stands.As != StandsAs.Copy || RunsInPlace(list.NarrowedType)))
+        var stands = holder.Stands;
+
+        if(stands.Places.IsEmpty)
         {
-            throw new NotSupportedException($"The uses table cannot read a list pattern over {list.NarrowedType.Name}: the model records no {what} for it.");
+            return [];
         }
+
+        if(view.IsOwnedValue(list.NarrowedType))
+        {
+            return [new Call { Refused = [new RowRefusal(RowReason.ClrMemberOnOwnedValue, holder.At)] }];
+        }
+
+        return RunsInPlace(list.NarrowedType) ? Made(Takes.Location(stands, UseAction.Read, holder.At, view, role: UseRole.Receiver)) : [];
     }
 
     private static bool TestsOrBinds(Pattern pattern)

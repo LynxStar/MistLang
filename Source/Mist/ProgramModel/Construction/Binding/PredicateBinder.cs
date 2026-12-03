@@ -13,9 +13,11 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// <summary>
 /// Binds every refinement predicate the program declares -- a refined alias's, a dependent type
 /// parameter's `where`, a parameter's `where` -- ONCE, onto the model, before any body is bound.
-/// A predicate is written in one place and read from many: every `is` against the alias, every
-/// assignment into it, every index into an array. Bound here it is one pattern those sites share;
-/// bound at each site it would be re-resolved and, when malformed, complained of once per use.
+/// A predicate is written in one place and read from many: every assignment into the alias, every
+/// index into an array, every `is` against it. Bound here it is one pattern that every reader asking
+/// what the type admits shares, and the one binding that complains of a malformed predicate. An `is`
+/// runs the predicate at its own position in a body, so it binds its own nodes, in the scope recorded
+/// as <see cref="RefinedType.PredicateScope"/>.
 /// </summary>
 internal static class PredicateBinder
 {
@@ -32,9 +34,10 @@ internal static class PredicateBinder
 
             if(type is TypeAlias { AliasedType: { } aliased } alias)
             {
-                foreach(var refined in Refinements(aliased))
+                foreach(var refined in Refinements(aliased).Where(refined => refined.Predicate is null))
                 {
-                    refined.Predicate ??= PatternBinder.BindRefinement(refined, Context(alias.Scope), context);
+                    refined.Predicate = PatternBinder.BindRefinement(refined, Context(alias.Scope), context);
+                    refined.PredicateScope = alias.Scope;
                 }
             }
 
@@ -102,6 +105,7 @@ internal static class PredicateBinder
             if(parameter.Type is RefinedType { Predicate: null } refined)
             {
                 refined.Predicate = PatternBinder.BindRefinement(refined, new BindingContext(siblings, returnType: null), context);
+                refined.PredicateScope = siblings;
             }
         }
     }

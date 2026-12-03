@@ -15,6 +15,8 @@ internal sealed class RefinedType : MistType, IRefinedType
 {
     private Pattern? boundPredicate;
 
+    private Scope? predicateScope;
+
     public RefinedType(IMistType baseType, SyntaxNode predicateNode, string? name = null)
         : base(name ?? Anonymous(baseType, predicateNode), new Scope(null), declaringType: null)
     {
@@ -59,6 +61,16 @@ internal sealed class RefinedType : MistType, IRefinedType
     {
         get => Declaration.boundPredicate;
         internal set => Declaration.boundPredicate = value;
+    }
+
+    /// <summary>
+    /// The scope the declaration's predicate was bound in. A test of the type binds the predicate again there,
+    /// so that the nodes under each test stand at that one position of its body and at no other.
+    /// </summary>
+    internal Scope? PredicateScope
+    {
+        get => Declaration.predicateScope;
+        set => Declaration.predicateScope = value;
     }
 
     IMistType IRefinedType.BaseType => BaseType;

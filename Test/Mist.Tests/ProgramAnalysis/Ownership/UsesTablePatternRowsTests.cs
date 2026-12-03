@@ -370,17 +370,70 @@ public sealed class UsesTablePatternRowsTests
     }
 
     [Fact]
-    public void AListPatternWhoseReadsTheModelDoesNotRecordCallsNothingOnACopyAndIsUnwrittenOnAnOwnedValue()
+    public void AnIndexerThatTakesTheIndexItselfIsCalledAfterTheCountAndOneWithNoCountIsCalledAlone()
+    {
+        var count = u.Property(u.Gauge, "Count", u.F.Int32, ThisTier.ReadonlyRef);
+        var indexer = u.Indexer(u.Gauge, ThisTier.Frozen, new Parameter("at", u.F.Model.Type("Index")));
+        var item = new ListPatternElement(p.Three(), false, u.F.Int32);
+        var list = new ListPattern(HandBuiltModel.Node(), [item], u.Gauge) { Indexer = indexer, Count = count };
+        var test = p.Is(UsesFragments.Ref(g), list);
+        var uncounted = new ListPattern(HandBuiltModel.Node(), [new ListPatternElement(p.Three(), false, u.F.Int32)], u.Gauge) { Indexer = indexer };
+
+        Assert.Equal(["g:LiveView"], UsesFragments.Uses(u.At(list, test, FlowStepKind.Run)));
+        Assert.Equal(["g:Freeze"], UsesFragments.Uses(u.At(item, test, FlowStepKind.Run)));
+        Assert.Empty(u.At(uncounted, p.Is(UsesFragments.Ref(g), uncounted), FlowStepKind.Run));
+    }
+
+    [Fact]
+    public void AListPatternTheTargetReadsIsRefusedOnAnOwnedValueAndCallsNothingOnACopy()
     {
         var item = new ListPatternElement(p.Three(), false, u.F.Int32);
         var copy = new ListPattern(HandBuiltModel.Node(), [item], u.Text);
-        var owned = new ListPattern(HandBuiltModel.Node(), [new ListPatternElement(p.Three(), false, u.F.Int32)], u.Gauge);
+        var held = new ListPatternElement(p.Three(), false, u.F.Int32);
+        var owned = new ListPattern(HandBuiltModel.Node(), [held], u.Gauge);
         var overCopy = p.Is(UsesFragments.Ref(u.Local("s", u.Text)), copy);
         var overOwned = p.Is(UsesFragments.Ref(g), owned);
 
+        var counting = u.At(owned, overOwned, FlowStepKind.Run);
+        var reading = u.At(held, overOwned, FlowStepKind.Run);
+
         Assert.Empty(u.At(copy, overCopy, FlowStepKind.Run));
         Assert.Empty(u.At(item, overCopy, FlowStepKind.Run));
-        _ = Assert.Throws<NotSupportedException>(() => u.At(owned, overOwned, FlowStepKind.Run));
+        Assert.Equal([RowReason.ClrMemberOnOwnedValue], UsesFragments.Refused(counting));
+        Assert.Equal([RowReason.ClrMemberOnOwnedValue], UsesFragments.Refused(reading));
+        Assert.Same(overOwned.Scrutinee, Assert.Single(counting).Refused[0].At);
+        Assert.Empty(UsesFragments.Uses(counting));
+        Assert.Empty(UsesFragments.Uses(reading));
+    }
+
+    [Fact]
+    public void AListPatternTheTargetReadsOverAStructFieldReadsThatFieldInPlace()
+    {
+        var item = new ListPatternElement(p.Three(), false, u.F.Int32);
+        var slice = new ListPatternElement(Any(u.Meter, u.Local("rest", u.Meter)), true, u.Meter);
+        var list = new ListPattern(HandBuiltModel.Node(), [item, slice], u.Meter);
+        var test = p.Is(UsesFragments.Ref(g), Members(u.Gauge, null, On(u.Stats, u.Gauge, list)));
+
+        var counting = u.At(list, test, FlowStepKind.Run);
+
+        Assert.Equal(["g.Stats:Read"], UsesFragments.Uses(counting));
+        Assert.Equal(UseRole.Receiver, Assert.Single(Assert.Single(counting).Uses).Role);
+        Assert.Equal(["g.Stats:Read"], UsesFragments.Uses(u.At(item, test, FlowStepKind.Run)));
+        Assert.Equal(["g.Stats:Read"], UsesFragments.Uses(u.At(slice, test, FlowStepKind.Run)));
+        Assert.Empty(UsesFragments.Refused(counting));
+    }
+
+    [Fact]
+    public void AStructNarrowedOutOfAnOwnedUnionIsReadWhereTheUnionIsHeldAndIsNoOwnedReceiver()
+    {
+        var opened = u.Local("opened", new UnionType([u.Gauge, u.Meter]));
+        var list = new ListPattern(HandBuiltModel.Node(), [new ListPatternElement(p.Three(), false, u.F.Int32)], u.Meter);
+        var test = p.Is(UsesFragments.Ref(opened), new ConjunctionPattern(HandBuiltModel.Node(), u.Meter, [Test(u.Meter), list]));
+
+        var counting = u.At(list, test, FlowStepKind.Run);
+
+        Assert.Equal(["opened:Read"], UsesFragments.Uses(counting));
+        Assert.Empty(UsesFragments.Refused(counting));
     }
 
     [Fact]
@@ -408,14 +461,46 @@ public sealed class UsesTablePatternRowsTests
     }
 
     [Fact]
-    public void ARefinementsSharedPredicateIsUnwrittenOverAnOwnedValueAndReadsNothingOverACopy()
+    public void ARefinementsPredicateReadsTheScrutineeOfItsOwnTestAndNothingOverACopy()
     {
-        var v = On(u.V, u.Gauge, p.Three());
-        var owned = p.Is(UsesFragments.Ref(g), Test(u.Gauge, refinement: Members(u.Gauge, null, v)));
+        var h = u.Local("h", u.Gauge);
+        var first = On(u.V, u.Gauge, p.Three());
+        var second = On(u.V, u.Gauge, p.Three());
+        var both = p.And(
+            p.Is(UsesFragments.Ref(g), Test(u.Gauge, refinement: Members(u.Gauge, null, first))),
+            p.Is(UsesFragments.Ref(h), Test(u.Gauge, refinement: Members(u.Gauge, null, second))));
         var length = On(u.Property(u.Text, "Length", u.F.Int32, ThisTier.Borrowed), u.Text, p.Three());
         var copy = p.Is(UsesFragments.Ref(u.Local("s", u.Text)), Test(u.Text, refinement: Members(u.Text, null, length)));
 
-        _ = Assert.Throws<NotSupportedException>(() => u.At(v, owned, FlowStepKind.Run));
+        Assert.Equal(["g.V:Read"], UsesFragments.Uses(u.At(first, both, FlowStepKind.Run)));
+        Assert.Equal(["h.V:Read"], UsesFragments.Uses(u.At(second, both, FlowStepKind.Run)));
         Assert.Empty(UsesFragments.Uses(u.At(length, copy, FlowStepKind.Run)));
+    }
+
+    [Fact]
+    public void AGetterUnderARefinementsPredicateIsACallOnTheScrutineeOfItsOwnTest()
+    {
+        var limit = u.Property(u.Gauge, "Limit", u.F.Int32, ThisTier.Borrowed);
+        var first = On(limit, u.Gauge, p.Three());
+        var second = On(limit, u.Gauge, p.Three());
+        var named = p.Is(UsesFragments.Ref(u.Local("h", u.Gauge)), Test(u.Gauge, u.Local("n", u.Gauge, Holder.Frozen), refinement: Members(u.Gauge, null, second)));
+        var both = p.And(p.Is(UsesFragments.Ref(g), Test(u.Gauge, refinement: Members(u.Gauge, null, first))), named);
+
+        var called = u.At(second, both, FlowStepKind.Run);
+
+        Assert.Equal(["g:Borrow"], UsesFragments.Uses(u.At(first, both, FlowStepKind.Run)));
+        Assert.Equal(["h:Borrow"], UsesFragments.Uses(called));
+        Assert.Same(named.Scrutinee, Assert.Single(called[^1].Uses).At);
+    }
+
+    [Fact]
+    public void TheRefinementOfAMovingTestReadsTheScrutineeBeforeTheTestMovesIt()
+    {
+        var moving = Test(u.Gauge, u.Local("n", u.Gauge), moves: true, refinement: Members(u.Gauge, null, On(u.V, u.Gauge, p.Three())));
+
+        var (uses, rows, _) = p.Walk(p.Is(UsesFragments.Ref(g), moving));
+
+        Assert.Empty(uses);
+        Assert.Empty(rows);
     }
 }

@@ -211,16 +211,11 @@ internal static partial class PatternBinder
     /// </summary>
     internal static Pattern? BindRefinement(IMistType tested, BindingContext ctx, BuilderContext context)
     {
-        if(tested is not RefinedType refined)
-        {
-            return null;
-        }
+        return tested is RefinedType refined ? refined.Predicate ?? Predicate(refined, ctx, context) : null;
+    }
 
-        if(refined.Predicate is { } bound)
-        {
-            return bound;
-        }
-
+    private static Pattern? Predicate(RefinedType refined, BindingContext ctx, BuilderContext context)
+    {
         return refined.PredicateNode switch
         {
             SimpleRefinementPredicateRefinementPredicateNode simple => BindAnd(simple.Predicate, refined.BaseType, bindingsPermitted: false, ctx, context, false),
@@ -297,7 +292,7 @@ internal static partial class PatternBinder
         bool isFailed = false,
         bool movesScrutinee = false)
     {
-        var refinement = ComposeRefinement(tested, node, refined => BindRefinement(refined, ctx, context));
+        var refinement = ComposeRefinement(tested, node, refined => PredicateOfTest(refined, ctx, context));
 
         if(scrutineeType is not UnionType union || OptionalUnion.IsOptional(union))
         {
@@ -415,6 +410,8 @@ internal static partial class PatternBinder
 
         CountedIndexer? reads = null;
         CountedSlice? slices = null;
+        Indexer? indexer = null;
+        Property? count = null;
 
         if(!refused
             && Indexability.ArrayElement(matched) is null
@@ -423,7 +420,10 @@ internal static partial class PatternBinder
         {
             var position = choice.Substitution.Apply(selected.ParametersList[0].Type, context.ProgramModel.TypeInterner);
 
-            if(Indexability.Count(matched) is not { } count)
+            indexer = selected;
+            count = Indexability.Count(matched);
+
+            if(count is null)
             {
                 context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ReceiverNotCountable, node, null, DiagnosticSnapshot.Type(matched));
             }
@@ -500,6 +500,8 @@ internal static partial class PatternBinder
         {
             Reads = reads,
             Slice = slices,
+            Indexer = indexer,
+            Count = count,
             IsFailed = scrutineeFailed || elements.Any(element => element.Subpattern?.IsFailed is true),
         };
     }

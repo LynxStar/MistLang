@@ -42,7 +42,7 @@ internal static partial class UsesTable
                 ForStatement loop when ReferenceEquals(loop.Condition, full) => Finished(full, view, names: false),
                 SwitchArm arm when ReferenceEquals(arm.Guard, full) => Finished(full, view, names: false),
                 _ when ReferenceEquals(full, view.Body) => [.. view.Returns is { } result ? Returned(full, result, view) : [], .. Finished(full, view), .. Parameters(full, view)],
-                _ => Finished(full, view),
+                var taker => taker is null ? Rooted(full, view) : Finished(full, view),
             },
             _ => throw Row.Missing(step.Node.GetType()),
         };

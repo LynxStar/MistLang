@@ -22,6 +22,8 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// that names no binding and installs a Lease, at the Tier ownership-v3 Requirement 20.8 gives its scope.
 /// <see cref="Returns"/> says how the value of a <see cref="Body"/> that is an expression leaves the member:
 /// null where it does not, as in a member with no result, and otherwise as a <c>return</c> of it would.
+/// <see cref="Initializes"/> is the field or property whose initializer the one root is: that root is no
+/// <see cref="Body"/>, and its value is stored there.
 /// </summary>
 internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This, Func<object, object?> Taker, Signatures Signatures, CloneDerivation Clones)
 {
@@ -40,6 +42,8 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
     public ImmutableArray<Installed> Context { get; init; } = [];
 
     public BodyResult? Returns { get; init; }
+
+    public object? Initializes { get; init; }
 
     public static BodyView Over(IReadOnlyList<object> roots, Func<LocalVariable, Holder> tierOf, Holder self, Signatures signatures, CloneDerivation clones)
     {

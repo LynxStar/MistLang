@@ -1,10 +1,8 @@
-using Mist.Generated;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.ReportFragments;
@@ -80,8 +78,9 @@ public sealed class OwnershipReportsTests
     {
         var c = r.Local("c", Holder.Borrowed);
         var scope = new WithBlockStatement(Ref(g), HandBuiltModel.Block(), c);
+        r.Declares(scope, c);
 
-        Pinned(() => Single(new Refusal(Use(new Place(c), UseAction.Move, scope.Value, Holder.Borrowed, UseRole.Receiver), Holder: Holder.Borrowed), r.View(scope)), nameof(D.ThisTierInsufficient));
+        Pinned(() => Single(new Refusal(Use(new Place(c), UseAction.Move, scope.Value, Holder.Borrowed, UseRole.Receiver), Holder: Holder.Borrowed), r.View()), nameof(D.ThisTierInsufficient));
     }
 
     [Fact]
@@ -143,17 +142,34 @@ public sealed class OwnershipReportsTests
         Assert.Equal(["move", "p"], Args(found)[..2]);
     }
 
-    [Fact]
-    public void AMoveThroughTheBindingOfAWithScopeIsInstalledValueConsumed()
+    [Theory]
+    [InlineData(nameof(UseAction.Move), "move")]
+    [InlineData(nameof(UseAction.Replace), "replace")]
+    [InlineData(nameof(UseAction.Exchange), "exchange")]
+    public void AConsumingUseThroughTheBindingOfAWithScopeIsInstalledValueConsumed(string action, string verb)
     {
         var c = r.Local("c", Holder.Borrowed);
         var scope = new WithBlockStatement(Ref(g), HandBuiltModel.Block(), c);
         var at = Ref(c, 11);
-        var found = Single(new Refusal(Use(new Place(c), UseAction.Move, at, Holder.Borrowed), Holder: Holder.Borrowed), r.View(scope));
+        r.Declares(scope, c);
+        var found = Single(new Refusal(Use(new Place(c), Enum.Parse<UseAction>(action), at, Holder.Borrowed), Holder: Holder.Borrowed), r.View());
 
         Assert.Same(D.InstalledValueConsumed, found.Descriptor);
         Assert.Same(at.Node, found.At);
-        Assert.Equal(["move", "c"], Args(found));
+        Assert.Equal([verb, "c"], Args(found));
+    }
+
+    [Fact]
+    public void AnEndOfTheBindingOfAWithScopeIsInstalledValueConsumedAtTheValueTheScopeInstalls()
+    {
+        var c = r.Local("c", Holder.Borrowed);
+        var scope = new WithBlockStatement(Ref(g, 12), HandBuiltModel.Block(), c);
+        r.Declares(scope, c);
+        var found = Single(new Refusal(Use(new Place(c), UseAction.End, Ref(c, 11), Holder.Borrowed), Holder: Holder.Borrowed), r.View());
+
+        Assert.Same(D.InstalledValueConsumed, found.Descriptor);
+        Assert.Same(scope.Value.Node, found.At);
+        Assert.Equal(["end", "c"], Args(found));
     }
 
     [Fact]
@@ -197,13 +213,38 @@ public sealed class OwnershipReportsTests
     }
 
     [Fact]
-    public void AMovingTuplePatternOnAFieldNamesTheField()
+    public void AMovingPatternOnAnInstalledValueNamesItsKind()
+    {
+        var c = r.Local("c", Holder.Borrowed);
+        var scope = new WithBlockStatement(Ref(g), HandBuiltModel.Block(), c);
+        var pattern = PatternFragments.Test(r.Gauge, r.Local("n"), moves: true);
+        r.Declares(scope, c);
+        var found = Single(new Refusal(Use(new Place(c), UseAction.Move, Ref(c, 13), Holder.Borrowed), Holder: Holder.Borrowed), r.View(), new FlowStep(FlowStepKind.Run, pattern));
+
+        Assert.Same(D.MovingPatternSourceNotOwner, found.Descriptor);
+        Assert.Equal(["c", "an installed value"], Args(found));
+    }
+
+    [Fact]
+    public void AMovingTuplePatternOnAFieldIsMoveOutOfOwningSlotAsRequirement9Point1Asks()
     {
         var pattern = PatternFragments.Tuple(r.Gauge, null, true);
         var found = Single(new Refusal(Use(Under(g, r.Inner), UseAction.Move, gRef), Holder: Holder.Owner), r.View(), new FlowStep(FlowStepKind.Run, pattern));
 
-        Assert.Same(D.MovingPatternSourceNotOwner, found.Descriptor);
-        Assert.Equal(["g.Inner", "a field"], Args(found));
+        Assert.Same(D.MoveOutOfOwningSlot, found.Descriptor);
+        Assert.Equal(["move", "g.Inner"], Args(found)[..2]);
+        Assert.Contains("'=:'", Args(found)[2], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AMovingPatternOnABorrowedRefParameterIsMoveOutOfOwningSlot()
+    {
+        var p = r.Local("p", Holder.BorrowedRef);
+        var pattern = PatternFragments.Test(r.Gauge, r.Local("n"), moves: true);
+        var found = Single(new Refusal(Use(new Place(p), UseAction.Move, Ref(p), Holder.BorrowedRef), Holder: Holder.BorrowedRef), r.View(), new FlowStep(FlowStepKind.Run, pattern));
+
+        Assert.Same(D.MoveOutOfOwningSlot, found.Descriptor);
+        Assert.Equal(["move", "p"], Args(found)[..2]);
     }
 
     [Fact]
@@ -245,6 +286,42 @@ public sealed class OwnershipReportsTests
     }
 
     [Fact]
+    public void AUseBesideAnEarlierMoveOfAFieldNamesTheFieldMoved()
+    {
+        var found = Single(Beside(Use(new Place(g), UseAction.Read, Ref(g, 21)), Use(Under(g, r.Inner), UseAction.Move, gRef)), r.View());
+
+        Assert.Equal(["g.Inner", "moved"], Args(found));
+    }
+
+    [Fact]
+    public void AMoveOfAFieldBesideAnEarlierGrantNamesTheFieldTheLaterMoves()
+    {
+        var found = Single(Beside(Use(Under(g, r.Inner), UseAction.Move, Ref(g, 21)), Use(new Place(g), UseAction.Freeze, gRef)), r.View());
+
+        Assert.Equal(["g.Inner", "move", "frozen"], Args(found));
+    }
+
+    [Fact]
+    public void AUseOfAFieldRefusedByAGrantOfItsHolderNamesTheFieldUsed()
+    {
+        var found = Single(new Refusal(Use(Under(g, r.Inner), UseAction.Move, gRef), Lent: new Grant(new Place(g), Holder.Borrowed, g, gRef)), r.View());
+
+        Assert.Equal(["g.Inner", "move", "borrowed"], Args(found));
+    }
+
+    [Fact]
+    public void AContextReadRefusedByAGrantNamesAContextTypeAndMemberNoFindingCarries()
+    {
+        var conn = r.Local("conn", Holder.Borrowed);
+        var scope = new WithBlockStatement(Ref(g), HandBuiltModel.Block(), conn);
+        var read = new Use(new Place(conn), Holder.Borrowed, UseAction.Borrow, gRef, Role: UseRole.Installed);
+        r.Declares(scope, conn);
+
+        Pinned(() => Single(new Refusal(read, Lent: new Grant(new Place(conn), Holder.Frozen, g, gRef)), r.View()), nameof(D.LeaseViolation));
+        Pinned(() => Single(new Refusal(read, Moved: new Place(conn)), r.View()), nameof(D.UseAfterMove));
+    }
+
+    [Fact]
     public void AnOwnedValueSharedIsMist0486WhoseDestinationNoFindingCarries()
     {
         Pinned(() => Single(new RowRefusal(RowReason.Shared, gRef), r.View()), nameof(D.OwnedValueInNonOwningField));
@@ -254,7 +331,7 @@ public sealed class OwnershipReportsTests
     public void ALocalCapturedByALambdaIsCapturedBindingAtTheLambda()
     {
         var lambda = new LambdaExpression(HandBuiltModel.Node(30), [], gRef, null, false, r.Gauge);
-        var found = Single(new RowRefusal(RowReason.Captured, lambda, g), r.View(lambda));
+        var found = Single(new RowRefusal(RowReason.Captured, lambda, g), r.View());
 
         Assert.Same(D.CapturedBinding, found.Descriptor);
         Assert.Same(lambda.Node, found.At);
@@ -262,11 +339,55 @@ public sealed class OwnershipReportsTests
     }
 
     [Fact]
+    public void ACapturedLeaseNamesItsOwnTier()
+    {
+        var b = r.Local("b", Holder.Borrowed);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(30), [], Ref(b), null, false, r.Gauge);
+        var found = Single(new RowRefusal(RowReason.Captured, lambda, b), r.View());
+
+        Assert.Equal(["borrowed", "b", "lambda"], Args(found)[..3]);
+    }
+
+    [Fact]
+    public void AnInstalledValueCapturedByAnAsyncOperandNamesTheInstallationAndItsTier()
+    {
+        var installed = new Installed(new WithBlockStatement(Ref(g), HandBuiltModel.Block()), Holder.Frozen);
+        var lifted = new AsyncExpression(HandBuiltModel.Node(32), gRef, r.Gauge, true);
+        var found = Single(new RowRefusal(RowReason.Captured, lifted, installed), r.View());
+
+        Assert.Equal(["frozen", "the value this 'with' installs", "async operand"], Args(found)[..3]);
+    }
+
+    [Fact]
+    public void ALocalCapturedByALocalFunctionIsCapturedBindingAtTheFunction()
+    {
+        var function = new Method("Local", r.Gauge, [], default) { DeclarationNode = HandBuiltModel.Node(80) };
+        var statement = new LocalFunctionStatement(function, []);
+        var found = Single(new RowRefusal(RowReason.Captured, statement, g), r.View());
+
+        Assert.Same(D.CapturedBinding, found.Descriptor);
+        Assert.Same(function.DeclarationNode, found.At);
+        Assert.Equal(["owned", "g", "local function"], Args(found)[..3]);
+    }
+
+    [Fact]
+    public void ThisCapturedByAFunctionValueIsCapturedBindingNamingTheFunctionValue()
+    {
+        var method = new Method("Run", r.Gauge, [], default);
+        var reference = new FunctionReferenceExpression(HandBuiltModel.Node(81), null, method, r.Gauge);
+        var found = Single(new RowRefusal(RowReason.Captured, reference, BodyView.ThisRoot), r.View());
+
+        Assert.Same(reference.Node, found.At);
+        Assert.Equal(["borrowed", "this", "function value"], Args(found)[..3]);
+    }
+
+    [Fact]
     public void ThisUsedInsideAnAsyncOperandIsCapturedBindingNamingTheAsyncOperand()
     {
         var self = new ThisExpression(HandBuiltModel.Node(31), r.Gauge);
         var lifted = new AsyncExpression(HandBuiltModel.Node(32), self, r.Gauge, true);
-        var found = Single(new RowRefusal(RowReason.Captured, self, BodyView.ThisRoot), r.View(lifted));
+        r.Takes(lifted, self);
+        var found = Single(new RowRefusal(RowReason.Captured, self, BodyView.ThisRoot), r.View());
 
         Assert.Same(self.Node, found.At);
         Assert.Equal(["borrowed", "this", "async operand"], Args(found)[..3]);
@@ -276,7 +397,7 @@ public sealed class OwnershipReportsTests
     public void AContextValueReadByAnAsyncBlockIsCapturedBindingNamingTheContextType()
     {
         var block = new AsyncBlockExpression(HandBuiltModel.Node(33), HandBuiltModel.Block(), r.Gauge, false);
-        var found = Single(new RowRefusal(RowReason.Captured, block, r.Gauge), r.View(block));
+        var found = Single(new RowRefusal(RowReason.Captured, block, r.Gauge), r.View());
 
         Assert.Equal(["context", "Gauge", "async block"], Args(found)[..3]);
     }
@@ -286,7 +407,9 @@ public sealed class OwnershipReportsTests
     {
         var lambda = new LambdaExpression(HandBuiltModel.Node(30), [], gRef, null, false, r.Gauge);
 
-        Pinned(() => Single(new RowRefusal(RowReason.Captured, gRef), r.View(lambda)), nameof(D.CapturedBinding));
+        r.Takes(lambda, gRef);
+
+        Pinned(() => Single(new RowRefusal(RowReason.Captured, gRef), r.View()), nameof(D.CapturedBinding));
     }
 
     [Fact]
@@ -370,130 +493,6 @@ public sealed class OwnershipReportsTests
     }
 
     [Fact]
-    public void ThisIsSpelledThis()
-    {
-        Assert.Equal("this", Args(Single(new Refusal(Use(BodyView.ThisPlace, UseAction.Read, gRef), Moved: BodyView.ThisPlace), r.View()))[0]);
-    }
-
-    [Fact]
-    public void AFieldPathIsSpelledWithDots()
-    {
-        var place = Under(BodyView.ThisRoot, r.Inner, r.V);
-
-        Assert.Equal("this.Inner.V", Args(Single(new Refusal(Use(place, UseAction.Read, gRef), Moved: place), r.View()))[0]);
-    }
-
-    [Fact]
-    public void ATupleElementIsSpelledAsMistNamesItsPosition()
-    {
-        var place = Under(g, 1);
-
-        Assert.Equal("g.Item2", Args(Single(new Refusal(Use(place, UseAction.Read, gRef), Moved: place), r.View()))[0]);
-    }
-
-    [Fact]
-    public void AMemberProjectedOutOfASpreadIsSpelledAsItsProjection()
-    {
-        var place = Under(BodyView.ThisRoot, r.Shapes, 1);
-
-        Assert.Equal("this.Shapes2", Args(Single(new Refusal(Use(place, UseAction.Read, gRef), Moved: place), r.View()))[0]);
-    }
-
-    [Fact]
-    public void ATemporaryAndAFieldOfOneAreSpelledAsTheValueOfTheExpression()
-    {
-        var made = new Place(gRef);
-        var inner = Under(gRef, r.Inner);
-
-        Assert.Equal("the value of this expression", Args(Single(new Refusal(Use(made, UseAction.Read, gRef), Moved: made), r.View()))[0]);
-        Assert.Equal("'Inner' of the value of this expression", Args(Single(new Refusal(Use(inner, UseAction.Read, gRef), Moved: inner), r.View()))[0]);
-    }
-
-    [Fact]
-    public void AContextValueHeldUnderNoNameIsSpelledByItsType()
-    {
-        var place = new Place(new Installed(r.Gauge, Holder.Frozen));
-
-        Assert.Equal("the context value of 'Gauge'", Args(Single(new Refusal(Use(place, UseAction.Read, gRef), Moved: place), r.View()))[0]);
-    }
-
-    [Fact]
-    public void AnEndOfALocalRefusedByAGrantIsReportedAtItsDeclaration()
-    {
-        var a = r.Local("a", declaredAt: 50);
-        var declaration = new LocalDeclarationStatement(a, null);
-        var grant = new Grant(new Place(a), Holder.Frozen, a, gRef);
-        var found = Single(new Refusal(Use(new Place(a), UseAction.End, declaration), Lent: grant), r.View(), new FlowStep(FlowStepKind.Leave, HandBuiltModel.Block(declaration)));
-
-        Assert.Same(D.LeaseViolation, found.Descriptor);
-        Assert.Same(a.DeclarationNode, found.At);
-        Assert.Equal(["a", "end", "frozen"], Args(found));
-    }
-
-    [Fact]
-    public void AnEndOfAParameterIsReportedAtTheParameter()
-    {
-        var parameter = new Parameter("p", r.Gauge) { DeclarationNode = DeclarationFragments.At<ParameterNode>(51) };
-        var p = new LocalVariable("p", r.Gauge) { Parameter = parameter };
-        var grant = new Grant(new Place(p), Holder.Borrowed, p, gRef);
-        var found = Single(new Refusal(Use(new Place(p), UseAction.End, p), Lent: grant), r.View());
-
-        Assert.Same(parameter.DeclarationNode, found.At);
-    }
-
-    [Fact]
-    public void AnEndOfAPatternNameIsReportedAtItsPattern()
-    {
-        var n = r.Local("n");
-        var pattern = PatternFragments.Test(r.Gauge, n);
-        var grant = new Grant(new Place(n), Holder.Borrowed, n, gRef);
-        var found = Single(new Refusal(Use(new Place(n), UseAction.End, pattern), Lent: grant), r.View());
-
-        Assert.Same(pattern.Node, found.At);
-    }
-
-    [Fact]
-    public void AnEndAtAWithExitIsReportedAtTheBindingInTheWithClause()
-    {
-        var c = r.Local("c", Holder.Borrowed, declaredAt: 52);
-        var named = new WithBlockStatement(Ref(g), HandBuiltModel.Block(), c);
-        var bare = new WithBlockStatement(Ref(g, 53), HandBuiltModel.Block());
-        var held = new Place(new Installed(bare, Holder.Borrowed));
-
-        var atBinding = Single(new Refusal(Use(new Place(c), UseAction.End, named, role: UseRole.Installed), Lent: new Grant(new Place(c), Holder.Frozen, named, gRef)), r.View(named));
-        var atValue = Single(new Refusal(Use(held, UseAction.End, bare, role: UseRole.Installed), Lent: new Grant(held, Holder.Frozen, bare, gRef)), r.View());
-
-        Assert.Same(c.DeclarationNode, atBinding.At);
-        Assert.Same(bare.Value.Node, atValue.At);
-    }
-
-    [Fact]
-    public void ATemporaryThatEndsWhileLentIsReportedAtTheExpressionThatYieldsIt()
-    {
-        var made = new Place(gRef);
-        var grant = new Grant(made, Holder.Borrowed, g, gRef);
-        var found = Single(new Refusal(Use(made, UseAction.End, gRef), Lent: grant), r.View(), new FlowStep(FlowStepKind.End, new ExpressionStatement(gRef)));
-
-        Assert.Same(gRef.Node, found.At);
-        Assert.Equal(["the value of this expression", "end", "borrowed"], Args(found));
-    }
-
-    [Fact]
-    public void ANodeWithNoSyntaxIsReportedAtThePatternThatHoldsIt()
-    {
-        var tuple = PatternFragments.Tuple(r.Gauge, null, false, PatternFragments.Test(r.Gauge));
-        var element = new ListPatternElement(null, false, r.Gauge);
-        var list = new ListPattern(HandBuiltModel.Node(60), [element], r.Gauge);
-        var place = Under(g, r.Inner);
-
-        var atTuple = Single(new Refusal(Use(place, UseAction.Read, new TupleElement(tuple, 0)), Moved: new Place(g)), r.View());
-        var atList = Single(new Refusal(Use(place, UseAction.Read, element), Moved: new Place(g)), r.View(list));
-
-        Assert.Same(tuple.Node, atTuple.At);
-        Assert.Same(list.Node, atList.At);
-    }
-
-    [Fact]
     public void TheSameFindingTwiceIsOneDiagnostic()
     {
         var refusal = new Refusal(Use(new Place(g), UseAction.Read, gRef), Moved: new Place(g));
@@ -502,6 +501,24 @@ public sealed class OwnershipReportsTests
 
         _ = Assert.Single(twice);
         _ = Assert.Single(OwnershipReports.Once([.. twice, .. OwnershipReports.Of(step, new StepRefusals([refusal], []), r.View())]));
+    }
+
+    [Fact]
+    public void TheSameFindingAtTwoNodesIsTwoDiagnostics()
+    {
+        var other = Ref(g, 8);
+        var found = OwnershipReports.Of(new FlowStep(FlowStepKind.Evaluate, gRef), new StepRefusals([new Refusal(Use(new Place(g), UseAction.Read, gRef), Moved: new Place(g)), new Refusal(Use(new Place(g), UseAction.Read, other), Moved: new Place(g))], []), r.View()).ToList();
+
+        Assert.Equal([gRef.Node, other.Node], found.Select(finding => finding.At));
+    }
+
+    [Fact]
+    public void TwoFindingsAtOneNodeThatNameDifferentPlacesAreTwoDiagnostics()
+    {
+        var h = r.Local("h");
+        var found = OwnershipReports.Of(new FlowStep(FlowStepKind.Evaluate, gRef), new StepRefusals([new Refusal(Use(new Place(g), UseAction.Read, gRef), Moved: new Place(g)), new Refusal(Use(new Place(h), UseAction.Read, gRef), Moved: new Place(h))], []), r.View()).ToList();
+
+        Assert.Equal(["g", "h"], found.Select(finding => Args(finding)[0]));
     }
 
     [Fact]

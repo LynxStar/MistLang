@@ -55,6 +55,8 @@ internal static class OwnershipReports
 
         return refusal switch
         {
+            { Moved: not null } or { Lent: not null } when use.Role == UseRole.Installed && OwnershipTable.Granted(use.Action) is not null
+                => throw Missing(refusal.Moved is null ? nameof(D.LeaseViolation) : nameof(D.UseAfterMove), "the context type and a member through which the read is reached"),
             { Moved: { } moved } => Report(D.UseAfterMove, use, view, new NameValue(Spell(moved)), new EnumValue("moved")),
             { Lent: { } grant } => Report(D.LeaseViolation, use, view, new NameValue(Spell(use.Place)), new EnumValue(Verb(use.Action)), new EnumValue(Tier(grant.Tier))),
             { Holder: { } holder } => Held(step, use, holder, view),
@@ -67,7 +69,7 @@ internal static class OwnershipReports
     {
         var place = use.Place;
 
-        if(use.Action == UseAction.Move && step.Kind == FlowStepKind.Run && step.Node is TypeTestPattern { MovesScrutinee: true } or TuplePattern { MovesScrutinee: true })
+        if(use.Action == UseAction.Move && !place.IsField && holder != Holder.BorrowedRef && step.Kind == FlowStepKind.Run && step.Node is TypeTestPattern { MovesScrutinee: true } or TuplePattern { MovesScrutinee: true })
         {
             return Report(D.MovingPatternSourceNotOwner, use, view, new OptionalValue(SlotKind.Name, new NameValue(Spell(place))), new EnumValue(Kind(place, holder, view)));
         }
@@ -132,8 +134,8 @@ internal static class OwnershipReports
             RowReason.LeaseOfUnownedValue => throw Missing(nameof(D.LeaseOfUnownedValue), "the Lease local declared and the value it is declared from"),
             RowReason.LeaseNameAssigned => row.At switch
             {
-                LocalReferenceExpression { Local: var local } => Report(D.LeaseViolation, row.At, view, new NameValue(local.Name), new EnumValue("assign"), new EnumValue(Tier(view.TierOf(local)))),
-                ThisExpression => Report(D.LeaseViolation, row.At, view, new NameValue("this"), new EnumValue("assign"), new EnumValue(Tier(view.This))),
+                LocalReferenceExpression { Local: var local } => Report(D.LeaseViolation, row.At, view, new NameValue(local.Name), new EnumValue("assign"), new EnumValue(Tier(view.HolderOf(new Place(local))))),
+                ThisExpression => Report(D.LeaseViolation, row.At, view, new NameValue("this"), new EnumValue("assign"), new EnumValue(Tier(view.HolderOf(BodyView.ThisPlace)))),
                 _ => throw Missing(nameof(D.LeaseViolation), "the Lease name assigned"),
             },
             _ => throw new ArgumentOutOfRangeException(nameof(row), row.Reason, "ICE: a row refused for a reason the reports do not know."),
@@ -144,10 +146,8 @@ internal static class OwnershipReports
     {
         var (discipline, variable) = row.Subject switch
         {
-            LocalVariable local => (Tier(view.TierOf(local)), local.Name),
-            Installed installed => (Tier(installed.Tier), Spell(new Place(installed))),
             IMistType context => ("context", TypeDisplay.Mist(context)),
-            { } root when ReferenceEquals(root, BodyView.ThisRoot) => (Tier(view.This), "this"),
+            { } root when root is LocalVariable or Installed || ReferenceEquals(root, BodyView.ThisRoot) => (Tier(view.HolderOf(new Place(root))), Spell(new Place(root))),
             _ => throw Missing(nameof(D.CapturedBinding), "the captured name"),
         };
         var closure = Closure(row.At, view);
@@ -182,7 +182,7 @@ internal static class OwnershipReports
 
     private static Finding Report(MistDiagnostic descriptor, Use use, BodyView view, params SlotValue[] args)
     {
-        var made = use.Action == UseAction.End && use.Place.Root is LocalVariable local ? local.DeclarationNode ?? local.Parameter?.DeclarationNode : null;
+        var made = use.Action == UseAction.End && use.Place.Root is LocalVariable local ? Declaration(local, view) : null;
 
         return new Finding(descriptor, made ?? SyntaxOf(use.At, view), use.At is Expression operand ? [operand] : [], args);
     }
@@ -190,6 +190,11 @@ internal static class OwnershipReports
     private static Finding Report(MistDiagnostic descriptor, object at, BodyView view, params SlotValue[] args)
     {
         return new Finding(descriptor, SyntaxOf(at, view), at is Expression operand ? [operand] : [], args);
+    }
+
+    private static SyntaxNode? Declaration(LocalVariable local, BodyView view)
+    {
+        return local.DeclarationNode ?? local.Parameter?.DeclarationNode ?? (view.DeclarationOf(local) is { } declaring ? SyntaxOf(declaring, view) : null);
     }
 
     private static SyntaxNode SyntaxOf(object node, BodyView view)
@@ -204,7 +209,7 @@ internal static class OwnershipReports
             Block block => block.Node,
             TupleElement element => element.Tuple.Node,
             ListPatternElement element when view.Taker(element) is { } list => SyntaxOf(list, view),
-            LocalVariable local when(local.DeclarationNode ?? local.Parameter?.DeclarationNode) is { } declared => declared,
+            LocalVariable local when Declaration(local, view) is { } declared => declared,
             LocalDeclarationStatement { Local.DeclarationNode: { } declared } => declared,
             LocalDeclarationStatement { Initializer: { } initializer } => initializer.Node,
             WithBlockStatement scope => scope.Binding?.DeclarationNode ?? scope.Value.Node,
@@ -252,7 +257,7 @@ internal static class OwnershipReports
 
     private static string Kind(Place place, Holder holder, BodyView view)
     {
-        return place.IsField ? "a field" : IsInstalled(place, view) ? "an installed value" : $"a {Tier(holder)} lease";
+        return IsInstalled(place, view) ? "an installed value" : $"a {Tier(holder)} lease";
     }
 
     private static bool IsInstalled(Place place, BodyView view)

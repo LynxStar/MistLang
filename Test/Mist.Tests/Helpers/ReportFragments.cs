@@ -16,6 +16,8 @@ namespace Mist.Tests.Helpers;
 internal sealed class ReportFragments
 {
     private readonly Dictionary<LocalVariable, Holder> tiers = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, object> takers = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, object> declarations = new(ReferenceEqualityComparer.Instance);
 
     public ReportFragments()
     {
@@ -47,9 +49,25 @@ internal sealed class ReportFragments
         return new LocalReferenceExpression(HandBuiltModel.Node(at), local);
     }
 
-    public BodyView View(params object[] roots)
+    public void Takes(object taker, params object[] taken)
     {
-        return BodyView.Over(roots, local => tiers.GetValueOrDefault(local, Holder.Owner), This, Signatures.Empty, new CloneDerivation([]));
+        foreach(var node in taken)
+        {
+            takers[node] = taker;
+        }
+    }
+
+    public void Declares(object declaring, LocalVariable local)
+    {
+        declarations[local] = declaring;
+    }
+
+    public BodyView View()
+    {
+        return new BodyView(local => tiers.GetValueOrDefault(local, Holder.Owner), This, node => takers.GetValueOrDefault(node), Signatures.Empty, new CloneDerivation([]))
+        {
+            DeclarationOf = local => declarations.GetValueOrDefault(local),
+        };
     }
 
     public static Use Use(Place place, UseAction action, object at, Holder holder = Holder.Owner, UseRole role = UseRole.Operand)

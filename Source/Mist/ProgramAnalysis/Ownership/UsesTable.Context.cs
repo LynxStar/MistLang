@@ -291,7 +291,7 @@ internal static partial class UsesTable
             return OwnedTypes.ConstrainedOwned(parameter) || OwnedTypes.DisciplineOf(parameter) != SubstructuralDiscipline.None ? [null] : [];
         }
 
-        if(Definition(value) is { } met && within.Exists(outer => ReferenceEquals(Definition(outer), met)))
+        if(PurityJudge.DefinitionOf(value) is MemberType met && within.Exists(outer => ReferenceEquals(PurityJudge.DefinitionOf(outer), met)))
         {
             return within.Exists(outer => ContextKeys.Same(outer, value)) ? [] : each(Closing(value as ConstructedType));
         }

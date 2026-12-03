@@ -135,6 +135,30 @@ public sealed class UsesTableDropsLookupTests
     }
 
     [Fact]
+    public void ADefinitionThatReentersItsOwnExpansionThroughAnotherTypeEndsByTheDropsOfItsArguments()
+    {
+        var chain = OwnedSlotFragments.Class("Chain<>", Owned);
+        var item = DeclarationFragments.Parameter(chain, chain.Scope, "T");
+        var link = OwnedSlotFragments.Class("Link<>", Owned);
+        var linked = DeclarationFragments.Parameter(link, link.Scope, "S");
+        _ = OwnedSlotFragments.Hold(chain, "Value", item);
+        _ = OwnedSlotFragments.Hold(chain, "Hop", new ConstructedType(link, [item]));
+        _ = OwnedSlotFragments.Hold(link, "Back", new ConstructedType(chain, [new ConstructedType(Pair(), [linked, stops])]));
+
+        Assert.Equal(ReadsBoth, Ended(new ConstructedType(chain, [closes])));
+    }
+
+    [Fact]
+    public void AnAbstractTypeWhoseDropHandsBackItselfOverAnEverLargerArgumentEndsByTheDropsOfThoseArguments()
+    {
+        var grow = new AbstractType("Grow<>", "Probe", new Scope(null), null, null);
+        var item = DeclarationFragments.Parameter(grow, grow.Scope, "T");
+        _ = Drop(grow, null, new ConstructedType(grow, [new ConstructedType(Pair(), [item, stops])]));
+
+        Assert.Equal(ReadsBoth, Ended(Holding("Holder", new ConstructedType(grow, [closes]))));
+    }
+
+    [Fact]
     public void ASlotABaseDeclaresIsClosedByTheArgumentsTheDerivingTypeGivesItsBase()
     {
         var crate = OwnedSlotFragments.Class("Crate<>", Owned);
@@ -143,6 +167,23 @@ public sealed class UsesTableDropsLookupTests
         _ = OwnedSlotFragments.Hold(crate, "Item", item);
         var full = OwnedSlotFragments.Class("Full", default);
         full.BaseType = new ConstructedType(crate, [closes]);
+
+        Assert.Equal(ReadsConn, Ended(full));
+    }
+
+    [Fact]
+    public void ABaseReachedThroughAGenericDerivingTypeIsClosedByTheArgumentsThatTypeWasGiven()
+    {
+        var crate = OwnedSlotFragments.Class("Crate<>", Owned);
+        var item = DeclarationFragments.Parameter(crate, crate.Scope, "T");
+        item.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+        _ = OwnedSlotFragments.Hold(crate, "Item", item);
+        var tray = OwnedSlotFragments.Class("Tray<>", default);
+        var passed = DeclarationFragments.Parameter(tray, tray.Scope, "U");
+        passed.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+        tray.BaseType = new ConstructedType(crate, [passed]);
+        var full = OwnedSlotFragments.Class("Full", default);
+        full.BaseType = new ConstructedType(tray, [closes]);
 
         Assert.Equal(ReadsConn, Ended(full));
     }
@@ -227,6 +268,14 @@ public sealed class UsesTableDropsLookupTests
         }
 
         return holder;
+    }
+
+    private static ClassType Pair()
+    {
+        var pair = OwnedSlotFragments.Class("Pair<,>", Owned);
+        _ = OwnedSlotFragments.Hold(pair, "First", DeclarationFragments.Parameter(pair, pair.Scope, "A"));
+        _ = OwnedSlotFragments.Hold(pair, "Second", DeclarationFragments.Parameter(pair, pair.Scope, "B"));
+        return pair;
     }
 
     private static Property Auto(MemberType owner, string name, IMistType type)

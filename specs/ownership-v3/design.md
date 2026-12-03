@@ -1283,6 +1283,42 @@ reading the rows now hold:
   member a context read goes through (20.9). A row refusal names the one thing its node does
   not: the destination, the member, the lender. Neither takes part in a judgment.
 
+**23. What the signature pass and the report facts asked.** None changes a criterion:
+
+- **which members have a level.** An instance member of an Owned_Type, and an extension member
+  whose receiver type is one, has a level, never below `readonly ref`. A static member, a
+  constructor, an async block and a member of an Ordinary_Type have none. A member .NET declares
+  has none; an intrinsic member of an Owned_Type has what its declaration writes. A member of an
+  abstract type that has a default body has none: an abstract type is an Ordinary_Type, and
+  Requirement 2.3 refuses its default implementation on an owned receiver;
+- **a declared `Drop()` of an Owned_Type needs at least `borrowed`**, as a synthesized one does.
+  The moves out of its own fields that Requirement 9.2 allows it are allowed by no level, so they
+  cannot set one;
+- **"every return is Fresh" is a fact of every body**, not only of a member with an `owned`
+  result. A call, for it, is what Requirement 20.2 says a call is: a returned property or index
+  read, a declared operator and a declared conversion are Fresh where the member they run says
+  so. A returned local is not Fresh, whatever it was declared from. No model member exists for a
+  synthesized `Drop()`: the drops lookup answers field by field, and the pass gives a signature
+  to each declared `Drop()` only;
+- **what a constructor reads from context** is what its block reads, what the constructor it
+  chains to reads, written or not, and what the field initializers it runs read. A type that
+  declares no constructor has that sum under the type itself, and a construction that names no
+  constructor asks it;
+- **a derived `Clone()` reads** what the `Clone()` of each value its fields may hold reads: each
+  member of a union, each element of a tuple, and for a field typed by a type parameter what the
+  `IClonable<T>` slot reads;
+- **a root no member owns**, the value of a default-block entry or of an enum member, is a root
+  of its own, and a lambda or an async block that is such a value is a nested body under it with
+  a signature of its own;
+- **the pass ends because it only raises.** It keeps the higher of a body's old level and the one
+  the body proved, and the stronger of two Tiers of a read, whether or not a proof would ever
+  fall;
+- **a consuming call on a field or on a `borrowed ref` name** is `MoveOutOfOwningSlot`, as every
+  other Move out of one is (9.1). The reports table's "a consuming call on a Lease name" is
+  about a name held `borrowed`, `frozen` or `readonly ref`;
+- **a pending task that holds a context Lease** names, where it escapes, the context type and
+  the member the read goes through (20.9).
+
 ## Where the rules live
 
 | Requirement | Stage | Notes |

@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -317,8 +318,8 @@ internal sealed partial class ReadonlyInference(Func<object, Promise>? inferred 
     {
         var owned = target switch
         {
-            FieldReferenceExpression field => ThisTiers.IsOwned(field.Field),
-            MemberAccessExpression { Member: FieldResult found } => ThisTiers.IsOwned(found.Field),
+            FieldReferenceExpression field => OwnedProvenance.IsOwned(field.Field),
+            MemberAccessExpression { Member: FieldResult found } => OwnedProvenance.IsOwned(found.Field),
             PropertyReferenceExpression property => property.Property.Modifiers is { IsOwned: true, IsStatic: false },
             MemberAccessExpression { Member: PropertyResult found } => found.Property.Modifiers is { IsOwned: true, IsStatic: false },
             LocalReferenceExpression { Local.IsRef: true } local => origins.ReferentOf(local.Local) is { } referent && origins.IsOwnedSlot(referent),
@@ -333,7 +334,7 @@ internal sealed partial class ReadonlyInference(Func<object, Promise>? inferred 
     {
         var owned = entry.Member switch
         {
-            FieldResult found => ThisTiers.IsOwned(found.Field),
+            FieldResult found => OwnedProvenance.IsOwned(found.Field),
             PropertyResult found => found.Property.Modifiers is { IsOwned: true, IsStatic: false },
             _ => false,
         };

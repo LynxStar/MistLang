@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -151,7 +150,7 @@ internal sealed class LifetimeOwners
             return OwnerOf(source);
         }
 
-        expression = OwnershipAnalyzer.Resolved(expression);
+        expression = SelectedPlaces.Resolved(expression);
         return expression switch
         {
             LocalReferenceExpression { Local: var local } when homes.ContainsKey(local) => local,
@@ -205,7 +204,7 @@ internal sealed class LifetimeOwners
             return leaves.Count != 0 && leaves.All(IsView);
         }
 
-        expression = OwnershipAnalyzer.Resolved(expression);
+        expression = SelectedPlaces.Resolved(expression);
         var valueType = OptionalUnion.InnerType(expression.Type) ?? expression.Type;
         return (LocalLifetimes.IsTracked(valueType) || LocalLifetimes.IsScoped(valueType)) && expression switch
         {

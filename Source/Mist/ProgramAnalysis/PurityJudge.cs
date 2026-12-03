@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -406,7 +407,7 @@ internal static partial class PurityJudge
 
         private Slot SlotOf(Field field, Expression? receiver)
         {
-            return new Slot(HolderOf(field, receiver), ThisTiers.IsOwned(field), receiver is null or ThisExpression);
+            return new Slot(HolderOf(field, receiver), OwnedProvenance.IsOwned(field), receiver is null or ThisExpression);
         }
 
         private Slot SlotOf(Property property, Expression? receiver)
@@ -490,7 +491,7 @@ internal static partial class PurityJudge
             var owned = entry.Member switch
             {
                 PropertyResult { Property: var property } => property.Modifiers.IsOwned,
-                FieldResult { Field: var field } => ThisTiers.IsOwned(field),
+                FieldResult { Field: var field } => OwnedProvenance.IsOwned(field),
                 _ => false,
             };
 

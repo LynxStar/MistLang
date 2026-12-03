@@ -184,7 +184,7 @@ internal static class ThisEscapes
         };
     }
 
-    private static bool ReachesThis(object node)
+    internal static bool ReachesThis(object node)
     {
         return node is ThisExpression or FieldReferenceExpression { Field.Modifiers.IsStatic: false } or PropertyReferenceExpression { Property.Modifiers.IsStatic: false }
             or BackingFieldReferenceExpression

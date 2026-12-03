@@ -150,7 +150,7 @@ internal sealed partial class Origins
             return IsView(field.Type) ? Origin.External : holder;
         }
 
-        return ThisTiers.IsOwned(field) && (holderType is null || !OwnedTypes.IsValue(holderType)) ? holder : Origin.External;
+        return OwnedProvenance.IsOwned(field) && (holderType is null || !OwnedTypes.IsValue(holderType)) ? holder : Origin.External;
     }
 
     public static Origin Through(Origin holder, Property property, IMistType? holderType)
@@ -415,8 +415,8 @@ internal sealed partial class Origins
     {
         return Unwrapped(referent) switch
         {
-            FieldReferenceExpression field => ThisTiers.IsOwned(field.Field),
-            MemberAccessExpression { Member: FieldResult found } => ThisTiers.IsOwned(found.Field),
+            FieldReferenceExpression field => OwnedProvenance.IsOwned(field.Field),
+            MemberAccessExpression { Member: FieldResult found } => OwnedProvenance.IsOwned(found.Field),
             MemberAccessExpression { Member: PropertyResult { Property.Modifiers: var modifiers } } => modifiers.IsRef || modifiers is { IsOwned: true, IsStatic: false },
             PropertyReferenceExpression { Property.Modifiers: var modifiers } => modifiers.IsRef || modifiers is { IsOwned: true, IsStatic: false },
             InvocationExpression { Signature.Modifiers.IsRef: true } or IndexExpression { Indexer.Modifiers.IsRef: true } => true,

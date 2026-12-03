@@ -118,6 +118,63 @@ public sealed class OwnedProvenanceTests
         Assert.Equal(expected, OwnedProvenance.OwnershipOf(new Holders().Slot(slot)));
     }
 
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AStoreThroughARefLocalOfAnOwnedValueIsAStoreIntoTheOwnedSlotItAliases()
+    {
+        var gear = HandBuiltModel.OwnedClass("Gear");
+        var alias = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("r", gear) { IsRef = true });
+        var view = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("v", gear) { IsRef = true, IsReadonly = true });
+
+        Assert.Equal(OwnershipKind.Owned, OwnedProvenance.OwnershipOf(alias, NoClones));
+        Assert.Equal(OwnershipKind.Unrestricted, OwnedProvenance.OwnershipOf(view, NoClones));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("owned-field", OwnershipKind.Owned)]
+    [InlineData("owned-local", OwnershipKind.Owned)]
+    [InlineData("ref-local", OwnershipKind.Unrestricted)]
+    public void AStoreIsReadAtTheTierItsSlotPromisesInAnOwnedHolder(string slot, OwnershipKind expected)
+    {
+        var thing = HandBuiltModel.Class("Thing");
+        thing.MethodsList.Add(new Method("Clone", thing, [], default) { DeclaringType = thing });
+        var holder = HandBuiltModel.OwnedClass("Holder");
+        var item = new Field("Item", thing, OwnershipKind.Owned, default) { DeclaringType = holder };
+        holder.FieldsList.Add(item);
+        var h = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("h", holder));
+        Expression target = slot switch
+        {
+            "owned-field" => new MemberAccessExpression(HandBuiltModel.Node(), h, item.Name, item.Type, member: new FieldResult(item, holder, [])),
+            "owned-local" => new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("o", thing) { Ownership = OwnershipKind.Owned }),
+            _ => new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("r", thing) { IsRef = true, Ownership = OwnershipKind.Owned }),
+        };
+
+        Assert.Equal(expected, OwnedProvenance.OwnershipOf(target, NoClones));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("linear")]
+    [InlineData("affine")]
+    [InlineData("unmarked subclass")]
+    [InlineData("owned tuple element")]
+    public void AStoreIntoAFieldOfANewlyOwnedTypeIsReadAsOwned(string slot)
+    {
+        var f = new OwnedSlotFragments();
+        var pair = OwnedSlotFragments.Tuple(f.Engine, f.Int32);
+        var (holder, field) = slot switch
+        {
+            "linear" => (f.Rig, f.First),
+            "affine" => (f.Pass, f.Held),
+            "unmarked subclass" => (f.Dog, f.Collar),
+            _ => ((IMistType)pair, pair.PositionalFields[0]),
+        };
+        var target = OwnedSlotFragments.Access(OwnedSlotFragments.Ref(new LocalVariable("h", holder)), field);
+
+        Assert.Equal(OwnershipKind.Owned, OwnedProvenance.OwnershipOf(target, f.Clones()));
+    }
+
     private sealed class Holders
     {
         private readonly ClassType thing = HandBuiltModel.Class("Thing");

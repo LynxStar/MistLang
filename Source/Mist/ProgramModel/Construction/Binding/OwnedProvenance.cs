@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -78,6 +79,28 @@ internal static class OwnedProvenance
         {
             FieldResult { Field: var field } when IsOwned(field) => OwnershipKind.Owned,
             PropertyResult { Property: var property } when IsOwned(property) => OwnershipKind.Owned,
+            _ => OwnershipKind.Unrestricted,
+        };
+    }
+
+    public static OwnershipKind OwnershipOf(Expression target, CloneDerivation clones)
+    {
+        return target switch
+        {
+            LocalReferenceExpression { Local: { IsRef: false } local } => local.Ownership,
+            LocalReferenceExpression { Local: { IsRef: true, IsReadonly: false, Parameter: null } alias } when OwnedTypes.IsOwnedValue(alias.Type, clones) => OwnershipKind.Owned,
+            LocalReferenceExpression { Local: { IsRef: true, Parameter.Modifier: { IsRef: true, Ownership: OwnershipKind.Borrowed } } slot } when OwnedTypes.IsOwnedValue(slot.Type, clones) => OwnershipKind.Owned,
+            FieldReferenceExpression { Field: var field } => OwnedSlots.IsOwned(field, field.DeclaringType, clones) ? OwnershipKind.Owned : OwnershipKind.Unrestricted,
+            MemberAccessExpression { Member: var member, Receiver: var receiver } => OwnershipOf(member, receiver.Type, clones),
+            _ => OwnershipKind.Unrestricted,
+        };
+    }
+
+    public static OwnershipKind OwnershipOf(LookupResult? member, IMistType? holder, CloneDerivation clones)
+    {
+        return member switch
+        {
+            FieldResult { Field: var field } when OwnedSlots.IsOwned(field, holder, clones) => OwnershipKind.Owned,
             _ => OwnershipKind.Unrestricted,
         };
     }

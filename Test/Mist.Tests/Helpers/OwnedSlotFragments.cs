@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Tests.Helpers;
@@ -18,6 +19,7 @@ internal sealed class OwnedSlotFragments
         {
             Modifiers = DeclarationFragments.Public with { IsIntrinsic = true, IsOwned = true, IsReadonly = true },
         };
+        Void = new StructType("Void", "Standard", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()) { Modifiers = DeclarationFragments.Public };
 
         Engine = Class("Engine", new MemberModifiers { IsOwned = true });
         Rpm = Hold(Engine, "Rpm", Int32);
@@ -50,6 +52,8 @@ internal sealed class OwnedSlotFragments
     public HandBuiltModel Model { get; } = new();
 
     public StructType Int32 { get; }
+
+    public StructType Void { get; }
 
     public ClassType Engine { get; }
 
@@ -100,9 +104,19 @@ internal sealed class OwnedSlotFragments
         return field;
     }
 
-    public static LocalVariable Local(string name, IMistType type)
+    public static Method Static(string name, IMistType returns, params Parameter[] parameters)
     {
-        return new LocalVariable(name, type);
+        return new Method(name, returns, [.. parameters], new MemberModifiers { IsStatic = true, Accessibility = Accessibility.Public });
+    }
+
+    public static Parameter Parameter(string name, IMistType type, OwnershipKind ownership, bool isRef = false)
+    {
+        return new Parameter(name, type, new ParameterModifier(IsReadonly: false, IsRef: isRef, ownership));
+    }
+
+    public static LocalVariable Local(string name, IMistType type, OwnershipKind ownership = OwnershipKind.Unrestricted, bool infers = false)
+    {
+        return new LocalVariable(name, type) { Ownership = ownership, InfersOwnership = infers };
     }
 
     public static LocalReferenceExpression Ref(LocalVariable local)
@@ -115,9 +129,34 @@ internal sealed class OwnedSlotFragments
         return new MemberAccessExpression(HandBuiltModel.Node(), receiver, field.Name, field.Type, member: new FieldResult(field, receiver.Type, []));
     }
 
+    public static InvocationExpression Call(Method method, params Expression[] arguments)
+    {
+        return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method), arguments, method.ReturnType, method, []);
+    }
+
+    public static AssignmentExpression Assign(Expression target, Expression value)
+    {
+        return new AssignmentExpression(HandBuiltModel.Node(), target, value, target.Type);
+    }
+
+    public static LocalDeclarationStatement Declare(LocalVariable local, Expression? initializer)
+    {
+        return new LocalDeclarationStatement(local, initializer);
+    }
+
+    public static ExpressionStatement Run(Expression expression)
+    {
+        return new ExpressionStatement(expression);
+    }
+
     public static TupleType Tuple(params IMistType[] elements)
     {
         return new TupleType(elements);
+    }
+
+    public static TupleLiteralExpression Literal(TupleType type, params Expression[] elements)
+    {
+        return new TupleLiteralExpression(HandBuiltModel.Node(), elements, [.. elements.Select(_ => (string?)null)], type);
     }
 
     public CloneDerivation Clones()

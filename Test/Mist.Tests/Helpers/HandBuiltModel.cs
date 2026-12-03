@@ -40,6 +40,16 @@ internal sealed class HandBuiltModel
         return new ClassType(name, "Probe", new Scope(null), null, null) { BaseType = baseType };
     }
 
+    public static ClassType OwnedClass(string name, MistType? baseType = null)
+    {
+        return new ClassType(name, "Probe", new Scope(null), null, null) { BaseType = baseType, Modifiers = new MemberModifiers { IsOwned = true } };
+    }
+
+    public static StructType OwnedStruct(string name)
+    {
+        return new StructType(name, "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsOwned = true } };
+    }
+
     public static StructType Struct(string name)
     {
         return new StructType(name, "Probe", new Scope(null), null, null);

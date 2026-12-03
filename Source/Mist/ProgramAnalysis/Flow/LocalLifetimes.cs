@@ -355,7 +355,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
     private static bool Keeps(Field field)
     {
-        return !field.Modifiers.IsStatic && (ThisTiers.IsOwned(field) || IsTracked(field.Type));
+        return !field.Modifiers.IsStatic && (OwnedProvenance.IsOwned(field) || IsTracked(field.Type));
     }
 
     private IEnumerable<(object, bool, Expression)> Passed(

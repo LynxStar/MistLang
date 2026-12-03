@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -26,6 +27,11 @@ internal static class OwnedTypes
     public static bool IsValue(IMistType type)
     {
         return type is StructType or ConstructedType { Definition: StructType };
+    }
+
+    public static bool IsValueHolder(IMistType type)
+    {
+        return IsValue(Requirement.Unrefined(type)) || Unwrapped(type) is ITupleType;
     }
 
     public static bool IsOwnedType(IMistType type, CloneDerivation clones)

@@ -32,11 +32,13 @@ internal sealed record CloneVerdict(CloneKind Kind, CloneRefusal? Refusal = null
 internal sealed class CloneDerivation
 {
     private readonly Dictionary<ConcreteType, List<ConcreteType>> subclasses = new(ReferenceEqualityComparer.Instance);
+    private readonly List<ConcreteType> concretes = [];
 
     public CloneDerivation(IEnumerable<MistType> types)
     {
         foreach(var type in types.OfType<ConcreteType>())
         {
+            concretes.Add(type);
             if(DefinitionOf(type.BaseType) is ConcreteType baseType && type is ClassType)
             {
                 if(!subclasses.TryGetValue(baseType, out var known))
@@ -50,6 +52,25 @@ internal sealed class CloneDerivation
     }
 
     public bool IsEmpty => subclasses.Count == 0;
+
+    public IEnumerable<ConcreteType> SubclassesOf(ConcreteType definition)
+    {
+        var visited = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
+        var queue = new Queue<ConcreteType>([definition]);
+        while(queue.Count > 0)
+        {
+            foreach(var subclass in subclasses.GetValueOrDefault(queue.Dequeue()) ?? [])
+            {
+                if(visited.Add(subclass))
+                {
+                    queue.Enqueue(subclass);
+                    yield return subclass;
+                }
+            }
+        }
+    }
+
+    public IReadOnlyList<ConcreteType> Concretes => concretes;
 
     public CloneVerdict Judge(IMistType type)
     {
@@ -81,6 +102,48 @@ internal sealed class CloneDerivation
     public static bool DeclaresClone(MemberType type)
     {
         return type.MethodsList.Exists(method => method is { Name: "Clone", ParametersList.Count: 0, IsDerivedClone: false, Modifiers.IsStatic: false });
+    }
+
+    /// <summary>
+    /// The <c>IClonable</c> a type parameter's constraints name for the parameter itself, directly or through the abstracts a
+    /// constraint extends, so a <c>Clone()</c> through it yields the parameter's own type (ownership-v2 8.13).
+    /// </summary>
+    public static MemberType? ClonableBound(TypeParameter parameter)
+    {
+        return parameter.ConstraintsList.OfType<TypeConstraint>().Select(constraint => ClonableBound(constraint.ConstraintType, parameter, new HashSet<MistType>(ReferenceEqualityComparer.Instance)))
+            .FirstOrDefault(bound => bound is not null);
+    }
+
+    private static MemberType? ClonableBound(IMistType bound, TypeParameter parameter, HashSet<MistType> visiting)
+    {
+        var (definition, substitution) = bound is ConstructedType constructed ? (constructed.Definition, TypeSubstitution.ForReceiver(constructed)) : (bound, TypeSubstitution.Empty);
+        if(definition is not MemberType member || !visiting.Add(member))
+        {
+            return null;
+        }
+
+        if(member.FullyQualifiedName == WellKnownTypes.IClonable.FullyQualifiedName)
+        {
+            return bound is ConstructedType { TypeArguments: [var argument] } && ReferenceEquals(argument, parameter) ? member : null;
+        }
+
+        return member.BaseAbstractTypes.Select(extended => ClonableBound(substitution.Apply(extended, interner: null), parameter, visiting)).FirstOrDefault(found => found is not null);
+    }
+
+    public static IEnumerable<IMistType> Copied(IMistType type)
+    {
+        type = Session.Unwrapped(type);
+        if(ResultTransfers.Payloads(type) is { Count: > 0 } payloads)
+        {
+            return payloads.SelectMany(Copied);
+        }
+
+        return type switch
+        {
+            UnionType union => union.Constituents.Where(constituent => !OptionalUnion.IsVoid(constituent)).SelectMany(Copied),
+            ITupleType tuple => tuple.ElementTypes.SelectMany(Copied),
+            _ => [type],
+        };
     }
 
     public static bool IsInMist(MistType? type)
@@ -470,7 +533,7 @@ internal sealed class CloneDerivation
                 || descendants.TrueForAll(subclass => Unchangeable(Itself(subclass), visiting));
         }
 
-        private static IMistType Unwrapped(IMistType type)
+        public static IMistType Unwrapped(IMistType type)
         {
             return type switch
             {
@@ -484,7 +547,7 @@ internal sealed class CloneDerivation
             };
         }
 
-        private static bool ConformsToClonable(MistType? definition)
+        public static bool ConformsToClonable(MistType? definition)
         {
             return definition is not null
                 && (definition.FullyQualifiedName == WellKnownTypes.IClonable.FullyQualifiedName

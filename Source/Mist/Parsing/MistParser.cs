@@ -62,7 +62,7 @@ public sealed class MistParser : IParser
 
             if(lastPos < contentTokenCount)
             {
-                var unconsumedToken = defaultTokens[lastPos];
+                var unconsumedToken = defaultTokens[Math.Min(Generated.MistParser.FarthestPosition, defaultTokens.Length - 1)];
 
                 diagnostics.ReportTyped(ParserDiagnostics.ParseIncomplete, TokenLocation(tokens.Source, unconsumedToken, point: true), new QuantityValue(unconsumedToken.Start.Line));
             }

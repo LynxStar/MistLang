@@ -678,14 +678,15 @@ name the Place, the action, and the reason, and where a requirement states what 
 |---|---|---|
 | the Place, or a value it is reached through, was moved | `UseAfterMove` | the Place, and where it was moved |
 | a Grant is outstanding | `LeaseViolation` | the Grant's Tier, its holder, and where it was made |
-| the holder's Tier does not allow the action | `ThisTierInsufficient` for a receiver, `IncompatibleLend` otherwise | the holder, its Tier, and the Tier the use needs |
+| the holder's Tier does not allow the action | `ThisTierMismatch` for a receiver at a call; `ThisTierInsufficient` for a use of `this` that the member's own written level does not allow; `IncompatibleLend` otherwise | the holder, its Tier, and the Tier the use needs |
 
 Where the holder's Tier is the reason and the catalogue has a narrower diagnostic for the action,
 that one is used: a Write through a `frozen` or `readonly ref` Lease is `WriteThroughReadingLease`,
 a Move from a Lease name, which is a store, a `return` or a pass to where it could be kept, is
 `LentReferenceEscapes`, and a Move out of a field is `MoveOutOfOwningSlot`, which names `:=` and
-`=:` as Requirement 9.1 asks. A receiver's refusal is always `ThisTierInsufficient`, a consuming
-call on a Lease name among them.
+`=:` as Requirement 9.1 asks. A receiver's refusal at a call is `ThisTierMismatch`, a consuming
+call on a name held `borrowed`, `frozen` or `readonly ref` among them. A consuming call on a field
+or on a `borrowed ref` name is a Move out of one, so it is `MoveOutOfOwningSlot`.
 
 A row's own refusal, one the node-kind table marks "refused", is reported with the diagnostic the
 catalogue already has for the requirement the row names. The reports add none:
@@ -1318,6 +1319,28 @@ reading the rows now hold:
   about a name held `borrowed`, `frozen` or `readonly ref`;
 - **a pending task that holds a context Lease** names, where it escapes, the context type and
   the member the read goes through (20.9).
+
+**24. What the assembled check asked.** None changes a criterion:
+
+- **the check's answers are held once for a compiled program**, and a reader asks them by what it
+  has in hand: a member for its signature, a local for its Tier, a `CloneExpression` for whether
+  it runs `Clone()`. No reader names a body;
+- **a Tier is published only for a name that holds an Owned_Value (13.3).** A local of an
+  Ordinary_Type is a Shared_Reference and has none, whatever the walk recorded for it;
+- **a `Drop()` that writes a level below `borrowed` is checked at the level it writes.** The
+  moves out of its own fields that Requirement 9.2 allows belong to a `Drop()` that may end the
+  object: one with no level written, or one that writes `borrowed` or more;
+- **a default-block entry is an initializer of the field it names**: its value is a Move into
+  that field, judged against the field's type, with `this` held as an initializer holds it;
+- **a derived `Clone()` reads through every slot the copy copies**: the slots the clone
+  derivation judges, an auto-property's backing slot and a `Result`'s payloads among them;
+- **a chained constructor's context reads are closed by the chain**, written or not, so a read
+  the base declares of its type parameter is a read of what the deriving type closed it to;
+- **a context read remembers one member it goes through**, the first in source order, for the
+  report Requirement 20.9 asks. It is no part of what makes two reads, or two signatures, the
+  same;
+- **a construction that names no constructor reads context through the type**, and a report
+  names it by the type's name, as it names a declared constructor.
 
 ## Where the rules live
 

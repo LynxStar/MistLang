@@ -113,7 +113,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
     private static void Judge(AnalysisContext context, TypeArgumentClosing closing, TypeParameterConstraint declared)
     {
         var decision = closing.Argument is TypeParameter
-            ? ConstraintEntailment.Decide(closing, declared, context.Model.TypeInterner)
+            ? ConstraintEntailment.Decide(closing, declared, context.Model.TypeInterner, context.Model.Clones)
             : Decide(closing, declared, context.Model.TypeInterner, context.Model.Clones);
 
         if(decision is not { } descriptor
@@ -148,26 +148,14 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         }
     }
 
-    internal static MistDiagnostic? Decide(TypeArgumentClosing closing, TypeParameterConstraint declared, TypeInterner interner, CloneDerivation? clones = null)
+    internal static MistDiagnostic? Decide(TypeArgumentClosing closing, TypeParameterConstraint declared, TypeInterner interner, CloneDerivation clones)
     {
         if(closing.Argument is ErrorType || Closed(declared, closing.Closing, interner) is not { } constraint)
         {
             return null;
         }
 
-        var argument = closing.Argument;
-        var definition = argument is ConstructedType constructed ? constructed.Definition : argument;
-
-        var satisfied = constraint switch
-        {
-            TypeConstraint typed when clones is not null && ClonesByDerivation(argument, typed.ConstraintType) => clones.Judge(argument).Kind != CloneKind.Refused,
-            TypeConstraint typed => Is(argument, typed.ConstraintType, interner),
-            ConstructorConstraint constructor => HasConstructor(argument, constructor.ParameterTypes, interner),
-            KeywordConstraint keyword => Keyword(keyword.Kind, argument, definition),
-            _ => true,
-        };
-
-        if(satisfied)
+        if(Satisfies(closing.Argument, constraint, interner, clones))
         {
             return null;
         }
@@ -175,6 +163,20 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         return constraint is ConstructorConstraint
             ? ProgramAnalysisDiagnostics.ConstructorConstraintNotSatisfied
             : ProgramAnalysisDiagnostics.ConstraintNotSatisfied;
+    }
+
+    internal static bool Satisfies(IMistType argument, TypeParameterConstraint constraint, TypeInterner? interner, CloneDerivation clones)
+    {
+        var definition = argument is ConstructedType constructed ? constructed.Definition : argument;
+
+        return constraint switch
+        {
+            TypeConstraint typed when ClonesByDerivation(argument, typed.ConstraintType) => clones.Judge(argument).Kind != CloneKind.Refused,
+            TypeConstraint typed => Is(argument, typed.ConstraintType, interner),
+            ConstructorConstraint constructor => HasConstructor(argument, constructor.ParameterTypes, interner),
+            KeywordConstraint keyword => Keyword(keyword.Kind, argument, definition, clones),
+            _ => true,
+        };
     }
 
     private static bool ClonesByDerivation(IMistType argument, IMistType constraint)
@@ -194,7 +196,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
     /// A type constraint asks what the argument IS (generic-constraints spec), so an operator conversion
     /// satisfies nothing.
     /// </summary>
-    private static bool Is(IMistType argument, IMistType constraint, TypeInterner interner)
+    private static bool Is(IMistType argument, IMistType constraint, TypeInterner? interner)
     {
         return ConversionClassifier.Classify(argument, constraint, interner) switch
         {
@@ -239,7 +241,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         };
     }
 
-    private static bool Keyword(TypeParameterConstraintKind kind, IMistType argument, IMistType definition)
+    private static bool Keyword(TypeParameterConstraintKind kind, IMistType argument, IMistType definition, CloneDerivation clones)
     {
         return kind switch
         {
@@ -250,23 +252,21 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
                 : Stampability.IsStampable(argument),
             TypeParameterConstraintKind.Readonly => definition is not MemberType || Declarations.IsReadonly(definition),
             TypeParameterConstraintKind.Mutable => !Declarations.IsReadonly(definition),
-            TypeParameterConstraintKind.Owned => definition is not MemberType member || member.Modifiers.IsOwned,
-            TypeParameterConstraintKind.Linear => Discipline(definition, SubstructuralDiscipline.Linear),
-            TypeParameterConstraintKind.Affine => Discipline(definition, SubstructuralDiscipline.Affine),
-            TypeParameterConstraintKind.Relevant => Discipline(definition, SubstructuralDiscipline.Relevant),
+            TypeParameterConstraintKind.Owned => Owned(argument, clones) && OwnedTypes.DisciplineOf(argument) == SubstructuralDiscipline.None,
+            TypeParameterConstraintKind.Linear => Owned(argument, clones) && !OwnedTypes.UndroppedTuple(argument) && OwnedTypes.DisciplineOf(argument) == SubstructuralDiscipline.Linear,
+            TypeParameterConstraintKind.Affine => Owned(argument, clones) && !OwnedTypes.UndroppedTuple(argument) && OwnedTypes.DisciplineOf(argument) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine,
+            TypeParameterConstraintKind.Relevant => !OwnedTypes.UndroppedTuple(argument) && OwnedTypes.DisciplineOf(argument) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant,
             TypeParameterConstraintKind.Default => Defaultability.HasDefault(argument),
             _ => true,
         };
     }
 
-    private static bool Discipline(IMistType definition, SubstructuralDiscipline required)
+    private static bool Owned(IMistType argument, CloneDerivation clones)
     {
-        return definition is not MemberType member
-            || member.Modifiers.Discipline == required
-            || member.Modifiers.Discipline == SubstructuralDiscipline.Linear;
+        return OwnedTypes.IsOwnedType(argument, clones) && OwnedTypes.Holdable(argument, clones);
     }
 
-    private static bool HasConstructor(IMistType argument, IReadOnlyList<IMistType> signature, TypeInterner interner)
+    private static bool HasConstructor(IMistType argument, IReadOnlyList<IMistType> signature, TypeInterner? interner)
     {
         var definition = argument is ConstructedType constructed ? constructed.Definition : argument;
 

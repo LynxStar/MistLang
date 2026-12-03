@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -18,7 +19,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// </summary>
 internal static class ConstraintEntailment
 {
-    public static MistDiagnostic? Decide(TypeArgumentClosing closing, TypeParameterConstraint declared, TypeInterner interner)
+    public static MistDiagnostic? Decide(TypeArgumentClosing closing, TypeParameterConstraint declared, TypeInterner interner, CloneDerivation? clones = null)
     {
         if(closing.Argument is not TypeParameter offered
             || ConstraintAnalyzer.Closed(declared, closing.Closing, interner) is not { } required)
@@ -28,7 +29,7 @@ internal static class ConstraintEntailment
 
         if(declared.Kind is TypeParameterConstraintKind.Stampable or TypeParameterConstraintKind.Default)
         {
-            return ConstraintAnalyzer.Decide(closing, declared, interner);
+            return ConstraintAnalyzer.Decide(closing, declared, interner, clones ?? new CloneDerivation([]));
         }
 
         if(offered.ConstraintsList.Exists(constraint => ConstraintAnalyzer.Closed(constraint, TypeSubstitution.Empty, interner) is null))

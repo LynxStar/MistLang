@@ -91,6 +91,10 @@ internal sealed partial class Origins
                     MarkEscaped(access.Receiver);
                     break;
 
+                case ExtensionPropertyAccessExpression extension when Leaks(extension):
+                    MarkEscaped(extension.Receiver);
+                    break;
+
                 case IndexExpression { Indexer: { } indexer } index:
                     MarkHanded([index.Index], indexer.ParametersList);
 
@@ -252,6 +256,12 @@ internal sealed partial class Origins
             ITupleType tuple => tuple.ElementTypes.Any(element => Shares(element, visiting)),
             _ => OwnedTypes.IsValue(type) || !IsUnchangeable(type),
         };
+    }
+
+    private static bool Leaks(ExtensionPropertyAccessExpression access)
+    {
+        return access.Block?.Receiver is not { } receiver
+            || new[] { access.Property.Getter, access.Property.Setter }.Any(accessor => accessor is { IsAuto: false } && ThisEscapes.LeaksReceiver(accessor, receiver));
     }
 
     private static bool Leaks(PropertyAccessor? getter, PropertyAccessor? setter)

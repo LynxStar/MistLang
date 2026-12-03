@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -18,6 +19,8 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     private static readonly FlowGraphs Unowned = new() { Loose = new() };
 
+    private static readonly CloneDerivation NoClones = new([]);
+
     [ThreadStatic]
     private static FlowGraphs? entered;
 
@@ -29,11 +32,15 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     private ConditionalWeakTable<object, Body>? Loose { get; init; }
 
+    private ProgramModelClass? Model { get; init; }
+
     public static FlowGraphs Shared => entered ?? Unowned;
+
+    public CloneDerivation Clones => Model?.Clones ?? NoClones;
 
     public static IDisposable Enter(ProgramModelClass model)
     {
-        return Enter(Compiles.GetValue(model, static _ => new FlowGraphs()));
+        return Enter(Compiles.GetValue(model, static compiled => new FlowGraphs { Model = compiled }));
     }
 
     public static IDisposable Enter(FlowGraphs graphs)

@@ -132,7 +132,7 @@ internal sealed partial class Origins
             FieldReferenceExpression field => Through(This, field.Field, thisType),
             MemberAccessExpression { Member: FieldResult found } access => Through(Of(access.Receiver), found.Field, HolderTypeOf(access.Receiver)),
             MemberAccessExpression { Member: EnumMemberResult } variant => IsUnchangeable(variant.Type) ? Origin.Own : Origin.External,
-            BackingFieldReferenceExpression backing => Through(This, backing.Property, thisType),
+            BackingFieldReferenceExpression backing => Through(This, backing.Property),
             IndexExpression { Indexer: null } element => OwnedTypes.IsValue(element.Type) ? Of(element.Receiver) : Origin.External,
             _ => OwnedTypes.IsValue(expression.Type) && !IsView(expression.Type) ? Origin.Own : Origin.External,
         };
@@ -153,19 +153,9 @@ internal sealed partial class Origins
         return OwnedProvenance.IsOwned(field) && (holderType is null || !OwnedTypes.IsValue(holderType)) ? holder : Origin.External;
     }
 
-    public static Origin Through(Origin holder, Property property, IMistType? holderType)
+    public static Origin Through(Origin holder, Property property)
     {
-        if(property.Modifiers.IsStatic)
-        {
-            return Origin.External;
-        }
-
-        if(OwnedTypes.IsValue(property.Type))
-        {
-            return holder;
-        }
-
-        return property.Modifiers.IsOwned && (holderType is null || !OwnedTypes.IsValue(holderType)) ? holder : Origin.External;
+        return !property.Modifiers.IsStatic && OwnedTypes.IsValue(property.Type) ? holder : Origin.External;
     }
 
     public static bool IsView(IMistType type)
@@ -417,8 +407,8 @@ internal sealed partial class Origins
         {
             FieldReferenceExpression field => OwnedProvenance.IsOwned(field.Field),
             MemberAccessExpression { Member: FieldResult found } => OwnedProvenance.IsOwned(found.Field),
-            MemberAccessExpression { Member: PropertyResult { Property.Modifiers: var modifiers } } => modifiers.IsRef || modifiers is { IsOwned: true, IsStatic: false },
-            PropertyReferenceExpression { Property.Modifiers: var modifiers } => modifiers.IsRef || modifiers is { IsOwned: true, IsStatic: false },
+            MemberAccessExpression { Member: PropertyResult { Property.Modifiers: var modifiers } } => modifiers.IsRef,
+            PropertyReferenceExpression { Property.Modifiers: var modifiers } => modifiers.IsRef,
             InvocationExpression { Signature.Modifiers.IsRef: true } or IndexExpression { Indexer.Modifiers.IsRef: true } => true,
             LocalReferenceExpression { Local: { IsRef: true } local } => ReferentOf(local) is { } inner && IsOwnedSlot(inner),
             _ => false,

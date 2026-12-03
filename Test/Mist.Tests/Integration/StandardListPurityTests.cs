@@ -68,14 +68,14 @@ public sealed class StandardListPurityTests
     }
 
     [Fact]
-    public void APureScopeReadingAnUnrestrictedListsCount_IsRefusedForWantingAnOwnedOrFrozenReceiver()
+    public void APureScopeReadingAnUnrestrictedListsCount_IsRefusedForWantingAReceiverItCreates()
     {
         var error = Assert.Single(Errors("owned var xs = new List<int>(); var read = Listed.Bad(xs);", ReadsAnUnrestrictedList));
 
         Assert.Equal(CallsImpure, error.Number.Value);
         Assert.Contains("Count", error.Message, StringComparison.Ordinal);
         Assert.Contains("local readonly", error.Message, StringComparison.Ordinal);
-        Assert.Contains("owned or frozen receiver", error.Message, StringComparison.Ordinal);
+        Assert.Contains("a receiver the scope creates itself", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

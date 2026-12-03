@@ -72,21 +72,36 @@ internal static partial class PurityJudge
         return promise.Local && receiver is Origin.Own && kind is not ScopeKind.LocalReadonly;
     }
 
-    private static string Needed(ScopeKind kind, Promise promise)
+    private static string Needed(ScopeKind kind, Promise promise, IMistType? receiverType = null)
     {
+        var created = receiverType is not null && !OwnedTypes.IsOwnedType(receiverType, OwnedSlots.Clones)
+            ? "a receiver the scope creates itself (a value of an ordinary type is never lent owned or frozen)"
+            : null;
+
         if(promise is { Local: true, Readonly: true })
         {
-            return kind is ScopeKind.Pure ? "an owned or frozen receiver" : "an owned receiver";
+            return created ?? (kind is ScopeKind.Pure ? "an owned or frozen receiver" : "an owned receiver");
         }
 
         if(promise.Local)
         {
-            return kind is ScopeKind.LocalReadonly ? "a pure or local readonly callee" : "an owned receiver";
+            return kind is ScopeKind.LocalReadonly ? "a pure or local readonly callee" : created ?? "an owned receiver";
         }
 
         return kind is ScopeKind.LocalReadonly
-            ? "a pure callee, or a local readonly one on an owned receiver"
-            : "a pure callee, or a local one on an owned receiver";
+            ? $"a pure callee, or a local readonly one on {created ?? "an owned receiver"}"
+            : $"a pure callee, or a local one on {created ?? "an owned receiver"}";
+    }
+
+    private static IMistType? ReceiverType(IReadOnlyList<Expression> about)
+    {
+        return about is [var subject] ? subject switch
+        {
+            InvocationExpression call => Operands.ReceiverOf(call) is { } receiver and not ThisExpression ? receiver.Type : null,
+            MemberAccessExpression { Receiver: not ThisExpression } access => access.Receiver.Type,
+            IndexExpression { Receiver: not ThisExpression } element => element.Receiver.Type,
+            _ => null,
+        } : null;
     }
 
     private static string? UndeclaredContext(IReadOnlyList<ContextBinding> declared, IReadOnlyList<ContextBinding> required)
@@ -211,7 +226,7 @@ internal static partial class PurityJudge
 
             if(method is not { DeclaredThisTier: ThisTier.Frozen, Modifiers.IsStatic: false, DeclaringType: { } declaring }
                 || silenced.Contains(invocation)
-                || receiver is Origin.Own || (receiver is Origin.Frozen && kind is ScopeKind.Pure)
+                || receiver is Origin.Own || (receiver is Origin.Frozen && kind is ScopeKind.Pure) || !OwnedTypes.IsOwnedType(declaring, OwnedSlots.Clones)
                 || OwnedTypes.IsValue(through?.Type ?? declaring) || Origins.IsUnchangeable(through?.Type ?? declaring)
                 || TierAnalyzer.RefusesReceiver(through, ThisTier.Frozen, localOwnership))
             {
@@ -383,7 +398,7 @@ internal static partial class PurityJudge
 
             if(!Admits(kind, promise, receiver))
             {
-                Refuse(ProgramAnalysisDiagnostics.PureScopeCallsImpure, at, about, new NameValue(operation), new NameValue(scope.Text), new EnumValue(promise.Display), new EnumValue(Needed(kind, promise)));
+                Refuse(ProgramAnalysisDiagnostics.PureScopeCallsImpure, at, about, new NameValue(operation), new NameValue(scope.Text), new EnumValue(promise.Display), new EnumValue(Needed(kind, promise, ReceiverType(about))));
             }
 
             return promise;

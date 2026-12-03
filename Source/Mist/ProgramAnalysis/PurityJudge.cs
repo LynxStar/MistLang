@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -407,12 +408,19 @@ internal static partial class PurityJudge
 
         private Slot SlotOf(Field field, Expression? receiver)
         {
-            return new Slot(HolderOf(field, receiver), OwnedProvenance.IsOwned(field), receiver is null or ThisExpression);
+            return new Slot(HolderOf(field, receiver), IsOwningSlot(field, receiver?.Type), receiver is null or ThisExpression);
         }
 
         private Slot SlotOf(Property property, Expression? receiver)
         {
-            return new Slot(HolderOf(property, receiver), property.Modifiers.IsOwned && !property.Modifiers.IsStatic, receiver is null or ThisExpression);
+            return new Slot(HolderOf(property, receiver), Owned: false, receiver is null or ThisExpression);
+        }
+
+        // An owned field of an ordinary type is not an Owning_Slot (ownership-v3 Requirements 1.5 and 4), but nothing
+        // refuses one yet, so a field either answer calls owning is judged as one.
+        private static bool IsOwningSlot(Field field, IMistType? holder)
+        {
+            return OwnedSlots.IsOwned(field, holder ?? field.DeclaringType, OwnedSlots.Clones) || OwnedProvenance.IsOwned(field);
         }
 
         private bool JudgeLocalWrite(LocalReferenceExpression reference)
@@ -490,8 +498,7 @@ internal static partial class PurityJudge
 
             var owned = entry.Member switch
             {
-                PropertyResult { Property: var property } => property.Modifiers.IsOwned,
-                FieldResult { Field: var field } => OwnedProvenance.IsOwned(field),
+                FieldResult { Field: var field } => IsOwningSlot(field, holder: null),
                 _ => false,
             };
 

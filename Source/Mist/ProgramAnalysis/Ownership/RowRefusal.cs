@@ -10,3 +10,11 @@ namespace Mist.ProgramAnalysis.Ownership;
 internal readonly record struct RowRefusal(RowReason Reason, object At, object? Subject = null);
 
 internal readonly record struct Passed(object? Member, Parameter Parameter);
+
+internal readonly record struct Lending(Place Lender, ReadThrough? Through)
+{
+    public static Lending By(Use use)
+    {
+        return new Lending(use.Place, use.For as ReadThrough?);
+    }
+}

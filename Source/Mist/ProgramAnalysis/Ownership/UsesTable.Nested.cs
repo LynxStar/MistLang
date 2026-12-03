@@ -82,7 +82,7 @@ internal static partial class UsesTable
 
         if(hold is null && held.Count > 0)
         {
-            refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, node, held[0].Place));
+            refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, node, Lending.By(held[0])));
         }
 
         ImmutableArray<Use> granted = node.IsLift ? [.. held.GroupBy(use => use.Place).Select(asked => asked.MaxBy(use => use.Action))] : [.. held];
@@ -120,7 +120,7 @@ internal static partial class UsesTable
 
         if(hold is null && uses.Count > 0)
         {
-            refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, node, uses[0].Place));
+            refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, node, Lending.By(uses[0])));
         }
 
         ImmutableArray<Place> made = view.IsOwnedValue(node.Type) ? [new Place(node)] : [];

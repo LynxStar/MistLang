@@ -181,12 +181,16 @@ public sealed class UsesTableContextRowsTests
         var second = UsesFragments.Call(fetch, null);
         var innermost = NestedFragments.With(UsesFragments.Ref(u.Local("k", n.Conn)), u.Local("d", n.Conn, Holder.Borrowed), NestedFragments.Run(second));
         var between = NestedFragments.With(UsesFragments.Ref(e), u.Local("x", u.F.Engine, Holder.Borrowed), innermost);
-        var body = HandBuiltModel.Block(NestedFragments.Run(outside), NestedFragments.With(UsesFragments.Ref(h), c, NestedFragments.Run(first), between));
+        var fetching = n.Static("Fetching", u.Pending, NestedFragments.Reading(n.Conn, Holder.Frozen));
+        var kept = UsesFragments.Call(fetching, null);
+        var keep = UsesFragments.Call(n.Static("Keep", u.F.Int32, MemberSignature.Nothing, new Parameter("task", u.Pending)), null, kept);
+        var body = HandBuiltModel.Block(NestedFragments.Run(outside), NestedFragments.With(UsesFragments.Ref(h), c, NestedFragments.Run(first), NestedFragments.Run(keep), between));
 
         var read = Assert.Single(Assert.Single(n.At(first, body)).Uses);
 
         Assert.Equal((new Place(c), UseAction.Freeze, UseRole.Installed, first, null), (read.Place, read.Action, read.Role, read.At, read.Until));
         Assert.Equal(new ReadThrough(n.Conn, fetch), read.For);
+        Assert.Equal(new Lending(new Place(c), new ReadThrough(n.Conn, fetching)), ReportFactFragments.Subject(n.At(kept, body)));
         Assert.Equal(["d:Freeze"], UsesFragments.Uses(n.At(second, body)));
         Assert.Empty(UsesFragments.Uses(n.At(outside, body)));
     }

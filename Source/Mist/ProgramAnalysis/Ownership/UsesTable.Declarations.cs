@@ -44,14 +44,14 @@ internal static partial class UsesTable
             && OwnedTypes.DisciplineOf(name.Type) is not (SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine);
     }
 
-    private static Place? LenderOf(Expression named, BodyView view)
+    private static Lending? LenderOf(Expression named, BodyView view)
     {
         return Operands.Unwrapped(named) is LocalReferenceExpression { Local: var local } ? PendingLender(local, named, view) : null;
     }
 
     // A local named inside its own initializer is bound to nothing yet. Asking what that initializer granted would
     // ask the row that is naming the local again, so the answer there is given without reading the initializer.
-    private static Place? PendingLender(LocalVariable local, object at, BodyView view)
+    private static Lending? PendingLender(LocalVariable local, object at, BodyView view)
     {
         var initializer = (view.DeclarationOf(local) as LocalDeclarationStatement)?.Initializer;
 

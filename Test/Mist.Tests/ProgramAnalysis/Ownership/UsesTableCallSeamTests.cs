@@ -125,7 +125,7 @@ public sealed class UsesTableCallSeamTests
 
         Assert.Equal([RowReason.PendingTaskEscapes], UsesFragments.Refused(byRef));
         _ = Assert.IsType<LocalReferenceExpression>(Assert.Single(Assert.Single(byRef).Refused).At);
-        Assert.Equal(new Place(g), ReportFactFragments.Subject(byRef));
+        Assert.Equal(new Lending(new Place(g), null), ReportFactFragments.Subject(byRef));
         Assert.Empty(UsesFragments.Uses(byRef));
         Assert.Equal([RowReason.PendingTaskEscapes], UsesFragments.Refused(passed("out", t)));
         Assert.Equal([RowReason.PendingTaskEscapes], UsesFragments.Refused(passed("readonly ref", t)));

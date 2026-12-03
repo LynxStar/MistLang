@@ -171,7 +171,7 @@ public sealed class UsesTableDeclarationRowsTests
         Assert.Same(t, Assert.Single(held[1].Uses).Until);
         Assert.Equal([["+s"]], StatementUsesFragments.Told(s.Declared(idle, body)));
         Assert.Equal([RowReason.PendingTaskEscapes], UsesFragments.Refused(s.Declared(aliased, body)));
-        Assert.Equal(new Place(g), ReportFactFragments.Subject(s.Declared(aliased, body)));
+        Assert.Equal(new Lending(new Place(g), null), ReportFactFragments.Subject(s.Declared(aliased, body)));
         Assert.Equal([["t:Read", "+c"]], StatementUsesFragments.Told(s.Declared(copied, body)));
     }
 
@@ -253,6 +253,7 @@ public sealed class UsesTableDeclarationRowsTests
         var shared = s.At(FlowStepKind.Evaluate, new ReturnStatement(UsesFragments.Ref(e), u.Top));
 
         Assert.Equal([RowReason.PassedByRef], UsesFragments.Refused(whole));
+        Assert.Same(u.F.Engine, ReportFactFragments.Subject(whole));
         Assert.Equal([RowReason.PassedByRef], UsesFragments.Refused(s.At(FlowStepKind.Evaluate, part)));
         Assert.Empty(s.At(FlowStepKind.Evaluate, field, part));
         Assert.Equal([RowReason.Shared], UsesFragments.Refused(shared));
@@ -269,6 +270,7 @@ public sealed class UsesTableDeclarationRowsTests
 
         Assert.Equal([["t:Move"]], StatementUsesFragments.Told(s.At(FlowStepKind.Evaluate, plain, HandBuiltModel.Block(bound, plain))));
         Assert.Equal([RowReason.PendingTaskEscapes], UsesFragments.Refused(s.At(FlowStepKind.Evaluate, aliased, HandBuiltModel.Block(bound, aliased))));
+        Assert.Equal(new Lending(new Place(g), null), ReportFactFragments.Subject(s.At(FlowStepKind.Evaluate, aliased, HandBuiltModel.Block(bound, aliased))));
         Assert.True(Assert.Single(s.Walk(HandBuiltModel.Block(StatementUsesFragments.Declare(g, UsesFragments.New(u.Gauge, null, [])), bound, plain)).Uses).Lent.HasValue);
     }
 

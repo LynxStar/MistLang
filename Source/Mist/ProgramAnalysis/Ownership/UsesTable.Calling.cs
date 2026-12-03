@@ -69,7 +69,7 @@ internal static partial class UsesTable
 
         if(pending && hold is null && uses.FindIndex(use => OwnershipTable.Granted(use.Action) is not null) is var lent and >= 0)
         {
-            refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, at, uses[lent].Place));
+            refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, at, Lending.By(uses[lent])));
         }
 
         var yielded = result is { } made && view.IsOwnedValue(made.Type) ? made : (CallResult?)null;
@@ -126,7 +126,7 @@ internal static partial class UsesTable
         return Lender(local, view) is not null;
     }
 
-    private static Place? Lender(LocalVariable local, BodyView view)
+    private static Lending? Lender(LocalVariable local, BodyView view)
     {
         var bound = (view.DeclarationOf(local) as LocalDeclarationStatement)?.Initializer;
         IEnumerable<Expression> tasks = bound switch
@@ -136,7 +136,7 @@ internal static partial class UsesTable
             _ => [],
         };
 
-        return tasks.SelectMany(task => Of(Ran(task), view)).SelectMany(made => made.Uses).Where(use => ReferenceEquals(use.Until, local)).Select(use => (Place?)use.Place).FirstOrDefault();
+        return tasks.SelectMany(task => Of(Ran(task), view)).SelectMany(made => made.Uses).Where(use => ReferenceEquals(use.Until, local)).Select(use => (Lending?)Lending.By(use)).FirstOrDefault();
     }
 
     private static FlowStep Ran(Expression node)

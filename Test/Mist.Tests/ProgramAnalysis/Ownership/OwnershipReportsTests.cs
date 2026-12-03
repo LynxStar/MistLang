@@ -105,6 +105,29 @@ public sealed class OwnershipReportsTests
     }
 
     [Fact]
+    public void AConsumingCallOnAFieldOrOnABorrowedRefNameIsMoveOutOfOwningSlotAsRequirement9Point1Asks()
+    {
+        var p = r.Local("p", Holder.BorrowedRef);
+        var onField = Single(new Refusal(Use(Under(g, r.Inner), UseAction.Move, gRef, Holder.Owner, UseRole.Receiver, Member("Consume")), Holder: Holder.Owner), r.View());
+        var onLent = Single(new Refusal(Use(new Place(p), UseAction.Move, Ref(p), Holder.BorrowedRef, UseRole.Receiver, Member("Consume")), Holder: Holder.BorrowedRef), r.View());
+
+        Assert.Same(D.MoveOutOfOwningSlot, onField.Descriptor);
+        Assert.Same(gRef.Node, onField.At);
+        Assert.Equal(["move", "g.Inner"], Args(onField)[..2]);
+        Assert.Contains("'=:'", Args(onField)[2], StringComparison.Ordinal);
+        Assert.Same(D.MoveOutOfOwningSlot, onLent.Descriptor);
+        Assert.Equal(["move", "p"], Args(onLent)[..2]);
+    }
+
+    [Fact]
+    public void AUseNoHolderAllowsAtItsDepthHasNoLevelItNeeds()
+    {
+        var lent = Use(Under(g, r.Inner), UseAction.End, gRef, Holder.Borrowed, made: new Parameter("p", r.Gauge));
+
+        _ = Assert.Throws<ArgumentException>(() => Single(new Refusal(lent, Holder: Holder.Borrowed), r.View()));
+    }
+
+    [Fact]
     public void AnOperandLentBelowWhatItsParameterNeedsIsIncompatibleLendNamingTheParameter()
     {
         var f = r.Local("f", Holder.Frozen);
@@ -368,6 +391,18 @@ public sealed class OwnershipReportsTests
     }
 
     [Fact]
+    public void AContextReadRefusedBesideAnotherUseOfItsCallHasNoDescriptorThatNamesItsContextTypeAndMember()
+    {
+        var conn = r.Local("conn", Holder.Borrowed);
+        var read = new Use(new Place(conn), Holder.Borrowed, UseAction.Borrow, gRef, Role: UseRole.Installed, For: new ReadThrough(r.Gauge, Member("Bump")));
+        var passed = Use(new Place(conn), UseAction.Borrow, gRef, Holder.Borrowed, made: new Parameter("c", r.Gauge));
+
+        Unreported(() => Single(Beside(read, passed), r.View()), nameof(D.LeaseViolation));
+        Unreported(() => Single(Beside(passed, read), r.View()), nameof(D.LeaseViolation));
+        Unreported(() => Single(Beside(read, passed with { Action = UseAction.Move }), r.View()), nameof(D.UseAfterMove));
+    }
+
+    [Fact]
     public void AnInstallationRefusedByAGrantIsALeaseViolationOfTheValueItInstalls()
     {
         var installing = new Use(new Place(g), Holder.Owner, UseAction.Freeze, gRef, Role: UseRole.Installed);
@@ -563,15 +598,33 @@ public sealed class OwnershipReportsTests
         var t = r.Local("t");
         var passed = Ref(t, 20);
         var lambda = new LambdaExpression(HandBuiltModel.Node(21), [], gRef, null, false, r.Gauge);
-        var context = new Place(new Installed(r.Engine, Holder.Frozen));
+        var context = new Lending(new Place(new Installed(r.Engine, Holder.Frozen)), new ReadThrough(r.Engine, Member("Fetch")));
         r.Takes(UsesFragments.Call(Member("Keep", new Parameter("task", r.Gauge)), null, passed), passed);
-        var found = Single(new RowRefusal(RowReason.PendingTaskEscapes, passed, new Place(g)), r.View());
+        var found = Single(new RowRefusal(RowReason.PendingTaskEscapes, passed, new Lending(new Place(g), null)), r.View());
 
         Assert.Same(D.PendingTaskEscapes, found.Descriptor);
         Assert.Same(passed.Node, found.At);
         Assert.Equal(["pass", "task 't'", "g", "(none)"], Args(found));
-        Assert.Equal(["capture", "a task it captures", "Engine", "The call reads that value from context"], Args(Single(new RowRefusal(RowReason.PendingTaskEscapes, lambda, context), r.View())));
+        Assert.Equal(["capture", "a task it captures", "Engine", "The call reads 'Engine' from context through 'Fetch'"], Args(Single(new RowRefusal(RowReason.PendingTaskEscapes, lambda, context), r.View())));
         Pinned(() => Single(new RowRefusal(RowReason.PendingTaskEscapes, gRef), r.View()), nameof(D.PendingTaskEscapes));
+    }
+
+    [Fact]
+    public void ATaskOfAContextReadReturnedThroughAnAsyncOperandNamesTheReturnTheContextTypeAndTheMember()
+    {
+        var conn = r.Local("conn", Holder.Borrowed);
+        var fetch = Member("Fetch");
+        var call = UsesFragments.Call(fetch, null);
+        var kept = new AsyncExpression(HandBuiltModel.Node(22), call, r.Gauge, false);
+        var block = new AsyncBlockExpression(HandBuiltModel.Node(23), HandBuiltModel.Block(), r.Gauge, false);
+        r.Takes(kept, call);
+        r.Takes(new ReturnStatement(kept, r.Gauge), kept);
+        r.Declares(new WithBlockStatement(gRef, HandBuiltModel.Block(), conn), conn);
+        var read = new ReadThrough(r.Engine, fetch);
+
+        Assert.Equal(["return", "this task", "conn", "The call reads 'Engine' from context through 'Fetch'"], Args(Single(new RowRefusal(RowReason.PendingTaskEscapes, call, new Lending(new Place(conn), read)), r.View())));
+        Assert.Equal("The async block reads 'Engine' from context", Args(Single(new RowRefusal(RowReason.PendingTaskEscapes, block, new Lending(new Place(conn), read with { Member = block })), r.View()))[3]);
+        Pinned(() => Single(new RowRefusal(RowReason.PendingTaskEscapes, call, new Lending(new Place(conn), read with { Member = null })), r.View()), nameof(D.PendingTaskEscapes));
     }
 
     [Fact]

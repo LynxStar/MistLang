@@ -104,7 +104,7 @@ public sealed class UsesTableNestedRowsTests
 
         var passed = Assert.Single(n.At(holding, UsesFragments.Call(keep, null, holding)));
 
-        Assert.Equal<RowRefusal>([new RowRefusal(RowReason.PendingTaskEscapes, holding, new Place(g))], passed.Refused);
+        Assert.Equal<RowRefusal>([new RowRefusal(RowReason.PendingTaskEscapes, holding, new Lending(new Place(g), null))], passed.Refused);
         Assert.Null(Assert.Single(passed.Uses).Until);
         Assert.Empty(UsesFragments.Refused(n.At(idle, UsesFragments.Call(keep, null, idle))));
     }
@@ -186,7 +186,7 @@ public sealed class UsesTableNestedRowsTests
         Assert.Empty(held.Refused);
         Assert.Empty(n.At(awaited, HandBuiltModel.Block(NestedFragments.Run(u.Await(awaited)))));
         Assert.Equal<RowRefusal>(
-            [new RowRefusal(RowReason.PendingTaskEscapes, passed, new Place(e))],
+            [new RowRefusal(RowReason.PendingTaskEscapes, passed, new Lending(new Place(e), null))],
             Assert.Single(n.At(passed, UsesFragments.Call(n.Static("Keep", u.F.Int32, MemberSignature.Nothing, new Parameter("task", u.Pending)), null, passed))).Refused);
     }
 
@@ -295,7 +295,7 @@ public sealed class UsesTableNestedRowsTests
 
         Assert.True(UsesTable.BindsPendingTask(t, n.View(body)));
         Assert.Empty(n.At(inside, body));
-        Assert.Equal<RowRefusal>([new RowRefusal(RowReason.PendingTaskEscapes, after, new Place(e))], Assert.Single(n.At(after, body)).Refused);
+        Assert.Equal<RowRefusal>([new RowRefusal(RowReason.PendingTaskEscapes, after, new Lending(new Place(e), null))], Assert.Single(n.At(after, body)).Refused);
     }
 
     [Fact]
@@ -440,8 +440,8 @@ public sealed class UsesTableNestedRowsTests
         var named = new FunctionReferenceExpression(HandBuiltModel.Node(), UsesFragments.Ref(t), u.Drop, u.Top);
         var body = HandBuiltModel.Block(LendFragments.Declare(t, UsesFragments.Call(poll, UsesFragments.Ref(g))), NestedFragments.Run(lambda), NestedFragments.Run(named));
 
-        Assert.Equal<RowRefusal>([new RowRefusal(RowReason.PendingTaskEscapes, lambda, new Place(g))], Assert.Single(n.At(lambda, body)).Refused);
-        Assert.Equal<RowRefusal>([new RowRefusal(RowReason.PendingTaskEscapes, named.Receiver!, new Place(g))], Assert.Single(n.At(named, body)).Refused);
+        Assert.Equal<RowRefusal>([new RowRefusal(RowReason.PendingTaskEscapes, lambda, new Lending(new Place(g), null))], Assert.Single(n.At(lambda, body)).Refused);
+        Assert.Equal<RowRefusal>([new RowRefusal(RowReason.PendingTaskEscapes, named.Receiver!, new Lending(new Place(g), null))], Assert.Single(n.At(named, body)).Refused);
         Assert.Empty(n.At(n.Lambda(NestedFragments.Needing(new Need(u.Local("s", u.Pending), Holder.ReadonlyRef, AsLeaseArgument: false)))));
     }
 
@@ -459,8 +459,8 @@ public sealed class UsesTableNestedRowsTests
             NestedFragments.Run(named),
             NestedFragments.Run(idle));
 
-        Assert.Equal<RowRefusal>([new RowRefusal(RowReason.PendingTaskEscapes, lambda, new Place(g))], Assert.Single(n.At(lambda, body)).Refused);
-        Assert.Equal<RowRefusal>([new RowRefusal(RowReason.PendingTaskEscapes, named.Receiver!, new Place(g))], Assert.Single(n.At(named, body)).Refused);
+        Assert.Equal<RowRefusal>([new RowRefusal(RowReason.PendingTaskEscapes, lambda, new Lending(new Place(g), null))], Assert.Single(n.At(lambda, body)).Refused);
+        Assert.Equal<RowRefusal>([new RowRefusal(RowReason.PendingTaskEscapes, named.Receiver!, new Lending(new Place(g), null))], Assert.Single(n.At(named, body)).Refused);
         Assert.Empty(n.At(idle, body));
     }
 

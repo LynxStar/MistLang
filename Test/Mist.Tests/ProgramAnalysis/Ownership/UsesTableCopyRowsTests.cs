@@ -279,7 +279,7 @@ public sealed class UsesTableCopyRowsTests
         var escaped = u.At(lending, UsesFragments.Call(keep, null, lending));
 
         Assert.Equal([RowReason.PendingTaskEscapes], UsesFragments.Refused(escaped));
-        Assert.Equal(new Place(g), ReportFactFragments.Subject(escaped));
+        Assert.Equal(new Lending(new Place(g), null), ReportFactFragments.Subject(escaped));
         Assert.Equal(["g:Freeze"], UsesFragments.Uses(escaped));
         Assert.Empty(UsesFragments.Refused(u.At(idle, UsesFragments.Call(keep, null, idle))));
     }

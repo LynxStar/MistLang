@@ -143,6 +143,7 @@ public sealed class UsesTableStoreRowsTests
         Assert.Equal(["!LeaseNameAssigned"], f.Told(Compound(UsesFragments.Ref(lease), UsesFragments.Ref(b), f.Plus(u.F.Engine, "frozen", "frozen")))[1]);
         Assert.Equal([["!PendingTaskEscapes"]], f.Told(again, HandBuiltModel.Block(bound, StatementUsesFragments.Run(again))));
         Assert.Equal([["spare:Exchange", "!PendingTaskEscapes"]], f.Told(swapped, HandBuiltModel.Block(bound, StatementUsesFragments.Run(swapped))));
+        Assert.Equal(new Lending(new Place(g), null), ReportFactFragments.Subject(f.At(swapped, HandBuiltModel.Block(bound, StatementUsesFragments.Run(swapped)))));
     }
 
     [Fact]
@@ -158,7 +159,7 @@ public sealed class UsesTableStoreRowsTests
 
         Assert.Equal(["!PendingTaskEscapes"], StatementUsesFragments.Told(refilled));
         Assert.Same(replaced.Slot, Assert.Single(refilled.Refused).At);
-        Assert.Equal(new Place(g), Assert.Single(refilled.Refused).Subject);
+        Assert.Equal(new Lending(new Place(g), null), Assert.Single(refilled.Refused).Subject);
         Assert.Equal(["!PendingTaskEscapes"], StatementUsesFragments.Told(emptied));
         Assert.Same(taken.Slot, Assert.Single(emptied.Refused).At);
     }

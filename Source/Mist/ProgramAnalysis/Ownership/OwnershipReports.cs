@@ -61,6 +61,8 @@ internal static class OwnershipReports
         {
             { Moved: not null } or { Lent: not null } when use.For is ReadThrough
                 => throw Unreported(refusal.Moved is null ? nameof(D.LeaseViolation) : nameof(D.UseAfterMove), "a context read refused by a move or a Grant"),
+            { Beside: { } other } when use.For is ReadThrough || other.For is ReadThrough
+                => throw Unreported(use.Action == UseAction.Move || other.Action == UseAction.Move ? nameof(D.UseAfterMove) : nameof(D.LeaseViolation), "a context read refused beside another use of the same call"),
             { Moved: { } moved } => Report(D.UseAfterMove, use, view, new NameValue(Spell(moved)), new EnumValue("moved")),
             { Lent: { } grant } => Report(D.LeaseViolation, use, view, new NameValue(Spell(use.Place)), new EnumValue(Verb(use.Action)), new EnumValue(Tier(grant.Tier))),
             { Holder: { } holder } => Held(step, use, holder, view),
@@ -83,16 +85,16 @@ internal static class OwnershipReports
             throw Unreported(nameof(D.IncompatibleLend), "a context read refused by its holder");
         }
 
+        if(use.Action == UseAction.Move && (place.IsField || holder == Holder.BorrowedRef))
+        {
+            return Report(D.MoveOutOfOwningSlot, use, view, new EnumValue(Verb(use.Action)), new NameValue(Spell(place)), new TextValue(Remedy));
+        }
+
         if(use.Role == UseRole.Receiver)
         {
             return use.For is { } member
                 ? Report(D.ThisTierMismatch, use, view, new NameValue(MemberName(member)), new EnumValue(Needs(use)), new NameValue(Spell(place)), new EnumValue(Tier(holder)))
                 : throw Missing(nameof(D.ThisTierMismatch), "the member called on the receiver");
-        }
-
-        if(use.Action == UseAction.Move && (place.IsField || holder == Holder.BorrowedRef))
-        {
-            return Report(D.MoveOutOfOwningSlot, use, view, new EnumValue(Verb(use.Action)), new NameValue(Spell(place)), new TextValue(Remedy));
         }
 
         if(!place.IsField && use.Action is UseAction.Move or UseAction.Replace or UseAction.Exchange or UseAction.End or UseAction.SlotBorrow && (use.Role == UseRole.Installed || IsInstalled(place, view)))
@@ -182,9 +184,9 @@ internal static class OwnershipReports
             RowReason.ClrResultUnproven => row.Subject is { } member
                 ? Report(D.ClrResultUnproven, row.At, view, new NameValue(MemberName(member)), DiagnosticSnapshot.Type(row.At is Expression result ? result.Type : ResultOf(member)))
                 : throw Missing(nameof(D.ClrResultUnproven), "the .NET member whose result is taken"),
-            RowReason.PendingTaskEscapes => row.Subject is Place lender
-                ? Report(D.PendingTaskEscapes, row.At, view, new EnumValue(Taking(row.At, view)), new NameValue(TaskNamed(row.At)), new NameValue(Lender(lender)),
-                    new OptionalValue(SlotKind.Text, lender.Root is Installed { Scope: IMistType } ? new TextValue("The call reads that value from context") : null))
+            RowReason.PendingTaskEscapes => row.Subject is Lending lending
+                ? Report(D.PendingTaskEscapes, row.At, view, new EnumValue(Taking(row.At, view)), new NameValue(TaskNamed(row.At)), new NameValue(Lender(lending.Lender)),
+                    new OptionalValue(SlotKind.Text, lending.Through is { } read ? new TextValue(Reading(read)) : null))
                 : throw Missing(nameof(D.PendingTaskEscapes), "the lender of the Grant the task holds"),
             RowReason.LeaseOfUnownedValue => row.Subject is LocalVariable local
                 ? Report(D.LeaseOfUnownedValue, row.At, view, new EnumValue(Tier(view.HolderOf(new Place(local)))), new NameValue(local.Name), new NameValue(row.At is Expression ? "the value of this expression" : "nothing"))
@@ -316,7 +318,11 @@ internal static class OwnershipReports
     {
         Holder[] least = [Holder.ReadonlyRef, Holder.Frozen, Holder.Borrowed, Holder.BorrowedRef, Holder.Owner];
 
-        return Tier(Array.Find(least, holder => OwnershipTable.HolderAllows(holder, use.Action, use.Place.Path.Length)));
+        var index = Array.FindIndex(least, holder => OwnershipTable.HolderAllows(holder, use.Action, use.Place.Path.Length));
+
+        return index >= 0
+            ? Tier(least[index])
+            : throw new ArgumentException($"ICE: no holder may {Verb(use.Action)} a place {use.Place.Path.Length} fields deep, so no level is what the use needs.", nameof(use));
     }
 
     private static string MemberName(object member)
@@ -381,12 +387,19 @@ internal static class OwnershipReports
 
     private static string Taking(object at, BodyView view)
     {
-        return at is LambdaExpression or LocalFunctionStatement ? "capture" : view.Taker(at) switch
+        if(at is LambdaExpression or LocalFunctionStatement)
+        {
+            return "capture";
+        }
+
+        var task = view.Taker(at) is AsyncExpression wrapped ? wrapped : at;
+
+        return view.Taker(task) switch
         {
             FunctionReferenceExpression or MethodGroupExpression => "capture",
             ReturnStatement => "return",
             null when view.Returns is not null => "return",
-            AssignmentExpression assignment when ReferenceEquals(assignment.Target, at) => "assign",
+            AssignmentExpression assignment when ReferenceEquals(assignment.Target, task) => "assign",
             SwapExpression or ReplaceExpression => "exchange",
             LocalDeclarationStatement => "alias",
             InvocationExpression or NewExpression => "pass",
@@ -397,6 +410,18 @@ internal static class OwnershipReports
     private static string Lender(Place lender)
     {
         return lender.Root is Installed { Scope: IMistType context } ? TypeDisplay.Mist(context) : Spell(lender);
+    }
+
+    private static string Reading(ReadThrough read)
+    {
+        var context = TypeDisplay.Mist(read.Context);
+
+        return read.Member switch
+        {
+            AsyncBlockExpression => $"The async block reads '{context}' from context",
+            { } member => $"The call reads '{context}' from context through '{MemberName(member)}'",
+            null => throw Missing(nameof(D.PendingTaskEscapes), "the member through which a context read is reached"),
+        };
     }
 
     private static string Kind(Place place, Holder holder, BodyView view)

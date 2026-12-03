@@ -41,13 +41,12 @@ public sealed class OwnedFieldTypeDecisionTests
         Assert.Equal("MIST0237", diagnostic.Number.Value);
         Assert.Equal(38, diagnostic.Position().Start.Column);
         Assert.Equal(
-            "Field 'P' of owned type 'Doc' has type 'Pair', which is neither owned, clonable nor an unchangeable value type ('Pair' cannot be cloned: field 'S' of 'Pair' is not owned and holds 'Style', which can change; make that field 'owned' or give the type a 'Clone()' of its own). Every field of an owned type must be an owned type, implement 'IClonable<T>' (declared or derived from fields that all do), or be an unchangeable value type, so that the owned type owns its whole graph.",
+            "Field 'P' of owned type 'Doc' has type 'Pair', which is neither owned, clonable nor an unchangeable value type ('Pair' cannot be cloned: field 'S' of 'Pair' is not owned and holds 'Style', which can change; declare the field's type owned, and the type that holds it, or give the type a 'Clone()' of its own). Every field of an owned type must be an owned type, implement 'IClonable<T>' (declared or derived from fields that all do), or be an unchangeable value type, so that the owned type owns its whole graph.",
             diagnostic.Message);
     }
 
     [Theory]
     [InlineData("owned-struct")]
-    [InlineData("owned-field")]
     [InlineData("ints")]
     [InlineData("readonly")]
     public void AStructWhoseGraphQualifiesIsAdmitted(string shape)
@@ -63,7 +62,7 @@ public sealed class OwnedFieldTypeDecisionTests
         {
             Modifiers = DeclarationFragments.Public with { IsOwned = shape == "owned-struct" },
         };
-        Hold(pair, "S", shape == "ints" ? int32 : style, owned: shape == "owned-field");
+        Hold(pair, "S", shape == "ints" ? int32 : style);
 
         Assert.Null(OwnedFieldTypes.WhyRefused(pair, Clones));
     }
@@ -117,7 +116,7 @@ public sealed class OwnedFieldTypeDecisionTests
         Hold(node, "Value", int32);
 
         Assert.Equal(
-            $"{NotOwnedOrClonable} ('Node' cannot be cloned: field 'Next' of 'Node' is not owned and holds 'Node', which can change; make that field 'owned' or give the type a 'Clone()' of its own)",
+            $"{NotOwnedOrClonable} ('Node' cannot be cloned: field 'Next' of 'Node' is not owned and holds 'Node', which can change; declare the field's type owned, and the type that holds it, or give the type a 'Clone()' of its own)",
             OwnedFieldTypes.WhyRefused(node, Clones));
     }
 
@@ -138,22 +137,8 @@ public sealed class OwnedFieldTypeDecisionTests
         Hold(log, "Text", stringBuilder);
 
         Assert.Equal(
-            $"{NotOwnedOrClonable} ('Log' cannot be cloned: field 'Text' of 'Log' is not owned and holds 'StringBuilder', which can change; make that field 'owned' or give the type a 'Clone()' of its own)",
+            $"{NotOwnedOrClonable} ('Log' cannot be cloned: field 'Text' of 'Log' is not owned and holds 'StringBuilder', which can change; declare the field's type owned, and the type that holds it, or give the type a 'Clone()' of its own)",
             OwnedFieldTypes.WhyRefused(log, Clones));
-    }
-
-    [Fact]
-    public void ANonClonableFieldTwoLevelsDownIsRefusedNamingBothLevels()
-    {
-        var log = Declared("Log");
-        Hold(log, "Text", stringBuilder);
-        var journal = Declared("Journal");
-        Hold(journal, "Count", int32);
-        Hold(journal, "Entries", log, owned: true);
-
-        Assert.Equal(
-            $"{NotOwnedOrClonable} ('Journal' cannot be cloned: field 'Entries' of 'Journal' is owned but holds 'Log', which cannot be cloned (field 'Text' of 'Log' is not owned and holds 'StringBuilder', which can change); make that field 'owned' or give the type a 'Clone()' of its own)",
-            OwnedFieldTypes.WhyRefused(journal, Clones));
     }
 
     [Fact]
@@ -184,10 +169,8 @@ public sealed class OwnedFieldTypeDecisionTests
             level = above;
         }
 
-        var reason = OwnedFieldTypes.WhyRefused(level, Clones);
-
-        Assert.Equal(bottomRefused, reason?.StartsWith(NotOwnedOrClonable, StringComparison.Ordinal) == true);
-        Assert.Equal(bottomRefused, reason is not null);
+        Assert.Null(OwnedFieldTypes.WhyRefused(level, Clones));
+        Assert.Equal(bottomRefused ? CloneKind.Refused : CloneKind.Derived, Clones.Judge(level).Kind);
     }
 
     [Fact]
@@ -199,8 +182,8 @@ public sealed class OwnedFieldTypeDecisionTests
         Hold(outer, "Text", stringBuilder);
         Hold(inner, "Outer", outer, owned: true);
 
-        Assert.StartsWith(NotOwnedOrClonable, OwnedFieldTypes.WhyRefused(outer, Clones));
-        Assert.StartsWith(NotOwnedOrClonable, OwnedFieldTypes.WhyRefused(inner, Clones));
+        Assert.Equal(CloneKind.Refused, Clones.Judge(outer).Kind);
+        Assert.Equal(CloneKind.Refused, Clones.Judge(inner).Kind);
     }
 
     [Fact]
@@ -427,6 +410,11 @@ public sealed class OwnedFieldTypeDecisionTests
 
     private static void Hold(ConcreteType holder, string name, IMistType type, bool owned = false)
     {
+        if(owned)
+        {
+            holder.Modifiers = holder.Modifiers with { IsOwned = true };
+        }
+
         holder.FieldsList.Add(new Field(name, type, owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted, default) { DeclaringType = holder });
     }
 

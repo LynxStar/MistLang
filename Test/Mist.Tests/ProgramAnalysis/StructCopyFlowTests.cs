@@ -138,7 +138,7 @@ public sealed class StructCopyFlowTests
             mistType ? DeclarationFragments.At<BodyTypeTypeDeclarationNode>() : null);
         if(mistType)
         {
-            held.FieldsList.Add(new Field("Plain", structure.FieldsList[0].Type, OwnershipKind.Unrestricted, default) { DeclaringType = held });
+            held.FieldsList.Add(new Field("Plain", structure.FieldsList[1].Type, OwnershipKind.Unrestricted, default) { DeclaringType = held });
         }
 
         structure.FieldsList[1] = new Field("Own", held, OwnershipKind.Owned, default) { DeclaringType = structure };
@@ -156,7 +156,7 @@ public sealed class StructCopyFlowTests
         Assert.Equal(1, diagnostic.Position().Start.Line);
         Assert.Equal(41, diagnostic.Position().Start.Column);
         Assert.Equal(mistType
-            ? "Cannot clone this 'Mixed': 'Mixed' cannot be cloned: field 'Own' of 'Mixed' is owned but holds 'Bad', which cannot be cloned (field 'Plain' of 'Bad' is not owned and holds 'Style', which can change); make that field 'owned' or give the type a 'Clone()' of its own."
+            ? "Cannot clone this 'Mixed': 'Mixed' cannot be cloned: field 'Own' of 'Mixed' is owned but holds 'Bad', which cannot be cloned (field 'Plain' of 'Bad' is not owned and holds 'Style', which can change); declare the field's type owned, and the type that holds it, or give the type a 'Clone()' of its own."
             : "Cannot clone this 'Mixed': 'Mixed' cannot be cloned: field 'Own' of 'Mixed' is owned but holds 'StringBuilder', which cannot be cloned (it implements no 'IClonable<T>'); give that field's type a 'Clone()' of its own or move from an owned source.", diagnostic.Message);
     }
 

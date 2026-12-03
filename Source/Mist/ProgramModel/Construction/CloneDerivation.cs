@@ -95,7 +95,7 @@ internal sealed class CloneDerivation
         var name = TypeDisplay.Mist(type);
 
         return refusal.Remedied
-            ? $"'{name}' cannot be cloned: {refusal.Why}; make that field 'owned' or give the type a 'Clone()' of its own"
+            ? $"'{name}' cannot be cloned: {refusal.Why}; declare the field's type owned, and the type that holds it, or give the type a 'Clone()' of its own"
             : $"'{name}' cannot be cloned: {refusal.Why}";
     }
 
@@ -173,9 +173,7 @@ internal sealed class CloneDerivation
 
     private static bool IsOwned(InstanceStorage slot, ConcreteType declaring)
     {
-        return slot.Field is { } field
-            ? OwnedProvenance.IsOwned(field)
-            : OwnedProvenance.IsOwned(slot.Property!) || declaring.Modifiers.IsOwned;
+        return OwnedDeclarations.IsOwned(declaring) || (slot.Field is { } field && OwnedDeclarations.Holds(field));
     }
 
     private sealed class Session(CloneDerivation world, ConcreteType? assumed, HashSet<TypeParameter>? unchangeableParameters = null)
@@ -293,7 +291,7 @@ internal sealed class CloneDerivation
             {
                 if(Meets(argument, owned: false) is { } why)
                 {
-                    return new CloneRefusal($"it holds '{TypeDisplay.Mist(type)}', which closes its own definition again, and type argument '{TypeDisplay.Mist(argument)}' {why}", Remedied: false);
+                    return new CloneRefusal($"it holds '{TypeDisplay.Mist(type)}', which closes its own definition again, and type argument '{TypeDisplay.Mist(argument)}' {why.Why}", Remedied: false);
                 }
             }
 
@@ -321,7 +319,7 @@ internal sealed class CloneDerivation
                 {
                     if(Meets(substitution.Apply(slot.Type, interner: null), IsOwned(slot, current)) is { } why)
                     {
-                        return new CloneRefusal($"{Slot(slot, current)} {why}", Remedied: true);
+                        return new CloneRefusal($"{Slot(slot, current)} {why.Why}", why.Remedied);
                     }
                 }
 
@@ -378,7 +376,7 @@ internal sealed class CloneDerivation
                     {
                         if(Meets(substitution.Apply(slot.Type, interner: null), IsOwned(slot, subclass)) is { } why)
                         {
-                            return new CloneRefusal($"its subclass '{name}' cannot be copied, because {Slot(slot, subclass)} {why}", Remedied: true);
+                            return new CloneRefusal($"its subclass '{name}' cannot be copied, because {Slot(slot, subclass)} {why.Why}", why.Remedied);
                         }
                     }
                 }
@@ -421,7 +419,7 @@ internal sealed class CloneDerivation
             return substitution;
         }
 
-        private string? Meets(IMistType type, bool owned)
+        private CloneRefusal? Meets(IMistType type, bool owned)
         {
             type = Unwrapped(type);
 
@@ -447,7 +445,7 @@ internal sealed class CloneDerivation
                 case TypeParameter parameter:
                     return Assumed(parameter) || (owned && GuaranteesClonable(parameter))
                         ? null
-                        : $"holds type parameter '{parameter.Name}', which is not constrained so that every argument can be copied";
+                        : new CloneRefusal($"holds type parameter '{parameter.Name}', which is not constrained so that every argument can be copied", Remedied: false);
             }
 
             depth++;
@@ -467,8 +465,8 @@ internal sealed class CloneDerivation
             var held = TypeDisplay.Mist(type);
 
             return owned
-                ? $"is owned but holds '{held}', which cannot be cloned{(depth == 0 && verdict?.Refusal is { } nested ? $" ({nested.Why})" : "")}"
-                : $"is not owned and holds '{held}', which can change";
+                ? new CloneRefusal($"is owned but holds '{held}', which cannot be cloned{(depth == 0 && verdict?.Refusal is { } nested ? $" ({nested.Why})" : "")}", Remedied: false)
+                : new CloneRefusal($"is not owned and holds '{held}', which can change", Remedied: true);
         }
 
         private bool Assumed(TypeParameter parameter)
@@ -543,7 +541,7 @@ internal sealed class CloneDerivation
             if(!IsInMist(definition))
             {
                 return definition is StructType { IsRef: false } structType && !(structType.IsIntrinsic && !structType.Modifiers.IsReadonly)
-                    ? (type as ConstructedType)?.TypeArguments.All(argument => Unchangeable(argument, visiting)) ?? true
+                    ? ForeignStructUnchangeable(structType, type as ConstructedType, visiting)
                     : definition is { IsIntrinsic: true, Modifiers.IsReadonly: true } and not StructType;
             }
 
@@ -570,6 +568,21 @@ internal sealed class CloneDerivation
                 || descendants.TrueForAll(subclass => Unchangeable(Itself(subclass), visiting));
         }
 
+        // A .NET struct's storage is not listed, so each type argument may reach it, and a reference assembly keeps a
+        // private object field in every struct that holds a reference, so the imported fields show whether it can change
+        // even where its layout is marked incomplete. A newtype a Mist source declares over an intrinsic stores its
+        // listed storage and nothing of its arguments.
+        private bool ForeignStructUnchangeable(StructType definition, ConstructedType? receiver, HashSet<object> visiting)
+        {
+            var substitution = TypeSubstitution.ForReceiver(receiver);
+            var arguments = definition.CloneSource is not null && definition.DeclarationNode is not null
+                ? InstanceStorage.Of(definition).All(slot => Unchangeable(substitution.Apply(slot.Type, interner: null), visiting))
+                : receiver?.TypeArguments.All(argument => Unchangeable(argument, visiting)) ?? true;
+
+            return arguments && (definition.ImportedStorage is not { } imported
+                || imported.Fields.All(field => Unchangeable(substitution.Apply(field.Type, interner: null), visiting)));
+        }
+
         public static IMistType Unwrapped(IMistType type)
         {
             return type switch
@@ -580,6 +593,8 @@ internal sealed class CloneDerivation
                 RefinedType refined => Unwrapped(refined.BaseType),
                 LiftedType lifted => Unwrapped(lifted.Type),
                 Newtype { SourceType: { } source } => Unwrapped(source),
+                ConstructedType { Definition: Newtype { SourceType: { } source } } newtype
+                    => Unwrapped(TypeSubstitution.ForReceiver(newtype).Apply(source, interner: null)),
                 _ => type,
             };
         }

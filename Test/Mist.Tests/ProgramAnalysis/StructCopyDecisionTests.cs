@@ -24,7 +24,7 @@ public sealed class StructCopyDecisionTests
     [InlineData("generic")]
     [InlineData("generic-nested")]
     [InlineData("private-readonly")]
-    public void ASharedCopyProtectsOwnedFieldsWithoutRequiringThePlainFieldsToClone(string shape)
+    public void ACopyIntoAnOwnedPlaceClonesTheOwnedSlotsAndSharesTheUnchangeableOnes(string shape)
     {
         var (type, clones) = Mixed(shape);
         var source = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("m", type));
@@ -69,29 +69,54 @@ public sealed class StructCopyDecisionTests
     }
 
     [Fact]
-    public void ARequiredOwnedFieldCloneCarriesItsRefusal()
+    public void AnOwnedSlotWhoseTypeCannotBeClonedCarriesItsRefusal()
     {
-        var (type, clones) = Mixed("mixed");
-        var structure = Assert.IsType<StructType>(type);
-        var refused = HandBuiltModel.Class("StringBuilder");
-        structure.FieldsList[1] = new Field("Own", refused, OwnershipKind.Owned, default) { DeclaringType = structure };
+        var (type, clones) = Unclonable();
 
         var plan = OwnedStructCopies.Of(type, clones);
 
         var field = Assert.Single(plan.Slots);
-        Assert.Equal("Own", field.Storage.Name);
+        Assert.Equal("V", field.Storage.Name);
         Assert.Equal(OwnedCopyKind.Clone, field.Copy.Kind);
-        Assert.Contains("holds 'StringBuilder', which cannot be cloned", plan.Refusal!.Why);
+        Assert.Contains("holds 'T', which cannot be cloned", plan.Refusal!.Why);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void AnOwnedFieldOfAnOrdinaryStructIsSharedAndOneOfAnOwnedStructIsCloned(bool ownedStruct, bool cloned)
+    {
+        var scope = new Scope(null);
+        var style = new ClassType("Style", "Probe", scope, null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
+        style.Modifiers = style.Modifiers with { IsOwned = true };
+        var holder = ownedStruct ? OwnedStruct("Holder", scope) : new StructType("Holder", "Probe", scope, null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
+        holder.FieldsList.Add(new Field("Own", style, OwnershipKind.Owned, DeclarationFragments.Public) { DeclaringType = holder });
+
+        Assert.Equal(cloned, OwnedStructCopies.Of(holder, new CloneDerivation([style, holder])).Required);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void ATupleElementOfAnOwnedValueTypeIsClonedWhereverTheTupleIsHeld(bool ownedElement, bool cloned)
+    {
+        var scope = new Scope(null);
+        var style = new ClassType("Style", "Probe", scope, null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
+        style.Modifiers = style.Modifiers with { IsOwned = ownedElement };
+        var tuple = new TupleType([style, new StructType("Int32", "Standard", scope, null, null)]);
+
+        Assert.Equal(cloned, OwnedStructCopies.Of(tuple, new CloneDerivation([style])).Required);
     }
 
     internal static (IMistType Type, CloneDerivation Clones) Mixed(string shape)
     {
         var scope = new Scope(null);
         var style = new ClassType("Style", "Probe", scope, null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
+        style.Modifiers = style.Modifiers with { IsOwned = true };
         var integer = new StructType("Int32", "Standard", scope, null, null);
         Hold(style, "Size", integer);
-        var mixed = new StructType("Mixed", "Probe", scope, null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
-        Hold(mixed, "Plain", style);
+        var mixed = OwnedStruct("Mixed", scope);
+        Hold(mixed, "Plain", integer);
         if(shape != "plain")
         {
             IMistType owned = style;
@@ -105,7 +130,7 @@ public sealed class StructCopyDecisionTests
             }
             else if(shape == "generic")
             {
-                owned = DeclarationFragments.Parameter(mixed, scope, "T");
+                owned = OwnedParameter(mixed, scope);
             }
 
             mixed.FieldsList.Add(new Field("Own", owned, OwnershipKind.Owned, DeclarationFragments.Public with { IsReadonly = shape == "private-readonly", Accessibility = shape == "private-readonly" ? Accessibility.Private : Accessibility.Public }) { DeclaringType = mixed });
@@ -114,7 +139,7 @@ public sealed class StructCopyDecisionTests
         IMistType result = mixed;
         if(shape is "nested" or "nested-tuple")
         {
-            var wrapper = new StructType("Wrapper", "Probe", scope, null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
+            var wrapper = OwnedStruct("Wrapper", scope);
             Hold(wrapper, "Inner", shape == "nested-tuple" ? new TupleType([mixed, integer]) : mixed);
             result = wrapper;
         }
@@ -124,13 +149,37 @@ public sealed class StructCopyDecisionTests
         }
         else if(shape == "generic-nested")
         {
-            var wrapper = new StructType("Wrapper<>", "Probe", scope, null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
-            Hold(wrapper, "Inner", DeclarationFragments.Parameter(wrapper, scope, "T"));
-            Hold(wrapper, "Plain", style);
+            var wrapper = OwnedStruct("Wrapper<>", scope);
+            Hold(wrapper, "Inner", OwnedParameter(wrapper, scope));
+            Hold(wrapper, "Plain", integer);
             result = new ConstructedType(wrapper, [mixed]);
         }
 
         return (result, new CloneDerivation([style, mixed]));
+    }
+
+    internal static (IMistType Type, CloneDerivation Clones) Unclonable()
+    {
+        var scope = new Scope(null);
+        var slot = OwnedStruct("Slot", scope);
+        slot.FieldsList.Add(new Field("V", OwnedParameter(slot, scope), OwnershipKind.Owned, DeclarationFragments.Public) { DeclaringType = slot });
+        Hold(slot, "N", new StructType("Int32", "Standard", scope, null, null));
+
+        return (new ConstructedType(slot, [slot.TypeParametersList[0]]), new CloneDerivation([slot]));
+    }
+
+    private static StructType OwnedStruct(string name, Scope scope)
+    {
+        var owned = new StructType(name, "Probe", scope, null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
+        owned.Modifiers = owned.Modifiers with { IsOwned = true };
+        return owned;
+    }
+
+    private static TypeParameter OwnedParameter(ConcreteType declaring, Scope scope)
+    {
+        var parameter = DeclarationFragments.Parameter(declaring, scope, "T");
+        parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+        return parameter;
     }
 
     private static void Hold(ConcreteType type, string name, IMistType held)

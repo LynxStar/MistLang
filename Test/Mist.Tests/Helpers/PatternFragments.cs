@@ -1,5 +1,3 @@
-using System.Collections.Immutable;
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
@@ -13,9 +11,7 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Tests.Helpers;
 
 /// <summary>
-/// Hand-built patterns, and a walk over their flow graph. An <c>End</c>, a switch arm's <c>Run</c> and a switch
-/// belong to other groups' rows, so the walk stands in for them with what the design states: an <c>End</c> ends
-/// the Grants of the names its patterns bind, and an arm's <c>Run</c> reads the scrutinee unless it is a discard.
+/// Hand-built patterns, and a walk over their flow graph that asks the uses table for every step.
 /// </summary>
 internal sealed class PatternFragments
 {
@@ -93,7 +89,7 @@ internal sealed class PatternFragments
     public (List<Refusal> Uses, List<RowRefusal> Rows, OwnershipState Exit) Walk(Expression root)
     {
         var view = U.View(root);
-        var walk = new OwnershipWalk(step => Calls(step, view), view.Order);
+        var walk = new OwnershipWalk(step => UsesTable.Of(step, view), view.Order);
         var solution = FlowSolution<OwnershipState>.Solve(FlowGraphBuilder.Build(root), walk, OwnershipState.Empty);
         var uses = new List<Refusal>();
         var rows = new List<RowRefusal>();
@@ -106,26 +102,5 @@ internal sealed class PatternFragments
         });
 
         return (uses, rows, solution.AtExit);
-    }
-
-    private static ImmutableArray<Call> Calls(FlowStep step, BodyView view)
-    {
-        return step switch
-        {
-            { Kind: FlowStepKind.End } => [new Call { Releases = [.. BodyWalker.DescendantsAndSelf(step.Node).OfType<Pattern>().Select(pattern => pattern.Binding).OfType<object>()] }],
-            { Kind: FlowStepKind.Run, Node: SwitchArm arm } => Tested(arm, view),
-            { Node: SwitchExpression } => [],
-            _ => UsesTable.Of(step, view),
-        };
-    }
-
-    private static ImmutableArray<Call> Tested(SwitchArm arm, BodyView view)
-    {
-        if(arm.Pattern is CatchAllPattern { Binding: null } || view.Taker(arm) is not SwitchExpression switched)
-        {
-            return [];
-        }
-
-        return [new Call { Uses = Takes.By(UsesTable.Operand(switched.Scrutinee, view), UseAction.Read, switched.Scrutinee, view) }];
     }
 }

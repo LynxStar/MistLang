@@ -1,31 +1,263 @@
+using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
+/// <summary>
+/// The rows that store a value and the rows that build one from parts. A store is written once, in
+/// <see cref="Storing"/>, so an assignment and the store a compound assignment ends with cannot disagree on what a
+/// target is: a setter call, a Write of a copyable field, or a Replace of an Owning_Slot. A store's value and its
+/// target are the uses of one operation and are judged together (ownership-v3 Requirement 21.7). An exchange makes
+/// <see cref="UseAction.Exchange"/> where an assignment makes a Replace, because it takes from a location that must
+/// be Live, and it judges no shape: that the locations are distinct is the exchange shape rule's (Requirement 8.3).
+/// </summary>
 internal static partial class UsesTable
 {
     private static Row[] Stores()
     {
         return
         [
-            Row.Unwritten<AssignmentExpression>(),
-            Row.Unwritten<CompoundAssignmentExpression>(),
-            Row.Unwritten<SwapExpression>(),
-            Row.Unwritten<ReplaceExpression>(),
-            Row.Unwritten<ResultIdentityExpression>(),
-            Row.Unwritten<SpreadExpression>(),
-            Row.Unwritten<ResultPropagationExpression>(),
-            Row.Unwritten<ResultConstructionExpression>(),
-            Row.Unwritten<CoalesceExpression>(),
-            Row.Unwritten<SwitchExpression>(),
-            Row.Unwritten<SwitchArm>(),
-            Row.Unwritten<TupleLiteralExpression>(),
-            Row.Unwritten<ArrayLiteralExpression>(),
-            Row.Unwritten<AnonymousObjectExpression>(),
-            Row.Unwritten<DefaultExpression>(),
-            Row.Unwritten<InterpolatedStringExpression>(),
-            Row.Unwritten<InterpolatedStringHole>(),
-            Row.Unwritten<InterpolatedStringText>(),
+            Row.For<AssignmentExpression>((node, view) => StoredAs(node.Target, Operand(node.Value, view), view), (node, _, view) => Assigning(node, view)),
+            Row.For<CompoundAssignmentExpression>((node, view) => StoredAs(node.Target, Computed(node, view), view), Compounding),
+            Row.For<SwapExpression>((_, _) => Stands.Nothing, (node, _, view) => Swapping(node, view)),
+            Row.For<ReplaceExpression>(Yielded, (node, _, view) => Replacing(node, view)),
+            Row.For<ResultIdentityExpression>((node, view) => Operand(node.Operand, view), (_, _, _) => []),
+            Row.For<SpreadExpression>((node, view) => Operand(node.Operand, view), (_, _, _) => []),
+            Row.For<ResultPropagationExpression>(
+                (node, view) => view.IsOwnedValue(node.Type) ? Operand(node.Operand, view) with { First = [] } : Stands.Copy,
+                (node, _, view) => Tests(node.Operand, view)),
+            Row.For<ResultConstructionExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering([node.Payload], _ => null, UseAction.Move, [], view)),
+            Row.For<CoalesceExpression>(
+                (node, view) => Either([Operand(node.Left, view) with { First = [] }, Operand(node.Right, view)]),
+                (node, _, view) => Tests(node.Left, view)),
+            Row.For<SwitchExpression>((node, view) => Either(node.Arms.Select(arm => Chosen(arm, view))), (_, _, _) => []),
+            Row.For<SwitchArm>(HandedOn, (node, step, view) => step.Kind == FlowStepKind.Run ? Arming(node, view) : []),
+            Row.For<TupleLiteralExpression>(
+                Yielded,
+                (node, _, view) => Gathering(node.Elements, index => ElementShares(node, index, view) ? RowReason.Shared : null, UseAction.Move, YieldedBy(node, view), view)),
+            Row.For<ArrayLiteralExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Elements, _ => RowReason.Shared, UseAction.Move, [], view)),
+            Row.For<AnonymousObjectExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Values, _ => RowReason.Shared, UseAction.Move, [], view)),
+            Row.For<DefaultExpression>(Yielded, (node, _, view) => Gathering([], _ => null, UseAction.Move, YieldedBy(node, view), view)),
+            Row.For<InterpolatedStringExpression>(
+                (_, _) => Stands.Copy,
+                (node, _, view) => [.. node.Parts.OfType<InterpolatedStringHole>().SelectMany(hole => Of(new FlowStep(FlowStepKind.Evaluate, hole), view))]),
+            Row.For<InterpolatedStringHole>(
+                (_, _) => Stands.Copy,
+                (node, _, view) => Gathering([node.Expression], _ => RowReason.ClrMemberOnOwnedValue, UseAction.Read, [], view)),
+            Row.Inert<InterpolatedStringText>(Stands.Copy),
         ];
+    }
+
+    private static ImmutableArray<Place> YieldedBy(Expression node, BodyView view)
+    {
+        return view.IsOwnedValue(node.Type) ? [new Place(node)] : [];
+    }
+
+    private static ImmutableArray<Call> Running(IEnumerable<Stands> operands, Call call)
+    {
+        return call.Uses.IsEmpty && call.Starts.IsEmpty && call.Refused.IsEmpty ? Takes.After(operands) : Takes.After(operands, call);
+    }
+
+    private static ImmutableArray<Call> Tests(Expression operand, BodyView view)
+    {
+        var tested = Operand(operand, view);
+
+        return Running([tested], new Call { Uses = Takes.By(tested, UseAction.Read, operand, view) });
+    }
+
+    private static bool Shares(Stands value, Expression from, IMistType? destination, BodyView view)
+    {
+        return HandsOwned(value, from, view) && destination is not (null or ErrorType) && !OwnedTypes.IsOwnedType(destination, view.Clones);
+    }
+
+    private static bool ElementShares(TupleLiteralExpression node, int index, BodyView view)
+    {
+        return Inner(node.Type) is ITupleType tuple && index < tuple.ElementTypes.Count
+            && Shares(Operand(node.Elements[index], view), node.Elements[index], tuple.ElementTypes[index], view);
+    }
+
+    private static ImmutableArray<Call> Gathering(IReadOnlyList<Expression> values, Func<int, RowReason?> refuses, UseAction action, ImmutableArray<Place> starts, BodyView view)
+    {
+        var taken = new List<Stands>();
+        var uses = new List<Use>();
+        var refused = new List<RowRefusal>();
+
+        for(var index = 0; index < values.Count; index++)
+        {
+            var value = Operand(values[index], view);
+
+            if(HandsOwned(value, values[index], view) && refuses(index) is { } reason)
+            {
+                refused.Add(new RowRefusal(reason, values[index]));
+                continue;
+            }
+
+            taken.Add(value);
+            uses.AddRange(Takes.By(value, action, values[index], view));
+        }
+
+        return Running(taken, new Call { Uses = [.. uses], Starts = starts, Refused = [.. refused] });
+    }
+
+    private static Stands Computed(CompoundAssignmentExpression node, BodyView view)
+    {
+        return view.IsOwnedValue(node.ResultType) ? Stands.Temporary(node) : Stands.Copy;
+    }
+
+    private static Stands StoredAs(Expression target, Stands value, BodyView view)
+    {
+        var slot = Operand(target, view);
+
+        return slot.As == StandsAs.Places ? slot with { First = [] }
+            : value.As is StandsAs.Places or StandsAs.Temporary ? value with { First = [] }
+            : Stands.Copy;
+    }
+
+    private static ImmutableArray<Call> Assigning(AssignmentExpression node, BodyView view)
+    {
+        var stored = Storing(node.Target, Operand(node.Value, view), node.Value, node, node.IsCoalescing, view);
+
+        return node.IsCoalescing
+            ? [.. Made(Takes.By(Operand(node.Target, view), UseAction.Read, node.Target, view)), .. stored]
+            : stored;
+    }
+
+    private static ImmutableArray<Call> Compounding(CompoundAssignmentExpression node, FlowStep step, BodyView view)
+    {
+        if(step.Kind != FlowStepKind.Evaluate)
+        {
+            return step.Kind == FlowStepKind.Run ? Of(new FlowStep(FlowStepKind.Evaluate, node.Target), view) : [];
+        }
+
+        var computed = Computed(node, view);
+        var operated = node.Operator is { } called
+            ? CallOf(called, view.Signatures.Of(called), null, Arguments([node.Target, node.Value], called.ParametersList, []), node, view, new CallResult(node, node.ResultType))
+            : Takes.After([Operand(node.Value, view)]);
+        ImmutableArray<Call> spent = computed.As == StandsAs.Temporary && Operand(node, view).As != StandsAs.Temporary
+            ? [Call.Of(new Use(new Place(node), Holder.Owner, UseAction.End, node))]
+            : [];
+
+        return [.. operated, .. Storing(node.Target, computed, node, node, again: true, view), .. spent];
+    }
+
+    private static ImmutableArray<Call> Storing(Expression target, Stands value, Expression from, object at, bool again, BodyView view)
+    {
+        if(AliasesPendingTask(target, view))
+        {
+            return [RefusedAt(RowReason.PendingTaskEscapes, target)];
+        }
+
+        if(Setting(target, from, at, again, view) is { } set)
+        {
+            return set;
+        }
+
+        var slot = Operand(target, view);
+        Place? written = target switch
+        {
+            LocalReferenceExpression { Local: var local } => new Place(local),
+            ThisExpression => BodyView.ThisPlace,
+            _ => null,
+        };
+
+        if(slot.As == StandsAs.Places && written is { } name && IsLeaseName(name, view))
+        {
+            return [RefusedAt(RowReason.LeaseNameAssigned, target)];
+        }
+
+        if(Shares(value, from, target.Type, view))
+        {
+            return [RefusedAt(RowReason.Shared, from)];
+        }
+
+        var stores = slot.As == StandsAs.Copy
+            ? Takes.Location(slot, UseAction.Write, target, view)
+            : [.. Takes.Location(slot, UseAction.Replace, target, view), .. slot.Places.IsEmpty ? [] : DropReads(target.Type, at, view)];
+
+        return Running([slot, value], new Call { Uses = [.. Takes.By(value, UseAction.Move, from, view), .. stores] });
+    }
+
+    private static ImmutableArray<Call>? Setting(Expression target, Expression from, object at, bool again, BodyView view)
+    {
+        (object? Member, CallReceiver? Receiver) set = target switch
+        {
+            MemberAccessExpression { Member: PropertyResult found } access => (found.Property, ReceiverOf(access.Receiver, view)),
+            PropertyReferenceExpression { Property: var named } => (named, ThisOf(named.Modifiers.IsStatic, named.DeclaringType, target, view)),
+            ExtensionPropertyAccessExpression extension => (extension.Property, ReceiverOf(extension.Receiver, view)),
+            IndexExpression indexed => (ForeignMembers.IndexerOf(indexed), ReceiverOf(indexed.Receiver, view)),
+            _ => (null, null),
+        };
+
+        if(set.Member is not { } member)
+        {
+            return null;
+        }
+
+        var index = target as IndexExpression;
+        var count = again ? null : index?.FromEnd?.Count;
+        List<CallArgument> arguments =
+        [
+            .. index is not null && member is Indexer { ParametersList: [var position, ..] } ? [new CallArgument(index.Index, position)] : Array.Empty<CallArgument>(),
+            new CallArgument(from, new Parameter("value", target.Type)),
+        ];
+
+        return
+        [
+            .. count is null ? [] : CallOf(count, view.Signatures.OfGetter(count), set.Receiver, [], at, view),
+            .. CallOf(member, view.Signatures.OfSetter(member), again || count is not null ? set.Receiver?.Again() : set.Receiver, arguments, at, view),
+        ];
+    }
+
+    private static ImmutableArray<Call> Swapping(SwapExpression node, BodyView view)
+    {
+        var uses = new List<Use>();
+        var refused = new List<RowRefusal>();
+
+        foreach(var side in new[] { node.Left, node.Right })
+        {
+            if(AliasesPendingTask(side, view))
+            {
+                refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, side));
+            }
+            else
+            {
+                uses.AddRange(Exchanged(side, view));
+            }
+        }
+
+        return Running([Operand(node.Left, view), Operand(node.Right, view)], new Call { Uses = [.. uses], Refused = [.. refused] });
+    }
+
+    private static ImmutableArray<Call> Replacing(ReplaceExpression node, BodyView view)
+    {
+        var value = Operand(node.Value, view);
+        var old = YieldedBy(node, view);
+
+        if(AliasesPendingTask(node.Slot, view))
+        {
+            return [RefusedAt(RowReason.PendingTaskEscapes, node.Slot, [.. old])];
+        }
+
+        if(Shares(value, node.Value, node.Slot.Type, view))
+        {
+            return [RefusedAt(RowReason.Shared, node.Value, [.. old])];
+        }
+
+        return Running(
+            [value, Operand(node.Slot, view)],
+            new Call { Uses = [.. Takes.By(value, UseAction.Move, node.Value, view), .. Exchanged(node.Slot, view)], Starts = old });
+    }
+
+    private static ImmutableArray<Use> Exchanged(Expression location, BodyView view)
+    {
+        var slot = Operand(location, view);
+
+        return Takes.Location(slot, slot.As == StandsAs.Copy ? UseAction.Write : UseAction.Exchange, location, view);
     }
 }

@@ -1342,6 +1342,28 @@ reading the rows now hold:
 - **a construction that names no constructor reads context through the type**, and a report
   names it by the type's name, as it names a declared constructor.
 
+**25. What the first drop and clone ports asked.** None changes a criterion:
+
+- **the check's drops lookup names every drop the emitted program runs when a value ends.** It
+  walks the slots the emitter releases: fields, the backing storage of auto-properties, and for a
+  struct the slots its base structs declare. Under a base that declares `Drop()`, a subclass with
+  droppable slots of its own drops them and then runs the base's, so the lookup names both. A
+  slot typed by a type parameter the emitter releases (`linear`, `affine` or `relevant`) counts
+  as having a drop that reads nothing known. The answer does not depend on the order of a type's
+  fields: a definition is cut only where it re-enters its own expansion;
+- **the lookup may name a drop that does not run.** Which ends run a `Drop()` is
+  drop-semantics' to say: a scope's exit drops a linear or a relevant value, and a `with` exit
+  drops any value the scope took whose type has one. The check charges a `Drop()`'s context reads
+  at every End of a value whose type has one, a tuple's elements and an affine value at a
+  scope's exit among them. That refuses more than runs and never less;
+- **a union local's drop at a scope's exit needs the local's Tier.** A `frozen` or `borrowed`
+  name of a union holds a Lease and drops nothing; only its owner does (Requirement 19.2: a
+  member's `Drop()` runs exactly once). So the emitter reads the check's Tier for the local
+  before it releases one;
+- **an ordinary type's derived `Clone()` returns a Fresh value that is not `owned` (6.2)**, and
+  the purity analysis counts a verified Fresh `Clone()` result as created by the scope whether
+  or not it is `owned` (6.4).
+
 ## Where the rules live
 
 | Requirement | Stage | Notes |

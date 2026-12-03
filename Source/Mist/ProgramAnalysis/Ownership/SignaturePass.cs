@@ -1,0 +1,205 @@
+using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
+
+namespace Mist.ProgramAnalysis.Ownership;
+
+/// <summary>
+/// The one pass that builds the signature of everything that can be called (ownership-v3 design, "Signatures"). It
+/// is the only code that reads a body for an ownership fact about a member, and it reads each body as that member's
+/// own: a call inside it is judged by <see cref="BodyCheck"/> from the signatures this pass has so far, never from
+/// the called member's body (Requirement 21.5). Two fixpoints run over the whole program and both end before any
+/// body is checked for a report. In the first a level and a context read only rise, which the pass enforces by
+/// keeping the higher of what a signature had and what its body proved, so it ends whatever a body proves from one
+/// round to the next. It runs with "every return is Fresh" at its starting answer, true, which no row reads; the
+/// second fixpoint then lets that answer fall, checking again only the bodies that still hold it. A fact that is no
+/// single body's is summed after each round: what an abstract member's fillers read, what a constructor's field
+/// initializers and unwritten chain read, and what the <c>Clone()</c> members a derived <c>Clone()</c> calls read.
+/// </summary>
+internal sealed partial class SignaturePass
+{
+    private readonly Dictionary<object, MemberSignature> members = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, MemberSignature> getters = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, MemberSignature> setters = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, MemberSignature> initializers = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<PropertyAccessor, (object Declared, bool IsSetter)> accessors = new(ReferenceEqualityComparer.Instance);
+    private readonly List<Checked> bodies = [];
+    private readonly List<Sum> sums = [];
+    private readonly CloneDerivation clones;
+    private readonly Func<object, Promise> promises;
+
+    private SignaturePass(AnalysisScope program, TypeInterner interner, CloneDerivation clones, Func<object, Promise> promises)
+    {
+        this.clones = clones;
+        this.promises = promises;
+        Signatures = new Signatures(members, getters, setters);
+
+        foreach(var root in program.Bodies)
+        {
+            FlowGraphs.Shared.Register(root.Root);
+        }
+
+        foreach(var type in program.Types.OfType<MemberType>())
+        {
+            Declare(type);
+        }
+
+        foreach(var root in program.Bodies)
+        {
+            Enter(root);
+        }
+
+        foreach(var type in program.Types.OfType<ConcreteType>())
+        {
+            Total(type, interner);
+        }
+
+        Rise();
+        Fall();
+    }
+
+    private enum Slot
+    {
+        Member,
+        Getter,
+        Setter,
+        Initializer,
+    }
+
+    public Signatures Signatures { get; }
+
+    public int Members => members.Count + getters.Count + setters.Count;
+
+    public int Bodies => bodies.Count;
+
+    public int Rising { get; private set; }
+
+    public int Falling { get; private set; }
+
+    public static Signatures Build(ProgramModelClass model, CloneDerivation clones, Func<object, Promise> promises)
+    {
+        var whole = new AnalysisScope([.. SourceTypes.Of(model)], [.. SourceBodies.Of(model)], [.. SourceTypes.ExtensionsOf(model)], []);
+
+        return Build(whole, model.TypeInterner, clones, promises);
+    }
+
+    public static Signatures Build(AnalysisScope program, TypeInterner interner, CloneDerivation clones, Func<object, Promise> promises)
+    {
+        return Solve(program, interner, clones, promises).Signatures;
+    }
+
+    internal static SignaturePass Solve(AnalysisScope program, TypeInterner interner, CloneDerivation clones, Func<object, Promise> promises)
+    {
+        return new SignaturePass(program, interner, clones, promises);
+    }
+
+    private void Rise()
+    {
+        for(var changed = true; changed; Rising++)
+        {
+            changed = false;
+
+            foreach(var body in bodies)
+            {
+                var table = Table(body.Slot);
+                var proved = BodyCheck.Check(BodyOf(body, table[body.Key]), Signatures, clones).Proved;
+                body.Fresh = proved.ReturnsFresh;
+                changed |= Raise(table, body.Key, LevelOf(body, proved.Level), proved.Reads, body.Shape.Nesting == Nesting.None ? null : proved.Needs);
+            }
+
+            foreach(var sum in sums)
+            {
+                changed |= Raise(sum.Into, sum.Key, ThisTier.None, sum.From.GetValueOrDefault(sum.Source, MemberSignature.Nothing).Reads);
+            }
+        }
+    }
+
+    private void Fall()
+    {
+        for(var changed = true; changed; Falling++)
+        {
+            changed = false;
+
+            foreach(var body in bodies)
+            {
+                var table = Table(body.Slot);
+                var known = table[body.Key];
+
+                if(known.ReturnsFresh && !(Falling == 0 ? body.Fresh : BodyCheck.Check(BodyOf(body, known), Signatures, clones).Proved.ReturnsFresh))
+                {
+                    table[body.Key] = known with { ReturnsFresh = false };
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    private static bool Raise(Dictionary<object, MemberSignature> table, object key, ThisTier level, ImmutableArray<ContextRead> reads, ImmutableArray<Need>? needs = null)
+    {
+        var known = table.GetValueOrDefault(key, MemberSignature.Nothing);
+        var summed = known.Reads.ToList();
+
+        foreach(var read in reads)
+        {
+            var held = summed.FindIndex(other => ContextKeys.Same(other.Type, read.Type));
+
+            if(held < 0)
+            {
+                summed.Add(read);
+            }
+            else if(read.Tier == Holder.Borrowed)
+            {
+                summed[held] = summed[held] with { Tier = Holder.Borrowed };
+            }
+        }
+
+        var raised = known with { Level = level > known.Level ? level : known.Level, Reads = [.. summed], Needs = needs ?? known.Needs };
+
+        if(raised.Equals(known))
+        {
+            return false;
+        }
+
+        table[key] = raised;
+
+        return true;
+    }
+
+    private static ThisTier LevelOf(Checked body, ThisTier proved)
+    {
+        return body.Member switch
+        {
+            LambdaExpression or LocalFunctionStatement => proved,
+            Constructor => ThisTier.None,
+            Method method when method.DeclaredThisTier is not null || body.HasLevel => Levels.OfMethod(method.DeclaredThisTier, proved),
+            Property or Indexer when body.HasLevel && body.Slot == Slot.Setter => Levels.OfSetter(),
+            Property or Indexer when body.HasLevel && body.Slot == Slot.Getter => Levels.OfGetter(auto: false, body.Written, body.Inferred, proved),
+            _ => ThisTier.None,
+        };
+    }
+
+    private Dictionary<object, MemberSignature> Table(Slot slot)
+    {
+        return slot switch
+        {
+            Slot.Getter => getters,
+            Slot.Setter => setters,
+            Slot.Initializer => initializers,
+            _ => members,
+        };
+    }
+
+    private sealed record Checked(Slot Slot, object Key, object Member, PropertyAccessor? Accessor, CheckedBody Shape, bool HasLevel, Promise Written, Promise Inferred)
+    {
+        public bool Fresh { get; set; }
+    }
+
+    private readonly record struct Sum(Dictionary<object, MemberSignature> Into, object Key, Dictionary<object, MemberSignature> From, object Source);
+}

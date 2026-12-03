@@ -268,7 +268,7 @@ internal sealed partial class ContextCalls
         }
     }
 
-    private static IEnumerable<(AbstractType Abstract, PropertyAccessor Slot, PropertyAccessor Answering)> AccessorAnswers(
+    public static IEnumerable<(AbstractType Abstract, PropertyAccessor Slot, PropertyAccessor Answering)> AccessorAnswers(
         ConcreteType concrete, TypeInterner interner)
     {
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();

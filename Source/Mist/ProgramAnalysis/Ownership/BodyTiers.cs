@@ -134,22 +134,30 @@ internal sealed class BodyTiers(CheckedBody body)
         return settled;
     }
 
+    // A scope's Tier depends on no local, so every raise is applied and the body walked again before a local is
+    // charged: a local declared under the scope is otherwise lowered for a write the raised scope allows. And a local
+    // whose own declaring use is refused by a state that still allows a weaker Lease is the one lowered, since it
+    // stands above what its source can grant where it is declared (ownership-v3 design, item 22).
     public bool Charge(IEnumerable<Refusal> refused, BodyView view)
     {
-        foreach(var refusal in refused)
+        var found = refused.ToList();
+        var raised = false;
+
+        foreach(var refusal in found)
         {
             if(refusal is { Holder: not null, Use: { Role: UseRole.Installed, Action: UseAction.Borrow } read } && Named(read.Place.Root) is { Kind: Kind.Scope, Takes: false, Raised: false } scope)
             {
-                scope.Raised = true;
-
-                if(Settle(view))
-                {
-                    return true;
-                }
-
-                continue;
+                scope.Raised = raised = true;
             }
+        }
 
+        if(raised && Settle(view))
+        {
+            return true;
+        }
+
+        foreach(var refusal in found)
+        {
             if(Charged(refusal) is not { Fits: true } local)
             {
                 continue;
@@ -231,6 +239,20 @@ internal sealed class BodyTiers(CheckedBody body)
 
     private Name? Charged(Refusal refusal)
     {
+        var state = refusal switch
+        {
+            { Lent: { } outstanding } => OwnershipTable.Lent(outstanding.Tier),
+            { Beside.Action: var beside } when OwnershipTable.Granted(beside) is { } together => OwnershipTable.Lent(together),
+            _ => (PlaceState?)null,
+        };
+
+        if(state is { } refusing
+            && declared.Find(name => name.Kind == Kind.Local && name.Sources.Exists(source => source with { Holder = refusal.Use.Holder } == refusal.Use)) is { } own
+            && Order.Skip(Array.IndexOf(Order, own.Tier) + 1).Any(weaker => OwnershipTable.Lends(weaker) is { } lends && OwnershipTable.StateAllows(refusing, lends)))
+        {
+            return own;
+        }
+
         var maker = refusal switch
         {
             { Lent: { } grant } => Named(grant.Until),

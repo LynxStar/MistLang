@@ -41,7 +41,7 @@ internal static partial class UsesTable
 
         foreach(var read in called.Reads)
         {
-            if(InContext(read.Type, at, view) is { } held)
+            if(InContext(read, at, view) is { } held)
             {
                 var holder = view.HolderOf(held);
 
@@ -148,17 +148,20 @@ internal static partial class UsesTable
         return (object?)scope.Binding ?? scope;
     }
 
-    private static Place? InContext(IMistType type, object at, BodyView view)
+    // A read that no scope of the body installs and the member is not yet known to make still has a Place, rooted at
+    // its type and held at the Tier it asks, so the body check finds it and no holder refuses it; the signature pass
+    // hands it in on its next pass, where every use of that type meets in the one inherited Place.
+    private static Place? InContext(ContextRead read, object at, BodyView view)
     {
         foreach(var scope in Enclosing(at, view))
         {
-            if(ContextKeys.Same(scope.KeyType, type))
+            if(ContextKeys.Same(scope.KeyType, read.Type))
             {
                 return HoldsOwned(scope, view) ? PlaceOf(scope, view) : null;
             }
         }
 
-        return Inherited(type, view);
+        return Inherited(read.Type, view) ?? (view.IsOwnedValue(read.Type) ? new Place(new Installed(read.Type, read.Tier)) : null);
     }
 
     private static Place? Inherited(IMistType type, BodyView view)

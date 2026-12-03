@@ -102,7 +102,9 @@ internal static class BodyCheck
                 tiers.Inferred,
                 body.Roots.SelectMany(Within).OfType<CloneExpression>().ToImmutableDictionary(clone => clone, clone => UsesTable.IsCloneCall(clone, view)));
 
-            return new BodyFindings(annotation, refused, rows, [.. tiers.Untiered], Proved(body, tiers, raw.Values.SelectMany(calls => calls).SelectMany(used => used.Uses)));
+            var proved = Proved(body, tiers, raw.Values.SelectMany(calls => calls).SelectMany(used => used.Uses)) with { ReturnsFresh = UsesTable.ReturnsFresh(view) };
+
+            return new BodyFindings(annotation, refused, rows, [.. tiers.Untiered], proved);
         }
     }
 
@@ -200,7 +202,7 @@ internal static class BodyCheck
         return new Need(new Place(use.Place.Root), tier, lent);
     }
 
-    private static Holder Held(ThisTier level)
+    internal static Holder Held(ThisTier level)
     {
         return level switch
         {

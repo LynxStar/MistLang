@@ -192,7 +192,7 @@ public sealed class UsesTableContextRowsTests
         Assert.Equal(new ReadThrough(n.Conn, fetch), read.For);
         Assert.Equal(new Lending(new Place(c), new ReadThrough(n.Conn, fetching)), ReportFactFragments.Subject(n.At(kept, body)));
         Assert.Equal(["d:Freeze"], UsesFragments.Uses(n.At(second, body)));
-        Assert.Empty(UsesFragments.Uses(n.At(outside, body)));
+        Assert.Equal(new Place(new Installed(n.Conn, Holder.Frozen)), Assert.Single(Assert.Single(n.At(outside, body)).Uses).Place);
     }
 
     [Fact]
@@ -223,7 +223,7 @@ public sealed class UsesTableContextRowsTests
         var body = HandBuiltModel.Block(NestedFragments.Run(called), NestedFragments.Run(named));
         var read = new Installed(n.Conn, Holder.Frozen);
 
-        Assert.Empty(UsesFragments.Uses(n.At(called, body)));
+        Assert.Equal(new Place(read), Assert.Single(Assert.Single(n.At(called, body)).Uses).Place);
         Assert.Equal(["conn:Borrow"], UsesFragments.Uses(n.At(named, body)));
 
         n.Context.Add(read);
@@ -251,7 +251,7 @@ public sealed class UsesTableContextRowsTests
                 HandBuiltModel.Node(), HandBuiltModel.Block(NestedFragments.Run(reads[2]), NestedFragments.Run(names[2])), u.Pending, isValueTask: false)));
         var read = new Installed(n.Conn, Holder.Borrowed);
 
-        Assert.All(reads, call => Assert.Empty(UsesFragments.Uses(n.At(call, body))));
+        Assert.All(reads, call => Assert.Equal(new Place(new Installed(n.Conn, Holder.Frozen)), Assert.Single(Assert.Single(n.At(call, body)).Uses).Place));
         Assert.All(names, call => Assert.Equal(["h:Freeze"], UsesFragments.Uses(n.At(call, body))));
 
         n.Context.Add(read);
@@ -276,7 +276,10 @@ public sealed class UsesTableContextRowsTests
         var scope = NestedFragments.With(UsesFragments.Ref(h), c);
         var outer = NestedFragments.With(UsesFragments.Ref(e), u.Local("x", u.F.Engine, Holder.Borrowed), scope);
 
-        Assert.Equal(["c:End", "x:Freeze"], UsesFragments.Uses(UsesTable.WithExit(scope, n.View(outer))));
+        var made = Assert.Single(UsesTable.WithExit(scope, n.View(outer)));
+
+        Assert.Equal(["c:End", "x:Freeze", "tmp:Freeze"], UsesFragments.Uses(made));
+        Assert.Equal(new Place(new Installed(n.Conn, Holder.Frozen)), made.Uses[2].Place);
     }
 
     [Fact]
@@ -527,10 +530,10 @@ public sealed class UsesTableContextRowsTests
             UsesFragments.Ref(h), c, NestedFragments.Run(closed), NestedFragments.Run(other), NestedFragments.Run(named), NestedFragments.Run(made), NestedFragments.Run(unread));
 
         Assert.Equal(["c:Freeze"], UsesFragments.Uses(n.At(closed, scope)));
-        Assert.Empty(UsesFragments.Uses(n.At(other, scope)));
+        Assert.Equal(new Place(new Installed(u.F.Engine, Holder.Frozen)), Assert.Single(Assert.Single(n.At(other, scope)).Uses).Place);
         Assert.Equal<RowRefusal>([new RowRefusal(RowReason.Captured, named, n.Conn)], Assert.Single(n.At(named, scope)).Refused);
         Assert.Equal(["c:Freeze"], UsesFragments.Uses(n.At(made, scope)));
-        Assert.Empty(UsesFragments.Uses(n.At(unread, scope)));
+        Assert.Equal(new Place(new Installed(u.F.Engine, Holder.Frozen)), Assert.Single(Assert.Single(n.At(unread, scope)).Uses).Place);
     }
 
     [Fact]
@@ -572,7 +575,7 @@ public sealed class UsesTableContextRowsTests
         var scope = NestedFragments.With(UsesFragments.Ref(h), c, [.. closed.Append(unclosed).Select(NestedFragments.Run)]);
 
         Assert.All(closed, node => Assert.Equal(["c:Freeze"], UsesFragments.Uses(n.At(node, scope))));
-        Assert.Empty(UsesFragments.Uses(n.At(unclosed, scope)));
+        Assert.Equal(new Place(new Installed(open, Holder.Frozen)), Assert.Single(Assert.Single(n.At(unclosed, scope)).Uses).Place);
     }
 
     [Fact]

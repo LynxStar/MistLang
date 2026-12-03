@@ -41,28 +41,41 @@ internal static partial class UsesTable
 
     // The steps under the operand are read off the operand's own graph, so the builder stays the one place that
     // says which node carries which step. A lambda and an async block inside it are graphs of their own there.
+    // Under a functor that lifts, the whole operand runs in the task, so the lifted call's own Grants are made
+    // here with the nested ones and not by the call: the task holds one Grant of each enclosing Place, the
+    // strongest any of them asked for, as an async block's task does. The operand is that task's full expression,
+    // so what it made ends here and not with the enclosing statement, and what those ends read from context is
+    // the task's to hold as well (ownership-v3 design, "What the store rows and the merged table asked").
     private static ImmutableArray<Call> Lifting(AsyncExpression node, BodyView view)
     {
         var hold = HoldOf(node.Operand, view);
-        var inside = Within(node.Operand).ToHashSet(ReferenceEqualityComparer.Instance);
+        var atOnce = ReferenceEquals(hold, node.Operand);
+        var inside = Graphed(node.Operand, intoLifts: true).ToHashSet(ReferenceEqualityComparer.Instance);
         var held = new List<Use>();
         var refused = new List<RowRefusal>();
 
-        foreach(var step in FlowGraphBuilder.Build(node.Operand).Blocks.SelectMany(block => block.Steps).Where(step => step.Kind is not (FlowStepKind.End or FlowStepKind.Leave)))
+        foreach(var step in FlowGraphBuilder.Build(node.Operand).Blocks.SelectMany(block => block.Steps))
         {
-            var nested = !ReferenceEquals(step.Node, node.Operand);
+            var own = ReferenceEquals(step.Node, node.Operand);
+            var inTask = node.IsLift || !own;
+            var onlyHere = own && step.Kind == FlowStepKind.End;
+
+            if(step.Kind == FlowStepKind.Leave || (step.Kind == FlowStepKind.End && !node.IsLift))
+            {
+                continue;
+            }
 
             foreach(var use in Of(step, view).SelectMany(made => made.Uses).Where(use => IsEnclosing(use.Place, view) && !IsDeclaredIn(inside, use.Place, view)))
             {
                 var lent = InPlace(use) ? use with { Action = RunOn(use.Action == UseAction.Write, pending: true) } : use;
 
-                if(OwnershipTable.Granted(lent.Action) is null || (nested && lent.Until is not null))
+                if(OwnershipTable.Granted(lent.Action) is null || (inTask && lent.Until is not null))
                 {
                     refused.Add(new RowRefusal(RowReason.Captured, use.At, use.Place.Root));
                 }
-                else if(nested && !ReferenceEquals(hold, node.Operand))
+                else if(inTask && (onlyHere || !atOnce))
                 {
-                    held.Add(lent with { Until = hold });
+                    held.Add(lent with { Until = atOnce ? null : hold });
                 }
             }
         }
@@ -72,9 +85,13 @@ internal static partial class UsesTable
             refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, node));
         }
 
+        ImmutableArray<Use> granted = node.IsLift ? [.. held.GroupBy(use => use.Place).Select(asked => asked.MaxBy(use => use.Action))] : [.. held];
         ImmutableArray<Place> made = node.IsLift && view.IsOwnedValue(node.Type) ? [new Place(node)] : [];
+        ImmutableArray<Call> task = granted.IsEmpty && refused.Count == 0 && made.IsEmpty ? [] : [new Call { Uses = granted, Starts = made, Refused = [.. refused.Distinct()] }];
 
-        return held.Count == 0 && refused.Count == 0 && made.IsEmpty ? [] : [new Call { Uses = [.. held], Starts = made, Refused = [.. refused.Distinct()] }];
+        return node.IsLift
+            ? [.. task, .. Finished(node.Operand, view).Select(ended => ended with { Uses = [.. ended.Uses.Where(use => use.Action == UseAction.End)] })]
+            : task;
     }
 
     private static ImmutableArray<Call> Spawning(AsyncBlockExpression node, BodyView view)
@@ -178,7 +195,7 @@ internal static partial class UsesTable
     {
         var root = of is Place place ? place.Root : of;
 
-        if(byFunction && root is LocalVariable task && BindsPendingTask(task, view))
+        if(byFunction && root is LocalVariable task && HoldsPendingTask(task, at, view))
         {
             return [new RowRefusal(RowReason.PendingTaskEscapes, at, root)];
         }

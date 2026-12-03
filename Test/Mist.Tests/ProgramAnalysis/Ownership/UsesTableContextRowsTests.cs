@@ -358,6 +358,43 @@ public sealed class UsesTableContextRowsTests
     }
 
     [Fact]
+    public void ATypeWhoseFieldClosesItOverAnEverLargerArgumentEndsByTheDropsOfThoseArguments()
+    {
+        var pair = OwnedSlotFragments.Class("Pair<,>", new MemberModifiers { IsOwned = true });
+        _ = OwnedSlotFragments.Hold(pair, "First", DeclarationFragments.Parameter(pair, pair.Scope, "A"));
+        _ = OwnedSlotFragments.Hold(pair, "Second", DeclarationFragments.Parameter(pair, pair.Scope, "B"));
+        var chain = OwnedSlotFragments.Class("Chain<>", new MemberModifiers { IsOwned = true });
+        var item = DeclarationFragments.Parameter(chain, chain.Scope, "T");
+        _ = OwnedSlotFragments.Hold(chain, "Next", new ConstructedType(chain, [new ConstructedType(pair, [item, Dropping("Extra", Holder.Frozen)])]));
+        _ = OwnedSlotFragments.Hold(chain, "Value", item);
+        chain.MethodsList.Add(new Method("Clone", chain, [], default) { DeclaringType = chain });
+        var growing = new ConstructedType(chain, [Dropping("Reader", Holder.Borrowed)]);
+        var plain = new ConstructedType(chain, [u.F.Int32]);
+        var scope = NestedFragments.With(
+            UsesFragments.Ref(h),
+            c,
+            LendFragments.Declare(u.Local("p", plain), UsesFragments.New(plain, null, [])),
+            LendFragments.Declare(u.Local("q", growing), UsesFragments.New(growing, null, [])));
+        var left = n.At(scope.Body, scope, FlowStepKind.Leave);
+
+        Assert.Equal([[], ["q:End", "c:Borrow"], ["p:End", "c:Freeze"], ["c:End"]], left.Select(UsesFragments.Uses));
+    }
+
+    [Fact]
+    public void ADefinitionMetAgainUnderOtherArgumentsEndsByTheDropsOfThoseArguments()
+    {
+        var box = OwnedSlotFragments.Class("Box<>", new MemberModifiers { IsOwned = true });
+        _ = OwnedSlotFragments.Hold(box, "Item", DeclarationFragments.Parameter(box, box.Scope, "T"));
+        var rack = OwnedSlotFragments.Class("Rack", new MemberModifiers { IsOwned = true });
+        _ = OwnedSlotFragments.Hold(rack, "Near", new ConstructedType(box, [Dropping("A", Holder.Frozen)]));
+        _ = OwnedSlotFragments.Hold(rack, "Far", new ConstructedType(box, [Dropping("B", Holder.Borrowed)]));
+        var scope = NestedFragments.With(UsesFragments.Ref(u.Local("p", rack)), u.Local("q", rack, Holder.Borrowed));
+        var outer = NestedFragments.With(UsesFragments.Ref(h), c, scope);
+
+        Assert.Equal(["q:End", "c:Borrow"], UsesFragments.Uses(UsesTable.WithExit(scope, n.View(outer))));
+    }
+
+    [Fact]
     public void AnOwnedParameterWhoseDropReadsContextEndsWithThatReadOfWhatTheMemberWasGiven()
     {
         var p = u.Local("p", Dropping("Reader", Holder.Frozen));
@@ -501,6 +538,12 @@ public sealed class UsesTableContextRowsTests
             new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, one(), u.F.Int32) { Operator = minus, OperatorClosing = closing },
             new CastExpression(HandBuiltModel.Node(), one(), u.F.Int32, measured, u.F.Int32),
             new ImplicitConversionExpression(HandBuiltModel.Node(), one(), u.F.Int32, measured),
+        ];
+        var total = UsesFragments.Ref(u.Local("total", u.F.Int32));
+        closed =
+        [
+            .. closed,
+            new CompoundAssignmentExpression(HandBuiltModel.Node(), total, BinaryOperatorKind.Add, one(), u.F.Int32, plus, IncrementForm.None) { OperatorClosing = closing },
         ];
         var unclosed = new BinaryExpression(HandBuiltModel.Node(), one(), BinaryOperatorKind.Add, one(), u.F.Int32) { Operator = plus };
         var scope = NestedFragments.With(UsesFragments.Ref(h), c, [.. closed.Append(unclosed).Select(NestedFragments.Run)]);

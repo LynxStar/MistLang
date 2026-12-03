@@ -184,9 +184,51 @@ public sealed class UsesTableStoreRowsTests
         var owned = Assign(UsesFragments.Ref(a), UsesFragments.New(u.F.Engine, null, []), isCoalescing: true);
         var set = Assign(UsesFragments.Get(UsesFragments.Ref(g), level), f.One(), isCoalescing: true);
 
-        Assert.Equal([["a:Read"], ["tmp:Move", "a:Replace"]], f.Told(owned));
+        Assert.Equal([["a:Read"]], f.Told(owned, kind: FlowStepKind.Run));
+        Assert.Equal([["tmp:Move", "a:Replace"]], f.Told(owned));
+        Assert.Empty(f.At(set, kind: FlowStepKind.Run));
         Assert.Equal([["g:Borrow"]], f.Told(set));
         Assert.Equal("Places a", f.Stood(owned));
+    }
+
+    [Fact]
+    public void TheTestOfACoalescingAssignmentRunsBeforeItsValueSoTheValueMayConsumeTheTarget()
+    {
+        var consume = UsesFragments.Call(u.Static("Consume", u.F.Engine, UsesFragments.Taking("owned", u.F.Engine)), null, UsesFragments.Ref(a));
+        var target = UsesFragments.Ref(a);
+        var refilled = f.Walk(HandBuiltModel.Block(
+            StatementUsesFragments.Declare(a, UsesFragments.New(u.F.Engine, null, [])),
+            StatementUsesFragments.Run(Assign(UsesFragments.Ref(a), consume, isCoalescing: true))));
+        var tested = f.Walk(HandBuiltModel.Block(
+            StatementUsesFragments.Declare(a, UsesFragments.New(u.F.Engine, null, [])),
+            StatementUsesFragments.Run(UsesFragments.Call(f.S.Sink(), null, UsesFragments.Ref(a))),
+            StatementUsesFragments.Run(Assign(target, UsesFragments.New(u.F.Engine, null, []), isCoalescing: true))));
+
+        var refused = Assert.Single(tested.Uses);
+
+        Assert.True(refilled.IsClean);
+        Assert.Equal((target, UseAction.Read, new Place(a)), (refused.Use.At, refused.Use.Action, refused.Moved));
+    }
+
+    [Fact]
+    public void ALocalBoundToAnAsyncBlocksTaskThatHoldsAGrantIsNeverAssignedOrExchangedAndItsDeclarationViewsIt()
+    {
+        var t = u.Local("t", u.Pending);
+        var block = f.Signed(
+            new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(), u.Pending, isValueTask: false),
+            NestedFragments.Needing(new Need(g, Holder.Frozen, AsLeaseArgument: true)));
+        var bound = StatementUsesFragments.Declare(t, block);
+        var again = Assign(UsesFragments.Ref(t), UsesFragments.Ref(u.Local("other", u.Pending)));
+        var swapped = Swap(UsesFragments.Ref(t), UsesFragments.Ref(u.Local("spare", u.Pending)));
+        var replaced = Replace(UsesFragments.Ref(t), UsesFragments.Ref(u.Local("fill", u.Pending)));
+        var body = HandBuiltModel.Block(bound, StatementUsesFragments.Run(again), StatementUsesFragments.Run(swapped), StatementUsesFragments.Run(replaced));
+
+        var viewed = f.At(bound, body, FlowStepKind.Declare)[^1].Uses;
+
+        Assert.Equal([["!PendingTaskEscapes"]], f.Told(again, body));
+        Assert.Equal([["spare:Exchange", "!PendingTaskEscapes"]], f.Told(swapped, body));
+        Assert.Equal([["!PendingTaskEscapes"]], f.Told(replaced, body));
+        Assert.Equal((new Place(t), UseAction.LiveView, t), (Assert.Single(viewed).Place, viewed[0].Action, viewed[0].Until));
     }
 
     [Fact]

@@ -581,6 +581,7 @@ internal sealed partial class FlowGraphBuilder
         }
 
         current.Steps.Add(Evaluate(assignment.Target));
+        current.Steps.Add(Run(assignment));
         var (present, absent) = Split(current);
         absent = Expression(assignment.Value, absent);
         absent.Steps.Add(Evaluate(assignment));

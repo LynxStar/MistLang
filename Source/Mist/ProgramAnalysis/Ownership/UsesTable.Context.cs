@@ -190,6 +190,7 @@ internal static partial class UsesTable
             FunctionReferenceExpression reference when ReferenceEquals(reference.Method, member) => reference.ContextTypes,
             BinaryExpression applied when ReferenceEquals(applied.Operator, member) => ClosedBy(applied.OperatorClosing, applied.Operator),
             UnaryExpression applied when ReferenceEquals(applied.Operator, member) => ClosedBy(applied.OperatorClosing, applied.Operator),
+            CompoundAssignmentExpression applied when ReferenceEquals(applied.Operator, member) => ClosedBy(applied.OperatorClosing, applied.Operator),
             CastExpression cast when ReferenceEquals(cast.Operator, member) => ClosedBy(cast.OperatorClosing, cast.Operator),
             ImplicitConversionExpression conversion when ReferenceEquals(conversion.Operator, member) => ClosedBy(conversion.OperatorClosing, conversion.Operator),
             _ => [],
@@ -242,6 +243,9 @@ internal static partial class UsesTable
     // A null entry is a drop that runs and that the model names no member for. It counts all the same: only an
     // empty answer hands the value back to its holder. A type already seen is told by its structure, because
     // closing a field's type builds a new type each time and a type that holds itself is never one object twice.
+    // A definition is expanded once in one lookup, or a field that closes its own type over an ever larger
+    // argument would never repeat a type: met again under other arguments it answers with their drops, which
+    // names every drop its fields could hold and may name one no field holds.
     private static List<Method?> Drops(IMistType type, List<IMistType>? seen = null)
     {
         var value = Inner(type);
@@ -251,6 +255,7 @@ internal static partial class UsesTable
             return [];
         }
 
+        var expanded = Definition(value) is { } met && seen.Exists(known => ReferenceEquals(Definition(known), met));
         seen.Add(value);
 
         if(value is TypeParameter parameter)
@@ -258,10 +263,11 @@ internal static partial class UsesTable
             return OwnedTypes.ConstrainedOwned(parameter) ? [null] : [];
         }
 
-        IEnumerable<IMistType>? parts = value switch
+        var parts = value switch
         {
             UnionType union => union.Constituents,
             ITupleType tuple => tuple.ElementTypes,
+            _ when expanded => Closing(value as ConstructedType),
             _ => null,
         };
 
@@ -292,5 +298,10 @@ internal static partial class UsesTable
 
         return [.. declarations.SelectMany(declared => declared.FieldsList).Where(field => !field.Modifiers.IsStatic)
             .SelectMany(field => Drops(value is ConstructedType closing ? TypeSubstitution.ForReceiver(closing).Apply(field.Type, interner: null) : field.Type, seen))];
+    }
+
+    private static IEnumerable<IMistType> Closing(ConstructedType? closed)
+    {
+        return closed is null ? [] : [.. closed.TypeArguments, .. Closing(closed.Enclosing)];
     }
 }

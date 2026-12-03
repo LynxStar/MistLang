@@ -22,7 +22,7 @@ internal static partial class UsesTable
     {
         return
         [
-            Row.For<IsPatternExpression>((_, _) => Stands.Copy, (node, step, view) => step.Kind == FlowStepKind.Run ? Tested(node, view) : []),
+            Row.For<IsPatternExpression>((_, _) => Stands.Copy, (node, step, view) => step.Kind == FlowStepKind.Run ? Testing(view, node.Scrutinee) : []),
             Row.For<TypeTestPattern>((_, _) => Stands.Nothing, Matching),
             Row.For<CatchAllPattern>((_, _) => Stands.Nothing, Matching),
             Row.For<PropertyPattern>((_, _) => Stands.Nothing, Matching),
@@ -37,13 +37,6 @@ internal static partial class UsesTable
             Row.Inert<DisjunctionPattern>(Stands.Nothing),
             Row.Inert<NegatedPattern>(Stands.Nothing),
         ];
-    }
-
-    private static ImmutableArray<Call> Tested(IsPatternExpression node, BodyView view)
-    {
-        var scrutinee = Operand(node.Scrutinee, view);
-
-        return Takes.After([scrutinee], [.. Made(Takes.By(scrutinee, UseAction.Read, node.Scrutinee, view))]);
     }
 
     private static ImmutableArray<Call> Matching(Pattern pattern, FlowStep step, BodyView view)
@@ -84,12 +77,7 @@ internal static partial class UsesTable
 
     private static UseAction LentAs(Holder tier)
     {
-        return tier switch
-        {
-            Holder.ReadonlyRef => UseAction.LiveView,
-            Holder.Frozen => UseAction.Freeze,
-            _ => UseAction.Borrow,
-        };
+        return Lends(tier is Holder.Frozen or Holder.ReadonlyRef ? tier : Holder.Borrowed) ?? UseAction.Borrow;
     }
 
     private static bool Moves(Pattern pattern)
@@ -167,7 +155,7 @@ internal static partial class UsesTable
     {
         var holder = Reached(parent, view);
 
-        return CallOf(property, view.Signatures.OfGetter(property), new CallReceiver(holder.Stands, holder.At, parent.NarrowedType), [], node, view, new CallResult(node, node.MemberType));
+        return CallOf(property, view.Signatures.OfGetter(property), new CallReceiver(holder.Stands, holder.At, parent.NarrowedType), [], node, view, ResultAt(node));
     }
 
     private static TupleElement? PositionOf(TuplePattern tuple, Pattern element)
@@ -221,7 +209,7 @@ internal static partial class UsesTable
             return Stands.Nothing;
         }
 
-        return ItemMember(node, list) is not null && node.ScrutineeType is { } type && view.IsOwnedValue(type) ? Stands.Temporary(node) : Stands.Copy;
+        return ItemMember(node, list) is not null && Yields(node) is { } type && view.IsOwnedValue(type) ? Stands.Temporary(node) : Stands.Copy;
     }
 
     private static ImmutableArray<Call> ReadingItem(ListPatternElement node, BodyView view)
@@ -238,9 +226,7 @@ internal static partial class UsesTable
             return Supplied(holder, list, view);
         }
 
-        var result = new CallResult(node, node.ScrutineeType ?? subpattern.NarrowedType);
-
-        return Counted(new CallReceiver(holder.Stands, holder.At, list.NarrowedType), null, member, [], node, view, result);
+        return Counted(new CallReceiver(holder.Stands, holder.At, list.NarrowedType), null, member, [], node, view, ResultAt(node));
     }
 
     /// <summary>

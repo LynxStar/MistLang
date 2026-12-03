@@ -146,13 +146,24 @@ internal static partial class UsesTable
         return root switch
         {
             Expression expression => expression.Type,
+            LocalVariable name => name.Type,
             PropertySubpattern read => read.MemberType,
-            ListPatternElement item => item.ScrutineeType,
+            ListPatternElement item => item.ScrutineeType ?? item.Subpattern?.NarrowedType,
             _ => null,
         };
     }
 
+    private static CallResult? ResultAt(object root)
+    {
+        return Yields(root) is { } type ? new CallResult(root, type) : null;
+    }
+
     private static IEnumerable<object> Within(object full)
+    {
+        return Graphed(full, intoLifts: false);
+    }
+
+    private static IEnumerable<object> Graphed(object full, bool intoLifts)
     {
         var pending = new Stack<object>([full]);
 
@@ -160,7 +171,7 @@ internal static partial class UsesTable
         {
             yield return node;
 
-            if(node is LambdaExpression or AsyncBlockExpression)
+            if(node is LambdaExpression or AsyncBlockExpression || (!intoLifts && node is AsyncExpression { IsLift: true }))
             {
                 continue;
             }

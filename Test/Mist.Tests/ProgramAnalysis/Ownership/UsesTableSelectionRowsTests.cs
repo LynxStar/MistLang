@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.PatternFragments;
 using static Mist.Tests.Helpers.StoreFragments;
@@ -229,6 +230,24 @@ public sealed class UsesTableSelectionRowsTests
         Assert.True(looked.IsClean);
         Assert.Equal((new Place(m).Field(u.Inner), UseAction.Move, Holder.Owner), (taken.Use.Place, taken.Use.Action, taken.Holder));
         Assert.Equal((new Place(m), UseAction.End, Holder.Frozen), (outlived.Use.Place, outlived.Use.Action, outlived.Lent?.Tier));
+    }
+
+    [Fact]
+    public void TheEndOfANameAnArmHandedOnReadsWhatItsDropReadsFromContext()
+    {
+        var pool = OwnedSlotFragments.Class("Pool", new MemberModifiers { IsOwned = true });
+        var held = OwnedSlotFragments.Hold(pool, "Held", u.F.Engine);
+        pool.MethodsList.Add(f.Signed(new Method("Drop", u.F.Int32, [], default) { DeclaringType = pool }, NestedFragments.Reading(u.Gauge, Holder.Frozen)));
+        var read = new Installed(u.Gauge, Holder.Frozen);
+        var m = u.Local("m", pool);
+        var reached = Switch(UsesFragments.Ref(u.Local("p", pool)), u.F.Engine, Arm(Test(pool, m, moves: true), OwnedSlotFragments.Access(UsesFragments.Ref(m), held)));
+        var statement = StatementUsesFragments.Run(UsesFragments.Call(f.S.Sink("frozen"), null, reached));
+        f.Context.Add(read);
+
+        var ended = f.At(statement, kind: FlowStepKind.End)[0].Uses;
+
+        Assert.Equal([new Place(m), new Place(read)], ended.Select(use => use.Place));
+        Assert.Equal([UseAction.End, UseAction.Freeze], ended.Select(use => use.Action));
     }
 
     [Fact]

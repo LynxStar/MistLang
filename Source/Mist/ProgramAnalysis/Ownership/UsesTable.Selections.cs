@@ -10,7 +10,7 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// uses every one of them (ownership-v3 Requirement 21.7). An arm answers two takers. To the switch it is
 /// <see cref="Chosen"/>, its result with a name the arm's own pattern or guard lent read as the place that name
 /// was bound to, through every such name between it and the scrutinee. To the full expression it is
-/// <see cref="HandedOn"/>: the names of its own that own a value its result is reached through, as temporaries,
+/// <see cref="Surviving"/>: the names of its own that own a value its result is reached through, as temporaries,
 /// because the arm's End leaves exactly the places the arm stands as and the full expression ends them. So a result
 /// that is a field of such a name keeps the name alive without the field ever being ended on its own.
 /// </summary>
@@ -68,7 +68,7 @@ internal static partial class UsesTable
         return lenders.IsEmpty ? [place] : lenders.SelectMany(lender => BoundTo(arm, Rerooted(place, new Place(place.Root), lender), view));
     }
 
-    private static Stands HandedOn(SwitchArm arm, BodyView view)
+    private static Stands Surviving(SwitchArm arm, BodyView view)
     {
         var chosen = Chosen(arm, view);
         ImmutableArray<Place> names =

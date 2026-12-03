@@ -23,7 +23,7 @@ internal static partial class UsesTable
     {
         return
         [
-            Row.For<AssignmentExpression>((node, view) => StoredAs(node.Target, Operand(node.Value, view), view), (node, _, view) => Assigning(node, view)),
+            Row.For<AssignmentExpression>((node, view) => StoredAs(node.Target, Operand(node.Value, view), view), Assigning),
             Row.For<CompoundAssignmentExpression>((node, view) => StoredAs(node.Target, Computed(node, view), view), Compounding),
             Row.For<SwapExpression>((_, _) => Stands.Nothing, (node, _, view) => Swapping(node, view)),
             Row.For<ReplaceExpression>(Yielded, (node, _, view) => Replacing(node, view)),
@@ -31,13 +31,13 @@ internal static partial class UsesTable
             Row.For<SpreadExpression>((node, view) => Operand(node.Operand, view), (_, _, _) => []),
             Row.For<ResultPropagationExpression>(
                 (node, view) => view.IsOwnedValue(node.Type) ? Operand(node.Operand, view) with { First = [] } : Stands.Copy,
-                (node, _, view) => Tests(node.Operand, view)),
+                (node, _, view) => Testing(view, node.Operand)),
             Row.For<ResultConstructionExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering([node.Payload], _ => null, UseAction.Move, [], view)),
             Row.For<CoalesceExpression>(
                 (node, view) => Either([Operand(node.Left, view) with { First = [] }, Operand(node.Right, view)]),
-                (node, _, view) => Tests(node.Left, view)),
+                (node, _, view) => Testing(view, node.Left)),
             Row.For<SwitchExpression>((node, view) => Either(node.Arms.Select(arm => Chosen(arm, view))), (_, _, _) => []),
-            Row.For<SwitchArm>(HandedOn, (node, step, view) => step.Kind == FlowStepKind.Run ? Arming(node, view) : []),
+            Row.For<SwitchArm>(Surviving, (node, step, view) => step.Kind == FlowStepKind.Run ? Arming(node, view) : []),
             Row.For<TupleLiteralExpression>(
                 Yielded,
                 (node, _, view) => Gathering(node.Elements, index => ElementShares(node, index, view) ? RowReason.Shared : null, UseAction.Move, YieldedBy(node, view), view)),
@@ -62,13 +62,6 @@ internal static partial class UsesTable
     private static ImmutableArray<Call> Running(IEnumerable<Stands> operands, Call call)
     {
         return call.Uses.IsEmpty && call.Starts.IsEmpty && call.Refused.IsEmpty ? Takes.After(operands) : Takes.After(operands, call);
-    }
-
-    private static ImmutableArray<Call> Tests(Expression operand, BodyView view)
-    {
-        var tested = Operand(operand, view);
-
-        return Running([tested], new Call { Uses = Takes.By(tested, UseAction.Read, operand, view) });
     }
 
     private static bool Shares(Stands value, Expression from, IMistType? destination, BodyView view)
@@ -119,13 +112,11 @@ internal static partial class UsesTable
             : Stands.Copy;
     }
 
-    private static ImmutableArray<Call> Assigning(AssignmentExpression node, BodyView view)
+    private static ImmutableArray<Call> Assigning(AssignmentExpression node, FlowStep step, BodyView view)
     {
-        var stored = Storing(node.Target, Operand(node.Value, view), node.Value, node, node.IsCoalescing, view);
-
-        return node.IsCoalescing
-            ? [.. Made(Takes.By(Operand(node.Target, view), UseAction.Read, node.Target, view)), .. stored]
-            : stored;
+        return step.Kind == FlowStepKind.Run
+            ? Made(Takes.By(Operand(node.Target, view), UseAction.Read, node.Target, view))
+            : Storing(node.Target, Operand(node.Value, view), node.Value, node, node.IsCoalescing, view);
     }
 
     private static ImmutableArray<Call> Compounding(CompoundAssignmentExpression node, FlowStep step, BodyView view)

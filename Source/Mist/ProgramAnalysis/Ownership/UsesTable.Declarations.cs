@@ -46,7 +46,24 @@ internal static partial class UsesTable
 
     private static bool AliasesPendingTask(Expression named, BodyView view)
     {
-        return Operands.Unwrapped(named) is LocalReferenceExpression { Local: var local } && BindsPendingTask(local, view);
+        return Operands.Unwrapped(named) is LocalReferenceExpression { Local: var local } && HoldsPendingTask(local, named, view);
+    }
+
+    // A local named inside its own initializer is bound to nothing yet. Asking what that initializer granted would
+    // ask the row that is naming the local again, so the answer there is given without reading the initializer.
+    private static bool HoldsPendingTask(LocalVariable local, object at, BodyView view)
+    {
+        var initializer = (view.DeclarationOf(local) as LocalDeclarationStatement)?.Initializer;
+
+        for(var inside = initializer is null ? null : at; inside is not null; inside = view.Taker(inside))
+        {
+            if(ReferenceEquals(inside, initializer))
+            {
+                return false;
+            }
+        }
+
+        return BindsPendingTask(local, view);
     }
 
     private static bool NamesOwnedLocation(Stands value, Expression named, BodyView view)

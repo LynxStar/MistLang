@@ -37,7 +37,7 @@ internal static partial class UsesTable
     {
         var source = result?.Root as Expression;
         var hold = source is null ? null : HoldOf(source, view);
-        var pending = source is not null && !ReferenceEquals(hold, source);
+        var pending = source is not null && !ReferenceEquals(hold, source) && view.Taker(source) is not AsyncExpression { IsLift: true };
         var operands = new List<Stands>();
         var uses = new List<Use>();
         var refused = new List<RowRefusal>();

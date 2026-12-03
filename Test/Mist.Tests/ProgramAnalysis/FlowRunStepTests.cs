@@ -44,6 +44,22 @@ public sealed class FlowRunStepTests
     }
 
     [Fact]
+    public void ACoalescingAssignmentRunsAfterItsTargetsStepsAndBeforeItsPathsSplitAndAPlainOneNeverRuns()
+    {
+        var receiver = f.Call(f.Make);
+        var target = new MemberAccessExpression(Node(), receiver, "Count", f.Int32);
+        var value = Literal(f.Int32, 2L);
+        var coalescing = new AssignmentExpression(Node(), target, value, f.Int32, isCoalescing: true);
+        var plain = LifetimeFragments.Assign(f.Local("total", f.Int32), Literal(f.Int32, 3L));
+        var graph = FlowGraphBuilder.Build(coalescing);
+
+        Shows(Along(graph, 0), (Kind.Evaluate, receiver), (Kind.Evaluate, target), (Kind.Run, coalescing), (Kind.End, coalescing));
+        Shows(Along(graph, 1),
+            (Kind.Evaluate, receiver), (Kind.Evaluate, target), (Kind.Run, coalescing), (Kind.Evaluate, value), (Kind.Evaluate, coalescing), (Kind.End, coalescing));
+        Shows(Along(FlowGraphBuilder.Build(plain)), (Kind.Evaluate, plain), (Kind.End, plain));
+    }
+
+    [Fact]
     public void AWithBlockRunsAfterItsValueAndBeforeItsBinding()
     {
         var value = f.New(1);

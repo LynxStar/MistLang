@@ -13,7 +13,8 @@ namespace Mist.ProgramAnalysis.Flow;
 /// its initializer entries, a pattern test or a switch arm after the scrutinee and before the pattern's steps, a list
 /// pattern before its elements, a property subpattern, a tuple element (as its <see cref="TupleElement"/>) or a list
 /// element that tests or binds before the pattern it holds, a pattern written owned on its matched path before its
-/// Bind, a compound assignment between its target's parts and its value, a with block between its
+/// Bind, a compound assignment between its target's parts and its value, a coalescing assignment after its
+/// target's steps and before its paths split, a with block between its
 /// value and its binding, a foreach between its collection and its first round. End carries a scope that has no
 /// block, on every path that leaves it and innermost first among that exit's Leave steps: an expression statement,
 /// a for step expression or an expression root; a condition or a guard, at the head of each exit; an if, while or

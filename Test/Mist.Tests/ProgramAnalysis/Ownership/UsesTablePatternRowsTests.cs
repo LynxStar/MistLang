@@ -70,8 +70,10 @@ public sealed class UsesTablePatternRowsTests
     public void ANameHeldAboveBorrowedIsLentAtBorrowed()
     {
         var pattern = Test(u.Gauge, u.Local("n", u.Gauge, Holder.Owner));
+        var slot = Test(u.Gauge, u.Local("s", u.Gauge, Holder.BorrowedRef));
 
         Assert.Equal(["g:Borrow"], UsesFragments.Uses(u.At(pattern, p.Is(UsesFragments.Ref(g), pattern), FlowStepKind.Bind)));
+        Assert.Equal(["g:Borrow"], UsesFragments.Uses(u.At(slot, p.Is(UsesFragments.Ref(g), slot), FlowStepKind.Bind)));
     }
 
     [Fact]

@@ -397,7 +397,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0186"),
         Title: "Slot filler not returning owned",
         Template: "'{type}' does not fill slot '{slot}' of '{abstractType}': its '{member}' does not return owned, and a call through the slot hands its caller a value nothing else holds.",
-        Description: "The abstract slot promises an owned result, and a caller through the slot takes the value as something nothing else holds, but the filling member does not return owned. Declare the member's return as owned and make its body produce an owned value.",
+        Description: "Either the abstract slot promises an owned result, or the slot is 'IClonable<T>.Clone()' filled for an owned type whose values are not copyable, so its clone must be a fully unique copy. Either way a caller takes the result as something nothing else holds, but the filling member does not return owned. Declare the member's return as owned and make its body produce an owned value.",
         Category: DiagnosticCategory.Dec,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

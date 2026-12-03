@@ -111,6 +111,8 @@ internal static partial class UsesTable
             PropertySubpattern member => new Matched(Operand(member, view), member, member.MemberType, member),
             ListPatternElement item => new Matched(Operand(item, view), item, item.ScrutineeType ?? pattern.NarrowedType, item),
             TuplePattern tuple when PositionOf(tuple, pattern) is { } element => new Matched(Operand(element, view), element, ElementType(element), element),
+            TypeTestPattern refined when ReferenceEquals(refined.Refinement, pattern)
+                => throw new NotSupportedException($"The uses table cannot match a refinement's predicate under {refined.NarrowedType.Name}: the model binds it once and shares it among every test of that type."),
             Pattern outer => Scrutinee(outer, view),
             var taker => throw new InvalidOperationException($"ICE: a {pattern.GetType().Name} taken by {taker?.GetType().Name ?? "nothing"} is matched against nothing."),
         };
@@ -121,6 +123,13 @@ internal static partial class UsesTable
         return new Matched(Operand(scrutinee, view) with { First = [] }, scrutinee, scrutinee.Type, null);
     }
 
+    private static Matched Reached(Pattern reader, BodyView view)
+    {
+        return view.IsOwnedValue(reader.NarrowedType) || HeldInPlace(reader.NarrowedType)
+            ? Scrutinee(reader, view)
+            : new Matched(Stands.Copy, reader, reader.NarrowedType, null);
+    }
+
     private static Stands MemberRead(PropertySubpattern node, BodyView view)
     {
         if(view.Taker(node) is not PropertyPattern parent)
@@ -128,7 +137,7 @@ internal static partial class UsesTable
             return Stands.Nothing;
         }
 
-        var holder = Scrutinee(parent, view).Stands;
+        var holder = Reached(parent, view).Stands;
 
         return node.Member switch
         {
@@ -158,7 +167,7 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Getting(Property property, PropertyPattern parent, PropertySubpattern node, BodyView view)
     {
-        var holder = Scrutinee(parent, view);
+        var holder = Reached(parent, view);
 
         return CallOf(property, view.Signatures.OfGetter(property), new CallReceiver(holder.Stands, holder.At, parent.NarrowedType), [], node, view, new CallResult(node, node.MemberType));
     }
@@ -195,7 +204,7 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Counting(ListPattern node, BodyView view)
     {
-        var holder = Scrutinee(node, view);
+        var holder = Reached(node, view);
 
         if((node.Reads?.Count ?? node.Slice?.Count) is not { } count)
         {
@@ -221,7 +230,7 @@ internal static partial class UsesTable
 
         if(ItemMember(node, list) is null)
         {
-            Unrecorded(Scrutinee(list, view), list, node.IsSlice ? "slicing member" : "indexer");
+            Unrecorded(Reached(list, view), list, node.IsSlice ? "slicing member" : "indexer");
 
             return Stands.Copy;
         }
@@ -236,7 +245,7 @@ internal static partial class UsesTable
             return [];
         }
 
-        var holder = Scrutinee(list, view);
+        var holder = Reached(list, view);
 
         if(ItemMember(node, list) is not { } member)
         {

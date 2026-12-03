@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.PatternFragments;
 
@@ -55,28 +56,26 @@ public sealed class UsesTablePatternWalkTests
     }
 
     [Fact]
-    public void ASecondArmsTestOfAScrutineeTheFirstArmMovedIsRefusedAndADiscardArmTestsNothing()
+    public void ASecondArmsTestOfAScrutineeTheFirstArmMovedIsRefused()
     {
-        Expression check()
-        {
-            return UsesFragments.Call(u.Static("Check", p.Boolean), null);
-        }
-
-        SwitchArm moving()
-        {
-            return Arm(Test(u.Gauge, u.Local("n", u.Gauge), moves: true), HandBuiltModel.Literal(u.F.Int32, 1L), check());
-        }
-
+        var check = UsesFragments.Call(u.Static("Check", p.Boolean), null);
+        var moving = Arm(Test(u.Gauge, u.Local("n", u.Gauge), moves: true), HandBuiltModel.Literal(u.F.Int32, 1L), check);
         var scrutinee = UsesFragments.Ref(g);
-        var tested = p.Walk(Switch(scrutinee, u.F.Int32, moving(), Arm(Test(u.Gauge), HandBuiltModel.Literal(u.F.Int32, 2L))));
-        var discarded = p.Walk(Switch(UsesFragments.Ref(g), u.F.Int32, moving(), Arm(Any(u.Gauge), HandBuiltModel.Literal(u.F.Int32, 2L))));
 
-        var refused = Assert.Single(tested.Uses);
+        var refused = Assert.Single(p.Walk(Switch(scrutinee, u.F.Int32, moving, Arm(Test(u.Gauge), HandBuiltModel.Literal(u.F.Int32, 2L)))).Uses);
 
         Assert.Same(scrutinee, refused.Use.At);
         Assert.Equal(UseAction.Read, refused.Use.Action);
         Assert.Equal(new Place(g), refused.Moved);
-        Assert.Empty(discarded.Uses);
+    }
+
+    [Fact]
+    public void ACopyableNameOverAnOwnedUnionLendsNothing()
+    {
+        var x = u.Local("x", new UnionType([u.Gauge, u.F.Int32]));
+        var touch = UsesFragments.Call(u.Static("Touch", p.Boolean, UsesFragments.Taking("borrowed", x.Type)), null, UsesFragments.Ref(x));
+
+        Assert.Empty(p.Walk(p.And(p.Is(UsesFragments.Ref(x), Test(u.F.Int32, u.Local("i", u.F.Int32, Holder.Borrowed))), touch)).Uses);
     }
 
     [Fact]

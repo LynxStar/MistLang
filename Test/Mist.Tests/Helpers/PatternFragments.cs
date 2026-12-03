@@ -23,6 +23,8 @@ internal sealed class PatternFragments
 
     public ClassType Boolean => U.F.Model.Type("Boolean");
 
+    public ExtensionBlock Block { get; } = new("self", "Probe", new Scope(null), null);
+
     public IsPatternExpression Is(Expression scrutinee, Pattern pattern)
     {
         return new IsPatternExpression(HandBuiltModel.Node(), scrutinee, pattern, Boolean);
@@ -63,6 +65,11 @@ internal sealed class PatternFragments
         return new PropertySubpattern(HandBuiltModel.Node(), property.Name, pattern, property.Type, new PropertyResult(property, holder, []));
     }
 
+    public static PropertySubpattern On(Property property, ExtensionBlock block, Pattern pattern)
+    {
+        return new PropertySubpattern(HandBuiltModel.Node(), property.Name, pattern, property.Type, new ExtensionPropertyResult(property, block));
+    }
+
     public static PropertyPattern Members(IMistType type, LocalVariable? name, params PropertySubpattern[] subpatterns)
     {
         return new PropertyPattern(HandBuiltModel.Node(), type, subpatterns, name);
@@ -81,11 +88,6 @@ internal sealed class PatternFragments
     public static SwitchArm Arm(Pattern pattern, Expression result, Expression? guard = null)
     {
         return new SwitchArm(HandBuiltModel.Node(), pattern, guard, result);
-    }
-
-    public ImmutableArray<Call> At(object node, object root, FlowStepKind kind)
-    {
-        return UsesTable.Of(new FlowStep(kind, node), U.View(root));
     }
 
     public (List<Refusal> Uses, List<RowRefusal> Rows, OwnershipState Exit) Walk(Expression root)

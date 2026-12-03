@@ -32,18 +32,20 @@ internal static partial class UsesTable
             Row.For<MethodGroupExpression>((_, _) => Stands.Copy, (node, _, view) => Naming(node, node.Receiver, node.Candidates, view)),
             Row.For<LocalFunctionStatement>(
                 (_, _) => Stands.Nothing,
-                (node, step, view) => step.Kind == FlowStepKind.Introduce ? Introducing(step) : Refusing(Needed(view.Signatures.Of(node.Function), node, view))),
+                (node, step, view) => step.Kind == FlowStepKind.Introduce
+                    ? Introducing(step)
+                    : Refusing(Needed(view.Signatures.Of(node.Function), node, view).Where(refused => !ReferenceEquals(refused.Subject, BodyView.ThisRoot)))),
             Row.For<WithBlockStatement>((_, _) => Stands.Nothing, (node, step, view) => step.Kind == FlowStepKind.Run ? Installing(node, view) : []),
         ];
     }
 
     private static ImmutableArray<Call> Lifting(AsyncExpression node, BodyView view)
     {
-        var lifted = node.Operand is InvocationExpression call ? Of(new FlowStep(FlowStepKind.Evaluate, call), view) : [];
+        var ran = node.Operand is NewExpression { Initializer.Count: > 0 } ? FlowStepKind.Run : FlowStepKind.Evaluate;
         ImmutableArray<RowRefusal> refused =
         [
-            .. lifted.SelectMany(made => made.Uses)
-                .Where(use => OwnershipTable.Granted(use.Action) is null && IsEnclosing(use.Place, view))
+            .. Of(new FlowStep(ran, node.Operand), view).SelectMany(made => made.Uses)
+                .Where(use => OwnershipTable.Granted(use.Action) is null && !InPlace(use) && IsEnclosing(use.Place, view))
                 .Select(use => new RowRefusal(RowReason.Captured, use.At, use.Place.Root))
                 .Distinct(),
         ];
@@ -100,7 +102,7 @@ internal static partial class UsesTable
         {
             refused.Add(new RowRefusal(RowReason.Captured, receiver));
         }
-        else if(receiver is not null && Operands.Unwrapped(receiver) is LocalReferenceExpression { Local: var task } && BindsPendingTask(task, view))
+        else if(receiver is not null && Operands.Unwrapped(receiver) is LocalReferenceExpression { Local: var task } && HoldsPendingTask(task, view))
         {
             refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, receiver));
         }
@@ -153,7 +155,7 @@ internal static partial class UsesTable
     {
         var root = of is Place place ? place.Root : of;
 
-        if(byFunction && root is LocalVariable task && BindsPendingTask(task, view))
+        if(byFunction && root is LocalVariable task && HoldsPendingTask(task, view))
         {
             return [new RowRefusal(RowReason.PendingTaskEscapes, at, root)];
         }
@@ -164,5 +166,17 @@ internal static partial class UsesTable
     private static bool IsEnclosing(Place place, BodyView view)
     {
         return place.Root is Installed || ReferenceEquals(place.Root, BodyView.ThisRoot) || (place.Root is LocalVariable local && view.IsOwnedValue(local.Type));
+    }
+
+    private static bool InPlace(Use use)
+    {
+        return use is { Role: UseRole.Receiver, Action: UseAction.Read or UseAction.Write };
+    }
+
+    private static bool HoldsPendingTask(LocalVariable local, BodyView view)
+    {
+        return BindsPendingTask(local, view)
+            || (view.DeclarationOf(local) is LocalDeclarationStatement { Initializer: AsyncBlockExpression block }
+                && Spawning(block, view).Any(made => made.Uses.Any(use => ReferenceEquals(use.Until, local))));
     }
 }

@@ -107,6 +107,7 @@ public sealed class UsesTableNestedWalkTests
         var a = u.Local("a", u.Pending);
         var b = u.Local("b", u.Pending);
         var early = UsesFragments.Call(bump, null);
+        var between = UsesFragments.Call(bump, null);
         var body = HandBuiltModel.Block(NestedFragments.With(
             UsesFragments.Ref(h),
             c,
@@ -114,12 +115,15 @@ public sealed class UsesTableNestedWalkTests
             LendFragments.Declare(b, UsesFragments.Call(fetch, null)),
             NestedFragments.Run(u.Await(early)),
             NestedFragments.Run(u.Await(UsesFragments.Ref(a))),
+            NestedFragments.Run(u.Await(between)),
             NestedFragments.Run(u.Await(UsesFragments.Ref(b))),
             NestedFragments.Run(u.Await(UsesFragments.Call(bump, null)))));
 
-        var refused = Assert.Single(n.Walk(body).Uses);
+        var refused = n.Walk(body).Uses;
 
-        Assert.Equal((early, UseAction.Borrow, Holder.Frozen), (refused.Use.At, refused.Use.Action, refused.Lent?.Tier));
+        Assert.Equal(2, refused.Length);
+        Assert.Equal((early, UseAction.Borrow, Holder.Frozen), (refused[0].Use.At, refused[0].Use.Action, refused[0].Lent?.Tier));
+        Assert.Equal((between, b), (refused[1].Use.At, refused[1].Lent?.Until));
     }
 
     [Fact]

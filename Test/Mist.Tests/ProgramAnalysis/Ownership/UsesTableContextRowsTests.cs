@@ -1,8 +1,11 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis.Ownership;
@@ -133,6 +136,27 @@ public sealed class UsesTableContextRowsTests
 
         Assert.Equal((new Place(c), Holder.Borrowed, UseAction.Move, UseRole.Installed), (moved.Place, moved.Holder, moved.Action, moved.Role));
         Assert.False(OwnershipTable.HolderAllows(moved.Holder, moved.Action, fieldsFollowed: 0));
+
+        var nested = NestedFragments.With(UsesFragments.Ref(h), u.Local("d", n.Conn, Holder.Borrowed));
+        var nameless = NestedFragments.With(UsesFragments.Ref(h), null, nested);
+        var through = Assert.Single(Assert.Single(n.At(nested, nameless, FlowStepKind.Run)).Uses);
+
+        Assert.Equal(
+            (new Place(new Installed(nameless, Holder.Borrowed)), Holder.Borrowed, UseAction.Move, UseRole.Installed),
+            (through.Place, through.Holder, through.Action, through.Role));
+    }
+
+    [Fact]
+    public void ANameTwoScopesCoverNamesThePlaceOfTheInnermostOne()
+    {
+        var lease = u.Local("l", n.Conn, Holder.Frozen);
+        var look = n.Static("Look", u.F.Int32, MemberSignature.Nothing, UsesFragments.Taking("frozen", n.Conn));
+        var through = UsesFragments.Call(look, null, UsesFragments.Ref(lease));
+        var inner = NestedFragments.With(UsesFragments.Ref(lease), u.Local("b", n.Conn, Holder.Frozen), NestedFragments.Run(through));
+        var outer = NestedFragments.With(UsesFragments.Ref(lease), u.Local("o", n.Conn, Holder.Frozen), inner);
+
+        Assert.Equal(["o:Freeze"], UsesFragments.Uses(n.At(inner, outer, FlowStepKind.Run)));
+        Assert.Equal(["b:Freeze"], UsesFragments.Uses(n.At(through, outer)));
     }
 
     [Fact]
@@ -205,18 +229,26 @@ public sealed class UsesTableContextRowsTests
     [Fact]
     public void ANestedBodyIsItsOwnMemberForAScopeAroundIt()
     {
-        var reads = UsesFragments.Call(n.Static("Fetch", u.F.Int32, NestedFragments.Reading(n.Conn, Holder.Frozen)), null);
-        var names = UsesFragments.Call(n.Static("Look", u.F.Int32, MemberSignature.Nothing, UsesFragments.Taking("frozen", n.Conn)), null, UsesFragments.Ref(h));
+        var fetch = n.Static("Fetch", u.F.Int32, NestedFragments.Reading(n.Conn, Holder.Frozen));
+        var look = n.Static("Look", u.F.Int32, MemberSignature.Nothing, UsesFragments.Taking("frozen", n.Conn));
+        InvocationExpression[] reads = [UsesFragments.Call(fetch, null), UsesFragments.Call(fetch, null), UsesFragments.Call(fetch, null)];
+        InvocationExpression[] names = [.. reads.Select(_ => UsesFragments.Call(look, null, UsesFragments.Ref(h)))];
         var body = NestedFragments.With(
-            UsesFragments.Ref(h), c, NestedFragments.Run(n.Lambda(MemberSignature.Nothing, reads)), NestedFragments.Run(n.Lambda(MemberSignature.Nothing, names)));
+            UsesFragments.Ref(h),
+            c,
+            NestedFragments.Run(n.Lambda(MemberSignature.Nothing, reads[0])),
+            NestedFragments.Run(n.Lambda(MemberSignature.Nothing, names[0])),
+            LendFragments.Local("Helper", u.F.Int32, HandBuiltModel.Block(NestedFragments.Run(reads[1]), NestedFragments.Run(names[1]))),
+            NestedFragments.Run(new AsyncBlockExpression(
+                HandBuiltModel.Node(), HandBuiltModel.Block(NestedFragments.Run(reads[2]), NestedFragments.Run(names[2])), u.Pending, isValueTask: false)));
         var read = new Installed(n.Conn, Holder.Borrowed);
 
-        Assert.Empty(UsesFragments.Uses(n.At(reads, body)));
-        Assert.Equal(["h:Freeze"], UsesFragments.Uses(n.At(names, body)));
+        Assert.All(reads, call => Assert.Empty(UsesFragments.Uses(n.At(call, body))));
+        Assert.All(names, call => Assert.Equal(["h:Freeze"], UsesFragments.Uses(n.At(call, body))));
 
         n.Context.Add(read);
 
-        Assert.Equal(new Place(read), Assert.Single(Assert.Single(n.At(reads, body)).Uses).Place);
+        Assert.All(reads, call => Assert.Equal(new Place(read), Assert.Single(Assert.Single(n.At(call, body)).Uses).Place));
     }
 
     [Fact]
@@ -237,6 +269,49 @@ public sealed class UsesTableContextRowsTests
         var outer = NestedFragments.With(UsesFragments.Ref(e), u.Local("x", u.F.Engine, Holder.Borrowed), scope);
 
         Assert.Equal(["c:End", "x:Freeze"], UsesFragments.Uses(UsesTable.WithExit(scope, n.View(outer))));
+    }
+
+    [Fact]
+    public void AValueHasADropWhereAFieldABaseAnElementOrDotNetGivesItOne()
+    {
+        var pool = OwnedSlotFragments.Class("Pool", new MemberModifiers { IsOwned = true });
+        _ = OwnedSlotFragments.Hold(pool, "Held", n.Conn);
+        var line = OwnedSlotFragments.Class("Line", default);
+        line.BaseType = n.Conn;
+        var stream = HandBuiltModel.Class("Stream");
+        stream.HasDrop = true;
+        stream.IsDisposableDrop = true;
+        var file = OwnedSlotFragments.Class("File", new MemberModifiers { IsOwned = true });
+        file.BaseType = stream;
+        _ = OwnedSlotFragments.Hold(file, "Size", u.F.Int32);
+
+        Assert.All<IMistType>([pool, line, OwnedSlotFragments.Tuple(n.Conn, u.F.Int32), file], type =>
+        {
+            var scope = NestedFragments.With(UsesFragments.Ref(u.Local("p", type)), u.Local("q", type, Holder.Borrowed));
+            var ended = Assert.Single(Assert.Single(UsesTable.WithExit(scope, n.View(scope))).Uses);
+
+            Assert.Equal((new Place(scope.Binding!), Holder.Owner, UseAction.End), (ended.Place, ended.Holder, ended.Action));
+        });
+    }
+
+    [Fact]
+    public void ADropMadeOfSeveralFieldsDropsReadsEachContextValueOnceAtTheStrongestTierAmongThem()
+    {
+        ClassType dropping(string name, Holder tier)
+        {
+            var type = OwnedSlotFragments.Class(name, new MemberModifiers { IsOwned = true });
+            type.MethodsList.Add(n.Signed(new Method("Drop", u.F.Int32, [], default) { DeclaringType = type }, NestedFragments.Reading(n.Conn, tier)));
+            return type;
+        }
+
+        var trio = OwnedSlotFragments.Class("Trio", new MemberModifiers { IsOwned = true });
+        _ = OwnedSlotFragments.Hold(trio, "A", dropping("A", Holder.Frozen));
+        _ = OwnedSlotFragments.Hold(trio, "B", dropping("B", Holder.Borrowed));
+        _ = OwnedSlotFragments.Hold(trio, "C", dropping("C", Holder.Frozen));
+        var scope = NestedFragments.With(UsesFragments.Ref(u.Local("p", trio)), u.Local("q", trio, Holder.Borrowed));
+        var outer = NestedFragments.With(UsesFragments.Ref(h), c, scope);
+
+        Assert.Equal(["q:End", "c:Borrow"], UsesFragments.Uses(UsesTable.WithExit(scope, n.View(outer))));
     }
 
     [Fact]
@@ -271,9 +346,12 @@ public sealed class UsesTableContextRowsTests
     {
         var counts = UsesFragments.Call(n.Static("Count", u.F.Int32, NestedFragments.Reading(u.F.Int32, Holder.Frozen)), null);
         var scope = NestedFragments.With(HandBuiltModel.Literal(u.F.Int32, 1L), null, NestedFragments.Run(counts));
+        var read = OwnedSlotFragments.Access(new ThisExpression(HandBuiltModel.Node(), u.Gauge), u.V);
+        var field = NestedFragments.With(OwnedSlotFragments.Access(new ThisExpression(HandBuiltModel.Node(), u.Gauge), u.V), null, NestedFragments.Run(read));
 
         Assert.Empty(n.At(scope, kind: FlowStepKind.Run));
         Assert.Empty(UsesTable.WithExit(scope, n.View(scope)));
         Assert.Empty(UsesFragments.Uses(n.At(counts, scope)));
+        Assert.Equal(["this.V:Read"], UsesFragments.Uses(n.At(read, field)));
     }
 }

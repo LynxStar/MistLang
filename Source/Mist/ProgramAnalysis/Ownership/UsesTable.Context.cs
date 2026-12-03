@@ -74,7 +74,7 @@ internal static partial class UsesTable
 
         var ended = new Use(PlaceOf(installation, view), Holder.Owner, UseAction.End, installation, Role: UseRole.Installed);
 
-        return [new Call { Uses = [ended, .. drops.SelectMany(drop => ContextArguments(view.Signatures.Of(drop), installation, view))] }];
+        return [new Call { Uses = [ended, .. ContextArguments(ReadTogether(drops.OfType<Method>().Select(view.Signatures.Of)), installation, view)] }];
     }
 
     internal static bool TakesValue(WithBlockStatement scope, BodyView view)
@@ -192,7 +192,30 @@ internal static partial class UsesTable
         return new Place(to.Root, [.. to.Path, .. place.Path.Skip(from.Path.Length)]);
     }
 
-    private static IEnumerable<Method> Drops(IMistType type, HashSet<IMistType> seen)
+    private static MemberSignature ReadTogether(IEnumerable<MemberSignature> members)
+    {
+        var reads = new List<ContextRead>();
+
+        foreach(var read in members.SelectMany(member => member.Reads))
+        {
+            var known = reads.FindIndex(held => ContextKeys.Same(held.Type, read.Type));
+
+            if(known < 0)
+            {
+                reads.Add(read);
+            }
+            else if(reads[known].Tier == Holder.Frozen)
+            {
+                reads[known] = read;
+            }
+        }
+
+        return MemberSignature.Nothing with { Reads = [.. reads] };
+    }
+
+    // A null entry is a drop that runs and that the model names no member for. It counts all the same: only an
+    // empty answer hands the value back to its holder.
+    private static IEnumerable<Method?> Drops(IMistType type, HashSet<IMistType> seen)
     {
         var value = Inner(type);
 
@@ -220,9 +243,17 @@ internal static partial class UsesTable
             declarations.Add(current);
         }
 
-        if(declarations.Select(declared => declared.MethodsList.Find(IsDrop) ?? declared.SynthesizedDrop).FirstOrDefault(drop => drop is not null) is { } written)
+        foreach(var declared in declarations)
         {
-            return [written];
+            if((declared.MethodsList.Find(IsDrop) ?? declared.SynthesizedDrop) is { } written)
+            {
+                return [written];
+            }
+
+            if(declared.HasDrop)
+            {
+                return [PurityJudge.Drops(declared, awaitable: false).Select(drop => drop.Drop).FirstOrDefault()];
+            }
         }
 
         return [.. declarations.SelectMany(declared => declared.FieldsList).Where(field => !field.Modifiers.IsStatic)

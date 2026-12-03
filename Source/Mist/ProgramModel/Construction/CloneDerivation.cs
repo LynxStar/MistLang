@@ -282,9 +282,10 @@ internal sealed class CloneDerivation
             }
         }
 
-        // A definition is expanded once in one derivation, or a field that closes its own type over an ever larger
-        // argument would never repeat a type: met again under other arguments, the closing is judged by its arguments
-        // as fields of an ordinary type, which may refuse an argument no field holds and never admits more.
+        // A definition is not expanded again inside its own expansion, or a field that closes its own type over an ever
+        // larger argument would never repeat a type: met again there under other arguments, the closing is judged by its
+        // arguments as fields of an ordinary type, which may refuse an argument no field holds and never admits more.
+        // Unchangeable cuts the same way; a definition met beside its first closing, not inside it, is expanded afresh.
         private CloneRefusal? Again(IMistType type)
         {
             foreach(var argument in Closing(type as ConstructedType))
@@ -538,6 +539,18 @@ internal sealed class CloneDerivation
                 return Closing(type as ConstructedType).All(argument => Unchangeable(argument, visiting));
             }
 
+            try
+            {
+                return Expanded(type, definition, visiting);
+            }
+            finally
+            {
+                _ = visiting.Remove(definition);
+            }
+        }
+
+        private bool Expanded(IMistType type, ConcreteType definition, HashSet<object> visiting)
+        {
             if(!IsInMist(definition))
             {
                 return definition is StructType { IsRef: false } structType && !(structType.IsIntrinsic && !structType.Modifiers.IsReadonly)

@@ -57,12 +57,13 @@ internal static class OwnedTypes
 
     private static bool Restricted(IMistType type)
     {
-        return Restricted(type, []);
+        return Restricted(type, [], new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance));
     }
 
     // A type already seen is told by its structure, because closing a field's type builds a new type each time. A
-    // definition is expanded once, as the drops lookup does: met again under other arguments it answers by them.
-    private static bool Restricted(IMistType type, List<IMistType> seen)
+    // definition met again inside its own expansion answers by its arguments, or a field that closes it over an ever
+    // larger argument would never repeat a type; met beside its first closing, not inside it, it is expanded afresh.
+    private static bool Restricted(IMistType type, List<IMistType> seen, HashSet<ConcreteType> open)
     {
         type = Unwrapped(type);
 
@@ -71,29 +72,44 @@ internal static class OwnedTypes
             return false;
         }
 
-        var expanded = DefinitionOf(type) is ConcreteType met && seen.Exists(known => ReferenceEquals(DefinitionOf(known), met));
         seen.Add(type);
 
         if(ResultTransfers.Payloads(type) is { Count: > 0 } payloads)
         {
-            return payloads.Any(payload => Restricted(payload, seen));
+            return payloads.Any(payload => Restricted(payload, seen, open));
         }
 
         return type switch
         {
-            UnionType union => union.Constituents.Any(constituent => Restricted(constituent, seen)),
-            ITupleType tuple => tuple.ElementTypes.Any(element => Restricted(element, seen)),
+            UnionType union => union.Constituents.Any(constituent => Restricted(constituent, seen, open)),
+            ITupleType tuple => tuple.ElementTypes.Any(element => Restricted(element, seen, open)),
             TypeParameter parameter => ConstrainedOwned(parameter),
             _ => Declarations(type).Any(declaration => Substructural(declaration) || DeclaresDrop(declaration))
-                || PurityJudge.Drops(type, awaitable: false).Any()
-                || (expanded ? Closing(type as ConstructedType).Any(argument => Restricted(argument, seen)) : HoldsDroppable(type, seen)),
+                || PurityJudge.Drops(type, awaitable: false).Any() || HoldsDroppable(type, seen, open),
         };
     }
 
-    private static bool HoldsDroppable(IMistType type, List<IMistType> seen)
+    private static bool HoldsDroppable(IMistType type, List<IMistType> seen, HashSet<ConcreteType> open)
     {
-        return Declarations(type).Any(declaration => declaration.FieldsList.Exists(field => !field.Modifiers.IsStatic
-            && Restricted(type is not ConstructedType closing ? field.Type : TypeSubstitution.ForReceiver(closing).Apply(field.Type, interner: null), seen)));
+        if(DefinitionOf(type) is not ConcreteType definition)
+        {
+            return false;
+        }
+
+        if(!open.Add(definition))
+        {
+            return Closing(type as ConstructedType).Any(argument => Restricted(argument, seen, open));
+        }
+
+        try
+        {
+            return Declarations(type).Any(declaration => declaration.FieldsList.Exists(field => !field.Modifiers.IsStatic
+                && Restricted(type is not ConstructedType closing ? field.Type : TypeSubstitution.ForReceiver(closing).Apply(field.Type, interner: null), seen, open)));
+        }
+        finally
+        {
+            _ = open.Remove(definition);
+        }
     }
 
     private static IEnumerable<IMistType> Closing(ConstructedType? closed)

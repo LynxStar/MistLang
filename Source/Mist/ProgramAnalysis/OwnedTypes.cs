@@ -57,37 +57,48 @@ internal static class OwnedTypes
 
     private static bool Restricted(IMistType type)
     {
-        return Restricted(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
+        return Restricted(type, []);
     }
 
-    private static bool Restricted(IMistType type, HashSet<IMistType> visiting)
+    // A type already seen is told by its structure, because closing a field's type builds a new type each time. A
+    // definition is expanded once, as the drops lookup does: met again under other arguments it answers by them.
+    private static bool Restricted(IMistType type, List<IMistType> seen)
     {
         type = Unwrapped(type);
 
-        if(!visiting.Add(type))
+        if(seen.Exists(known => ContextKeys.Same(known, type)))
         {
             return false;
         }
 
+        var expanded = DefinitionOf(type) is ConcreteType met && seen.Exists(known => ReferenceEquals(DefinitionOf(known), met));
+        seen.Add(type);
+
         if(ResultTransfers.Payloads(type) is { Count: > 0 } payloads)
         {
-            return payloads.Any(payload => Restricted(payload, visiting));
+            return payloads.Any(payload => Restricted(payload, seen));
         }
 
         return type switch
         {
-            UnionType union => union.Constituents.Any(constituent => Restricted(constituent, visiting)),
-            ITupleType tuple => tuple.ElementTypes.Any(element => Restricted(element, visiting)),
+            UnionType union => union.Constituents.Any(constituent => Restricted(constituent, seen)),
+            ITupleType tuple => tuple.ElementTypes.Any(element => Restricted(element, seen)),
             TypeParameter parameter => ConstrainedOwned(parameter),
             _ => Declarations(type).Any(declaration => Substructural(declaration) || DeclaresDrop(declaration))
-                || PurityJudge.Drops(type, awaitable: false).Any() || HoldsDroppable(type, visiting),
+                || PurityJudge.Drops(type, awaitable: false).Any()
+                || (expanded ? Closing(type as ConstructedType).Any(argument => Restricted(argument, seen)) : HoldsDroppable(type, seen)),
         };
     }
 
-    private static bool HoldsDroppable(IMistType type, HashSet<IMistType> visiting)
+    private static bool HoldsDroppable(IMistType type, List<IMistType> seen)
     {
         return Declarations(type).Any(declaration => declaration.FieldsList.Exists(field => !field.Modifiers.IsStatic
-            && Restricted(type is not ConstructedType closing ? field.Type : TypeSubstitution.ForReceiver(closing).Apply(field.Type, interner: null), visiting)));
+            && Restricted(type is not ConstructedType closing ? field.Type : TypeSubstitution.ForReceiver(closing).Apply(field.Type, interner: null), seen)));
+    }
+
+    private static IEnumerable<IMistType> Closing(ConstructedType? closed)
+    {
+        return closed is null ? [] : [.. closed.TypeArguments, .. Closing(closed.Enclosing)];
     }
 
     private static bool Substructural(ConcreteType declaration)

@@ -395,6 +395,22 @@ public sealed class UsesTableContextRowsTests
     }
 
     [Fact]
+    public void ANestedDefinitionMetAgainUnderAnotherClosingOfItsEnclosingTypeEndsByTheDropsOfThatClosingsArguments()
+    {
+        var holder = OwnedSlotFragments.Class("Outer<>", new MemberModifiers { IsOwned = true });
+        var item = DeclarationFragments.Parameter(holder, holder.Scope, "T");
+        var link = new DeclarationFragments().Class("Link", holder);
+        link.Modifiers = link.Modifiers with { IsOwned = true };
+        _ = OwnedSlotFragments.Hold(link, "Value", item);
+        _ = OwnedSlotFragments.Hold(link, "Other", new ConstructedType(link, [], new ConstructedType(holder, [Dropping("Reader", Holder.Borrowed)])));
+        var plain = new ConstructedType(link, [], new ConstructedType(holder, [u.F.Int32]));
+        var scope = NestedFragments.With(UsesFragments.Ref(u.Local("p", plain)), u.Local("q", plain, Holder.Borrowed));
+        var outer = NestedFragments.With(UsesFragments.Ref(h), c, scope);
+
+        Assert.Equal(["q:End", "c:Borrow"], UsesFragments.Uses(UsesTable.WithExit(scope, n.View(outer))));
+    }
+
+    [Fact]
     public void AnOwnedParameterWhoseDropReadsContextEndsWithThatReadOfWhatTheMemberWasGiven()
     {
         var p = u.Local("p", Dropping("Reader", Holder.Frozen));

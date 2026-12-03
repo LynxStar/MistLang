@@ -285,6 +285,52 @@ public sealed class UsesTableNestedRowsTests
     }
 
     [Fact]
+    public void ALambdaInsideALocalsOwnInitializerCapturesNoPendingTaskOfThatLocalAndOneAfterItDoes()
+    {
+        var keep = n.Static("Keep", u.F.Int32, MemberSignature.Nothing, new Parameter("made", u.Top), UsesFragments.Taking("frozen", u.F.Engine));
+        var inside = n.Lambda(NestedFragments.Needing(new Need(t, Holder.ReadonlyRef, AsLeaseArgument: false)));
+        var after = n.Lambda(NestedFragments.Needing(new Need(t, Holder.ReadonlyRef, AsLeaseArgument: false)));
+        var lifted = new AsyncExpression(HandBuiltModel.Node(), UsesFragments.Call(keep, null, inside, UsesFragments.Ref(e)), u.Pending, isLift: true);
+        var body = HandBuiltModel.Block(LendFragments.Declare(t, lifted), NestedFragments.Run(after));
+
+        Assert.True(UsesTable.BindsPendingTask(t, n.View(body)));
+        Assert.Empty(n.At(inside, body));
+        Assert.Equal<RowRefusal>([new RowRefusal(RowReason.PendingTaskEscapes, after, t)], Assert.Single(n.At(after, body)).Refused);
+    }
+
+    [Fact]
+    public void ANameBoundUnderAFunctorNestedInTheOperandOfAFunctorThatLiftsIsNoEnclosingPlaceOfTheOuterTask()
+    {
+        var f = u.Local("f", u.F.Engine, Holder.Frozen);
+        var look = n.Static("Look", u.F.Int32, MemberSignature.Nothing, UsesFragments.Taking("frozen", u.F.Engine));
+        var outer = n.Static("Outer", u.F.Int32, MemberSignature.Nothing, new Parameter("n", u.F.Int32), new Parameter("m", u.F.Int32));
+        var wrap = n.Static("Wrap", u.F.Int32, MemberSignature.Nothing, new Parameter("task", u.Pending));
+        var test = new IsPatternExpression(HandBuiltModel.Node(), UsesFragments.Ref(e), new TypeTestPattern(HandBuiltModel.Node(), u.F.Engine, f), u.F.Int32);
+        var inner = new AsyncExpression(HandBuiltModel.Node(), UsesFragments.Call(outer, null, test, UsesFragments.Call(look, null, UsesFragments.Ref(f))), u.Pending, isLift: true);
+        var lifted = new AsyncExpression(HandBuiltModel.Node(), UsesFragments.Call(wrap, null, inner), u.Pending, isLift: true);
+
+        var made = n.At(lifted, HandBuiltModel.Block(LendFragments.Declare(t, lifted)))[0];
+
+        Assert.Equal<RowRefusal>([new RowRefusal(RowReason.Captured, test.Scrutinee, e)], made.Refused);
+        Assert.Empty(made.Uses);
+    }
+
+    [Fact]
+    public void TheTaskOfAFunctorThatDoesNotLiftHoldsEachLeaseNestedUnderItsOperandAsAGrantOfItsOwn()
+    {
+        var look = n.Static("Look", u.F.Int32, MemberSignature.Nothing, UsesFragments.Taking("frozen", u.F.Engine));
+        var tune = n.Static("Tune", u.F.Int32, MemberSignature.Nothing, UsesFragments.Taking("borrowed", u.F.Engine));
+        var poll = n.Static("Poll", u.Pending, MemberSignature.Nothing, new Parameter("n", u.F.Int32), new Parameter("m", u.F.Int32));
+        var unlifted = new AsyncExpression(
+            HandBuiltModel.Node(), UsesFragments.Call(poll, null, UsesFragments.Call(look, null, UsesFragments.Ref(e)), UsesFragments.Call(tune, null, UsesFragments.Ref(e))), u.Pending, isLift: false);
+
+        var held = Assert.Single(n.At(unlifted, HandBuiltModel.Block(LendFragments.Declare(t, unlifted))));
+
+        Assert.Equal(["e:Freeze", "e:Borrow"], UsesFragments.Uses(held));
+        Assert.All(held.Uses, use => Assert.Same(t, use.Until));
+    }
+
+    [Fact]
     public void AStructFieldAMemberOnlyReadsInPlaceUnderTheAsyncFunctorIsLentToTheTaskAsAView()
     {
         var peek = n.Method(u.Meter, "Peek", u.F.Int32, NestedFragments.Level(ThisTier.ReadonlyRef));

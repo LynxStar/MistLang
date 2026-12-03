@@ -115,8 +115,8 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic OwnedFieldType = new(
         DiagnosticNumber.Mint("MIST0237"),
         Title: "Owned type field not ownable",
-        Template: "{kind} '{member}' of owned type '{type}' has type '{memberType}', {reason}. Every field of an owned type must be an owned type, implement 'IClonable<T>' (declared or derived from fields that all do), or be an unchangeable value type, so that the owned type owns its whole graph.",
-        Description: "An owned type must own its whole graph, so every field must be an owned type, an unchangeable value type, or implement 'IClonable<T>', and this field's type is none of these. Change the field's type, or give that type an 'IClonable<T>' implementation.",
+        Template: "{kind} '{member}' of owned type '{type}' has type '{memberType}', {reason}. Every field of an owned type must be an owned type, an unchangeable type, or a type parameter constrained 'owned', 'linear' or 'affine', so that the owned type owns its whole graph.",
+        Description: "An owned type must own its whole graph, so every field must be an owned type, an unchangeable type, or a type parameter constrained 'owned', 'linear' or 'affine', judged from the standing the field type's own declaration settled. A linear or affine type follows the same rule. Declare the field's type 'owned', or give the field a type that cannot change.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

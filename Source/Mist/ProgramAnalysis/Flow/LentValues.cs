@@ -43,7 +43,8 @@ internal static class LentValues
 
     public static IEnumerable<Expression> LoanedBy(LocalDeclarationStatement declaration, LocalTiers tiers)
     {
-        if(declaration.Initializer is not { } value || !tiers.IsLoan(declaration.Local))
+        if(declaration.Initializer is not { } value
+            || !(tiers.IsLoan(declaration.Local) || declaration.Local.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen))
         {
             return [];
         }

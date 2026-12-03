@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -47,14 +48,14 @@ internal static class LifetimeLowering
         return used;
     }
 
-    public static Body? Enter(Block body, Method? method = null, ConcreteType? holder = null)
+    public static Body? Enter(Block body, Method? method = null, ConcreteType? holder = null, LocalTiers? tiers = null)
     {
         if(active is not null)
         {
             return null;
         }
 
-        active = LocalLifetimes.Plan(body, method, holder);
+        active = LocalLifetimes.Plan(body, method, holder, tiers: tiers);
         flags = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
         lent = new Dictionary<Expression, (string, string)>(ReferenceEqualityComparer.Instance);
         lending = new HashSet<Statement>(ReferenceEqualityComparer.Instance);

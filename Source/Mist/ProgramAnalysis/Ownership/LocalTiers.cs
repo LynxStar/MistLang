@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -9,20 +10,23 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// What the lifetime plan and the emitter ask about a name (ownership-v3 design, "Reports, and what the emitter
 /// reads"): the Tier it writes, and where it writes none the Tier the check inferred for it. An owner owes its
 /// value's end. A <c>borrowed</c>, <c>frozen</c> or <c>readonly ref</c> name holds a Lease and owes nothing. A name
-/// of an Ordinary_Type has no Tier (Requirement 13.3) and is held as its declaration alone says. The binding of a
-/// <c>with</c> scope that took its value names a value the scope ends (Requirement 20.1), so it is no Lease though
-/// it is used as a <c>borrowed</c> holder is; one whose scope holds a Lease (Requirement 20.8) is one. Outside a
-/// compile, and to the asks the check makes while it is being made, a name that writes no Tier has none.
+/// of an Ordinary_Type has no Tier whatever it writes (Requirements 3.2 and 13.3) and is held as its declaration
+/// alone says. The binding of a <c>with</c> scope that took its value names a value the scope ends (Requirement
+/// 20.1), so it is no Lease though it is used as a <c>borrowed</c> holder is; one whose scope holds a Lease
+/// (Requirement 20.8) is one. Outside a compile, and to the asks the check makes while it is being made, a name
+/// that writes no Tier has none, and whether its type is an Owned_Value is told with no subclass of it known.
 /// </summary>
-internal sealed class LocalTiers(Func<LocalVariable, Holder?> inferred, Func<object, bool?> takes)
+internal sealed class LocalTiers(Func<LocalVariable, Holder?> inferred, Func<object, bool?> takes, CloneDerivation? clones = null)
 {
+    private static readonly CloneDerivation Alone = new([]);
+
     public static LocalTiers Declared { get; } = new(_ => null, _ => null);
 
     public static LocalTiers Current => FlowGraphs.Shared.Check()?.Locals ?? Declared;
 
     public Holder? Of(LocalVariable local)
     {
-        return BodyTiers.Written(local) ?? inferred(local);
+        return (BodyTiers.Written(local) ?? inferred(local)) is { } tier && OwnedTypes.IsOwnedValue(local.Type, clones ?? Alone) ? tier : null;
     }
 
     public bool IsLoan(LocalVariable local)

@@ -64,7 +64,7 @@ internal sealed class OwnershipResults
             }
         }
 
-        Locals = new LocalTiers(TierOf, Takes);
+        Locals = new LocalTiers(TierOf, Takes, derivation);
     }
 
     public Signatures Signatures { get; }

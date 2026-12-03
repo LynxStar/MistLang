@@ -2,6 +2,8 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.CheckFragments;
@@ -12,6 +14,33 @@ namespace Mist.Tests.ProgramAnalysis.Ownership;
 public sealed class LocalTiersResultsTests
 {
     private readonly CheckFragments c = new();
+
+    [Fact]
+    public void ATierTheCheckInferredReachesThePlanWhichReleasesTheOwnerAndNotTheLease()
+    {
+        var u = c.U;
+        u.F.Ticket.MethodsList.Add(new Method("Drop", u.F.Int32, [], default) { DeclaringType = u.F.Ticket });
+        var look = c.Static("Look", [Lent("seen", "frozen", u.F.Ticket)]);
+        var original = new LocalVariable("original", u.F.Ticket) { Ownership = OwnershipKind.Owned };
+        var alias = new LocalVariable("alias", u.F.Ticket);
+        var outer = c.Static(
+            "Outer",
+            [],
+            new LocalDeclarationStatement(original, UsesFragments.New(u.F.Ticket, null, [])),
+            HandBuiltModel.Block(new LocalDeclarationStatement(alias, UsesFragments.Ref(original))),
+            Run(UsesFragments.Call(look, null, UsesFragments.Ref(original))));
+
+        using(FlowGraphs.Enter(u.F.Model.Model))
+        {
+            var results = c.Results(_ => Promise.None);
+            var plan = LocalLifetimes.Plan(outer.Body!);
+
+            Assert.Equal(Holder.Borrowed, results.Locals.Of(alias));
+            Assert.Same(results.Locals, plan.Tiers);
+            Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(alias));
+            Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(original));
+        }
+    }
 
     [Fact]
     public void AWithScopeOverAnOwnedValueAndItsBindingAnswerWhetherTheScopeTookTheValue()

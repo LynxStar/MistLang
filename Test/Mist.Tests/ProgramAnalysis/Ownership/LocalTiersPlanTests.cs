@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
@@ -10,6 +11,17 @@ namespace Mist.Tests.ProgramAnalysis.Ownership;
 public sealed class LocalTiersPlanTests
 {
     private readonly LifetimeFragments f = new();
+
+    [Fact]
+    public void AReadonlyAliasOfAnOrdinaryTypeIsNoLeaseSoThePlanLeavesItsScopeExitDropToItsDeclaration()
+    {
+        var held = f.Local("held", f.Shared);
+        var alias = new LocalVariable("alias", f.Shared) { IsRef = true, IsReadonly = true };
+        var declaration = Declare(alias, Ref(held));
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(held, f.New(1, f.Shared)), declaration), tiers: LocalTiers.Declared);
+
+        Assert.False(plan.Covers(declaration));
+    }
 
     [Theory]
     [InlineData("Owner", "AtExit", "None")]

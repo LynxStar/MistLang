@@ -1,6 +1,8 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -24,6 +26,31 @@ public sealed class LocalTiersTests
         Assert.Equal(Enum.Parse<Holder>(tier), tiers.Of(local));
         Assert.Equal(loan, tiers.IsLoan(local));
         Assert.Equal(loan, LocalTiers.Declared.IsView(With(Ref(local), HandBuiltModel.Block())));
+    }
+
+    [Theory]
+    [InlineData(OwnershipKind.Unrestricted, true, true)]
+    [InlineData(OwnershipKind.Frozen, false, false)]
+    public void ATierWrittenOrInferredForANameOfAnOrdinaryTypeIsNoTier(OwnershipKind written, bool isRef, bool isReadonly)
+    {
+        var local = new LocalVariable("shared", f.Shared) { Ownership = written, IsRef = isRef, IsReadonly = isReadonly };
+        var tiers = new LocalTiers(_ => Holder.Frozen, _ => null);
+
+        Assert.Null(tiers.Of(local));
+        Assert.False(tiers.IsLoan(local));
+        Assert.False(tiers.IsView(With(Ref(local), HandBuiltModel.Block())));
+    }
+
+    [Fact]
+    public void AWrittenLeaseOfAnOrdinaryTypeHasNoTierAndStillLendsWhatItsDeclarationHolds()
+    {
+        var shapes = new ResultModel();
+        var carrying = shapes.Result(f.Token, shapes.Text);
+        var made = f.Call(new Method("Made", carrying, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink });
+        var declaration = Declare(f.Local("held", carrying, OwnershipKind.Frozen), made);
+
+        Assert.False(LocalTiers.Declared.IsLoan(declaration.Local));
+        Assert.Same(made, Assert.Single(LentValues.LoanedBy(declaration, LocalTiers.Declared)));
     }
 
     [Theory]

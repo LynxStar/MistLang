@@ -1,5 +1,7 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -55,6 +57,7 @@ public sealed class UnionDisciplineDecisionTests
         var open = new TypeParameter("U", 1, box.Scope, box);
 
         Assert.Equal(SubstructuralDiscipline.Linear, OwnedTypes.DisciplineOf(Optional(linear)));
+        Assert.NotNull(DisciplineAnalyzer.Reason(SubstructuralDiscipline.Affine, OwnedTypes.DisciplineOf(Optional(linear))));
         Assert.Equal(SubstructuralDiscipline.None, OwnedTypes.DisciplineOf(Optional(open)));
     }
 
@@ -68,6 +71,25 @@ public sealed class UnionDisciplineDecisionTests
         Assert.False(TaskResult.Awaits(Optional(f.Token)));
         Assert.False(TaskResult.IsValueTask(task));
         Assert.True(TaskResult.IsValueTask(f.Model.Interner.GetOrCreateConstructedType(Generic("ValueTask<>"), [f.Int32])));
+    }
+
+    [Fact]
+    public void AResultInspectionKeepsItsPayloadReading()
+    {
+        var inspection = new ResultModel().Inspection(f.Token, Text);
+
+        Assert.Equal(SubstructuralDiscipline.Linear, ResultTransfers.Discipline(inspection));
+    }
+
+    [Fact]
+    public void TheFieldMatrixJudgesAUnionFieldByItsStrictestMember()
+    {
+        Assert.Null(DisciplineAnalyzer.Reason(SubstructuralDiscipline.Linear, OwnedTypes.DisciplineOf(Optional(f.Token))));
+        Assert.Null(DisciplineAnalyzer.Reason(SubstructuralDiscipline.Affine, OwnedTypes.DisciplineOf(Optional(f.Once))));
+        Assert.NotNull(DisciplineAnalyzer.Reason(SubstructuralDiscipline.None, OwnedTypes.DisciplineOf(Optional(f.Token))));
+        Assert.NotNull(DisciplineAnalyzer.Reason(SubstructuralDiscipline.Relevant, OwnedTypes.DisciplineOf(new UnionType([f.Token, Text]))));
+        Assert.NotNull(DisciplineAnalyzer.Reason(SubstructuralDiscipline.Affine, OwnedTypes.DisciplineOf(new UnionType([f.Once, f.Token]))));
+        Assert.NotNull(DisciplineAnalyzer.Reason(SubstructuralDiscipline.Affine, OwnedTypes.DisciplineOf(new UnionType([f.Once, f.Shared]))));
     }
 
     private ClassType Generic(string name)

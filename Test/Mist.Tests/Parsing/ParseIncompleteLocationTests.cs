@@ -13,11 +13,11 @@ namespace Mist.Tests.Parsing;
 public sealed class ParseIncompleteLocationTests
 {
     [Theory]
-    [InlineData("foreach ( char w in input )\n{\n var cost += 1 ;\n}", 3, 11)]
-    [InlineData("class A\n{\n void M ( )\n {\n var cost += 1 ;\n }\n}", 5, 11)]
-    [InlineData("class A { }\n}", 2, 1)]
-    [InlineData("class A\n{", 2, 2)]
-    public void ParseIncompletePointsAtTheDeepestTokenNoAlternativeAccepted(string text, int line, int column)
+    [InlineData("foreach ( char w in input )\n{\n var cost += 1 ;\n}", 3, 11, "Unexpected '+=' at line 3.")]
+    [InlineData("class A\n{\n void M ( )\n {\n var cost += 1 ;\n }\n}", 5, 11, "Unexpected '+=' at line 5.")]
+    [InlineData("class A { }\n}", 2, 1, "Unexpected '}' at line 2.")]
+    [InlineData("class A\n{", 2, 2, "Unexpected end of file at line 2.")]
+    public void ParseIncompleteNamesAndPointsAtTheDeepestTokenNoAlternativeAccepted(string text, int line, int column, string opening)
     {
         var diagnostics = new DiagnosticBag();
 
@@ -26,6 +26,7 @@ public sealed class ParseIncompleteLocationTests
         var incomplete = Assert.Single(diagnostics.ToImmutableArray(), diagnostic => diagnostic.Descriptor == ParserDiagnostics.ParseIncomplete);
         var start = incomplete.Position().Start;
         Assert.Equal((line, column), (start.Line, start.Column));
+        Assert.StartsWith(opening, incomplete.Message, StringComparison.Ordinal);
     }
 
     private static TokenStream Tokens(string text)

@@ -163,7 +163,7 @@ internal static class TextFreezeTable
         ["LexerDiagnostics.LexError"] = "arg0",
         ["ParserDiagnostics.ParseStub"] = "Parser is not yet implemented (Storm-generated parser is skeletal). Source file was lexed but not parsed.",
         ["ParserDiagnostics.ParseError"] = "arg0",
-        ["ParserDiagnostics.ParseIncomplete"] = "Parser did not consume all input. Unparseable content begins at line arg0.",
+        ["ParserDiagnostics.ParseIncomplete"] = "Unexpected arg0 at line arg1. No grammar rule accepts it here, so the parser stopped before the end of the file.",
         ["ParserDiagnostics.StackallocSize"] = "A 'stackalloc' expression requires an element type and a bracketed size, for example 'stackalloc T[n]'.",
         ["ParserDiagnostics.RemovedInterfaceKeyword"] = "The 'interface' keyword has been removed. Use 'abstract' instead.",
         ["ParserDiagnostics.RemovedTraitKeyword"] = "The 'trait' keyword has been removed. Use 'abstract' with nominal typing (': AbstractType') or a 'with' block for retroactive conformance.",

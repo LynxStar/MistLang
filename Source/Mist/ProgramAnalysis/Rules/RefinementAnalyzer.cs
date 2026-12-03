@@ -154,7 +154,8 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     NeedArguments(state, call.Arguments, call.ParameterTypes, call.Parameters, (call.Receiver as MemberAccessExpression)?.Receiver, call.Signature);
                     break;
 
-                case { Kind: FlowStepKind.Evaluate, Node: NewExpression construction }:
+                case { Node: NewExpression construction }
+                    when step.Kind == (construction.Initializer.Count > 0 ? FlowStepKind.Run : FlowStepKind.Evaluate):
                     NeedArguments(state, construction.Arguments, construction.ParameterTypes, construction.Constructor?.ParametersList, callee: construction.Constructor);
                     break;
 

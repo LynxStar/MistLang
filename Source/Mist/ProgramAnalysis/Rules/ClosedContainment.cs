@@ -86,13 +86,13 @@ internal static class ClosedContainment
                     var argument = closing.Apply(parameter, interner);
                     var held = argument is TypeParameter forwarded
                         ? DisciplineAnalyzer.Constrained(forwarded) ?? SubstructuralDiscipline.None
-                        : OwnedTypes.Substructural(argument);
+                        : OwnedTypes.DisciplineOf(argument);
 
                     if(DisciplineAnalyzer.Reason(OwnedTypes.Substructural(closed), held) is { } reason && reported.Add($"{closed.FullyQualifiedName}.{field.Name}"))
                     {
                         context.Report(
                             ProgramAnalysisDiagnostics.FieldDisciplineContainment, node, [],
-                            new EnumValue(DisciplineAnalyzer.Capitalised(container.Discipline)), DiagnosticSnapshot.Type(closed), new EnumValue(DisciplineAnalyzer.Display(held)), new NameValue(field.Name), new NameValue(reason + route));
+                            new EnumValue(DisciplineAnalyzer.Display(container.Discipline)), DiagnosticSnapshot.Type(closed), new EnumValue(DisciplineAnalyzer.Display(held)), new NameValue(field.Name), new NameValue(reason + route));
                     }
 
                     break;

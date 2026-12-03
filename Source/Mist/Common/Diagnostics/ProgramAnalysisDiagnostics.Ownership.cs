@@ -145,8 +145,8 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic FieldDisciplineContainment = new(
         DiagnosticNumber.Mint("MIST0240"),
         Title: "Field discipline containment",
-        Template: "{discipline} type '{type}' cannot contain {fieldDiscipline} field '{field}': {reason}.",
-        Description: "A type of one discipline may contain fields only of disciplines it can enforce, and this field's discipline is stronger than its container's. Move the field to a type of a matching discipline, or change the container's discipline.",
+        Template: "Type '{type}' ({discipline}) cannot contain {fieldDiscipline} field '{field}': {reason}.",
+        Description: "A type may contain fields only of disciplines it can enforce, and this field's discipline is stronger than its container's, which may have none. Move the field to a type of a matching discipline, or change the container's discipline.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -557,9 +557,9 @@ public static partial class ProgramAnalysisDiagnostics
 
     public static readonly MistDiagnostic StaticOwnedField = new(
         DiagnosticNumber.Mint("MIST0510"),
-        Title: "Static field marked owned",
-        Template: "Static field '{field}' of '{type}' cannot be marked 'owned': ownership semantics require an instance-level owner, and a static field belongs to no instance.",
-        Description: "An 'owned' field makes the instance that holds it its object's sole owner, and a static field is held by no instance, so there is no owner to give it. Remove 'owned', or make the field an instance field.",
+        Title: "Static field owned",
+        Template: "Static field '{field}' of '{type}' cannot be marked 'owned' or hold an owned value: a static field is reachable from everywhere, so its value would be shared.",
+        Description: "An owned value has exactly one owner, and a static field is reachable from every member of the program, so whatever it holds is shared. A static field can neither be marked 'owned' nor have a type whose values are owned. Make the field an instance field of an owned type, or give it a type that cannot change.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -33,6 +34,23 @@ public sealed class WrittenTierTests
 
         Assert.Equal(expected, WrittenTiers.Of(parameter).Tier.ToString());
         Assert.Equal(ownership != OwnershipKind.Unrestricted, WrittenTiers.Of(parameter).WritesKeyword);
+    }
+
+    [Theory]
+    [InlineData(false, OwnershipKind.Frozen, "RefWithSpecifier")]
+    [InlineData(true, OwnershipKind.Frozen, "RefWithSpecifier")]
+    [InlineData(false, OwnershipKind.Owned, "Owned")]
+    [InlineData(true, OwnershipKind.Owned, "Owned")]
+    [InlineData(false, OwnershipKind.Borrowed, "SlotBorrow")]
+    public void RefFirstParameterSpellingReadsAsItsTier(bool isReadonly, OwnershipKind ownership, string expected)
+    {
+        var parameter = new Parameter("p", engine, new ParameterModifier(isReadonly, true, ownership))
+        {
+            DeclarationNode = DeclarationFragments.At<ParameterNode>(37),
+            RefPrecedesOwnership = true,
+        };
+
+        Assert.Equal(expected, WrittenTiers.Of(parameter).Tier.ToString());
     }
 
     [Fact]

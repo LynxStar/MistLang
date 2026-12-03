@@ -64,6 +64,22 @@ public sealed class OwnershipSeamTests
     }
 
     [Fact]
+    public void TwoPropertiesThatOnlyHaveSettersAreEachAnsweredTheirOwn()
+    {
+        var rack = HandBuiltModel.Class("Rack");
+        var first = new Property("First", rack, default) { DeclaringType = rack, Setter = new PropertyAccessor() };
+        var second = new Property("Second", rack, default) { DeclaringType = rack, Setter = new PropertyAccessor() };
+        var borrowed = new MemberSignature(ThisTier.Borrowed, [], false, []);
+        var owned = new MemberSignature(ThisTier.Owned, [], false, []);
+        rack.PropertiesList.AddRange([first, second]);
+        var signatures = new Signatures(
+            new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature> { [first] = borrowed, [second] = owned });
+
+        Assert.Equal(borrowed, signatures.OfSetter(new Property("First1", rack, default) { DeclaringType = rack, Setter = first.Setter }));
+        Assert.Equal(owned, signatures.OfSetter(new Property("Second1", rack, default) { DeclaringType = rack, Setter = second.Setter }));
+    }
+
+    [Fact]
     public void TheCallsAnOperandLeavesRunBeforeTheCallThatTakesIt()
     {
         var clone = Call.Of(new Use(A, Holder.Frozen, UseAction.LiveView, "a.Clone()"));

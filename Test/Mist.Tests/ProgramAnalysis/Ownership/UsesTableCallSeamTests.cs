@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis.Ownership;
@@ -129,6 +130,8 @@ public sealed class UsesTableCallSeamTests
         Assert.Equal([RowReason.PendingTaskEscapes], UsesFragments.Refused(passed("borrowed ref", t)));
         Assert.Empty(UsesFragments.Refused(passed("ref", s)));
         Assert.Equal(["s:SlotBorrow"], UsesFragments.Uses(passed("ref", s)));
+        Assert.Empty(UsesFragments.Refused(passed("", t)));
+        Assert.Equal(["t:Read"], UsesFragments.Uses(passed("", t)));
     }
 
     [Fact]
@@ -143,5 +146,23 @@ public sealed class UsesTableCallSeamTests
         Assert.Equal(["self:Borrow"], UsesFragments.Uses(u.At(UsesFragments.Call(tune, null))));
         Assert.Equal(["g:Borrow"], UsesFragments.Uses(u.At(UsesFragments.Call(tune, UsesFragments.Ref(g)))));
         Assert.Empty(UsesFragments.Uses(u.At(UsesFragments.Call(zero, null))));
+        Assert.Empty(UsesFragments.Refused(u.At(UsesFragments.Call(zero, null))));
+    }
+
+    [Fact]
+    public void ACallWhoseResultNoExpressionStandsForStartsItAtTheRootItNamesAndIsNeverPending()
+    {
+        var loop = new ForEachStatement(u.Local("each", u.F.Engine), UsesFragments.Ref(u.Local("all", u.Top)), HandBuiltModel.Block());
+        var walker = u.Method(u.Gauge, "GetEnumerator", u.F.Engine, ThisTier.Frozen);
+        var receiver = new UsesTable.CallReceiver(Stands.Of(new Place(g)), loop.Collection, u.Gauge);
+        var view = u.View(loop);
+
+        var made = Assert.Single(UsesTable.CallOf(walker, view.Signatures.Of(walker), receiver, [], loop, view, new UsesTable.CallResult(loop, u.F.Engine)));
+        var task = Assert.Single(UsesTable.CallOf(walker, view.Signatures.Of(walker), receiver, [], loop, view, new UsesTable.CallResult(loop, u.Pending)));
+
+        Assert.Equal(new Place(loop), Assert.Single(made.Starts));
+        Assert.Empty(task.Refused);
+        Assert.Empty(task.Starts);
+        Assert.Equal((UseAction.Freeze, null), (Assert.Single(task.Uses).Action, Assert.Single(task.Uses).Until));
     }
 }

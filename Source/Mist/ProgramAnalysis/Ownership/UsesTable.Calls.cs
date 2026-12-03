@@ -27,7 +27,7 @@ internal static partial class UsesTable
             Row.For<LocalReferenceExpression>((node, view) => Held(node, node.Local, view), (_, _, _) => []),
             Row.For<ThisExpression>((node, view) => view.IsOwnedValue(node.Type) ? Stands.Of(Named(node, BodyView.ThisPlace, view)) : Stands.Copy, (_, _, _) => []),
             Row.For<FieldReferenceExpression>(
-                (node, view) => OfThis(node, node.Field, node.Field.Modifiers.IsStatic, node.Field.DeclaringType, view),
+                (node, view) => OfThis(node, node.Field, node.Field.Modifiers.IsStatic, (node.Field.StorageSource ?? node.Field).DeclaringType, view),
                 (node, _, view) => Reading(node, view)),
             Row.For<BackingFieldReferenceExpression>(
                 (node, view) => OfThis(node, node.Property, node.Property.Modifiers.IsStatic, node.Property.DeclaringType, view),
@@ -165,7 +165,7 @@ internal static partial class UsesTable
         }
 
         var value = Operand(node.Value, view);
-        var slot = Field(made.Stands, [field], field.Type, view);
+        var slot = Field(node, made.Stands, LocalStoragePath.Keys(creation.Type, field), field.Type, view);
 
         if(!HandsOwned(value, node.Value, view))
         {

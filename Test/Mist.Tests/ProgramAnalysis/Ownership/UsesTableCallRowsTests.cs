@@ -339,6 +339,16 @@ public sealed class UsesTableCallRowsTests
     }
 
     [Fact]
+    public void AnInitializerEntryOverAProjectedElementStoresIntoThePlaceEveryAccessOfItNames()
+    {
+        var items = OwnedSlotFragments.Hold(u.Gauge, "Items", u.Top);
+        var element = new Field("Items1", u.F.Engine, items.Ownership, items.Modifiers) { StorageSource = items, StorageElementIndex = 0 };
+        var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), "Items1", UsesFragments.Ref(e), u.F.Engine, member: new FieldResult(element, u.Gauge, []));
+
+        Assert.Equal(["e:Move", "tmp.Items.0:Replace"], UsesFragments.Uses(u.At(entry, UsesFragments.New(u.Gauge, null, [], entry))));
+    }
+
+    [Fact]
     public void AnInitializerEntryRunsTheCloneItsValueInsertsBeforeItStores()
     {
         var clone = new CloneExpression(HandBuiltModel.Node(), UsesFragments.Ref(u.Local("b", u.F.Engine, Holder.Borrowed)));

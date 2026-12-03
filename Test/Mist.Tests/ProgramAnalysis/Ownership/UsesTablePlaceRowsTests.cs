@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -155,6 +156,48 @@ public sealed class UsesTablePlaceRowsTests
         Assert.Equal("Places g.Items.0", u.Stood(element(0, u.F.Engine)));
         Assert.Equal(Assert.Single(u.Operand(element(0, u.F.Engine)).Places), Assert.Single(u.Operand(element(0, u.F.Engine)).Places));
         Assert.Equal("Copy g.Items.1", u.Stood(element(1, u.F.Int32)));
+    }
+
+    [Fact]
+    public void AProjectedElementNamedBareInsideItsTypeIsThePlaceTheMemberAccessNames()
+    {
+        var items = OwnedSlotFragments.Hold(u.Gauge, "Items", u.Top);
+        Field element()
+        {
+            return new Field("Items1", u.F.Engine, items.Ownership, items.Modifiers) { StorageSource = items, StorageElementIndex = 0 };
+        }
+
+        var bare = new FieldReferenceExpression(HandBuiltModel.Node(), element());
+        var written = new MemberAccessExpression(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), u.Gauge), "Items1", u.F.Engine, member: new FieldResult(element(), u.Gauge, []));
+        var take = UsesFragments.Call(u.Static("Take", u.F.Int32, UsesFragments.Taking("owned", u.F.Engine)), null, bare);
+
+        Assert.Equal("Places this.Items.0", u.Stood(bare, take));
+        Assert.Equal(Assert.Single(u.Operand(written).Places), Assert.Single(u.Operand(bare, take).Places));
+        Assert.Equal(["this.Items.0:Move"], UsesFragments.Uses(u.At(take)));
+        Assert.Equal(Holder.Borrowed, Assert.Single(u.Walk(take)).Holder);
+    }
+
+    [Fact]
+    public void AnElementOfACopyableTupleFieldIsReadAtItsOwnPlaceAndTheTupleIsNotReadOnTheWay()
+    {
+        var pair = OwnedSlotFragments.Tuple(u.F.Int32, u.F.Int32);
+        var inner = OwnedSlotFragments.Access(UsesFragments.Ref(u.Local("g", u.Gauge)), OwnedSlotFragments.Hold(u.Gauge, "Pair", pair));
+        var first = OwnedSlotFragments.Access(inner, pair.PositionalFields[0]);
+
+        Assert.Equal("Copy g.Pair.0", u.Stood(first));
+        Assert.Empty(u.At(inner, first));
+        Assert.Equal(["g.Pair.0:Read"], UsesFragments.Uses(u.At(first)));
+    }
+
+    [Fact]
+    public void ACopyableFieldThatIsNoStructIsReadAtItsOwnStepWhenItIsIndexed()
+    {
+        var label = OwnedSlotFragments.Access(UsesFragments.Ref(u.Local("g", u.Gauge)), u.Label);
+        var letter = new IndexExpression(HandBuiltModel.Node(), label, HandBuiltModel.Literal(u.F.Int32, 0L), u.F.Int32) { Indexer = u.Indexer(u.Text, ThisTier.None) };
+
+        Assert.Equal(["g.Label:Read"], UsesFragments.Uses(u.At(label, letter)));
+        Assert.Empty(UsesFragments.Uses(u.At(letter)));
+        Assert.Empty(UsesFragments.Refused(u.At(letter)));
     }
 
     [Fact]

@@ -4,6 +4,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
@@ -31,16 +32,16 @@ internal static partial class UsesTable
     {
         return isStatic || holder is null || !view.IsOwnedValue(holder)
             ? Stands.Copy
-            : Field(Stands.Of(Named(node, BodyView.ThisPlace, view)), [slot], node.Type, view);
+            : Field(node, Stands.Of(Named(node, BodyView.ThisPlace, view)), slot is Field field ? LocalStoragePath.Keys(holder, field) : [slot], node.Type, view);
     }
 
-    private static Stands Field(Stands holder, IReadOnlyList<object> keys, IMistType type, BodyView view)
+    private static Stands Field(object node, Stands holder, IReadOnlyList<object> keys, IMistType type, BodyView view)
     {
         return holder.Places.IsEmpty
             ? Stands.Copy
             : new Stands(
                 view.IsOwnedValue(type) ? StandsAs.Places : StandsAs.Copy,
-                [.. holder.Places.Select(place => keys.Aggregate(place, (at, key) => at.Field(key)))],
+                [.. holder.Places.Select(place => Named(node, keys.Aggregate(place, (at, key) => at.Field(key)), view))],
                 holder.First);
     }
 
@@ -51,7 +52,7 @@ internal static partial class UsesTable
             FieldResult { Field: var field } when Operand(node.Receiver, view) is var holder
                 => holder.As == StandsAs.Copy && !HeldInPlace(node.Receiver.Type)
                     ? Stands.Copy
-                    : Field(holder, LocalStoragePath.Keys(Inner(node.Receiver.Type), field), node.Type, view),
+                    : Field(node, holder, LocalStoragePath.Keys(Inner(node.Receiver.Type), field), node.Type, view),
             PropertyResult => Yielded(node, view),
             _ => Stands.Nothing,
         };
@@ -112,7 +113,7 @@ internal static partial class UsesTable
         var position = deconstruction.ElementConversions.TakeWhile(conversion => !ReferenceEquals(conversion?.Operand, node)).Count();
 
         return position < deconstruction.ElementConversions.Count
-            ? Field(Operand(deconstruction.Initializer, view) with { First = [] }, [position], node.Type, view)
+            ? Field(node, Operand(deconstruction.Initializer, view) with { First = [] }, [position], node.Type, view)
             : Stands.Copy;
     }
 

@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -337,6 +338,26 @@ public sealed class UsesTableContextRowsTests
     }
 
     [Fact]
+    public void AClosedTypeThatHoldsAFieldOfItsOwnTypeEndsByTheDropsOfItsOtherFields()
+    {
+        var node = OwnedSlotFragments.Class("Node<>", new MemberModifiers { IsOwned = true });
+        var item = DeclarationFragments.Parameter(node, node.Scope, "T");
+        _ = OwnedSlotFragments.Hold(node, "Next", new ConstructedType(node, [item]));
+        _ = OwnedSlotFragments.Hold(node, "Value", item);
+        var plain = new ConstructedType(node, [u.F.Int32]);
+        var nested = new ConstructedType(node, [new ConstructedType(node, [Dropping("Reader", Holder.Frozen)])]);
+        var scope = NestedFragments.With(
+            UsesFragments.Ref(h),
+            c,
+            LendFragments.Declare(u.Local("p", plain), UsesFragments.New(plain, null, [])),
+            LendFragments.Declare(u.Local("q", nested), UsesFragments.New(nested, null, [])));
+
+        var left = n.At(scope.Body, scope, FlowStepKind.Leave);
+
+        Assert.Equal([[], ["q:End", "c:Freeze"], ["p:End"], ["c:End"]], left.Select(UsesFragments.Uses));
+    }
+
+    [Fact]
     public void AnOwnedParameterWhoseDropReadsContextEndsWithThatReadOfWhatTheMemberWasGiven()
     {
         var p = u.Local("p", Dropping("Reader", Holder.Frozen));
@@ -366,6 +387,28 @@ public sealed class UsesTableContextRowsTests
 
         Assert.Equal(["tmp:End", "c:Freeze"], UsesFragments.Uses(ended));
         _ = Assert.IsType<PropertySubpattern>(ended.Uses[0].Place.Root);
+    }
+
+    [Fact]
+    public void ATemporaryAListPatternsElementOrSliceYieldsEndsWithItsDropsContextRead()
+    {
+        var reader = Dropping("Reader", Holder.Frozen);
+        var count = new Property("Count", u.F.Int32, default) { DeclaringType = u.Gauge };
+        var cut = new Method("Slice", reader, [new Parameter("start", u.F.Int32), new Parameter("length", u.F.Int32)], default) { DeclaringType = u.Gauge };
+        var first = new ListPatternElement(PatternFragments.Test(reader), false, reader);
+        var rest = new ListPatternElement(PatternFragments.Test(reader), true, reader);
+        var list = new ListPattern(HandBuiltModel.Node(), [first, rest], u.Gauge)
+        {
+            Reads = new CountedIndexer(u.Indexer(u.Gauge, ThisTier.Frozen), u.F.Int32, count),
+            Slice = new CountedSlice(count, null, cut),
+        };
+        var condition = new IsPatternExpression(HandBuiltModel.Node(), UsesFragments.Ref(g), list, u.F.Int32);
+        var scope = NestedFragments.With(UsesFragments.Ref(h), c, new IfStatement(condition, HandBuiltModel.Block(), null));
+
+        var ended = n.At(condition, scope, FlowStepKind.End);
+
+        Assert.Equal([["tmp:End", "c:Freeze"], ["tmp:End", "c:Freeze"]], ended.Select(UsesFragments.Uses));
+        Assert.Equal([rest, first], ended.Select(call => call.Uses[0].Place.Root));
     }
 
     [Fact]
@@ -410,11 +453,60 @@ public sealed class UsesTableContextRowsTests
         var closed = calling(n.Conn);
         var other = calling(u.F.Engine);
         var named = new FunctionReferenceExpression(HandBuiltModel.Node(), null, fetch, u.Top) { ContextTypes = [n.Conn] };
-        var scope = NestedFragments.With(UsesFragments.Ref(h), c, NestedFragments.Run(closed), NestedFragments.Run(other), NestedFragments.Run(named));
+        var box = OwnedSlotFragments.Class("Box", new MemberModifiers { IsOwned = true });
+        var into = n.Signed(new Constructor("Box", box, [], default) { DeclaringType = box }, NestedFragments.Reading(open, Holder.Frozen));
+        into.ContextBindingsList.Add(new ContextBinding(open, "held"));
+        NewExpression making(IMistType read)
+        {
+            return new NewExpression(HandBuiltModel.Node(), box, [], into, [], []) { ContextTypes = [read] };
+        }
+
+        var made = making(n.Conn);
+        var unread = making(u.F.Engine);
+        var scope = NestedFragments.With(
+            UsesFragments.Ref(h), c, NestedFragments.Run(closed), NestedFragments.Run(other), NestedFragments.Run(named), NestedFragments.Run(made), NestedFragments.Run(unread));
 
         Assert.Equal(["c:Freeze"], UsesFragments.Uses(n.At(closed, scope)));
         Assert.Empty(UsesFragments.Uses(n.At(other, scope)));
         Assert.Equal<RowRefusal>([new RowRefusal(RowReason.Captured, named, n.Conn)], Assert.Single(n.At(named, scope)).Refused);
+        Assert.Equal(["c:Freeze"], UsesFragments.Uses(n.At(made, scope)));
+        Assert.Empty(UsesFragments.Uses(n.At(unread, scope)));
+    }
+
+    [Fact]
+    public void AnOperatorsOrAConversionsReadOfItsTypesParameterIsMatchedByTheTypeItsNodeClosedItTo()
+    {
+        var open = (TypeParameter)u.F.Item.Type;
+        var closing = TypeSubstitution.Empty.With(open, n.Conn);
+        var modifiers = new MemberModifiers { IsStatic = true };
+        T reading<T>(T member)
+            where T : Method
+        {
+            member.ContextBindingsList.Add(new ContextBinding(open, "held"));
+            return n.Signed(member, NestedFragments.Reading(open, Holder.Frozen));
+        }
+
+        Expression one()
+        {
+            return HandBuiltModel.Literal(u.F.Int32, 1L);
+        }
+
+        var plus = reading(new Operator(OperatorKind.Plus, u.F.Int32, [new Parameter("l", u.F.Int32), new Parameter("r", u.F.Int32)], modifiers) { DeclaringType = u.F.Shelf });
+        var minus = reading(new Operator(OperatorKind.Minus, u.F.Int32, [new Parameter("v", u.F.Int32)], modifiers) { DeclaringType = u.F.Shelf });
+        var measure = reading(new CastOperator(u.F.Int32, new Parameter("v", u.F.Int32), true, modifiers) { DeclaringType = u.F.Shelf });
+        ConversionFunction[] measured = [new ConversionFunction(measure, u.F.Int32, u.F.Int32) { Closing = closing }];
+        Expression[] closed =
+        [
+            new BinaryExpression(HandBuiltModel.Node(), one(), BinaryOperatorKind.Add, one(), u.F.Int32) { Operator = plus, OperatorClosing = closing },
+            new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, one(), u.F.Int32) { Operator = minus, OperatorClosing = closing },
+            new CastExpression(HandBuiltModel.Node(), one(), u.F.Int32, measured, u.F.Int32),
+            new ImplicitConversionExpression(HandBuiltModel.Node(), one(), u.F.Int32, measured),
+        ];
+        var unclosed = new BinaryExpression(HandBuiltModel.Node(), one(), BinaryOperatorKind.Add, one(), u.F.Int32) { Operator = plus };
+        var scope = NestedFragments.With(UsesFragments.Ref(h), c, [.. closed.Append(unclosed).Select(NestedFragments.Run)]);
+
+        Assert.All(closed, node => Assert.Equal(["c:Freeze"], UsesFragments.Uses(n.At(node, scope))));
+        Assert.Empty(UsesFragments.Uses(n.At(unclosed, scope)));
     }
 
     [Fact]

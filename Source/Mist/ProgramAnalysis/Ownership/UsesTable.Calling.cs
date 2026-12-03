@@ -173,15 +173,7 @@ internal static partial class UsesTable
                 return ([], null);
             }
 
-            var action = (!CannotChange(member, signature), pending) switch
-            {
-                (true, true) => UseAction.Borrow,
-                (true, false) => UseAction.Write,
-                (false, true) => UseAction.LiveView,
-                _ => UseAction.Read,
-            };
-
-            return (Takes.Location(stands, action, receiver.At, view, role: UseRole.Receiver), null);
+            return (Takes.Location(stands, RunOn(!CannotChange(member, signature), pending), receiver.At, view, role: UseRole.Receiver), null);
         }
 
         var level = Consumes(member, receiver.Type) ? ThisTier.Owned : signature.Level;
@@ -189,6 +181,17 @@ internal static partial class UsesTable
         return level == ThisTier.None
             ? Refuse(ForeignMembers.Is(member) ? RowReason.ClrMemberOnOwnedValue : RowReason.Shared, receiver.At)
             : (Takes.By(stands, OwnershipTable.Receiver(level), receiver.At, view, role: UseRole.Receiver), null);
+    }
+
+    private static UseAction RunOn(bool changes, bool pending)
+    {
+        return (changes, pending) switch
+        {
+            (true, true) => UseAction.Borrow,
+            (true, false) => UseAction.Write,
+            (false, true) => UseAction.LiveView,
+            _ => UseAction.Read,
+        };
     }
 
     private static (ImmutableArray<Use> Uses, RowRefusal? Refused) Pass(CallArgument argument, Stands stands, object? member, BodyView view)

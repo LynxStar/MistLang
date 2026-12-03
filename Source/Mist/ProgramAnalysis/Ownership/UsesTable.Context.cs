@@ -188,6 +188,10 @@ internal static partial class UsesTable
             InvocationExpression call when ReferenceEquals(call.Method, member) => call.ContextTypes,
             NewExpression creation when ReferenceEquals(creation.Constructor, member) => creation.ContextTypes,
             FunctionReferenceExpression reference when ReferenceEquals(reference.Method, member) => reference.ContextTypes,
+            BinaryExpression applied when ReferenceEquals(applied.Operator, member) => ClosedBy(applied.OperatorClosing, applied.Operator),
+            UnaryExpression applied when ReferenceEquals(applied.Operator, member) => ClosedBy(applied.OperatorClosing, applied.Operator),
+            CastExpression cast when ReferenceEquals(cast.Operator, member) => ClosedBy(cast.OperatorClosing, cast.Operator),
+            ImplicitConversionExpression conversion when ReferenceEquals(conversion.Operator, member) => ClosedBy(conversion.OperatorClosing, conversion.Operator),
             _ => [],
         };
 
@@ -202,6 +206,11 @@ internal static partial class UsesTable
         {
             Reads = [.. called.Reads.Select(read => declared.FindIndex(binding => ContextKeys.Same(binding.ContextType, read.Type)) is var clause and >= 0 && clause < closed.Count ? read with { Type = closed[clause] } : read)],
         };
+    }
+
+    private static IReadOnlyList<IMistType> ClosedBy(TypeSubstitution closing, Method? applied)
+    {
+        return ContextBinding.TypesOf(applied, type => closing.Apply(type, interner: null));
     }
 
     private static Place Rerooted(Place place, Place from, Place to)
@@ -231,15 +240,18 @@ internal static partial class UsesTable
     }
 
     // A null entry is a drop that runs and that the model names no member for. It counts all the same: only an
-    // empty answer hands the value back to its holder.
-    private static List<Method?> Drops(IMistType type, HashSet<IMistType>? seen = null)
+    // empty answer hands the value back to its holder. A type already seen is told by its structure, because
+    // closing a field's type builds a new type each time and a type that holds itself is never one object twice.
+    private static List<Method?> Drops(IMistType type, List<IMistType>? seen = null)
     {
         var value = Inner(type);
 
-        if(!(seen ??= new HashSet<IMistType>(ReferenceEqualityComparer.Instance)).Add(value))
+        if((seen ??= []).Exists(known => ContextKeys.Same(known, value)))
         {
             return [];
         }
+
+        seen.Add(value);
 
         if(value is TypeParameter parameter)
         {

@@ -84,12 +84,40 @@ public sealed class UsesTableCopyRowsTests
     }
 
     [Fact]
+    public void AConditionalCastThroughACopyingConversionRunsItsOperandsCloneThenTheTestThenTheCopy()
+    {
+        var motor = HandBuiltModel.Newtype("Motor", u.F.Engine);
+        var speed = HandBuiltModel.Newtype("Speed", u.F.Int32);
+        var toMotor = new CastOperator(motor, new Parameter("value", u.F.Engine), false, Static) { CopiesClone = true };
+        var toSpeed = new CastOperator(speed, new Parameter("value", u.F.Int32), false, Static) { CopiesClone = true };
+        CloneExpression copied(string name)
+        {
+            return new CloneExpression(HandBuiltModel.Node(), UsesFragments.Ref(u.Local(name, u.F.Engine, Holder.Borrowed)));
+        }
+
+        var cast = new CastExpression(HandBuiltModel.Node(), copied("b"), motor, [new ConversionFunction(toMotor, u.F.Engine, motor)], motor) { IsConditional = true };
+        var read = OwnedSlotFragments.Access(copied("r"), u.F.Rpm);
+        var measured = new CastExpression(HandBuiltModel.Node(), read, speed, [new ConversionFunction(toSpeed, u.F.Int32, speed)], speed) { IsConditional = true };
+
+        var made = u.At(cast);
+
+        Assert.Equal([["b:LiveView"], ["tmp:Read"], ["tmp:LiveView"]], made.Select(UsesFragments.Uses));
+        Assert.Equal(new Place(cast), Assert.Single(made[^1].Starts));
+        Assert.Equal([["r:LiveView"]], u.At(measured).Select(UsesFragments.Uses));
+    }
+
+    [Fact]
     public void AConversionWithNoFunctionIsItsOperand()
     {
         var widened = new ImplicitConversionExpression(HandBuiltModel.Node(), UsesFragments.Ref(u.Local("d", u.F.Dog)), u.F.Animal, []);
 
+        var copied = new ImplicitConversionExpression(
+            HandBuiltModel.Node(), new CloneExpression(HandBuiltModel.Node(), UsesFragments.Ref(u.Local("b", u.F.Dog, Holder.Borrowed))), u.F.Animal, []);
+
         Assert.Equal("Places d", u.Stood(widened));
         Assert.Empty(u.At(widened));
+        Assert.Empty(u.At(copied));
+        _ = Assert.Single(u.Operand(copied).First);
     }
 
     [Fact]
@@ -99,8 +127,13 @@ public sealed class UsesTableCopyRowsTests
         var passed = new ImplicitConversionExpression(HandBuiltModel.Node(), UsesFragments.Ref(u.Local("f", u.F.Engine)), u.Top, []);
         var sink = UsesFragments.Call(u.Method(null, "Sink", u.F.Int32, ThisTier.None, Static with { IsClrProjected = true }, new Parameter("p", u.Top)), null, passed);
 
+        var tested = new CastExpression(HandBuiltModel.Node(), UsesFragments.Ref(u.Local("t", u.F.Engine)), u.Top, [], u.Top) { IsConditional = true };
+
         Assert.Equal([RowReason.Shared], UsesFragments.Refused(u.At(shared)));
         Assert.Equal("Nothing", u.Stood(shared));
+        Assert.Equal([RowReason.Shared], UsesFragments.Refused(u.At(tested)));
+        Assert.Equal(["t:Read"], UsesFragments.Uses(u.At(tested)));
+        Assert.Equal("Nothing", u.Stood(tested));
         Assert.Empty(u.At(passed, sink));
         Assert.Equal(["f:Move"], UsesFragments.Uses(u.At(sink)));
     }

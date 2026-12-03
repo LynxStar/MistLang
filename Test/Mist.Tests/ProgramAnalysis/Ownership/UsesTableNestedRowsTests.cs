@@ -189,6 +189,23 @@ public sealed class UsesTableNestedRowsTests
     }
 
     [Fact]
+    public void AStructFieldAMemberOnlyReadsInPlaceUnderTheAsyncFunctorIsLentToTheTaskAsAView()
+    {
+        var peek = n.Method(u.Meter, "Peek", u.F.Int32, NestedFragments.Level(ThisTier.ReadonlyRef));
+        var outer = n.Static("Outer", u.F.Int32, MemberSignature.Nothing, new Parameter("n", u.F.Int32));
+        var viewed = OwnedSlotFragments.Access(UsesFragments.Ref(g), u.Stats);
+        var lifted = new AsyncExpression(HandBuiltModel.Node(), UsesFragments.Call(outer, null, UsesFragments.Call(peek, viewed)), u.Pending, isLift: true);
+
+        var held = Assert.Single(n.At(lifted, HandBuiltModel.Block(LendFragments.Declare(t, lifted))));
+        var lent = Assert.Single(held.Uses);
+
+        Assert.Equal(("g.Stats", UseAction.LiveView), (UsesFragments.Name(lent.Place), lent.Action));
+        Assert.Same(t, lent.Until);
+        Assert.Same(viewed, lent.At);
+        Assert.Empty(held.Refused);
+    }
+
+    [Fact]
     public void ANameAPatternUnderTheAsyncFunctorBindsIsTheTasksOwnAndBindingItFromAnEnclosingValueIsNoLeaseArgument()
     {
         var f = u.Local("f", u.F.Engine, Holder.Frozen);

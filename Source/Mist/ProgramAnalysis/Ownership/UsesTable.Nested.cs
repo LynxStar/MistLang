@@ -54,7 +54,7 @@ internal static partial class UsesTable
 
             foreach(var use in Of(step, view).SelectMany(made => made.Uses).Where(use => IsEnclosing(use.Place, view) && !IsDeclaredIn(inside, use.Place, view)))
             {
-                var lent = InPlace(use) ? use with { Action = use.Action == UseAction.Read ? UseAction.LiveView : UseAction.Borrow } : use;
+                var lent = InPlace(use) ? use with { Action = RunOn(use.Action == UseAction.Write, pending: true) } : use;
 
                 if(OwnershipTable.Granted(lent.Action) is null || (nested && lent.Until is not null))
                 {

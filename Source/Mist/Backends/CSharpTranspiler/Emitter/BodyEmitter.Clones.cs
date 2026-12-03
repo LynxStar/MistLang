@@ -1,0 +1,31 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Model.Expressions;
+
+namespace Mist.Backends.CSharpTranspiler.Emitter;
+
+internal static partial class BodyEmitter
+{
+    private static void EmitClone(CloneExpression clone, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        switch(clone)
+        {
+            case { CopiesOwnedFields: true } copy:
+                StructCopyEmitter.EmitExpression(copy, writer, diagnostics);
+                break;
+
+            case { IsLifted: true } lifted:
+                writer.Append(LiftedCloneEmitter.Render(lifted, diagnostics));
+                break;
+
+            case { } itself when IntrinsicCalls.ClonesAsItself(itself.Source.Type):
+                EmitExpression(itself.Source, writer, diagnostics);
+                break;
+
+            default:
+                EmitSubExpression(clone.Source, PrefixPrecedence, writer, diagnostics);
+                writer.Append(".Clone()");
+                break;
+        }
+    }
+}

@@ -1,0 +1,127 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Backends.CSharpTranspiler.Lowering;
+
+internal static partial class DropInsertion
+{
+    public static bool SynthesizesDrop(IMistType type)
+    {
+        return !Declares(type) && Definition(type) is ConcreteType concrete && DropSynthesis.Synthesizes(concrete);
+    }
+
+    /// <summary>
+    /// The modifier of a class's own <c>Drop</c>. Every other member of a class hierarchy dispatches on the declared type
+    /// (class-inheritance Requirement 6), but a value held in a slot typed as its base must still release every droppable
+    /// field of its runtime type exactly once, so the drops of a hierarchy that has more than one dispatch on the receiver:
+    /// the topmost is virtual (an empty one where only a subclass has fields to release), and each below it overrides and
+    /// ends with its base's.
+    /// </summary>
+    public static string DropModifier(ConcreteType type)
+    {
+        if(type is not ClassType)
+        {
+            return "";
+        }
+
+        if(InheritedDrop(type) is { } inherited)
+        {
+            return Extended(inherited) ? "override " : "new ";
+        }
+
+        return !type.IsSealed && Extended(type) ? "virtual " : "";
+    }
+
+    public static ConcreteType? UnsharedDrop(ConcreteType type)
+    {
+        return type is ClassType && OwnsDrop(type) && InheritedDrop(type) is { } inherited && (ReturnsValue(type) || ReturnsValue(inherited)) ? inherited : null;
+    }
+
+    public static bool ChainsBaseDrop(Method method)
+    {
+        return method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: ClassType declaring } && InheritedDrop(declaring) is not null;
+    }
+
+    private static bool Extended(ConcreteType type)
+    {
+        var seen = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
+        var pending = new Stack<ConcreteType>(CloneDemand.SubclassesOf(type));
+
+        while(pending.TryPop(out var subclass))
+        {
+            if(!seen.Add(subclass))
+            {
+                continue;
+            }
+
+            if(OwnsDrop(subclass))
+            {
+                return true;
+            }
+
+            foreach(var deeper in CloneDemand.SubclassesOf(subclass))
+            {
+                pending.Push(deeper);
+            }
+        }
+
+        return false;
+    }
+
+    private static bool OwnsDrop(ConcreteType type)
+    {
+        return Declares(type) || DropSynthesis.Synthesizes(type);
+    }
+
+    private static bool ReturnsValue(ConcreteType type)
+    {
+        return type.MethodsList.Find(method => method.Name == "Drop" && method.ParametersList.Count == 0) is { } drop && !OptionalUnion.IsVoid(drop.ReturnType);
+    }
+
+    public static List<Field> DroppableFields(ConcreteType type)
+    {
+        return type.FieldsList.Where(field => !field.Modifiers.IsStatic && Droppable(field.Type)).ToList();
+    }
+
+    public static List<InstanceStorage> DroppableStorage(ConcreteType type)
+    {
+        return [.. InstanceStorage.Of(type).Where(slot => Droppable(slot.Type)).OrderBy(slot => slot.DeclarationNode?.Span.Start ?? int.MaxValue)];
+    }
+
+    public static string StorageDrop(InstanceStorage slot)
+    {
+        return slot.Field is { } field ? FieldDrop(field) : SlotDrop($"this.{BackingStorage.Slot(slot)}", slot.Type);
+    }
+
+    private static bool Droppable(IMistType type)
+    {
+        return ExitAction(type) is not null || IsDroppableParameter(type) || IsOwnedParameter(type);
+    }
+
+    public static bool IsDroppableParameter(IMistType type)
+    {
+        return type is TypeParameter parameter
+            && parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint
+            {
+                Kind: TypeParameterConstraintKind.Linear
+                    or TypeParameterConstraintKind.Affine
+                    or TypeParameterConstraintKind.Relevant,
+            });
+    }
+
+    public static string FieldDrop(Field field)
+    {
+        return SlotDrop($"this.{IdentifierSpelling.Of(field.Name)}", field.Type);
+    }
+
+    private static string SlotDrop(string held, IMistType type)
+    {
+        return $"{DropChain(held, type)};";
+    }
+}

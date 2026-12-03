@@ -202,6 +202,12 @@ internal static class LifetimeLowering
         }
     }
 
+    public static string Release(string value)
+    {
+        used = true;
+        return $"MistOwnership.Released({value})";
+    }
+
     public static string? Captured(Expression receiver)
     {
         return receivers is not null && receivers.Remove(receiver, out var name) ? name : null;
@@ -264,6 +270,18 @@ internal static class LifetimeLowering
             {
                 writer.WriteLine("present = value;");
                 writer.WriteLine("return value;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static void Released<T>(T value)");
+            using(writer.Block())
+            {
+                writer.WriteLine("var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;");
+                writer.WriteLine("if (value is not null && value.GetType().GetMethod(\"Drop\", flags, System.Type.EmptyTypes) is { } drop)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("_ = drop.Invoke(value, System.Reflection.BindingFlags.DoNotWrapExceptions, null, null, null);");
+                }
             }
         }
     }

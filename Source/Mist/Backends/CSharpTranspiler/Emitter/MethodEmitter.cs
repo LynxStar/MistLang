@@ -27,8 +27,10 @@ internal static class MethodEmitter
         }
 
         var fills = NativeSlotFills.Fills(method);
+        var drop = OwnDrop(method, owner);
         var modifiers = MemberModifierEmitter.Emit(method.Modifiers, emitReadonly, fills)
             + (!fills && HidesObjectToString(method) ? "new " : "")
+            + (drop is not null ? DropInsertion.DropModifier(drop) : "")
             + (AsyncPromotion.EmitsAsync(method) ? "async " : "");
 
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
@@ -36,11 +38,32 @@ internal static class MethodEmitter
         ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true, overriding: fills);
         using(writer.Block())
         {
-            if(method.Body is not null)
+            if(method.Body is not null && drop is not null && DropInsertion.ChainsBaseDrop(method))
+            {
+                writer.WriteLine("try");
+                using(writer.Block())
+                {
+                    BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner);
+                }
+
+                writer.WriteLine("finally");
+                using(writer.Block())
+                {
+                    writer.WriteLine("base.Drop();");
+                }
+            }
+            else if(method.Body is not null)
             {
                 BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner);
             }
         }
+    }
+
+    private static ClassType? OwnDrop(Method method, MemberType? owner)
+    {
+        return method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: ClassType declaring } && (owner is null || ReferenceEquals(owner, declaring))
+            ? declaring
+            : null;
     }
 
     private static bool HidesObjectToString(Method method)

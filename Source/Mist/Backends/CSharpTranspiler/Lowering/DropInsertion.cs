@@ -24,7 +24,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// occupies rather than counting references.
 /// </para>
 /// </summary>
-internal static class DropInsertion
+internal static partial class DropInsertion
 {
     /// <summary>
     /// What a value calls on the way out, or null for one with nothing to release. A CLR type reaches
@@ -43,7 +43,26 @@ internal static class DropInsertion
             return "Dispose";
         }
 
-        return Declares(type) || SynthesizesDrop(type) ? "Drop" : null;
+        return Declares(type) || SynthesizesDrop(type) || InheritedDrop(type) is not null ? "Drop" : null;
+    }
+
+    private static bool IsOwnedParameter(IMistType type)
+    {
+        return type is TypeParameter parameter
+            && parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Owned });
+    }
+
+    public static ConcreteType? InheritedDrop(IMistType type)
+    {
+        for(var current = (Definition(type) as ConcreteType)?.BaseType; current is not null; current = (Definition(current) as ConcreteType)?.BaseType)
+        {
+            if(Definition(current) is ConcreteType concrete && (Declares(concrete) || SynthesizesDrop(concrete)))
+            {
+                return concrete;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -61,6 +80,11 @@ internal static class DropInsertion
         if(ResultDropEmitter.Release(receiver, type) is { } structural)
         {
             return structural;
+        }
+
+        if(IsDroppableParameter(type) || IsOwnedParameter(type))
+        {
+            return LifetimeLowering.Release(receiver);
         }
 
         if(ExitAction(type) is not { } action)
@@ -103,59 +127,6 @@ internal static class DropInsertion
         return index >= 0 && index < constructed.TypeArguments.Count
             ? constructed.TypeArguments[index]
             : declared
-            ;
-    }
-
-    /// <summary>
-    /// Whether a container gets a drop it never declared, built from the fields that have one. A type
-    /// under an obligation cannot honour it without releasing what it holds, so a linear container of
-    /// linear handles must drop them; the author writing no Drop is not declining, there being nothing
-    /// to write that the fields do not already say.
-    /// </summary>
-    public static bool SynthesizesDrop(IMistType type)
-    {
-        return !Declares(type)
-            && DropsAtScopeExit(type)
-            && Definition(type) is ConcreteType concrete
-            && DroppableFields(concrete).Count > 0
-            ;
-    }
-
-    /// <summary>
-    /// The instance fields a synthesized drop releases, in DECLARATION order -- the reverse of the
-    /// order locals drop in, because these are parts of one value rather than a sequence of bindings
-    /// and the declaration is the only order they have.
-    /// </summary>
-    public static List<Field> DroppableFields(ConcreteType type)
-    {
-        return type.FieldsList
-            .Where(field => !field.Modifiers.IsStatic
-                && (ExitAction(field.Type) is not null || IsDroppableParameter(field.Type)))
-            .ToList();
-    }
-
-    public static bool IsDroppableParameter(IMistType type)
-    {
-        return type is TypeParameter parameter
-            && parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint
-            {
-                Kind: TypeParameterConstraintKind.Linear
-                    or TypeParameterConstraintKind.Affine
-                    or TypeParameterConstraintKind.Relevant,
-            });
-    }
-
-    /// <summary>
-    /// A generic field goes through <c>dynamic</c>, which is the cost of a discipline constraint
-    /// carrying no member: nothing in the emitted C# says a T has a Drop, so nothing but the runtime
-    /// can find it.
-    /// </summary>
-    public static string FieldDrop(Field field)
-    {
-        // A held discipline-constrained value excludes absence without a corresponding C# generic constraint.
-        return IsDroppableParameter(field.Type)
-            ? $"((dynamic)this.{IdentifierSpelling.Of(field.Name)}!).Drop();"
-            : $"{DropChain($"this.{IdentifierSpelling.Of(field.Name)}", field.Type)};"
             ;
     }
 

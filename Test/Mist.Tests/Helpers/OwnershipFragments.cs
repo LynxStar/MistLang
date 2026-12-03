@@ -52,7 +52,6 @@ internal sealed class OwnershipFragments
             or "ref-struct-as-type-argument" or "ref-struct-field-in-class" or "affine-field-in-relevant-container"
             or "linear-field-in-unrestricted-container" or "linear-field-in-affine-container"
             or "task-field-in-unrestricted-container" or "unconstrained-type-parameter-field-in-linear-container"
-            or "owned-binding-of-linear-type"
             || name.Contains("-argument-closing-", StringComparison.Ordinal) || name.Contains("-argument-reaching-", StringComparison.Ordinal))
         {
             return OwnershipDeclarations.Analyze(name);

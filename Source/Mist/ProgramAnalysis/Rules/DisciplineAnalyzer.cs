@@ -3,9 +3,7 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
-using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -42,29 +40,6 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
         }
 
         ClosedContainment.Judge(context);
-
-        foreach(var node in context.Nodes)
-        {
-            if(node is LocalDeclarationStatement { Local: { Ownership: OwnershipKind.Owned } local, Initializer: { } initializer }
-                && OwnedTypes.Substructural(local.Type) is not SubstructuralDiscipline.None and var discipline)
-            {
-                context.Report(
-                    ProgramAnalysisDiagnostics.OwnedSubstructuralBinding, initializer.Node, [initializer],
-                    new NameValue(local.Name), new EnumValue(Display(discipline)), DiagnosticSnapshot.Type(local.Type));
-            }
-
-            var element = node switch
-            {
-                ArrayLiteralExpression literal => literal.ElementType,
-                ArrayCreationExpression creation => creation.ElementType,
-                _ => null,
-            };
-
-            if(element is not null && ArrayRefuses(element) is { } held && node is Expression array)
-            {
-                context.Report(ProgramAnalysisDiagnostics.ArrayElementDiscipline, array.Node, [array], new EnumValue(Display(held)), DiagnosticSnapshot.Type(element));
-            }
-        }
     }
 
     internal static bool StaticOwned(Field field, CloneDerivation clones)
@@ -81,12 +56,6 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
                 context.Report(ProgramAnalysisDiagnostics.StaticOwnedField, at, [], new NameValue(field.Name), DiagnosticSnapshot.Type(declaring, declaring.Name));
             }
         }
-    }
-
-    internal static SubstructuralDiscipline? ArrayRefuses(IMistType element)
-    {
-        var held = element is TypeParameter parameter ? Constrained(parameter) : OwnedTypes.Substructural(element);
-        return held is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine && !RefStructs.Is(element) ? held : null;
     }
 
     internal static ClassType? ObligationDiffers(ClassType derived, IMistType? parent)

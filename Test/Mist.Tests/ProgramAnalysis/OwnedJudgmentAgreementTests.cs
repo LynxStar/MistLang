@@ -1,4 +1,6 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -82,5 +84,53 @@ public sealed class OwnedJudgmentAgreementTests
 
         Assert.Equal(declared, OwnedTypes.DisciplineOf(type));
         Assert.Equal(undropped, OwnedTypes.UndroppedTuple(type));
+    }
+
+    [Theory]
+    [InlineData("engine", true)]
+    [InlineData("unmodified-subclass", true)]
+    [InlineData("newtype-of-engine", true)]
+    [InlineData("token", true)]
+    [InlineData("int", true)]
+    [InlineData("string", true)]
+    [InlineData("optional-int", true)]
+    [InlineData("optional-engine", true)]
+    [InlineData("optional-token", true)]
+    [InlineData("owned-parameter", true)]
+    [InlineData("error", true)]
+    [InlineData("spread-of-engine", true)]
+    [InlineData("list", false)]
+    [InlineData("optional-list", false)]
+    [InlineData("int-and-list", false)]
+    [InlineData("function", false)]
+    [InlineData("array", false)]
+    [InlineData("unconstrained-parameter", false)]
+    [InlineData("relevant-parameter", false)]
+    [InlineData("shelf-parameter", false)]
+    public void TheFieldRuleAgreesWithHoldability(string shape, bool holdable)
+    {
+        var type = s.Of(shape);
+
+        Assert.Equal(holdable, OwnedFieldTypes.WhyRefused(type, s.Clones) is null);
+    }
+
+    [Theory]
+    [InlineData("optional-engine")]
+    [InlineData("optional-int")]
+    public void AnOptionalOfAnUndisciplinedTypeHasNoTransferDiscipline(string shape)
+    {
+        Assert.Equal(SubstructuralDiscipline.None, ResultTransfers.Discipline(s.Of(shape)));
+    }
+
+    [Theory]
+    [InlineData("int-and-token", SubstructuralDiscipline.Linear, true)]
+    [InlineData("int-and-relevant", SubstructuralDiscipline.Relevant, true)]
+    [InlineData("optional-int-and-token", SubstructuralDiscipline.Linear, true)]
+    [InlineData("engine-tuple", SubstructuralDiscipline.None, false)]
+    public void TheTransferDisciplineDiffersForAnUndroppedTuple(string shape, SubstructuralDiscipline declared, bool undropped)
+    {
+        var type = s.Of(shape);
+
+        Assert.Equal(undropped, ResultTransfers.Discipline(type) != declared);
     }
 }

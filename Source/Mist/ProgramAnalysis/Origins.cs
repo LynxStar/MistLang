@@ -111,6 +111,7 @@ internal sealed partial class Origins
             TypeReferenceExpression or NamespaceReferenceExpression or MethodGroupExpression
                 or MethodReferenceExpression or FunctionReferenceExpression => Origin.External,
             InvocationExpression call when ReturnsOwned(call) => OfOwnedReturn(call),
+            InvocationExpression { Method: { } called } when IsVerifiedClone(called) => Origin.Own,
             InvocationExpression call when ResultTransfers.Payloads(call.Type).Count > 0
                 => IsUnchangeable(call.Type) || ResultTransfers.Discipline(call.Type) != SubstructuralDiscipline.None ? Origin.Own : Origin.External,
             InvocationExpression { Signature.Modifiers.IsRef: true } or IndexExpression { Indexer.Modifiers.IsRef: true }
@@ -355,6 +356,14 @@ internal sealed partial class Origins
         return method.Modifiers.IsOwned || method.ReturnOwnership == OwnershipKind.Owned;
     }
 
+    // A verified Fresh Clone() result is the scope's own, as a construction is (ownership-v3 Requirement 6.4). Only a
+    // derived Clone() is verified here: an ordinary type's written one is trusted by CloneCalls on the strength of the
+    // freshness rule of Requirement 6.2, which nothing reports yet (MIST0543).
+    private static bool IsVerifiedClone(Method method)
+    {
+        return CloneCalls.IsTrusted(method) && (method.SourceDeclaration ?? method).IsDerivedClone;
+    }
+
     private Origin OfOwnedReturn(InvocationExpression call)
     {
         if(call.Method is not { DeclaredThisTier: ThisTier.Owned, Modifiers.IsStatic: false })
@@ -371,7 +380,7 @@ internal sealed partial class Origins
         {
             null => Origin.Own,
             { DeclaredThisTier: ThisTier.Owned } method when ReturnsOwned(method) => Of(operand),
-            { } method when ReturnsOwned(method) => Origin.Own,
+            { } method when ReturnsOwned(method) || IsVerifiedClone(method) => Origin.Own,
             _ => Origin.External,
         };
     }
@@ -386,7 +395,7 @@ internal sealed partial class Origins
         return PurityJudge.CloneOf(clone.Type) switch
         {
             { DeclaredThisTier: ThisTier.Owned } method when ReturnsOwned(method) => Of(clone.Source),
-            { } method when ReturnsOwned(method) => Origin.Own,
+            { } method when ReturnsOwned(method) || IsVerifiedClone(method) => Origin.Own,
             _ => Origin.External,
         };
     }

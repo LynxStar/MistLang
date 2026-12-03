@@ -16,6 +16,10 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// Requirement 21.5). <see cref="Body"/> is the root that is the member's whole body, where its
 /// <see cref="Parameters"/> end: a chain argument and an initializer are roots too, and end none.
 /// <see cref="Order"/> is source order over the roots, which is what picks one reason among several.
+/// <see cref="Context"/> holds what context holds for the body under no name of its own, each as the root of
+/// its Place with the Tier it is held at: a context type the member reads and no <c>with</c> block of the body
+/// installs, as <c>Scope</c>, at the Tier the member's own signature gives that read; and a <c>with</c> block
+/// that names no binding and installs a Lease, at the Tier ownership-v3 Requirement 20.8 gives its scope.
 /// </summary>
 internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This, Func<object, object?> Taker, Signatures Signatures, CloneDerivation Clones)
 {
@@ -30,6 +34,8 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
     public Func<object, int> Order { get; init; } = _ => 0;
 
     public Func<LocalVariable, object?> DeclarationOf { get; init; } = _ => null;
+
+    public ImmutableArray<Installed> Context { get; init; } = [];
 
     public static BodyView Over(IReadOnlyList<object> roots, Func<LocalVariable, Holder> tierOf, Holder self, Signatures signatures, CloneDerivation clones)
     {

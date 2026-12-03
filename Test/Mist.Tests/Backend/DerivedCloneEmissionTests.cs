@@ -20,7 +20,7 @@ public sealed class DerivedCloneEmissionTests : ProgramModelProbe
             public int Size;
         }
 
-        public struct Margin
+        public owned struct Margin
         {
             public owned Style Rule;
             public int Inset;
@@ -34,7 +34,7 @@ public sealed class DerivedCloneEmissionTests : ProgramModelProbe
             public Style? Note;
         }
 
-        public class Animal
+        public owned class Animal
         {
             public owned Style Collar;
         }
@@ -44,7 +44,7 @@ public sealed class DerivedCloneEmissionTests : ProgramModelProbe
             public owned Style Leash;
         }
 
-        public class Holder<T>
+        public owned class Holder<T>
         {
             public owned T Item;
         }

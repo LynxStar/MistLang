@@ -72,8 +72,14 @@ public sealed class StructCopyEmissionTests
 
         add(type);
         var style = declared.Single(candidate => candidate.Name == "Style");
-        style.DerivedClone = new Method("Clone", style, [], DeclarationFragments.Public with { IsOwned = true }) { DeclaringType = style, IsDerivedClone = true };
+        style.DerivedClone = new Method("Clone", style, [], DeclarationFragments.Public) { DeclaringType = style, IsDerivedClone = true };
         style.MethodsList.Add(style.DerivedClone);
+        foreach(var inner in declared.Where(candidate => candidate.Name == "Mixed" && !ReferenceEquals(candidate, (type as ConstructedType)?.Definition ?? type)))
+        {
+            inner.DerivedClone = new Method("Clone", inner, [], DeclarationFragments.Public) { DeclaringType = inner, IsDerivedClone = true };
+            inner.MethodsList.Add(inner.DerivedClone);
+        }
+
         var source = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("shared", type));
         var copy = new CloneExpression(source.Node, source, copiesOwnedFields: true);
         var probe = new Method("Run", model.Type("Void"), [], DeclarationFragments.Public)
@@ -91,7 +97,7 @@ public sealed class StructCopyEmissionTests
             Assert.True(CloneDemand.Emits(style));
             foreach(var structure in declared.OfType<StructType>())
             {
-                Assert.True(CloneDemand.Constructs(structure));
+                Assert.True(structure.DerivedClone is null ? CloneDemand.Constructs(structure) : CloneDemand.Emits(structure));
                 var writer = new CSharpWriter();
                 StructCopyEmitter.Emit(structure, writer, diagnostics);
                 var emitted = writer.ToString();
@@ -99,13 +105,13 @@ public sealed class StructCopyEmissionTests
                 Assert.DoesNotContain("copy.Plain =", emitted);
                 if(structure.Name == "Wrapper<>")
                 {
-                    Assert.Contains("copy.Inner = __ConstructSlot(copy.Inner);", emitted);
+                    Assert.Contains("copy.Inner = __CloneSlot(copy.Inner);", emitted);
                 }
                 else if(structure.Name == "Wrapper")
                 {
                     Assert.Contains(shape == "nested-tuple"
-                        ? "copy.Inner = (copy.Inner.Item1.__CopyOwned(), copy.Inner.Item2);"
-                        : "copy.Inner = copy.Inner.__CopyOwned();", emitted);
+                        ? "copy.Inner = (copy.Inner.Item1.Clone(), copy.Inner.Item2);"
+                        : "copy.Inner = copy.Inner.Clone();", emitted);
                 }
                 else if(shape == "generic")
                 {

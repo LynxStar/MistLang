@@ -1157,6 +1157,59 @@ the two tables, the walk and the rows carry one:
   subpattern), and that root is the temporary's Place;
 - **a range index reads the count** the binder recorded for it, then calls the slicing member.
 
+**20. What the statement, pattern and nested rows asked.** None changes a criterion. Each is the
+reading the rows now hold:
+
+- **an expression that is a member's whole body is returned.** Where the member has a result, the
+  `End` of that root first makes the uses a `return` of it makes: a Move, a Lease name refused, a
+  `ref` result judged as a `ref` return is. Then its temporaries, its pattern names and the owned
+  parameters end. `Engine Take() => this.Inner;` is refused as `return this.Inner;` is;
+- **a temporary still lent where its full expression ends is refused there (12.5, 21.8).**
+  `var t = Use(new Gauge(1));` lends a temporary to a task that outlives the statement, and
+  nothing holds the temporary until the await. Naming it first is the program's fix. The same
+  holds for a Lease name bound to a field of a temporary, as `Make().Inner is Engine e` binds;
+- **a deconstruction from any Lease, `borrowed ref` among them, is the Lease form (10.5).** From
+  an owner each name owns its element, and inference never lowers one of them. An element
+  conversion runs before the tuple is moved;
+- **a `foreach`.** The loop variable is the first name of each round and ends last in it. The
+  collection's temporaries end where the loop exits, after the enumerator;
+- **a `with` exit** comes after the body block's own ends: its discarded tasks, then its locals,
+  then the exit. A temporary under the installed value that the scope did not take, as in
+  `with (Make().Inner) { }`, ends at the exit after the scope's Grant has ended;
+- **which `Drop()` members run at an End** is one lookup, for an End and for a `with` exit
+  alike: the type's own `Drop()`, or the one .NET disposes it by, or a base type's; failing those,
+  the drops of its fields in turn (drop-semantics Requirement 10.1 and 10.5). A union runs the
+  drop of each member it may hold and a tuple of each element (Requirement 19). A type parameter
+  constrained `owned` counts as having one that reads nothing known: a closing type may have a
+  `Drop()`, so a `with` scope that took such a value ends it and its holder stays Moved;
+- **a `Drop()`'s context reads are made at every End of a value of its type.** The walk keeps
+  where a Place may have been moved, not where it must have been, so a member that hands the
+  value on along every path is still charged those reads. This refuses more than the text asks
+  and never less;
+- **patterns.** A member read under a pattern that narrowed an owned union to a copy reads the
+  copy (19.1). A name of a Copyable_Value over an owned scrutinee is a Read and no Grant.
+  Requirement 10.4 also refuses a union member bound to one of its copyable constituents, an
+  owned slice, an owned indexer result, and the element names of a named tuple pattern over
+  owned elements. A name over a temporary owns it (10.2), so a later arm's test of that temporary
+  is refused where a guard let the first arm fail, exactly as after an `owned` pattern (10.3);
+- **a refinement's predicate is matched against the scrutinee of the test it runs under.** The
+  model gives each test its own predicate nodes: a node of a body stands at one position of it;
+- **every use under the `async` functor follows Requirement 12.3, at any depth of its operand.**
+  The whole operand runs inside the task, its arguments included. A Lease argument of a call
+  nested in it is held until the task is awaited; any other use of an enclosing owned local,
+  Lease or `this` is refused, whether or not the functor lifts. A struct field that a member runs
+  on in place is lent as 12.6 states;
+- **a local bound to a pending task (12.5)** is one whose whole initializer is a call, an async
+  block or any expression under the functor, where that task holds a Grant;
+- **a second installation of an installed value** is a Move, which the holder table refuses
+  (drop-semantics Requirement 5.9). A Lease declared from the installed value may be installed;
+- **a `with` scope that names no binding and installs a Lease** is held `frozen`, or
+  `readonly ref` where its source is, unless a read under it needs `borrowed` (20.8). The routine
+  that checks the body finds that, as it infers a local's Tier;
+- **a context read is matched by the call's own context types**, which the binder closed, so a
+  generic member's read of `T` finds the installation of the type `T` was closed to;
+- **what a local function needs of `this` is its level**, never a capture where it is declared.
+
 ## Where the rules live
 
 | Requirement | Stage | Notes |

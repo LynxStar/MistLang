@@ -377,11 +377,38 @@ public sealed class UsesTablePatternRowsTests
         var item = new ListPatternElement(p.Three(), false, u.F.Int32);
         var list = new ListPattern(HandBuiltModel.Node(), [item], u.Gauge) { Indexer = indexer, Count = count };
         var test = p.Is(UsesFragments.Ref(g), list);
-        var uncounted = new ListPattern(HandBuiltModel.Node(), [new ListPatternElement(p.Three(), false, u.F.Int32)], u.Gauge) { Indexer = indexer };
+        var lone = new ListPatternElement(p.Three(), false, u.F.Int32);
+        var uncounted = new ListPattern(HandBuiltModel.Node(), [lone], u.Gauge) { Indexer = indexer };
+        var alone = p.Is(UsesFragments.Ref(g), uncounted);
+
+        var called = u.At(lone, alone, FlowStepKind.Run);
 
         Assert.Equal(["g:LiveView"], UsesFragments.Uses(u.At(list, test, FlowStepKind.Run)));
         Assert.Equal(["g:Freeze"], UsesFragments.Uses(u.At(item, test, FlowStepKind.Run)));
-        Assert.Empty(u.At(uncounted, p.Is(UsesFragments.Ref(g), uncounted), FlowStepKind.Run));
+        Assert.Empty(u.At(uncounted, alone, FlowStepKind.Run));
+        Assert.Equal(["g:Freeze"], UsesFragments.Uses(called));
+        Assert.Empty(UsesFragments.Refused(called));
+    }
+
+    [Fact]
+    public void AnOwnedElementADeclaredIndexerYieldsStandsAtTheElementAndOneTheTargetReadsNamesNoPlace()
+    {
+        var v = On(u.V, u.Gauge, p.Three());
+        var item = new ListPatternElement(Members(u.Gauge, null, v), false, u.Gauge);
+        var count = u.Property(u.Gauge, "Count", u.F.Int32, ThisTier.ReadonlyRef);
+        var list = new ListPattern(HandBuiltModel.Node(), [item], u.Gauge) { Indexer = u.Indexer(u.Gauge, ThisTier.Frozen), Count = count };
+        var test = p.Is(UsesFragments.Ref(g), list);
+        var supplied = new ListPatternElement(Members(u.Gauge, null, On(u.V, u.Gauge, p.Three())), false, u.Gauge);
+        var unrecorded = p.Is(UsesFragments.Ref(g), new ListPattern(HandBuiltModel.Node(), [supplied], u.Gauge));
+
+        var stands = u.Operand(item, test);
+        var read = u.At(v, test, FlowStepKind.Run);
+
+        Assert.Equal((StandsAs.Temporary, new Place(item)), (stands.As, Assert.Single(stands.Places)));
+        Assert.Equal(new Place(item), Assert.Single(u.At(item, test, FlowStepKind.Run)[^1].Starts));
+        Assert.Equal(["tmp.V:Read"], UsesFragments.Uses(read));
+        Assert.Same(item, Assert.Single(Assert.Single(read).Uses).Place.Root);
+        Assert.Empty(u.Operand(supplied, unrecorded).Places);
     }
 
     [Fact]

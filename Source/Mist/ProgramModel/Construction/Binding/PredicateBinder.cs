@@ -15,9 +15,8 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// parameter's `where`, a parameter's `where` -- ONCE, onto the model, before any body is bound.
 /// A predicate is written in one place and read from many: every assignment into the alias, every
 /// index into an array, every `is` against it. Bound here it is one pattern that every reader asking
-/// what the type admits shares, and the one binding that complains of a malformed predicate. An `is`
-/// runs the predicate at its own position in a body, so it binds its own nodes, in the scope recorded
-/// as <see cref="RefinedType.PredicateScope"/>.
+/// what the type admits shares, and the one binding that complains of a malformed predicate. For the
+/// nodes an `is` carries, see <see cref="PatternBinder.PredicateOfTest"/>.
 /// </summary>
 internal static class PredicateBinder
 {

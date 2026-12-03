@@ -5,7 +5,9 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -101,10 +103,64 @@ public sealed class RefinedTypePatternBindingTests
         Assert.NotSame(small.Predicate, first.Refinement);
     }
 
-    private static RefinedType Declare(BindingFragments f, string name, IMistType refines, AndPatternNode predicate)
+    [Fact]
+    public void ATestsPredicate_NamesWhatTheDeclarationsScopeNames()
+    {
+        var f = new BindingFragments();
+        var days = DeclareWeekend(f);
+
+        var test = Test(f, "Weekend", days);
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Same(days, Assert.IsType<ComparisonPattern>(test.Refinement).Bound.Type);
+    }
+
+    [Fact]
+    public void ATestsOwnBindingOfThePredicate_RecordsNoNamingTheDeclarationRecorded()
+    {
+        var f = new BindingFragments();
+        var days = DeclareWeekend(f);
+
+        _ = Test(f, "Weekend", days);
+        _ = Test(f, "Weekend", days);
+
+        Assert.Same(days, Assert.Single(f.Built.Model.TypeNamings.Namings, naming => naming.Named is EnumType).Named);
+    }
+
+    private static EnumType DeclareWeekend(BindingFragments f)
+    {
+        var home = new FileScope(new ProgramScope(f.Built.Model), f.Built.Model, f.Diagnostics);
+        var days = Days("Home");
+        home.DeclareTopLevelType("Days", days);
+        f.Types.DeclareTopLevelType("Days", Days("Elsewhere"));
+        _ = Declare(f, "Weekend", days, new AndPatternNode { Left = Variant("Days", "Saturday") }, home);
+        return days;
+    }
+
+    private static EnumType Days(string declaredIn)
+    {
+        var days = new EnumType("Days", declaredIn, null, null, null);
+        days.MembersList.Add(new EnumMember("Saturday", false, null));
+        return days;
+    }
+
+    private static DirectPatternUnaryPatternNode Variant(string type, string name)
+    {
+        var primary = BindingFragments.At<BareTypePatternPrimaryPatternNode>();
+        primary.Type = new TypeReferenceNode
+        {
+            First = new NamedSingleTypeRefSingleTypeRefNode
+            {
+                Name = new QualifiedIdentifierNode { IDENTIFIER = BindingFragments.Token(type), IDENTIFIERs = [BindingFragments.Token(name)] },
+            },
+        };
+        return new DirectPatternUnaryPatternNode { Primary = primary };
+    }
+
+    private static RefinedType Declare(BindingFragments f, string name, IMistType refines, AndPatternNode predicate, Scope? declaredIn = null)
     {
         var refined = new RefinedType(refines, new SimpleRefinementPredicateRefinementPredicateNode { Predicate = predicate }, name);
-        _ = f.Built.Model.RegisterType(new TypeAlias(name, "Probe", f.Types, null, new TypeAliasDeclarationNode()) { AliasedType = refined });
+        _ = f.Built.Model.RegisterType(new TypeAlias(name, "Probe", declaredIn ?? f.Types, null, new TypeAliasDeclarationNode()) { AliasedType = refined });
         f.Types.DeclareTopLevelType(name, refined);
         PredicateBinder.BindAll(f.Built.Model, f.Builder);
         return refined;

@@ -64,8 +64,8 @@ internal sealed class RefinedType : MistType, IRefinedType
     }
 
     /// <summary>
-    /// The scope the declaration's predicate was bound in. A test of the type binds the predicate again there,
-    /// so that the nodes under each test stand at that one position of its body and at no other.
+    /// The scope the declaration's predicate was bound in; see
+    /// <see cref="Construction.Binding.Expressions.PatternBinder.PredicateOfTest"/>.
     /// </summary>
     internal Scope? PredicateScope
     {

@@ -1,0 +1,78 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Backends.CSharpTranspiler.Emitter;
+
+/// <summary>
+/// A union carrier's own release, which asks the tag which member it holds and releases that one as the
+/// member would be released alone. The carrier's <c>Drop</c> releases every member that has a drop, as a
+/// <c>with</c> block and a container's drop do; <see cref="ScopeExit"/> is the narrower release a scope's
+/// end owes, which leaves an affine member to be forgotten.
+/// </summary>
+internal static class UnionDropEmitter
+{
+    public const string ScopeExit = "DropAtScopeExit";
+
+    public const string AwaitAtScopeExit = "AwaitAtScopeExit";
+
+    public static UnionType? Carrier(IMistType type)
+    {
+        return UnionMembers.Union(TypeNameEmitter.Closed(type)) is { } union && !OptionalUnion.IsOptional(union)
+            && union.Constituents.Any(member => DropInsertion.ExitAction(member) is not null || TaskResult.IsTask(member))
+            ? union
+            : null;
+    }
+
+    public static bool NarrowsAtScopeExit(UnionType union)
+    {
+        return union.Constituents.Any(member => DropInsertion.ExitAction(member) is not null && !DropInsertion.DropsAtScopeExit(member));
+    }
+
+    public static void Emit(UnionType union, CSharpWriter writer)
+    {
+        if(Carrier(union) is null)
+        {
+            return;
+        }
+
+        EmitRelease("Drop", union, member => true, writer);
+
+        if(NarrowsAtScopeExit(union))
+        {
+            EmitRelease(ScopeExit, union, DropInsertion.DropsAtScopeExit, writer);
+        }
+
+        if(union.Constituents.Any(TaskResult.IsTask))
+        {
+            EmitRelease(AwaitAtScopeExit, union, DropInsertion.DropsAtScopeExit, writer, awaits: true);
+        }
+    }
+
+    private static void EmitRelease(string name, UnionType union, Func<IMistType, bool> releases, CSharpWriter writer, bool awaits = false)
+    {
+        writer.WriteBlankLine();
+        writer.WriteLine(awaits ? $"public async System.Threading.Tasks.ValueTask {name}()" : $"public void {name}()");
+
+        using(writer.Block())
+        {
+            for(var i = 0; i < union.Constituents.Count; i++)
+            {
+                var member = union.Constituents[i];
+                var task = TaskResult.IsTask(member);
+                if((DropInsertion.ExitAction(member) is null && !task) || !releases(member))
+                {
+                    continue;
+                }
+
+                var value = $"(({TypeNameEmitter.Emit(member)})_value)";
+                writer.WriteLine($"if (_tag == {i + 1})");
+                using(writer.Block())
+                {
+                    writer.WriteLine(task ? TaskReleases.Completion(value, member, blocking: !awaits) : $"{DropInsertion.DropChain(value, member)};");
+                }
+            }
+        }
+    }
+}

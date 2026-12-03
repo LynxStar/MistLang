@@ -101,12 +101,13 @@ internal static partial class DropInsertion
 
     private static bool Droppable(IMistType type)
     {
-        return ExitAction(type) is not null || IsDroppableParameter(type) || IsOwnedParameter(type);
+        return ExitAction(type) is not null || IsDroppableParameter(type) || IsOwnedParameter(type) || TaskResult.Awaits(type)
+            || (Collapsed(type) is { } one && Droppable(one));
     }
 
     public static bool IsDroppableParameter(IMistType type)
     {
-        return type is TypeParameter parameter
+        return (type as TypeParameter ?? Optional(type) as TypeParameter) is { } parameter
             && parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint
             {
                 Kind: TypeParameterConstraintKind.Linear
@@ -122,6 +123,14 @@ internal static partial class DropInsertion
 
     private static string SlotDrop(string held, IMistType type)
     {
+        if(TaskResult.Awaits(type) && UnionDropEmitter.Carrier(type) is null)
+        {
+            var present = BodyEmitter.TemporaryName();
+            return TaskResult.IsTask(type)
+                ? $"if ({held} is {{ }} {present}) {{ {TaskReleases.Completion(present, type, blocking: true)} }}"
+                : TaskReleases.Completion(held, type, blocking: true);
+        }
+
         return $"{DropChain(held, type)};";
     }
 }

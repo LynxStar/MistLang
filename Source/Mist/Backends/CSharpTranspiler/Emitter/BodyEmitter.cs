@@ -333,12 +333,7 @@ internal static partial class BodyEmitter
 
     private static string Released(string name, IMistType type)
     {
-        if(!DropInsertion.IsAwaitable(type))
-        {
-            return $"{DropInsertion.DropChain(name, type)};";
-        }
-
-        return blockingAwaits ? $"{name}.GetAwaiter().GetResult();" : $"await {name};";
+        return DropInsertion.EndChain(name, type, blockingAwaits);
     }
 
     private static IReadOnlyList<Statement> Remainder(IReadOnlyList<Statement> statements, int from)
@@ -728,7 +723,7 @@ internal static partial class BodyEmitter
                     EmitGuarded(flag, $"{DropInsertion.DropChain(bound, withBlock.Value.Type)};", writer);
                 }
             }
-            else if(!(plan.Ownership?.IsView(withBlock.Value) ?? LifetimeOwners.IsView(withBlock.Value)) && DropInsertion.ExitAction(withBlock.Value.Type) is not null)
+            else if(!(plan.Ownership?.IsView(withBlock.Value) ?? LifetimeOwners.IsView(withBlock.Value)) && DropInsertion.ReleasesInstalled(withBlock.Value.Type))
             {
                 writer.WriteLine($"{DropInsertion.DropChain(bound, withBlock.Value.Type)};");
             }

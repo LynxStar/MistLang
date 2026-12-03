@@ -33,9 +33,19 @@ internal static partial class DropInsertion
     /// </summary>
     public static string? ExitAction(IMistType type)
     {
-        if(ResultDropEmitter.Needed(type))
+        if(Collapsed(type) is { } one)
+        {
+            return ExitAction(one);
+        }
+
+        if(ResultDropEmitter.Needed(type) || UnionDropEmitter.Carrier(type) is not null)
         {
             return "Drop";
+        }
+
+        if(Optional(type) is { } inner)
+        {
+            return ExitAction(inner);
         }
 
         if(Definition(type) is ConcreteType { IsDisposableDrop: true })
@@ -46,9 +56,14 @@ internal static partial class DropInsertion
         return Declares(type) || SynthesizesDrop(type) || InheritedDrop(type) is not null ? "Drop" : null;
     }
 
+    public static bool ReleasesInstalled(IMistType type)
+    {
+        return ExitAction(type) is not null || IsDroppableParameter(type) || IsOwnedParameter(type);
+    }
+
     private static bool IsOwnedParameter(IMistType type)
     {
-        return type is TypeParameter parameter
+        return (type as TypeParameter ?? Optional(type) as TypeParameter) is { } parameter
             && parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Owned });
     }
 
@@ -65,6 +80,11 @@ internal static partial class DropInsertion
         return null;
     }
 
+    public static string EndChain(string value, IMistType type, bool blocking)
+    {
+        return TaskResult.Awaits(type) ? TaskReleases.Completion(value, type, blocking) : $"{ScopeExitChain(value, type)};";
+    }
+
     /// <summary>
     /// The full release of a value: its own drop, and then the drop of whatever that returned, for as
     /// long as the results keep being droppable. A drop may HAND BACK what it was holding -- a box's
@@ -75,11 +95,16 @@ internal static partial class DropInsertion
     /// declares one, and a limit is cheaper than proving none can.
     /// </para>
     /// </summary>
-    public static string DropChain(string receiver, IMistType type, int depth = 0)
+    public static string DropChain(string receiver, IMistType type, int depth = 0, bool absentable = false)
     {
         if(ResultDropEmitter.Release(receiver, type) is { } structural)
         {
             return structural;
+        }
+
+        if(Collapsed(type) is { } one)
+        {
+            return DropChain(receiver, one, depth, absentable || !OwnedTypes.IsValue(one));
         }
 
         if(IsDroppableParameter(type) || IsOwnedParameter(type))
@@ -87,18 +112,43 @@ internal static partial class DropInsertion
             return LifetimeLowering.Release(receiver);
         }
 
+        if(Optional(type) is { } inner)
+        {
+            return DropChain(receiver, inner, depth, absentable: true);
+        }
+
         if(ExitAction(type) is not { } action)
         {
             return receiver;
         }
 
-        var call = $"{receiver}.{action}()";
+        var call = absentable ? $"{receiver}?.{action}()" : $"{receiver}.{action}()";
         var returned = DropReturns(type);
 
         return depth < ChainLimit && returned is not null && ExitAction(returned) is not null
-            ? DropChain($"({call})", returned, depth + 1)
+            ? DropChain($"({call})", returned, depth + 1, absentable)
             : call
             ;
+    }
+
+    public static string ScopeExitChain(string receiver, IMistType type)
+    {
+        return UnionDropEmitter.Carrier(type) is { } union && UnionDropEmitter.NarrowsAtScopeExit(union)
+            ? $"{receiver}.{UnionDropEmitter.ScopeExit}()"
+            : DropChain(receiver, type);
+    }
+
+    private static IMistType? Collapsed(IMistType type)
+    {
+        return UnionMembers.Union(type) is not null && TypeNameEmitter.Closed(type) is var closed && UnionMembers.Union(closed) is null
+            && !ReferenceEquals(closed, type)
+                ? closed
+                : null;
+    }
+
+    private static IMistType? Optional(IMistType type)
+    {
+        return UnionMembers.Union(TypeNameEmitter.Closed(type)) is { } union ? OptionalUnion.InnerType(union) : null;
     }
 
     private const int ChainLimit = 8;
@@ -210,7 +260,7 @@ internal static partial class DropInsertion
     /// </summary>
     public static bool Releases(IMistType type)
     {
-        return DropsAtScopeExit(type) && (IsAwaitable(type) || ExitAction(type) is not null);
+        return DropsAtScopeExit(type) && (TaskResult.Awaits(type) || ExitAction(type) is not null || IsDroppableParameter(type));
     }
 
     /// <summary>
@@ -227,7 +277,7 @@ internal static partial class DropInsertion
 
     public static bool IsAwaitable(IMistType type)
     {
-        return TaskResult.IsTask(type);
+        return TaskResult.Awaits(type);
     }
 
     /// <summary>
@@ -349,7 +399,7 @@ internal static partial class DropInsertion
     /// -- affine explicitly allows forgetting, so inserting a drop there would invent a call the author
     /// declined to make.
     /// </summary>
-    private static bool DropsAtScopeExit(IMistType type)
+    internal static bool DropsAtScopeExit(IMistType type)
     {
         return OwnedTypes.Substructural(type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
     }

@@ -1131,17 +1131,8 @@ internal static partial class BodyEmitter
                 writer.Append(asyncBlock.IsValueTask ? "))" : ")");
                 break;
 
-            case CloneExpression { CopiesOwnedFields: true } copy:
-                StructCopyEmitter.EmitExpression(copy, writer, diagnostics);
-                break;
-
-            case CloneExpression clone when IntrinsicCalls.ClonesAsItself(clone.Source.Type):
-                EmitExpression(clone.Source, writer, diagnostics);
-                break;
-
             case CloneExpression clone:
-                EmitSubExpression(clone.Source, PrefixPrecedence, writer, diagnostics);
-                writer.Append(".Clone()");
+                EmitClone(clone, writer, diagnostics);
                 break;
 
             case InvocationExpression drop when TaskResult.Dropped(drop) is { } task:

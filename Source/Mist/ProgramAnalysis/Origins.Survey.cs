@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis;
 
@@ -55,6 +56,12 @@ internal sealed partial class Origins
 
                 case CompoundAssignmentExpression compound:
                     Assign(compound.Target, compound, values);
+
+                    if(compound.Operator is { Modifiers.IsIntrinsic: false } compoundOperator)
+                    {
+                        MarkHanded([compound.Target, compound.Value], compoundOperator.ParametersList);
+                    }
+
                     break;
 
                 case SwapExpression or ReplaceExpression:
@@ -78,6 +85,36 @@ internal sealed partial class Origins
                         MarkEscaped(receiver);
                     }
 
+                    break;
+
+                case MemberAccessExpression { Member: PropertyResult { Property: var property } } access when Leaks(property.Getter, property.Setter):
+                    MarkEscaped(access.Receiver);
+                    break;
+
+                case IndexExpression { Indexer: { } indexer } index:
+                    MarkHanded([index.Index], indexer.ParametersList);
+
+                    if(Leaks(indexer.Getter, indexer.Setter))
+                    {
+                        MarkEscaped(index.Receiver);
+                    }
+
+                    break;
+
+                case BinaryExpression { Operator: { Modifiers.IsIntrinsic: false } binaryOperator } binary:
+                    MarkHanded([binary.Left, binary.Right], binaryOperator.ParametersList);
+                    break;
+
+                case UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } unaryOperator } unary:
+                    MarkHanded([unary.Operand], unaryOperator.ParametersList);
+                    break;
+
+                case ImplicitConversionExpression { Operator: { } implicitOperator } conversion when Retains(implicitOperator):
+                    MarkHanded([conversion.Operand], implicitOperator.ParametersList);
+                    break;
+
+                case CastExpression { Operator: { } castOperator } cast when Retains(castOperator):
+                    MarkHanded([cast.Operand], castOperator.ParametersList);
                     break;
 
                 case NewExpression allocation:
@@ -124,6 +161,8 @@ internal sealed partial class Origins
             }
         }
 
+        SpreadEscapes(values);
+
         foreach(var (local, _) in values)
         {
             if(!aliased.Contains(local) && !local.IsRef)
@@ -157,6 +196,76 @@ internal sealed partial class Origins
         }
     }
 
+    private void SpreadEscapes(Dictionary<LocalVariable, List<Expression>> values)
+    {
+        var copies = new Dictionary<LocalVariable, List<LocalVariable>>(ReferenceEqualityComparer.Instance);
+
+        foreach(var (holder, list) in values)
+        {
+            copies[holder] = list.SelectMany(Sources).Where(source => Shares(source.Type)).ToList();
+        }
+
+        foreach(var (binding, source) in bound)
+        {
+            if(source.Hops.Count == 0)
+            {
+                _ = copies.TryAdd(binding, []);
+                copies[binding].AddRange(Sources(source.Scrutinee).Where(scrutinee => Shares(scrutinee.Type)));
+            }
+        }
+
+        var pending = new Stack<LocalVariable>(escaped);
+
+        while(pending.TryPop(out var holder))
+        {
+            foreach(var source in copies.GetValueOrDefault(holder) ?? [])
+            {
+                if(escaped.Add(source))
+                {
+                    pending.Push(source);
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<LocalVariable> Sources(Expression value)
+    {
+        return Stripped(value) switch
+        {
+            LocalReferenceExpression reference => [reference.Local],
+            MethodGroupExpression { Receiver: { } receiver } => Sources(receiver).Where(local => Shares(local.Type)),
+            FunctionReferenceExpression { Receiver: { } receiver } => Sources(receiver).Where(local => Shares(local.Type)),
+            SwitchExpression chosen => chosen.Arms.SelectMany(arm => Sources(arm.Result)),
+            CoalesceExpression coalesce => Sources(coalesce.Left).Concat(Sources(coalesce.Right)),
+            AssignmentExpression assignment => Sources(assignment.Value),
+            _ => [],
+        };
+    }
+
+    public static bool Shares(IMistType type, HashSet<StructType>? visiting = null)
+    {
+        return type switch
+        {
+            StructType { IsIntrinsic: true } => false,
+            StructType structure => (visiting ??= new(ReferenceEqualityComparer.Instance)).Add(structure)
+                && structure.FieldsList.Any(field => !field.Modifiers.IsStatic && Shares(field.Type, visiting)),
+            ITupleType tuple => tuple.ElementTypes.Any(element => Shares(element, visiting)),
+            _ => OwnedTypes.IsValue(type) || !IsUnchangeable(type),
+        };
+    }
+
+    private static bool Leaks(PropertyAccessor? getter, PropertyAccessor? setter)
+    {
+        return (getter is { IsAuto: false } && ThisEscapes.Leaks(getter)) || (setter is { IsAuto: false } && ThisEscapes.Leaks(setter));
+    }
+
+    private static bool Retains(CastOperator conversion)
+    {
+        return conversion.ClonesThrough is { } through
+            ? ThisEscapes.Leaks(through)
+            : !(conversion.CopiesClone || conversion.CopiesDerivedClone || conversion.Modifiers.IsIntrinsic);
+    }
+
     private void Assign(Expression target, Expression value, Dictionary<LocalVariable, List<Expression>> values)
     {
         if(target is not LocalReferenceExpression local)
@@ -164,6 +273,11 @@ internal sealed partial class Origins
             MarkStructAssigned(ReceiverOf(target));
             MarkEscaped(value);
             return;
+        }
+
+        if(local.Local.IsRef || local.Local.Parameter?.Modifier.IsRef == true)
+        {
+            MarkEscaped(value);
         }
 
         _ = assigned.Add(local.Local);
@@ -260,7 +374,7 @@ internal sealed partial class Origins
     {
         for(var i = 0; i < arguments.Count; i++)
         {
-            if(parameters is null || i >= parameters.Count || parameters[i].Modifier.Ownership != OwnershipKind.Owned)
+            if(parameters is null || i >= parameters.Count || !(parameters[i].Modifier.Ownership is OwnershipKind.Owned || IsLease(parameters[i].Modifier)))
             {
                 MarkEscaped(arguments[i]);
             }
@@ -277,10 +391,12 @@ internal sealed partial class Origins
 
     private void MarkEscaped(Expression value)
     {
-        if(Stripped(value) is LocalReferenceExpression reference)
-        {
-            _ = escaped.Add(reference.Local);
-        }
+        escaped.UnionWith(Sources(value));
+    }
+
+    private static bool IsLease(ParameterModifier modifier)
+    {
+        return modifier.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen || modifier is { IsReadonly: true, IsRef: true };
     }
 
     private void MarkCaptured(IEnumerable<LocalVariable> parameters, IReadOnlyList<object> inside)

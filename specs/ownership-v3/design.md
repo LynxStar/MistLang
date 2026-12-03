@@ -1245,6 +1245,44 @@ reading the rows now hold:
 - **a local named inside its own initializer** is bound to nothing yet, so it is no local a
   pending task is bound to.
 
+**22. What the body check and the reports asked.** None changes a criterion:
+
+- **a pattern name over a place is not inferred (10.1).** Its Tier is the Tier its scrutinee is
+  reached through, capped at `borrowed`. It follows a local that is lowered and a `with` scope
+  that is raised, and no refusal lowers it. So `if (g is Gauge n) { Look(g); }` on an owner `g`
+  is refused, as 10.1 says: under a `borrowed` Lease the program uses `n`;
+- **a local is never above what its source can grant where it is declared.** That is the holder's
+  row and also the state the source is in there. Where the refused use is an inferred local's
+  own declaring use, and the state that refuses it allows a weaker lending action, that local is
+  the one lowered. So `var a = h.Inner; var b = h.Inner;` settles at `frozen` for both. In every
+  other case the two charge rules of part 4 apply;
+- **a `with` scope is raised before any local is charged.** Its Tier depends on no local, and
+  the refusal that raises it is the holder's, which the first walk shows;
+- **a body reports every context value it reads, handed in or not.** A read of a type that
+  nothing in the body installs, and that the member was not yet known to read, is a use of a
+  Place of its own for that type. The signature pass hands a member the reads its signature has
+  so far; one found on a pass is handed in on the next, where every use of it meets in one
+  Place;
+- **a need of a nested body is of an enclosing local or of `this`, never of a field of one.** A
+  nested body's uses of enclosing Places are walked in that body as the owner's, so two uses of
+  one call and a use after a move are judged there, and the holder of each enclosing Place is
+  judged where the body is created;
+- **a Grant that a task bound to a local holds** counts toward a level on `this` and toward a
+  context read at its own action. Only the Grant a declaration makes to the name it declares is
+  counted at what that name's own uses need;
+- **the two reports about `this`.** A receiver the holder's Tier refuses at a call is
+  `ThisTierMismatch`: it names the member, the level it requires, the receiver and the access
+  the receiver provides. `ThisTierInsufficient` is the other case, a use of `this` that the
+  member's own written level does not allow. The reports table above says "for a receiver" of
+  the second; read it as this item states;
+- **a moving pattern on a field or on a `borrowed ref` name** is `MoveOutOfOwningSlot`, which
+  names `:=` and `=:` (9.1, 10.3). `MovingPatternSourceNotOwner` is for a Lease name, `this` and
+  an installed value;
+- **what a use and a row refusal carry for their report.** A use says what it is made for: the
+  parameter an argument fills, the member a receiver is called on, the context type and the
+  member a context read goes through (20.9). A row refusal names the one thing its node does
+  not: the destination, the member, the lender. Neither takes part in a judgment.
+
 ## Where the rules live
 
 | Requirement | Stage | Notes |

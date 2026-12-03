@@ -46,14 +46,16 @@ dotnet build Mist.slnx
 ```
 
 ```bash
-dotnet run --project Source/Mist.CLI --no-build -- run samples/AllFeaturesV2 --quiet > /tmp/ov3-trial.out 2> /tmp/ov3-trial.err
+dotnet run --project Source/Mist.CLI --no-build -- run samples/AllFeaturesV2 --quiet > TestResults/ov3-trial.out 2> TestResults/ov3-trial.err
 ```
 
 ```bash
-diff /tmp/ov3-trial.out samples/__baselines__/AllFeaturesV2.out
+diff TestResults/ov3-trial.out samples/__baselines__/AllFeaturesV2.out
 ```
 
-and the tests of what you touched.
+and the tests of what you touched. Run every command from your own worktree's root, and keep the
+trial's output under its `TestResults/` (create the folder; git ignores it): other sessions share
+the host, so nothing of yours goes in a shared temporary folder.
 
 - If the output is identical and the sample compiles: say so for that commit.
 - If the sample no longer compiles, or its output differs: do NOT edit a sample, do NOT touch the

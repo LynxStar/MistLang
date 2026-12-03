@@ -50,12 +50,14 @@ internal sealed record BodyFindings(
 /// each use asks for, whatever holder the run was given, so the pass that tries a level learns what the body
 /// needs from a run that refused it (Requirement 21.6). A constructor's chain call stands at no step of a graph,
 /// so the uses function is asked for it as the Run step of the constructor itself, between the last chain
-/// argument and the block. In a nested body a use of an enclosing Place is a need and is not judged: the row
-/// where the body is created judges it.
+/// argument and the block. In a nested body a use of an enclosing Place is a need of that Place's root. The row
+/// where the body is created judges what holds it, so here it is walked as its owner's use, from Live: the uses
+/// of one call still refuse each other, and a move still refuses what follows it.
 /// </summary>
 internal static class BodyCheck
 {
     private static readonly ThisTier[] LeastFirst = [ThisTier.ReadonlyRef, ThisTier.Frozen, ThisTier.Borrowed, ThisTier.Owned];
+    private static readonly Holder[] WeakestFirst = [Holder.ReadonlyRef, Holder.Frozen, Holder.Borrowed, Holder.BorrowedRef, Holder.Owner];
 
     public static BodyFindings Check(
         CheckedBody body, Signatures signatures, CloneDerivation clones,
@@ -88,9 +90,8 @@ internal static class BodyCheck
                 continue;
             }
 
-            var needed = new List<Use>();
-            var kept = body.Nesting == Nesting.None ? raw : raw.ToDictionary(pair => pair.Key, pair => Own(pair.Value, body, tiers, needed));
-            var (refused, rows) = Walk(flows, chain, body.Body, kept, view);
+            var walked = body.Nesting == Nesting.None ? raw : raw.ToDictionary(pair => pair.Key, pair => AsTheOwner(pair.Value, body, tiers));
+            var (refused, rows) = Walk(flows, chain, body.Body, walked, view);
 
             if(tiers.Charge(refused.Select(found => found.Refusal), view))
             {
@@ -101,7 +102,7 @@ internal static class BodyCheck
                 tiers.Inferred,
                 body.Roots.SelectMany(Within).OfType<CloneExpression>().ToImmutableDictionary(clone => clone, clone => UsesTable.IsCloneCall(clone, view)));
 
-            return new BodyFindings(annotation, refused, rows, [.. tiers.Untiered], Proved(tiers, kept.Values.SelectMany(calls => calls).SelectMany(used => used.Uses), needed));
+            return new BodyFindings(annotation, refused, rows, [.. tiers.Untiered], Proved(body, tiers, raw.Values.SelectMany(calls => calls).SelectMany(used => used.Uses)));
         }
     }
 
@@ -141,27 +142,32 @@ internal static class BodyCheck
         return ([.. uses.OrderBy(found => view.Order(found.Refusal.Use.At))], [.. rows.OrderBy(found => view.Order(found.Refusal.At))]);
     }
 
-    private static ImmutableArray<Call> Own(ImmutableArray<Call> calls, CheckedBody body, BodyTiers tiers, List<Use> needed)
+    private static bool Encloses(CheckedBody body, BodyTiers tiers, Use use)
     {
-        bool encloses(Use use)
-        {
-            return use.Place.Root is LocalVariable local
-                ? !body.Parameters.Contains(local) && !tiers.Declares(local)
-                : body.Nesting == Nesting.Task && ReferenceEquals(use.Place.Root, BodyView.ThisRoot);
-        }
-
-        needed.AddRange(calls.SelectMany(call => call.Uses).Where(encloses));
-
-        return [.. calls.Select(call => call with { Uses = [.. call.Uses.Where(use => !encloses(use))] })];
+        return body.Nesting != Nesting.None && (use.Place.Root is LocalVariable local
+            ? !body.Parameters.Contains(local) && !tiers.Declares(local)
+            : body.Nesting == Nesting.Task && ReferenceEquals(use.Place.Root, BodyView.ThisRoot));
     }
 
-    private static MemberSignature Proved(BodyTiers tiers, IEnumerable<Use> kept, List<Use> needed)
+    private static ImmutableArray<Call> AsTheOwner(ImmutableArray<Call> calls, CheckedBody body, BodyTiers tiers)
+    {
+        return [.. calls.Select(call => call with { Uses = [.. call.Uses.Select(use => Encloses(body, tiers, use) ? use with { Holder = Holder.Owner } : use)] })];
+    }
+
+    private static MemberSignature Proved(CheckedBody body, BodyTiers tiers, IEnumerable<Use> made)
     {
         var level = ThisTier.None;
         var reads = new Dictionary<IMistType, Holder>(ReferenceEqualityComparer.Instance);
+        var needed = new List<Need>();
 
-        foreach(var use in kept)
+        foreach(var use in made)
         {
+            if(Encloses(body, tiers, use))
+            {
+                needed.Add(Needed(use, tiers));
+                continue;
+            }
+
             var asked = tiers.Asked(use);
 
             foreach(var (root, depth) in tiers.Origins(use.Place))
@@ -183,29 +189,15 @@ internal static class BodyCheck
             level,
             [.. reads.Select(read => new ContextRead(read.Key, read.Value))],
             ReturnsFresh: false,
-            [.. needed.Select(Needed).GroupBy(need => (need.Of, need.AsLeaseArgument)).Select(group => group.MinBy(need => need.Tier))]);
+            [.. needed.GroupBy(need => (need.Of, need.AsLeaseArgument)).Select(group => group.MinBy(need => need.Tier))]);
     }
 
-    private static Need Needed(Use use)
+    private static Need Needed(Use use, BodyTiers tiers)
     {
-        if(use.Until is null && OwnershipTable.Granted(use.Action) is { } lent)
-        {
-            return new Need(use.Place, lent, AsLeaseArgument: true);
-        }
+        var lent = use is { Role: UseRole.Receiver, Action: UseAction.Read or UseAction.Write } || (OwnershipTable.Granted(use.Action) is not null && !tiers.IsToAName(use));
+        var tier = WeakestFirst.FirstOrDefault(holder => OwnershipTable.HolderAllows(holder, use.Action, use.Place.Path.Length), Holder.Owner);
 
-        if(use is { Role: UseRole.Receiver, Action: UseAction.Read or UseAction.Write })
-        {
-            return new Need(use.Place, use.Action == UseAction.Write ? Holder.Borrowed : Holder.ReadonlyRef, AsLeaseArgument: true);
-        }
-
-        var asked = OwnershipTable.Granted(use.Action) ?? use.Action switch
-        {
-            UseAction.Move or UseAction.End => Holder.Owner,
-            UseAction.Read => Holder.ReadonlyRef,
-            _ => Holder.Borrowed,
-        };
-
-        return new Need(use.Place, asked, AsLeaseArgument: false);
+        return new Need(new Place(use.Place.Root), tier, lent);
     }
 
     private static Holder Held(ThisTier level)

@@ -132,6 +132,64 @@ public sealed class BodyCheckInferenceTests
     }
 
     [Fact]
+    public void RefusalsAreReportedAndChargedInSourceOrderWhateverOrderTheGraphHoldsTheirSteps()
+    {
+        var z = f.Name("z");
+        var first = NestedFragments.Run(HandBuiltModel.Literal(f.U.F.Int32, 1L));
+        var second = NestedFragments.Run(HandBuiltModel.Literal(f.U.F.Int32, 2L));
+        var root = f.Root(
+            HandBuiltModel.Block(first, second),
+            Declare(z, new Place(f.Name("lease", "frozen"))),
+            Does("Tune(z)", view => [Call.Of(new Use(new Place(z), view.HolderOf(new Place(z)), UseAction.Borrow, second))]),
+            Does("z.V = 1", view => [Call.Of(new Use(new Place(z).Field(f.U.V), view.HolderOf(new Place(z)), UseAction.Write, first))]));
+
+        var findings = f.Check(new CheckedBody("member", [root], Holder.Borrowed) { Body = root });
+
+        Assert.Equal([first, second], findings.Uses.Select(found => found.Refusal.Use.At));
+        Assert.Same(first, Assert.Single(findings.Untiered).Refused.Use.At);
+    }
+
+    [Fact]
+    public void ARefusalBesideTheUseADeclarationMadeIsChargedToThatDeclarationsLocal()
+    {
+        var findings = f.Check(f.Body(Holder.Borrowed, Does(
+            "var y = Pair(a)",
+            view =>
+            {
+                var lent = OwnershipTable.Lends(view.TierOf(y));
+
+                return
+                [
+                    new Call
+                    {
+                        Uses = [new Use(new Place(a), Holder.Owner, lent ?? UseAction.Move, "y", lent is null ? null : y), new Use(new Place(a), Holder.Owner, UseAction.Freeze, "beside")],
+                        Starts = [new Place(y)],
+                    },
+                ];
+            },
+            FlowStepKind.Declare)));
+
+        Assert.Equal(Holder.Frozen, findings.Annotation.Tiers[y]);
+        Assert.Empty(findings.Uses);
+    }
+
+    [Fact]
+    public void ADeclarationARowRefusesUnderALeaseTierKeepsWhatItWasDeclaredFromSoInferenceEnds()
+    {
+        var e = f.Name("e");
+        var findings = f.Check(f.Body(Holder.Borrowed, Does(
+            "var e = Make().Inner",
+            view => OwnershipTable.Lends(view.TierOf(e)) is null
+                ? [new Call { Uses = [new Use(new Place("Make()").Field(f.U.Inner), Holder.Owner, UseAction.Move, "Make().Inner")], Starts = [new Place(e)] }]
+                : [new Call { Starts = [new Place(e)], Refused = [new RowRefusal(RowReason.LeaseOfUnownedValue, "Make().Inner")] }],
+            FlowStepKind.Declare)));
+
+        Assert.Equal(Holder.Borrowed, findings.Annotation.Tiers[e]);
+        Assert.Equal(RowReason.LeaseOfUnownedValue, Assert.Single(findings.Rows).Refusal.Reason);
+        Assert.Equal(2, f.Passes);
+    }
+
+    [Fact]
     public void ANameDeclaredFromNoOtherPlaceOwnsItsValueAndIsNeverLowered()
     {
         var unassigned = f.Name("unassigned");
@@ -209,6 +267,22 @@ public sealed class BodyCheckInferenceTests
     }
 
     [Fact]
+    public void ANameDeclaredFromAScopeFollowsTheScopeWhenItIsRaised()
+    {
+        var c = f.Name("c");
+        var findings = f.Check(f.Body(
+            Holder.Borrowed,
+            Install(c, takes: false, new Place(f.Name("p", "borrowed"))),
+            Bind(y, new Place(c)),
+            Use("y.V = 9", new Place(y).Field(f.U.V), UseAction.Write),
+            Does("the end of y", _ => [new Call { Releases = [y] }], FlowStepKind.End),
+            Use("Bump()", new Place(c), UseAction.Borrow, role: UseRole.Installed)));
+
+        Assert.Equal((Holder.Borrowed, Holder.Borrowed), (findings.Annotation.Tiers[c], findings.Annotation.Tiers[y]));
+        Assert.Empty(findings.Uses);
+    }
+
+    [Fact]
     public void AScopeThatNamesNoBindingIsRaisedThroughWhatContextHolds()
     {
         var scope = "with (lease)";
@@ -242,7 +316,7 @@ public sealed class BodyCheckInferenceTests
 
         Assert.Equal<Installed>([new Installed(f.U.Gauge, Holder.Borrowed)], f.Last!.Context);
         Assert.Equal((Holder.Borrowed, Holder.Frozen), (f.Last.TierOf(clause), f.Last.TierOf(receiver)));
-        Assert.Equal(Holder.Owner, f.Last.TierOf(f.Name("parameter")));
+        Assert.Equal((Holder.Owner, Holder.BorrowedRef), (f.Last.TierOf(f.Name("parameter")), f.Last.TierOf(f.Name("slot", "borrowed ref"))));
         Assert.Empty(findings.Proved.Reads);
     }
 }

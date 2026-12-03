@@ -1,8 +1,11 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
 
@@ -56,18 +59,42 @@ public sealed class BodyCheckRowsTests
     }
 
     [Fact]
+    public void TheAnnotationSaysNoCloneIsCalledWhereTheSourceIsOwnedAndLeavesOutAMarkedPositionOfANestedBody()
+    {
+        var y = new LocalVariable("y", u.F.Engine);
+        var marked = new CloneExpression(Node(), UsesFragments.Ref(y));
+        var nested = new CloneExpression(Node(), UsesFragments.Ref(y));
+        var body = Block(
+            LendFragments.Declare(y, UsesFragments.New(u.F.Engine, null, [])),
+            NestedFragments.Run(n.Lambda(MemberSignature.Nothing, nested)),
+            NestedFragments.Run(UsesFragments.Call(sink, null, marked)));
+
+        var findings = Check(new CheckedBody(sink, [body], Holder.Borrowed) { Body = body });
+
+        Assert.Equal(Holder.Owner, findings.Annotation.Tiers[y]);
+        Assert.False(findings.Annotation.Clones[marked]);
+        Assert.DoesNotContain(nested, findings.Annotation.Clones.Keys);
+        Assert.Empty(findings.Uses);
+    }
+
+    [Fact]
     public void AnInitializersValueIsAMoveIntoItsFieldSoAFieldOfThisIsRefusedAndAnOrdinaryFieldSharesIt()
     {
         var held = OwnedSlotFragments.Access(new ThisExpression(Node(), u.Gauge), u.Inner);
         var fresh = UsesFragments.New(u.F.Engine, null, []);
         var shared = UsesFragments.New(u.F.Engine, null, []);
 
+        var spare = u.Property(u.Gauge, "Spare", u.F.Engine, ThisTier.ReadonlyRef);
+        var read = OwnedSlotFragments.Access(new ThisExpression(Node(), u.Gauge), u.Inner);
+
         var moved = Check(new CheckedBody(u.Inner, [held], Holder.Borrowed) { Initializes = u.Inner });
+        var stored = Check(new CheckedBody(spare, [read], Holder.Borrowed) { Initializes = spare });
         var made = Check(new CheckedBody(u.Inner, [fresh], Holder.Borrowed) { Initializes = u.Inner });
         var kept = Check(new CheckedBody(u.Seen, [shared], Holder.Borrowed) { Initializes = u.Seen });
         var refused = Assert.Single(moved.Uses).Refusal;
 
         Assert.Equal((held, UseAction.Move, Holder.Borrowed), (refused.Use.At, refused.Use.Action, refused.Holder));
+        Assert.Equal((read, UseAction.Move), (Assert.Single(stored.Uses).Refusal.Use.At, stored.Uses[0].Refusal.Use.Action));
         Assert.Empty(made.Uses);
         Assert.Empty(made.Rows);
         Assert.Equal((RowReason.Shared, shared), (Assert.Single(kept.Rows).Refusal.Reason, kept.Rows[0].Refusal.At));
@@ -77,7 +104,8 @@ public sealed class BodyCheckRowsTests
     public void AChainCallMovesItsArgumentBeforeTheBlockRuns()
     {
         var p = LendFragments.Parameter("p", u.F.Engine, LendFragments.Tier("owned"));
-        var target = new Constructor("Gauge", u.Gauge, [UsesFragments.Taking("owned", u.F.Engine)], default) { DeclaringType = u.Gauge };
+        var open = new TypeParameter("T", 0, new Scope(null), null);
+        var target = new Constructor("Gauge", u.Gauge, [UsesFragments.Taking("owned", open)], default) { DeclaringType = u.Gauge };
         var passed = UsesFragments.Ref(p);
         var after = UsesFragments.Ref(p);
         var block = Block(NestedFragments.Run(UsesFragments.Call(look, null, after)));
@@ -95,6 +123,30 @@ public sealed class BodyCheckRowsTests
 
         Assert.Equal((after, new Place(p), passed), (refused.Use.At, refused.Moved, refused.MovedAt));
         Assert.Empty(findings.Rows);
+    }
+
+    [Theory]
+    [InlineData("owned", false, "tmp:Move tmp:End")]
+    [InlineData("frozen", false, "tmp:Freeze tmp:End")]
+    [InlineData("frozen", true, "spare:Freeze tmp:Freeze tmp:End")]
+    public void ATemporaryAChainArgumentMayBeIsEndedByTheChainCallOnceItHasReturnedAndNotByTheArgumentsRoot(string tier, bool coalesced, string expected)
+    {
+        var spare = LendFragments.Parameter("spare", u.F.Engine, LendFragments.Tier("owned"));
+        var made = UsesFragments.New(u.F.Engine, null, []);
+        Expression passed = coalesced ? new CoalesceExpression(Node(), UsesFragments.Ref(spare), made, u.F.Engine) : made;
+        var block = Block();
+        var chaining = new Constructor("Gauge", u.Gauge, [spare.Parameter!], default)
+        {
+            DeclaringType = u.Gauge,
+            ChainKind = ConstructorChainKind.This,
+            ChainedConstructor = new Constructor("Gauge", u.Gauge, [UsesFragments.Taking(tier, u.F.Engine)], default) { DeclaringType = u.Gauge },
+            ChainParameterTypes = [u.F.Engine],
+        };
+        chaining.ChainArgumentsList.Add(passed);
+        var view = n.View(passed, block) with { Body = block, Parameters = [spare] };
+
+        Assert.Empty(UsesFragments.Uses(UsesTable.Of(new FlowStep(FlowStepKind.End, passed), view)));
+        Assert.Equal(expected, string.Join(' ', UsesFragments.Uses(UsesTable.Chained(chaining, view))));
     }
 
     [Fact]

@@ -22,6 +22,7 @@ internal sealed class BodyTiers(CheckedBody body)
     private readonly Dictionary<object, Name> names = new(ReferenceEqualityComparer.Instance);
     private readonly List<Name> declared = [];
     private readonly HashSet<LocalVariable> started = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Use> lent = [];
 
     private enum Kind
     {
@@ -59,8 +60,15 @@ internal sealed class BodyTiers(CheckedBody body)
         return started.Contains(local);
     }
 
+    public bool IsToAName(Use use)
+    {
+        return lent.Contains(use);
+    }
+
     public void Record(IEnumerable<KeyValuePair<FlowStep, ImmutableArray<Call>>> made)
     {
+        lent.Clear();
+
         foreach(var (step, calls) in made)
         {
             foreach(var call in calls)
@@ -71,6 +79,9 @@ internal sealed class BodyTiers(CheckedBody body)
                     {
                         _ = started.Add(begun);
                     }
+
+                    var holds = start.Root is Installed scope ? scope.Scope : start.Root;
+                    lent.UnionWith(call.Uses.Where(use => ReferenceEquals(use.Until, holds)));
 
                     var key = start.Root switch
                     {
@@ -162,7 +173,7 @@ internal sealed class BodyTiers(CheckedBody body)
 
     public UseAction Asked(Use use)
     {
-        return Named(use.Until) is null ? use.Action : UseAction.LiveView;
+        return IsToAName(use) && Named(use.Until) is not null ? UseAction.LiveView : use.Action;
     }
 
     public IEnumerable<(object Root, int Depth)> Origins(Place place, int hops = 0)
@@ -199,20 +210,11 @@ internal sealed class BodyTiers(CheckedBody body)
         var first = name.Kind switch
         {
             Kind.Scope => name.Raised ? 1 : 2,
-            Kind.Pattern => Math.Max(1, name.Ceiling),
+            Kind.Pattern => 1,
             _ => name.Ceiling,
         };
-        var index = Enumerable.Range(first, Order.Length - first)
-            .Where(at => name.Sources.TrueForAll(source => Grants(view, source.Place, Order[at])))
-            .DefaultIfEmpty(Order.Length - 1)
-            .First();
 
-        if(name.Kind != Kind.Scope)
-        {
-            name.Ceiling = index;
-        }
-
-        return Order[index];
+        return Order.Skip(first).Where(tier => name.Sources.TrueForAll(source => Grants(view, source.Place, tier))).DefaultIfEmpty(Holder.ReadonlyRef).First();
     }
 
     private static bool Grants(BodyView view, Place source, Holder tier)

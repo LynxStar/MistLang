@@ -19,8 +19,9 @@ internal static partial class UsesTable
         ImmutableArray<Call> ended =
         [
             .. values.AsEnumerable().Reverse().Select(value => (Value: value, Stands: Operand(value, view)))
-                .Where(passed => passed.Stands.As == StandsAs.Temporary)
-                .SelectMany(passed => passed.Stands.Places.Select(place => Ending(place, passed.Value.Type, place.Root, view))),
+                .Where(passed => passed.Stands.As is StandsAs.Temporary or StandsAs.Places)
+                .SelectMany(passed => passed.Stands.Places.Where(place => !place.IsField && !IsHeldByAName(place))
+                    .Select(place => Ending(place, Yields(place.Root) ?? passed.Value.Type, place.Root, view))),
         ];
 
         if(constructor.ChainedConstructor is not { } chained || view.Body is not { } at)

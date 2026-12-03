@@ -91,6 +91,11 @@ internal sealed class CloneDemand
 
                     case CloneExpression clone:
                         Need(clone.Source.Type);
+                        foreach(var leaf in SelectedLeaves(clone.Source))
+                        {
+                            Need(leaf.Type);
+                        }
+
                         break;
 
                     case InvocationExpression { Method: { } called } when(called.SourceDeclaration ?? called).IsDerivedClone:
@@ -117,6 +122,17 @@ internal sealed class CloneDemand
         {
             Reach(type);
         }
+    }
+
+    private static IEnumerable<Expression> SelectedLeaves(Expression expression)
+    {
+        return Operands.Unwrapped(expression) switch
+        {
+            ResultIdentityExpression identity => SelectedLeaves(identity.Operand),
+            CoalesceExpression coalesce => SelectedLeaves(coalesce.Left).Concat(SelectedLeaves(coalesce.Right)),
+            SwitchExpression choice => choice.Arms.SelectMany(arm => SelectedLeaves(arm.Result)),
+            var leaf => [leaf],
+        };
     }
 
     public static IDisposable Enter(ProgramModelClass model)

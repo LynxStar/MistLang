@@ -94,6 +94,23 @@ public sealed class MixedSelectionTests
         _ = Assert.Single(LentValues.LoanedBy(declaration, tiers, null));
     }
 
+    [Fact]
+    public void AMixedAliasOfANonOwnedValueTheOldInferenceCallsALoanLendsOnlyItsFreshAlternative()
+    {
+        var shapes = new ResultModel();
+        var result = shapes.Result(f.Token, shapes.Text);
+        var made = new Method("Made", result, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var look = new Method("Look", f.Void, [Owned("value", result, OwnershipKind.Borrowed)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var source = new LocalVariable("made", result) { InfersOwnership = true };
+        var alias = new LocalVariable("alias", result) { InfersOwnership = true };
+        var fresh = f.Call(made);
+        var declaration = Declare(alias, f.Selected("switch", Ref(source), fresh));
+        var inner = HandBuiltModel.Block(declaration, Run(f.Call(look, Ref(alias))));
+        var body = HandBuiltModel.Block(Declare(source, f.Call(made)), inner, Run(f.Call(look, Ref(source))));
+
+        Assert.Same(fresh, Assert.Single(LentValues.LoanedBy(declaration, LocalTiers.Declared, body)));
+    }
+
     private NewExpression Initialized(Expression value)
     {
         var container = HandBuiltModel.Class("Container");

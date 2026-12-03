@@ -182,6 +182,8 @@ internal sealed class CloneDerivation
     {
         private readonly HashSet<string> pending = new(StringComparer.Ordinal);
 
+        private readonly HashSet<ConcreteType> expanding = new(ReferenceEqualityComparer.Instance);
+
         private readonly Dictionary<string, CloneRefusal?> settled = new(StringComparer.Ordinal);
 
         private readonly List<string> provisional = [];
@@ -239,11 +241,19 @@ internal sealed class CloneDerivation
                 return known;
             }
 
-            if(!pending.Add(key))
+            if(pending.Contains(key))
             {
                 return null;
             }
 
+            var definition = (ConcreteType)DefinitionOf(type)!;
+
+            if(!expanding.Add(definition))
+            {
+                return Again(type);
+            }
+
+            _ = pending.Add(key);
             var mark = provisional.Count;
 
             try
@@ -270,7 +280,29 @@ internal sealed class CloneDerivation
             finally
             {
                 _ = pending.Remove(key);
+                _ = expanding.Remove(definition);
             }
+        }
+
+        // A definition is expanded once in one derivation, or a field that closes its own type over an ever larger
+        // argument would never repeat a type: met again under other arguments, the closing is judged by its arguments
+        // as fields of an ordinary type, which may refuse an argument no field holds and never admits more.
+        private CloneRefusal? Again(IMistType type)
+        {
+            foreach(var argument in Closing(type as ConstructedType))
+            {
+                if(Meets(argument, owned: false) is { } why)
+                {
+                    return new CloneRefusal($"it holds '{TypeDisplay.Mist(type)}', which closes its own definition again, and type argument '{TypeDisplay.Mist(argument)}' {why}", Remedied: false);
+                }
+            }
+
+            return null;
+        }
+
+        private static IEnumerable<IMistType> Closing(ConstructedType? closed)
+        {
+            return closed is null ? [] : [.. closed.TypeArguments, .. Closing(closed.Enclosing)];
         }
 
         private CloneRefusal? Fields(IMistType type)
@@ -458,7 +490,7 @@ internal sealed class CloneDerivation
                 && (bound is TypeParameter nested ? Assumed(nested) || GuaranteesClonable(nested) : ConformsToClonable(DefinitionOf(bound))));
         }
 
-        private bool Unchangeable(IMistType type, HashSet<string> visiting)
+        private bool Unchangeable(IMistType type, HashSet<object> visiting)
         {
             type = Unwrapped(type);
 
@@ -501,6 +533,11 @@ internal sealed class CloneDerivation
             if(definition is null || !visiting.Add(type.FullyQualifiedName))
             {
                 return definition is not null;
+            }
+
+            if(!visiting.Add(definition))
+            {
+                return Closing(type as ConstructedType).All(argument => Unchangeable(argument, visiting));
             }
 
             if(!IsInMist(definition))

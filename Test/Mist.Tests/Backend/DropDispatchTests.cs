@@ -182,6 +182,73 @@ public sealed class DropDispatchTests
         Assert.Matches(@"^public void Drop\(\)\s*\{\s*this\.Parent_Held\.Drop\(\);\s*this\.Child_Held\.Drop\(\);\s*\}$", Synthesized(child));
     }
 
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AStructDropReleasesThePropertyStorageItsBasesDeclare()
+    {
+        var parent = HandBuiltModel.Struct("Parent");
+        parent.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        parent.PropertiesList.Add(new Property("Held", f.Token, DeclarationFragments.Public)
+        {
+            DeclaringType = parent,
+            Getter = new PropertyAccessor { IsAuto = true, Accessibility = Accessibility.Public },
+            Setter = new PropertyAccessor { IsAuto = true, Accessibility = Accessibility.Public },
+        });
+        var child = HandBuiltModel.Struct("Child");
+        child.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        child.BaseType = parent;
+        child.FieldsList.Add(new Field("Own", f.Token, OwnershipKind.Unrestricted, default) { DeclaringType = child });
+
+        Assert.Matches(@"^public void Drop\(\)\s*\{\s*this\.Held\.Drop\(\);\s*this\.Own\.Drop\(\);\s*\}$", Synthesized(child));
+    }
+
+    /// <summary>
+    /// Only a declared drop is copied into a flattened struct, so a struct below one whose drop is synthesized has a drop
+    /// of its own when it holds drops, and none to call when it does not: a plain struct below a relevant one.
+    /// </summary>
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AStructBelowASynthesizedDropReleasesTheInheritedSlotsItself()
+    {
+        var parent = HandBuiltModel.Struct("Parent");
+        parent.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        parent.FieldsList.Add(new Field("Held", f.Token, OwnershipKind.Unrestricted, default) { DeclaringType = parent });
+        var linear = HandBuiltModel.Struct("Child");
+        linear.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        linear.BaseType = parent;
+        linear.FieldsList.Add(new Field("N", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = linear });
+        var relevant = HandBuiltModel.Struct("Relevant");
+        relevant.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        relevant.FieldsList.Add(new Field("Held", f.Token, OwnershipKind.Unrestricted, default) { DeclaringType = relevant });
+        var plain = HandBuiltModel.Struct("Plain");
+        plain.BaseType = relevant;
+
+        Assert.True(DropInsertion.SynthesizesDrop(linear));
+        Assert.Equal("Drop", DropInsertion.ExitAction(linear));
+        Assert.Matches(@"^public void Drop\(\)\s*\{\s*this\.Held\.Drop\(\);\s*\}$", Synthesized(linear));
+        Assert.True(DropInsertion.SynthesizesDrop(relevant));
+        Assert.False(DropInsertion.SynthesizesDrop(plain));
+        Assert.Null(DropInsertion.InheritedDrop(plain));
+        Assert.Null(DropInsertion.ExitAction(plain));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AStructBelowADeclaredDropCallsTheCopyOfIt()
+    {
+        var parent = HandBuiltModel.Struct("Parent");
+        parent.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        parent.FieldsList.Add(new Field("Held", f.Token, OwnershipKind.Unrestricted, default) { DeclaringType = parent });
+        parent.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = parent });
+        var child = HandBuiltModel.Struct("Child");
+        child.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        child.BaseType = parent;
+
+        Assert.False(DropInsertion.SynthesizesDrop(child));
+        Assert.Same(parent, DropInsertion.InheritedDrop(child));
+        Assert.Equal("Drop", DropInsertion.ExitAction(child));
+    }
+
     private ClassType Linear(string name, bool withField, ClassType? parent = null)
     {
         var type = new ClassType(name, "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>(37))

@@ -12,6 +12,8 @@ namespace Mist.ProgramModel.Construction;
 /// or an Owned_Type. The top of a class hierarchy where only a subclass releases something has an empty one
 /// (<see cref="ConcreteType.DropsInSubclass"/>), so a slot typed as the base still releases what it holds. No member is
 /// bound for it: ownership-v3 design point 23 has the ownership check answer a synthesized <c>Drop</c> field by field.
+/// A struct is emitted flattened and inherits only a declared <c>Drop</c>, which is copied into it, so it releases
+/// itself the slots of its base structs, up to the nearest one that declares one.
 /// </summary>
 internal static class DropSynthesis
 {
@@ -104,7 +106,18 @@ internal static class DropSynthesis
 
     private static bool ReleasesFields(ConcreteType type)
     {
-        return !Declares(type) && HoldsDrops(type) && InstanceStorage.Of(type).Any(slot => Droppable(slot.Type));
+        return !Declares(type) && HoldsDrops(type) && Storage(type).Any(slot => Droppable(slot.Type));
+    }
+
+    private static IEnumerable<InstanceStorage> Storage(ConcreteType type)
+    {
+        var chain = new List<ConcreteType> { type };
+        for(var current = type as StructType; Definition(current?.BaseType) is StructType baseStruct && !Declares(baseStruct) && !chain.Contains(baseStruct); current = baseStruct)
+        {
+            chain.Add(baseStruct);
+        }
+
+        return chain.SelectMany(InstanceStorage.Of);
     }
 
     private static int Depth(ConcreteType type)
@@ -146,7 +159,7 @@ internal static class DropSynthesis
 
         for(var current = Definition(type.BaseType) as ConcreteType; current is not null && visited.Add(current); current = Definition(current.BaseType) as ConcreteType)
         {
-            if(Declares(current) || Synthesizes(current))
+            if(Declares(current) || (current is not StructType && Synthesizes(current)))
             {
                 return true;
             }

@@ -71,7 +71,7 @@ internal static partial class DropInsertion
     {
         for(var current = (Definition(type) as ConcreteType)?.BaseType; current is not null; current = (Definition(current) as ConcreteType)?.BaseType)
         {
-            if(Definition(current) is ConcreteType concrete && (Declares(concrete) || SynthesizesDrop(concrete)))
+            if(Definition(current) is ConcreteType concrete && (Declares(concrete) || (concrete is not StructType && SynthesizesDrop(concrete))))
             {
                 return concrete;
             }
@@ -357,7 +357,8 @@ internal static partial class DropInsertion
         {
             var release = LocalLifetimes.IsTracked(parameter.Type)
                 ? lifetimes.ReleaseOf(parameter)
-                : !parameter.Modifier.IsRef && DropsAtScopeExit(parameter.Type) && ExitAction(parameter.Type) is not null
+                : parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }
+                    && DropsAtScopeExit(parameter.Type) && ExitAction(parameter.Type) is not null
                     && !body.Statements.Any(statement => Moves(statement, Passing(parameter)))
                     ? LifetimeRelease.AtExit
                     : LifetimeRelease.None;

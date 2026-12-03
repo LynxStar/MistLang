@@ -55,7 +55,7 @@ internal static class DropEmitter
             chain.Insert(0, current);
         }
 
-        return chain.SelectMany(DropInsertion.DroppableFields).Select(DropInsertion.FieldDrop).Concat(own);
+        return chain.SelectMany(DropInsertion.DroppableStorage).Select(DropInsertion.StorageDrop).Concat(own);
     }
 
     public static void ReportUnshared(ConcreteType type, DiagnosticBag diagnostics)

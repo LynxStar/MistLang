@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -37,6 +38,29 @@ public sealed class UnionDisciplineDecisionTests
     }
 
     [Fact]
+    public void TheModelsDisciplineOfAUnionIsItsStrictestMember()
+    {
+        Assert.Equal(
+            [SubstructuralDiscipline.Linear, SubstructuralDiscipline.Linear, SubstructuralDiscipline.Linear, SubstructuralDiscipline.Affine, SubstructuralDiscipline.Relevant, SubstructuralDiscipline.None],
+            new IMistType[]
+            {
+                new UnionType([f.Token, Text]),
+                new UnionType([f.Once, f.Token]),
+                new UnionType([f.Once, f.Shared]),
+                Optional(f.Once),
+                new UnionType([f.Shared, Text]),
+                new UnionType([f.Plain, Text]),
+            }.Select(ResultTransfers.Discipline));
+    }
+
+    [Fact]
+    public void AResultInspectionKeepsItsPayloadReading()
+    {
+        Assert.Equal(SubstructuralDiscipline.Linear, ResultTransfers.Discipline(new ResultModel().Inspection(f.Token, Text)));
+        Assert.Equal(SubstructuralDiscipline.Linear, ResultTransfers.Discipline(new ResultModel().Inspection(f.Once, f.Shared)));
+    }
+
+    [Fact]
     public void AResultInspectionIsNoUnionOfMembers()
     {
         var inspection = new ResultModel().Inspection(f.Token, Text);
@@ -56,6 +80,8 @@ public sealed class UnionDisciplineDecisionTests
 
         Assert.Equal(SubstructuralDiscipline.Linear, OwnedTypes.DisciplineOf(Optional(linear)));
         Assert.Equal(SubstructuralDiscipline.None, OwnedTypes.DisciplineOf(Optional(open)));
+        Assert.Equal(SubstructuralDiscipline.Linear, ResultTransfers.Discipline(Optional(linear)));
+        Assert.Equal(SubstructuralDiscipline.None, ResultTransfers.Discipline(Optional(open)));
     }
 
     [Fact]

@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 
@@ -53,6 +54,10 @@ internal static partial class BodyEmitter
             if(declaration.Initializer is { } source)
             {
                 locationPlan = PlanLocation(source, local.Type);
+                if(!locationPlan.MayHoldSource && IsHeld(source) && SameLocationType(source.Type, local.Type))
+                {
+                    locationPlan = locationPlan with { MayHoldSource = true };
+                }
             }
 
             if(!locationPlan.MayHoldSource || awaitFollows)
@@ -115,11 +120,85 @@ internal static partial class BodyEmitter
         }
 
         var nodes = following.ToList();
-        var resumed = repeated
-            ? nodes.Exists(ContainsAwait) ? nodes : []
-            : nodes.SkipWhile(node => !ContainsAwait(node));
-        return resumed.Any(node => BodyWalker.DescendantsAndSelf(node)
-            .Any(found => found is LocalReferenceExpression reference && ReferenceEquals(reference.Local, declaration.Local)));
+        if(repeated)
+        {
+            return nodes.Exists(ContainsAwait) && nodes.Exists(node => Reads(node, declaration.Local));
+        }
+
+        var awaited = false;
+        return ReadsResumed(nodes, declaration.Local, ref awaited);
+    }
+
+    private static bool ReadsResumed(IReadOnlyList<object> statements, LocalVariable local, ref bool awaited)
+    {
+        var awaitsAtExit = false;
+        for(var i = 0; i < statements.Count; i++)
+        {
+            if(AwaitsAtExit(statements, i, out var evaluated))
+            {
+                awaitsAtExit = true;
+                if(evaluated is not null && ReadsResumed(evaluated, local, ref awaited))
+                {
+                    return true;
+                }
+            }
+            else if(ReadsResumed(statements[i], local, ref awaited))
+            {
+                return true;
+            }
+        }
+
+        awaited |= awaitsAtExit;
+        return false;
+    }
+
+    private static bool ReadsResumed(object node, LocalVariable local, ref bool awaited)
+    {
+        switch(node)
+        {
+            case Block block:
+                return ReadsResumed(block.Statements, local, ref awaited);
+            case IfStatement branch when !awaited:
+                if(ReadsResumed(branch.Condition, local, ref awaited))
+                {
+                    return true;
+                }
+
+                var then = awaited;
+                var otherwise = awaited;
+                if(ReadsResumed(branch.ThenBranch, local, ref then)
+                    || (branch.ElseBranch is { } alternative && ReadsResumed(alternative, local, ref otherwise)))
+                {
+                    return true;
+                }
+
+                awaited = then || otherwise;
+                return false;
+            default:
+                awaited |= ContainsAwait(node);
+                return awaited && Reads(node, local);
+        }
+    }
+
+    private static bool AwaitsAtExit(IReadOnlyList<object> statements, int index, out Expression? evaluated)
+    {
+        (var awaits, evaluated) = statements[index] switch
+        {
+            ExpressionStatement statement when DropInsertion.IsDiscardedTask(statement.Expression) => (true, statement.Expression),
+            LocalDeclarationStatement declaration when TaskResult.Awaits(declaration.Local.Type)
+                && LifetimeLowering.ReleaseOf(declaration, [.. statements.Skip(index + 1).OfType<Statement>()]) is not LifetimeRelease.None
+                => (true, declaration.Initializer),
+            TupleDeconstructionStatement tuple when tuple.Targets.Any(target => TaskResult.Awaits(target.Type)
+                && LifetimeLowering.Active.ReleaseOf(target) is not LifetimeRelease.None) => (true, tuple.Initializer),
+            _ => (false, null),
+        };
+        return awaits;
+    }
+
+    private static bool Reads(object node, LocalVariable local)
+    {
+        return BodyWalker.DescendantsAndSelf(node)
+            .Any(found => found is LocalReferenceExpression reference && ReferenceEquals(reference.Local, local));
     }
 
     private static bool ContainsAwait(object node)
@@ -129,10 +208,8 @@ internal static partial class BodyEmitter
             LambdaExpression or LocalFunctionStatement or AsyncBlockExpression or AsyncExpression { IsLift: true } => false,
             Expression expression when CompletesPromoted(expression) || TaskResult.Dropped(expression) is not null => true,
             ExpressionStatement statement when DropInsertion.IsDiscardedTask(statement.Expression) => true,
-            LocalDeclarationStatement declaration when TaskResult.Awaits(declaration.Local.Type)
-                && DropInsertion.ReleaseOf(declaration, LifetimeLowering.Active) is not LifetimeRelease.None => true,
-            TupleDeconstructionStatement tuple when tuple.Targets.Any(target => TaskResult.Awaits(target.Type)
-                && LifetimeLowering.Active.ReleaseOf(target) is not LifetimeRelease.None) => true,
+            Block block => Enumerable.Range(0, block.Statements.Count)
+                .Any(index => AwaitsAtExit(block.Statements, index, out _) || ContainsAwait(block.Statements[index])),
             _ => BodyWalker.ChildrenOf(node).Any(ContainsAwait),
         };
     }

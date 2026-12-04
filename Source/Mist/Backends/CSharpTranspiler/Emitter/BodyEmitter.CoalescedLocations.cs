@@ -15,6 +15,15 @@ internal static partial class BodyEmitter
         if(ReachedField(coalesce) is { } reached)
         {
             var holder = TemporaryName();
+            if(HoldsValuePayload(reached.Receiver))
+            {
+                LifetimeLowering.RequireRuntime();
+                writer.Append(readOnly ? "MistOwnership.PresentReadonlyPayload(in " : "MistOwnership.PresentPayload(ref ");
+                EmitLocation(reached.Receiver, writer, diagnostics, readOnly);
+                writer.Append($") is {{ IsEmpty: false }} {holder}");
+                return $"{holder}[0].{IdentifierSpelling.Of(reached.MemberName)}";
+            }
+
             EmitSubExpression(reached.Receiver, PostfixPrecedence, writer, diagnostics);
             writer.Append($" is {{ }} {holder}");
             return $"{holder}.{IdentifierSpelling.Of(reached.MemberName)}";
@@ -52,9 +61,15 @@ internal static partial class BodyEmitter
             && SameLocationType(payload, result)
             && !OptionalUnion.IsOptional(Requirement.Unrefined(TypeNameEmitter.Closed(field.Type)))
             && Requirement.Unrefined(TypeNameEmitter.Closed(receiver.Type)) is var holder
-            && TypeNameEmitter.IsReferenceKind(OptionalUnion.InnerType(holder) ?? holder)
+            && (TypeNameEmitter.IsReferenceKind(OptionalUnion.InnerType(holder) ?? holder) || (HoldsValuePayload(receiver) && IsDirectLocation(receiver)))
             ? access
             : null;
+    }
+
+    private static bool HoldsValuePayload(Expression receiver)
+    {
+        return OptionalUnion.InnerType(Requirement.Unrefined(TypeNameEmitter.Closed(receiver.Type))) is { } payload
+            && TypeNameEmitter.IsValueKind(payload);
     }
 
     private static void EmitCoalescedLocation(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly)

@@ -46,11 +46,12 @@ public sealed class DropInsertionTests
     }
 
     [Theory]
-    [InlineData(SubstructuralDiscipline.Relevant, false, "AtExit")]
-    [InlineData(SubstructuralDiscipline.Relevant, true, "AtExit")]
-    [InlineData(SubstructuralDiscipline.Linear, false, "None")]
-    [InlineData(SubstructuralDiscipline.Linear, true, "AtExit")]
-    public void ABorrowedStructLeaseIsReleasedOnlyWhenItHoldsItsOwnCopy(SubstructuralDiscipline discipline, bool fresh, string expected)
+    [InlineData(SubstructuralDiscipline.Relevant, false, "AtExit", "AtExit")]
+    [InlineData(SubstructuralDiscipline.Relevant, true, "AtExit", "AtExit")]
+    [InlineData(SubstructuralDiscipline.Linear, false, "None", "None")]
+    [InlineData(SubstructuralDiscipline.Linear, true, "None", "AtExit")]
+    public void ABorrowedStructLeaseIsReleasedOnlyWhenItHoldsItsOwnCopy(
+        SubstructuralDiscipline discipline, bool fresh, string inBlock, string asLoopInitializer)
     {
         var type = HandBuiltModel.OwnedStruct("Gauge");
         type.Modifiers = type.Modifiers with { Discipline = discipline };
@@ -63,8 +64,8 @@ public sealed class DropInsertionTests
             Tiers = new LocalTiers(asked => ReferenceEquals(asked, lease) ? Holder.Borrowed : null, _ => null),
         };
 
-        Assert.Equal(Enum.Parse<LifetimeRelease>(expected), DropInsertion.ReleaseOf(declaration, [], plan));
-        Assert.Equal(Enum.Parse<LifetimeRelease>(expected), DropInsertion.ReleaseOf(declaration, plan));
+        Assert.Equal(Enum.Parse<LifetimeRelease>(inBlock), DropInsertion.ReleaseOf(declaration, [], plan));
+        Assert.Equal(Enum.Parse<LifetimeRelease>(asLoopInitializer), DropInsertion.ReleaseOf(declaration, plan));
     }
 
     [Fact]

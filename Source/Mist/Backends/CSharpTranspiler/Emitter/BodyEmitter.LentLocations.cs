@@ -40,6 +40,11 @@ internal static partial class BodyEmitter
             return PlanLocation(clone.Source, target);
         }
 
+        if(SameValueConversion(source) is { } converted)
+        {
+            return PlanLocation(converted, target);
+        }
+
         var (kind, mayHoldSource) = source switch
         {
             SwitchExpression selection => (LocationKind.Switch, PackTuplePatterns.Reached(selection.Arms)
@@ -73,6 +78,22 @@ internal static partial class BodyEmitter
         return ReferenceEquals(left, right) || TypeNameEmitter.Emit(left) == TypeNameEmitter.Emit(right);
     }
 
+    private static Expression? SameValueConversion(Expression source)
+    {
+        return source is ImplicitConversionExpression { Operator: null } or CastExpression { Operator: null } or AsExpression
+            && Operands.Unwrapped(source) is var inner
+            && !ReferenceEquals(inner, source)
+            && TypeNameEmitter.EmitInferable(inner.Type) == TypeNameEmitter.EmitInferable(source.Type)
+                ? inner
+                : null;
+    }
+
+    private static bool IsHeld(Expression source)
+    {
+        return Operands.Selected(source).ToList() is { Count: > 0 } leaves
+            && leaves.TrueForAll(leaf => LifetimeLowering.LentAt(leaf) is not null);
+    }
+
     private static bool IsDirectLocation(Expression source)
     {
         return source switch
@@ -80,9 +101,7 @@ internal static partial class BodyEmitter
             MemberAccessExpression { IsConditional: true }
                 or InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } => false,
             ImplicitConversionExpression { Operator: null } or CastExpression { Operator: null } or AsExpression
-                => Operands.Unwrapped(source) is var inner
-                    && TypeNameEmitter.EmitInferable(inner.Type) == TypeNameEmitter.EmitInferable(source.Type)
-                    && IsDirectLocation(inner),
+                => SameValueConversion(source) is { } inner && IsDirectLocation(inner),
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
                 when OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) => IsDirectLocation(receiver),
             _ => StorageLocations.NotALocation(source) is null && !LentCopies.Fresh(source, FlowGraphs.Shared.Clones),
@@ -100,6 +119,12 @@ internal static partial class BodyEmitter
         if(argument is CloneExpression clone && CloneDemand.IsSkipped(clone))
         {
             EmitLocation(clone.Source, location, writer, diagnostics, readOnly);
+            return;
+        }
+
+        if(SameValueConversion(argument) is { } converted)
+        {
+            EmitLocation(converted, location, writer, diagnostics, readOnly);
             return;
         }
 

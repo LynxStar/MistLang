@@ -576,6 +576,138 @@ public sealed class StructLeaseEmissionTests
         Assert.Contains("    ref Chit lease = ref lender;\n    for (;", code, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALeaseOfAFreshLinearValueLendsTheHeldTemporaryAndLeavesItsReleaseToIt(bool selected)
+    {
+        var structure = Linear();
+        var lease = Binding(structure);
+        var make = Static("Make", structure);
+        Expression source = selected
+            ? Select(Ref(new LocalVariable("first", model.Type("Boolean"))), Call(make, null, 0), Call(make, null, 1))
+            : Call(make, null, 0);
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(lease, source), Write(Ref(lease), IntegerField(structure)));
+
+        var (code, diagnostics) = Emit(body, Tiers(lease, Holder.Borrowed));
+
+        Assert.Empty(diagnostics);
+        Assert.Contains(selected
+            ? "ref Ticket lease = ref (first is var __e5 && __e5 is true ? ref MistOwnership.Lent(ref __e1, Make(), ref __e2) "
+                + ": ref (__e5 is var _ ? ref MistOwnership.Lent(ref __e3, Make(), ref __e4) : ref MistOwnership.NoMatchingLocation<Ticket>()));"
+            : "ref Ticket lease = ref MistOwnership.Lent(ref __e1, Make(), ref __e2);", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("lease.Drop()", code, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, "switch", "ref Chit lease = ref (first is var __e1 && __e1 is true ? ref lender : ref (__e1 is var _ ? ref other : ref MistOwnership.NoMatchingLocation<Chit>()));\n")]
+    [InlineData(true, "switch", "Bump(ref (first is var __e1 && __e1 is true ? ref lender : ref (__e1 is var _ ? ref other : ref MistOwnership.NoMatchingLocation<Chit>())));\n")]
+    [InlineData(false, "assignment", "ref Chit lease = ref MistOwnership.Lent(ref lender, Make());\n")]
+    [InlineData(true, "assignment", "Bump(ref MistOwnership.Lent(ref lender, Make()));\n")]
+    public void AnIdentityCastLendsTheLocationItsOperandSelects(bool argument, string operand, string expected)
+    {
+        var structure = Affine();
+        var lender = Ref(new LocalVariable("lender", structure));
+        var selected = operand == "switch"
+            ? (Expression)Select(Ref(new LocalVariable("first", model.Type("Boolean"))), lender, Ref(new LocalVariable("other", structure)))
+            : new AssignmentExpression(HandBuiltModel.Node(), lender, Call(Static("Make", structure), null, 0), structure);
+        var cast = new CastExpression(HandBuiltModel.Node(), selected, structure, [], structure);
+        var lease = Binding(structure);
+        Statement statement = argument
+            ? new ExpressionStatement(Call(Bump(structure), null, 0, cast))
+            : new LocalDeclarationStatement(lease, cast);
+
+        var (code, diagnostics) = Emit(HandBuiltModel.Block(statement), Tiers(lease, Holder.Borrowed));
+
+        Assert.Empty(diagnostics);
+        Assert.Equal(expected, code);
+    }
+
+    [Theory]
+    [InlineData(false, "ref Chit lease = ref (MistOwnership.PresentPayload(ref box) is { IsEmpty: false } __e1 ? ref __e1[0].Inner : ref fallback);\n")]
+    [InlineData(true, "Bump(ref (MistOwnership.PresentPayload(ref box) is { IsEmpty: false } __e1 ? ref __e1[0].Inner : ref fallback));\n")]
+    public void AConditionalFieldAccessOfAnOptionalStructLendsTheFieldInPlace(bool argument, string expected)
+    {
+        var structure = Affine();
+        var box = HandBuiltModel.Struct("Box");
+        var inner = new Field("Inner", structure, default, Public) { DeclaringType = box };
+        var receiver = Ref(new LocalVariable("box", new UnionType([box, model.Type("Void")])));
+        var conditional = new MemberAccessExpression(HandBuiltModel.Node(), receiver, inner.Name, new UnionType([structure, model.Type("Void")]),
+            isConditional: true, member: new FieldResult(inner, box, []));
+        var source = new CoalesceExpression(HandBuiltModel.Node(), conditional, Ref(new LocalVariable("fallback", structure)), structure);
+        var lease = Binding(structure);
+        Statement statement = argument
+            ? new ExpressionStatement(Call(Bump(structure), null, 0, source))
+            : new LocalDeclarationStatement(lease, source);
+
+        var (code, diagnostics) = Emit(HandBuiltModel.Block(statement), Tiers(lease, Holder.Borrowed));
+
+        Assert.Empty(diagnostics);
+        Assert.Equal(expected, code);
+    }
+
+    [Theory]
+    [InlineData("read in the condition, await in the branch", false)]
+    [InlineData("read then await in the branch", false)]
+    [InlineData("await then read in the branch", true)]
+    [InlineData("read after a branch that awaits", true)]
+    [InlineData("discarded task, then read", false)]
+    [InlineData("task local, then read", false)]
+    [InlineData("nested task local, then read", true)]
+    [InlineData("nested discarded task, then read", true)]
+    [InlineData("loop that reads, then awaits", true)]
+    public void ALocationLeaseIsRefusedOnlyWhenARunAfterAnAwaitReadsIt(string shape, bool refused)
+    {
+        var structure = Affine();
+        var lease = Binding(structure);
+        var field = IntegerField(structure);
+        var task = new LifetimeFragments().Task;
+        var condition = Call(Static("Positive", model.Type("Boolean"), new Parameter("n", field.Type)), null, 0, Access(Ref(lease), field));
+        var discarded = new ExpressionStatement(Call(Static("Log", task), null, 0));
+        var local = new LocalDeclarationStatement(new LocalVariable("ticking", task), Call(Static("Tick", task), null, 0));
+        Statement[] after = shape switch
+        {
+            "read in the condition, await in the branch" => [new IfStatement(condition, HandBuiltModel.Block(EmitAwait()), null)],
+            "read then await in the branch" => [new IfStatement(Ref(new LocalVariable("ready", model.Type("Boolean"))),
+                HandBuiltModel.Block(Write(Ref(lease), field), EmitAwait()), null)],
+            "await then read in the branch" => [new IfStatement(Ref(new LocalVariable("ready", model.Type("Boolean"))),
+                HandBuiltModel.Block(EmitAwait(), Write(Ref(lease), field)), null)],
+            "read after a branch that awaits" => [new IfStatement(Ref(new LocalVariable("ready", model.Type("Boolean"))),
+                HandBuiltModel.Block(EmitAwait()), null), Write(Ref(lease), field)],
+            "discarded task, then read" => [discarded, Write(Ref(lease), field)],
+            "task local, then read" => [local, Write(Ref(lease), field)],
+            "nested task local, then read" => [HandBuiltModel.Block(local), Write(Ref(lease), field)],
+            "nested discarded task, then read" => [HandBuiltModel.Block(discarded), Write(Ref(lease), field)],
+            "loop that reads, then awaits" => [new WhileStatement(Ref(new LocalVariable("ready", model.Type("Boolean"))),
+                HandBuiltModel.Block(Write(Ref(lease), field), EmitAwait(), new BreakStatement()))],
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+        var body = HandBuiltModel.Block([new LocalDeclarationStatement(lease, Ref(new LocalVariable("lender", structure))), .. after]);
+
+        var (code, diagnostics) = Emit(body, Tiers(lease, Holder.Borrowed));
+
+        Assert.Equal(refused ? ["MIST0581"] : [], diagnostics.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal(!refused, code.Contains("ref Chit lease = ref lender;", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AForInitializerLeaseReadInTheLoopHeaderIsRefusedWhenOnlyTheBodyAwaits(bool iterator)
+    {
+        var structure = Affine();
+        var lease = Binding(structure);
+        var field = IntegerField(structure);
+        var initializer = new LocalDeclarationStatement(lease, Ref(new LocalVariable("lender", structure)));
+        var read = Call(Static("Positive", model.Type("Boolean"), new Parameter("n", field.Type)), null, 0, Access(Ref(lease), field));
+        var loop = new ForStatement(initializer, iterator ? null : read, iterator ? read : null, HandBuiltModel.Block(EmitAwait(), new BreakStatement()));
+
+        var (code, diagnostics) = Emit(HandBuiltModel.Block(loop), Tiers(lease, Holder.Borrowed));
+
+        Assert.Equal(["MIST0581"], diagnostics.Select(diagnostic => diagnostic.Number.Value));
+        Assert.DoesNotContain("ref Chit lease = ref lender;", code, StringComparison.Ordinal);
+    }
+
     private static (string Code, IReadOnlyList<Diagnostic> Diagnostics) Emit(Block body, LocalTiers tiers)
     {
         using var lifetime = LifetimeLowering.Enter(body, tiers: tiers);
@@ -606,6 +738,13 @@ public sealed class StructLeaseEmissionTests
     {
         var optional = new UnionType([fallback.Type, model.Type("Void")]);
         return new CoalesceExpression(HandBuiltModel.Node(), Ref(new LocalVariable("maybe", optional)), fallback, fallback.Type);
+    }
+
+    private StructType Linear()
+    {
+        var structure = (StructType)LendingConventionTests.Type("linear struct");
+        structure.MethodsList.Add(new Method("Drop", model.Type("Void"), [], Public) { DeclaringType = structure });
+        return structure;
     }
 
     private static StructType Affine()

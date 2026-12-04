@@ -100,7 +100,7 @@ internal static partial class UsesTable
             return [new Call { Releases = [Until(installation)] }];
         }
 
-        if(holder.As == StandsAs.Places && Drops(installation.Value.Type, view).Count == 0)
+        if(holder.As == StandsAs.Places && Drops(installation.Value.Type, view, out var constrained).Count == 0 && !constrained)
         {
             return [new Call { Uses = Takes.By(holder, UseAction.Replace, installation.Value, view, role: UseRole.Installed) }];
         }
@@ -271,9 +271,8 @@ internal static partial class UsesTable
         return MemberSignature.Nothing with { Reads = [.. reads] };
     }
 
-    // A null entry is a drop that runs and that the model names no member for. It counts all the same: only an
-    // empty answer hands the value back to its holder. Every drop the emitted program may run is named, and one it
-    // does not run may be: a declared Drop() still owes the slots of its type and the Drop() of its base, a value
+    // A null entry is a drop that runs and that the model names no member for. A constrained parameter requires
+    // release even if its candidates name no drops. A declared Drop() still owes its slots and its base's drop. A value
     // typed as a class may be any subclass of it, one typed by an abstract type that declares Drop() may be any type
     // of the program that conforms to it, and a value a Drop() hands back is dropped in turn. A type is
     // expanded once in one lookup and told by its structure, because closing a field's type builds a new type each
@@ -281,51 +280,71 @@ internal static partial class UsesTable
     // answers by its arguments, or a field that closes its own type over an ever larger argument would never repeat
     // a type. That names every drop its fields could hold and may name one none holds. A closing met beside the
     // first is expanded afresh, so two closings held side by side answer the same in either order.
-    private static List<Method?> Drops(IMistType type, BodyView view, List<IMistType>? within = null, List<IMistType>? expanded = null)
+    internal static List<Method?> Drops(IMistType type, BodyView view)
     {
-        var value = Inner(type);
-        within ??= [];
-        expanded ??= [];
+        return Drops(type, view, out _);
+    }
 
-        if(value is TypeParameter parameter)
+    private static List<Method?> Drops(IMistType type, BodyView view, out bool constrained)
+    {
+        var within = new List<IMistType>();
+        var expanded = new List<IMistType>();
+        var requiresRelease = false;
+        var drops = collect(type);
+        constrained = requiresRelease;
+        return drops;
+
+        List<Method?> collect(IMistType part)
         {
-            return OwnedTypes.ConstrainedOwned(parameter) || OwnedTypes.DisciplineOf(parameter) != SubstructuralDiscipline.None ? [null] : [];
-        }
+            var value = Inner(part);
 
-        if(PurityJudge.DefinitionOf(value) is MemberType met && within.Exists(outer => ReferenceEquals(PurityJudge.DefinitionOf(outer), met)))
-        {
-            return within.Exists(outer => ContextKeys.Same(outer, value)) ? [] : each(Closing(value as ConstructedType));
-        }
-
-        if(expanded.Exists(known => ContextKeys.Same(known, value)))
-        {
-            return [];
-        }
-
-        expanded.Add(value);
-        within.Add(value);
-
-        try
-        {
-            return value switch
+            if(PurityJudge.DefinitionOf(value) is MemberType met && within.Exists(outer => ReferenceEquals(PurityJudge.DefinitionOf(outer), met)))
             {
-                UnionType union => each(union.Constituents),
-                ITupleType tuple => each(tuple.ElementTypes),
-                _ => Expanded(value, view, within, expanded),
-            };
-        }
-        finally
-        {
-            within.RemoveAt(within.Count - 1);
+                return within.Exists(outer => ContextKeys.Same(outer, value)) ? [] : each(Closing(value as ConstructedType));
+            }
+
+            if(expanded.Exists(known => ContextKeys.Same(known, value)))
+            {
+                return [];
+            }
+
+            expanded.Add(value);
+
+            if(value is TypeParameter parameter)
+            {
+                if(!DropCandidates.RequiresDrop(parameter))
+                {
+                    return [];
+                }
+
+                requiresRelease = true;
+                return each(view.Clones.DropCandidates.For(parameter));
+            }
+
+            within.Add(value);
+
+            try
+            {
+                return value switch
+                {
+                    UnionType union => each(union.Constituents),
+                    ITupleType tuple => each(tuple.ElementTypes),
+                    _ => Expanded(value, view, collect),
+                };
+            }
+            finally
+            {
+                within.RemoveAt(within.Count - 1);
+            }
         }
 
         List<Method?> each(IEnumerable<IMistType> parts)
         {
-            return [.. parts.SelectMany(part => Drops(part, view, within, expanded))];
+            return [.. parts.SelectMany(collect)];
         }
     }
 
-    private static List<Method?> Expanded(IMistType value, BodyView view, List<IMistType> within, List<IMistType> expanded)
+    private static List<Method?> Expanded(IMistType value, BodyView view, Func<IMistType, List<Method?>> collect)
     {
         var drops = new List<Method?>();
         var asked = walk(PurityJudge.DefinitionOf(value) as MemberType, TypeSubstitution.ForReceiver(value as ConstructedType), []);
@@ -337,7 +356,7 @@ internal static partial class UsesTable
 
         foreach(var conformer in asked is [AbstractType declared, ..] && declared.MethodsList.Exists(OwnedTypes.IsDrop) ? view.Clones.ConformersOf(declared) : [])
         {
-            drops.AddRange(Drops(conformer, view, within, expanded));
+            drops.AddRange(collect(conformer));
             drops.AddRange(conformer.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<MethodMapping>().Where(mapping => OwnedTypes.IsDrop(mapping.Target)).Select(mapping => mapping.Source));
         }
 
@@ -355,7 +374,7 @@ internal static partial class UsesTable
                 if((declared.MethodsList.Find(OwnedTypes.IsDrop) ?? concrete?.SynthesizedDrop) is { } written)
                 {
                     drops.Add(written);
-                    drops.AddRange(Drops(closing.Apply(written.ReturnType, interner: null), view, within, expanded));
+                    drops.AddRange(collect(closing.Apply(written.ReturnType, interner: null)));
                 }
 
                 if(concrete is { HasDrop: true })
@@ -363,7 +382,7 @@ internal static partial class UsesTable
                     drops.Add(PurityJudge.Drops(concrete, awaitable: false).Select(drop => drop.Drop).FirstOrDefault());
                 }
 
-                drops.AddRange((concrete is null ? [] : InstanceStorage.Of(concrete)).SelectMany(slot => Drops(closing.Apply(slot.Type, interner: null), view, within, expanded)));
+                drops.AddRange((concrete is null ? [] : InstanceStorage.Of(concrete)).SelectMany(slot => collect(closing.Apply(slot.Type, interner: null))));
 
                 var inherited = concrete?.BaseType is { } named ? closing.Apply(named, interner: null) : null;
                 closing = TypeSubstitution.ForReceiver(inherited as ConstructedType);

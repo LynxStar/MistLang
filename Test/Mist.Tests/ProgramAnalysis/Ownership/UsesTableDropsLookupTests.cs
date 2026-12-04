@@ -13,13 +13,14 @@ namespace Mist.Tests.ProgramAnalysis.Ownership;
 /// <summary>
 /// Which drops the ownership check names for a type, read at the exit of a <c>with</c> scope that took a value of
 /// it while a <c>Conn</c> is installed as <c>c</c> and an <c>Engine</c> as <c>x</c>. A drop that reads one of them
-/// shows as a use of it, a drop that reads neither as the End alone, and a type with no drop hands the value back
-/// to <c>p</c>.
+/// shows as a use of it. A constrained parameter may End without naming a drop, and the lookup also exposes member
+/// order directly.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class UsesTableDropsLookupTests
 {
     private static readonly MemberModifiers Owned = new() { IsOwned = true };
+    private static readonly MemberModifiers Linear = new() { Discipline = SubstructuralDiscipline.Linear };
     private static readonly string[] HandedBack = ["p:Replace"];
     private static readonly string[] Ends = ["q:End"];
     private static readonly string[] ReadsConn = ["c:Freeze", "q:End"];
@@ -82,11 +83,162 @@ public sealed class UsesTableDropsLookupTests
     }
 
     [Fact]
-    public void ASlotTypedByAParameterTheEmitterReleasesHasADropThatReadsNothingKnown()
+    public void ASlotTypedByAConstrainedParameterStillRequiresReleaseWithNoNamedDrop()
     {
         Assert.Equal(Ends, Ended(Holding(TypeParameterConstraintKind.Relevant)));
         Assert.Equal(Ends, Ended(Holding(TypeParameterConstraintKind.Linear)));
         Assert.Equal(HandedBack, Ended(Holding(TypeParameterConstraintKind.Default)));
+    }
+
+    [Fact]
+    public void ALinearParametersCandidateChargesItsReadAtTheEnd()
+    {
+        var token = new StructType("Token", "Resources", new Scope(null), null, null) { Modifiers = Linear };
+        _ = Drop(token, n.Conn);
+        var parameter = Parameter(OwnedSlotFragments.Class("Box<>", Owned), TypeParameterConstraintKind.Linear);
+
+        Assert.Equal(ReadsConn, Ended(parameter, token));
+    }
+
+    [Fact]
+    public void TwoLinearCandidatesAreNamedInProgramDeclarationOrder()
+    {
+        var zebra = OwnedSlotFragments.Class("Zebra", Linear);
+        var ant = OwnedSlotFragments.Class("Ant", Linear);
+        var first = Drop(zebra, n.Conn);
+        var second = Drop(ant, u.F.Engine);
+        var parameter = Parameter(OwnedSlotFragments.Class("Box<>", Owned), TypeParameterConstraintKind.Linear);
+
+        Assert.Equal([first, second], NamedDrops(parameter, zebra, ant));
+        Assert.Equal(ReadsBoth, Ended(parameter, zebra, ant));
+    }
+
+    [Theory]
+    [InlineData(TypeParameterConstraintKind.Owned, SubstructuralDiscipline.None, SubstructuralDiscipline.Linear)]
+    [InlineData(TypeParameterConstraintKind.Linear, SubstructuralDiscipline.Linear, SubstructuralDiscipline.Affine)]
+    [InlineData(TypeParameterConstraintKind.Affine, SubstructuralDiscipline.Affine, SubstructuralDiscipline.Relevant)]
+    [InlineData(TypeParameterConstraintKind.Relevant, SubstructuralDiscipline.Relevant, SubstructuralDiscipline.Affine)]
+    public void TheDisciplineKeywordExcludesACandidateOfAnotherDiscipline(TypeParameterConstraintKind keyword, SubstructuralDiscipline discipline, SubstructuralDiscipline excluded)
+    {
+        var admitted = OwnedSlotFragments.Class("Admitted", new MemberModifiers { IsOwned = discipline == SubstructuralDiscipline.None, Discipline = discipline });
+        var refused = OwnedSlotFragments.Class("Refused", new MemberModifiers { Discipline = excluded });
+        var named = Drop(admitted, n.Conn);
+        _ = Drop(refused, u.F.Engine);
+        var parameter = Parameter(OwnedSlotFragments.Class("Box<>", Owned), keyword);
+
+        Assert.Equal([named], NamedDrops(parameter, admitted, refused));
+    }
+
+    [Fact]
+    public void AnAffineParameterCanNameALinearCandidate()
+    {
+        var token = OwnedSlotFragments.Class("Token", Linear);
+        var named = Drop(token, n.Conn);
+        var parameter = Parameter(OwnedSlotFragments.Class("Box<>", Owned), TypeParameterConstraintKind.Affine);
+
+        Assert.Equal([named], NamedDrops(parameter, token));
+    }
+
+    [Fact]
+    public void AnOwnedParameterCanNameTheDropOfASubclassThatInheritsOwnership()
+    {
+        var parent = OwnedSlotFragments.Class("Parent", Owned);
+        _ = Drop(parent, null);
+        var child = OwnedSlotFragments.Class("Child", default);
+        child.BaseType = parent;
+        _ = Drop(child, n.Conn);
+        var parameter = Parameter(OwnedSlotFragments.Class("Box<>", Owned), TypeParameterConstraintKind.Owned);
+        parameter.ConstraintsList.Add(new TypeConstraint(child));
+
+        Assert.Equal(ReadsConn, Ended(parameter, parent, child));
+    }
+
+    [Fact]
+    public void AClassBoundAdmitsASubclassAndExcludesAnotherClosing()
+    {
+        var basis = OwnedSlotFragments.Class("Base<>", Linear);
+        _ = DeclarationFragments.Parameter(basis, basis.Scope, "T");
+        var closed = new ConstructedType(basis, [u.F.Int32]);
+        var admitted = OwnedSlotFragments.Class("Admitted", default);
+        admitted.BaseType = closed;
+        var refused = OwnedSlotFragments.Class("Refused", default);
+        refused.BaseType = new ConstructedType(basis, [u.Text]);
+        var named = Drop(admitted, n.Conn);
+        var alternate = Drop(refused, u.F.Engine);
+        var parameter = Parameter(OwnedSlotFragments.Class("Box<>", Owned), TypeParameterConstraintKind.Linear);
+        parameter.ConstraintsList.Add(new TypeConstraint(closed));
+
+        Assert.Equal([named], NamedDrops(parameter, admitted, refused));
+
+        parameter.ConstraintsList[1] = new TypeConstraint(new ConstructedType(basis, [UnknownType.Instance]));
+        Assert.Equal([named, alternate], NamedDrops(parameter, admitted, refused));
+    }
+
+    [Fact]
+    public void EveryAbstractBoundMustBeSatisfied()
+    {
+        var first = Abstract("First", reads: null, declares: false);
+        var second = Abstract("Second", reads: null, declares: false);
+        var admitted = Conforming("Admitted", first);
+        admitted.BaseAbstractTypes.Add(second);
+        var refused = Conforming("Refused", first);
+        var named = Drop(admitted, n.Conn);
+        _ = Drop(refused, u.F.Engine);
+        var parameter = Parameter(OwnedSlotFragments.Class("Box<>", Owned), TypeParameterConstraintKind.Owned);
+        parameter.ConstraintsList.Add(new TypeConstraint(first));
+        parameter.ConstraintsList.Add(new TypeConstraint(second));
+
+        Assert.Equal([named], NamedDrops(parameter, admitted, refused));
+    }
+
+    [Fact]
+    public void AParameterWithNoCandidateNamesNothingAndTheScopeStillEndsIt()
+    {
+        var parameter = Parameter(OwnedSlotFragments.Class("Box<>", Owned), TypeParameterConstraintKind.Linear);
+
+        Assert.Empty(NamedDrops(parameter));
+        Assert.Equal(Ends, Ended(parameter));
+    }
+
+    [Fact]
+    public void AGenericSubclassHeldThroughItsClosedBaseNamesDropsOfItsOwnParameters()
+    {
+        var basis = OwnedSlotFragments.Class("Base<>", Owned);
+        _ = DeclarationFragments.Parameter(basis, basis.Scope, "T");
+        var closed = new ConstructedType(basis, [u.F.Int32]);
+        var subclass = OwnedSlotFragments.Class("Subclass<>", default);
+        subclass.BaseType = closed;
+        var item = Parameter(subclass, TypeParameterConstraintKind.Linear);
+        _ = OwnedSlotFragments.Hold(subclass, "Item", item);
+        var token = OwnedSlotFragments.Class("Token", Linear);
+        _ = Drop(token, n.Conn);
+
+        Assert.Equal(ReadsConn, Ended(closed, basis, subclass, token));
+    }
+
+    [Fact]
+    public void AGenericConformerNamesTheDropOfTheArgumentItsAbstractClosingFixes()
+    {
+        var sink = Abstract("Sink<>", reads: null);
+        _ = DeclarationFragments.Parameter(sink, sink.Scope, "T");
+        var bin = OwnedSlotFragments.Class("Bin<>", Owned);
+        var item = Parameter(bin, TypeParameterConstraintKind.Owned);
+        bin.BaseAbstractTypes.Add(new ConstructedType(sink, [item]));
+        _ = OwnedSlotFragments.Hold(bin, "Item", item);
+        var closed = new ConstructedType(sink, [closes]);
+
+        Assert.Equal(ReadsConn, Ended(Holding("Holder", closed), bin, closes));
+    }
+
+    [Fact]
+    public void AGenericCandidateNamesDropsThroughItsOwnParameters()
+    {
+        var bin = OwnedSlotFragments.Class("Bin<>", Linear);
+        var item = Parameter(bin, TypeParameterConstraintKind.Owned);
+        _ = OwnedSlotFragments.Hold(bin, "Item", item);
+        var parameter = Parameter(OwnedSlotFragments.Class("Box<>", Owned), TypeParameterConstraintKind.Linear);
+
+        Assert.Equal(ReadsConn, Ended(parameter, bin, closes));
     }
 
     [Fact]
@@ -306,7 +458,7 @@ public sealed class UsesTableDropsLookupTests
     }
 
     [Fact]
-    public void AGenericConformerIsNamedAndASlotTypedByItsLinearParameterReadsNothingKnown()
+    public void AGenericConformerNamesItsOwnSlotsAndItsParametersCandidates()
     {
         var closable = Abstract("Closable", reads: null);
         var bin = Conforming("Bin<>", closable);
@@ -315,7 +467,10 @@ public sealed class UsesTableDropsLookupTests
         _ = OwnedSlotFragments.Hold(bin, "Item", item);
         _ = OwnedSlotFragments.Hold(bin, "Held", stops);
 
-        Assert.Equal(["q:End", "x:Freeze"], Ended(Holding("Holder", closable), bin));
+        var token = OwnedSlotFragments.Class("Token", Linear);
+        _ = Drop(token, n.Conn);
+
+        Assert.Equal(ReadsBoth, Ended(Holding("Holder", closable), bin, token));
     }
 
     [Fact]
@@ -379,9 +534,14 @@ public sealed class UsesTableDropsLookupTests
         var scope = NestedFragments.With(UsesFragments.Ref(u.Local("p", type)), u.Local("q", type, Holder.Borrowed));
         var conn = NestedFragments.With(UsesFragments.Ref(u.Local("h", n.Conn)), u.Local("c", n.Conn, Holder.Borrowed), scope);
         var outer = NestedFragments.With(UsesFragments.Ref(u.Local("e", u.F.Engine)), u.Local("x", u.F.Engine, Holder.Borrowed), conn);
-        var view = n.View(outer) with { Clones = new CloneDerivation([.. u.F.Types, .. program]) };
+        var view = n.View(outer) with { Clones = new CloneDerivation(program) };
 
         return [.. UsesFragments.Uses(UsesTable.WithExit(scope, view)).Order(StringComparer.Ordinal)];
+    }
+
+    private List<Method?> NamedDrops(IMistType type, params MistType[] program)
+    {
+        return UsesTable.Drops(type, n.View() with { Clones = new CloneDerivation(program) });
     }
 
     private AbstractType Abstract(string name, IMistType? reads, bool declares = true)
@@ -420,10 +580,15 @@ public sealed class UsesTableDropsLookupTests
     private static ClassType Holding(TypeParameterConstraintKind constraint)
     {
         var bin = OwnedSlotFragments.Class($"Bin{constraint}<>", Owned);
-        var item = DeclarationFragments.Parameter(bin, bin.Scope, "T");
-        item.ConstraintsList.Add(new KeywordConstraint(constraint));
-        _ = OwnedSlotFragments.Hold(bin, "Item", item);
+        _ = OwnedSlotFragments.Hold(bin, "Item", Parameter(bin, constraint));
         return bin;
+    }
+
+    private static TypeParameter Parameter(MemberType owner, TypeParameterConstraintKind constraint)
+    {
+        var item = DeclarationFragments.Parameter(owner, owner.Scope, "T");
+        item.ConstraintsList.Add(new KeywordConstraint(constraint));
+        return item;
     }
 
     private static ClassType Holding(string name, params IMistType[] held)

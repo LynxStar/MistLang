@@ -121,14 +121,17 @@ internal static class BodyCheck
     {
         var walk = new OwnershipWalk(step => calls[step], view.Order);
         var uses = new List<Found<Refusal>>();
-        var rows = new List<Found<RowRefusal>>();
+        // The graph includes declarations in unreachable blocks, and their capture restrictions need no entering state.
+        var rows = calls.SelectMany(pair => pair.Value.SelectMany(call => call.Refused)
+            .Where(refusal => refusal.Reason == RowReason.Captured)
+            .Select(refusal => new Found<RowRefusal>(pair.Key, refusal))).ToList();
         var state = OwnershipState.Empty;
 
         void judge(OwnershipState entering, FlowStep step)
         {
             var judged = walk.Judge(entering, step);
             uses.AddRange(judged.Uses.Select(refusal => new Found<Refusal>(step, refusal)));
-            rows.AddRange(judged.Rows.Select(refusal => new Found<RowRefusal>(step, refusal)));
+            rows.AddRange(judged.Rows.Where(refusal => refusal.Reason != RowReason.Captured).Select(refusal => new Found<RowRefusal>(step, refusal)));
         }
 
         foreach(var (root, graph) in flows)

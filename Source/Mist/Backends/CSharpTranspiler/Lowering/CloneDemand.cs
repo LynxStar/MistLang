@@ -2,8 +2,10 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -83,10 +85,12 @@ internal sealed class CloneDemand
             }
         }
 
+        var lendsCopies = false;
         foreach(var root in SourceBodies.Of(model))
         {
             foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
             {
+                lendsCopies = lendsCopies || CallArguments.Of(node, clones)?.Any(pair => LendingConvention.LendsCopy(pair.Parameter, pair.Argument.Type)) == true;
                 switch(node)
                 {
                     case CloneExpression clone when runsClone(clone) == false:
@@ -117,10 +121,30 @@ internal sealed class CloneDemand
 
                         break;
 
-                    case CastExpression { Operator: CastOperator { CopiesDerivedClone: true } conversion }:
-                        Need(conversion.SourceParameter.Type);
-                        Need(conversion.TargetType);
+                    case CastExpression { Operator: { } conversion } cast:
+                        if(conversion.CopiesDerivedClone)
+                        {
+                            Need(conversion.SourceParameter.Type);
+                            Need(conversion.TargetType);
+                        }
+
+                        NeedLentOperand(conversion, cast.Operand);
                         break;
+
+                    case ImplicitConversionExpression { Operator: { } conversion } implicitly:
+                        NeedLentOperand(conversion, implicitly.Operand);
+                        break;
+                }
+            }
+        }
+
+        if(lendsCopies)
+        {
+            foreach(var closing in model.ConstructorConstraintClosures.Closings)
+            {
+                if(closing.Parameter.ConstraintsList.OfType<KeywordConstraint>().Any(constraint => constraint.Kind == TypeParameterConstraintKind.Owned))
+                {
+                    NeedConstruction(OwnedStructCopies.Of(closing.Argument, clones));
                 }
             }
         }
@@ -128,6 +152,14 @@ internal sealed class CloneDemand
         while(pending.TryDequeue(out var type))
         {
             Reach(type);
+        }
+    }
+
+    private void NeedLentOperand(CastOperator conversion, Expression operand)
+    {
+        if(LentCopies.ClonesOperand(conversion.SourceParameter, operand, clones, copy => runsClone(copy) == false))
+        {
+            NeedConstruction(OwnedStructCopies.Of(operand.Type, clones));
         }
     }
 

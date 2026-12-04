@@ -3,7 +3,8 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
-using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 
@@ -11,11 +12,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    internal static IMistType? EnclosingType => enclosingType;
-
     private static void EmitLocalReceiver(Method? callee, bool more, CSharpWriter writer)
     {
-        if(StructReceivers.LocalPassing(callee, enclosingType) is { } pass)
+        if(StructReceivers.LocalPassing(callee, EnclosingType) is { } pass)
         {
             writer.Append($"{pass} {ReceiverSpelling.This}{(more ? ", " : "")}");
         }
@@ -159,5 +158,30 @@ internal static partial class BodyEmitter
         {
             writer.Append(rendered);
         }
+    }
+
+    private static bool EmitLentCopy(Expression argument, Parameter? parameter, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(parameter is null || !LendingConvention.LendsCopy(parameter, argument.Type) || LentCopies.Fresh(argument, FlowGraphs.Shared.Clones))
+        {
+            return false;
+        }
+
+        LifetimeLowering.RequireRuntime();
+        writer.Append("MistOwnership.LendCopy(");
+        EmitExpression(argument, writer, diagnostics);
+        writer.Append(")");
+        return true;
+    }
+
+    private static string LentOperand(CastOperator? conversion, Expression operand, DiagnosticBag diagnostics)
+    {
+        if(conversion is null || CloneDemand.Clones is not { } clones || !LentCopies.ClonesOperand(conversion.SourceParameter, operand, clones))
+        {
+            return Render(operand, diagnostics);
+        }
+
+        var counter = 0;
+        return StructCopyEmitter.Copy(RenderAt(operand, PostfixPrecedence, diagnostics), OwnedStructCopies.Of(operand.Type, clones), clones, ref counter);
     }
 }

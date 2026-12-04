@@ -1,6 +1,7 @@
 using System.Globalization;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -165,6 +166,7 @@ internal static class LiteralBinder
 
         var tupleType = context.ProgramModel.TypeInterner.GetOrCreateTupleType(
             elements.ConvertAll(element => element.Type));
+        context.ProgramModel.CompositeApplications.Record(CompositeKind.Tuple, tupleType.ElementTypes, node, ctx.Scope, fromLiteral: true);
 
         return new TupleLiteralExpression(node, elements, elementNames, tupleType) { IsTargetTyped = targets is not null };
     }

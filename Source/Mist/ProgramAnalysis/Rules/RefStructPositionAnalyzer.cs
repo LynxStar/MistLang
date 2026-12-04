@@ -41,7 +41,7 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
             }
         }
 
-        foreach(var application in context.Model.CompositeApplications.Where(application => application.Kind != CompositeKind.Function))
+        foreach(var application in context.Model.CompositeApplications.Where(application => !application.FromLiteral && application.Kind != CompositeKind.Function))
         {
             foreach(var part in application.Parts.Where(RefStructs.Is))
             {

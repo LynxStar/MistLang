@@ -20,7 +20,7 @@ internal sealed class OwnedCompositeAnalyzer : IProgramAnalyzer
 
         foreach(var application in context.Model.CompositeApplications.Where(application => application.Kind is CompositeKind.Union or CompositeKind.Tuple))
         {
-            if(OwnedFieldTypes.CompositeRefusal(application.Kind, application.Parts, clones) is { } refusal)
+            if(!application.FromLiteral && OwnedFieldTypes.CompositeRefusal(application.Kind, application.Parts, clones) is { } refusal)
             {
                 Report(context, reported, refusal, application.Node, []);
             }

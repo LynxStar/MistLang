@@ -45,6 +45,16 @@ internal static class BodyWalker
         }
     }
 
+    public static IEnumerable<ReturnStatement> RefReturns(object node)
+    {
+        return node switch
+        {
+            ReturnStatement { IsRef: true, Value: not null } returned => [returned],
+            ReturnStatement or LocalFunctionStatement or LambdaExpression or AsyncBlockExpression => [],
+            _ => ChildrenOf(node).SelectMany(RefReturns),
+        };
+    }
+
     private static Dictionary<Type, Func<object, IEnumerable<object?>>> Build()
     {
         var table = new Dictionary<Type, Func<object, IEnumerable<object?>>>();

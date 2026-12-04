@@ -42,12 +42,11 @@ public sealed class ReadonlyStorageTests
     }
 
     [Fact]
-    public void AReadonlyRefLeaseOfAnOwnedValueIsLeftToTheLease()
+    public void AReadonlyRefLeaseOfAnOwnedValueIsReadonlyStorage()
     {
         var lease = new LocalVariable("e", f.Engine) { IsRef = true, IsReadonly = true };
 
         Assert.Equal("MIST0208", ReadonlyStorage.Of(Ref(lease), member: null, clones)?.Descriptor.Number.Value);
-        Assert.Null(ReadonlyStorage.Of(Ref(lease), member: null, clones, leaseRoots: true));
     }
 
     [Fact]

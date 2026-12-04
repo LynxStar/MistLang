@@ -21,7 +21,7 @@ internal static class StorageLocations
         {
             LocalReferenceExpression or FieldReferenceExpression or BackingFieldReferenceExpression or ThisExpression
                 or ElementReadExpression or ErrorExpression or UnresolvedExpression or UnboundLambdaExpression or UnboundContextualExpression => null,
-            MemberAccessExpression { Member: FieldResult found } access => found.Field.Modifiers.IsStatic || !OwnedTypes.IsValue(Requirement.Unrefined(access.Receiver.Type))
+            MemberAccessExpression { Member: FieldResult found } access => found.Field.Modifiers.IsStatic || !OwnedTypes.IsValueHolder(access.Receiver.Type)
                 ? null
                 : NotALocation(access.Receiver) is { } holder ? $"a field of {holder}" : null,
             InvocationExpression { Signature.Modifiers.IsRef: true } => null,

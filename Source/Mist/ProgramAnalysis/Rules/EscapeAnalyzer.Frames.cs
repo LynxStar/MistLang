@@ -49,7 +49,7 @@ internal sealed partial class EscapeAnalyzer
         switch(step.Node)
         {
             case ReturnStatement { IsRef: true, Value: { } value }
-                when StorageLocations.NotALocation(value) is null && PositionDecision.ReadonlyReference(value) is null
+                when StorageLocations.NotALocation(value) is null
                     && FrameScopes.Referent(value, state) is { } origin:
                 context.Report(ProgramAnalysisDiagnostics.RefReturnEscapes, value.Node, [value], new NameValue(Describe(value)), new NameValue(origin));
                 break;

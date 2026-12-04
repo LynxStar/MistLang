@@ -6,7 +6,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -99,17 +98,8 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
         var method = context.Types.OfType<MemberType>().SelectMany(type => type.MethodsList)
             .Concat(context.Extensions.SelectMany(block => block.MethodsList))
             .FirstOrDefault(candidate => ReferenceEquals(candidate.DeclarationNode, at));
-        return RefReturnRemedy(type, method, method?.Body is { } body ? RefReturns(body) : [], context.Model.Clones);
-    }
-
-    private static IEnumerable<Expression> RefReturns(object node)
-    {
-        return node switch
-        {
-            ReturnStatement { IsRef: true, Value: { } value } => [value],
-            ReturnStatement or LocalFunctionStatement or LambdaExpression or AsyncBlockExpression => [],
-            _ => BodyWalker.ChildrenOf(node).SelectMany(RefReturns),
-        };
+        var returned = method?.Body is { } body ? BodyWalker.RefReturns(body).Select(statement => statement.Value!) : [];
+        return RefReturnRemedy(type, method, returned, context.Model.Clones);
     }
 
     private static string RefReturnRemedy(IMistType type, Method? method, IEnumerable<Expression> returned, CloneDerivation clones)

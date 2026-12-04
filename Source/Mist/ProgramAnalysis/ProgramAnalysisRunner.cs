@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Types;
@@ -43,9 +44,8 @@ internal static class ProgramAnalysisRunner
         new InitializerAnalyzer(),
         new DefiniteAssignmentAnalyzer(),
         new StampabilityAnalyzer(),
-        new OwnershipAnalyzer(),
         new TupleDisciplineAnalyzer(),
-        new TierAnalyzer(),
+        new OwnershipCheckAnalyzer(),
         new DisciplineAnalyzer(),
         new OwnedFieldTypeAnalyzer(),
         new DeclarationTierAnalyzer(),

@@ -81,7 +81,7 @@ internal sealed class AsyncPromotion
     {
         return enclosing is StructType
             && function is { DeclaringType: null, DeclaringBlock: null, Modifiers.IsStatic: false }
-            && StructReceivers.Level(function) != ThisTier.None;
+            && (StructReceivers.Level(function) != ThisTier.None || LocalReceiverReach.Contains(function));
     }
 
     public static IDisposable Enter(ProgramModelClass programModel)

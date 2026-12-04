@@ -41,25 +41,29 @@ public sealed class StructReceiverDeclarationEmissionTests
     }
 
     [Theory]
-    [InlineData(ThisTier.Borrowed, "ref")]
-    [InlineData(ThisTier.ReadonlyRef, "in")]
-    public void ALocalFunctionTakesItsStructReceiverAtTheStipulatedLevel(ThisTier level, string passing)
+    [InlineData(ThisTier.Borrowed, true, false, "ref")]
+    [InlineData(ThisTier.ReadonlyRef, true, true, "in")]
+    [InlineData(ThisTier.None, false, false, "ref")]
+    [InlineData(ThisTier.None, false, true, "in")]
+    [InlineData(ThisTier.None, true, false, "ref")]
+    [InlineData(ThisTier.None, true, true, "in")]
+    public void ALocalFunctionCarriesItsStructReceiver(ThisTier level, bool owned, bool readOnly, string passing)
     {
-        var type = HandBuiltModel.OwnedStruct("Gauge");
+        var type = owned ? HandBuiltModel.OwnedStruct("Gauge") : HandBuiltModel.Struct("Gauge");
         var result = new HandBuiltModel().Type("Int32");
         var field = OwnedSlotFragments.Hold(type, "N", result);
         var access = OwnedSlotFragments.Access(new ThisExpression(HandBuiltModel.Node(), type), field);
-        Statement reached = level == ThisTier.Borrowed
+        Statement reached = !readOnly
             ? OwnedSlotFragments.Run(OwnedSlotFragments.Assign(access, HandBuiltModel.Literal(result, 1L)))
             : new ReturnStatement(access, result);
-        var step = new Method("Step", level == ThisTier.Borrowed ? new HandBuiltModel().Type("Void") : result, [], default)
+        var step = new Method("Step", readOnly ? result : new HandBuiltModel().Type("Void"), [], default)
         {
             Body = HandBuiltModel.Block(reached),
         };
         var body = HandBuiltModel.Block(new LocalFunctionStatement(step, []), OwnedSlotFragments.Run(CloneFragments.Call(step, null, 0)));
         var method = new Method("Run", new HandBuiltModel().Type("Void"), [], default) { DeclaringType = type, Body = body };
         var writer = new CSharpWriter();
-        using var signatures = StructReceivers.Enter(For(step, level));
+        using var signatures = StructReceivers.Enter(For(step, level, readOnly));
 
         BodyEmitter.EmitMethodBody(method, body, writer, new DiagnosticBag(), owner: type);
 
@@ -67,6 +71,39 @@ public sealed class StructReceiverDeclarationEmissionTests
         Assert.Contains($"Step({passing} {TypeNameEmitter.Emit(type)} @this)", emitted, StringComparison.Ordinal);
         Assert.Contains("@this.N", emitted, StringComparison.Ordinal);
         Assert.Contains($"Step({passing} this);", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ALocalFunctionForwardsTheCurrentReceiverWhenCallingAnotherLocalFunction()
+    {
+        var type = HandBuiltModel.Struct("Gauge");
+        var model = new HandBuiltModel();
+        var result = model.Type("Int32");
+        var nothing = model.Type("Void");
+        var field = OwnedSlotFragments.Hold(type, "N", result);
+        var access = OwnedSlotFragments.Access(new ThisExpression(HandBuiltModel.Node(), type), field);
+        var write = OwnedSlotFragments.Run(OwnedSlotFragments.Assign(access, HandBuiltModel.Literal(result, 1L)));
+        var step = new Method("Step", nothing, [], default) { Body = HandBuiltModel.Block(write) };
+        var forward = new Method("Forward", nothing, [], default)
+        {
+            Body = HandBuiltModel.Block(OwnedSlotFragments.Run(CloneFragments.Call(step, null, 0))),
+        };
+        var unrelated = new Method("Unrelated", nothing, [], default) { Body = HandBuiltModel.Block() };
+        var body = HandBuiltModel.Block(new LocalFunctionStatement(forward, []), new LocalFunctionStatement(step, []),
+            new LocalFunctionStatement(unrelated, []), OwnedSlotFragments.Run(CloneFragments.Call(forward, null, 0)),
+            OwnedSlotFragments.Run(CloneFragments.Call(unrelated, null, 0)));
+        var method = new Method("Run", nothing, [], default) { DeclaringType = type, Body = body };
+        using var signatures = StructReceivers.Enter(Signatures.Empty);
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitMethodBody(method, body, writer, new DiagnosticBag(), owner: type);
+
+        var emitted = writer.ToString();
+        Assert.Contains($"Forward(ref {TypeNameEmitter.Emit(type)} @this)", emitted, StringComparison.Ordinal);
+        Assert.Contains("Step(ref @this);", emitted, StringComparison.Ordinal);
+        Assert.Contains("Forward(ref this);", emitted, StringComparison.Ordinal);
+        Assert.Contains("void Unrelated()", emitted, StringComparison.Ordinal);
+        Assert.Contains("Unrelated();", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -94,9 +131,9 @@ public sealed class StructReceiverDeclarationEmissionTests
         Assert.Equal("HolderExtensions.Read(self, value)", BodyEmitter.Render(call, new DiagnosticBag()));
     }
 
-    private static Signatures For(Method method, ThisTier level)
+    private static Signatures For(Method method, ThisTier level, bool readOnly = false)
     {
-        return new Signatures(new Dictionary<object, MemberSignature> { [method] = MemberSignature.Nothing with { Level = level } },
+        return new Signatures(new Dictionary<object, MemberSignature> { [method] = MemberSignature.Nothing with { Level = level, Readonly = readOnly } },
             new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>());
     }
 }

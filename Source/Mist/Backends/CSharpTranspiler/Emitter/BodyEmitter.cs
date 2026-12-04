@@ -56,6 +56,7 @@ internal static partial class BodyEmitter
         using var names = LocalNames.Enter(block, parameterNames);
         using var lifetimes = LifetimeLowering.Enter(block);
         using var reach = UnitHoisting.Enter(block);
+        using var receivers = LocalReceiverReach.Enter(block, EnclosingType);
         using var stamps = RegisterStamps(block, writer);
 
         foreach(var (temp, flag, type) in LifetimeLowering.Renewed(block))

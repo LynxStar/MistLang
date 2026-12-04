@@ -205,9 +205,9 @@ internal static class OwnershipReports
             RowReason.NotAnOwningSlot => Report(D.NotAnOwningSlot, row.At, view, new EnumValue(Verb(UseAction.SlotBorrow)), new NameValue(Value(row.At)),
                 new EnumValue(row.At is Expression slot && Operands.Unwrapped(slot) is ThisExpression ? "'this' is no location of the member" : "a temporary is held in no location")),
             RowReason.OwnedLocationAliasedByRef => Report(D.OwnedLocationAliasedByRef, row.At, view, new NameValue(ReferencePlace(row.At))),
-            RowReason.PassedByRef => row.Subject is Parameter parameter && row.At is Expression passed
+            RowReason.PassedByRef => row.Subject is Parameter parameter && row.At is Expression passed && view.IsOwnedValue(passed.Type)
                 ? Report(D.OwnedPassedByRef, passed, view, new EnumValue(Holding(passed)), new NameValue(Value(passed)), new NameValue(parameter.Name))
-                : throw Missing(nameof(D.OwnedPassedByRef), "the value and the bare ref parameter"),
+                : throw Unreported(nameof(D.OwnedPassedByRef), "a 'ref' to a location that is no bare 'ref' parameter or holds no owned value"),
             RowReason.RefResultOutlivesFieldGrant => row.Subject is { } called
                 ? Report(D.RefResultOutlivesFieldGrant, row.At, view, new NameValue(MemberName(called)), new NameValue(ReferencePlace(row.At)))
                 : throw Missing(nameof(D.RefResultOutlivesFieldGrant), "the member whose result returns by reference"),
@@ -411,11 +411,16 @@ internal static class OwnershipReports
 
     private static string ReferencePlace(object at)
     {
-        return at switch
+        return at is Expression expression && Referenced(expression) is { } name ? name : "the location named here";
+    }
+
+    private static string? Referenced(Expression expression)
+    {
+        return Operands.Unwrapped(expression) switch
         {
-            Expression expression when Operands.Unwrapped(expression) is BackingFieldReferenceExpression backing => backing.Property.Name,
-            Expression expression when Named(expression) is { } name => name,
-            _ => "the location named here",
+            BackingFieldReferenceExpression backing => backing.Property.Name,
+            MemberAccessExpression { Member: FieldResult { Field: var field } } access when Referenced(access.Receiver) is { } holder => $"{holder}.{field.Name}",
+            var named => Named(named),
         };
     }
 

@@ -96,6 +96,19 @@ public sealed class OwnershipCheckAnalyzerTests
     }
 
     [Fact]
+    public void AnOrdinaryClonesReturnOfAFieldIsReportedAtThatReturn()
+    {
+        var self = new ThisExpression(HandBuiltModel.Node(), u.Meter);
+        var hits = new MemberAccessExpression(HandBuiltModel.Node(80), self, u.Hits.Name, u.Hits.Type, member: new FieldResult(u.Hits, u.Meter, []));
+        var clone = c.Clone(u.Meter, hits);
+
+        var found = Assert.Single(c.Analyze(clone), diagnostic => ReferenceEquals(diagnostic.Descriptor, D.CloneReturnNotFresh));
+
+        Assert.Equal(80, Offset(found));
+        Assert.Contains("the return reads field 'this.Hits'", found.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void OnlyTheBodiesOfTheScopeBeingJudgedAreReported()
     {
         var g = Lent("g", "frozen", u.Gauge);

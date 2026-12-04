@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -36,6 +37,47 @@ public sealed class CloneReturnReportsTests
         {
             Assert.Empty(findings);
         }
+    }
+
+    [Theory]
+    [InlineData("this", "the caller still holds the receiver")]
+    [InlineData("parameter", "parameter 'source' holds a value from the caller")]
+    [InlineData("field", "the return reads field 'V'")]
+    [InlineData("call", "'Make' is not proved to return a fresh value at every return")]
+    [Trait("Tier", "1")]
+    public void EachUnfreshReturnSaysWhyItIsNotFresh(string returns, string reason)
+    {
+        var r = new ReportFragments();
+        var clone = new Method("Clone", r.Gauge, [], default) { DeclaringType = r.Gauge };
+        Expression returned = returns switch
+        {
+            "this" => new ThisExpression(Node(18), r.Gauge),
+            "parameter" => Ref(new LocalVariable("source", r.Gauge) { Parameter = new Parameter("source", r.Gauge) }, 18),
+            "field" => new FieldReferenceExpression(Node(18), r.V),
+            _ => CloneFragments.Call(new Method("Make", r.Gauge, [], new MemberModifiers { IsStatic = true }), null, 18),
+        };
+
+        var found = Assert.Single(OwnershipReports.CloneReturns(clone, [returned], r.View()));
+
+        Assert.Equal(["Clone", "Gauge", reason], Args(found));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Tier", "1")]
+    public void AMemberMappedToTheIClonableSlotIsJudgedWhateverItsName(bool mapped)
+    {
+        var r = new ReportFragments();
+        var clones = new CloneFragments();
+        var cache = CloneFragments.Class("Cache");
+        var copy = CloneFragments.Method(cache, "Copy", cache, null);
+        cache.ConformancesList.Add(new ConformanceDeclaration(cache, clones.ClonableOf(cache), "Probe", mapped ? [new MethodMapping(copy, clones.Slot, clones.Clonable)] : [], [], Node()));
+        var returned = Ref(r.Local("shared", type: cache), 18);
+
+        string[] expected = mapped ? ["MIST0543"] : [];
+
+        Assert.Equal(expected, OwnershipReports.CloneReturns(copy, [returned], r.View()).Select(found => found.Descriptor.Number.Value));
     }
 
     [Fact]

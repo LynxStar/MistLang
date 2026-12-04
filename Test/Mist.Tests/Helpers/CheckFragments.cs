@@ -67,6 +67,15 @@ internal sealed class CheckFragments
         return method;
     }
 
+    public Method Clone(ConcreteType owner, Expression returned)
+    {
+        var clone = new Method("Clone", owner, [], default) { DeclaringType = owner, Body = HandBuiltModel.Block(new ReturnStatement(returned, owner)) };
+        owner.MethodsList.Add(clone);
+        bodies.Add(new SourceRoot(clone.Body, owner, MistAssembly.Synthetic, clone));
+
+        return clone;
+    }
+
     public Property Getter(string name, params Statement[] body)
     {
         var property = new Property(name, U.F.Int32, default) { DeclaringType = U.Gauge, Getter = new PropertyAccessor { Body = HandBuiltModel.Block(body) } };

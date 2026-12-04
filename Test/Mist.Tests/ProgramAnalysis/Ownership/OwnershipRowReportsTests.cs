@@ -156,6 +156,19 @@ public sealed class OwnershipRowReportsTests
         Assert.Same(D.OwnedPassedByRef, found.Descriptor);
         Assert.Same(at.Node, found.At);
         Assert.Equal(["owned binding", "engine", "p"], Args(found));
+        Unreported(() => Single(new RowRefusal(RowReason.PassedByRef, at, engine), r.View()), nameof(D.OwnedPassedByRef));
+        Unreported(() => Single(new RowRefusal(RowReason.PassedByRef, gRef, new Parameter("p", r.Gauge)), r.View()), nameof(D.OwnedPassedByRef));
+    }
+
+    [Fact]
+    public void AFieldOfABackingFieldAliasedOrEscapingByReferenceNamesThePropertyAndTheField()
+    {
+        var property = new Property("Current", r.Gauge, default);
+        var at = OwnedSlotFragments.Access(new BackingFieldReferenceExpression(HandBuiltModel.Node(22), property), r.V);
+        var pin = new Method("Pin", r.Gauge, [], new MemberModifiers { IsRef = true });
+
+        Assert.Equal(["Current.V"], Args(Single(new RowRefusal(RowReason.OwnedLocationAliasedByRef, at), r.View())));
+        Assert.Equal(["Pin", "Current.V"], Args(Single(new RowRefusal(RowReason.RefResultOutlivesFieldGrant, at, pin), r.View())));
     }
 
     [Fact]

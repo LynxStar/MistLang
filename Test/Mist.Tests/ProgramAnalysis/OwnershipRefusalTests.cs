@@ -84,7 +84,7 @@ public sealed class OwnershipRefusalTests
             LifetimeFragments.Declare(source, LifetimeFragments.Fresh(type)), LifetimeFragments.Declare(slot, LifetimeFragments.Fresh(type)),
             LifetimeFragments.Run(replace), LifetimeFragments.Run(after));
 
-        var diagnostic = Assert.Single(f.AnalyzeMoves(body));
+        var diagnostic = Assert.Single(f.AnalyzeMoves(body, type));
 
         Assert.Equal("MIST0227", diagnostic.Number.Value);
         Assert.Equal(38, diagnostic.Position().Start.Column);

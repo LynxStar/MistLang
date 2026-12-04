@@ -81,8 +81,9 @@ internal static class LifetimeLowering
             return [];
         }
 
-        var once = statement is LocalDeclarationStatement { Initializer: { } initializer } declaration
-            ? [.. LentValues.Within(initializer), .. StructLeases.Held(declaration, Active.Tiers, Active.Root, CloneDemand.Clones ?? FlowGraphs.Shared.Clones, awaitFollows)]
+        var declared = statement is ForStatement { Initializer: LocalDeclarationStatement initial } ? initial : statement as LocalDeclarationStatement;
+        var once = declared is { Initializer: { } initializer }
+            ? [.. LentValues.Within(initializer), .. StructLeases.Held(declared, Active.Tiers, Active.Root, CloneDemand.Clones ?? FlowGraphs.Shared.Clones, awaitFollows)]
             : LentValues.Once(statement, Active.Tiers, Active.Root);
         var held = once.Select(value => Hold(value, writer)).ToList();
         var repeated = LentValues.Repeated(statement).Select(value => Hold(value, writer)).ToList();

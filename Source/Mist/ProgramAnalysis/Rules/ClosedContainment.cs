@@ -65,22 +65,22 @@ internal static class ClosedContainment
         }
     }
 
-    private static bool MatchesConstruction(ConstructedType earlier, ConstructedType later)
+    private static bool MatchesConstruction(ConstructedType earlier, ConstructedType later, Func<IMistType, IMistType, bool> sameType)
     {
         return ReferenceEquals(earlier.Definition, later.Definition)
             && earlier.TypeArguments.Count == later.TypeArguments.Count
-            && earlier.TypeArguments.Zip(later.TypeArguments).All(pair => RepeatsArgument(pair.First, pair.Second))
+            && earlier.TypeArguments.Zip(later.TypeArguments).All(pair => RepeatsArgument(pair.First, pair.Second, sameType))
             && (earlier.Enclosing, later.Enclosing) switch
             {
                 (null, null) => true,
-                ({ } first, { } second) => MatchesConstruction(first, second),
+                ({ } first, { } second) => MatchesConstruction(first, second, sameType),
                 _ => false,
             };
     }
 
-    internal static bool RepeatsArgument(IMistType earlier, IMistType later)
+    internal static bool RepeatsArgument(IMistType earlier, IMistType later, Func<IMistType, IMistType, bool>? sameType = null)
     {
-        return Embeds(earlier, later) && Observations(earlier).ToHashSet().SetEquals(Observations(later));
+        return Embeds(earlier, later, sameType ?? ContextKeys.Same) && Observations(earlier).ToHashSet().SetEquals(Observations(later));
     }
 
     private static IEnumerable<(string Head, SubstructuralDiscipline Discipline, bool UndroppedTuple)> Observations(IMistType type)
@@ -103,9 +103,9 @@ internal static class ClosedContainment
         }
     }
 
-    private static bool Embeds(IMistType earlier, IMistType later)
+    private static bool Embeds(IMistType earlier, IMistType later, Func<IMistType, IMistType, bool> sameType)
     {
-        if(ContextKeys.Same(earlier, later))
+        if(sameType(earlier, later))
         {
             return true;
         }
@@ -118,21 +118,21 @@ internal static class ClosedContainment
 
         if(earlier is UnionType firstUnion && later is UnionType secondUnion)
         {
-            return firstUnion.Constituents.All(part => secondUnion.Constituents.Any(candidate => Embeds(part, candidate)))
-                && secondUnion.Constituents.All(part => firstUnion.Constituents.Any(candidate => Embeds(candidate, part)));
+            return firstUnion.Constituents.All(part => secondUnion.Constituents.Any(candidate => Embeds(part, candidate, sameType)))
+                && secondUnion.Constituents.All(part => firstUnion.Constituents.Any(candidate => Embeds(candidate, part, sameType)));
         }
 
         var matches = (earlier, later) switch
         {
-            (ConstructedType first, ConstructedType second) => MatchesConstruction(first, second),
-            (ITupleType first, ITupleType second) => EmbedsSequence(first.ElementTypes, second.ElementTypes),
-            (LiftedType { Value: TypePackValue first }, LiftedType { Value: TypePackValue second }) => EmbedsSequence(first.Elements, second.Elements),
-            (FunctionType first, FunctionType second) => first.IsPure == second.IsPure && Embeds(first.ReturnType, second.ReturnType)
-                && EmbedsSequence(first.ParameterTypes, second.ParameterTypes),
+            (ConstructedType first, ConstructedType second) => MatchesConstruction(first, second, sameType),
+            (ITupleType first, ITupleType second) => EmbedsSequence(first.ElementTypes, second.ElementTypes, sameType),
+            (LiftedType { Value: TypePackValue first }, LiftedType { Value: TypePackValue second }) => EmbedsSequence(first.Elements, second.Elements, sameType),
+            (FunctionType first, FunctionType second) => first.IsPure == second.IsPure && Embeds(first.ReturnType, second.ReturnType, sameType)
+                && EmbedsSequence(first.ParameterTypes, second.ParameterTypes, sameType),
             _ => false,
         };
 
-        return matches || Children(later).Any(part => Embeds(earlier, part));
+        return matches || Children(later).Any(part => Embeds(earlier, part, sameType));
     }
 
     private static IEnumerable<IMistType> Children(IMistType type)
@@ -146,12 +146,12 @@ internal static class ClosedContainment
         };
     }
 
-    private static bool EmbedsSequence(IReadOnlyList<IMistType> earlier, IReadOnlyList<IMistType> later)
+    private static bool EmbedsSequence(IReadOnlyList<IMistType> earlier, IReadOnlyList<IMistType> later, Func<IMistType, IMistType, bool> sameType)
     {
         var index = 0;
         foreach(var part in later)
         {
-            if(index < earlier.Count && Embeds(earlier[index], part))
+            if(index < earlier.Count && Embeds(earlier[index], part, sameType))
             {
                 index++;
             }

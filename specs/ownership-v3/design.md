@@ -686,8 +686,9 @@ that one is used. A Write, Replace, Exchange or Slot Borrow of a field through a
 A Move from a Lease name, which is a store, a `return` or a pass to where it could be kept, is
 `LentReferenceEscapes`, and a Move out of a field is `MoveOutOfOwningSlot`, which names `:=` and
 `=:` as Requirement 9.1 asks. A receiver's refusal at a call is `ThisTierMismatch`, a consuming
-call on a name held `borrowed`, `frozen` or `readonly ref` among them. A consuming call on a field
-or on a `borrowed ref` name is a Move out of one, so it is `MoveOutOfOwningSlot`.
+call on a name held `borrowed`, `frozen` or `readonly ref` among them. A consuming call on an
+installed value, including through its pattern binding, uses `InstalledValueConsumed`. A consuming
+call on a field or a `borrowed ref` name uses `MoveOutOfOwningSlot`.
 
 A row's own refusal, one the node-kind table marks "refused", is reported with the diagnostic the
 catalogue holds for the requirement the row names.
@@ -696,6 +697,7 @@ catalogue holds for the requirement the row names.
 |---|---|
 | 2: an Owned_Value handed to a destination with no Tier | `OwnedValueShared` |
 | 2.5, 12.3 and 20.6: a capture by a lambda or a local function; a use inside an async block that is not a Lease argument | `CapturedBinding` |
+| 6.5 and 6.6: an inserted owned-struct copy with no clone and a refused field copy | `NotClonable` |
 | 7.4: a Slot Borrow of something that is no Owning_Slot | `NotAnOwningSlot` |
 | 9.4: a bare `ref` to a location that holds an Owned_Value | `OwnedPassedByRef` |
 | 10.3 and 10.4: a moving pattern on a value its holder may not move; an owned member bound by a pattern | `MovingPatternSourceNotOwner`, `OwnedMemberBoundByPattern` |
@@ -731,7 +733,7 @@ order decides. A refusal at a `Leave` or an `End`, which has no operand, is repo
 Place that ends was made, and names where the outstanding Grant was made. That is the declaration
 of a local, a parameter or a pattern name, the binding in the `with` clause for an installed value,
 and the expression that yields it for a temporary. Requirement
-13.2's error is reported at the use that refused the local under `readonly ref`.
+13.2's error is reported at the use that refused the local under `readonly ref` and takes the place of that refusal's step report.
 
 The check changes nothing in the model. Beside its reports it publishes two results, and the
 lifetime plan and the emitter read them as the emitter reads the lifetime plan today:
@@ -782,7 +784,9 @@ that position at `Clone()`'s level, since a level is the least that every use ne
 name and the answer is no call: `Sink(this)` moves it, as it moves an `owned` parameter.
 
 An operand at such a destination that the binder gave no `CloneExpression`, because its type cannot
-be cloned, is a Move. From a Lease the holder table refuses it.
+be cloned, is a Move. From a Lease the holder table refuses it. If the binder requests a struct
+construction that copies its owned fields, the row reports `NotClonable` at the copy node when
+there is no `Clone()` and the field-copy judgment supplies a refusal.
 
 ### Size, tests and what it replaces
 

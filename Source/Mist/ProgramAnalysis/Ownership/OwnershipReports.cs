@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -117,16 +118,16 @@ internal static class OwnershipReports
             return Report(D.MoveOutOfOwningSlot, use, view, new EnumValue(Verb(use.Action)), new NameValue(Spell(place)), new TextValue(Remedy));
         }
 
+        if(!place.IsField && use.Action is UseAction.Move or UseAction.Replace or UseAction.Exchange or UseAction.End or UseAction.SlotBorrow && (use.Role == UseRole.Installed || use.InstalledAlias || IsInstalled(place, view)))
+        {
+            return Report(D.InstalledValueConsumed, use, view, new EnumValue(Verb(use.Action)), new NameValue(Spell(place)));
+        }
+
         if(use.Role == UseRole.Receiver)
         {
             return use.For is { } member
                 ? Report(D.ThisTierMismatch, use, view, new NameValue(MemberName(member)), new EnumValue(Needs(use)), new NameValue(Spell(place)), new EnumValue(Tier(holder)))
                 : throw Missing(nameof(D.ThisTierMismatch), "the member called on the receiver");
-        }
-
-        if(!place.IsField && use.Action is UseAction.Move or UseAction.Replace or UseAction.Exchange or UseAction.End or UseAction.SlotBorrow && (use.Role == UseRole.Installed || IsInstalled(place, view)))
-        {
-            return Report(D.InstalledValueConsumed, use, view, new EnumValue(Verb(use.Action)), new NameValue(Spell(place)));
         }
 
         if(place.IsField && use.Action is UseAction.Write or UseAction.Replace or UseAction.Exchange or UseAction.SlotBorrow
@@ -202,6 +203,9 @@ internal static class OwnershipReports
                 ? Report(D.OwnedValueInNonOwningField, row.At, view, new NameValue(row.ValueName ?? "the value of this expression"), new NameValue(field.Name))
                 : Shared(row, view),
             RowReason.Captured => Captured(step, row, view),
+            RowReason.OwnedStructCopyUnavailable => row is { At: CloneExpression copy, Subject: CloneRefusal refusal }
+                ? Report(D.NotClonable, copy, view, DiagnosticSnapshot.Type(copy.Type), new NameValue(CopyRefusal(copy, refusal)))
+                : throw Missing(nameof(D.NotClonable), "the inserted copy and its field-copy refusal"),
             RowReason.NotAnOwningSlot => Report(D.NotAnOwningSlot, row.At, view, new EnumValue(Verb(UseAction.SlotBorrow)), new NameValue(Value(row.At)),
                 new EnumValue(row.At is Expression slot && Operands.Unwrapped(slot) is ThisExpression ? "'this' is no location of the member" : "a temporary is held in no location")),
             RowReason.OwnedLocationAliasedByRef => Report(D.OwnedLocationAliasedByRef, row.At, view, new NameValue(ReferencePlace(row.At))),
@@ -232,6 +236,13 @@ internal static class OwnershipReports
                 : throw Missing(nameof(D.LeaseNameReassigned), "the Lease name and its tier"),
             _ => throw new ArgumentOutOfRangeException(nameof(row), row.Reason, "ICE: a row refused for a reason the reports do not know."),
         };
+    }
+
+    private static string CopyRefusal(CloneExpression copy, CloneRefusal refusal)
+    {
+        var reason = CloneDerivation.Describe(copy.Type, refusal);
+
+        return refusal.Remedied ? reason : reason + "; give that field's type a 'Clone()' of its own or move from an owned source";
     }
 
     private static Finding Captured(FlowStep step, RowRefusal row, BodyView view)

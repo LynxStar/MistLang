@@ -78,15 +78,15 @@ public sealed class OwnershipReportsTests
     }
 
     [Fact]
-    public void AReceiverThatWouldConsumeAnInstalledValueIsStillThisTierMismatch()
+    public void AReceiverThatWouldConsumeAnInstalledValueReportsTheInstallation()
     {
         var c = r.Local("c", Holder.Borrowed);
         var scope = new WithBlockStatement(Ref(g), HandBuiltModel.Block(), c);
         r.Declares(scope, c);
         var found = Single(new Refusal(Use(new Place(c), UseAction.Move, scope.Value, Holder.Borrowed, UseRole.Receiver, Member("Drop")), Holder: Holder.Borrowed), r.View());
 
-        Assert.Same(D.ThisTierMismatch, found.Descriptor);
-        Assert.Equal(["Drop", "owned", "c", "borrowed"], Args(found));
+        Assert.Same(D.InstalledValueConsumed, found.Descriptor);
+        Assert.Equal(["move", "c"], Args(found));
     }
 
     [Fact]

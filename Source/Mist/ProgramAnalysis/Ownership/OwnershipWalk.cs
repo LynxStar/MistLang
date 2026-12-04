@@ -89,7 +89,7 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
             }
             else
             {
-                refused?.Add(refusal.Value);
+                refused?.Add(refusal);
             }
 
             if(refusal is null || use.Action == UseAction.End)

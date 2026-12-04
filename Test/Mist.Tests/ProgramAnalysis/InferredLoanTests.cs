@@ -136,8 +136,41 @@ public sealed class InferredLoanTests
         var body = HandBuiltModel.Block(Declare(original, Fresh(account)), Declare(alias, Ref(original)), Run(call(mutate, original)), Run(call(read, alias)));
         var diagnostics = Analyze(body, account);
 
-        Assert.Contains(diagnostics, diagnostic => diagnostic.Descriptor == ProgramAnalysisDiagnostics.LeaseViolation);
-        Assert.Contains(diagnostics, diagnostic => diagnostic.Descriptor == ProgramAnalysisDiagnostics.NoTierFits);
+        Assert.Same(ProgramAnalysisDiagnostics.NoTierFits, Assert.Single(diagnostics).Descriptor);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OneUntieredOperandKeepsTheIndependentRefusalOnTheSameCall(bool retry)
+    {
+        var original = f.Local("original", ownership: OwnershipKind.Owned);
+        var alias = Inferred("alias");
+        var other = CheckFragments.Lent("other", "frozen", f.Token);
+        var spare = f.Local("spare", ownership: OwnershipKind.Owned);
+        var extra = Inferred("extra");
+        var changeBoth = new Method("ChangeBoth", f.Void,
+            [Owned("first", f.Token, OwnershipKind.Borrowed), Owned("second", f.Token, OwnershipKind.Borrowed)], new MemberModifiers { IsStatic = true });
+        var loan = new LocalReferenceExpression(HandBuiltModel.Node(39), original);
+        var unavailable = new LocalReferenceExpression(HandBuiltModel.Node(40), other);
+        Statement[] later = retry
+            ? [Declare(spare, f.New(1)), Declare(extra, Ref(spare)), Run(f.Call(f.Lend, Ref(spare))), Run(f.Call(f.Lend, Ref(extra)))]
+            : [];
+        var body = HandBuiltModel.Block(
+        [
+            Declare(original, f.New(1)),
+            Declare(alias, Ref(original)),
+            Run(f.Call(changeBoth, loan, unavailable)),
+            Run(f.Call(f.Lend, Ref(alias))),
+            .. later,
+        ]);
+        var member = new Method("Run", f.Void, [other.Parameter!], new MemberModifiers { IsStatic = true }) { Body = body };
+
+        var diagnostics = f.Model.Analyze(new OwnershipCheckAnalyzer(), body, [f.Token, f.Sink], member: member);
+
+        Assert.Equal(
+            [(39, "MIST0569"), (40, "MIST0230")],
+            diagnostics.Select(d => (Assert.IsType<SourceRange>(d.Location).Offset, d.Number.Value)).OrderBy(d => d.Offset));
     }
 
     // A frozen lease forbids writes to its source while it lives (ownership-v2 Requirement 7.3) and a readonly

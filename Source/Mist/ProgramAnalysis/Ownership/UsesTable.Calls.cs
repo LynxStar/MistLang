@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -47,7 +48,7 @@ internal static partial class UsesTable
                 Yielded,
                 (node, step, view) => step.Kind == Ran(node).Kind ? Constructing(node, view) : []),
             Row.For<ObjectInitializerAssignment>((_, _) => Stands.Nothing, (node, _, view) => Initializing(node, view)),
-            Row.For<CloneExpression>(Cloned, (_, _, _) => []),
+            Row.For<CloneExpression>(Cloned, (node, _, view) => CheckingCopy(node, view)),
             Row.For<ImplicitConversionExpression>(
                 (node, view) => Converted(node, node.Operand, node.Operator, isConditional: false, view),
                 (node, _, view) => Converting(node, node.Operand, node.Operator, isConditional: false, view)),
@@ -200,6 +201,13 @@ internal static partial class UsesTable
         return OwnedTypes.IsOwnedType(field.Type, view.Clones)
             ? Takes.After([value], new Call { Uses = [.. MoveTo(value, node.Value, view, "store", $"in '{field.Name}'"), .. Takes.Location(slot, UseAction.Replace, node, view)] })
             : [new Call { Refused = [new RowRefusal(RowReason.Shared, node.Value, field, ValueName: ReportOperand.Name(node.Value))] }];
+    }
+
+    private static ImmutableArray<Call> CheckingCopy(CloneExpression node, BodyView view)
+    {
+        return node.CopiesOwnedFields && CloneOf(node.Type) is null && OwnedStructCopies.Of(node.Type, view.Clones).Refusal is { } refusal
+            ? [RefusedAt(RowReason.OwnedStructCopyUnavailable, node, refusal)]
+            : [];
     }
 
     private static Stands Cloned(CloneExpression node, BodyView view)

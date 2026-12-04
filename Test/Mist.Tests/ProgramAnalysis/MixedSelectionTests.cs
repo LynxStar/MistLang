@@ -53,7 +53,7 @@ public sealed class MixedSelectionTests
         };
         var body = HandBuiltModel.Block(Declare(r, f.New(1)), Declare(holder, Fresh(f.Holder)), With(Ref(r), HandBuiltModel.Block(consuming)));
         Assert.Contains(f.AnalyzeMoves(body, f.Token),
-            diagnostic => diagnostic.Number.Value == (operation == "drop" ? "MIST0231" : "MIST0479"));
+            diagnostic => diagnostic.Number.Value == "MIST0479");
     }
 
     [Theory]

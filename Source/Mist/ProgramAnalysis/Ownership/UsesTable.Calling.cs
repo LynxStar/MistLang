@@ -188,7 +188,11 @@ internal static partial class UsesTable
 
         if(level != ThisTier.None)
         {
-            return (For(Takes.By(stands, OwnershipTable.Receiver(level), receiver.At, view, role: UseRole.Receiver), member), null);
+            var uses = For(Takes.By(stands, OwnershipTable.Receiver(level), receiver.At, view, role: UseRole.Receiver), member);
+
+            return (level == ThisTier.Owned
+                ? [.. uses.Select(use => use with { InstalledAlias = !use.Place.IsField && AliasesInstallation(use.Place, view) })]
+                : uses, null);
         }
 
         var target = member switch

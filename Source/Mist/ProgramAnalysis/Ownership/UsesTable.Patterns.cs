@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
@@ -83,6 +84,15 @@ internal static partial class UsesTable
     private static bool Moves(Pattern pattern)
     {
         return pattern is TypeTestPattern { MovesScrutinee: true } or TuplePattern { MovesScrutinee: true };
+    }
+
+    private static bool AliasesInstallation(Place place, BodyView view)
+    {
+        return place.Root is LocalVariable alias && view.DeclarationOf(alias) is Pattern pattern && !Moves(pattern)
+            && Scrutinee(pattern, view).Stands.Places.Any(source => !source.IsField
+                && (source.Root is Installed { Scope: WithBlockStatement }
+                    || (source.Root is LocalVariable local && view.DeclarationOf(local) is WithBlockStatement)
+                    || AliasesInstallation(source, view)));
     }
 
     private static bool BindsMember(Pattern pattern, Matched matched, BodyView view)

@@ -49,7 +49,7 @@ public sealed class WithInstalledValueTests
         var r = Held(discipline);
         var body = HandBuiltModel.Block(Declare(r, Fresh(r)), With(Ref(r), HandBuiltModel.Block(Run(Drop(r)))));
 
-        Assert.Equal("MIST0231", Assert.Single(Analyze(body)).Number.Value);
+        Assert.Equal("MIST0479", Assert.Single(Analyze(body)).Number.Value);
     }
 
     [Theory]
@@ -105,7 +105,7 @@ public sealed class WithInstalledValueTests
         var guard = new IfStatement(f.Is(Ref(r), viewed), HandBuiltModel.Block(Run(Drop(viewed))), null);
         var body = HandBuiltModel.Block(Declare(r, f.New(1)), With(Ref(r), HandBuiltModel.Block(guard)));
 
-        Assert.Equal("MIST0231", Assert.Single(Analyze(body)).Number.Value);
+        Assert.Equal("MIST0479", Assert.Single(Analyze(body)).Number.Value);
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public sealed class WithInstalledValueTests
         var r = f.Local("r");
         var body = HandBuiltModel.Block(Declare(r, f.New(1)), With(Ref(r), HandBuiltModel.Block(HandBuiltModel.Block(Run(Drop(r))))));
 
-        Assert.Equal("MIST0231", Assert.Single(Analyze(body)).Number.Value);
+        Assert.Equal("MIST0479", Assert.Single(Analyze(body)).Number.Value);
     }
 
     [Theory]

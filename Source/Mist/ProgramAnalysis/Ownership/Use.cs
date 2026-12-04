@@ -10,7 +10,7 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// fills, the member a receiver is called on, or the <see cref="ReadThrough"/> of a context read. It takes no
 /// part in equality, so a use the walk keeps or compares is the same use whatever its report would name.
 /// </summary>
-internal readonly record struct Use(Place Place, Holder Holder, UseAction Action, object At, object? Until = null, UseRole Role = UseRole.Operand, object? For = null)
+internal readonly record struct Use(Place Place, Holder Holder, UseAction Action, object At, object? Until = null, UseRole Role = UseRole.Operand, object? For = null, bool InstalledAlias = false)
 {
     public bool Equals(Use other)
     {
@@ -44,6 +44,6 @@ internal readonly record struct Grant(Place Lender, Holder Tier, object Until, o
     }
 }
 
-internal readonly record struct Refusal(Use Use, Holder? Holder = null, Place? Moved = null, object? MovedAt = null, Grant? Lent = null, Use? Beside = null);
+internal sealed record Refusal(Use Use, Holder? Holder = null, Place? Moved = null, object? MovedAt = null, Grant? Lent = null, Use? Beside = null);
 
 internal readonly record struct StepRefusals(ImmutableArray<Refusal> Uses, ImmutableArray<RowRefusal> Rows);

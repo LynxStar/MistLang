@@ -960,7 +960,7 @@ internal static partial class BodyEmitter
 
     internal static void EmitExpression(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(BoundPart(expression, writer))
+        if(BoundPart(expression, writer) || TryEmitEndingValue(expression, writer, diagnostics))
         {
             return;
         }

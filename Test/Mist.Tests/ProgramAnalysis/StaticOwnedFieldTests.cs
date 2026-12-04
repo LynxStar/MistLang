@@ -34,6 +34,21 @@ public sealed class StaticOwnedFieldTests
         Assert.Equal(refused, DisciplineAnalyzer.StaticOwned(Declare(fragment, shape), Clones));
     }
 
+    [Theory]
+    [InlineData(true, true, true, true)]
+    [InlineData(true, false, true, false)]
+    [InlineData(false, true, true, false)]
+    [InlineData(true, true, false, false)]
+    public void AStaticPropertyCannotStoreAnOwnedValue(bool owned, bool automatic, bool isStatic, bool refused)
+    {
+        var property = new Property("Stored", owned ? Engine(new DeclarationFragments()) : Int32(), new MemberModifiers { IsStatic = isStatic })
+        {
+            Getter = new PropertyAccessor { IsAuto = automatic },
+        };
+
+        Assert.Equal(refused, DisciplineAnalyzer.StaticOwned(property, Clones));
+    }
+
     private static Field Declare(DeclarationFragments fragment, string shape)
     {
         var declaring = fragment.Class("C");

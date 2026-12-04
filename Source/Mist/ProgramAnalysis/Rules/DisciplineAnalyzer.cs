@@ -47,13 +47,23 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
         return field.Modifiers.IsStatic && (field.Ownership == OwnershipKind.Owned || field.Modifiers.IsOwned || OwnedTypes.IsOwnedValue(field.Type, clones));
     }
 
+    internal static bool StaticOwned(Property property, CloneDerivation clones)
+    {
+        return property is { Modifiers.IsStatic: true, Modifiers.IsIntrinsic: false, HasBackingStorage: true }
+            && !ComputedPropertyDecision.IsComputed(property) && OwnedTypes.IsOwnedValue(property.Type, clones);
+    }
+
     private static void JudgeStaticOwned(AnalysisContext context, ConcreteType declaring)
     {
-        foreach(var field in declaring.FieldsList.Where(field => StaticOwned(field, context.Model.Clones)))
+        var clones = context.Model.Clones;
+        var fields = declaring.FieldsList.Where(field => StaticOwned(field, clones)).Select(field => (field.Name, field.DeclarationNode));
+        var properties = declaring.PropertiesList.Where(property => StaticOwned(property, clones)).Select(property => (property.Name, property.DeclarationNode));
+
+        foreach(var (name, node) in fields.Concat(properties))
         {
-            if((field.DeclarationNode ?? Declarations.NodeOf(declaring)) is { } at)
+            if((node ?? Declarations.NodeOf(declaring)) is { } at)
             {
-                context.Report(ProgramAnalysisDiagnostics.StaticOwnedField, at, [], new NameValue(field.Name), DiagnosticSnapshot.Type(declaring, declaring.Name));
+                context.Report(ProgramAnalysisDiagnostics.StaticOwnedField, at, [], new NameValue(name), DiagnosticSnapshot.Type(declaring, declaring.Name));
             }
         }
     }

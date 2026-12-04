@@ -95,22 +95,25 @@ internal static class ClosedContainment
 
         foreach(var slot in InstanceStorage.Of(container))
         {
-            switch(slot.Type)
+            var openType = OwnedTypes.Unwrapped(slot.Type);
+            switch(openType)
             {
                 case TypeParameter parameter when container.TypeParametersList.Contains(parameter) && DisciplineAnalyzer.Constrained(parameter) is null:
-                    var argument = closing.Apply(parameter, interner);
+                case UnionType union when DisciplineAnalyzer.Reason(container.Discipline, OwnedTypes.DisciplineOf(union), OwnedTypes.UndroppedTuple(union)) is null:
+                    var argument = closing.Apply(openType, interner);
                     var held = argument is TypeParameter forwarded
                         ? DisciplineAnalyzer.Constrained(forwarded) ?? SubstructuralDiscipline.None
                         : OwnedTypes.DisciplineOf(argument);
+                    var undroppedTuple = openType is UnionType && OwnedTypes.UndroppedTuple(argument);
 
-                    if(DisciplineAnalyzer.Reason(OwnedTypes.Substructural(closed), held) is { } reason)
+                    if(DisciplineAnalyzer.Reason(OwnedTypes.Substructural(closed), held, undroppedTuple) is { } reason)
                     {
                         yield return new Violation(closed, slot.Name, container.Discipline, held, reason + route);
                     }
 
                     break;
 
-                case ConstructedType through when Mentions(through, container.TypeParametersList):
+                case var _ when slot.Type is ConstructedType through && Mentions(through, container.TypeParametersList):
                     var nextRoute = $"{route}, reached from '{TypeDisplay.Mist(closed)}' through field '{slot.Name}'";
                     foreach(var violation in Nested(closing.Apply(through, interner), interner, nextRoute, visited))
                     {
@@ -139,6 +142,7 @@ internal static class ClosedContainment
         return type switch
         {
             TypeParameter parameter => parameters.Contains(parameter),
+            UnionType union => union.Constituents.Any(part => Mentions(part, parameters)),
             ConstructedType constructed => constructed.TypeArguments.Any(argument => Mentions(argument, parameters))
                 || (constructed.Enclosing is { } enclosing && Mentions(enclosing, parameters)),
             _ => false,

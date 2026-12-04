@@ -83,6 +83,21 @@ public sealed class CloneDemandSelectionTests
         }
     }
 
+    [Fact]
+    public void ASkippedCloneKeepsTheParenthesesItsSelectionNeedsAsAnOperand()
+    {
+        var model = new HandBuiltModel();
+        var node = HandBuiltModel.Node();
+        var integer = model.Type("Int32");
+        var optional = new UnionType([integer, model.Type("Void")]);
+        var coalesce = new CoalesceExpression(node, new LocalReferenceExpression(node, new LocalVariable("maybe", optional)),
+            new LocalReferenceExpression(node, new LocalVariable("fallback", integer)), integer);
+        var sum = new BinaryExpression(node, new CloneExpression(node, coalesce), BinaryOperatorKind.Add, HandBuiltModel.Literal(integer, 1L), integer);
+        using var demand = CloneDemand.Enter(model.Model, _ => false);
+
+        Assert.Matches(@"^\(maybe \?\? fallback\) \+ 1$", BodyEmitter.Render(sum, new DiagnosticBag()));
+    }
+
     private static ClassType Deriving(string name, AbstractType common)
     {
         var type = HandBuiltModel.OwnedClass(name);

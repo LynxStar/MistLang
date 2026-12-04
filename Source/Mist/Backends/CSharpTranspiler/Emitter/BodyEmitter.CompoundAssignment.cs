@@ -64,12 +64,12 @@ internal static partial class BodyEmitter
         var bindsIndexLocation = BindsIndexLocation(indexed);
         var receiver = ReceiverOf(compound.Target);
         var bound = BoundParts(compound).ToList();
-        var hasLocationCarrier = bindsIndexLocation || (receiver is not null && TypeNameEmitter.IsValueKind(receiver.Type) && bound.Contains(receiver));
+        var hasLocationCarrier = bindsIndexLocation || (receiver is not null && CarriesReceiver(receiver) && bound.Contains(receiver));
         var precedence = bound.Count > 1 && !hasLocationCarrier ? AssignmentPrecedence : SwitchPrecedence + 1;
         var parts = new List<(Expression Part, string Rendered, string Name, string Replacement)>();
         foreach(var part in bound)
         {
-            var carrier = ReferenceEquals(part, receiver) && TypeNameEmitter.IsValueKind(part.Type)
+            var carrier = ReferenceEquals(part, receiver) && CarriesReceiver(part)
                 ? IndexerLocations.Carrier(TypeNameEmitter.EmitInferable(part.Type))
                 : null;
             var indexArgument = bindsIndexLocation && ReferenceEquals(part, indexed!.Index);
@@ -159,9 +159,8 @@ internal static partial class BodyEmitter
     private static IEnumerable<Expression> BoundParts(CompoundAssignmentExpression compound)
     {
         var receiver = ReceiverOf(compound.Target);
-        if(receiver is not (null or ThisExpression or TypeReferenceExpression) && receiver.Type is not TypeParameter
-            && (!TypeNameEmitter.IsValueKind(receiver.Type)
-                || (receiver is not LocalReferenceExpression && StorageLocations.NotALocation(receiver) is null)))
+        if(receiver is not (null or ThisExpression or TypeReferenceExpression)
+            && (TypeNameEmitter.IsValueKind(receiver.Type) ? IsReceiverLocation(receiver) : receiver is not LocalReferenceExpression || receiver.Type is not TypeParameter))
         {
             yield return receiver;
         }
@@ -170,6 +169,16 @@ internal static partial class BodyEmitter
         {
             yield return index;
         }
+    }
+
+    private static bool CarriesReceiver(Expression receiver)
+    {
+        return TypeNameEmitter.IsValueKind(receiver.Type) || (receiver.Type is TypeParameter && IsReceiverLocation(receiver));
+    }
+
+    private static bool IsReceiverLocation(Expression receiver)
+    {
+        return receiver is not LocalReferenceExpression && StorageLocations.NotALocation(receiver) is null;
     }
 
     private static string Target(CompoundAssignmentExpression compound, DiagnosticBag diagnostics)

@@ -83,6 +83,30 @@ public sealed class StructReceiverEmissionTests
     }
 
     [Fact]
+    public void AConditionalCallLendingItsReceiverIsRefusedRatherThanCalledOnTheOptional()
+    {
+        var built = new HandBuiltModel();
+        var type = HandBuiltModel.OwnedStruct("Gauge");
+        var block = new ExtensionBlock("self", "", new Scope(null), new ExtensionBlockDeclarationNode())
+        {
+            CarrierName = "GaugeExtensions",
+            ResolvedReceiverType = type,
+            Receiver = new LocalVariable("self", type) { IsReceiver = true },
+        };
+        var integer = built.Type("Int32");
+        var bump = new Method("Bump", integer, [], default) { DeclaringBlock = block };
+        var maybe = CloneFragments.Ref(new LocalVariable("maybe", new UnionType([type, built.Type("Void")])));
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), maybe, "Bump", integer, isConditional: true);
+        var call = new InvocationExpression(HandBuiltModel.Node(), access, [], new UnionType([integer, built.Type("Void")]), bump, []);
+        var diagnostics = new DiagnosticBag();
+        using var signatures = StructReceivers.Enter(For(bump, ThisTier.Borrowed));
+
+        _ = BodyEmitter.Render(call, diagnostics);
+
+        Assert.Equal(BackendDiagnostics.EmissionFallback.Number, Assert.Single(diagnostics.ToImmutableArray()).Number);
+    }
+
+    [Fact]
     public void NestedReceiverSpellingRestoresTheOuterQualifier()
     {
         var outer = HandBuiltModel.OwnedStruct("Outer");

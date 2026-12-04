@@ -74,7 +74,6 @@ internal static class LocalReceiverReach
             }
         }
 
-        // Each local body contributes its own receiver use and its edges to declarations.
         while(pending.TryDequeue(out var function))
         {
             foreach(var caller in callersByCallee.GetValueOrDefault(function) ?? [])

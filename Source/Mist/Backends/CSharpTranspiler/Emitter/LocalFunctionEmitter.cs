@@ -25,6 +25,7 @@ internal static class LocalFunctionEmitter
 
         var owner = BodyEmitter.EnclosingType;
         var passing = StructReceivers.LocalPassing(function, owner);
+        MethodEmitter.RefuseAsyncLocation(function, owner, diagnostics);
         var parameters = ParameterEmitter.Emit(function.ParametersList, diagnostics, spell);
         var receiver = passing is null ? "" : $"{passing} {TypeNameEmitter.Emit(owner!)} {ReceiverSpelling.Carrier}{(parameters.Length > 0 ? ", " : "")}";
 

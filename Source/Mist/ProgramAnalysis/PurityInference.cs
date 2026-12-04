@@ -130,7 +130,7 @@ internal sealed partial class PurityInference(AnalysisScope seeded, TypeInterner
         {
             changed = false;
             dirty = false;
-            readonlyInference = new ReadonlyInference(Answer, Formatting);
+            readonlyInference = new ReadonlyInference(Answer, Formatting, Clones);
 
             foreach(var member in inferred.Keys.ToList())
             {

@@ -178,6 +178,49 @@ public sealed class ReadonlyContextBodyTests
         Assert.Equal(message is null ? [] : [message], findings.Select(finding => finding.Message));
     }
 
+    [Theory]
+    [InlineData("readonly", "MIST0259")]
+    [InlineData("pure", null)]
+    [InlineData("local readonly", null)]
+    public void PureAndLocalReadonlyUseTheirOwnEffectRulesForSetters(string declared, string? expected)
+    {
+        var level = new Property("Level", integer, default)
+        {
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+            DeclaringType = counter,
+        };
+        var body = HandBuiltModel.Block(Run(Write(new ExtensionPropertyAccessExpression(HandBuiltModel.Node(37), Handed(), level, "CounterExtensions", integer))));
+        var modifiers = declared switch
+        {
+            "pure" => new MemberModifiers { IsReadonly = true, IsPure = true },
+            "local readonly" => new MemberModifiers { IsReadonly = true, IsLocal = true },
+            _ => new MemberModifiers { IsReadonly = true },
+        };
+        var method = new Method("Peek", integer, [], modifiers) { Body = body, DeclaringType = counter };
+
+        var findings = model.Analyze(new ReadonlyAnalyzer(), body, owner: counter, member: method);
+
+        Assert.Equal(expected is null ? [] : [expected], findings.Select(finding => finding.Number.Value));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void ReadonlyFieldWritesAreRefusedEvenWhenPurityJudgesTheEffects(bool isPure, bool isLocalReadonly)
+    {
+        var field = new Field("Fixed", integer, OwnershipKind.Unrestricted, new MemberModifiers { IsReadonly = true }) { DeclaringType = counter };
+        counter.FieldsList.Add(field);
+        var body = HandBuiltModel.Block(Run(Write(new FieldReferenceExpression(HandBuiltModel.Node(37), field))));
+        var modifiers = new MemberModifiers { IsReadonly = isPure || isLocalReadonly, IsPure = isPure, IsLocal = isLocalReadonly };
+        var method = new Method("Write", integer, [], modifiers) { Body = body, DeclaringType = counter };
+
+        var refused = Assert.Single(model.Analyze(new ReadonlyAnalyzer(), body, owner: counter, member: method));
+
+        Assert.Equal("MIST0262", refused.Number.Value);
+    }
+
     private IReadOnlyList<Diagnostic> Analyze(bool isReadonly, params Statement[] statements)
     {
         var body = HandBuiltModel.Block(statements);

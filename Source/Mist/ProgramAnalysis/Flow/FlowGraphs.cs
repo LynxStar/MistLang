@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -31,9 +32,11 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     public static FlowGraphs Shared => entered ?? Unowned;
 
+    public CloneDerivation Clones { get; private init; } = new([]);
+
     public static IDisposable Enter(ProgramModelClass model)
     {
-        return Enter(Compiles.GetValue(model, static _ => new FlowGraphs()));
+        return Enter(Compiles.GetValue(model, static compiled => new FlowGraphs { Clones = compiled.Clones }));
     }
 
     public static IDisposable Enter(FlowGraphs graphs)

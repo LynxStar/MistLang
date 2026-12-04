@@ -15,8 +15,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// (readonly-contexts Requirement 11.13). Constructors can assign their instance fields and call readonly
 /// setters; a readonly setter can write its backing field. <see cref="Origins"/> also permits writes and
 /// local calls on owned values (purity Requirement 11). <see cref="PurityInference"/> alone supplies
-/// readonly/local promises. Pure and local-readonly bodies belong to <see cref="PurityAnalyzer"/> to avoid
-/// duplicate complaints from this weaker judge.
+/// readonly/local promises. <see cref="PurityAnalyzer"/> checks the effect promises of pure and local readonly
+/// bodies. The restrictions on readonly storage apply inside either kind of body.
 /// </summary>
 internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 {
@@ -80,7 +80,6 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
     private static void Judge(object node, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises)
     {
         promises.Observe(node);
-        JudgeReadonlyFieldEscapes(node, frame, context);
         JudgeCounted(node, frame, context, inference);
 
         if(frame.IsReadonly)
@@ -352,45 +351,9 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         return PurityJudge.ImplicitConstructorOf(allocation) is not { } type || inference.Of(type).Readonly;
     }
 
-    private static void JudgeReadonlyFieldEscapes(object node, Frame frame, AnalysisContext context)
-    {
-        var (arguments, parameters) = node switch
-        {
-            InvocationExpression invocation => (invocation.Arguments, invocation.Parameters),
-            NewExpression allocation => (allocation.Arguments, allocation.Constructor?.ParametersList),
-            _ => (null, null),
-        };
-
-        if(arguments is not null && parameters is not null)
-        {
-            for(var i = 0; i < arguments.Count && i < parameters.Count; i++)
-            {
-                if(parameters[i].Modifier is { IsRef: true, IsReadonly: false })
-                {
-                    JudgeReadonlyFieldEscape(arguments[i], frame, context);
-                }
-            }
-        }
-
-        if(node is LocalDeclarationStatement { Local: { IsRef: true, IsReadonly: false }, Initializer: { } referent })
-        {
-            JudgeReadonlyFieldEscape(referent, frame, context);
-        }
-    }
-
-    private static void JudgeReadonlyFieldEscape(Expression target, Frame frame, AnalysisContext context)
-    {
-        if(Written(target) is { Modifiers.IsReadonly: true } field && !frame.Constructs(field, target))
-        {
-            context.Report(
-                ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, target.Node, [target],
-                new NameValue(field.Name), field.DeclaringType is { } declaring ? DiagnosticSnapshot.Type(declaring, declaring.Name) : new TypeValue("unavailable", "?"));
-        }
-    }
-
     private static void JudgeEntry(ObjectInitializerAssignment entry, Frame frame, AnalysisContext context, PurityInference inference)
     {
-        if(ReadonlyInference.StoresUnowned(frame.Origins, entry))
+        if(ReadonlyInference.StoresUnowned(frame.Origins, entry, context.Model.Clones))
         {
             ReportStore(entry.Value, frame, context);
             return;
@@ -518,7 +481,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
         var own = frame.Owns(target);
 
-        if(frame.IsReadonly && ReadonlyInference.StoresUnowned(frame.Origins, target, value))
+        if(frame.IsReadonly && ReadonlyInference.StoresUnowned(frame.Origins, target, value, context.Model.Clones))
         {
             ReportStore(value, frame, context);
             return;
@@ -637,7 +600,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                 ProgramAnalysisDiagnostics.FieldAssignedInReadonlyMember, target.Node,
                 [target], new NameValue(field.Name), new NameValue(frame.MemberName()));
         }
-        else if(field.Modifiers.IsReadonly && !frame.Constructs(field, target) && !frame.PurityRefusesWrite(own))
+        else if(field.Modifiers.IsReadonly && !frame.Constructs(field, target))
         {
             context.Report(
                 ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, target.Node,

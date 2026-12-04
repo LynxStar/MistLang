@@ -30,20 +30,25 @@ internal static class ClrCallbacks
         return false;
     }
 
-    public static Method? Answering(IMistType type, string name, int arity)
+    public static Method? Answering(IMistType type, string name, int arity, int? typeArity = null)
     {
         for(var current = Concrete(type); current is not null; current = current.BaseType is { } baseType ? Concrete(baseType) : null)
         {
             var mapped = current.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<MethodMapping>()
-                .FirstOrDefault(mapping => mapping.TargetName == name && mapping.Source.ParametersList.Count == arity);
+                .FirstOrDefault(mapping => mapping.TargetName == name && matchesArity(mapping.Source));
 
-            if((mapped?.Source ?? current.MethodsList.Find(method => method.Name == name && method.ParametersList.Count == arity && !method.Modifiers.IsStatic)) is { } found)
+            if((mapped?.Source ?? current.MethodsList.Find(method => method.Name == name && !method.Modifiers.IsStatic && matchesArity(method))) is { } found)
             {
                 return found;
             }
         }
 
         return null;
+
+        bool matchesArity(Method method)
+        {
+            return method.ParametersList.Count == arity && (typeArity is null || method.TypeParametersList.Count == typeArity);
+        }
     }
 
     public static Method? DisposeOf(ForEachStatement loop)

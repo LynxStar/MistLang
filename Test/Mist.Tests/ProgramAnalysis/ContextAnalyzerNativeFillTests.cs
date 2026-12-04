@@ -95,7 +95,10 @@ public sealed class ContextAnalyzerNativeFillTests
 
             default:
                 concrete.BaseAbstractTypes.Add(new AbstractType("IEnumerator<>", "Standard", new Scope(null), null, null));
-                var callback = f.Member(concrete, shape["projected ".Length..], f.Void);
+                var callbackName = shape["projected ".Length..];
+                var overload = f.Member(concrete, callbackName, f.Void);
+                overload.TypeParametersList.Add(new TypeParameter("T", 0, overload.Scope, concrete) { DeclaringMethod = overload });
+                var callback = f.Member(concrete, callbackName, f.Void);
                 members[callback] = Reads(block);
                 filler = new SlotMember(callback);
                 break;
@@ -107,6 +110,23 @@ public sealed class ContextAnalyzerNativeFillTests
 
         AssertNames(finding, filler.DeclarationNode, filler.Name, filler.Name, reader.Name);
         Assert.Empty(ContextAnalyzer.NativeFillFindings(concrete, f.Built.Interner, signatures, judged));
+    }
+
+    [Theory]
+    [InlineData("Reset")]
+    [InlineData("Dispose")]
+    public void GenericEnumeratorMethodMayReadOwnedContext(string name)
+    {
+        var concrete = f.Source("Enumerator", null);
+        concrete.BaseAbstractTypes.Add(new AbstractType("IEnumerator<>", "Standard", new Scope(null), null, null));
+        var method = f.Member(concrete, name, f.Void);
+        method.TypeParametersList.Add(new TypeParameter("T", 0, method.Scope, concrete) { DeclaringMethod = method });
+        var reader = f.Member(concrete, "ReadTicket", f.Void);
+        var signatures = new Lazy<Signatures>(() => new Signatures(
+            new Dictionary<object, MemberSignature> { [method] = Reads(reader) },
+            new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>()));
+
+        Assert.Empty(ContextAnalyzer.NativeFillFindings(concrete, f.Built.Interner, signatures, []));
     }
 
     [Theory]

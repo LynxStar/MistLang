@@ -127,7 +127,7 @@ internal static partial class UsesTable
         var receiver = method switch
         {
             null => null,
-            _ when Operands.ReceiverOf(node) is { } written => ReceiverOf(written, view),
+            _ when Operands.ReceiverOf(node) is { } written => ReceiverOf(written, view, (node.Receiver as MemberAccessExpression)?.BoundReceiverType),
             { Modifiers.IsStatic: false, DeclaringBlock.Receiver: { } self } => new CallReceiver(Held(node, self, view), node, self.Type),
             { DeclaringType: null, DeclaringBlock: null } when signature.Level != ThisTier.None => new CallReceiver(Stands.Of(Named(node, BodyView.ThisPlace, view)), node, null),
             _ => ThisOf(method.Modifiers.IsStatic, method.DeclaringType, node, view),
@@ -199,7 +199,7 @@ internal static partial class UsesTable
 
         return OwnedTypes.IsOwnedType(field.Type, view.Clones)
             ? Takes.After([value], new Call { Uses = [.. MoveTo(value, node.Value, view, "store", $"in '{field.Name}'"), .. Takes.Location(slot, UseAction.Replace, node, view)] })
-            : [new Call { Refused = [new RowRefusal(RowReason.Shared, node.Value, field)] }];
+            : [new Call { Refused = [new RowRefusal(RowReason.Shared, node.Value, field, ValueName: ReportOperand.Name(node.Value))] }];
     }
 
     private static Stands Cloned(CloneExpression node, BodyView view)

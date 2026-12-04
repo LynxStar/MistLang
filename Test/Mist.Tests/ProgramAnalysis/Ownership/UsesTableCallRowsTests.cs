@@ -189,7 +189,7 @@ public sealed class UsesTableCallRowsTests
 
         Assert.Equal(new RowRefusal(RowReason.ObligationPassedToClr, argument, new Passed(import, parameter)), row);
         Assert.Same(u.F.Ticket, row.ValueType);
-        Assert.Equal("a value selected by this expression", row.ValueName);
+        Assert.Equal("a value selected by this expression", row.ValueRole);
     }
 
     [Fact]

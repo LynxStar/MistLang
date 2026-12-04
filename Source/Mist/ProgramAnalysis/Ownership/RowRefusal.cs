@@ -11,7 +11,7 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// </summary>
 internal readonly record struct RowRefusal(
     RowReason Reason, object At, object? Subject = null, IMistType? ValueType = null, IMistType? TargetType = null, string? ValueName = null,
-    Holder? Holder = null, Place? CapturedField = null, bool HasReceiverAlternatives = false)
+    Holder? Holder = null, Place? CapturedField = null, bool HasReceiverAlternatives = false, TaskEscape? Escape = null, string? ValueRole = null, RefOperandKind RefOperand = RefOperandKind.Other)
 {
     public bool Equals(RowRefusal other)
     {
@@ -39,4 +39,17 @@ internal readonly record struct Lending(Place Lender, ReadThrough? Through)
     {
         return new Lending(use.Place, use.For as ReadThrough?);
     }
+}
+
+internal readonly record struct TaskEscape(string Action, string Task);
+
+internal enum RefOperandKind
+{
+    Other,
+
+    Binding,
+
+    Receiver,
+
+    Field,
 }

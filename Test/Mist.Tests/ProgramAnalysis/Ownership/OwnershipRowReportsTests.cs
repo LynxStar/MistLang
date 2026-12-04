@@ -36,7 +36,7 @@ public sealed class OwnershipRowReportsTests
     public void AnOwnedValueSharedWithAFieldIsMist0486NamingTheField()
     {
         var field = new Field("Kept", r.Gauge, OwnershipKind.Unrestricted, default);
-        var found = Single(new RowRefusal(RowReason.Shared, gRef, field), r.View());
+        var found = Single(new RowRefusal(RowReason.Shared, gRef, field, ValueName: "g"), r.View());
 
         Assert.Same(D.OwnedValueInNonOwningField, found.Descriptor);
         Assert.Same(gRef.Node, found.At);
@@ -50,7 +50,7 @@ public sealed class OwnershipRowReportsTests
     {
         var at = Ref(r.Local("engine", type: r.Engine));
         var destination = parameter ? (object)new Parameter("p", new TypeParameter("T", 0, new Scope(null), null)) : r.Local("x");
-        var found = Single(new RowRefusal(RowReason.Shared, at, destination, r.Engine, r.Gauge), r.View());
+        var found = Single(new RowRefusal(RowReason.Shared, at, destination, r.Engine, r.Gauge, ValueName: "engine"), r.View());
 
         Assert.Equal("MIST0621", found.Descriptor.Number.Value);
         Assert.Same(at.Node, found.At);
@@ -62,7 +62,7 @@ public sealed class OwnershipRowReportsTests
     {
         var collection = Ref(r.Local("items"));
         var local = r.Local("item");
-        var found = Single(new RowRefusal(RowReason.Shared, collection, local, r.Engine, r.Gauge, "the enumerated value"), r.View());
+        var found = Single(new RowRefusal(RowReason.Shared, collection, local, r.Engine, r.Gauge, ValueRole: "the enumerated value"), r.View());
 
         Assert.Equal("MIST0621", found.Descriptor.Number.Value);
         Assert.Same(collection.Node, found.At);
@@ -241,7 +241,7 @@ public sealed class OwnershipRowReportsTests
     {
         var engine = r.Local("engine", type: r.Engine);
         var at = Ref(engine, 18);
-        var found = Single(new RowRefusal(RowReason.PassedByRef, at, new Parameter("p", r.Engine), Holder: Holder.Owner), r.View());
+        var found = Single(new RowRefusal(RowReason.PassedByRef, at, new Parameter("p", r.Engine), ValueName: "engine", Holder: Holder.Owner, RefOperand: RefOperandKind.Binding), r.View());
 
         Assert.Same(D.OwnedPassedByRef, found.Descriptor);
         Assert.Same(at.Node, found.At);
@@ -254,7 +254,7 @@ public sealed class OwnershipRowReportsTests
     {
         var engine = r.Local("engine", type: r.Engine);
         var at = new ImplicitConversionExpression(HandBuiltModel.Node(18), Ref(engine), r.Gauge, []);
-        var found = Single(new RowRefusal(RowReason.PassedByRef, at, new Parameter("p", r.Gauge), Holder: Holder.Owner), r.View());
+        var found = Single(new RowRefusal(RowReason.PassedByRef, at, new Parameter("p", r.Gauge), ValueName: "engine", Holder: Holder.Owner, RefOperand: RefOperandKind.Binding), r.View());
 
         Assert.Equal("MIST0509", found.Descriptor.Number.Value);
         Assert.Equal(["owned binding", "engine", "p"], Args(found));
@@ -266,7 +266,7 @@ public sealed class OwnershipRowReportsTests
     public void ALeaseOrSlotBorrowPassedByBareRefReportsItsRole(bool slot, string value)
     {
         var at = Ref(r.Local("lease", type: r.Engine), 18);
-        var row = new RowRefusal(RowReason.PassedByRef, at, new Parameter("p", r.Engine), Holder: slot ? Holder.BorrowedRef : Holder.Frozen);
+        var row = new RowRefusal(RowReason.PassedByRef, at, new Parameter("p", r.Engine), ValueName: "lease", Holder: slot ? Holder.BorrowedRef : Holder.Frozen, RefOperand: RefOperandKind.Binding);
         var found = Single(row, r.View());
 
         Assert.Equal("MIST0623", found.Descriptor.Number.Value);
@@ -284,7 +284,7 @@ public sealed class OwnershipRowReportsTests
         var pin = new Method("Pin", r.Gauge, [], new MemberModifiers { IsRef = true });
 
         Assert.Equal(["Current.V"], Args(Single(new RowRefusal(RowReason.OwnedLocationAliasedByRef, at), r.View())));
-        Assert.Equal(["Pin", "Current.V"], Args(Single(new RowRefusal(RowReason.RefResultOutlivesFieldGrant, at, pin), r.View())));
+        Assert.Equal(["Pin", "Current.V"], Args(Single(new RowRefusal(RowReason.RefResultOutlivesFieldGrant, at, pin, ValueName: "Current.V"), r.View())));
     }
 
     [Fact]
@@ -316,7 +316,7 @@ public sealed class OwnershipRowReportsTests
     {
         var at = OwnedSlotFragments.Access(gRef, r.V);
         var pin = new Method("Pin", r.Gauge, [], new MemberModifiers { IsRef = true });
-        var found = Single(new RowRefusal(RowReason.RefResultOutlivesFieldGrant, at, pin), r.View());
+        var found = Single(new RowRefusal(RowReason.RefResultOutlivesFieldGrant, at, pin, ValueName: "g.V"), r.View());
 
         Assert.Equal("MIST0615", found.Descriptor.Number.Value);
         Assert.Same(at.Node, found.At);
@@ -330,7 +330,7 @@ public sealed class OwnershipRowReportsTests
         var property = new Property("Count", type, default);
         var at = new BackingFieldReferenceExpression(HandBuiltModel.Node(21), property);
         var pin = new Method("Pin", type, [], new MemberModifiers { IsRef = true });
-        var found = Single(new RowRefusal(RowReason.RefResultOutlivesFieldGrant, at, pin), r.View());
+        var found = Single(new RowRefusal(RowReason.RefResultOutlivesFieldGrant, at, pin, ValueName: "Count"), r.View());
 
         Assert.Equal("MIST0615", found.Descriptor.Number.Value);
         Assert.Same(at.Node, found.At);
@@ -352,7 +352,7 @@ public sealed class OwnershipRowReportsTests
     [Fact]
     public void ADotNetMemberOnAnOwnedValueNamesTheMemberAndTheValue()
     {
-        var found = Single(new RowRefusal(RowReason.ClrMemberOnOwnedValue, gRef, Member("ToText"), r.Gauge), r.View());
+        var found = Single(new RowRefusal(RowReason.ClrMemberOnOwnedValue, gRef, Member("ToText"), r.Gauge, ValueName: "g"), r.View());
 
         Assert.Same(D.ClrMemberOnOwnedValue, found.Descriptor);
         Assert.Same(gRef.Node, found.At);
@@ -365,7 +365,7 @@ public sealed class OwnershipRowReportsTests
     {
         var k = r.Local("k", type: r.Ticket);
         var at = Ref(k, 19);
-        var found = Single(new RowRefusal(RowReason.ObligationPassedToClr, at, new Passed(Member("Sink"), new Parameter("p", r.Ticket)), r.Ticket), r.View());
+        var found = Single(new RowRefusal(RowReason.ObligationPassedToClr, at, new Passed(Member("Sink"), new Parameter("p", r.Ticket)), r.Ticket, ValueName: "k"), r.View());
 
         Assert.Same(D.ObligationPassedToClr, found.Descriptor);
         Assert.Same(at.Node, found.At);
@@ -398,7 +398,7 @@ public sealed class OwnershipRowReportsTests
         var at = PatternFragments.Switch(gRef, r.Engine, PatternFragments.Arm(PatternFragments.Any(r.Gauge), widened));
         var parameter = new Parameter("record", r.Engine);
         var row = new RowRefusal(RowReason.ObligationPassedToClr, at, new Passed(Member("Import", parameter), parameter), r.Ticket,
-            ValueName: "a value selected by this expression");
+            ValueRole: "a value selected by this expression");
         var found = Single(row, r.View());
 
         Assert.Equal("MIST0598", found.Descriptor.Number.Value);
@@ -431,12 +431,12 @@ public sealed class OwnershipRowReportsTests
         var lambda = new LambdaExpression(HandBuiltModel.Node(21), [], gRef, null, false, r.Gauge);
         var context = new Lending(new Place(new Installed(r.Engine, Holder.Frozen)), new ReadThrough(r.Engine, Member("Fetch")));
         r.Takes(UsesFragments.Call(Member("Keep", new Parameter("task", r.Gauge)), null, passed), passed);
-        var found = Single(new RowRefusal(RowReason.PendingTaskEscapes, passed, new Lending(new Place(g), null)), r.View());
+        var found = Single(new RowRefusal(RowReason.PendingTaskEscapes, passed, new Lending(new Place(g), null), Escape: new TaskEscape("pass", "task 't'")), r.View());
 
         Assert.Same(D.PendingTaskEscapes, found.Descriptor);
         Assert.Same(passed.Node, found.At);
         Assert.Equal(["pass", "task 't'", "g", "(none)"], Args(found));
-        Assert.Equal(["capture", "a task it captures", "Engine", "The call reads 'Engine' from context through 'Fetch'"], Args(Single(new RowRefusal(RowReason.PendingTaskEscapes, lambda, context), r.View())));
+        Assert.Equal(["capture", "a task it captures", "Engine", "The call reads 'Engine' from context through 'Fetch'"], Args(Single(new RowRefusal(RowReason.PendingTaskEscapes, lambda, context, Escape: new TaskEscape("capture", "a task it captures")), r.View())));
         Pinned(() => Single(new RowRefusal(RowReason.PendingTaskEscapes, gRef), r.View()), nameof(D.PendingTaskEscapes));
     }
 
@@ -453,9 +453,9 @@ public sealed class OwnershipRowReportsTests
         r.Declares(new WithBlockStatement(gRef, HandBuiltModel.Block(), conn), conn);
         var read = new ReadThrough(r.Engine, fetch);
 
-        Assert.Equal(["return", "this task", "conn", "The call reads 'Engine' from context through 'Fetch'"], Args(Single(new RowRefusal(RowReason.PendingTaskEscapes, call, new Lending(new Place(conn), read)), r.View())));
-        Assert.Equal("The async block reads 'Engine' from context", Args(Single(new RowRefusal(RowReason.PendingTaskEscapes, block, new Lending(new Place(conn), read with { Member = block })), r.View()))[3]);
-        Pinned(() => Single(new RowRefusal(RowReason.PendingTaskEscapes, call, new Lending(new Place(conn), read with { Member = null })), r.View()), nameof(D.PendingTaskEscapes));
+        Assert.Equal(["return", "this task", "conn", "The call reads 'Engine' from context through 'Fetch'"], Args(Single(new RowRefusal(RowReason.PendingTaskEscapes, call, new Lending(new Place(conn), read), Escape: new TaskEscape("return", "this task")), r.View())));
+        Assert.Equal("The async block reads 'Engine' from context", Args(Single(new RowRefusal(RowReason.PendingTaskEscapes, block, new Lending(new Place(conn), read with { Member = block }), Escape: new TaskEscape("return", "this task")), r.View()))[3]);
+        Pinned(() => Single(new RowRefusal(RowReason.PendingTaskEscapes, call, new Lending(new Place(conn), read with { Member = null }), Escape: new TaskEscape("return", "this task")), r.View()), nameof(D.PendingTaskEscapes));
     }
 
     [Fact]
@@ -469,7 +469,7 @@ public sealed class OwnershipRowReportsTests
 
         string named(object member)
         {
-            return Args(Single(new RowRefusal(RowReason.PendingTaskEscapes, lifted, new Lending(new Place(conn), new ReadThrough(r.Engine, member))), r.View()))[3];
+            return Args(Single(new RowRefusal(RowReason.PendingTaskEscapes, lifted, new Lending(new Place(conn), new ReadThrough(r.Engine, member)), Escape: new TaskEscape("return", "this task")), r.View()))[3];
         }
 
         Assert.Equal("The call reads 'Engine' from context through 'Shelf'", named(declared));

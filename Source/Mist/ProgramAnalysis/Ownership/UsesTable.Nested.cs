@@ -82,7 +82,7 @@ internal static partial class UsesTable
 
         if(hold is null && held.Count > 0)
         {
-            refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, node, Lending.By(held[0])));
+            refused.Add(EscapingTask(node, Lending.By(held[0]), EscapingThrough(node, view)));
         }
 
         ImmutableArray<Use> granted = node.IsLift ? [.. held.GroupBy(use => use.Place).Select(asked => asked.MaxBy(use => use.Action))] : [.. held];
@@ -120,7 +120,7 @@ internal static partial class UsesTable
 
         if(hold is null && uses.Count > 0)
         {
-            refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, node, Lending.By(uses[0])));
+            refused.Add(EscapingTask(node, Lending.By(uses[0]), EscapingThrough(node, view)));
         }
 
         ImmutableArray<Place> made = view.IsOwnedValue(node.Type) ? [new Place(node)] : [];
@@ -148,7 +148,7 @@ internal static partial class UsesTable
         }
         else if(receiver is not null && LenderOf(receiver, view) is { } lender)
         {
-            refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, receiver, lender));
+            refused.Add(EscapingTask(receiver, lender, "capture"));
         }
 
         foreach(var method in candidates)
@@ -201,7 +201,7 @@ internal static partial class UsesTable
 
         if(byFunction && root is LocalVariable task && PendingLender(task, at, view) is { } lender)
         {
-            return [new RowRefusal(RowReason.PendingTaskEscapes, at, lender)];
+            return [EscapingTask(at, lender, "capture")];
         }
 
         return IsEnclosing(new Place(root), view) ? [new RowRefusal(RowReason.Captured, at, root)] : [];

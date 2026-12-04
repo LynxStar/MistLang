@@ -10,14 +10,14 @@ The site numbers are the original lines in `OwnershipReports.cs` from section 2.
 | 154, direct throw | MIST0617 `available, place, required, binding` | `Bound` and `Binding` attach the local or pattern binding to the lend. Its lifetime remains in `Until`. | The former MIST0230 accepted locals. The frozen MIST0230 on this branch requires a parameter. |
 | 155 | MIST0616 `action, place, available, required` | The use already supplies its action and place. The walk supplies the holder that refused it. | The nearest MIST0230 requires a named parameter. A replacement or exchange can be refused without lending to any target. |
 | 172 | MIST0508 `action, tier, variable, destination` | `Pass` already carries the parameter. The declaration, store, initializer, construction, conversion and return rows write the destination when constructing the move. | MIST0508. The reporter renders the destination carried by the use, including through wrapped expressions whose immediate parent does not name it. |
-| 203 | MIST0621 `value, type, destination` | The store, declaration, return, conversion, construction and call rows supply the source and destination types. Invocation, constructor and operator rows use their bound parameter types, and conversions and indexers use the bound operand or index type. Initializer rows use the selected `Add` parameter or property target type. `Arguments` pairs the bound type with the same formal slot, including fixed parameters after a pack. Expanded arguments use an element type, including positional types in a closed value pack. A whole-collection argument uses the collection type. Array literals supply `ElementType`. `Pass` retains the same formal parameter for judgment and uses these types for the report. A foreach binding supplies the enumerated value's type and role. A receiver supplies the member's receiver type and can explicitly identify implicit `this`. | The first MIST0486 (`OwnedValueShared`) used these three slots. This branch's frozen MIST0486 says “non-owning field” and takes two names. Field destinations keep that descriptor and MIST0621 uses the first implementation's general template. |
+| 203 | MIST0621 `value, type, destination` | The store, declaration, return, conversion, construction and call rows supply the source and destination types. Invocation, constructor and operator rows use their bound parameter types, and conversions and indexers use the bound operand or index type. Initializer rows use the selected `Add` parameter or property target type. `Arguments` pairs the bound type with the same formal slot, including fixed parameters after a pack. Expanded arguments use an element type, including positional types in a closed value pack. A whole-collection argument uses the collection type. Array literals supply `ElementType`. Anonymous object literals supply the corresponding bound member type. `Pass` retains the same formal parameter for judgment and uses these types for the report. A foreach binding supplies the enumerated value's type and role. A receiver supplies the member's receiver type and can explicitly identify implicit `this`. | The first MIST0486 (`OwnedValueShared`) used these three slots. This branch's frozen MIST0486 says “non-owning field” and takes two names. Field destinations keep that descriptor and MIST0621 uses the first implementation's general template. |
 | 210 | MIST0509 `kind, name, parameter` or MIST0623 `value, parameter` | `Pass` supplies the argument, formal parameter and the holder of the argument's single place when one exists. The renderer names an owning binding or field, a lease, a slot borrow or the value of the expression. | MIST0509 describes a sole owning binding or field passed by bare `ref` or `out`. MIST0623 covers operands for which that description does not hold. MIST0606 describes CLR `in`. MIST0614 remains the report for ref-local or ref-result storage aliases. |
 | 213 | MIST0615 `member, place` | `Receive` and `Pass` attach the member after testing its declared ref result. The operand supplies the referenced place. | No exact report. The older ref escape was about frame lifetime. |
 | 215 | MIST0591 `name, scrutinee, remedy` | The bind step supplies a pattern with its bound local. The optional scrutinee slot stays empty when the refusal does not name one. | MIST0591, with the binding name. |
-| 219 | MIST0596 `member, value, type, remedy` or MIST0619 `operation, value, type` | `Receive` supplies the selected member and receiver type. The interpolation and target-supplied list-pattern rows carry their implicit shape and the operand or narrowed scrutinee type. | MIST0596 for a named .NET member. It needs an actual member name. Neither implicit row selects one, so MIST0619 names the operation. |
-| 223 | MIST0598 `value, discipline, type, parameter, member` | `Pass` supplies the foreign declaration and parameter. It carries the source argument's type before conversion when that type carries the obligation, including the result type of a coalescing expression. When the source type does not expose the obligation, it carries the selected operand's type and identifies it as a value the expression can select. | MIST0598 for the same boundary. |
+| 219 | MIST0596 `member, value, type, remedy` or MIST0619 `operation, value, type` | `Receive` supplies the selected member and receiver type. Conditional member access and invocation carry the non-void receiver type recorded at binding. The interpolation and target-supplied list-pattern rows carry their implicit shape and the operand or narrowed scrutinee type. | MIST0596 for a named .NET member. It needs an actual member name. Neither implicit row selects one, so MIST0619 names the operation. |
+| 223 | MIST0598 `value, discipline, type, parameter, member` | `Pass` supplies the foreign declaration and parameter. It carries the source argument's type before conversion when that type carries the obligation, including the result type of a coalescing expression or an explicit cast. When the source type does not expose the obligation, it carries the selected operand's type and identifies it as a value the expression can select. | MIST0598 for the same boundary. |
 | 226 | MIST0597 `member, type` | `CallOf` supplies the foreign member that yields the owned result, with the selected result type. | MIST0597, including enumeration's `Current`. |
-| 230 | MIST0601 `action, task, lender, reading` | Pending-task rows carry a `Lending` value from the use that made the grant or the lookup of a task's existing grant. `reading` is present for context grants. | MIST0601 for the same escape. |
+| 230 | MIST0601 `action, task, lender, reading` | Pending-task rows carry a `Lending` value from the use that made the grant or the lookup of a task's existing grant, along with the bound escape action and task name or role. A conversion around a call argument preserves the pass operation. `reading` is present for context grants. | MIST0601 for the same escape. |
 | 233 | MIST0568 `tier, variable, value` | `Declaring` and `Bound` attach the local for both a declaration without an initializer and a lease of a value that has no owner. | MIST0568 for the lease local. |
 | 238 | MIST0622 `name, tier` | `Storing` recognizes a lease-name target, carries its holder and points the report at the local reference or `this`. | No exact counterpart. MIST0229 requires an outstanding grant and MIST0570 requires a write through a read-only lease. Requirement 21.9 refuses assignment to the lease name itself. |
 | 250 | MIST0269 `discipline, variable, closure, reason` or MIST0624 `value, tier, closure, reason` | `Needed`, `Kept`, `Lifting`, `Naming` and `Capture` carry the captured local, receiver, installed value, temporary receiver or context type. `Naming` records the full path for a single field receiver. When the operand row supplies multiple possible places, `Naming` records that the expression selects the receiver. MIST0624 names that receiver at the selection expression, with the optional tier empty. A function value capturing one local binding uses MIST0269. The optional tier in other MIST0624 cases comes from an installed holder or the body's receiver tier. | MIST0269 names a variable. MIST0624 identifies a context value, an installed value or a receiver by its role, including a receiver held in a field or selected by an expression. |
@@ -25,6 +25,112 @@ The site numbers are the original lines in `OwnershipReports.cs` from section 2.
 | 391 | MIST0597 `member, type` | The uses row passes its `CallResult.Type` to `CallOf`. That type is available even when the reporting node is a loop or pattern and the declaration's open type differs. | MIST0597. The first implementation passed the result type at each site. |
 | 486 | MIST0227 `variable, state` or MIST0229 `variable, action, lease` | The place, refused use or outstanding grant carry the context route. The renderer includes its type and reached member or async block in `variable`. | MIST0227 and MIST0229. The first implementation could include optional context detail. |
 | 502 | MIST0601 `action, task, lender, reading` | `Lending.By` preserves the context route of the grant. The renderer places its type and reached member or async block in `reading`. | MIST0601 for the pending task, including the context read when applicable. |
+
+## Slots by bound operand form
+
+The operand is the value, receiver, result or destination the row describes. Expanded params and
+array elements describe positions that may contain any of the other forms. An em dash means the
+form cannot fill the slot or does not apply to its report. **Same** uses the value from the named
+producer independently of the operand form. **Place** spells the bound root and path, using
+“the value of this expression” for an unnamed root. **Selection** names the choice at its source
+location when it can select multiple places. **Expression** describes the value or location at
+the diagnostic's source range. **Closed type** means the type recorded for the actual bound operation.
+
+| Site | Diagnostic number and slot | Carried from | Plain name | Member access | Call result | Expanded params | Array literal element | Coalescing | Conditional access | Conversion or cast | Captured function value |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 114 | 0620 contextType | `ReadThrough.Context` | Same | Same | Same | — | — | Same | Same | Same | Same |
+| 114 | 0620 consumer | `ReadThrough.Member` | Same | Same | Same | — | — | Same | Same | Same | Same |
+| 114 | 0620 holder | `Use.Place` installed by the context route | Place | Place | Place | Place | Place | Place | Place | Place | Place |
+| 114 | 0620 available | Refusal holder | Same | Same | Same | — | — | Same | Same | Same | Same |
+| 114 | 0620 required | Action and depth of context argument | Same | Same | Same | — | — | Same | Same | Same | Same |
+| 126 | 0231 member | `Receive` attaches the selected declaration to `Use.For` | Same | Same | Same | — | — | Same | Same | Same | — |
+| 126 | 0231 required | Receiver action and depth | Same | Same | Same | — | — | Same | Same | Same | — |
+| 126 | 0231 receiver | `Use.Place` | Place | Place | Place | — | — | Place | Place | Place | — |
+| 126 | 0231 available | Refusal holder | Same | Same | Same | — | — | Same | Same | Same | — |
+| 148 | 0618 action | `Use.Action` on implicit or explicit `this` or its field | Row operation | Row operation | — | — | — | Row operation | Row operation | Row operation | — |
+| 148 | 0618 place | `Use.Place` rooted in `this` | Place | Place | — | — | — | Place | Place | Place | — |
+| 148 | 0618 scope | Checked declaration or nested body | Same | Same | — | — | — | Same | Same | Same | — |
+| 148 | 0618 available | Refusal holder | Same | Same | — | — | — | Same | Same | Same | — |
+| 148 | 0618 required | Refused action and place depth | Same | Same | — | — | — | Same | Same | Same | — |
+| 148 | 0232 member | Enclosing method with an explicit level | Same | Same | — | — | — | Same | Same | Same | — |
+| 148 | 0232 declared | Enclosing method’s written level | Same | Same | — | — | — | Same | Same | Same | — |
+| 148 | 0232 required | Refused action and place depth | Same | Same | — | — | — | Same | Same | Same | — |
+| 154 | 0617 available | Refusal holder | Same | Same | Same | — | — | Same | Same | Same | — |
+| 154 | 0617 place | Lent `Use.Place` | Place | Place | Place | — | — | Place | Place | Place | — |
+| 154 | 0617 required | Action and depth of the lend | Same | Same | Same | — | — | Same | Same | Same | — |
+| 154 | 0617 binding | `Bound` or `Binding` puts the target declaration on `Use.For` | Same | Same | Same | — | — | Same | Same | Same | — |
+| 155 | 0616 action | `Use.Action` without a named lend target | Row operation | Row operation | Row operation | — | — | Row operation | Row operation | Row operation | — |
+| 155 | 0616 place | `Use.Place` | Place | Place | Place | — | — | Place | Place | Place | — |
+| 155 | 0616 available | Refusal holder | Same | Same | Same | — | — | Same | Same | Same | — |
+| 155 | 0616 required | Refused action and place depth | Same | Same | Same | — | — | Same | Same | Same | — |
+| 155 | 0230 sourceKind | Refusal holder | Same | Same | Same | Same | — | Same | Same | Same | — |
+| 155 | 0230 source | Argument’s `Use.Place` | Place | Place | Place | Place | — | Place | Place | Place | — |
+| 155 | 0230 targetKind | Action and depth of parameter grant | Same | Same | Same | Same | — | Same | Same | Same | — |
+| 155 | 0230 parameter | `Pass` carries the selected formal | Selected formal | Selected formal | Selected formal | Pack formal | — | Selected formal | Selected formal | Selected formal | — |
+| 172 | 0508 action | `Pass` or producer’s `MoveDestination` | pass / store / return | Same | — | pass | — | Same | Same | Same | — |
+| 172 | 0508 tier | Refusal holder | Same | Same | — | Same | — | Same | Same | Same | — |
+| 172 | 0508 variable | Moved `Use.Place` | Place | Place | — | Place | — | Place | Place | Place | — |
+| 172 | 0508 destination | Selected parameter or destination carried by `MoveTo` | Formal, storage or result | Same | — | Pack formal | — | Same | Same | Same | — |
+| 203 | 0486 value | Store row’s `ValueName` | Bound name | Bound member path | Expression | — | — | Expression | Bound member path | Named operand or expression | — |
+| 203 | 0486 field | Bound storage field or initializer field | Same | Same | Same | — | — | Same | Same | Same | — |
+| 203 | 0621 value | Sharing row’s `ValueName` or `ValueRole` | Bound name | Bound member path | Expression | Same | Same | Expression | Bound member path | Same | — |
+| 203 | 0621 type | Sharing row’s offered type, or the chosen owned operand if a conversion hides it | Closed type | Closed type | Closed type | Closed type | Closed type | Coalescing result or chosen owned arm | Lifted result | Converted value or owned input | — |
+| 203 | 0621 destination | Bound destination supplied by the consuming row | Local, result, receiver or formal | Storage or selected receiver | Selected target | Bound element at argument position | Array ElementType | Same target after selection | Bound receiving slot | Bound conversion or outer destination | — |
+| 210 | 0509 kind | `Pass` carries the binding or field role and its holder | owned binding | owned field | — | — | — | — | — | Binding or field if addressable | — |
+| 210 | 0509 name | `Pass` names the referenced binding or field | Bound name | Bound member path | — | — | — | — | — | Addressed operand | — |
+| 210 | 0509 parameter | `Pass` carries the selected formal | Selected formal | Selected formal | — | — | — | — | — | Selected formal | — |
+| 210 | 0623 value | `Pass` carries holder, reference role and optional bound name | Lease, slot borrow or owned value | Owned value at field path | Expression | — | — | Expression | Expression | Addressed operand or expression | — |
+| 210 | 0623 parameter | `Pass` carries the selected formal | Selected formal | Selected formal | Selected formal | — | — | Selected formal | Selected formal | Selected formal | — |
+| 213 | 0615 member | `Receive` or `Pass` carries the ref-returning declaration | Same | Same | Same | — | — | Same | Same | Same | — |
+| 213 | 0615 place | `Receive` or `Pass` records the copyable location on an owned place | Implicit field | Bound member path | Expression | — | — | Expression | Bound member path | Named operand or location | — |
+| 215 | 0591 name | `Pattern.Binding` on the bind step | Same | Same | Same | — | — | Same | Same | Same | — |
+| 215 | 0591 scrutinee | Optional slot has no name in this refusal | Empty | Empty | Empty | — | — | Empty | Empty | Empty | — |
+| 215 | 0591 remedy | Descriptor arm’s binding/take advice | Same | Same | Same | — | — | Same | Same | Same | — |
+| 219 | 0596 member | `Receive` carries the selected declaration | Same | Same | Same | — | — | Same | Same | Same | — |
+| 219 | 0596 value | `Receive` names the bound operand or implicit `this` | Bound name | Bound member path | Expression | — | — | Expression | Bound member path | Named operand or expression | — |
+| 219 | 0596 type | `CallReceiver` copies the bound receiver type | Closed type | Closed type | Closed type | — | — | Coalescing result | Non-void receiver for ?. | Converted receiver | — |
+| 219 | 0596 remedy | Descriptor arm’s receiver advice | Same | Same | Same | — | — | Same | Same | Same | — |
+| 219 | 0619 operation | Row carries formatting or list-pattern operation | Same | Same | Same | — | — | Same | Same | Same | — |
+| 219 | 0619 value | Formatting or list-pattern row names the operand | Bound name | Bound member path | Expression | — | — | Expression | Bound member path | Named operand or expression | — |
+| 219 | 0619 type | Formatting operand’s offered type or pattern’s narrowed type | Closed type | Closed type | Closed type | — | — | Coalescing result or narrowed scrutinee | Lifted result or narrowed scrutinee | Converted operand or narrowed scrutinee | — |
+| 223 | 0598 value | `Pass` names the bound argument or describes the selected value | Bound name | Bound member path | Expression | Same | — | Expression | Bound member path | Named operand, expression or selected value | — |
+| 223 | 0598 discipline | Discipline of the carried obligation type | Same | Same | Same | Same | — | Same | Same | Same | — |
+| 223 | 0598 type | `Pass` carries the obligation-bearing argument type or a selected operand’s type | Closed type | Closed type | Closed type | Closed type | — | Coalescing result or owed alternative | Lifted result | Explicit result or owed input | — |
+| 223 | 0598 parameter | `Pass` carries the selected formal | Selected formal | Selected formal | Selected formal | Pack formal | — | Selected formal | Selected formal | Selected formal | — |
+| 223 | 0598 member | `Pass` carries the selected .NET declaration | Same | Same | Same | Same | — | Same | Same | Same | — |
+| 226 | 0597 member | `CallOf` carries the selected declaration; foreach uses Current | Same | Same | Same | — | — | — | Same | Same | — |
+| 226 | 0597 type | `CallResult.Type` (getter, call, operator or enumeration result) | Closed type | Closed type | Closed type | — | — | — | Lifted result | Bound operator result | — |
+| 230 | 0601 action | Escape operation from the creating row or last enclosing consumer | Alias / pass / return / assign / exchange / capture | Row operation | Row operation | pass | store | Row operation | Row operation | Operation through wrapper | capture |
+| 230 | 0601 task | Escaping row’s task name or role | task 'name' | this task | this task | Same | this task | this task | this task | Task name or role | this task or a task it captures |
+| 230 | 0601 lender | Grant’s `Lending.Lender` | Place | Place | Place | Place | Place | Place | Place | Place | Place |
+| 230 | 0601 reading | Optional grant’s `ReadThrough` context type and reached declaration | Context route or empty | Context route or empty | Context route or empty | Context route or empty | Context route or empty | Context route or empty | Context route or empty | Context route or empty | Context route or empty |
+| 233 | 0568 tier | Holder of declared local | Same | Same | Same | — | — | Same | Same | Same | — |
+| 233 | 0568 variable | `Declaring` or `Bound` carries the declaration | Same | Same | Same | — | — | Same | Same | Same | — |
+| 233 | 0568 value | Initializer role, or “nothing” with no initializer | Expression | Expression | Expression | — | — | Expression | Expression | Expression | — |
+| 238 | 0622 name | `Storing` names the refused local or `this` | Bound name | — | — | — | — | — | — | — | — |
+| 238 | 0622 tier | `Storing` carries the assigned target’s holder | Table tier | — | — | — | — | — | — | — | — |
+| 250 | 0269 discipline | Holder of captured binding | Table tier | Table tier | — | — | — | Table tier | Table tier | Table tier | Table tier |
+| 250 | 0269 variable | Captured binding on the refusal | Bound name | Enclosing binding | — | — | — | Single binding | Bound name | Bound name | Single captured binding |
+| 250 | 0624 value | `Naming` or capture row carries receiver place, alternatives, context type or installed value | Receiver or installed value | Bound member path | Temporary receiver | — | — | Selection | Receiver place | Receiver of converted value | Captured receiver or context |
+| 250 | 0624 tier | Installed or `this` holder; absent for field, temporary, context or alternatives | Holder or empty | Empty | Empty | — | — | Empty | Holder or empty | Holder or empty | Holder or empty |
+| 250 | 0269 / 0624 closure | Flow step of the construct that captures the value | Same | Same | Same | — | — | Same | Same | Same | function value |
+| 250 | 0269 / 0624 reason | Flow step determines function-capture or async-capture text | Same | Same | Same | — | — | Same | Same | Same | Function-capture reason |
+| 279 | 0269 / 0624 closure | Flow step of the construct that captures the value | Same | Same | Same | — | — | Same | Same | Same | function value |
+| 279 | 0269 / 0624 reason | Flow step determines function-capture or async-capture text | Same | Same | Same | — | — | Same | Same | Same | Function-capture reason |
+| 279 | 0269 discipline | Holder of captured binding | Table tier | Table tier | — | — | — | Table tier | Table tier | Table tier | Table tier |
+| 279 | 0269 variable | Captured binding on the refusal | Bound name | Enclosing binding | — | — | — | Single binding | Bound name | Bound name | Single captured binding |
+| 279 | 0624 value | `Naming` or capture row carries receiver place, alternatives, context type or installed value | Receiver or installed value | Bound member path | Temporary receiver | — | — | Selection | Receiver place | Receiver of converted value | Captured receiver or context |
+| 279 | 0624 tier | Installed or `this` holder; absent for field, temporary, context or alternatives | Holder or empty | Empty | Empty | — | — | Empty | Holder or empty | Holder or empty | Holder or empty |
+| 391 | 0597 member | `CallOf` carries the selected declaration; foreach uses Current | Same | Same | Same | — | — | — | Same | Same | — |
+| 391 | 0597 type | `CallResult.Type` (getter, call, operator or enumeration result) | Closed type | Closed type | Closed type | — | — | — | Lifted result | Bound operator result | — |
+| 486 | 0227 / 0229 variable | Moved or lent place and optional use/grant context route | Place | Place | Place | Place | Place | Place | Place | Place | Place |
+| 486 | 0227 state | Walk’s moved refusal | moved | moved | moved | moved | moved | moved | moved | moved | moved |
+| 486 | 0229 action | Refused use or conflicting use in the call | Row operation | Row operation | Row operation | Row operation | Row operation | Row operation | Row operation | Row operation | Row operation |
+| 486 | 0229 lease | Active grant or grant of the conflicting use | Table tier | Table tier | Table tier | Table tier | Table tier | Table tier | Table tier | Table tier | Table tier |
+| 502 | 0601 action | Escape operation from the creating row or last enclosing consumer | Alias / pass / return / assign / exchange / capture | Row operation | Row operation | pass | store | Row operation | Row operation | Operation through wrapper | capture |
+| 502 | 0601 task | Escaping row’s task name or role | task 'name' | this task | this task | Same | this task | this task | this task | Task name or role | this task or a task it captures |
+| 502 | 0601 lender | Grant’s `Lending.Lender` | Place | Place | Place | Place | Place | Place | Place | Place | Place |
+| 502 | 0601 reading | Optional grant’s `ReadThrough` context type and reached declaration | Context route or empty | Context route or empty | Context route or empty | Context route or empty | Context route or empty | Context route or empty | Context route or empty | Context route or empty | Context route or empty |
 
 ## Retained guards
 

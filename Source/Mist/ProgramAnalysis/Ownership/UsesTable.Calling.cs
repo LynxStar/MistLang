@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -20,7 +21,7 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// </summary>
 internal static partial class UsesTable
 {
-    internal readonly record struct CallReceiver(Stands Stands, object At, IMistType? Type)
+    internal readonly record struct CallReceiver(Stands Stands, object At, IMistType? Type, IMistType? BoundType = null)
     {
         public CallReceiver Again()
         {
@@ -68,9 +69,9 @@ internal static partial class UsesTable
 
         uses.AddRange(ContextArguments(ReadAt(signature, member, at), at, view, member));
 
-        if(pending && hold is null && uses.FindIndex(use => OwnershipTable.Granted(use.Action) is not null) is var lent and >= 0)
+        if(source is not null && pending && hold is null && uses.FindIndex(use => OwnershipTable.Granted(use.Action) is not null) is var lent and >= 0)
         {
-            refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, at, Lending.By(uses[lent])));
+            refused.Add(EscapingTask(at, Lending.By(uses[lent]), EscapingThrough(source, view)));
         }
 
         var yielded = result is { } made && view.IsOwnedValue(made.Type) ? made : (CallResult?)null;
@@ -171,7 +172,7 @@ internal static partial class UsesTable
         {
             if(ReturnsReference(member))
             {
-                return Refuse(RowReason.RefResultOutlivesFieldGrant, receiver.At, member);
+                return ([], new RowRefusal(RowReason.RefResultOutlivesFieldGrant, receiver.At, member, ValueName: ReportOperand.Name(receiver.At)));
             }
 
             if(!RunsInPlace(receiver.Type))
@@ -197,11 +198,13 @@ internal static partial class UsesTable
             _ => null,
         };
 
-        var name = stands.Places is [var place] && place == BodyView.ThisPlace ? "'this'" : null;
+        var name = stands.Places is [var place] && place == BodyView.ThisPlace ? "this" : ReportOperand.Name(receiver.At);
+
+        var offered = receiver.BoundType ?? receiver.Type;
 
         return ForeignMembers.Is(member)
-            ? ([], new RowRefusal(RowReason.ClrMemberOnOwnedValue, receiver.At, member, receiver.Type, ValueName: name))
-            : ([], new RowRefusal(RowReason.Shared, receiver.At, member, receiver.Type, target ?? receiver.Type, name));
+            ? ([], new RowRefusal(RowReason.ClrMemberOnOwnedValue, receiver.At, member, offered, ValueName: name))
+            : ([], new RowRefusal(RowReason.Shared, receiver.At, member, offered, target ?? offered, name));
     }
 
     private static UseAction RunOn(bool changes, bool pending)
@@ -221,7 +224,7 @@ internal static partial class UsesTable
 
         if(parameter.Modifier.IsRef && LenderOf(value, view) is { } lender)
         {
-            return Refuse(RowReason.PendingTaskEscapes, value, lender);
+            return ([], EscapingTask(value, lender, "pass"));
         }
 
         if(stands.As == StandsAs.Copy)
@@ -232,7 +235,7 @@ internal static partial class UsesTable
             }
 
             return ReturnsReference(member)
-                ? Refuse(RowReason.RefResultOutlivesFieldGrant, value, member)
+                ? ([], new RowRefusal(RowReason.RefResultOutlivesFieldGrant, value, member, ValueName: ReportOperand.Name(value)))
                 : (For(Takes.Location(stands, parameter.Modifier.IsReadonly ? UseAction.LiveView : UseAction.Borrow, value, view), parameter), null);
         }
 
@@ -263,7 +266,15 @@ internal static partial class UsesTable
             {
                 var holder = stands.Places is [var place] ? view.HolderOf(place) : (Holder?)null;
 
-                return ([], new RowRefusal(RowReason.PassedByRef, value, parameter, Holder: holder));
+                var kind = Operands.Unwrapped(value) switch
+                {
+                    LocalReferenceExpression => RefOperandKind.Binding,
+                    ThisExpression => RefOperandKind.Receiver,
+                    FieldReferenceExpression or BackingFieldReferenceExpression or MemberAccessExpression { Member: FieldResult } => RefOperandKind.Field,
+                    _ => RefOperandKind.Other,
+                };
+
+                return ([], new RowRefusal(RowReason.PassedByRef, value, parameter, ValueName: ReportOperand.Name(value), Holder: holder, RefOperand: kind));
             }
 
             return ([], Sharing(value, parameter, destination, view));
@@ -271,11 +282,18 @@ internal static partial class UsesTable
 
         if(foreign && action == UseAction.Move && Operands.Selected(value).FirstOrDefault(leaf => ClrBoundary.Obligation(leaf.Type)) is { } owed)
         {
-            var source = Operands.Unwrapped(value).Type;
-            var sourceCarriesObligation = ClrBoundary.Obligation(source);
+            var source = value;
+
+            while(source is ImplicitConversionExpression { Operator: null } conversion)
+            {
+                source = conversion.Operand;
+            }
+
+            var sourceType = source.Type;
+            var sourceCarriesObligation = ClrBoundary.Obligation(sourceType);
 
             return ([], new RowRefusal(RowReason.ObligationPassedToClr, value, new Passed(member, parameter),
-                sourceCarriesObligation ? source : owed.Type, ValueName: sourceCarriesObligation ? null : "a value selected by this expression"));
+                sourceCarriesObligation ? sourceType : owed.Type, ValueName: sourceCarriesObligation ? ReportOperand.Name(source) : null, ValueRole: sourceCarriesObligation ? null : "a value selected by this expression"));
         }
 
         if(action == UseAction.SlotBorrow && (stands.As == StandsAs.Temporary || stands.Places.Contains(BodyView.ThisPlace)))

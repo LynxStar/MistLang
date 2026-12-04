@@ -112,7 +112,7 @@ internal static partial class UsesTable
     {
         if(LenderOf(initializer, view) is { } lender)
         {
-            return RefusedAt(RowReason.PendingTaskEscapes, initializer, lender, place);
+            return RefusedAt(EscapingTask(initializer, lender, "alias"), place);
         }
 
         if(!local.IsReadonly && NamesOwnedLocation(value, initializer, view))
@@ -132,7 +132,7 @@ internal static partial class UsesTable
         if(!view.IsOwnedValue(local.Type))
         {
             return owned && local.Type is not ErrorType && !OwnedTypes.IsOwnedType(local.Type, view.Clones)
-                ? [RefusedAt(new RowRefusal(RowReason.Shared, from, local, sourceType ?? HandedType(from, view), local.Type, sourceType is null ? null : "the enumerated value"), place)]
+                ? [RefusedAt(new RowRefusal(RowReason.Shared, from, local, sourceType ?? HandedType(from, view), local.Type, ValueName: sourceType is null ? ReportOperand.Name(from) : null, ValueRole: sourceType is null ? null : "the enumerated value"), place)]
                 : Takes.After([value], new Call { Uses = owned ? [] : Takes.By(value, UseAction.Read, from, view), Starts = [place] });
         }
 
@@ -209,7 +209,7 @@ internal static partial class UsesTable
     {
         var value = Operand(returned, view);
         var owned = HandsOwned(value, returned, view);
-        var call = result.IsRef && LenderOf(returned, view) is { } lender ? RefusedAt(RowReason.PendingTaskEscapes, returned, lender)
+        var call = result.IsRef && LenderOf(returned, view) is { } lender ? RefusedAt(EscapingTask(returned, lender, "return"))
             : result.IsRef && NamesOwnedLocation(value, returned, view) ? RefusedAt(RowReason.OwnedLocationAliasedByRef, returned, result.Type)
             : owned && result.Type is { } target and not ErrorType && !OwnedTypes.IsOwnedType(target, view.Clones) ? RefusedAt(Sharing(returned, target, target, view))
             : new Call { Uses = result.IsRef ? [] : MoveTo(value, returned, view, "return", "from this member") };

@@ -41,7 +41,7 @@ public sealed class ImplicitConstructionReadTests
         r.Takes(lifted, made);
         r.Takes(new ReturnStatement(lifted, r.Gauge), lifted);
 
-        var found = ReportFragments.Single(new RowRefusal(RowReason.PendingTaskEscapes, lifted, new Lending(new Place(conn), new ReadThrough(r.Engine, shelf))), r.View());
+        var found = ReportFragments.Single(new RowRefusal(RowReason.PendingTaskEscapes, lifted, new Lending(new Place(conn), new ReadThrough(r.Engine, shelf)), Escape: new TaskEscape("return", "this task")), r.View());
 
         Assert.Same(D.PendingTaskEscapes, found.Descriptor);
         Assert.Same(lifted.Node, found.At);

@@ -50,7 +50,7 @@ public sealed class OwnershipReportMissingTests
     {
         var at = Ref(r.Local("item", type: r.Gauge), 26);
         var kind = listPattern ? ImplicitClrUse.ListPattern : ImplicitClrUse.Formatting;
-        var found = Single(new RowRefusal(RowReason.ClrMemberOnOwnedValue, at, kind, r.Engine), r.View());
+        var found = Single(new RowRefusal(RowReason.ClrMemberOnOwnedValue, at, kind, r.Engine, ValueName: "item"), r.View());
 
         Assert.Equal("MIST0619", found.Descriptor.Number.Value);
         Assert.Equal([operation, "'item'", "Engine"], Args(found));

@@ -246,7 +246,7 @@ internal static partial class UsesTable
 
         if(view.IsOwnedValue(list.NarrowedType))
         {
-            return [new Call { Refused = [new RowRefusal(RowReason.ClrMemberOnOwnedValue, holder.At, ImplicitClrUse.ListPattern, list.NarrowedType)] }];
+            return [new Call { Refused = [new RowRefusal(RowReason.ClrMemberOnOwnedValue, holder.At, ImplicitClrUse.ListPattern, list.NarrowedType, ValueName: ReportOperand.Name(holder.At))] }];
         }
 
         return RunsInPlace(list.NarrowedType) ? Made(Takes.Location(stands, UseAction.Read, holder.At, view, role: UseRole.Receiver)) : [];

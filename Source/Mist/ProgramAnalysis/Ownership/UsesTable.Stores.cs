@@ -41,8 +41,8 @@ internal static partial class UsesTable
             Row.For<TupleLiteralExpression>(
                 Yielded,
                 (node, _, view) => Gathering(node.Elements, index => SharedElement(node, index, view) is { } element ? (RowReason.Shared, element) : null, UseAction.Move, YieldedBy(node, view), view, "in a tuple")),
-            Row.For<ArrayLiteralExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Elements, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an array", reportTarget: node.ElementType)),
-            Row.For<AnonymousObjectExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Values, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an anonymous object")),
+            Row.For<ArrayLiteralExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Elements, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an array", reportTarget: _ => node.ElementType)),
+            Row.For<AnonymousObjectExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Values, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an anonymous object", reportTarget: index => node.AnonymousType.Fields[index].Type)),
             Row.For<DefaultExpression>(Yielded, (node, _, view) => Gathering([], _ => null, UseAction.Move, YieldedBy(node, view), view)),
             Row.For<InterpolatedStringExpression>(
                 (_, _) => Stands.Copy,
@@ -66,7 +66,7 @@ internal static partial class UsesTable
 
     private static RowRefusal Sharing(Expression value, object? destination, IMistType type, BodyView view)
     {
-        return new RowRefusal(RowReason.Shared, value, destination, HandedType(value, view), type);
+        return new RowRefusal(RowReason.Shared, value, destination, HandedType(value, view), type, ReportOperand.Name(value));
     }
 
     private static IMistType HandedType(Expression value, BodyView view)
@@ -85,7 +85,7 @@ internal static partial class UsesTable
             && Shares(Operand(node.Elements[index], view), node.Elements[index], tuple.ElementTypes[index], view) ? tuple.ElementTypes[index] : null;
     }
 
-    private static ImmutableArray<Call> Gathering(IReadOnlyList<Expression> values, Func<int, (RowReason Reason, object? Subject)?> refuses, UseAction action, ImmutableArray<Place> starts, BodyView view, string? destination = null, IMistType? reportTarget = null)
+    private static ImmutableArray<Call> Gathering(IReadOnlyList<Expression> values, Func<int, (RowReason Reason, object? Subject)?> refuses, UseAction action, ImmutableArray<Place> starts, BodyView view, string? destination = null, Func<int, IMistType>? reportTarget = null)
     {
         var taken = new List<Stands>();
         var uses = new List<Use>();
@@ -98,7 +98,7 @@ internal static partial class UsesTable
 
             if(HandsOwned(value, from, view) && refuses(index) is { } reason)
             {
-                refused.Add(new RowRefusal(reason.Reason, from, reason.Subject, HandedType(from, view), reportTarget ?? reason.Subject as IMistType));
+                refused.Add(new RowRefusal(reason.Reason, from, reason.Subject, HandedType(from, view), reportTarget?.Invoke(index) ?? reason.Subject as IMistType, ReportOperand.Name(from)));
                 continue;
             }
 
@@ -152,7 +152,7 @@ internal static partial class UsesTable
     {
         if(LenderOf(target, view) is { } lender)
         {
-            return [RefusedAt(RowReason.PendingTaskEscapes, target, lender)];
+            return [RefusedAt(EscapingTask(target, lender, "assign"))];
         }
 
         if(Setting(target, from, at, again, view) is { } set)
@@ -212,7 +212,7 @@ internal static partial class UsesTable
     {
         (object? Member, CallReceiver? Receiver) set = target switch
         {
-            MemberAccessExpression { Member: PropertyResult found } access => (found.Property, ReceiverOf(access.Receiver, view)),
+            MemberAccessExpression { Member: PropertyResult found } access => (found.Property, ReceiverOf(access.Receiver, view, access.BoundReceiverType)),
             PropertyReferenceExpression { Property: var named } => (named, ThisOf(named.Modifiers.IsStatic, named.DeclaringType, target, view)),
             ExtensionPropertyAccessExpression extension => (extension.Property, ReceiverOf(extension.Receiver, view)),
             IndexExpression indexed => (ForeignMembers.IndexerOf(indexed), ReceiverOf(indexed.Receiver, view)),
@@ -248,7 +248,7 @@ internal static partial class UsesTable
         {
             if(LenderOf(side, view) is { } lender)
             {
-                refused.Add(new RowRefusal(RowReason.PendingTaskEscapes, side, lender));
+                refused.Add(EscapingTask(side, lender, "exchange"));
             }
             else
             {
@@ -266,7 +266,7 @@ internal static partial class UsesTable
 
         if(LenderOf(node.Slot, view) is { } lender)
         {
-            return [RefusedAt(RowReason.PendingTaskEscapes, node.Slot, lender, [.. old])];
+            return [RefusedAt(EscapingTask(node.Slot, lender, "exchange"), [.. old])];
         }
 
         if(Shares(value, node.Value, node.Slot.Type, view))

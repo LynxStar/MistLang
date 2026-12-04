@@ -63,4 +63,14 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("member", SlotKind.Name), new Slot("slot", SlotKind.Name), new Slot("contextType", SlotKind.Type), new Slot("through", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic ContextReadTierInsufficient = new(
+        DiagnosticNumber.Mint("MIST0620"),
+        Title: "Insufficient access for context read",
+        Template: "Cannot supply context of type '{contextType}' to {consumer}: {holder} provides {available} access, and the context read needs {required} access.",
+        Description: "The value in scope for an owned context read provides less access than the consumer needs. Install a value at a tier that allows the read, or reduce the access the consumer needs.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("contextType", SlotKind.Type), new Slot("consumer", SlotKind.Name), new Slot("holder", SlotKind.Name), new Slot("available", SlotKind.Enum), new Slot("required", SlotKind.Enum)]);
 }

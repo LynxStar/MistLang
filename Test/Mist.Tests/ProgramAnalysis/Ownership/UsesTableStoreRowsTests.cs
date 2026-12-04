@@ -147,6 +147,17 @@ public sealed class UsesTableStoreRowsTests
     }
 
     [Fact]
+    public void ALeaseNameAssignmentCarriesTheTierOfTheTarget()
+    {
+        var lease = UsesFragments.Ref(u.Local("lease", u.F.Engine, Holder.Frozen));
+        var row = Assert.Single(f.At(Assign(lease, UsesFragments.Ref(b))).SelectMany(made => made.Refused));
+
+        Assert.Equal(RowReason.LeaseNameAssigned, row.Reason);
+        Assert.Same(lease, row.At);
+        Assert.Equal(Holder.Frozen, row.Holder);
+    }
+
+    [Fact]
     public void AReplaceOrATakeOfALocalAPendingTaskIsBoundToIsRefusedAtItsSlot()
     {
         var t = u.Local("t", u.Pending);

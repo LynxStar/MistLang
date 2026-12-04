@@ -25,6 +25,8 @@ internal sealed class MemberAccessExpression(
     /// </summary>
     public bool IsConditional { get; } = isConditional;
 
+    public IMistType? BoundReceiverType { get; init; }
+
     public string MemberName { get; } = memberName;
 
     /// <summary>

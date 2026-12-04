@@ -17,11 +17,8 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// <summary>
 /// Turns what the ownership check found into the diagnostics the catalogue holds (ownership-v3 design,
 /// "Reports, and what the emitter reads"). It reads only the finding, the nodes the finding names, the
-/// view's answers about where a node stands and the declaration of the member the body is, which names the
-/// level a use of <c>this</c> was refused under, and judges nothing. Where a descriptor needs a fact no finding
-/// carries, or no descriptor in the catalogue names what the finding is, it throws
-/// <see cref="NotSupportedException"/> saying which, rather than bending another argument into that slot or
-/// finding the fact again in the body.
+/// view's answers about where a node stands and the declaration of the member the body is. Facts about the
+/// operation come from its row and step, including when the reporting location is only one of its operands.
 /// </summary>
 internal static class OwnershipReports
 {
@@ -31,7 +28,7 @@ internal static class OwnershipReports
 
     public static IEnumerable<Finding> Of(FlowStep step, StepRefusals refused, BodyView view, object? within = null)
     {
-        return Once([.. refused.Uses.Select(refusal => Walked(step, refusal, view, within)), .. refused.Rows.Select(row => Rowed(row, view))]);
+        return Once([.. refused.Uses.Select(refusal => Walked(step, refusal, view, within)), .. refused.Rows.Select(row => Rowed(step, row, view))]);
     }
 
     public static IEnumerable<Finding> NoTierFits(LocalVariable local, Refusal refusal, BodyView view)
@@ -109,9 +106,10 @@ internal static class OwnershipReports
             return Report(D.MovingPatternSourceNotOwner, use, view, new OptionalValue(SlotKind.Name, new NameValue(Spell(place))), new EnumValue(Kind(place, holder, view)));
         }
 
-        if(use.For is ReadThrough)
+        if(use.For is ReadThrough read)
         {
-            throw Unreported(nameof(D.IncompatibleLend), "a context read refused by its holder");
+            return Report(D.ContextReadTierInsufficient, use, view, DiagnosticSnapshot.Type(read.Context), new NameValue(ContextConsumer(read)),
+                new NameValue(Spell(place)), new EnumValue(Tier(holder)), new EnumValue(Needs(use)));
         }
 
         if(use.Action == UseAction.Move && (place.IsField || holder == Holder.BorrowedRef))
@@ -145,30 +143,25 @@ internal static class OwnershipReports
         {
             return within is Method { DeclaredThisTier: { } written } declaring
                 ? Report(D.ThisTierInsufficient, use, view, new NameValue(declaring.Name), new EnumValue(Tier(BodyCheck.Held(written))), new EnumValue(Needs(use)))
-                : throw Missing(nameof(D.ThisTierInsufficient), "a level the member writes, where the member that makes this use of 'this' writes none");
+                : Report(D.EffectiveThisTierInsufficient, use, view, new EnumValue(Verb(use.Action)), new NameValue(Spell(place)), new NameValue(Within(within)),
+                    new EnumValue(Tier(holder)), new EnumValue(Needs(use)));
         }
 
         return use switch
         {
             { For: Parameter parameter } => Report(D.IncompatibleLend, use, view, new EnumValue(Tier(holder)), new NameValue($"'{Spell(place)}'"), new EnumValue(Needs(use)), new NameValue(parameter.Name)),
-            { Until: LocalVariable } => throw new NotSupportedException($"ICE: {nameof(D.IncompatibleLend)} has no slot for the lease local the value is lent to, which the finding names."),
-            _ => throw Missing(nameof(D.IncompatibleLend), "the parameter the value is lent to, which a use that fills none cannot give"),
+            { For: LocalVariable local } => Report(D.IncompatibleLocalLend, use, view, new EnumValue(Tier(holder)), new NameValue(Spell(place)), new EnumValue(Needs(use)), new NameValue(local.Name)),
+            _ => Report(D.HolderTierInsufficient, use, view, new EnumValue(Verb(use.Action)), new NameValue(Spell(place)), new EnumValue(Tier(holder)), new EnumValue(Needs(use))),
         };
     }
 
     private static Finding Escaped(Use use, Holder holder, BodyView view)
     {
-        var (action, destination) = use.For is Parameter parameter ? ("pass", $"to parameter '{parameter.Name}'") : view.Taker(use.At) switch
+        var (action, destination) = use.For switch
         {
-            ReturnStatement => ("return", "from this member"),
-            null when view.Returns is not null => ("return", "from this member"),
-            null when view.Initializes is { } stored => ("store", $"in '{MemberName(stored)}'"),
-            LocalDeclarationStatement { Local: var local } => ("store", $"in '{local.Name}'"),
-            AssignmentExpression { Target: var target } => ("store", Named(target) is { } name ? $"in '{name}'" : "in the target of this assignment"),
-            ReplaceExpression { Slot: var slot } => ("store", Named(slot) is { } name ? $"in '{name}'" : "in the slot of this exchange"),
-            ObjectInitializerAssignment { MemberName: { } member } => ("store", $"in '{member}'"),
-            TupleLiteralExpression => ("store", "in a tuple"),
-            ResultConstructionExpression => ("store", "in a result"),
+            Parameter { Name.Length: > 0 } parameter => new MoveDestination("pass", $"to parameter '{parameter.Name}'"),
+            Parameter => new MoveDestination("pass", "to this parameter"),
+            MoveDestination stored => stored,
             _ => throw Missing(nameof(D.LentReferenceEscapes), "the destination the Lease is moved to"),
         };
 
@@ -194,89 +187,98 @@ internal static class OwnershipReports
             : throw new ArgumentException("ICE: two uses of one call refuse each other though neither moves nor lends.", nameof(earlier));
     }
 
-    private static Finding Rowed(RowRefusal row, BodyView view)
+    private static Finding Rowed(FlowStep step, RowRefusal row, BodyView view)
     {
         return row.Reason switch
         {
-            RowReason.Shared => row.Subject is Field field
-                ? Report(D.OwnedValueInNonOwningField, row.At, view, new NameValue(Value(row.At)), new NameValue(field.Name))
-                : throw Unreported(nameof(D.OwnedValueInNonOwningField), "an owned value shared with a destination that is not a field"),
-            RowReason.Captured => Captured(row, view),
+            RowReason.Shared => (row.ReportDestination ?? row.Subject) is Field field
+                ? Report(D.OwnedValueInNonOwningField, row.At, view, new NameValue(row.ValueName ?? "the value of this expression"), new NameValue(field.Name))
+                : Shared(row, view),
+            RowReason.Captured => Captured(step, row, view),
             RowReason.NotAnOwningSlot => Report(D.NotAnOwningSlot, row.At, view, new EnumValue(Verb(UseAction.SlotBorrow)), new NameValue(Value(row.At)),
                 new EnumValue(row.At is Expression slot && Operands.Unwrapped(slot) is ThisExpression ? "'this' is no location of the member" : "a temporary is held in no location")),
             RowReason.OwnedLocationAliasedByRef => Report(D.OwnedLocationAliasedByRef, row.At, view, new NameValue(ReferencePlace(row.At))),
-            RowReason.PassedByRef => row.Subject is Parameter parameter && row.At is Expression passed && view.IsOwnedValue(passed.Type)
-                ? Report(D.OwnedPassedByRef, passed, view, new EnumValue(Holding(passed)), new NameValue(Value(passed)), new NameValue(parameter.Name))
-                : throw Unreported(nameof(D.OwnedPassedByRef), "a 'ref' to a location that is no bare 'ref' parameter or holds no owned value"),
+            RowReason.PassedByRef => PassedByRef(row, view),
             RowReason.RefResultOutlivesFieldGrant => row.Subject is { } called
-                ? Report(D.RefResultOutlivesFieldGrant, row.At, view, new NameValue(MemberName(called)), new NameValue(ReferencePlace(row.At)))
+                ? Report(D.RefResultOutlivesFieldGrant, row.At, view, new NameValue(MemberName(called)), new NameValue(row.ValueName ?? "the location named here"))
                 : throw Missing(nameof(D.RefResultOutlivesFieldGrant), "the member whose result returns by reference"),
             RowReason.MemberBoundByPattern => Report(D.OwnedMemberBoundByPattern, row.At, view,
                 new NameValue(row.At is Pattern { Binding: { } name } ? name.Name : throw Missing(nameof(D.OwnedMemberBoundByPattern), "the name a pattern binds")),
                 new OptionalValue(SlotKind.Name, null), new TextValue("Bind the whole value and reach the member through it, or take the member out of its slot with ':=' or '=:'.")),
-            RowReason.ClrMemberOnOwnedValue => row.Subject is { } member && row.At is Expression receiver
-                ? Report(D.ClrMemberOnOwnedValue, row.At, view, new NameValue(MemberName(member)), new NameValue($"'{Value(row.At)}'"), DiagnosticSnapshot.Type(receiver.Type), new TextValue(ForeignRemedy))
-                : throw Missing(nameof(D.ClrMemberOnOwnedValue), "the .NET member called, which the model does not name for an interpolation hole or a list pattern the target supplies"),
-            RowReason.ObligationPassedToClr => row.Subject is Passed { Member: { } member } passed && row.At is Expression value
-                ? Report(D.ObligationPassedToClr, row.At, view, new NameValue($"'{Value(row.At)}'"), new EnumValue(OwnedTypes.DisciplineOf(value.Type).ToString().ToLowerInvariant()),
-                    DiagnosticSnapshot.Type(value.Type), new NameValue(passed.Parameter.Name), new NameValue(MemberName(member)))
-                : throw Missing(nameof(D.ObligationPassedToClr), "the .NET member and the parameter the value is passed to"),
-            RowReason.ClrResultUnproven => row.Subject is { } member
-                ? Report(D.ClrResultUnproven, row.At, view, new NameValue(MemberName(member)), DiagnosticSnapshot.Type(row.At is Expression result ? result.Type : ResultOf(member)))
-                : throw Missing(nameof(D.ClrResultUnproven), "the .NET member whose result is taken"),
-            RowReason.PendingTaskEscapes => row.Subject is Lending lending
-                ? Report(D.PendingTaskEscapes, row.At, view, new EnumValue(Taking(row.At, view)), new NameValue(TaskNamed(row.At)), new NameValue(Lender(lending.Lender)),
+            RowReason.ClrMemberOnOwnedValue => ForeignReceiver(row, view),
+            RowReason.ObligationPassedToClr => row is { Subject: Passed { Member: { } member } passed, ValueType: { } type }
+                ? Report(D.ObligationPassedToClr, row.At, view, new NameValue(row.ValueRole ?? $"'{row.ValueName ?? "the value of this expression"}'"), new EnumValue(OwnedTypes.DisciplineOf(type).ToString().ToLowerInvariant()),
+                    DiagnosticSnapshot.Type(type), new NameValue(passed.Parameter.Name), new NameValue(MemberName(member)))
+                : throw Missing(nameof(D.ObligationPassedToClr), "the obligation type, .NET member and parameter of the argument"),
+            RowReason.ClrResultUnproven => row is { Subject: { } member, ValueType: { } type }
+                ? Report(D.ClrResultUnproven, row.At, view, new NameValue(MemberName(member)), DiagnosticSnapshot.Type(type))
+                : throw Missing(nameof(D.ClrResultUnproven), "the .NET member and its result type at the call"),
+            RowReason.PendingTaskEscapes => row is { Subject: Lending lending, Escape: { } escape }
+                ? Report(D.PendingTaskEscapes, row.At, view, new EnumValue(escape.Action), new NameValue(escape.Task), new NameValue(Lender(lending.Lender)),
                     new OptionalValue(SlotKind.Text, lending.Through is { } read ? new TextValue(Reading(read)) : null))
-                : throw Missing(nameof(D.PendingTaskEscapes), "the lender of the Grant the task holds"),
+                : throw Missing(nameof(D.PendingTaskEscapes), "the escape operation and lender of the Grant the task holds"),
             RowReason.LeaseOfUnownedValue => row.Subject is LocalVariable local
                 ? Report(D.LeaseOfUnownedValue, row.At, view, new EnumValue(Tier(view.HolderOf(new Place(local)))), new NameValue(local.Name), new NameValue(row.At is Expression ? "the value of this expression" : "nothing"))
                 : throw Missing(nameof(D.LeaseOfUnownedValue), "the Lease local declared"),
-            RowReason.LeaseNameAssigned => row.At switch
-            {
-                LocalReferenceExpression { Local: var local } => Report(D.LeaseViolation, row.At, view, new NameValue(local.Name), new EnumValue("assign"), new EnumValue(Tier(view.HolderOf(new Place(local))))),
-                ThisExpression => Report(D.LeaseViolation, row.At, view, new NameValue("this"), new EnumValue("assign"), new EnumValue(Tier(view.HolderOf(BodyView.ThisPlace)))),
-                _ => throw Missing(nameof(D.LeaseViolation), "the Lease name assigned"),
-            },
+            RowReason.LeaseNameAssigned => row is { At: LocalReferenceExpression or ThisExpression, Holder: { } holder }
+                ? Report(D.LeaseNameReassigned, row.At, view, new NameValue(Value(row.At)), new EnumValue(Tier(holder)))
+                : throw Missing(nameof(D.LeaseNameReassigned), "the Lease name and its tier"),
             _ => throw new ArgumentOutOfRangeException(nameof(row), row.Reason, "ICE: a row refused for a reason the reports do not know."),
         };
     }
 
-    private static Finding Captured(RowRefusal row, BodyView view)
+    private static Finding Captured(FlowStep step, RowRefusal row, BodyView view)
     {
-        var (discipline, variable) = row.Subject switch
-        {
-            IMistType context => ("context", TypeDisplay.Mist(context)),
-            { } root when root is LocalVariable or Installed or Expression || ReferenceEquals(root, BodyView.ThisRoot) => (Tier(view.HolderOf(new Place(root))), Spell(new Place(root))),
-            _ => throw Missing(nameof(D.CapturedBinding), "the captured name"),
-        };
-        var closure = Closure(row.At, view);
-        var reason = closure is "async block" or "async operand"
+        var closure = new EnumValue(Closure(step.Node));
+        var reason = new NameValue(closure.Token is "async block" or "async operand"
             ? "an async task may use an enclosing owned value only as a lease argument, which it holds until it is awaited"
-            : "a function value can be called after the value it captured has been moved or has ended";
+            : "a function value can be called after the value it captured has been moved or has ended");
 
-        return Report(D.CapturedBinding, row.At, view, new EnumValue(discipline), new NameValue(variable), new EnumValue(closure), new NameValue(reason));
-    }
-
-    private static string Closure(object at, BodyView view)
-    {
-        for(var node = (object?)at; node is not null; node = view.Taker(node))
+        if(row is { HasReceiverAlternatives: false, CapturedField: null, Subject: LocalVariable local })
         {
-            switch(node)
-            {
-                case LambdaExpression:
-                    return "lambda";
-                case LocalFunctionStatement:
-                    return "local function";
-                case FunctionReferenceExpression or MethodGroupExpression:
-                    return "function value";
-                case AsyncBlockExpression:
-                    return "async block";
-                case AsyncExpression:
-                    return "async operand";
-            }
+            return Report(D.CapturedBinding, row.At, view, new EnumValue(Tier(view.HolderOf(new Place(local)))), new NameValue(local.Name), closure, reason);
         }
 
-        throw Missing(nameof(D.CapturedBinding), "the lambda, local function, function value or task that captures");
+        (string Value, Holder? Holder) captured = row switch
+        {
+            { HasReceiverAlternatives: true } => ("the receiver selected by this expression", null),
+            { CapturedField: { } field } => ($"the field receiver {Spell(field)}", null),
+            { Subject: IMistType context } => (ContextValue(context), null),
+            { Subject: Installed installed } => (Spell(new Place(installed)), installed.Tier),
+            { Subject: Expression } => ("the temporary receiver", null),
+            { Subject: var root } when ReferenceEquals(root, BodyView.ThisRoot) => ("the receiver 'this'", view.This),
+            _ => throw Missing(nameof(D.CapturedBinding), "the captured binding or value"),
+        };
+
+        return Report(D.CapturedValue, row.At, view, new NameValue(captured.Value),
+            new OptionalValue(SlotKind.Enum, captured.Holder is { } tier ? new EnumValue(Tier(tier)) : null), closure, reason);
+    }
+
+    private static string Closure(object node)
+    {
+        return node switch
+        {
+            LambdaExpression => "lambda",
+            LocalFunctionStatement => "local function",
+            FunctionReferenceExpression or MethodGroupExpression => "function value",
+            AsyncBlockExpression => "async block",
+            AsyncExpression => "async operand",
+            _ => throw Missing(nameof(D.CapturedBinding), "the lambda, local function, function value or task that captures"),
+        };
+    }
+
+    private static Finding ForeignReceiver(RowRefusal row, BodyView view)
+    {
+        var type = row.ValueType ?? throw Missing(nameof(D.ClrMemberOnOwnedValue), "the type the .NET operation runs on");
+        var value = new NameValue($"'{row.ValueName ?? "the value of this expression"}'");
+
+        return row.Subject switch
+        {
+            ImplicitClrUse.Formatting => Report(D.ImplicitClrUseOnOwnedValue, row.At, view, new EnumValue("string interpolation"), value, DiagnosticSnapshot.Type(type)),
+            ImplicitClrUse.ListPattern => Report(D.ImplicitClrUseOnOwnedValue, row.At, view, new EnumValue("this list pattern"), value, DiagnosticSnapshot.Type(type)),
+            { } member => Report(D.ClrMemberOnOwnedValue, row.At, view, new NameValue(MemberName(member)), value, DiagnosticSnapshot.Type(type), new TextValue(ForeignRemedy)),
+            _ => throw Missing(nameof(D.ClrMemberOnOwnedValue), "the .NET member or operation"),
+        };
     }
 
     private static Finding Report(MistDiagnostic descriptor, Use use, BodyView view, params SlotValue[] args)
@@ -328,7 +330,7 @@ internal static class OwnershipReports
         var spelled = place.Root switch
         {
             LocalVariable local => local.Name,
-            Installed { Scope: IMistType context } => $"the context value of '{TypeDisplay.Mist(context)}'",
+            Installed { Scope: IMistType context } => ContextValue(context),
             Installed => "the value this with scope installs",
             var root when ReferenceEquals(root, BodyView.ThisRoot) => "this",
             _ => "the value of this expression",
@@ -352,6 +354,11 @@ internal static class OwnershipReports
         return path.Length == 0 ? spelled
             : place.Root is LocalVariable or Installed || ReferenceEquals(place.Root, BodyView.ThisRoot) ? spelled + path
             : $"'{path[1..]}' of {spelled}";
+    }
+
+    private static string ContextValue(IMistType context)
+    {
+        return $"the context value of '{TypeDisplay.Mist(context)}'";
     }
 
     private static string Needs(Use use)
@@ -381,32 +388,32 @@ internal static class OwnershipReports
         };
     }
 
-    private static IMistType ResultOf(object member)
+    private static string Within(object? member)
     {
         return member switch
         {
-            Method method => method.ReturnType,
-            Property property => property.Type,
-            Indexer indexer => indexer.Type,
-            _ => throw Missing(nameof(D.ClrResultUnproven), $"the result type of a {member.GetType().Name}"),
+            Method or Property or Indexer or Field => $"'{MemberName(member)}'",
+            LambdaExpression => "this lambda",
+            AsyncBlockExpression => "this async block",
+            _ => "this body",
         };
     }
 
-    private static string? Named(Expression expression)
+    private static Finding Shared(RowRefusal row, BodyView view)
     {
-        return Operands.Unwrapped(expression) switch
+        if(row is not { ValueType: { } source, TargetType: { } destination })
         {
-            LocalReferenceExpression { Local: var local } => local.Name,
-            ThisExpression => "this",
-            FieldReferenceExpression { Field: var field } => field.Name,
-            MemberAccessExpression { Member: FieldResult { Field: var field } } access => Named(access.Receiver) is { } holder ? $"{holder}.{field.Name}" : field.Name,
-            _ => null,
-        };
+            throw Missing(nameof(D.OwnedValueShared), "the owned source and destination types");
+        }
+
+        var name = row.ValueRole ?? (row.ValueName is { } binding ? $"'{binding}'" : "the value of this expression");
+
+        return Report(D.OwnedValueShared, row.At, view, new NameValue(name), DiagnosticSnapshot.Type(source), DiagnosticSnapshot.Type(destination));
     }
 
     private static string Value(object at)
     {
-        return at is Expression expression && Named(expression) is { } name ? name : "the value of this expression";
+        return ReportOperand.Name(at) ?? "the value of this expression";
     }
 
     private static string ReferencePlace(object at)
@@ -420,55 +427,54 @@ internal static class OwnershipReports
         {
             BackingFieldReferenceExpression backing => backing.Property.Name,
             MemberAccessExpression { Member: FieldResult { Field: var field } } access when Referenced(access.Receiver) is { } holder => $"{holder}.{field.Name}",
-            var named => Named(named),
+            var named => ReportOperand.Name(named),
         };
     }
 
-    private static string Holding(Expression passed)
+    private static Finding PassedByRef(RowRefusal row, BodyView view)
     {
-        return Operands.Unwrapped(passed) switch
+        if(row is not { Subject: Parameter parameter, At: Expression passed })
         {
-            LocalReferenceExpression => "owned binding",
-            FieldReferenceExpression or MemberAccessExpression { Member: FieldResult } => "owned field",
-            _ => "owned value",
-        };
-    }
-
-    private static string TaskNamed(object at)
-    {
-        return at switch
-        {
-            Expression named when Operands.Unwrapped(named) is LocalReferenceExpression { Local: var task } => $"task '{task.Name}'",
-            LambdaExpression or LocalFunctionStatement => "a task it captures",
-            _ => "this task",
-        };
-    }
-
-    private static string Taking(object at, BodyView view)
-    {
-        if(at is LambdaExpression or LocalFunctionStatement)
-        {
-            return "capture";
+            throw Missing(nameof(D.OwnedPassedByRef), "the argument and the bare ref parameter it fills");
         }
 
-        var task = view.Taker(at) is AsyncExpression wrapped ? wrapped : at;
-
-        return view.Taker(task) switch
+        var name = row.ValueName;
+        var kind = (row.RefOperand, row.Holder) switch
         {
-            FunctionReferenceExpression or MethodGroupExpression => "capture",
-            ReturnStatement => "return",
-            null when view.Returns is not null => "return",
-            AssignmentExpression assignment when ReferenceEquals(assignment.Target, task) => "assign",
-            SwapExpression or ReplaceExpression => "exchange",
-            LocalDeclarationStatement => "alias",
-            InvocationExpression or NewExpression => "pass",
-            _ => "store",
+            (RefOperandKind.Binding, Holder.Owner) => "owned binding",
+            (RefOperandKind.OwningField, _) => "owned field",
+            _ => null,
         };
+
+        if(kind is not null && name is not null)
+        {
+            return Report(D.OwnedPassedByRef, passed, view, new EnumValue(kind), new NameValue(name), new NameValue(parameter.Name));
+        }
+
+        var value = (row.RefOperand, row.Holder, name) switch
+        {
+            (RefOperandKind.Binding or RefOperandKind.Receiver, Holder.BorrowedRef, not null) => $"the slot borrow '{name}'",
+            (RefOperandKind.Binding or RefOperandKind.Receiver, Holder.Borrowed or Holder.Frozen or Holder.ReadonlyRef, not null) => $"the {Tier(row.Holder.Value)} lease '{name}'",
+            (_, _, null) => "the owned value of this expression",
+            _ => $"the owned value '{name}'",
+        };
+
+        return Report(D.ValuePassedByBareRef, passed, view, new NameValue(value), new NameValue(parameter.Name));
     }
 
     private static string Lender(Place lender)
     {
         return lender.Root is Installed { Scope: IMistType context } ? TypeDisplay.Mist(context) : Spell(lender);
+    }
+
+    private static string ContextConsumer(ReadThrough read)
+    {
+        return read.Member switch
+        {
+            AsyncBlockExpression => "the async block",
+            { } member => $"'{MemberName(member)}'",
+            null => throw Missing(nameof(D.ContextReadTierInsufficient), "the member through which a context read is reached"),
+        };
     }
 
     private static NameValue ReportedPlace(string descriptor, Place place, ReadThrough? throughContext)
@@ -562,8 +568,4 @@ internal static class OwnershipReports
         return new NotSupportedException($"ICE: {descriptor} names {fact}, which no finding of the ownership check carries.");
     }
 
-    private static NotSupportedException Unreported(string closest, string finding)
-    {
-        return new NotSupportedException($"ICE: no descriptor in the catalogue reports {finding}; {closest}, the closest, names something else.");
-    }
 }

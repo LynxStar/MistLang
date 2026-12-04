@@ -23,6 +23,8 @@ internal readonly record struct Use(Place Place, Holder Holder, UseAction Action
     }
 }
 
+internal readonly record struct MoveDestination(string Action, string Where);
+
 internal readonly record struct ReadThrough(IMistType Context, object? Member);
 
 /// <summary>

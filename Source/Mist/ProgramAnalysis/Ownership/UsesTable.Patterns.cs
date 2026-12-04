@@ -70,7 +70,7 @@ internal static partial class UsesTable
         var uses = Moves(pattern) ? []
             : !view.IsOwnedValue(name.Type) ? Takes.By(stands, UseAction.Read, matched.At, view)
             : stands.As == StandsAs.Temporary ? Takes.By(stands, UseAction.Move, matched.At, view)
-            : Takes.By(stands, LentAs(view.TierOf(name)), matched.At, view, until: name);
+            : For(Takes.By(stands, LentAs(view.TierOf(name)), matched.At, view, until: name), name);
 
         return [new Call { Uses = uses, Starts = [named] }];
     }
@@ -246,7 +246,7 @@ internal static partial class UsesTable
 
         if(view.IsOwnedValue(list.NarrowedType))
         {
-            return [new Call { Refused = [new RowRefusal(RowReason.ClrMemberOnOwnedValue, holder.At)] }];
+            return [new Call { Refused = [new RowRefusal(RowReason.ClrMemberOnOwnedValue, holder.At, ImplicitClrUse.ListPattern, list.NarrowedType, ValueName: ReportOperand.Name(holder.At))] }];
         }
 
         return RunsInPlace(list.NarrowedType) ? Made(Takes.Location(stands, UseAction.Read, holder.At, view, role: UseRole.Receiver)) : [];

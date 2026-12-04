@@ -122,7 +122,17 @@ public sealed class OwnershipReportsTests
         Assert.Same(D.IncompatibleLend, found.Descriptor);
         Assert.Same(at.Node, found.At);
         Assert.Equal(["frozen", "'f'", "borrowed", "p"], Args(found));
-        Pinned(() => Single(new Refusal(Use(new Place(f), UseAction.Borrow, at, Holder.Frozen), Holder: Holder.Frozen), r.View()), nameof(D.IncompatibleLend));
+    }
+
+    [Fact]
+    public void AUseWithoutAParameterNamesTheActionAndAvailableAccess()
+    {
+        var f = r.Local("f", Holder.Frozen);
+        var at = Ref(f, 6);
+        var found = Single(new Refusal(Use(Under(f, r.Inner), UseAction.Exchange, at, Holder.Frozen), Holder: Holder.Frozen), r.View());
+
+        Assert.Equal("MIST0616", found.Descriptor.Number.Value);
+        Assert.Equal(["exchange", "f.Inner", "frozen", "borrowed"], Args(found));
     }
 
     [Fact]
@@ -153,15 +163,20 @@ public sealed class OwnershipReportsTests
         var passed = Ref(b, 14);
         var returned = Ref(b, 15);
         var kept = Ref(b, 16);
-        r.Takes(new ReturnStatement(returned, r.Gauge), returned);
-        r.Takes(HandBuiltModel.Block(), kept);
         var found = Single(new Refusal(Use(new Place(b), UseAction.Move, passed, Holder.Borrowed, made: new Parameter("sink", r.Gauge)), Holder: Holder.Borrowed), r.View());
 
         Assert.Same(D.LentReferenceEscapes, found.Descriptor);
         Assert.Same(passed.Node, found.At);
         Assert.Equal(["pass", "borrowed", "b", "to parameter 'sink'"], Args(found));
-        Assert.Equal(["return", "borrowed", "b", "from this member"], Args(Single(new Refusal(Use(new Place(b), UseAction.Move, returned, Holder.Borrowed), Holder: Holder.Borrowed), r.View())));
-        Pinned(() => Single(new Refusal(Use(new Place(b), UseAction.Move, kept, Holder.Borrowed), Holder: Holder.Borrowed), r.View()), nameof(D.LentReferenceEscapes));
+        var toReturn = Use(new Place(b), UseAction.Move, returned, Holder.Borrowed, made: new MoveDestination("return", "from this member"));
+        var toResult = Use(new Place(b), UseAction.Move, kept, Holder.Borrowed, made: new MoveDestination("store", "in a result"));
+        var returnedReport = Single(new Refusal(toReturn, Holder: Holder.Borrowed), r.View());
+        var keptReport = Single(new Refusal(toResult, Holder: Holder.Borrowed), r.View());
+
+        Assert.Equal("MIST0508", returnedReport.Descriptor.Number.Value);
+        Assert.Equal("MIST0508", keptReport.Descriptor.Number.Value);
+        Assert.Equal(["return", "borrowed", "b", "from this member"], Args(returnedReport));
+        Assert.Equal(["store", "borrowed", "b", "in a result"], Args(keptReport));
     }
 
     [Fact]
@@ -236,13 +251,26 @@ public sealed class OwnershipReportsTests
     }
 
     [Fact]
-    public void AChangingContextReadUnderAFrozenInstallationIsNotInstalledValueConsumedAndHasNoDescriptor()
+    public void AChangingContextReadNamesItsConsumerAndTheInstalledValuesAccess()
+    {
+        var conn = r.Local("conn", Holder.Frozen);
+        var read = new ReadThrough(r.Gauge, Member("Tune"));
+        var use = Use(new Place(conn), UseAction.Borrow, gRef, Holder.Frozen, UseRole.Installed, read);
+        var found = Single(new Refusal(use, Holder: Holder.Frozen), r.View());
+
+        Assert.Equal("MIST0620", found.Descriptor.Number.Value);
+        Assert.Equal(["Gauge", "'Tune'", "conn", "frozen", "borrowed"], Args(found));
+    }
+
+    [Fact]
+    public void AnInstallationWithoutAParameterNamesItsAvailableAccess()
     {
         var installed = new Installed(new WithBlockStatement(Ref(g), HandBuiltModel.Block()), Holder.Frozen);
-        var read = new ReadThrough(r.Gauge, Member("Tune"));
+        var use = Use(new Place(installed), UseAction.Borrow, gRef, Holder.Frozen, UseRole.Installed);
+        var found = Single(new Refusal(use, Holder: Holder.Frozen), r.View());
 
-        Unreported(() => Single(new Refusal(Use(new Place(installed), UseAction.Borrow, gRef, Holder.Frozen, UseRole.Installed, read), Holder: Holder.Frozen), r.View()), nameof(D.IncompatibleLend));
-        Pinned(() => Single(new Refusal(Use(new Place(installed), UseAction.Borrow, gRef, Holder.Frozen, UseRole.Installed), Holder: Holder.Frozen), r.View()), nameof(D.IncompatibleLend));
+        Assert.Equal("MIST0616", found.Descriptor.Number.Value);
+        Assert.Equal(["borrow", "the value this with scope installs", "frozen", "borrowed"], Args(found));
     }
 
     [Fact]

@@ -64,7 +64,7 @@ internal static partial class UsesTable
         {
             FieldResult => Reading(node, view),
             PropertyResult { Property: var property }
-                => CallOf(property, view.Signatures.OfGetter(property), ReceiverOf(node.Receiver, view), [], node, view, new CallResult(node, node.Type)),
+                => CallOf(property, view.Signatures.OfGetter(property), ReceiverOf(node.Receiver, view, node.BoundReceiverType), [], node, view, new CallResult(node, node.Type)),
             _ => [],
         };
     }
@@ -117,9 +117,9 @@ internal static partial class UsesTable
             : Stands.Copy;
     }
 
-    private static CallReceiver? ReceiverOf(Expression? written, BodyView view)
+    private static CallReceiver? ReceiverOf(Expression? written, BodyView view, IMistType? boundType = null)
     {
-        return written is null ? null : new CallReceiver(Operand(written, view), written, written.Type);
+        return written is null ? null : new CallReceiver(Operand(written, view), written, written.Type, boundType);
     }
 
     private static CallReceiver? ThisOf(bool isStatic, IMistType? declaring, object at, BodyView view)

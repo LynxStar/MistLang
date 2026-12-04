@@ -191,7 +191,7 @@ internal static class OwnershipReports
     {
         return row.Reason switch
         {
-            RowReason.Shared => row.Subject is Field field
+            RowReason.Shared => (row.ReportDestination ?? row.Subject) is Field field
                 ? Report(D.OwnedValueInNonOwningField, row.At, view, new NameValue(row.ValueName ?? "the value of this expression"), new NameValue(field.Name))
                 : Shared(row, view),
             RowReason.Captured => Captured(step, row, view),

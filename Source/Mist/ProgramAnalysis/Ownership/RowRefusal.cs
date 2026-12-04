@@ -11,7 +11,7 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// </summary>
 internal readonly record struct RowRefusal(
     RowReason Reason, object At, object? Subject = null, IMistType? ValueType = null, IMistType? TargetType = null, string? ValueName = null,
-    Holder? Holder = null, Place? CapturedField = null, bool HasReceiverAlternatives = false, TaskEscape? Escape = null, string? ValueRole = null, RefOperandKind RefOperand = RefOperandKind.Other)
+    Holder? Holder = null, Place? CapturedField = null, bool HasReceiverAlternatives = false, TaskEscape? Escape = null, string? ValueRole = null, RefOperandKind RefOperand = RefOperandKind.Other, object? ReportDestination = null)
 {
     public bool Equals(RowRefusal other)
     {

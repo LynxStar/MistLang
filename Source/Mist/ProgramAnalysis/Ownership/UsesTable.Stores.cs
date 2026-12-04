@@ -2,9 +2,11 @@ using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Ownership;
@@ -175,36 +177,68 @@ internal static partial class UsesTable
 
         if(Shares(value, from, target.Type, view))
         {
-            return [RefusedAt(Sharing(from, Destination(target), target.Type, view))];
+            return [RefusedAt(SharingStorage(from, target, view))];
         }
 
         var stores = slot.As == StandsAs.Copy
             ? Takes.Location(slot, UseAction.Write, target, view)
             : [.. Takes.Location(slot, UseAction.Replace, target, view), .. slot.Places.IsEmpty ? [] : DropReads(target.Type, at, view)];
 
-        return Running([slot, value], new Call { Uses = [.. MoveTo(value, from, view, "store", StorageName(target, "in the target of this assignment")), .. stores] });
+        return Running([slot, value], new Call { Uses = [.. MoveTo(value, from, view, "store", StorageName(target, "in the target of this assignment", view)), .. stores] });
     }
 
-    private static string StorageName(Expression target, string unnamed)
+    private static string StorageName(Expression target, string unnamed, BodyView view)
     {
-        return target switch
+        var storage = AliasedStorage(target, view) ?? target;
+
+        return ReportOperand.Name(storage) is { } name ? $"in '{name}'" : unnamed;
+    }
+
+    private static RowRefusal SharingStorage(Expression value, Expression target, BodyView view)
+    {
+        var row = Sharing(value, StorageMember(Operands.Unwrapped(target)) ?? target.Type, target.Type, view);
+        var aliased = AliasedStorage(target, view);
+
+        return aliased is null ? row : row with { ReportDestination = BoundStorage(aliased), TargetType = aliased.Type };
+    }
+
+    private static Expression? AliasedStorage(Expression target, BodyView view)
+    {
+        var written = Operands.Unwrapped(target);
+        var storage = written;
+        HashSet<LocalVariable>? visited = null;
+
+        while(storage is LocalReferenceExpression { Local: { IsRef: true, Parameter: null } alias }
+            && view.DeclarationOf(alias) is LocalDeclarationStatement { Initializer: { } referent }
+            && (visited ??= []).Add(alias))
         {
-            LocalReferenceExpression named => $"in '{named.Local.Name}'",
-            FieldReferenceExpression named => $"in '{named.Field.Name}'",
-            BackingFieldReferenceExpression named => $"in '{named.Property.Name}'",
-            MemberAccessExpression { Member: FieldResult named } => $"in '{named.Field.Name}'",
-            _ => unnamed,
+            storage = Operands.Unwrapped(referent);
+        }
+
+        return ReferenceEquals(storage, written) ? null : storage;
+    }
+
+    private static object BoundStorage(Expression storage)
+    {
+        return storage switch
+        {
+            LocalReferenceExpression { Local.Parameter: { } parameter } => parameter,
+            PropertyReferenceExpression property => property.Property,
+            BackingFieldReferenceExpression backing => backing.Property,
+            MemberAccessExpression { Member: PropertyResult property } => property.Property,
+            ExtensionPropertyAccessExpression property => property.Property,
+            _ => StorageMember(storage) ?? storage,
         };
     }
 
-    private static object? Destination(Expression target)
+    private static object? StorageMember(Expression target)
     {
-        return Operands.Unwrapped(target) switch
+        return target switch
         {
             LocalReferenceExpression { Local: var local } => local,
             FieldReferenceExpression { Field: var field } => field,
             MemberAccessExpression { Member: FieldResult { Field: var field } } => field,
-            _ => target.Type,
+            _ => null,
         };
     }
 
@@ -271,12 +305,12 @@ internal static partial class UsesTable
 
         if(Shares(value, node.Value, node.Slot.Type, view))
         {
-            return [RefusedAt(Sharing(node.Value, Destination(node.Slot), node.Slot.Type, view), [.. old])];
+            return [RefusedAt(SharingStorage(node.Value, node.Slot, view), [.. old])];
         }
 
         return Running(
             [value, Operand(node.Slot, view)],
-            new Call { Uses = [.. MoveTo(value, node.Value, view, "store", StorageName(node.Slot, "in the slot of this exchange")), .. Exchanged(node.Slot, view)], Starts = old });
+            new Call { Uses = [.. MoveTo(value, node.Value, view, "store", StorageName(node.Slot, "in the slot of this exchange", view)), .. Exchanged(node.Slot, view)], Starts = old });
     }
 
     private static ImmutableArray<Use> Exchanged(Expression location, BodyView view)

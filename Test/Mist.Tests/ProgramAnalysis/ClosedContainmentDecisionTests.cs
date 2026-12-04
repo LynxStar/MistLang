@@ -400,6 +400,62 @@ public sealed class ClosedContainmentDecisionTests
         Assert.Equal("Stored", violation.Slot);
     }
 
+    [Theory]
+    [InlineData(SubstructuralDiscipline.None, false)]
+    [InlineData(SubstructuralDiscipline.Relevant, false)]
+    [InlineData(SubstructuralDiscipline.None, true)]
+    [InlineData(SubstructuralDiscipline.Relevant, true)]
+    public void RecursiveStorageChecksAValueForwardedThroughTwoCarrierClosings(SubstructuralDiscipline discipline, bool inherited)
+    {
+        var ordinary = HandBuiltModel.Struct("Int32");
+        var resource = HandBuiltModel.Class("Resource");
+        resource.Modifiers = new MemberModifiers { Discipline = discipline };
+        var argument = discipline == SubstructuralDiscipline.None ? (IMistType)ordinary : resource;
+
+        var carrier = HandBuiltModel.Class("Carrier<,>");
+        _ = DeclarationFragments.Parameter(carrier, carrier.Scope, "Left");
+        var right = DeclarationFragments.Parameter(carrier, carrier.Scope, "Right");
+        var storage = carrier;
+        if(inherited)
+        {
+            storage = HandBuiltModel.Class("Storage<>");
+            var value = DeclarationFragments.Parameter(storage, storage.Scope, "Value");
+            AddStorage(storage, "Stored", value, property: true);
+            carrier.BaseType = new ConstructedType(storage, [right]);
+        }
+        else
+        {
+            AddStorage(carrier, "Stored", right, property: false);
+        }
+
+        var grow = HandBuiltModel.Class("Grow<,,>");
+        var first = DeclarationFragments.Parameter(grow, grow.Scope, "First");
+        var second = DeclarationFragments.Parameter(grow, grow.Scope, "Second");
+        var third = DeclarationFragments.Parameter(grow, grow.Scope, "Third");
+        AddStorage(grow, "Stored", first, property: false);
+        AddStorage(grow, "Next", new ConstructedType(grow,
+            [new ConstructedType(carrier, [first, second]), new ConstructedType(carrier, [second, third]), new ConstructedType(carrier, [third, third])]), property: false);
+        var parked = new ConstructedType(carrier, [argument, ordinary]);
+        var terminal = new ConstructedType(carrier, [ordinary, argument]);
+        var closed = new ConstructedType(grow, [parked, parked, terminal]);
+
+        var violations = ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null).ToList();
+        if(discipline == SubstructuralDiscipline.None)
+        {
+            Assert.Empty(violations);
+            return;
+        }
+
+        Assert.NotEmpty(violations);
+        Assert.All(violations, violation =>
+        {
+            Assert.Same(storage, violation.Container.Definition);
+            Assert.Same(argument, violation.Container.TypeArguments[^1]);
+            Assert.Equal("Stored", violation.Slot);
+            Assert.Equal(discipline, violation.Held);
+        });
+    }
+
     private static IEnumerable<ClosedContainment.Violation> ForwardThroughUnionRecursion(IMistType firstArgument, IMistType secondArgument, IMistType thirdArgument)
     {
         var node = HandBuiltModel.Class("Node<,,>");

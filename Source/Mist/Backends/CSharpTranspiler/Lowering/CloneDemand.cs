@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -8,6 +9,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
@@ -48,7 +50,7 @@ internal sealed class CloneDemand
 
     private bool copiesGenericSlots;
 
-    private CloneDemand(ProgramModelClass model, Func<CloneExpression, bool?> runsClone)
+    private CloneDemand(ProgramModelClass model, Func<CloneExpression, bool?> runsClone, LocalTiers tiers)
     {
         clones = model.Clones;
         this.runsClone = runsClone;
@@ -93,6 +95,15 @@ internal sealed class CloneDemand
                 lendsCopies = lendsCopies || CallArguments.Of(node, clones)?.Any(pair => LendingConvention.LendsCopy(pair.Parameter, pair.Argument.Type)) == true;
                 switch(node)
                 {
+                    case LocalDeclarationStatement declaration:
+                        var lease = StructLeases.Of(declaration.Local, tiers, addressable: true, asynchronous: false);
+                        if(LentCopies.Lease(lease, declaration, clones, copy => runsClone(copy) == false) is { } construction)
+                        {
+                            NeedConstruction(construction);
+                        }
+
+                        break;
+
                     case CloneExpression clone when runsClone(clone) == false:
                         break;
 
@@ -174,10 +185,10 @@ internal sealed class CloneDemand
         };
     }
 
-    public static IDisposable Enter(ProgramModelClass model, Func<CloneExpression, bool?>? runsClone = null)
+    public static IDisposable Enter(ProgramModelClass model, Func<CloneExpression, bool?>? runsClone = null, LocalTiers? tiers = null)
     {
         var enclosing = active;
-        active = new CloneDemand(model, runsClone ?? CheckedClone);
+        active = new CloneDemand(model, runsClone ?? CheckedClone, tiers ?? LocalTiers.Current);
         return new Scope(() => active = enclosing);
     }
 

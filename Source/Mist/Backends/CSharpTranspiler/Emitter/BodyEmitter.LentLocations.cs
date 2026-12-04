@@ -3,10 +3,13 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -25,7 +28,68 @@ internal static partial class BodyEmitter
         return OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && EmitHeldLocation(receiver, writer, diagnostics);
     }
 
-    internal static void EmitLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static void EmitLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly = false)
+    {
+        EmitLocation(argument, PlanLocation(argument), writer, diagnostics, readOnly);
+    }
+
+    private static LentLocation PlanLocation(Expression source, IMistType? target = null)
+    {
+        if(source is CloneExpression clone && CloneDemand.IsSkipped(clone))
+        {
+            return PlanLocation(clone.Source, target);
+        }
+
+        var (kind, mayHoldSource) = source switch
+        {
+            SwitchExpression selection => (LocationKind.Switch, PackTuplePatterns.Reached(selection.Arms)
+                .Any(arm => PlanLocation(arm.Result, selection.Type).MayHoldSource)),
+            CoalesceExpression coalesce => (LocationKind.Coalesce, CoalesceMayHoldSource(coalesce)),
+            AssignmentExpression { IsCoalescing: false } assignment
+                when IsDirectLocation(assignment.Target) && SameLocationType(assignment.Target.Type, assignment.Type)
+                => (LocationKind.Assignment, true),
+            CompoundAssignmentExpression compound
+                when IsDirectLocation(compound.Target) && SameLocationType(compound.Target.Type, compound.Type)
+                => (LocationKind.CompoundAssignment, true),
+            _ when IsDirectLocation(source) => (LocationKind.Direct, true),
+            _ => (LocationKind.Temporary, false),
+        };
+
+        return new LentLocation(kind, mayHoldSource && (target is null || SameLocationType(source.Type, target)));
+    }
+
+    private static bool CoalesceMayHoldSource(CoalesceExpression coalesce)
+    {
+        var left = Requirement.Unrefined(TypeNameEmitter.Closed(coalesce.Left.Type));
+        var result = Requirement.Unrefined(TypeNameEmitter.Closed(coalesce.Type));
+        var present = OptionalUnion.IsOptional(result) ? left : OptionalUnion.InnerType(left);
+        return ReachedField(coalesce) is not null
+            || (present is not null && SameLocationType(present, result) && PlanLocation(coalesce.Left, left).MayHoldSource)
+            || PlanLocation(coalesce.Right, result).MayHoldSource;
+    }
+
+    private static bool SameLocationType(IMistType left, IMistType right)
+    {
+        return ReferenceEquals(left, right) || TypeNameEmitter.Emit(left) == TypeNameEmitter.Emit(right);
+    }
+
+    private static bool IsDirectLocation(Expression source)
+    {
+        return source switch
+        {
+            MemberAccessExpression { IsConditional: true }
+                or InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } => false,
+            ImplicitConversionExpression { Operator: null } or CastExpression { Operator: null } or AsExpression
+                => Operands.Unwrapped(source) is var inner
+                    && TypeNameEmitter.EmitInferable(inner.Type) == TypeNameEmitter.EmitInferable(source.Type)
+                    && IsDirectLocation(inner),
+            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
+                when OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) => IsDirectLocation(receiver),
+            _ => StorageLocations.NotALocation(source) is null && !LentCopies.Fresh(source, FlowGraphs.Shared.Clones),
+        };
+    }
+
+    private static void EmitLocation(Expression argument, LentLocation location, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly)
     {
         if(UnitHoisting.Substitution(argument) is { } substituted)
         {
@@ -35,52 +99,68 @@ internal static partial class BodyEmitter
 
         if(argument is CloneExpression clone && CloneDemand.IsSkipped(clone))
         {
-            EmitLocation(clone.Source, writer, diagnostics);
+            EmitLocation(clone.Source, location, writer, diagnostics, readOnly);
             return;
         }
 
-        if(argument is SwitchExpression selection)
+        switch(location.Kind)
         {
-            EmitSwitchLocation(selection, writer, diagnostics);
-            return;
+            case LocationKind.Switch:
+                EmitSwitchLocation((SwitchExpression)argument, writer, diagnostics, readOnly);
+                break;
+            case LocationKind.Coalesce:
+                EmitCoalescedLocation((CoalesceExpression)argument, writer, diagnostics, readOnly);
+                break;
+            case LocationKind.Assignment:
+                EmitAssignedLocation((AssignmentExpression)argument, writer, diagnostics);
+                break;
+            case LocationKind.CompoundAssignment:
+                EmitCompoundLocation((CompoundAssignmentExpression)argument, writer, diagnostics);
+                break;
+            case LocationKind.Direct when ConvertsAlongPath(Operands.Unwrapped(argument)):
+                writer.Append(RenderDirectLocation(argument, diagnostics));
+                break;
+            case LocationKind.Direct:
+                EmitExpression(Operands.Unwrapped(argument), writer, diagnostics);
+                break;
+            case LocationKind.Temporary:
+                EmitTemporaryLocation(argument, writer, diagnostics);
+                break;
         }
-
-        if(argument is CoalesceExpression coalesce)
-        {
-            EmitCoalescedLocation(coalesce, writer, diagnostics);
-            return;
-        }
-
-        if(argument is AssignmentExpression assignment && StorageLocations.NotALocation(assignment.Target) is null
-            && !assignment.IsCoalescing)
-        {
-            EmitAssignedLocation(assignment, writer, diagnostics);
-            return;
-        }
-
-        if(argument is CompoundAssignmentExpression compound && StorageLocations.NotALocation(compound.Target) is null)
-        {
-            EmitCompoundLocation(compound, writer, diagnostics);
-            return;
-        }
-
-        if(Located(argument) is { } location)
-        {
-            EmitExpression(location, writer, diagnostics);
-            return;
-        }
-
-        EmitTemporaryLocation(argument, writer, diagnostics);
     }
 
-    private static Expression? Located(Expression argument)
+    private static string RenderDirectLocation(Expression source, DiagnosticBag diagnostics)
     {
-        var inner = Operands.Unwrapped(argument);
-        return StorageLocations.NotALocation(inner) is null
-            && TypeNameEmitter.EmitInferable(inner.Type) == TypeNameEmitter.EmitInferable(argument.Type)
-            ? inner
-            : null;
+        var location = Operands.Unwrapped(source);
+        if(location is MemberAccessExpression { IsConditional: false, Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver } access
+            && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && ConvertsAlongPath(receiver))
+        {
+            var reached = UnsafeReach.Access(access, () => RenderDirectLocation(receiver, diagnostics));
+            return reached ?? $"{RenderDirectLocation(receiver, diagnostics)}.{IdentifierSpelling.Of(access.MemberName)}";
+        }
+
+        return Render(location, diagnostics);
     }
+
+    private static bool ConvertsAlongPath(Expression location)
+    {
+        var inner = Operands.Unwrapped(location);
+        return !ReferenceEquals(inner, location)
+            || (inner is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
+                && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && ConvertsAlongPath(receiver));
+    }
+
+    private enum LocationKind
+    {
+        Temporary,
+        Direct,
+        Switch,
+        Coalesce,
+        Assignment,
+        CompoundAssignment,
+    }
+
+    private readonly record struct LentLocation(LocationKind Kind, bool MayHoldSource);
 
     internal static string RenderTemporaryLocation(Expression value, string rendered, DiagnosticBag diagnostics)
     {

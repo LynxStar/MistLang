@@ -258,12 +258,18 @@ internal static partial class BodyEmitter
                 return;
             }
 
-            if(statements[i] is LocalDeclarationStatement declaration
-                && LifetimeLowering.ReleaseOf(declaration, Remainder(statements, i + 1)) is not LifetimeRelease.None and var release)
+            if(statements[i] is LocalDeclarationStatement declaration)
             {
-                var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics);
-                EmitWrapped([(guard, Released(LocalNames.Of(declaration.Local), declaration.Local.Type))], 0, () => EmitStatements(statements, i + 1, writer, diagnostics), writer);
-                return;
+                var awaitFollows = AwaitPrecedesRead(declaration, statements.Skip(i + 1));
+                if(LifetimeLowering.ReleaseOf(declaration, Remainder(statements, i + 1)) is not LifetimeRelease.None and var release)
+                {
+                    var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics, awaitFollows);
+                    EmitWrapped([(guard, Released(LocalNames.Of(declaration.Local), declaration.Local.Type))], 0, () => EmitStatements(statements, i + 1, writer, diagnostics), writer);
+                    return;
+                }
+
+                EmitLocalDeclaration(declaration, writer, diagnostics, awaitFollows);
+                continue;
             }
 
             if(statements[i] is TupleDeconstructionStatement deconstruction
@@ -350,7 +356,7 @@ internal static partial class BodyEmitter
         return remainder;
     }
 
-    internal static void EmitStatement(Statement statement, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static void EmitStatement(Statement statement, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows = false)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics);
         switch(statement)
@@ -403,7 +409,7 @@ internal static partial class BodyEmitter
                 break;
 
             case LocalDeclarationStatement localDecl:
-                EmitLocalDeclaration(localDecl, writer, diagnostics);
+                EmitLocalDeclaration(localDecl, writer, diagnostics, awaitFollows);
                 break;
 
             case TupleDeconstructionStatement deconstruction:
@@ -623,32 +629,6 @@ internal static partial class BodyEmitter
         }
 
         EmitCoerced(argument, closedTarget ?? parameter?.Type, writer, diagnostics);
-    }
-
-    private static void EmitLocalDeclaration(LocalDeclarationStatement localDecl, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        using var hoisted = EmitHoisted(localDecl.Initializer, writer, diagnostics);
-        var local = localDecl.Local;
-        var refKeyword = RefKeywords.For(local.IsRef, local.IsReadonly);
-
-        var typeName = $"{refKeyword}{TypeNameEmitter.EmitInferable(local.Type)}";
-
-        writer.Write($"{typeName} {LocalNames.Of(local)}");
-        if(localDecl.Initializer is not null)
-        {
-            // C# marks the alias TWICE, once on the type and once on what is aliased, and Mist writes
-            // only the first. The second is reinstated here rather than being bound as part of the
-            // initializer, since Mist has no syntax for it to have come from.
-            writer.Append(local.IsRef ? " = ref " : " = ");
-            EmitCoerced(localDecl.Initializer, local.Type, writer, diagnostics);
-        }
-
-        writer.Append(";");
-        writer.AppendLine();
-        if(local.IsDiscard)
-        {
-            writer.WriteLine($"_ = {LocalNames.Of(local)};");
-        }
     }
 
     /// <summary>
@@ -907,35 +887,6 @@ internal static partial class BodyEmitter
                 EmitBlock(elseBlock, writer, diagnostics);
             }
         }
-    }
-
-    private static void EmitFor(ForStatement forStmt, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        if(forStmt.Initializer is LocalDeclarationStatement held
-            && LifetimeLowering.Active.ReleaseOf(held) is not LifetimeRelease.None and var release)
-        {
-            using(writer.Block())
-            {
-                var guard = LifetimeLowering.Declare(held, release, writer, diagnostics);
-                writer.WriteLine("try");
-
-                using(writer.Block())
-                {
-                    EmitLoop(forStmt, initialized: true, writer, diagnostics);
-                }
-
-                writer.WriteLine("finally");
-
-                using(writer.Block())
-                {
-                    EmitGuarded(guard, Released(LocalNames.Of(held.Local), held.Local.Type), writer);
-                }
-            }
-
-            return;
-        }
-
-        EmitLoop(forStmt, initialized: false, writer, diagnostics);
     }
 
     private static void EmitLoop(ForStatement forStmt, bool initialized, CSharpWriter writer, DiagnosticBag diagnostics)

@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Statements;
@@ -38,18 +39,28 @@ internal static class StructLeases
 
         if(lease is StructLease.Location or StructLease.ReadonlyLocation)
         {
-            if(asynchronous)
-            {
-                return StructLease.AsyncLocation;
-            }
-
             if(!addressable)
             {
                 return StructLease.NonAddressable;
             }
+
+            if(asynchronous)
+            {
+                return StructLease.AsyncLocation;
+            }
         }
 
         return lease;
+    }
+
+    public static bool HoldsCopy(LocalDeclarationStatement declaration, LocalTiers tiers, CloneDerivation clones)
+    {
+        return Of(declaration.Local, tiers, addressable: true, asynchronous: false) switch
+        {
+            StructLease.Clone => declaration.Initializer is not null,
+            StructLease.Location or StructLease.ReadonlyLocation => declaration.Initializer is { } value && LentCopies.Fresh(value, clones),
+            _ => false,
+        };
     }
 
     public static bool RequiresLocation(Block body, LocalTiers tiers)

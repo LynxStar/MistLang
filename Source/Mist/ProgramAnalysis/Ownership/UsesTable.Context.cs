@@ -300,7 +300,7 @@ internal static partial class UsesTable
 
             if(PurityJudge.DefinitionOf(value) is MemberType met && within.Exists(outer => ReferenceEquals(PurityJudge.DefinitionOf(outer), met)))
             {
-                return within.Exists(outer => ContextKeys.Same(outer, value)) ? [] : each(Closing(value as ConstructedType));
+                return within.Exists(outer => ContextKeys.Same(outer, value)) ? [] : each(Closing(value));
             }
 
             if(expanded.Exists(known => ContextKeys.Same(known, value)))
@@ -393,8 +393,13 @@ internal static partial class UsesTable
         }
     }
 
-    private static IEnumerable<IMistType> Closing(ConstructedType? closed)
+    private static IEnumerable<IMistType> Closing(IMistType? type)
     {
-        return closed is null ? [] : [.. closed.TypeArguments, .. Closing(closed.Enclosing)];
+        return type switch
+        {
+            ConstructedType closed => [.. closed.TypeArguments, .. Closing(closed.Enclosing)],
+            MemberType open => [.. open.TypeParametersList, .. Closing(open.DeclaringType)],
+            _ => [],
+        };
     }
 }

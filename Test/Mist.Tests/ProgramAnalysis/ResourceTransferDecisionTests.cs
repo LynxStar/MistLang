@@ -134,6 +134,24 @@ public sealed class ResourceTransferDecisionTests
         Assert.Equal([made], LentValues.Of(f.Call(f.Peek, f.Selected(selection, Ref(f.Local("t")), made))).Select(lent => lent.Value));
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void TheResultOfAUserDeclaredConversionPassedByLocationIsLentAndAClonesCopyIsNot(bool copiesClone, bool lent)
+    {
+        var type = f.DisciplinedValue("struct", SubstructuralDiscipline.Linear);
+        var borrow = new Method("Borrow", f.Void, [Owned("t", type, OwnershipKind.Borrowed)], new MemberModifiers { IsStatic = true });
+        var conversion = new CastOperator(type, new Parameter("n", f.Int32), false, new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = (ConcreteType)type,
+            CopiesClone = copiesClone,
+        };
+        var converted = new CastExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(f.Int32, 6L), type,
+            [new ConversionFunction(conversion, f.Int32, type)], type);
+
+        Assert.Equal(lent ? [converted] : [], LentValues.Of(f.Call(borrow, converted)).Select(found => found.Value));
+    }
+
     [Fact]
     public void ByLocationBorrowHoldsOnlyTheExchangeTemporaryOfTheLentSelection()
     {

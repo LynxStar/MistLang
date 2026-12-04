@@ -579,6 +579,26 @@ public sealed class StructLeaseEmissionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void AForInitializerLeaseHoldsTheFreshArmBesideALocationAndReleasesItOnce(bool conversion)
+    {
+        var structure = Linear();
+        var lease = Binding(structure);
+        var fresh = conversion ? Converted(structure) : (Expression)Call(Static("Make", structure), null, 0);
+        var source = Select(Ref(new LocalVariable("first", model.Type("Boolean"))), Ref(new LocalVariable("lender", structure)), fresh);
+        var loop = new ForStatement(new LocalDeclarationStatement(lease, source), null, null, HandBuiltModel.Block(new BreakStatement()));
+
+        var (code, diagnostics) = Emit(HandBuiltModel.Block(loop), Tiers(lease, Holder.Borrowed));
+
+        Assert.Empty(diagnostics);
+        Assert.Contains("MistOwnership.Lent(ref __e", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("new Ticket[1]", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("lease.Drop()", code, StringComparison.Ordinal);
+        Assert.Equal(2, code.Split(".Drop()").Length);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void ALeaseOfAFreshLinearValueLendsTheHeldTemporaryAndLeavesItsReleaseToIt(bool selected)
     {
         var structure = Linear();
@@ -602,25 +622,17 @@ public sealed class StructLeaseEmissionTests
     [Theory]
     [InlineData("an await, then a write")]
     [InlineData("a default arm")]
-    [InlineData("a conversion arm")]
-    [InlineData("a conversion")]
     public void AFreshLinearLeaseTheLoweringCannotHoldWhollyOwnsAndReleasesItsOwnValue(string shape)
     {
         var structure = Linear();
         var lease = Binding(structure);
         var field = IntegerField(structure);
-        var integer = model.Type("Int32");
         var make = Call(Static("Make", structure), null, 0);
-        var conversion = new CastOperator(structure, new Parameter("n", integer), false, Public with { IsStatic = true }) { DeclaringType = structure };
-        var converted = new CastExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(integer, 6L), structure,
-            [new ConversionFunction(conversion, integer, structure)], structure);
         var first = Ref(new LocalVariable("first", model.Type("Boolean")));
         Expression source = shape switch
         {
             "an await, then a write" => make,
             "a default arm" => Select(first, make, new DefaultExpression(HandBuiltModel.Node(), structure)),
-            "a conversion arm" => Select(first, make, converted),
-            "a conversion" => converted,
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
         Statement[] after = shape == "an await, then a write" ? [EmitAwait(), Write(Ref(lease), field)] : [Write(Ref(lease), field)];
@@ -634,6 +646,40 @@ public sealed class StructLeaseEmissionTests
         Assert.DoesNotContain("MistOwnership.Taken", code, StringComparison.Ordinal);
         Assert.Contains("lease.Drop()", code, StringComparison.Ordinal);
         Assert.Equal(2, code.Split(".Drop()").Length);
+    }
+
+    [Theory]
+    [InlineData(false, "a conversion")]
+    [InlineData(true, "a conversion")]
+    [InlineData(false, "a conversion arm beside a call")]
+    [InlineData(true, "a conversion arm beside a call")]
+    [InlineData(false, "a conversion arm beside a location")]
+    [InlineData(true, "a conversion arm beside a location")]
+    public void AUserDeclaredConversionLentByLocationIsHeldAndReleasedOnce(bool argument, string shape)
+    {
+        var structure = Linear();
+        var lease = Binding(structure);
+        var first = Ref(new LocalVariable("first", model.Type("Boolean")));
+        var converted = Converted(structure);
+        Expression source = shape switch
+        {
+            "a conversion" => converted,
+            "a conversion arm beside a call" => Select(first, Call(Static("Make", structure), null, 0), converted),
+            "a conversion arm beside a location" => Select(first, Ref(new LocalVariable("lender", structure)), converted),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+        Statement statement = argument
+            ? new ExpressionStatement(Call(Bump(structure), null, 0, source))
+            : new LocalDeclarationStatement(lease, source);
+
+        Statement[] body = argument ? [statement] : [statement, Write(Ref(lease), IntegerField(structure))];
+
+        var (code, diagnostics) = Emit(HandBuiltModel.Block(body), Tiers(lease, Holder.Borrowed));
+
+        Assert.Empty(diagnostics);
+        Assert.Contains("MistOwnership.Lent(ref __e", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("new Ticket[1]", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("lease.Drop()", code, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -826,6 +872,14 @@ public sealed class StructLeaseEmissionTests
     {
         var optional = new UnionType([fallback.Type, model.Type("Void")]);
         return new CoalesceExpression(HandBuiltModel.Node(), Ref(new LocalVariable("maybe", optional)), fallback, fallback.Type);
+    }
+
+    private CastExpression Converted(StructType structure)
+    {
+        var integer = model.Type("Int32");
+        var conversion = new CastOperator(structure, new Parameter("n", integer), false, Public with { IsStatic = true }) { DeclaringType = structure };
+        return new CastExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(integer, 6L), structure,
+            [new ConversionFunction(conversion, integer, structure)], structure);
     }
 
     private StructType Linear()

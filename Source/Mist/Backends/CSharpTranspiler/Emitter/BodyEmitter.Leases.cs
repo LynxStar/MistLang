@@ -15,9 +15,9 @@ internal static partial class BodyEmitter
     {
         if(loop.Initializer is LocalDeclarationStatement declaration)
         {
-            var awaitFollows = AwaitPrecedesRead(declaration, new object?[] { loop.Condition, loop.Iterator, loop.Body }.OfType<object>(), repeated: true);
+            var awaitFollows = AwaitFollows(loop, declaration);
             var lease = StructLeases.Of(declaration.Local, LifetimeLowering.Active.Tiers, addressable: true, asynchronous: false);
-            var release = DropInsertion.ReleaseOf(declaration, LifetimeLowering.Active);
+            var release = DropInsertion.ReleaseOf(declaration, LifetimeLowering.Active, awaitFollows);
             if(lease != StructLease.AsDeclared || release != LifetimeRelease.None)
             {
                 using(writer.Block())
@@ -40,6 +40,11 @@ internal static partial class BodyEmitter
         }
 
         EmitLoop(loop, initialized: false, writer, diagnostics);
+    }
+
+    private static bool AwaitFollows(ForStatement loop, LocalDeclarationStatement declaration)
+    {
+        return AwaitPrecedesRead(declaration, new object?[] { loop.Condition, loop.Iterator, loop.Body }.OfType<object>(), repeated: true);
     }
 
     private static void EmitLocalDeclaration(

@@ -49,7 +49,7 @@ public sealed class DropInsertionTests
     [InlineData(SubstructuralDiscipline.Relevant, false, "AtExit", "AtExit")]
     [InlineData(SubstructuralDiscipline.Relevant, true, "AtExit", "AtExit")]
     [InlineData(SubstructuralDiscipline.Linear, false, "None", "None")]
-    [InlineData(SubstructuralDiscipline.Linear, true, "None", "AtExit")]
+    [InlineData(SubstructuralDiscipline.Linear, true, "None", "None")]
     public void ABorrowedStructLeaseIsReleasedOnlyWhenItHoldsItsOwnCopy(
         SubstructuralDiscipline discipline, bool fresh, string inBlock, string asLoopInitializer)
     {

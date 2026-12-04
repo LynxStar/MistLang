@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -76,8 +77,16 @@ internal static class LentValues
                 NewExpression or CloneExpression or InvocationExpression => true,
                 ReplaceExpression => byLocation,
                 CompoundAssignmentExpression compound => byLocation && StorageLocations.NotALocation(compound.Target) is not null,
+                _ when IsConversionCall(leaf) => true,
                 _ => byLocation && IsAccessorResult(leaf),
             }));
+    }
+
+    public static bool IsConversionCall(Expression leaf)
+    {
+        return leaf is CastExpression { IsConditional: false } or ImplicitConversionExpression
+            && CallArguments.Callee(leaf) is CastOperator { Modifiers.IsIntrinsic: false, Modifiers.IsRef: false, CopiesClone: false, ClonesThrough: null } conversion
+            && !ForeignMembers.Is(conversion);
     }
 
     public static bool IsAccessorResult(Expression expression)

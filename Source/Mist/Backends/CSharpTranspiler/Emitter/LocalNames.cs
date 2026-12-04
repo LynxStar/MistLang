@@ -51,6 +51,26 @@ internal static class LocalNames
             : IdentifierSpelling.Of(local.Name);
     }
 
+    public static IDisposable RenamePattern(Pattern pattern)
+    {
+        var enclosing = active;
+        active = new Dictionary<LocalVariable, string>(enclosing ?? [], ReferenceEqualityComparer.Instance);
+        foreach(var binding in BodyWalker.DescendantsAndSelf(pattern).OfType<Pattern>().Select(part => part.Binding).OfType<LocalVariable>().Distinct())
+        {
+            active[binding] = BodyEmitter.TemporaryName();
+        }
+
+        return new PatternNames(enclosing);
+    }
+
+    private sealed class PatternNames(Dictionary<LocalVariable, string>? enclosing) : IDisposable
+    {
+        public void Dispose()
+        {
+            active = enclosing;
+        }
+    }
+
     public static string Of(Method function)
     {
         return activeFunctions is { } map && map.TryGetValue(function, out var name) ? name : IdentifierSpelling.Of(function.Name);

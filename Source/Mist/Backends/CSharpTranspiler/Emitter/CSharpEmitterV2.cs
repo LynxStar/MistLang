@@ -120,6 +120,7 @@ internal sealed class CSharpEmitterV2
 
         ContextLowering.Reset();
         LifetimeLowering.Reset();
+        IndexerLocations.Reset();
         ArrayLowering.Reset();
         ArrayEnumeration.Reset();
         TaskCombinators.Reset();

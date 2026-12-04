@@ -48,6 +48,11 @@ internal static class LifetimeLowering
         return used;
     }
 
+    public static void RequireRuntime()
+    {
+        used = true;
+    }
+
     public static Body? Enter(Block body, Method? method = null, ConcreteType? holder = null, LocalTiers? tiers = null)
     {
         if(active is not null)
@@ -245,11 +250,49 @@ internal static class LifetimeLowering
             }
 
             writer.WriteBlankLine();
+            writer.WriteLine("public static ref T NoMatchingLocation<T>() where T : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("throw new System.Runtime.CompilerServices.SwitchExpressionException();");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static System.Span<T> PresentPayload<T>(ref T? slot) where T : struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("return slot.HasValue ? System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref System.Runtime.CompilerServices.Unsafe.AsRef(in System.Nullable.GetValueRefOrDefaultRef(in slot)), 1) : default;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static System.Span<T> PresentLocation<T>(ref T slot)");
+            using(writer.Block())
+            {
+                writer.WriteLine("return slot is null ? default : System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref slot, 1);");
+            }
+
+            writer.WriteBlankLine();
             writer.WriteLine("public static T Taken<T>(T value, scoped ref bool owned) where T : allows ref struct");
             using(writer.Block())
             {
                 writer.WriteLine("owned = true;");
                 writer.WriteLine("return value;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static ref T Lent<T>(ref T slot, T value, scoped ref bool owned) where T : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("slot = value;");
+                writer.WriteLine("owned = true;");
+                writer.WriteLine("return ref slot;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static ref T Lent<T>(ref T slot, T value) where T : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("slot = value;");
+                writer.WriteLine("return ref slot;");
             }
 
             writer.WriteBlankLine();

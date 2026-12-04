@@ -570,6 +570,12 @@ internal static partial class BodyEmitter
         Expression argument, Parameter? parameter, IMistType? closedTarget,
         CSharpWriter writer, DiagnosticBag diagnostics, Method? callee)
     {
+        if(parameter is not null && LendingConvention.ByLocation(parameter))
+        {
+            EmitLocation(argument, writer, diagnostics);
+            return;
+        }
+
         if(parameter is not null && InvariantCulture.Writes(callee, parameter) && InvariantCulture.WritesText(argument.Type))
         {
             writer.Append(InvariantCulture.Written(RenderAt(argument, PostfixPrecedence, diagnostics), argument.Type));
@@ -1241,7 +1247,7 @@ internal static partial class BodyEmitter
                 break;
 
             case BinaryExpression binary when CarriedOperator.Applies(binary):
-                writer.Append(CarriedOperator.Call(binary, Render(binary.Left, diagnostics), Render(binary.Right, diagnostics)));
+                writer.Append(CarriedOperator.Call(binary, diagnostics));
                 break;
 
             case BinaryExpression binary
@@ -1277,7 +1283,7 @@ internal static partial class BodyEmitter
                 break;
 
             case UnaryExpression unary when CarriedOperator.Applies(unary):
-                writer.Append(CarriedOperator.Call(unary, Render(unary.Operand, diagnostics)));
+                writer.Append(CarriedOperator.Call(unary, diagnostics));
                 break;
 
             case UnaryExpression unary when NarrowArithmetic.Promotes(unary.Type):
@@ -1296,6 +1302,10 @@ internal static partial class BodyEmitter
 
             case SwitchExpression switchExpression:
                 EmitSwitch(switchExpression, writer, diagnostics);
+                break;
+
+            case CastExpression { Operator: { } called, IsConditional: false } cast when CastLowering.ByLocation(called):
+                writer.Append(CastLowering.LocationCall(called, cast.Operand, cast.ParameterType, cast.Type, diagnostics));
                 break;
 
             // A cast TO regex constructs rather than converts: the CLR type has no operator from
@@ -1338,6 +1348,11 @@ internal static partial class BodyEmitter
                 // a cast of a division, which C# would read back bare as a division of a cast; and C#
                 // reads `(Kelvin)-a` as a subtraction unless the type is a keyword.
                 writer.Append($"(({TypeNameEmitter.Emit(cast.Type)})({CastLowering.Argument(cast, Render(cast.Operand, diagnostics))}))");
+                break;
+
+            case ImplicitConversionExpression { Operator: { } called } conversion when CastLowering.ByLocation(called):
+                writer.Append(CastLowering.Widen(conversion,
+                    CastLowering.LocationCall(called, conversion.Operand, conversion.ParameterType, conversion.Type, diagnostics)));
                 break;
 
             case ImplicitConversionExpression conversion:
@@ -1389,17 +1404,7 @@ internal static partial class BodyEmitter
                 EmitSubExpression(elementAccess.Receiver, PostfixPrecedence, writer, diagnostics);
                 writer.Append("[");
 
-                if(elementAccess.Indexer is { ParametersList: [var slot] } indexer
-                    && OverloadPinning.CastFor(elementAccess.Index, slot.Type, OverloadPinning.Overloaded(indexer)) is { } pinnedIndex)
-                {
-                    writer.Append($"(({pinnedIndex})");
-                    EmitSubExpression(elementAccess.Index, PrefixPrecedence, writer, diagnostics);
-                    writer.Append(")");
-                }
-                else
-                {
-                    EmitExpression(elementAccess.Index, writer, diagnostics);
-                }
+                EmitIndexArgument(elementAccess, writer, diagnostics);
 
                 writer.Append("]");
                 break;
@@ -1980,7 +1985,7 @@ internal static partial class BodyEmitter
     }
 
     internal static void EmitArmHead(
-        SwitchArm arm, UnionType? narrowed, CSharpWriter writer, DiagnosticBag diagnostics)
+        SwitchArm arm, UnionType? narrowed, CSharpWriter writer, DiagnosticBag diagnostics, string guardLead = " when ")
     {
         var hoisted = new List<HoistedTest>();
 
@@ -2003,13 +2008,13 @@ internal static partial class BodyEmitter
 
         if(hoisted.Count > 0)
         {
-            writer.Append(" when");
+            writer.Append(guardLead.TrimEnd());
             EmitHoistedTests(hoisted, " ", writer, diagnostics);
         }
 
         if(arm.Guard is { } guard)
         {
-            writer.Append(hoisted.Count > 0 ? " && " : " when ");
+            writer.Append(hoisted.Count > 0 ? " && " : guardLead);
             EmitSubExpression(guard, GetPrecedence(BinaryOperatorKind.LogicalAnd), writer, diagnostics);
         }
     }
@@ -2831,6 +2836,7 @@ internal static partial class BodyEmitter
         for(var i = 0; i < flattened; i++)
         {
             Separate(i, writer);
+            writer.Append(ArgumentKeywords.For(parameters[i]));
             EmitArgument(arguments[i], parameters[i], parameterTypes is not null && i < parameterTypes.Count ? parameterTypes[i] : null,
                 writer, diagnostics, callee);
         }
@@ -2844,6 +2850,7 @@ internal static partial class BodyEmitter
         {
             writer.Append(", ");
             var parameterIndex = parameters.Count - (arguments.Count - i);
+            writer.Append(ArgumentKeywords.For(parameters[parameterIndex]));
             EmitArgument(arguments[i], parameters[parameterIndex],
                 parameterTypes is not null && parameterIndex < parameterTypes.Count ? parameterTypes[parameterIndex] : null,
                 writer, diagnostics, callee);

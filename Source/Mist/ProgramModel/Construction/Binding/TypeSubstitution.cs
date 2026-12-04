@@ -23,6 +23,8 @@ internal sealed class TypeSubstitution
 
     private readonly Dictionary<TypeParameter, IMistType?> wholePacks;
 
+    public IReadOnlyDictionary<TypeParameter, IMistType> Bindings => bindings;
+
     private TypeSubstitution(
         Dictionary<TypeParameter, IMistType> bindings, Dictionary<TypeParameter, IMistType?>? wholePacks = null)
     {
@@ -164,6 +166,28 @@ internal sealed class TypeSubstitution
         }
 
         return new TypeSubstitution(combined, packs);
+    }
+
+    public TypeSubstitution CloseArguments(TypeSubstitution enclosing, TypeInterner interner)
+    {
+        Dictionary<TypeParameter, IMistType>? closed = null;
+        foreach(var (parameter, argument) in bindings)
+        {
+            var substituted = enclosing.Apply(argument, interner);
+            if(!ReferenceEquals(argument, substituted))
+            {
+                closed ??= new(bindings);
+                closed[parameter] = substituted;
+            }
+        }
+
+        if(closed is null && wholePacks.Count == 0)
+        {
+            return this;
+        }
+
+        return new TypeSubstitution(closed ?? bindings, wholePacks.ToDictionary(
+            pair => pair.Key, pair => pair.Value is { } pack ? enclosing.Apply(pack, interner) : null));
     }
 
     /// <summary>

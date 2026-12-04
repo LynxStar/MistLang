@@ -312,7 +312,7 @@ internal static partial class OperatorBinder
                         ? context.Resolver.LookupWellKnown(promoted)
                         : choice.Type;
 
-                    return MakeUnary(node, UnaryOperatorKind.Negate, operand, negated, choice, context);
+                    return MakeUnary(node, UnaryOperatorKind.Negate, operand, negated, choice, ctx, context);
                 }
 
             case PrefixIncrementUnaryNode prefix:
@@ -332,7 +332,7 @@ internal static partial class OperatorBinder
                     var operand = BindUnary(logicalNot.Operand, ctx, context);
                     var choice = OperatorAdmissibility.Unary(UnaryOperatorKind.LogicalNot, operand.Type, context.ProgramModel.TypeInterner);
 
-                    return MakeUnary(node, UnaryOperatorKind.LogicalNot, operand, choice.Type, choice, context);
+                    return MakeUnary(node, UnaryOperatorKind.LogicalNot, operand, choice.Type, choice, ctx, context);
                 }
 
             // Alone among the unary arms this does not answer with its operand's type. `^1` is an
@@ -594,14 +594,14 @@ internal static partial class OperatorBinder
     }
 
     private static UnaryExpression MakeUnary(
-        UnaryNode node, UnaryOperatorKind op, Expression operand, IMistType? type, OperatorChoice choice, BuilderContext context)
+        UnaryNode node, UnaryOperatorKind op, Expression operand, IMistType? type, OperatorChoice choice, BindingContext ctx, BuilderContext context)
     {
         var selected = choice.Selected;
         if(selected is { Declaration.TypeParametersList.Count: > 0 })
         {
             var arguments = selected.Declaration.TypeParametersList.Select(parameter => selected.Closing.Apply(parameter, context.ProgramModel.TypeInterner)).ToArray();
             context.ProgramModel.GenericCalls.Record(selected.Declaration, arguments);
-            context.ProgramModel.ConstructorConstraintClosures.RecordMethod(selected.Declaration, arguments, selected.Closing, node);
+            context.ProgramModel.ConstructorConstraintClosures.RecordMethod(selected.Declaration, arguments, selected.Closing, node, ctx.Scope);
         }
 
         var converted = ImplicitConversions.AtParameters([operand], selected?.Declaration, selected?.ParameterTypes, context.ProgramModel.TypeInterner);

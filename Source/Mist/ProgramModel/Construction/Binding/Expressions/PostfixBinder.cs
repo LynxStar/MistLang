@@ -242,6 +242,7 @@ internal static partial class PostfixBinder
             interner);
 
         returnType = ClrCatch.Adapt(selected, returnType, context.Resolver.ConstructTask, interner);
+        var adaptedStorage = ClrCatch.AdaptedStorage(selected, returnType);
 
         if(group.IsConditional)
         {
@@ -259,7 +260,7 @@ internal static partial class PostfixBinder
         var methodTypeArguments = selected.TypeParametersList
             .ConvertAll(parameter => choice.Substitution.Apply(parameter, interner));
 
-        context.ProgramModel.ConstructorConstraintClosures.RecordMethod(selected, methodTypeArguments, choice.Substitution, node, ctx.Scope);
+        context.ProgramModel.ConstructorConstraintClosures.RecordMethod(selected, methodTypeArguments, choice.Substitution, node, ctx.Scope, adaptedStorage);
         context.ProgramModel.VariadicUses.Record(selected, methodTypeArguments);
         context.ProgramModel.GenericCalls.Record(selected, methodTypeArguments);
 

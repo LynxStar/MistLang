@@ -74,6 +74,28 @@ public sealed class ClrCatchBindingTests
         Assert.Same(result, ClrCatch.Adapt(new Method("Raw", result, [], default), result, taskOf, shapes.Built.Interner));
     }
 
+    [Theory]
+    [InlineData("Task")]
+    [InlineData("ValueTask")]
+    public void CatchAdaptsTheNonGenericTaskAliasProjectedFromClr(string name)
+    {
+        var shapes = new ResultModel();
+        var method = Catch(shapes);
+        var interner = shapes.Built.Interner;
+        var task = shapes.Built.Type("Task<>");
+        var projected = new TypeAlias(name, "Standard", new Scope(null), null, DeclarationFragments.At<TypeAliasDeclarationNode>())
+        {
+            AliasedType = interner.GetOrCreateConstructedType(shapes.Built.Type($"{name}<>"), [shapes.Void]),
+        };
+        var declared = shapes.Result(projected, shapes.Text);
+
+        var adapted = ClrCatch.Adapt(method, declared, payload => interner.GetOrCreateConstructedType(task, [payload]), interner);
+
+        var storage = ClrCatch.AdaptedStorage(method, adapted);
+        Assert.NotNull(storage);
+        Assert.Equal([shapes.Void, shapes.Text], storage.TypeArguments);
+    }
+
     [Fact]
     public void AnInvocationValueDoesNotBecomeADeferredOperation()
     {

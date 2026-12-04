@@ -71,14 +71,50 @@ public sealed class ClosedContainmentDecisionTests
         Assert.Equal(held, violation.Held);
     }
 
-    [Fact]
-    public void AUnionSlotAlreadyRefusedAtDeclarationIsNotReportedAtClosing()
+    [Theory]
+    [InlineData(false, SubstructuralDiscipline.None, SubstructuralDiscipline.Relevant, true)]
+    [InlineData(true, SubstructuralDiscipline.None, SubstructuralDiscipline.Relevant, true)]
+    [InlineData(false, SubstructuralDiscipline.None, SubstructuralDiscipline.None, false)]
+    [InlineData(true, SubstructuralDiscipline.None, SubstructuralDiscipline.None, false)]
+    [InlineData(false, SubstructuralDiscipline.Relevant, SubstructuralDiscipline.Relevant, false)]
+    public void AConstructedSlotUsesTheDisciplineOfItsSubstitutedType(
+        bool projection, SubstructuralDiscipline container, SubstructuralDiscipline held, bool refused)
+    {
+        var box = HandBuiltModel.Class("Box<>");
+        box.Modifiers = new MemberModifiers { Discipline = container };
+        var parameter = DeclarationFragments.Parameter(box, box.Scope, "T");
+        var ordinary = HandBuiltModel.Struct("Int32");
+        var result = new HandBuiltModel().Type(projection ? "ResultSuccess<>" : "Result<,>");
+        AddStorage(box, "Stored", new ConstructedType(result, projection ? [parameter] : [parameter, ordinary]), property: false);
+        var argument = HandBuiltModel.Class("Resource");
+        argument.Modifiers = new MemberModifiers { Discipline = held };
+        var closed = new ConstructedType(box, [argument]);
+
+        var violations = JudgeStorage(closed);
+        if(!refused)
+        {
+            Assert.Empty(violations);
+            return;
+        }
+
+        var violation = Assert.Single(violations);
+        Assert.Same(closed, violation.Container);
+        Assert.Equal("Stored", violation.Slot);
+        Assert.Equal(held, violation.Held);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASlotAlreadyRefusedAtDeclarationIsNotReportedAtClosing(bool constructed)
     {
         var box = HandBuiltModel.Class("Box<>");
         var parameter = DeclarationFragments.Parameter(box, box.Scope, "T");
         var resource = HandBuiltModel.Class("Resource");
         resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
-        AddProperty(box, "Stored", new UnionType([parameter, resource]), automatic: true, isStatic: false);
+        AddProperty(box, "Stored", constructed
+            ? new ConstructedType(new HandBuiltModel().Type("Result<,>"), [parameter, resource])
+            : new UnionType([parameter, resource]), automatic: true, isStatic: false);
         var closed = new ConstructedType(box, [HandBuiltModel.Struct("Int32")]);
 
         Assert.Empty(JudgeStorage(closed));

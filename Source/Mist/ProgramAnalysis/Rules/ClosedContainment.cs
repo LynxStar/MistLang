@@ -10,10 +10,6 @@ using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Rules;
 
-/// <summary>
-/// Unconstrained fields need a containment check at closing; constrained fields rely on the declaration
-/// and <see cref="ConstraintAnalyzer"/>.
-/// </summary>
 internal static class ClosedContainment
 {
     public static void Judge(AnalysisContext context)
@@ -53,14 +49,17 @@ internal static class ClosedContainment
         foreach(var slot in InstanceStorage.Of(container))
         {
             var openType = OwnedTypes.Unwrapped(slot.Type);
-            var argument = closing.Apply(openType, interner);
-            if(!ReferenceEquals(openType, argument) && NeedsClosingCheck(openType, container.Discipline))
+            var substitutedType = closing.Apply(openType, interner);
+            if(ReferenceEquals(openType, substitutedType))
             {
-                var held = OwnedTypes.DisciplineOf(argument);
-                if(DisciplineAnalyzer.Reason(OwnedTypes.Substructural(closed), held, OwnedTypes.UndroppedTuple(argument)) is { } reason)
-                {
-                    yield return new Violation(closed, slot.Name, container.Discipline, held, reason + route);
-                }
+                continue;
+            }
+
+            var held = OwnedTypes.DisciplineOf(substitutedType);
+            if(DisciplineAnalyzer.Reason(OwnedTypes.Substructural(closed), held, OwnedTypes.UndroppedTuple(substitutedType)) is { } reason
+                && NeedsClosingCheck(openType, container.Discipline))
+            {
+                yield return new Violation(closed, slot.Name, container.Discipline, held, reason + route);
             }
         }
     }
@@ -165,8 +164,7 @@ internal static class ClosedContainment
         return openType switch
         {
             TypeParameter parameter => DisciplineAnalyzer.Constrained(parameter) is null,
-            UnionType or ITupleType => DisciplineAnalyzer.Reason(container, OwnedTypes.DisciplineOf(openType), OwnedTypes.UndroppedTuple(openType)) is null,
-            _ => false,
+            _ => DisciplineAnalyzer.Reason(container, OwnedTypes.DisciplineOf(openType), OwnedTypes.UndroppedTuple(openType)) is null,
         };
     }
 

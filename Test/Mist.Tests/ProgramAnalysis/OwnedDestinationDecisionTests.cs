@@ -137,14 +137,14 @@ public sealed class OwnedDestinationDecisionTests
         Assert.Equal((new Place(ext), UseAction.Move, Holder.Frozen), (refusal.Refusal.Use.Place, refusal.Refusal.Use.Action, refusal.Refusal.Use.Holder));
         Assert.Same(lease, refusal.Refusal.Use.At);
         Assert.Multiple(
-            () => Assert.Equal(step, refusal.Step),
+            () => Assert.Equal(new FlowStep(FlowStepKind.Evaluate, values), refusal.Step),
             () => Assert.Equal([new Place(first), new Place(second)], replacements));
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void TakingATupleAssignmentResultRefusesASecondMoveFromTheSameSlot(bool deconstruct)
+    public void TakingATupleAssignmentResultRefusesTheFirstMoveFromItsSlot(bool deconstruct)
     {
         var box = f.F.Engine;
         var slot = new LocalVariable("slot", box) { Ownership = OwnershipKind.Owned };
@@ -163,7 +163,9 @@ public sealed class OwnedDestinationDecisionTests
         Assert.Empty(findings.Rows);
         var refusal = Assert.Single(findings.Uses);
         Assert.Same(take, refusal.Step.Node);
-        Assert.Equal((new Place(slot), UseAction.Move), (refusal.Refusal.Use.Place, refusal.Refusal.Use.Action));
+        Assert.Equal(new Place(slot), Assert.IsType<SlotRead>(refusal.Refusal.Use.Place.Root).Source);
+        Assert.Equal(UseAction.Move, refusal.Refusal.Use.Action);
+        Assert.Same(assignment, refusal.Refusal.Use.At);
     }
 
     [Theory]
@@ -173,7 +175,7 @@ public sealed class OwnedDestinationDecisionTests
     [InlineData("owned", false)]
     [InlineData("inferred", false)]
     [InlineData("deconstructed", false)]
-    public void TakingASelectedAssignmentResultChecksTheElementsOfEachArm(string binding, bool repeated)
+    public void TakingASelectedAssignmentResultRefusesDistinctAndRepeatedTargets(string binding, bool repeated)
     {
         var box = f.F.Engine;
         var a = new LocalVariable("a", box) { Ownership = OwnershipKind.Owned };
@@ -207,16 +209,13 @@ public sealed class OwnedDestinationDecisionTests
             new CloneDerivation([.. f.F.Types, f.Gauge]));
 
         Assert.Empty(findings.Rows);
-        if(repeated)
+        Assert.Equal([new Place(a), new Place(b)], findings.Uses.Select(found => Assert.IsType<SlotRead>(found.Refusal.Use.Place.Root).Source));
+        Assert.All(findings.Uses, found =>
         {
-            var refusal = Assert.Single(findings.Uses);
-            Assert.Same(take, refusal.Step.Node);
-            Assert.Equal((new Place(a), UseAction.Move), (refusal.Refusal.Use.Place, refusal.Refusal.Use.Action));
-        }
-        else
-        {
-            Assert.Empty(findings.Uses);
-        }
+            Assert.Same(take, found.Step.Node);
+            Assert.Same(choice, found.Refusal.Use.At);
+            Assert.Equal(UseAction.Move, found.Refusal.Use.Action);
+        });
 
         AssignmentExpression assign(LocalVariable first, LocalVariable second)
         {
@@ -224,6 +223,96 @@ public sealed class OwnedDestinationDecisionTests
             var values = new TupleLiteralExpression(HandBuiltModel.Node(), [Fresh(box), Fresh(box)], [null, null], pair);
             return new AssignmentExpression(HandBuiltModel.Node(), targets, values, pair);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TakingAPlainAssignmentResultIsRefusedAtTheOperand(bool selected)
+    {
+        var box = f.F.Engine;
+        var slot = new LocalVariable("slot", box) { Ownership = OwnershipKind.Owned };
+        Expression operand = Store(Ref(slot), Fresh(box));
+        if(selected)
+        {
+            var value = HandBuiltModel.Literal(f.F.Int32, 1L);
+            operand = new SwitchExpression(HandBuiltModel.Node(), value,
+            [
+                new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.F.Int32, null), null, operand),
+            ], box);
+        }
+
+        var target = new LocalVariable("target", box) { Ownership = OwnershipKind.Owned };
+        var body = HandBuiltModel.Block(Declare(slot, Fresh(box)), Declare(target, operand));
+        var method = new Method("Keep", f.F.Int32, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Gauge, Body = body };
+
+        var refusal = Assert.Single(Analyze(method));
+        Assert.Equal("MIST0508", refusal.Number.Value);
+        Assert.Contains("in 'target'", refusal.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACollectionCannotKeepAnAssignmentResult()
+    {
+        var box = f.F.Engine;
+        var slot = new LocalVariable("slot", box) { Ownership = OwnershipKind.Owned };
+        var operand = new AssignmentExpression(HandBuiltModel.Node(37), Ref(slot), Fresh(box), box);
+        var collection = new ArrayLiteralExpression(HandBuiltModel.Node(), box, [operand], f.Top);
+        var body = HandBuiltModel.Block(Declare(slot, Fresh(box)), Run(collection));
+        var method = new Method("Keep", f.F.Int32, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Gauge, Body = body };
+
+        var refusal = Assert.Single(Analyze(method));
+        Assert.Equal("MIST0508", refusal.Number.Value);
+        Assert.Equal(38, refusal.Position().Start.Column);
+    }
+
+    [Fact]
+    public void SwappingOwningLocalsTakesBothSourcesBeforeReplacingEitherSlot()
+    {
+        var box = f.F.Engine;
+        var first = new LocalVariable("first", box) { Ownership = OwnershipKind.Owned };
+        var second = new LocalVariable("second", box) { Ownership = OwnershipKind.Owned };
+        var pair = new TupleType([box, box]);
+        var targets = new TupleLiteralExpression(HandBuiltModel.Node(), [Ref(first), Ref(second)], [null, null], pair);
+        var values = new TupleLiteralExpression(HandBuiltModel.Node(), [Ref(second), Ref(first)], [null, null], pair);
+        var assignment = new AssignmentExpression(HandBuiltModel.Node(), targets, values, pair);
+        var swap = Run(assignment);
+        var body = HandBuiltModel.Block(Declare(first, Fresh(box)), Declare(second, Fresh(box)), swap);
+        var method = new Method("Swap", f.F.Int32, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Gauge, Body = body };
+        var findings = BodyCheck.Check(new CheckedBody(method, [body], Holder.Owner) { Body = body }, Signatures.Empty,
+            new CloneDerivation([.. f.F.Types, f.Gauge]));
+        var graph = FlowGraphBuilder.Build(body);
+        var walk = new OwnershipWalk(step => UsesTable.Of(step, findings.View));
+        var flow = FlowSolution<OwnershipState>.Solve(graph, walk, OwnershipState.Empty);
+        var firstSlot = new Place(first);
+        var secondSlot = new Place(second);
+
+        Assert.Empty(findings.Uses);
+        Assert.Empty(findings.Rows);
+        var sourceMoves = UsesTable.Of(new FlowStep(FlowStepKind.Evaluate, values), findings.View).SelectMany(call => call.Uses);
+        Assert.Equal([(new Place(second), UseAction.Move), (new Place(first), UseAction.Move)], sourceMoves.Select(use => (use.Place, use.Action)));
+
+        flow.Replay((entering, step) =>
+        {
+            if(ReferenceEquals(step.Node, assignment))
+            {
+                _ = Assert.Contains(firstSlot, entering.Moved);
+                _ = Assert.Contains(secondSlot, entering.Moved);
+                var stores = UsesTable.Of(step, findings.View).SelectMany(call => call.Uses).ToArray();
+                Assert.Equal([firstSlot, secondSlot], stores.Where(use => use.Action == UseAction.Replace).Select(use => use.Place));
+            }
+
+            if(ReferenceEquals(step.Node, swap) && step.Kind == FlowStepKind.End)
+            {
+                Assert.DoesNotContain(firstSlot, entering.Moved);
+                Assert.DoesNotContain(secondSlot, entering.Moved);
+                Assert.All(UsesTable.Of(step, findings.View).SelectMany(call => call.Uses), use =>
+                {
+                    Assert.Equal(UseAction.End, use.Action);
+                    _ = Assert.Contains(use.Place, entering.Moved);
+                });
+            }
+        });
     }
 
     private IReadOnlyList<Diagnostic> Analyze(Method member)

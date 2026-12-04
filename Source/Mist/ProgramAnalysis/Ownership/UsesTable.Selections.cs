@@ -31,7 +31,8 @@ internal static partial class UsesTable
 
         return new Stands(stands, places, [.. all.SelectMany(operand => operand.First)])
         {
-            Alternatives = all.Exists(operand => operand.HasElements) ? [.. all] : default,
+            ReadPlaces = [.. all.SelectMany(operand => operand.ReadPlaces).Distinct()],
+            Alternatives = all.Exists(operand => !operand.Elements.IsDefault || !operand.Alternatives.IsDefault) ? [.. all] : default,
         };
     }
 
@@ -61,18 +62,19 @@ internal static partial class UsesTable
 
     private static Stands ArmResult(Stands result, SwitchArm arm, BodyView view)
     {
-        if(result.As != StandsAs.Places && !result.HasElements)
+        if(result.As != StandsAs.Places && result.Elements.IsDefault && result.Alternatives.IsDefault)
         {
             return result;
         }
 
         ImmutableArray<Place> places = [.. result.Places.SelectMany(place => BoundTo(arm, place, view)).Distinct()];
-        var owned = places.All(place => !place.IsField && BinderOf(arm, place) is not null && OwnsItsValue(place, view));
+        var owned = result.ReadPlaces.IsEmpty && places.All(place => !place.IsField && BinderOf(arm, place) is not null && OwnsItsValue(place, view));
 
         return result with
         {
             As = result.As == StandsAs.Places && owned ? StandsAs.Temporary : result.As,
             Places = places,
+            ReadPlaces = [.. result.ReadPlaces.SelectMany(place => BoundTo(arm, place, view)).Distinct()],
             Elements = result.Elements.IsDefault ? default : [.. result.Elements.Select(element => ArmResult(element, arm, view))],
             Alternatives = result.Alternatives.IsDefault ? default : [.. result.Alternatives.Select(operand => ArmResult(operand, arm, view))],
         };

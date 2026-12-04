@@ -9,61 +9,47 @@ internal static partial class UsesTable
 {
     private static Stands AssignmentResult(AssignmentExpression node, BodyView view)
     {
-        return !node.IsCoalescing && Targets(node.Target, node.Value.Type) is { } targets
-            ? StoredTuple(targets, view)
-            : StoredAs(node.Target, Operand(node.Value, view), view);
+        return ReadAssignmentTarget(node.Target, node.Type, view);
     }
 
-    private static Stands StoredTuple(TupleLiteralExpression targets, BodyView view)
+    private static Stands ReadAssignmentTarget(Expression target, IMistType type, BodyView view)
     {
-        ImmutableArray<Stands> elements = [.. targets.Elements.Select(target => StoredElement(target, view))];
-        var owned = elements.Any(element => element.As == StandsAs.Places);
-
-        return new Stands(owned ? StandsAs.Places : StandsAs.Copy, [.. elements.SelectMany(element => element.Places).Distinct()], []) { Elements = elements };
-    }
-
-    private static Stands StoredElement(Expression target, BodyView view)
-    {
-        if(target is TupleLiteralExpression nested)
+        if(Targets(target, type) is { } tuple)
         {
-            return StoredTuple(nested, view);
+            var types = ((ITupleType)Inner(type)).ElementTypes;
+            ImmutableArray<Stands> elements = [.. tuple.Elements.Select((element, index) => ReadAssignmentTarget(element, types[index], view))];
+
+            return new Stands(view.IsOwnedValue(type) ? StandsAs.Places : StandsAs.Copy, [.. elements.SelectMany(element => element.Places).Distinct()], [])
+            {
+                Elements = elements,
+                ReadPlaces = [.. elements.SelectMany(element => element.ReadPlaces).Distinct()],
+            };
         }
 
-        if(!view.IsOwnedValue(target.Type))
+        if(!view.IsOwnedValue(type))
         {
             return Stands.Copy;
         }
 
-        var slot = Operand(target, view);
+        var places = Operand(target, view).Places;
+        var reads = places.IsEmpty ? [new Place(target)] : places;
 
-        return new Stands(StandsAs.Places, slot.As == StandsAs.Places ? slot.Places : [], []);
+        return new Stands(StandsAs.Places, reads, []) { ReadPlaces = reads };
     }
 
     private static Stands TupleResult(TupleLiteralExpression node, BodyView view)
     {
-        return TargetFor(node, view) is not null || IsSplitTarget(node, view) ? Stands.Copy : Yielded(node, view);
+        return IsSplitTarget(node, view) ? Stands.Copy : Yielded(node, view);
     }
 
     private static ImmutableArray<Call> GatheringTuple(TupleLiteralExpression node, FlowStep _, BodyView view)
     {
-        return TargetFor(node, view) is null
-            ? Gathering(node.Elements, index => SharedElement(node, index, view) is { } element ? (RowReason.Shared, element) : null, UseAction.Move, YieldedBy(node, view), view)
-            : [];
+        return Gathering(node.Elements, index => SharedElement(node, index, view) is { } element ? (RowReason.Shared, element) : null, UseAction.Move, YieldedBy(node, view), view);
     }
 
     private static TupleLiteralExpression? Targets(Expression target, IMistType source)
     {
         return target is TupleLiteralExpression group && Inner(source) is ITupleType tuple && group.Elements.Count == tuple.ElementTypes.Count ? group : null;
-    }
-
-    private static TupleLiteralExpression? TargetFor(TupleLiteralExpression source, BodyView view)
-    {
-        return view.Taker(source) switch
-        {
-            AssignmentExpression { IsCoalescing: false, Target: var target, Value: var value } when ReferenceEquals(value, source) => Targets(target, source.Type),
-            TupleLiteralExpression outer when TargetFor(outer, view) is { } outerTarget => Targets(outerTarget.Elements[outer.Elements.TakeWhile(element => !ReferenceEquals(element, source)).Count()], source.Type),
-            _ => null,
-        };
     }
 
     private static bool IsSplitTarget(TupleLiteralExpression target, BodyView view)
@@ -79,11 +65,6 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> StoreParts(Expression target, Expression from, AssignmentExpression at, BodyView view)
     {
-        if(from is TupleLiteralExpression literal && Targets(target, from.Type) is { } group)
-        {
-            return [.. group.Elements.Zip(literal.Elements).SelectMany(pair => StoreParts(pair.First, pair.Second, at, view))];
-        }
-
         var value = Operand(from, view);
 
         if(Targets(target, from.Type) is not { } projected)
@@ -91,7 +72,7 @@ internal static partial class UsesTable
             return Storing(target, value, from, at, again: false, view);
         }
 
-        var temporary = value.As == StandsAs.Temporary && !value.HasElements;
+        var temporary = value.As == StandsAs.Temporary;
         var elements = ((ITupleType)Inner(from.Type)).ElementTypes;
 
         return

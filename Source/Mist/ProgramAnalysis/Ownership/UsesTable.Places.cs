@@ -48,12 +48,20 @@ internal static partial class UsesTable
             return holder.Elements[position] with { First = holder.First };
         }
 
+        Place project(Place place)
+        {
+            return Named(node, keys.Aggregate(place, (at, key) => at.Field(key)), view);
+        }
+
         return holder.Places.IsEmpty
             ? Stands.Copy
             : new Stands(
                 view.IsOwnedValue(type) ? StandsAs.Places : StandsAs.Copy,
-                [.. holder.Places.Select(place => Named(node, keys.Aggregate(place, (at, key) => at.Field(key)), view))],
-                holder.First);
+                [.. holder.Places.Select(project)],
+                holder.First)
+            {
+                ReadPlaces = [.. holder.ReadPlaces.Select(project)],
+            };
     }
 
     private static Stands Accessed(MemberAccessExpression node, BodyView view)

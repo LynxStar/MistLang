@@ -3,7 +3,6 @@ using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.OwnedSlotFragments;
 
@@ -53,9 +52,11 @@ public sealed class UsesTableTupleStoreTests
         Assert.Same(alsoOwned, refusal.At);
         Assert.Same(ordinary, refusal.Subject);
         Assert.Contains((new Place(owner), Holder.Owner, UseAction.Replace), plain);
-        Assert.Equal(plain, Uses(view, assignment));
-        Assert.Equal(refusal, Assert.Single(Calls(view, assignment).SelectMany(call => call.Refused)));
-        Assert.Empty(Calls(view, values));
+        Assert.Equal([new Place(incoming), new Place(alsoOwned.Local)], Uses(view, values).Select(use => use.Place));
+        var projectedRefusal = Assert.Single(Calls(view, assignment).SelectMany(call => call.Refused));
+        Assert.Equal((refusal.Reason, refusal.Subject), (projectedRefusal.Reason, projectedRefusal.Subject));
+        Assert.Same(values, Assert.IsType<ElementReadExpression>(projectedRefusal.At).OwnershipSource);
+        Assert.Contains((new Place(owner), Holder.Owner, UseAction.Replace), Uses(view, assignment));
     }
 
     [Fact]
@@ -73,11 +74,11 @@ public sealed class UsesTableTupleStoreTests
         var plain = new[] { Assign(first, a), Assign(second, b), Assign(third, c) };
         var view = View(_ => Holder.Owner, Signatures.Empty, [assignment, .. plain]);
 
-        Assert.Equal(Uses(view, plain), Uses(view, assignment));
-        Assert.Equal([UseAction.Move, UseAction.Replace, UseAction.Move, UseAction.Replace, UseAction.Move, UseAction.Replace],
-            Uses(view, assignment).Select(use => use.Action));
-        Assert.Empty(Calls(view, nested));
-        Assert.Empty(Calls(view, tuple));
+        Assert.Equal([new Place(a.Local), new Place(b.Local)], Uses(view, nested).Select(use => use.Place));
+        Assert.Equal([new Place(nested), new Place(c.Local)], Uses(view, tuple).Select(use => use.Place));
+        var stores = Uses(view, assignment);
+        Assert.Equal((new Place(tuple), Holder.Owner, UseAction.Move), stores[0]);
+        Assert.Equal(Uses(view, plain).Where(use => use.Action == UseAction.Replace), stores.Where(use => use.Action == UseAction.Replace));
     }
 
     [Fact]
@@ -104,7 +105,7 @@ public sealed class UsesTableTupleStoreTests
     }
 
     [Fact]
-    public void AConsumedNestedTupleAssignmentMovesTheCorrespondingStoredPlaces()
+    public void AConsumedNestedTupleAssignmentRefusesTransfersFromTheCorrespondingSlots()
     {
         var first = Ref(Local("first", f.Engine));
         var second = Ref(Local("second", f.Engine));
@@ -114,11 +115,15 @@ public sealed class UsesTableTupleStoreTests
         var right = Ref(Local("right", f.Engine));
         var count = Ref(Local("count", f.Int32));
         var chained = Assign(Pair(left, Pair(count, right)), value);
-        var plain = new[] { Assign(left, first), Assign(count, spare), Assign(right, second) };
-        var view = View(_ => Holder.Owner, Signatures.Empty, [chained, .. plain]);
+        var view = View(_ => Holder.Owner, Signatures.Empty, chained);
+        var moves = Calls(view, chained).SelectMany(call => call.Uses).Where(use => use.Action == UseAction.Move).ToArray();
 
-        Assert.Equal(Uses(view, plain), Uses(view, chained));
-        Assert.Equal([new Place(first.Local), new Place(second.Local)], Uses(view, chained).Where(use => use.Action == UseAction.Move).Select(use => use.Place));
+        Assert.Equal([new Place(first.Local), new Place(second.Local)], moves.Select(use => Assert.IsType<SlotRead>(use.Place.Root).Source));
+        Assert.All(moves, use =>
+        {
+            Assert.Equal(Holder.Frozen, use.Holder);
+            Assert.Same(value, Assert.IsType<ElementReadExpression>(use.At).OwnershipSource);
+        });
     }
 
     [Fact]
@@ -144,26 +149,27 @@ public sealed class UsesTableTupleStoreTests
         var stores = Calls(view, assignment).SelectMany(call => call.Uses).ToArray();
 
         Assert.Equal(
-            [(new Place(a), UseAction.Move), (new Place(c), UseAction.Move), (new Place(first.Local), UseAction.Replace),
-                (new Place(b), UseAction.Move), (new Place(second.Local), UseAction.Replace)],
+            [(new Place(new SlotRead(new Place(a))), UseAction.Move), (new Place(new SlotRead(new Place(c))), UseAction.Move), (new Place(first.Local), UseAction.Replace),
+                (new Place(new SlotRead(new Place(b))), UseAction.Move), (new Place(second.Local), UseAction.Replace)],
             stores.Select(use => (use.Place, use.Action)));
     }
 
     [Fact]
-    public void ADeconstructionDeclarationTakesTheAssignmentResultOnlyOnce()
+    public void AProjectedAssignmentResultLendsFromTheCorrespondingTarget()
     {
-        var first = Ref(Local("first", f.Engine));
-        var second = Ref(Local("second", f.Engine));
-        var value = Assign(Pair(first, second), Pair(Ref(Local("a", f.Engine)), Ref(Local("b", f.Engine))));
-        var left = Local("left", f.Engine);
-        var right = Local("right", f.Engine);
-        var deconstruction = new TupleDeconstructionStatement([left, right], value);
-        var view = View(_ => Holder.Owner, Signatures.Empty, deconstruction);
-        var introduced = deconstruction.Targets.SelectMany(local => UsesTable.Of(new FlowStep(FlowStepKind.Introduce, deconstruction, local), view)).ToArray();
+        var owner = Ref(Local("owner", f.Engine));
+        var spare = Ref(Local("spare", f.Int32));
+        var pair = Tuple(f.Int32, f.Engine);
+        var targets = Literal(pair, spare, owner);
+        var value = Assign(targets, Pair(HandBuiltModel.Literal(f.Int32, 1L), Ref(Local("incoming", f.Engine))));
+        var element = Access(value, pair.PositionalFields[1]);
+        var view = View(_ => Holder.Owner, Signatures.Empty, element);
 
-        Assert.Equal([(new Place(first.Local), UseAction.Move), (new Place(second.Local), UseAction.Move)],
-            introduced.SelectMany(call => call.Uses).Select(use => (use.Place, use.Action)));
-        Assert.Equal([new Place(left), new Place(right)], introduced.SelectMany(call => call.Starts));
+        var read = UsesTable.Operand(element, view);
+
+        Assert.Equal(StandsAs.Places, read.As);
+        Assert.Equal(new Place(owner.Local), Assert.Single(read.Places));
+        Assert.Equal(new Place(owner.Local), Assert.Single(read.ReadPlaces));
     }
 
     [Theory]

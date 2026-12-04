@@ -114,6 +114,13 @@ internal static class OwnershipReports
             throw Unreported(nameof(D.IncompatibleLend), "a context read refused by its holder");
         }
 
+        if(place.Root is SlotRead)
+        {
+            return use.Action == UseAction.Move
+                ? Escaped(use, holder, view)
+                : Report(D.NotAnOwningSlot, use, view, new EnumValue(Verb(use.Action)), new NameValue(Spell(place)), new EnumValue("an assignment result only reads its target"));
+        }
+
         if(use.Action == UseAction.Move && (place.IsField || holder == Holder.BorrowedRef))
         {
             return Report(D.MoveOutOfOwningSlot, use, view, new EnumValue(Verb(use.Action)), new NameValue(Spell(place)), new TextValue(Remedy));
@@ -162,13 +169,13 @@ internal static class OwnershipReports
         {
             Parameter parameter => ("pass", $"to parameter '{parameter.Name}'"),
             Expression target => ("store", StoreDestination(target)),
-            _ => EscapedTo(view.Taker(use.At), view),
+            _ => EscapedTo(view.Taker(use.At), view, use.Place.Root is SlotRead),
         };
 
         return Report(D.LentReferenceEscapes, use, view, new EnumValue(action), new EnumValue(Tier(holder)), new NameValue(Spell(use.Place)), new NameValue(destination));
     }
 
-    private static (string Action, string Destination) EscapedTo(object? taker, BodyView view)
+    private static (string Action, string Destination) EscapedTo(object? taker, BodyView view, bool read)
     {
         return taker switch
         {
@@ -181,6 +188,8 @@ internal static class OwnershipReports
             ObjectInitializerAssignment { MemberName: { } member } => ("store", $"in '{member}'"),
             TupleLiteralExpression => ("store", "in a tuple"),
             ResultConstructionExpression => ("store", "in a result"),
+            TupleDeconstructionStatement when read => ("store", "in a deconstruction binding"),
+            _ when read => ("move", "from the assignment result"),
             _ => throw Missing(nameof(D.LentReferenceEscapes), "the destination the Lease is moved to"),
         };
     }
@@ -213,9 +222,7 @@ internal static class OwnershipReports
     {
         return row.Reason switch
         {
-            RowReason.Shared => row.Subject is Field field
-                ? Report(D.OwnedValueInNonOwningField, row.At, view, new NameValue(Value(row.At)), new NameValue(field.Name))
-                : throw Unreported(nameof(D.OwnedValueInNonOwningField), "an owned value shared with a destination that is not a field"),
+            RowReason.Shared => Shared(row, view),
             RowReason.Captured => Captured(row, view),
             RowReason.NotAnOwningSlot => Report(D.NotAnOwningSlot, row.At, view, new EnumValue(Verb(UseAction.SlotBorrow)), new NameValue(Value(row.At)),
                 new EnumValue(row.At is Expression slot && Operands.Unwrapped(slot) is ThisExpression ? "'this' is no location of the member" : "a temporary is held in no location")),
@@ -254,6 +261,21 @@ internal static class OwnershipReports
             },
             _ => throw new ArgumentOutOfRangeException(nameof(row), row.Reason, "ICE: a row refused for a reason the reports do not know."),
         };
+    }
+
+    private static Finding Shared(RowRefusal row, BodyView view)
+    {
+        if(row.Subject is Field field)
+        {
+            return Report(D.OwnedValueInNonOwningField, row.At, view, new NameValue(Value(row.At)), new NameValue(field.Name));
+        }
+
+        var source = row.At is ElementReadExpression { OwnershipSource: { } tuple } ? tuple : row.At;
+
+        return source is Expression expression && !UsesTable.Operand(expression, view).ReadPlaces.IsEmpty
+            ? Report(D.LentReferenceEscapes, row.At, view, new EnumValue("store"), new EnumValue(Tier(Holder.Frozen)),
+                new NameValue(Value(row.At)), new NameValue("as a shared value"))
+            : throw Unreported(nameof(D.OwnedValueInNonOwningField), "an owned value shared with a destination that is not a field");
     }
 
     private static Finding Captured(RowRefusal row, BodyView view)
@@ -340,6 +362,11 @@ internal static class OwnershipReports
 
     private static string Spell(Place place)
     {
+        if(place.Root is SlotRead read)
+        {
+            return Spell(read.Source);
+        }
+
         var spelled = place.Root switch
         {
             LocalVariable local => local.Name,

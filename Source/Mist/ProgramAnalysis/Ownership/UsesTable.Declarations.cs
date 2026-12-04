@@ -130,13 +130,6 @@ internal static partial class UsesTable
                 : Takes.After([value], new Call { Uses = owned ? [] : Takes.By(value, UseAction.Read, from, view), Starts = [place] });
         }
 
-        // The assembled tuple has no single place that an inferred lease can name.
-        if(value.HasElements && BodyTiers.Written(local) is null)
-        {
-            var moves = new Call { Uses = Takes.By(value, UseAction.Move, from, view) };
-            return Takes.After([value], moves, new Call { Starts = [place] });
-        }
-
         if(HoldsItsCopy(local, place, view) && value.As == StandsAs.Places)
         {
             return Takes.After([value], Copying(value, from, CloneOf(local.Type), from, view) with { Starts = [place] });
@@ -182,7 +175,7 @@ internal static partial class UsesTable
             }
         }
 
-        if(moves && !value.Places.IsEmpty && value.Places.All(place => tuple.Places.Any(held => held.IsAncestorOf(place) || (tuple.HasElements && held == place))))
+        if(moves && !value.Places.IsEmpty && value.Places.All(place => tuple.Places.Any(held => held == place || held.IsAncestorOf(place))))
         {
             calls.Add(new Call { Starts = [Named(node, new Place(node.Targets[index]), view)] });
         }

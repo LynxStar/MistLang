@@ -60,18 +60,22 @@ public sealed class ClrCatchBindingTests
         }
 
         var result = shapes.Result(task ? taskOf(shapes.Integer) : shapes.Integer, shapes.Text);
-        var adapted = ClrCatch.Adapt(method, result, taskOf, shapes.Built.Interner);
+        var (adapted, adapter) = ClrCatch.Adapt(method, result, taskOf, shapes.Built.Interner);
         if(task)
         {
             var inner = Assert.IsType<ConstructedType>(Assert.Single(Assert.IsType<ConstructedType>(adapted).TypeArguments));
             Assert.Equal([shapes.Integer, shapes.Text], inner.TypeArguments);
+            Assert.Same(inner, adapter?.AdaptedStorage);
         }
         else
         {
             Assert.Same(result, adapted);
+            Assert.Null(adapter?.AdaptedStorage);
         }
 
-        Assert.Same(result, ClrCatch.Adapt(new Method("Raw", result, [], default), result, taskOf, shapes.Built.Interner));
+        var (rawReturn, rawAdapter) = ClrCatch.Adapt(new Method("Raw", result, [], default), result, taskOf, shapes.Built.Interner);
+        Assert.Same(result, rawReturn);
+        Assert.Null(rawAdapter);
     }
 
     [Theory]
@@ -89,11 +93,12 @@ public sealed class ClrCatchBindingTests
         };
         var declared = shapes.Result(projected, shapes.Text);
 
-        var adapted = ClrCatch.Adapt(method, declared, payload => interner.GetOrCreateConstructedType(task, [payload]), interner);
+        var (adapted, adapter) = ClrCatch.Adapt(method, declared, payload => interner.GetOrCreateConstructedType(task, [payload]), interner);
 
-        var storage = ClrCatch.AdaptedStorage(method, adapted);
+        var storage = adapter?.AdaptedStorage;
         Assert.NotNull(storage);
         Assert.Equal([shapes.Void, shapes.Text], storage.TypeArguments);
+        Assert.Same(storage, Assert.Single(Assert.IsType<ConstructedType>(adapted).TypeArguments));
     }
 
     [Fact]

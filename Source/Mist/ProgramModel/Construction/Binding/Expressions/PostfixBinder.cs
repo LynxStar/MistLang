@@ -235,14 +235,13 @@ internal static partial class PostfixBinder
 
         bound = ArgumentBinder.Settle(bound, selected.ParametersList, choice.Substitution, ctx, context);
 
-        var returnType = ClrInboundLifting.Close(
+        var declaredReturn = ClrInboundLifting.Close(
             selected.Modifiers,
             choice.Substitution.Apply(selected.ReturnType, interner),
             context.Resolver.LookupWellKnown(WellKnownTypes.Void),
             interner);
 
-        returnType = ClrCatch.Adapt(selected, returnType, context.Resolver.ConstructTask, interner);
-        var adaptedStorage = ClrCatch.AdaptedStorage(selected, returnType);
+        var (returnType, catchAdapter) = ClrCatch.Adapt(selected, declaredReturn, context.Resolver.ConstructTask, interner);
 
         if(group.IsConditional)
         {
@@ -260,7 +259,7 @@ internal static partial class PostfixBinder
         var methodTypeArguments = selected.TypeParametersList
             .ConvertAll(parameter => choice.Substitution.Apply(parameter, interner));
 
-        context.ProgramModel.ConstructorConstraintClosures.RecordMethod(selected, methodTypeArguments, choice.Substitution, node, ctx.Scope, adaptedStorage);
+        context.ProgramModel.ConstructorConstraintClosures.RecordMethod(selected, methodTypeArguments, choice.Substitution, node, ctx.Scope, catchAdapter?.AdaptedStorage);
         context.ProgramModel.VariadicUses.Record(selected, methodTypeArguments);
         context.ProgramModel.GenericCalls.Record(selected, methodTypeArguments);
 
@@ -284,6 +283,7 @@ internal static partial class PostfixBinder
                 ImplicitConversions.AtParameters(bound, selected, parameterTypes, interner), selected.ParametersList),
             returnType, selected, parameterTypes)
         {
+            CatchAdapter = catchAdapter,
             IsImplicit = isImplicit,
             ContextTypes = ContextBinding.TypesOf(selected, type => choice.Substitution.Apply(type, interner)),
             WrittenRef = ArgumentBinder.RefFlags(arguments),

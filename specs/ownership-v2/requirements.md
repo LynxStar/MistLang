@@ -285,90 +285,29 @@ The following truth table defines the permitted actions for each variable owners
 #### Proof Code
 
 ```mist
-// ─── Owned binding of a NON-OWNED type (restricted access) ────────────────────
+// ─── Unrestricted aliasing ────────────────────────────────────────────────────
 
-using Standard;
-
-namespace Ownership;
-
-public class Widget
+// PROOF: Unrestricted bindings alias the same object — mutation through one is
+//        visible through the other. This is the baseline that owned bindings prevent.
+public class AliasingDemo
 {
-    public int Value;
-    public string Label;
-
-    public Widget(int value, string label)
-    {
-        this.Value = value;
-        this.Label = label;
-    }
-
-    public int GetValue()
-    {
-        return Value;
-    }
-
-    public string Describe()
-    {
-        return $"Widget({Value}, {Label})";
-    }
-
-    public void SetValue(int v)
-    {
-        this.Value = v;
-    }
-}
-
-// PROOF: Non-owned type in owned binding has readonly-only method access
-// PROOF: Direct field assignment with provenance is permitted
-// PROOF: Field assignment accepts owned-returning method, moved local, and IClonable source
-// PROOF: The SAME type in an unrestricted binding retains full mutable access
-public class NonOwnedBindingDemo
-{
-    public static owned string MakeLabel(int n)
-    {
-        return $"label-{n}";
-    }
-
     public static void Run()
     {
-        owned var w = new Widget(10, "alpha");
-
-        var val = w.GetValue();
-        Console.WriteLine($"[non-owned-binding] readonly method={val}");
-        Console.WriteLine($"[non-owned-binding] describe={w.Describe()}");
-
-        w.Label = MakeLabel(1);
-        Console.WriteLine($"[non-owned-binding] field from method={w.Describe()}");
-
-        owned string moved = MakeLabel(2);
-        w.Label = moved;
-        Console.WriteLine($"[non-owned-binding] field from move={w.Describe()}");
-
-        var sharedLabel = "shared-label";
-        w.Label = sharedLabel;
-        Console.WriteLine($"[non-owned-binding] field from clone={w.Describe()}");
-        Console.WriteLine($"[non-owned-binding] shared still usable={sharedLabel}");
-
-        owned var w2 = w;
-        Console.WriteLine($"[non-owned-binding] after move={w2.Describe()}");
-
-        var shared = new Widget(50, "shared");
-        shared.SetValue(99);
-        Console.WriteLine($"[non-owned-binding] unrestricted mutable call={shared.Describe()}");
+        var a = new Widget(1, "aliased");
+        var b = a;
+        b.SetValue(42);
+        Console.WriteLine($"[aliasing] a={a.Describe()}");
+        Console.WriteLine($"[aliasing] b={b.Describe()}");
+        Console.WriteLine($"[aliasing] same object={a.GetValue() == b.GetValue()}");
     }
 }
 ```
 
 **Expected output:**
 ```
-[non-owned-binding] readonly method=10
-[non-owned-binding] describe=Widget(10, alpha)
-[non-owned-binding] field from method=Widget(10, label-1)
-[non-owned-binding] field from move=Widget(10, label-2)
-[non-owned-binding] field from clone=Widget(10, shared-label)
-[non-owned-binding] shared still usable=shared-label
-[non-owned-binding] after move=Widget(10, shared-label)
-[non-owned-binding] unrestricted mutable call=Widget(99, shared)
+[aliasing] a=Widget(42, aliased)
+[aliasing] b=Widget(42, aliased)
+[aliasing] same object=True
 ```
 
 ```mist

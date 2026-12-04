@@ -79,13 +79,13 @@ public sealed class UsesTableTaskEscapeReportsTests
             "pending ref return" => (new FlowStep(FlowStepKind.Evaluate, new ReturnStatement(read, u.Pending, isRef: true)), null, read),
             "pending lambda capture" => (new FlowStep(FlowStepKind.Evaluate, lambda), Run(lambda), lambda),
             "pending local function capture" => (new FlowStep(FlowStepKind.Evaluate, local), local, local),
-            _ => (new FlowStep(FlowStepKind.Evaluate, Consumer()), null, read),
+            _ => (new FlowStep(FlowStepKind.Evaluate, consumer()), null, read),
         };
-        var body = Block(Declare(pending, made), statement ?? (step.Node as Statement ?? Run((Expression)step.Node)));
+        var body = Block(Declare(pending, made), statement ?? step.Node as Statement ?? Run((Expression)step.Node));
 
         return (Escape(step, n.View(body)), at);
 
-        Expression Consumer()
+        Expression consumer()
         {
             return form switch
             {

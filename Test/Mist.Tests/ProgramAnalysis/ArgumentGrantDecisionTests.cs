@@ -32,13 +32,11 @@ public sealed class ArgumentGrantDecisionTests
         AssertGrant(lender, value, "borrowed", grants ? Holder.Borrowed : Holder.Frozen, UseAction.Borrow, grants);
     }
 
-    [Theory]
-    [InlineData(SubstructuralDiscipline.Linear)]
-    [InlineData(SubstructuralDiscipline.Affine)]
-    public void AnUnwrittenNameOfADisciplinedTypeCanLendAsAnOwner(SubstructuralDiscipline discipline)
+    [Fact]
+    public void AnUndeclaredLocalDefaultsToOwner()
     {
-        var type = f.DisciplinedValue("class", discipline);
-        var lender = new LocalVariable("lender", type);
+        var lender = new LocalVariable("lender", f.Token);
+
         AssertGrant(lender, Ref(lender), "borrowed", Holder.Owner, UseAction.Borrow, grants: true);
     }
 

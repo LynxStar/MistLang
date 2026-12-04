@@ -46,7 +46,7 @@ public sealed class InstalledConversionTests
         };
         var body = HandBuiltModel.Block(Declare(r, f.New(1)), With(Ref(r), HandBuiltModel.Block(consuming)));
 
-        Assert.Equal(action == "drop" ? "MIST0231" : "MIST0479", Assert.Single(f.AnalyzeMoves(body, f.Token)).Number.Value);
+        Assert.Equal("MIST0479", Assert.Single(f.AnalyzeMoves(body, f.Token)).Number.Value);
     }
 
     [Theory]
@@ -61,7 +61,7 @@ public sealed class InstalledConversionTests
 
         var diagnostics = f.AnalyzeMoves(body, f.Token);
 
-        Assert.Equal(["MIST0231", "MIST0227"], diagnostics.Select(diagnostic => diagnostic.Number.Value));
+        Assert.Equal(["MIST0479", "MIST0227"], diagnostics.Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Theory]

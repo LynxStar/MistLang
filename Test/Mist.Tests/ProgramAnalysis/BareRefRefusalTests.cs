@@ -32,7 +32,6 @@ public sealed class BareRefRefusalTests
     [InlineData("B6", "owned field 'p.Kept'", "x")]
     [InlineData("B7", "owned field 'p.Kept'", "x")]
     [InlineData("B8", "owned field 'q.In'", "x")]
-    [InlineData("B9", "owned field 'Kept'", "x")]
     public void AnOwnedBindingOrOwnedFieldPassedByBareRefIsRefusedAtTheArgument(string program, string passed, string parameter)
     {
         var (body, owner, member) = Program(program);
@@ -43,6 +42,18 @@ public sealed class BareRefRefusalTests
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
         Assert.Contains($"Cannot pass {passed} to bare ref parameter '{parameter}': a bare 'ref' carries no ownership", diagnostic.Message, StringComparison.Ordinal);
         Assert.Contains("Lend it as 'borrowed' to change it in place, or pass it to an 'owned' parameter and take the replacement from an 'owned' return", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AFieldOfAnImplicitReadingReceiverPassedByBareRefNamesTheFieldAndLease()
+    {
+        var (body, owner, member) = Program("B9");
+
+        var diagnostic = Assert.Single(f.Analyze(new OwnershipCheckAnalyzer(), body, owner, member));
+
+        Assert.Equal("MIST0623", diagnostic.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+        Assert.Equal("Cannot pass the owning field 'Kept' reached through a readonly ref lease to bare ref parameter 'x': a bare 'ref' carries no ownership tier.", diagnostic.Message);
     }
 
     [Fact]

@@ -198,7 +198,9 @@ public sealed class OwnedValueStoreTests
 
         var diagnostic = Assert.Single(f.Analyze(body));
 
+        Assert.Equal("MIST0486", diagnostic.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+        Assert.Contains($"non-owning field '{location.Name}'", diagnostic.Message, StringComparison.Ordinal);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
     }
 

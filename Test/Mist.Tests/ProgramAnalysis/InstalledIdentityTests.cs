@@ -60,7 +60,7 @@ public sealed class InstalledIdentityTests
         var b = f.Local("b", r.Type);
         var body = HandBuiltModel.Block(Declare(r, Fresh(r.Type)), With(Ref(r), HandBuiltModel.Block(Alias(r, a, Alias(a, b, Run(Drop(b)))))));
 
-        Assert.Equal("MIST0231", Assert.Single(Analyze(body)).Number.Value);
+        Assert.Equal("MIST0479", Assert.Single(Analyze(body)).Number.Value);
     }
 
     [Theory]
@@ -103,7 +103,7 @@ public sealed class InstalledIdentityTests
         var invalid = HandBuiltModel.Block(With(Ref(lease), HandBuiltModel.Block(Run(Drop(lease)))));
         var valid = HandBuiltModel.Block(With(Ref(lease), HandBuiltModel.Block(Run(f.Call(f.Lend, Ref(lease))))), Run(f.Call(f.Lend, Ref(lease))));
 
-        Assert.Equal("MIST0231", Assert.Single(Analyze(invalid)).Number.Value);
+        Assert.Equal("MIST0479", Assert.Single(Analyze(invalid)).Number.Value);
         Assert.Empty(Analyze(valid));
     }
 
@@ -116,7 +116,7 @@ public sealed class InstalledIdentityTests
         var choice = new SwitchExpression(HandBuiltModel.Node(), Ref(r), [new SwitchArm(HandBuiltModel.Node(), pattern, null, Drop(a))], f.Void);
         var protectedBody = HandBuiltModel.Block(Declare(r, f.New(1)), With(Ref(r), HandBuiltModel.Block(Run(choice))));
 
-        Assert.Equal("MIST0231", Assert.Single(Analyze(protectedBody)).Number.Value);
+        Assert.Equal("MIST0479", Assert.Single(Analyze(protectedBody)).Number.Value);
     }
 
     [Theory]
@@ -196,7 +196,7 @@ public sealed class InstalledIdentityTests
         var body = HandBuiltModel.Block(Declare(outer, f.New(1)), Declare(inner, f.New(2)),
             With(Ref(outer), HandBuiltModel.Block(Alias(outer, a, With(Ref(inner), HandBuiltModel.Block()), Run(Drop(a))))));
 
-        Assert.Equal("MIST0231", Assert.Single(Analyze(body)).Number.Value);
+        Assert.Equal("MIST0479", Assert.Single(Analyze(body)).Number.Value);
     }
 
     [Theory]

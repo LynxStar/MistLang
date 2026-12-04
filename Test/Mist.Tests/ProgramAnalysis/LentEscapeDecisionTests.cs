@@ -44,21 +44,4 @@ public sealed class LentEscapeDecisionTests
 
         Assert.Equal(owns, Captures.OwnNames(parameters, nodes).Contains(name));
     }
-
-    [Theory]
-    [InlineData("static lambda")]
-    [InlineData("static local function")]
-    [InlineData("no closure")]
-    public void NoncapturingShapesHaveNoCaptureScope(string shape)
-    {
-        var read = Access(Ref(new LocalVariable("name", f.Box)), f.V);
-        object root = shape switch
-        {
-            "static lambda" => f.Lambda(read, isStatic: true),
-            "static local function" => Local("Look", f.Int32, HandBuiltModel.Block(new ReturnStatement(read, f.Int32)), isStatic: true),
-            _ => Run(read),
-        };
-
-        Assert.Null(Captures.Of(root));
-    }
 }

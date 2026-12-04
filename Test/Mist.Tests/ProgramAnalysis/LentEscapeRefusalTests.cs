@@ -28,7 +28,7 @@ public sealed class LentEscapeRefusalTests
     [InlineData("constructor argument", "to parameter 'kept'")]
     [InlineData("object initializer", "in 'Inner'")]
     [InlineData("tuple element", "in a tuple")]
-    [InlineData("inferred alias", "in 'kept'")]
+    [InlineData("inferred alias", "which readonly ref does not allow")]
     [InlineData("pattern alias", "in 'kept'")]
     public void ALeaseCannotMoveIntoOwningStorage(string form, string destination)
     {
@@ -60,7 +60,10 @@ public sealed class LentEscapeRefusalTests
             _ => HandBuiltModel.Block(Declare(kept, value)),
         };
 
-        var diagnostic = Assert.Single(Analyze(body, [x], form == "owned return" ? box : null), finding => finding.Descriptor == ProgramAnalysisDiagnostics.LentReferenceEscapes);
+        var diagnostic = Assert.Single(Analyze(body, [x], form == "owned return" ? box : null));
+
+        var expected = form == "inferred alias" ? ProgramAnalysisDiagnostics.NoTierFits : ProgramAnalysisDiagnostics.LentReferenceEscapes;
+        Assert.Same(expected, diagnostic.Descriptor);
 
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
         Assert.Contains(destination, diagnostic.Message, StringComparison.Ordinal);
@@ -112,7 +115,9 @@ public sealed class LentEscapeRefusalTests
             : Run(new LambdaExpression(node, [], read, null, false, function));
         var body = HandBuiltModel.Block(Declare(alias, Ref(x)), closure);
 
-        var diagnostic = Assert.Single(Analyze(body, [x]), finding => finding.Descriptor == ProgramAnalysisDiagnostics.CapturedBinding);
+        var diagnostic = Assert.Single(Analyze(body, [x]));
+
+        Assert.Same(ProgramAnalysisDiagnostics.CapturedBinding, diagnostic.Descriptor);
 
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
         Assert.Contains("alias", diagnostic.Message, StringComparison.Ordinal);

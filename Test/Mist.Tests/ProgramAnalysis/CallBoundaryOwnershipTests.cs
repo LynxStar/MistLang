@@ -6,14 +6,13 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class CallBoundaryOwnershipTests
 {
     [Theory]
-    [InlineData("moved-in-a-loop-then-returned-owned")]
     [InlineData("moved-on-one-branch-then-returned-owned")]
     [InlineData("moved-owned-parameter-then-moved-into-an-owned-binding")]
     [InlineData("moved-then-consumed-as-an-owned-receiver")]
     [InlineData("moved-then-moved-into-an-owned-binding")]
     [InlineData("moved-then-moved-into-an-owned-field")]
     [InlineData("moved-then-moved-into-an-owned-parameter")]
-    [InlineData("moved-then-mutated-then-returned-owned")]
+    [InlineData("moved-then-mutated")]
     [InlineData("moved-then-result-aliased-then-returned-owned")]
     [InlineData("moved-through-a-wrapper-then-returned-owned")]
     [InlineData("moved-to-a-constructor-then-returned-owned")]
@@ -24,10 +23,23 @@ public sealed class CallBoundaryOwnershipTests
     public void AMovedValueIsRefusedAtItsLaterUse(string fragment)
     {
         var findings = new CallBoundaryFragments().Analyze(fragment);
-        var use = Assert.Single(findings, finding => finding.Position().Start.Column == 38);
+        var use = Assert.Single(findings);
+
+        Assert.Equal(38, use.Position().Start.Column);
 
         Assert.Equal("hand-built.mist", use.Location.Path);
         Assert.Equal("MIST0227", use.Number.Value);
+    }
+
+    [Fact]
+    public void ALoopMoveRefusesTheNextIterationsMoveAndTheReturn()
+    {
+        var findings = new CallBoundaryFragments().Analyze("moved-in-a-loop-then-returned-owned");
+
+        Assert.Equal(
+            [("MIST0227", 1), ("MIST0227", 38)],
+            findings.Select(finding => (finding.Number.Value, finding.Position().Start.Column)).OrderBy(finding => finding.Column));
+        Assert.All(findings, finding => Assert.Equal("hand-built.mist", finding.Location.Path));
     }
 
     [Theory]

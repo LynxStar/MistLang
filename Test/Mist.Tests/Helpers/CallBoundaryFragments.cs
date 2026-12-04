@@ -98,8 +98,8 @@ internal sealed class CallBoundaryFragments
                 return Returns(cell, fresh, If(HandBuiltModel.Block(takeValue)), Return(Ref(c, 37)));
             case "moved-in-a-loop-then-returned-owned":
                 return Returns(cell, fresh, While(HandBuiltModel.Block(takeValue)), Return(Ref(c, 37)));
-            case "moved-then-mutated-then-returned-owned":
-                return Returns(cell, fresh, takeValue, Run(Assign(Access(Ref(c), n), HandBuiltModel.Literal(integer, 1L))), Return(Ref(c, 37)));
+            case "moved-then-mutated":
+                return Body(fresh, takeValue, Run(Assign(Access(Ref(c), n, 37), HandBuiltModel.Literal(integer, 1L))));
             case "moved-whole-then-copyable-field-read":
                 return Returns(integer, Declare(p, New(pair, pairConstructor)), Run(Call(takePair, null, 0, Ref(p))), Return(Access(Access(Ref(p), left), n, 37)));
             case "moved-then-moved-into-an-owned-binding":

@@ -1,5 +1,3 @@
-using Mist.ProgramAnalysis.Flow;
-
 namespace Mist.ProgramAnalysis.Ownership;
 
 /// <summary>

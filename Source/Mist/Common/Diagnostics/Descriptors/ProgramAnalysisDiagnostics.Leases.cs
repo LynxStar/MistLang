@@ -13,4 +13,14 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("action", SlotKind.Enum), new Slot("location", SlotKind.Name), new Slot("lease", SlotKind.Name), new Slot("tier", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic OwnedLocationAliasedByRef = new(
+        DiagnosticNumber.Mint("MIST0614"),
+        Title: "By-reference alias to owned storage",
+        Template: "Cannot alias '{place}' by reference because the alias carries no ownership tier to keep the owned value in place.",
+        Description: "A writable 'ref' local or a 'ref' or 'readonly ref' result cannot alias a location holding an owned value or a field of an owned value. Use a 'readonly ref' local to view a copyable field in scope, or pass the owned slot to a 'borrowed ref' parameter.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("place", SlotKind.Name)]);
 }

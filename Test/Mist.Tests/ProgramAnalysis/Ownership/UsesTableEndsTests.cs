@@ -225,7 +225,7 @@ public sealed class UsesTableEndsTests
 
         s.Returns = new BodyResult(u.F.Engine, IsRef: true);
 
-        Assert.Equal([["!PassedByRef"]], StatementUsesFragments.Told(s.At(FlowStepKind.End, field)));
+        Assert.Equal([["!OwnedLocationAliasedByRef"]], StatementUsesFragments.Told(s.At(FlowStepKind.End, field)));
     }
 
     [Fact]

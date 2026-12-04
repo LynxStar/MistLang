@@ -111,7 +111,7 @@ internal static partial class UsesTable
 
         if(!local.IsReadonly && NamesOwnedLocation(value, initializer, view))
         {
-            return RefusedAt(RowReason.PassedByRef, initializer, local, place);
+            return RefusedAt(RowReason.OwnedLocationAliasedByRef, initializer, local, place);
         }
 
         return view.IsOwnedValue(local.Type)
@@ -204,7 +204,7 @@ internal static partial class UsesTable
         var value = Operand(returned, view);
         var owned = HandsOwned(value, returned, view);
         var call = result.IsRef && LenderOf(returned, view) is { } lender ? RefusedAt(RowReason.PendingTaskEscapes, returned, lender)
-            : result.IsRef && NamesOwnedLocation(value, returned, view) ? RefusedAt(RowReason.PassedByRef, returned, result.Type)
+            : result.IsRef && NamesOwnedLocation(value, returned, view) ? RefusedAt(RowReason.OwnedLocationAliasedByRef, returned, result.Type)
             : owned && result.Type is { } target and not ErrorType && !OwnedTypes.IsOwnedType(target, view.Clones) ? RefusedAt(RowReason.Shared, returned, target)
             : new Call { Uses = result.IsRef ? [] : Takes.By(value, UseAction.Move, returned, view) };
 

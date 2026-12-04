@@ -144,8 +144,8 @@ public sealed class UsesTableDeclarationRowsTests
         var part = s.Declared(StatementUsesFragments.Declare(s.Alias("w", u.F.Int32, isReadonly: false), OwnedSlotFragments.Access(UsesFragments.Ref(g), u.V)));
         var lease = s.Declared(StatementUsesFragments.Declare(s.Alias("l", u.F.Engine, isReadonly: true, Holder.ReadonlyRef), UsesFragments.Ref(e)));
 
-        Assert.Equal([RowReason.PassedByRef], UsesFragments.Refused(whole));
-        Assert.Equal([RowReason.PassedByRef], UsesFragments.Refused(part));
+        Assert.Equal([RowReason.OwnedLocationAliasedByRef], UsesFragments.Refused(whole));
+        Assert.Equal([RowReason.OwnedLocationAliasedByRef], UsesFragments.Refused(part));
         Assert.Equal("r", Assert.IsType<LocalVariable>(ReportFactFragments.Subject(whole)).Name);
         Assert.Empty(UsesFragments.Uses([.. whole, .. part]));
         Assert.Equal(["g.V:LiveView", "+v"], StatementUsesFragments.Told(made));
@@ -252,9 +252,9 @@ public sealed class UsesTableDeclarationRowsTests
         var whole = s.At(FlowStepKind.Evaluate, new ReturnStatement(UsesFragments.Ref(e), u.F.Engine, isRef: true));
         var shared = s.At(FlowStepKind.Evaluate, new ReturnStatement(UsesFragments.Ref(e), u.Top));
 
-        Assert.Equal([RowReason.PassedByRef], UsesFragments.Refused(whole));
+        Assert.Equal([RowReason.OwnedLocationAliasedByRef], UsesFragments.Refused(whole));
         Assert.Same(u.F.Engine, ReportFactFragments.Subject(whole));
-        Assert.Equal([RowReason.PassedByRef], UsesFragments.Refused(s.At(FlowStepKind.Evaluate, part)));
+        Assert.Equal([RowReason.OwnedLocationAliasedByRef], UsesFragments.Refused(s.At(FlowStepKind.Evaluate, part)));
         Assert.Empty(s.At(FlowStepKind.Evaluate, field, part));
         Assert.Equal([RowReason.Shared], UsesFragments.Refused(shared));
         Assert.Empty(UsesFragments.Uses([.. whole, .. shared]));

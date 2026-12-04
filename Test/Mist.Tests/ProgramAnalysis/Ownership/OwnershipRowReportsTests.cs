@@ -156,8 +156,31 @@ public sealed class OwnershipRowReportsTests
         Assert.Same(D.OwnedPassedByRef, found.Descriptor);
         Assert.Same(at.Node, found.At);
         Assert.Equal(["owned binding", "engine", "p"], Args(found));
-        Unreported(() => Single(new RowRefusal(RowReason.PassedByRef, at, engine), r.View()), nameof(D.OwnedPassedByRef));
         Unreported(() => Single(new RowRefusal(RowReason.PassedByRef, gRef, new Parameter("p", r.Gauge)), r.View()), nameof(D.OwnedPassedByRef));
+    }
+
+    [Fact]
+    public void AnOwnedLocationAliasedByReferenceNamesTheBackingProperty()
+    {
+        var property = new Property("Current", r.Engine, default);
+        var at = new BackingFieldReferenceExpression(HandBuiltModel.Node(20), property);
+        var found = Single(new RowRefusal(RowReason.OwnedLocationAliasedByRef, at), r.View());
+
+        Assert.Equal("MIST0614", found.Descriptor.Number.Value);
+        Assert.Same(at.Node, found.At);
+        Assert.Equal(["Current"], Args(found));
+    }
+
+    [Fact]
+    public void AnOwnedLocationAliasedByReferenceNamesTheLocation()
+    {
+        var engine = r.Local("engine", type: r.Engine);
+        var at = Ref(engine, 19);
+        var found = Single(new RowRefusal(RowReason.OwnedLocationAliasedByRef, at), r.View());
+
+        Assert.Equal("MIST0614", found.Descriptor.Number.Value);
+        Assert.Same(at.Node, found.At);
+        Assert.Equal(["engine"], Args(found));
     }
 
     [Fact]

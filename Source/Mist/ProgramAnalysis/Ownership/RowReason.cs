@@ -10,6 +10,8 @@ internal enum RowReason
 
     PassedByRef,
 
+    OwnedLocationAliasedByRef,
+
     MemberBoundByPattern,
 
     ClrMemberOnOwnedValue,

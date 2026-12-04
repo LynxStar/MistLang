@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -127,6 +128,64 @@ public sealed class ContextAnalyzerNativeFillTests
             new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>()));
 
         Assert.Empty(ContextAnalyzer.NativeFillFindings(concrete, f.Built.Interner, signatures, []));
+    }
+
+    [Theory]
+    [InlineData("Reset", Accessibility.Private)]
+    [InlineData("Reset", Accessibility.Public)]
+    [InlineData("Dispose", Accessibility.Private)]
+    [InlineData("Dispose", Accessibility.Public)]
+    public void OnlyAPublicBaseMethodFillsTheProjectedEnumeratorSlot(string name, Accessibility accessibility)
+    {
+        var ancestor = f.Source("Base", null);
+        var callback = f.Member(ancestor, name, f.Void, access: accessibility);
+        var reader = f.Member(ancestor, "ReadTicket", f.Void);
+        var concrete = f.Source("Enumerator", ancestor);
+        concrete.BaseAbstractTypes.Add(new AbstractType("IEnumerator<>", "Standard", new Scope(null), null, null));
+        var signatures = new Lazy<Signatures>(() => new Signatures(
+            new Dictionary<object, MemberSignature> { [callback] = Reads(reader) },
+            new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>()));
+        var findings = ContextAnalyzer.NativeFillFindings(concrete, f.Built.Interner, signatures, []).ToList();
+
+        if(accessibility == Accessibility.Public)
+        {
+            AssertNames(Assert.Single(findings), callback.DeclarationNode, name, name, reader.Name);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+    }
+
+    [Theory]
+    [InlineData("Reset", false)]
+    [InlineData("Reset", true)]
+    [InlineData("Dispose", false)]
+    [InlineData("Dispose", true)]
+    public void ASeparateInterfaceMappingDoesNotFillTheProjectedEnumeratorSlot(string name, bool callbackReads)
+    {
+        var concrete = f.Source("Enumerator", null);
+        concrete.BaseAbstractTypes.Add(new AbstractType("IEnumerator<>", "Standard", new Scope(null), null, null));
+        var contract = new AbstractType("IAlternate", "Probe", new Scope(null), null, null);
+        var slot = f.Member(contract, name, f.Void);
+        var mapped = f.Member(concrete, name + "Other", f.Void);
+        var callback = f.Member(concrete, name, f.Void);
+        var reader = f.Member(concrete, "ReadTicket", f.Void);
+        concrete.ConformancesList.Add(new ConformanceDeclaration(
+            concrete, contract, "Probe", [new MethodMapping(mapped, slot, contract)], [], HandBuiltModel.Node()));
+        var signatures = new Lazy<Signatures>(() => new Signatures(
+            new Dictionary<object, MemberSignature> { [callbackReads ? callback : mapped] = Reads(reader) },
+            new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>()));
+        var findings = ContextAnalyzer.NativeFillFindings(concrete, f.Built.Interner, signatures, []).ToList();
+
+        if(callbackReads)
+        {
+            AssertNames(Assert.Single(findings), callback.DeclarationNode, name, name, reader.Name);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
     }
 
     [Theory]

@@ -47,6 +47,6 @@ public sealed class LentEscapeDecisionTests
             _ => Run(read),
         };
 
-        Assert.Equal(captured, Captures.Captured(BodyWalker.DescendantsAndSelf(root)).Contains(kept));
+        Assert.Equal(captured, Captures.Captured([root]).Contains(kept));
     }
 }

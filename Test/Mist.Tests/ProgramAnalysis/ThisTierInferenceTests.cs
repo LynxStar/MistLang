@@ -1,4 +1,5 @@
-using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -10,13 +11,16 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-[Trait("Tier", "2")]
 public sealed class ThisTierInferenceTests
 {
-    private readonly HandBuiltModel model = new();
-    private readonly ClassType cell = HandBuiltModel.Class("Cell");
+    private readonly SignatureFragments s = new();
+
+    private ClassType Cell => s.U.Gauge;
+
+    private StructType Void => s.U.F.Void;
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData("compound", true, ThisTier.Borrowed)]
     [InlineData("compound", false, ThisTier.None)]
     [InlineData("compound-through-this", true, ThisTier.Borrowed)]
@@ -27,136 +31,124 @@ public sealed class ThisTierInferenceTests
     [InlineData("deconstruct", false, ThisTier.None)]
     [InlineData("deconstruct-through-this", true, ThisTier.Borrowed)]
     [InlineData("deconstruct-through-this", false, ThisTier.None)]
-    public void WritingAField_NeedsBorrowedOnlyWhenTheFieldIsOwned(string shape, bool owned, ThisTier expected)
+    public void WritingAFieldNeedsBorrowedOnlyWhenTheReceiverTypeIsOwned(string shape, bool owned, ThisTier expected)
     {
-        var field = CellField("N", owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted);
-        var spelled = shape.EndsWith("through-this", StringComparison.Ordinal) ? Access(This(), field) : (Expression)Read(field);
+        var owner = owned ? Cell : s.Typed(HandBuiltModel.Class("Ordinary"));
+        var field = OwnedSlotFragments.Hold(owner, "N", s.U.F.Int32);
+        var spelled = shape.EndsWith("through-this", StringComparison.Ordinal) ? Access(Self(owner), field) : (Expression)new FieldReferenceExpression(HandBuiltModel.Node(), field);
         var one = HandBuiltModel.Literal(field.Type, 1L);
+        var spare = new LocalVariable("spare", field.Type);
+        var deconstructs = shape.StartsWith("deconstruct", StringComparison.Ordinal);
         Expression write = shape.StartsWith("compound", StringComparison.Ordinal)
             ? new CompoundAssignmentExpression(HandBuiltModel.Node(), spelled, BinaryOperatorKind.Add, one, field.Type, null, IncrementForm.None)
-            : shape.StartsWith("deconstruct", StringComparison.Ordinal)
-                ? new AssignmentExpression(HandBuiltModel.Node(), Tuple(spelled, Local("spare")), Tuple(one, HandBuiltModel.Literal(field.Type, 2L)), cell)
+            : deconstructs
+                ? new AssignmentExpression(HandBuiltModel.Node(), Tuple(spelled, UsesFragments.Ref(spare)), Tuple(one, HandBuiltModel.Literal(field.Type, 2L)), new TupleType([field.Type, field.Type]))
                 : new AssignmentExpression(HandBuiltModel.Node(), spelled, one, field.Type);
 
-        Assert.Equal(expected, new ThisTiers().Inferred(Body("Touch", write)));
+        var body = deconstructs
+            ? HandBuiltModel.Block(new LocalDeclarationStatement(spare, HandBuiltModel.Literal(field.Type, 0L)), SignatureFragments.Run(write))
+            : HandBuiltModel.Block(SignatureFragments.Run(write));
+
+        Assert.Equal(expected, Level(s.Method(owner, "Touch", Void, body)));
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData(ThisTier.ReadonlyRef)]
     [InlineData(ThisTier.Frozen)]
     [InlineData(ThisTier.Borrowed)]
     [InlineData(ThisTier.Owned)]
-    public void CallingAMethodOnThis_NeedsTheCalleesDeclaredTier(ThisTier declared)
+    public void CallingAMethodOnThisNeedsTheCalleesDeclaredTier(ThisTier declared)
     {
-        var callee = new Method("Close", Void, [], default) { DeclaringType = cell, DeclaredThisTier = declared };
+        var callee = s.Method(Cell, "Close", Void, null);
+        callee.DeclaredThisTier = declared;
 
-        Assert.Equal(declared, new ThisTiers().Inferred(Body("Finish", CallOn(This(), callee))));
+        Assert.Equal(declared, Level(Body(Cell, "Finish", UsesFragments.Call(callee, Self(Cell)))));
     }
 
     [Fact]
-    public void CallingAMethodOnAnotherReceiver_NeedsNothingOfThis()
+    [Trait("Tier", "2")]
+    public void CallingAMethodOnAnotherReceiverLeavesThisAtItsMinimumLevel()
     {
-        var callee = new Method("Close", Void, [], default) { DeclaringType = cell, DeclaredThisTier = ThisTier.Owned };
+        var callee = s.Method(Cell, "Close", Void, null);
+        callee.DeclaredThisTier = ThisTier.Owned;
 
-        Assert.Equal(ThisTier.None, new ThisTiers().Inferred(Body("Finish", CallOn(Local("other"), callee))));
+        Assert.Equal(ThisTier.ReadonlyRef, Level(Body(Cell, "Finish", UsesFragments.Call(callee, Ref("other", Cell)))));
     }
 
     [Fact]
-    public void ACallOnThisThatAlsoLendsThis_NeedsTheGreaterOfTheTwo()
+    [Trait("Tier", "2")]
+    public void ACallOnThisThatAlsoLendsThisNeedsTheGreaterOfTheTwo()
     {
-        var parameter = new Parameter("x", cell, new ParameterModifier(false, false, OwnershipKind.Borrowed));
-        var callee = new Method("Merge", Void, [parameter], default) { DeclaringType = cell, DeclaredThisTier = ThisTier.ReadonlyRef };
+        var parameter = new Parameter("x", Cell, new ParameterModifier(false, false, OwnershipKind.Borrowed));
+        var callee = s.Method(Cell, "Merge", Void, null, default, parameter);
+        callee.DeclaredThisTier = ThisTier.ReadonlyRef;
 
-        Assert.Equal(ThisTier.Borrowed, new ThisTiers().Inferred(Body("Fold", CallOn(This(), callee, This()))));
+        Assert.Equal(ThisTier.Borrowed, Level(Body(Cell, "Fold", UsesFragments.Call(callee, Self(Cell), Self(Cell)))));
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData(true, ThisTier.Borrowed)]
-    [InlineData(false, ThisTier.None)]
-    public void AMethodCallingItselfOnThis_NeedsWhatItsOwnBodyDoes(bool writesOwnedField, ThisTier expected)
+    [InlineData(false, ThisTier.ReadonlyRef)]
+    public void AMethodCallingItselfOnThisNeedsWhatItsOwnBodyDoes(bool writes, ThisTier expected)
     {
-        var field = CellField("N", writesOwnedField ? OwnershipKind.Owned : OwnershipKind.Unrestricted);
-        var method = new Method("Spin", Void, [], default) { DeclaringType = cell, Body = HandBuiltModel.Block() };
-        method.Body.Statements =
-        [
-            new ExpressionStatement(CallOn(This(), method)),
-            new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), Read(field), HandBuiltModel.Literal(field.Type, 1L), field.Type)),
-        ];
+        var body = HandBuiltModel.Block();
+        var method = s.Method(Cell, "Spin", Void, body);
+        var recursive = SignatureFragments.Calls(method, Self(Cell));
+        body.Statements = writes ? [recursive, s.Writes(s.U.V)] : [recursive];
 
-        Assert.Equal(expected, new ThisTiers().Inferred(method));
+        Assert.Equal(expected, Level(method));
     }
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData(false)]
     [InlineData(true)]
-    public void ACompoundWriteToAField_BothReadsAndWritesIt(bool throughThis)
+    public void ACompoundWriteToAFieldBothReadsAndWritesIt(bool throughThis)
     {
-        var field = CellField("N", OwnershipKind.Owned);
-        var target = throughThis ? Access(This(), field) : (Expression)Read(field);
+        var field = s.U.V;
+        var target = throughThis ? Access(Self(Cell), field) : (Expression)new FieldReferenceExpression(HandBuiltModel.Node(), field);
+        var bump = new CompoundAssignmentExpression(HandBuiltModel.Node(), target, BinaryOperatorKind.Add, HandBuiltModel.Literal(field.Type, 1L), field.Type, null, IncrementForm.None);
+        var view = new BodyView(_ => Holder.Owner, Holder.Borrowed, _ => null, Signatures.Empty, s.Clones());
+        var read = UsesTable.Of(new FlowStep(FlowStepKind.Run, bump), view);
+        var write = UsesTable.Of(new FlowStep(FlowStepKind.Evaluate, bump), view);
+        var place = BodyView.ThisPlace.Field(field);
+
+        Assert.Contains(read.SelectMany(call => call.Uses), use => use.Place == place && use.Action == UseAction.Read);
+        Assert.Contains(write.SelectMany(call => call.Uses), use => use.Place == place && use.Action == UseAction.Write);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AStaticFieldWriteLeavesThisAtItsMinimumLevel()
+    {
+        var field = new Field("Count", s.U.F.Int32, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = Cell };
+        Cell.FieldsList.Add(field);
+        var target = new FieldReferenceExpression(HandBuiltModel.Node(), field);
         var bump = new CompoundAssignmentExpression(HandBuiltModel.Node(), target, BinaryOperatorKind.Add, HandBuiltModel.Literal(field.Type, 1L), field.Type, null, IncrementForm.None);
 
-        Assert.Equal(FieldUse.Reads | FieldUse.Writes, new ThisTiers().FieldUses(Body("Bump", bump))[field]);
+        Assert.Equal(ThisTier.ReadonlyRef, Level(Body(Cell, "Count", bump)));
     }
 
-    [Fact]
-    public void AFieldAMethodReadsAndItsHelperWrites_IsBothReadAndWritten()
+    private ThisTier Level(Method method)
     {
-        var field = CellField("N", OwnershipKind.Owned);
-        var helper = Body("Reset", new AssignmentExpression(HandBuiltModel.Node(), Read(field), HandBuiltModel.Literal(field.Type, 0L), field.Type));
-        var caller = new Method("Drain", Void, [], default)
-        {
-            DeclaringType = cell,
-            Body = HandBuiltModel.Block(
-                new LocalDeclarationStatement(new LocalVariable("was", field.Type), Read(field)),
-                new ExpressionStatement(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), helper), [], Void, helper, []))),
-        };
-
-        Assert.Equal(FieldUse.Reads | FieldUse.Writes, new ThisTiers().FieldUses(caller)[field]);
+        return s.Solve().Signatures.Of(method).Level;
     }
 
-    [Fact]
-    public void AHelperCalledOnAnotherReceiver_TouchesNoFieldOfThis()
+    private Method Body(ClassType owner, string name, Expression statement)
     {
-        var field = CellField("N", OwnershipKind.Owned);
-        var helper = Body("Reset", new AssignmentExpression(HandBuiltModel.Node(), Read(field), HandBuiltModel.Literal(field.Type, 0L), field.Type));
-
-        Assert.Empty(new ThisTiers().FieldUses(Body("Clear", CallOn(Local("other"), helper))));
+        return s.Method(owner, name, Void, HandBuiltModel.Block(SignatureFragments.Run(statement)));
     }
 
-    [Fact]
-    public void AStaticField_IsNotAFieldOfThis()
+    private static ThisExpression Self(ClassType owner)
     {
-        var shared = new Field("Count", model.Type("Int32"), OwnershipKind.Owned, new MemberModifiers { IsStatic = true }) { DeclaringType = cell };
-        var bump = new CompoundAssignmentExpression(HandBuiltModel.Node(), Read(shared), BinaryOperatorKind.Add, HandBuiltModel.Literal(shared.Type, 1L), shared.Type, null, IncrementForm.None);
-
-        Assert.Empty(new ThisTiers().FieldUses(Body("Count", bump)));
+        return new ThisExpression(HandBuiltModel.Node(), owner);
     }
 
-    private ClassType Void => model.Type("Void");
-
-    private Field CellField(string name, OwnershipKind ownership)
+    private static LocalReferenceExpression Ref(string name, MistType type)
     {
-        return new Field(name, model.Type("Int32"), ownership, default) { DeclaringType = cell };
-    }
-
-    private Method Body(string name, Expression statement)
-    {
-        return new Method(name, Void, [], default) { DeclaringType = cell, Body = HandBuiltModel.Block(new ExpressionStatement(statement)) };
-    }
-
-    private ThisExpression This()
-    {
-        return new ThisExpression(HandBuiltModel.Node(), cell);
-    }
-
-    private LocalReferenceExpression Local(string name)
-    {
-        return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable(name, cell));
-    }
-
-    private static FieldReferenceExpression Read(Field field)
-    {
-        return new FieldReferenceExpression(HandBuiltModel.Node(), field);
+        return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable(name, type));
     }
 
     private static MemberAccessExpression Access(Expression receiver, Field field)
@@ -164,14 +156,8 @@ public sealed class ThisTierInferenceTests
         return new MemberAccessExpression(HandBuiltModel.Node(), receiver, field.Name, field.Type, member: new FieldResult(field, receiver.Type, []));
     }
 
-    private TupleLiteralExpression Tuple(params Expression[] elements)
+    private static TupleLiteralExpression Tuple(params Expression[] elements)
     {
-        return new TupleLiteralExpression(HandBuiltModel.Node(), elements, [.. elements.Select(_ => (string?)null)], cell);
-    }
-
-    private static InvocationExpression CallOn(Expression receiver, Method method, params Expression[] arguments)
-    {
-        var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, method.ReturnType);
-        return new InvocationExpression(HandBuiltModel.Node(), callee, arguments, method.ReturnType, method, [.. method.ParametersList.Select(parameter => parameter.Type)]);
+        return new TupleLiteralExpression(HandBuiltModel.Node(), elements, [.. elements.Select(_ => (string?)null)], new TupleType([.. elements.Select(element => element.Type)]));
     }
 }

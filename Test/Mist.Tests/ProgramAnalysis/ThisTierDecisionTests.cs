@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -16,30 +17,30 @@ public sealed class ThisTierDecisionTests
     private readonly ClassType cell = HandBuiltModel.Class("Cell");
 
     [Theory]
-    [InlineData(ThisTier.None, "unrestricted")]
+    [InlineData(ThisTier.None, "")]
     [InlineData(ThisTier.ReadonlyRef, "readonly ref")]
     [InlineData(ThisTier.Frozen, "frozen")]
     [InlineData(ThisTier.Borrowed, "borrowed")]
     [InlineData(ThisTier.Owned, "owned")]
     public void ATierIsNamedAsItIsWritten(ThisTier tier, string named)
     {
-        Assert.Equal(named, ThisTiers.Display(tier));
+        Assert.Equal(named, WrittenTiers.Of(tier).Display);
     }
 
     [Theory]
-    [InlineData("readonly-ref-local", ThisTier.ReadonlyRef)]
-    [InlineData("readonly-ref-parameter", ThisTier.ReadonlyRef)]
-    [InlineData("ref-local", ThisTier.None)]
-    [InlineData("readonly-local", ThisTier.None)]
-    [InlineData("readonly-parameter", ThisTier.None)]
-    public void AReadonlyRefBindingProvidesReadonlyRef_AndNoOtherRefOrReadonlyBindingDoes(string binding, ThisTier expected)
+    [InlineData("readonly-ref-local", true)]
+    [InlineData("readonly-ref-parameter", true)]
+    [InlineData("ref-local", false)]
+    [InlineData("readonly-local", false)]
+    [InlineData("readonly-parameter", false)]
+    public void AReadonlyRefBindingProvidesReadonlyRef_AndNoOtherRefOrReadonlyBindingDoes(string binding, bool view)
     {
         var isRef = binding.Contains("ref", StringComparison.Ordinal);
         var local = binding.EndsWith("parameter", StringComparison.Ordinal)
             ? new LocalVariable("p", cell) { IsRef = isRef, Parameter = new Parameter("p", cell, new ParameterModifier(true, isRef, OwnershipKind.Unrestricted)) }
             : new LocalVariable("l", cell) { IsRef = isRef, IsReadonly = binding.StartsWith("readonly", StringComparison.Ordinal) };
 
-        Assert.Equal(expected, ThisTiers.Declared(local));
+        Assert.Equal(view ? Holder.ReadonlyRef : null, BodyTiers.Written(local));
     }
 
     [Theory]

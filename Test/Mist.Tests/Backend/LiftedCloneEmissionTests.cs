@@ -32,4 +32,25 @@ public sealed class LiftedCloneEmissionTests
         Assert.Empty(diagnostics.ToImmutableArray());
         Assert.Equal(expected, emitted);
     }
+
+    [Theory]
+    [InlineData("class", "(p ?? q)?.Clone()")]
+    [InlineData("struct", "((p ?? q) is { } __e1 ? (Gear?)(__e1.Clone()) : default(Gear?))")]
+    public void ALiftedCloneOfACoalesceClonesTheWholeCoalesce(string payloadKind, string expected)
+    {
+        var model = new HandBuiltModel();
+        var node = HandBuiltModel.Node();
+        MemberType payload = payloadKind == "struct" ? HandBuiltModel.OwnedStruct("Gear") : HandBuiltModel.OwnedClass("Gear");
+        var optional = new UnionType([payload, model.Type("Void")]);
+        var left = new LocalReferenceExpression(node, new LocalVariable("p", optional));
+        var right = new LocalReferenceExpression(node, new LocalVariable("q", optional));
+        var source = new CoalesceExpression(node, left, right, optional);
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.ResetTemporaries();
+
+        var emitted = BodyEmitter.Render(new CloneExpression(node, source), diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Equal(expected, emitted);
+    }
 }

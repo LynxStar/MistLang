@@ -1,7 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
-using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
@@ -25,8 +24,7 @@ internal static partial class BodyEmitter
                 EmitExpression(itself.Source, writer, diagnostics);
                 break;
 
-            case { Source.Type: TypeParameter parameter } bounded
-                when CloneDerivation.ClonableBound(parameter) is null && OwnedTypes.ClassBound(parameter) is not null:
+            case { Source.Type: TypeParameter parameter } bounded when OwnedTypes.ClassBound(parameter) is not null:
                 writer.Append($"(({TypeNameEmitter.Emit(parameter)})");
                 EmitSubExpression(bounded.Source, PrefixPrecedence, writer, diagnostics);
                 writer.Append(".Clone())");

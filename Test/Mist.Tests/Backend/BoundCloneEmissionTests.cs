@@ -14,10 +14,11 @@ namespace Mist.Tests.Backend;
 public sealed class BoundCloneEmissionTests
 {
     [Theory]
-    [InlineData("derived", "((T)x.Clone())")]
-    [InlineData("declared", "x.Clone()")]
-    [InlineData("self-typed", "x.Clone()")]
-    public void AClassBoundCloneCastsTheResultOnlyForADerivedCloneWithoutASelfTypedBound(string bound, string expected)
+    [InlineData("derived", false, "((T)x.Clone())")]
+    [InlineData("declared", false, "x.Clone()")]
+    [InlineData("self-typed", false, "((T)x.Clone())")]
+    [InlineData("derived", true, "((T)(x ?? y).Clone())")]
+    public void AClassBoundCloneCastsTheResultOnlyForADerivedClone(string bound, bool coalesced, string expected)
     {
         var gear = HandBuiltModel.OwnedClass("Gear");
         var derived = bound != "declared";
@@ -45,7 +46,12 @@ public sealed class BoundCloneEmissionTests
         }
 
         var node = HandBuiltModel.Node();
-        var source = new LocalReferenceExpression(node, new LocalVariable("x", parameter));
+        Expression source = new LocalReferenceExpression(node, new LocalVariable("x", parameter));
+        if(coalesced)
+        {
+            source = new CoalesceExpression(node, source, new LocalReferenceExpression(node, new LocalVariable("y", parameter)), parameter);
+        }
+
         var diagnostics = new DiagnosticBag();
 
         var emitted = BodyEmitter.Render(new CloneExpression(node, source), diagnostics);

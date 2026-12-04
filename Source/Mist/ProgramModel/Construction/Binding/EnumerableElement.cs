@@ -1,8 +1,8 @@
-using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
@@ -26,7 +26,7 @@ internal static class EnumerableElement
         return Search(collection, TypeSubstitution.Empty, depth: 0);
     }
 
-    public static EnumerationMembers Members(IMistType collection, TypeInterner interner)
+    public static EnumerationMembers Members(IMistType collection, SyntaxNode node, Scope scope, BuilderContext context)
     {
         if(Declaring(collection) is not { } declaring
             || declaring is ConcreteType { IsIntrinsic: true }
@@ -36,16 +36,31 @@ internal static class EnumerableElement
             return default;
         }
 
-        var path = group.Paths is { } paths && paths.TryGetValue(getEnumerator, out var reached) ? reached : null;
-        var enumerator = TypeSubstitution.ForPath(collection as ConstructedType, path, interner).Apply(getEnumerator.ReturnType, interner);
+        var interner = context.ProgramModel.TypeInterner;
+        var registry = context.ProgramModel.ConstructorConstraintClosures;
+        var closing = TypeSubstitution.ForPath(collection as ConstructedType, group.Paths?.GetValueOrDefault(getEnumerator), interner);
+        registry.RecordMember(getEnumerator.Scope, closing, node, scope);
+        var enumerator = closing.Apply(getEnumerator.ReturnType, interner);
 
         if(Declaring(enumerator) is not { } enumerating)
         {
             return new EnumerationMembers(getEnumerator, null, null);
         }
 
-        var moveNext = Find(enumerating, "MoveNext") is MethodGroupResult moving ? Parameterless(moving) : null;
+        var moving = Find(enumerating, "MoveNext") as MethodGroupResult;
+        var moveNext = moving is null ? null : Parameterless(moving);
+        if(moveNext is not null)
+        {
+            var moveClosing = TypeSubstitution.ForPath(enumerator as ConstructedType, moving?.Paths?.GetValueOrDefault(moveNext), interner);
+            registry.RecordMember(moveNext.Scope, moveClosing, node, scope);
+        }
+
         var current = Find(enumerating, "Current") as PropertyResult;
+        if(current is not null)
+        {
+            var currentClosing = TypeSubstitution.ForMember(enumerator as ConstructedType, current, interner);
+            registry.RecordStorageMember(current, currentClosing, node, scope);
+        }
 
         return new EnumerationMembers(getEnumerator, moveNext, current?.Property);
     }

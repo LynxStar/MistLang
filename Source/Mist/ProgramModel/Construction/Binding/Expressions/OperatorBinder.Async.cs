@@ -34,7 +34,7 @@ internal static partial class OperatorBinder
             ctx.ExitCodeType = enclosingExitCode;
         }
 
-        var produced = LambdaBinder.InferredReturnType(body, node, context)
+        var produced = LambdaBinder.InferredReturnType(body, node, context, ctx.Scope)
             ?? context.Resolver.LookupWellKnown(WellKnownTypes.Void);
 
         var kind = isValueTask ? WellKnownTypes.ValueTaskGeneric : WellKnownTypes.TaskGeneric;

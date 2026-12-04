@@ -1,6 +1,7 @@
 using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -130,6 +131,68 @@ public sealed class OwnedCompositeDecisionTests
         Assert.NotNull(refusal);
         Assert.Equal(CompositeKind.Union, refusal.Kind);
         Assert.Same(engine, refusal.Owned);
+        Assert.Same(stringBuilder, refusal.Member);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ClosingAMethodJudgesTheCompositeInItsSignatureOrBody(bool inBody, bool owned)
+    {
+        var program = HandBuiltModel.Class("Program");
+        var method = DeclarationFragments.Method(program, "Inspect", nothing);
+        var parameter = DeclarationFragments.Parameter(method, method.Scope, "T");
+        var alias = new TypeAlias("Choice<>", "Probe", program.Scope, null, BindingFragments.At<TypeAliasDeclarationNode>());
+        var slot = DeclarationFragments.Parameter(alias, alias.Scope, "Choice");
+        alias.AliasedType = new UnionType([slot, stringBuilder, nothing]);
+        var origin = HandBuiltModel.Node(10);
+        var closing = new TypeClosing(alias, [parameter], null, origin, inBody ? new BodyScope(method.Scope) : method.Scope);
+        var at = HandBuiltModel.Node(30);
+        var interner = new TypeInterner();
+        var argument = owned ? (IMistType)engine : int32;
+        var call = new MemberClosing(method.Scope, TypeSubstitution.ForMethod(method, [argument]), at);
+
+        var refusals = OwnedFieldTypes.ClosedCompositeRefusals(
+            [new ScopedTypeUse(closing.Resolve(interner)!, origin, closing.BoundIn)], [call], interner, Clones);
+
+        if(!owned)
+        {
+            Assert.Empty(refusals);
+            return;
+        }
+
+        var (node, refusal) = Assert.Single(refusals);
+        Assert.Same(at, node);
+        Assert.Same(engine, refusal.Owned);
+        Assert.Same(stringBuilder, refusal.Member);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APartialClosingWaitsForAnOpenMemberAndStillJudgesAChangedComposite(bool hasOrdinaryMember)
+    {
+        var program = HandBuiltModel.Class("Program");
+        var method = DeclarationFragments.Method(program, "Inspect", nothing);
+        var first = DeclarationFragments.Parameter(method, method.Scope, "T");
+        var second = DeclarationFragments.Parameter(method, method.Scope, "U");
+        var type = new UnionType(hasOrdinaryMember ? [first, second, stringBuilder] : [first, second]);
+        var at = HandBuiltModel.Node(30);
+        var call = new MemberClosing(method.Scope, TypeSubstitution.ForMethod(method, [engine]), at);
+
+        var refusals = OwnedFieldTypes.ClosedCompositeRefusals(
+            [new ScopedTypeUse(type, HandBuiltModel.Node(), method.Scope)], [call], new TypeInterner(), Clones);
+
+        if(!hasOrdinaryMember)
+        {
+            Assert.Empty(refusals);
+            return;
+        }
+
+        var (node, refusal) = Assert.Single(refusals);
+        Assert.Same(at, node);
         Assert.Same(stringBuilder, refusal.Member);
     }
 

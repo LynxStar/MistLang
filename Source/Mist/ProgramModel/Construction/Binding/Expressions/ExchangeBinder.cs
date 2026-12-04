@@ -28,7 +28,7 @@ internal static class ExchangeBinder
         }
 
         Widen(ctx, slot);
-        return new ReplaceExpression(node, slot, Stored(value, slot, context), slot.Type);
+        return new ReplaceExpression(node, slot, Stored(value, slot, ctx.Scope, context), slot.Type);
     }
 
     public static Statement BindStatement(ExchangeStatementNode node, BindingContext ctx, BuilderContext context)
@@ -44,7 +44,7 @@ internal static class ExchangeBinder
         var target = Operand(node.Left, ctx, context);
         var taken = Taken(node.Right, ctx, context);
         Widen(ctx, target, taken.Slot);
-        return new ExpressionStatement(new AssignmentExpression(node, target, Stored(taken, target, context), target.Type));
+        return new ExpressionStatement(new AssignmentExpression(node, target, Stored(taken, target, ctx.Scope, context), target.Type));
     }
 
     public static LocalDeclarationStatement BindDeclaration(TakeDeclarationStatementNode node, BindingContext ctx, BuilderContext context)
@@ -129,9 +129,9 @@ internal static class ExchangeBinder
         }
     }
 
-    private static Expression Stored(Expression value, Expression slot, BuilderContext context)
+    private static Expression Stored(Expression value, Expression slot, Scope scope, BuilderContext context)
     {
         var interner = context.ProgramModel.TypeInterner;
-        return ImplicitConversions.At(NewtypeLiterals.Admit(value, slot.Type, interner)!, slot.Type, interner);
+        return ImplicitConversions.At(NewtypeLiterals.Admit(value, slot.Type, interner)!, slot.Type, interner, (scope, context));
     }
 }

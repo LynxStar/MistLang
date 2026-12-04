@@ -174,15 +174,16 @@ internal sealed class ConstraintClosureRegistry
             return;
         }
 
+        // An unqualified call or a local function can forward outer parameters without a receiver expression.
         var lexical = TypeSubstitution.Empty;
         for(var scope = target.Parent; scope is not null; scope = scope.Parent)
         {
-            IReadOnlyList<TypeParameter> parameters = scope switch
+            var parameters = scope switch
             {
                 TypeScope { Type: IHasTypeParameters type } => type.TypeParametersList,
                 ExtensionScope { Block: { } block } => block.TypeParametersList,
                 MemberScope member => member.TypeParameters,
-                _ => [],
+                _ => Array.Empty<TypeParameter>(),
             };
 
             if(parameters.Count > 0 && Contains(scope, boundIn))

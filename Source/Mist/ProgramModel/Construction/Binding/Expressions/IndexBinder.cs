@@ -112,7 +112,7 @@ internal static class IndexBinder
         }
 
         return new IndexExpression(
-            node, receiver, ImplicitConversions.AtParameters([index], method: null, parameterTypes, interner)[0], type)
+            node, receiver, ImplicitConversions.AtParameters([index], method: null, parameterTypes, interner, (ctx.Scope, context))[0], type)
         {
             Indexer = selected.Modifiers.IsIntrinsic ? null : selected,
             ParameterType = parameterTypes is [var slot] && (!Indexability.IsIndex(index.Type) || (readsPosition && !takesPosition)) ? slot : null,

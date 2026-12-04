@@ -1,5 +1,5 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -17,6 +17,12 @@ public sealed class BareRefRefusalTests
 {
     private readonly LendFragments f = new();
 
+    public BareRefRefusalTests()
+    {
+        f.Box.Modifiers = f.Box.Modifiers with { IsOwned = true };
+        f.Holder.Modifiers = f.Holder.Modifiers with { IsOwned = true };
+    }
+
     [Theory]
     [InlineData("B1", "owned binding 'b'", "x")]
     [InlineData("B2", "owned binding 'b'", "x")]
@@ -31,7 +37,7 @@ public sealed class BareRefRefusalTests
     {
         var (body, owner, member) = Program(program);
 
-        var diagnostic = Assert.Single(f.Analyze(new TierAnalyzer(), body, owner, member));
+        var diagnostic = Assert.Single(f.Analyze(new OwnershipCheckAnalyzer(), body, owner, member));
 
         Assert.Equal("MIST0509", diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
@@ -47,46 +53,43 @@ public sealed class BareRefRefusalTests
         var y = Parameter("y", f.Box, Tier("owned"));
         var argument = Ref(y, 37);
 
-        var diagnostic = Assert.Single(f.Analyze(new TierAnalyzer(), argument, w, Chained(HandBuiltModel.Class("W2"), target, [y], argument)));
+        var body = HandBuiltModel.Block();
+        var chain = new Constructor(w.Name, w, [y.Parameter!], default)
+        {
+            DeclaringType = w,
+            ChainedConstructor = target,
+            ChainKind = ConstructorChainKind.This,
+            Body = body,
+        };
+        chain.ChainArgumentsList.Add(argument);
+        var diagnostic = Assert.Single(f.Analyze(new OwnershipCheckAnalyzer(), body, w, chain));
 
         Assert.Equal("MIST0509", diagnostic.Number.Value);
         Assert.Contains("Cannot pass owned binding 'y' to bare ref parameter 'x'", diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("owned value that cannot change")]
+    [InlineData("copyable value")]
     [InlineData("owned binding lent borrowed")]
     [InlineData("plain field of an owned parent")]
     [InlineData("unrestricted local")]
-    [InlineData("inferred local")]
     [InlineData("owned binding by readonly ref")]
     public void WhatIsNeitherAnOwnedBindingNorAnOwnedFieldThatCanChangeIsStillPassed(string program)
     {
         var (body, owner, member) = Program(program);
 
-        Assert.Empty(f.Analyze(new TierAnalyzer(), body, owner, member));
+        Assert.Empty(f.Analyze(new OwnershipCheckAnalyzer(), body, owner, member));
     }
 
     [Fact]
-    public void AnOwnedFieldThroughAnUnrestrictedParentStaysASharedExtraction()
+    public void AnInferredOwnerCannotBePassedByBareRefAndCanStillLendAfterTheRefusal()
     {
-        var p = new LocalVariable("p", f.Holder);
-        var body = HandBuiltModel.Block(Declare(p, Fresh(f.Holder)), Pass("Keep", "ref", Access(Ref(p), f.Kept, 37)));
+        var b = new LocalVariable("b", f.Box);
+        var body = HandBuiltModel.Block(Declare(b, Fresh(f.Box)), Pass("Replace", "ref", Ref(b, 37)), Pass("Set", "borrowed", Ref(b, 41)));
 
-        var diagnostic = Assert.Single(f.Analyze(new TierAnalyzer(), body));
+        var diagnostic = Assert.Single(f.Analyze(new OwnershipCheckAnalyzer(), body));
 
-        Assert.Equal("MIST0233", diagnostic.Number.Value);
-    }
-
-    [Fact]
-    public void AnInferredLocalPassedByBareRefLendsNothingAfterwards()
-    {
-        var b = new LocalVariable("b", f.Box) { InfersOwnership = true };
-        var body = HandBuiltModel.Block(Declare(b, Fresh(f.Box)), Pass("Replace", "ref", Ref(b)), Pass("Set", "borrowed", Ref(b, 37)));
-
-        var diagnostic = Assert.Single(f.Analyze(new TierAnalyzer(), body));
-
-        Assert.Equal("MIST0230", diagnostic.Number.Value);
+        Assert.Equal("MIST0509", diagnostic.Number.Value);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
     }
 
@@ -119,21 +122,19 @@ public sealed class BareRefRefusalTests
                 var q = new LocalVariable("q", type) { Ownership = OwnershipKind.Owned };
                 return (HandBuiltModel.Block(Declare(q, Fresh(type)), Pass("Keep", "ref", Access(Ref(q), Member(type, "In", f.Box), 37))), null, null);
             case "B9":
-                var leak = new Method("Leak", f.Model.Type("Void"), [], default) { DeclaringType = f.Holder };
-                return (HandBuiltModel.Block(Pass("Keep", "ref", new FieldReferenceExpression(HandBuiltModel.Node(37), f.Kept))), f.Holder, leak);
-            case "owned value that cannot change":
-                var n = new LocalVariable("n", new StructType("Int32", "Standard", new Scope(null), null, null)) { Ownership = OwnershipKind.Owned };
+                var body = HandBuiltModel.Block(Pass("Keep", "ref", new FieldReferenceExpression(HandBuiltModel.Node(37), f.Kept)));
+                var leak = new Method("Leak", f.Model.Type("Void"), [], default) { DeclaringType = f.Holder, Body = body };
+                return (body, f.Holder, leak);
+            case "copyable value":
+                var n = new LocalVariable("n", new StructType("Int32", "Standard", new Scope(null), null, null));
                 return (HandBuiltModel.Block(Declare(n, HandBuiltModel.Literal(n.Type)), Pass("Bump", "ref", Ref(n))), null, null);
             case "owned binding lent borrowed":
                 return (HandBuiltModel.Block([.. declareB, Pass("Set", "borrowed", Ref(b))]), null, null);
             case "plain field of an owned parent":
-                return (HandBuiltModel.Block([.. declareP, Pass("Renew", "ref", Access(Ref(p), f.In))]), null, null);
+                return (HandBuiltModel.Block([.. declareP, Pass("Renew", "ref", Access(Ref(p), Member(f.Holder, "Count", f.Int32)))]), null, null);
             case "unrestricted local":
-                var u = new LocalVariable("u", f.Box);
-                return (HandBuiltModel.Block(Declare(u, Static(f.S)), Pass("Keep", "ref", Ref(u))), null, null);
-            case "inferred local":
-                var s = new LocalVariable("s", f.Box) { InfersOwnership = true };
-                return (HandBuiltModel.Block(Declare(s, Fresh(f.Box)), Pass("Keep", "ref", Ref(s))), null, null);
+                var u = new LocalVariable("u", HandBuiltModel.Class("Ordinary"));
+                return (HandBuiltModel.Block(Declare(u, Fresh((ClassType)u.Type)), Pass("Keep", "ref", Ref(u))), null, null);
             default:
                 return (HandBuiltModel.Block([.. declareB, Pass("Peek", "readonly ref", Ref(b))]), null, null);
         }

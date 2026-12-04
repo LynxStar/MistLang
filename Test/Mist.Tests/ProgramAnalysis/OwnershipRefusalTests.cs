@@ -1,14 +1,12 @@
 // Tier 2 (Functional): ownership, lease, escape, discipline, tier and readonly rules judge hand-built fragments.
 
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -178,22 +176,18 @@ public sealed class OwnershipRefusalTests
     {
         var f = new LifetimeFragments();
         var source = f.Local("source", f.DisciplinedValue(shape, discipline));
-        var body = HandBuiltModel.Block(LifetimeFragments.Declare(source, LifetimeFragments.Fresh(source.Type)), LifetimeFragments.Return(LifetimeFragments.Ref(source)));
-        var diagnostics = new DiagnosticBag();
-        var context = f.Model.Context(new OwnershipAnalyzer(), diagnostics, body);
-        var flow = new OwnershipFlow(context, new ThisTiers(), new Dictionary<LocalVariable, Block>(),
-            WithScopes.Of(body), new Dictionary<object, object>(), owning: null);
-        var graph = FlowGraphBuilder.Build(body);
-        var returned = FlowSolution<OwnershipFlow.State>.Solve(graph, flow, OwnershipFlow.Nothing).At(graph.Exit);
+        var operand = LifetimeFragments.Ref(source);
+        var returned = LifetimeFragments.Return(operand);
+        var context = f.Model.Context(new OwnershipCheckAnalyzer(), new DiagnosticBag(), returned);
+        var findings = Assert.Single(OwnershipResults.Of(context).Under(returned)).Found;
+        var place = new Mist.ProgramAnalysis.Ownership.Place(source);
+        var step = new FlowStep(FlowStepKind.Run, returned);
+        var walk = new OwnershipWalk(next => UsesTable.Of(next, findings.View));
+        var after = walk.Transfer(OwnershipState.Empty, step);
 
-        Assert.True(returned.Moved.ContainsKey(Place.Of(source)));
-        Assert.False(returned.Moved[Place.Of(source)].Dropped);
-
-        var read = new LocalReferenceExpression(HandBuiltModel.Node(37), source);
-        flow.Judge(FlowGraphBuilder.Build(LifetimeFragments.Run(read)), returned);
-        var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
-        Assert.Equal("MIST0227", diagnostic.Number.Value);
-        Assert.Equal(38, diagnostic.Position().Start.Column);
+        Assert.Empty(findings.Rows);
+        Assert.Same(operand, after.Moved[place]);
+        Assert.Equal(place, OwnershipWalk.Judge(after, new Use(place, Holder.Owner, UseAction.Read, operand))?.Moved);
     }
 
     [Theory]
@@ -404,7 +398,7 @@ public sealed class OwnershipRefusalTests
                 LifetimeFragments.Run(LifetimeFragments.Drop(t))),
         };
 
-        Assert.All(bodies, body => Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body)));
+        Assert.All(bodies, body => Assert.Empty(f.Model.Analyze(new OwnershipCheckAnalyzer(), body, [f.Token, f.Once, f.Sink])));
     }
 
     [Fact]
@@ -416,7 +410,7 @@ public sealed class OwnershipRefusalTests
         var linear = HandBuiltModel.Block(
             LifetimeFragments.Declare(t, f.New(1)),
             LifetimeFragments.With(LifetimeFragments.Ref(t), HandBuiltModel.Block()),
-            LifetimeFragments.Run(f.Call(f.Take, LifetimeFragments.Ref(t))));
+            LifetimeFragments.Run(LifetimeFragments.Drop(t)));
         var affine = HandBuiltModel.Block(
             LifetimeFragments.Declare(once, f.New(2, f.Once)),
             LifetimeFragments.With(LifetimeFragments.Ref(once), HandBuiltModel.Block()),
@@ -424,7 +418,7 @@ public sealed class OwnershipRefusalTests
 
         Assert.All(
             [linear, affine],
-            body => Assert.Equal("MIST0227", Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body)).Number.Value));
+            body => Assert.Equal("MIST0227", Assert.Single(f.Model.Analyze(new OwnershipCheckAnalyzer(), body, [f.Token, f.Once, f.Sink])).Number.Value));
     }
 
     [Fact]
@@ -447,6 +441,6 @@ public sealed class OwnershipRefusalTests
                 LifetimeFragments.Run(LifetimeFragments.Drop(u))),
         };
 
-        Assert.All(bodies, body => Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body)));
+        Assert.All(bodies, body => Assert.Empty(f.Model.Analyze(new OwnershipCheckAnalyzer(), body, [f.Token, f.Once, f.Sink])));
     }
 }

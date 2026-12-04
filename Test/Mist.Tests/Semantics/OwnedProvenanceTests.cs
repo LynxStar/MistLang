@@ -3,7 +3,7 @@
 // again runs a second Clone and allocates twice; a newtype's field-by-field copy shares the operand's
 // fields and still needs one.
 
-using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -54,7 +54,7 @@ public sealed class OwnedProvenanceTests
     {
         var types = new Types();
         var called = types.Declared(owned: true);
-        var conversion = new ImplicitConversionExpression(HandBuiltModel.Node(), types.Operand(called.SourceParameter.Type), called.TargetType,
+        var conversion = new ImplicitConversionExpression(HandBuiltModel.Node(), Types.Operand(called.SourceParameter.Type), called.TargetType,
             [new ConversionFunction(called, called.SourceParameter.Type, called.TargetType)]);
 
         Assert.Same(conversion, OwnedProvenance.At(NoClones, OwnershipKind.Owned, conversion));
@@ -62,24 +62,41 @@ public sealed class OwnedProvenanceTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("clone-through", true, null)]
-    [InlineData("clone-through", false, "MIST0264")]
-    [InlineData("declared-owned", true, null)]
-    [InlineData("copy", true, "MIST0264")]
-    public void AnOwnedBindingInitializedByAConversion_YieldsOwnershipExactlyWhereTheBinderLeftItUncloned(
-        string conversion, bool cloneDeclaresOwned, string? expected)
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public void AnOwnedDestinationTakesANewtypeConversionResultWithoutTakingItsSourceAgain(
+        bool structure, bool leased, bool moved)
     {
-        var types = new Types(cloneDeclaresOwned);
-        var cast = types.Cast(conversion);
-        var copy = new LocalVariable("copy", cast.Type) { Ownership = OwnershipKind.Owned };
-        var body = HandBuiltModel.Block(new LocalDeclarationStatement(copy, cast), new ReturnStatement(null, null));
-        var probe = HandBuiltModel.Class("Probe");
-        var run = new Method("Run", types.Model.Type("Void"), [types.Source!.Parameter!], default) { DeclaringType = probe, Body = body };
-        probe.MethodsList.Add(run);
+        var f = new UsesFragments();
+        var type = structure ? (IMistType)f.Blade : f.F.Engine;
+        var wrapped = HandBuiltModel.Newtype("Wrapped", (MistType)type);
+        var convert = new CastOperator(wrapped, new Parameter("value", type), false, new MemberModifiers { IsStatic = true }) { CopiesClone = true };
+        var source = leased ? CheckFragments.Lent("source", "readonly ref", type) : new LocalVariable("source", type) { Ownership = OwnershipKind.Owned };
+        var cast = new CastExpression(HandBuiltModel.Node(), UsesFragments.Ref(source), wrapped, [new ConversionFunction(convert, type, wrapped)], wrapped);
+        var result = new LocalVariable("result", wrapped) { Ownership = OwnershipKind.Owned };
+        var inspect = f.Static("Inspect", f.F.Int32, UsesFragments.Taking("readonly ref", type));
+        Statement[] initial = leased ? [] : [new LocalDeclarationStatement(source, UsesFragments.New(type, null, []))];
+        var later = new LocalReferenceExpression(HandBuiltModel.Node(37), source);
+        var body = HandBuiltModel.Block([
+            .. initial,
+            new LocalDeclarationStatement(result, cast),
+            new ExpressionStatement(UsesFragments.Call(inspect, null, later)),
+        ]);
 
-        var findings = types.Model.Analyze(new OwnershipAnalyzer(), body, [], probe, run);
+        var findings = f.F.Model.Analyze(new OwnershipCheckAnalyzer(), body, [.. f.F.Types, f.Blade, wrapped]);
 
-        Assert.Equal(expected, findings.SingleOrDefault()?.Number.Value);
+        if(moved)
+        {
+            var diagnostic = Assert.Single(findings);
+            Assert.Equal("MIST0227", diagnostic.Number.Value);
+            Assert.Equal(38, diagnostic.Position().Start.Column);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
     }
 
     /// <summary>
@@ -223,9 +240,9 @@ public sealed class OwnedProvenanceTests
         private readonly ClassType cash = HandBuiltModel.Class("Cash");
         private readonly Method nodeClone;
 
-        public Types(bool cloneDeclaresOwned = true)
+        public Types()
         {
-            var modifiers = new MemberModifiers { IsOwned = cloneDeclaresOwned };
+            var modifiers = new MemberModifiers { IsOwned = true };
             nodeClone = new Method("Clone", node, [], modifiers) { DeclaringType = node };
             node.MethodsList.Add(nodeClone);
             copy.MethodsList.Add(new Method("Clone", copy, [], modifiers) { DeclaringType = copy });
@@ -236,10 +253,6 @@ public sealed class OwnedProvenanceTests
             cash.CloneSource = money;
             cash.CloneSourceType = money;
         }
-
-        public HandBuiltModel Model { get; } = new();
-
-        public LocalVariable? Source { get; private set; }
 
         public CastExpression Cast(string conversion)
         {
@@ -261,10 +274,10 @@ public sealed class OwnedProvenanceTests
             return new CastOperator(copy, new Parameter("value", celsius), false, new MemberModifiers { IsStatic = true, IsOwned = owned }) { DeclaringType = celsius };
         }
 
-        public LocalReferenceExpression Operand(IMistType type)
+        public static LocalReferenceExpression Operand(IMistType type)
         {
-            Source = new LocalVariable("source", type) { Parameter = new Parameter("source", type) };
-            return new LocalReferenceExpression(HandBuiltModel.Node(), Source);
+            var source = new LocalVariable("source", type) { Parameter = new Parameter("source", type) };
+            return new LocalReferenceExpression(HandBuiltModel.Node(), source);
         }
     }
 }

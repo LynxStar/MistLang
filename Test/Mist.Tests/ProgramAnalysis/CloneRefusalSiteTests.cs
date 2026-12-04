@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -21,35 +22,35 @@ public sealed class CloneRefusalSiteTests
     private readonly List<MistType> declared = [];
 
     [Fact]
-    public void AnOwnedDestinationFedATypeWithNoCloneNamesTheSubclassAndFieldThatPreventDerivation()
+    public void AnUnavailableCloneNamesTheSubclassAndFieldThatPreventDerivation()
     {
         var animal = Class("Animal");
         Hold(animal, "Legs", int32);
         var cat = Class("Cat", animal);
         Hold(cat, "Friend", animal);
 
-        var diagnostic = Assert.Single(Run(animal, value => new LocalDeclarationStatement(new LocalVariable("mine", animal) { Ownership = OwnershipKind.Owned }, value)));
+        var diagnostic = Assert.Single(Clone(animal, 24));
 
-        Assert.Equal("MIST0264", diagnostic.Number.Value);
+        Assert.Equal("MIST0506", diagnostic.Number.Value);
         Assert.Equal(1, diagnostic.Position().Start.Line);
         Assert.Equal(25, diagnostic.Position().Start.Column);
         Assert.Equal(
-            "Cannot move this value into owned binding 'mine': parameter 'a' is not owned, so the caller may still hold its value; 'Animal' cannot be cloned: its subclass 'Cat' cannot be copied, because field 'Friend' of 'Cat' is not owned and holds 'Animal', which can change; declare the field's type owned, and the type that holds it, or give the type a 'Clone()' of its own. An owned destination takes only what nothing else holds: a construction, a clone, a call returning owned, a move from an owned binding, or a value of a type that cannot change.",
+            "Cannot clone this 'Animal': 'Animal' cannot be cloned: its subclass 'Cat' cannot be copied, because field 'Friend' of 'Cat' is not owned and holds 'Animal', which can change; declare the field's type owned, and the type that holds it, or give the type a 'Clone()' of its own.",
             diagnostic.Message);
     }
 
     [Fact]
-    public void AnOwnedDestinationFedATypeWhoseBaseDeclaresCloneNamesThatClone()
+    public void AnUnavailableCloneNamesTheBaseCloneThatPreventsDerivation()
     {
         var animal = Class("Animal");
         animal.MethodsList.Add(new Method("Clone", animal, [], DeclarationFragments.Public) { DeclaringType = animal });
         var dog = Class("Dog", animal);
         Hold(dog, "Name", int32);
 
-        var diagnostic = Assert.Single(Run(dog, value => new LocalDeclarationStatement(new LocalVariable("mine", dog) { Ownership = OwnershipKind.Owned }, value)));
+        var diagnostic = Assert.Single(Clone(dog, 24));
 
         Assert.Contains(
-            "; 'Dog' cannot be cloned: its base class 'Animal' declares 'Clone()', which copies every value as class 'Animal', and which 'Dog' cannot declare again. An owned destination",
+            "Cannot clone this 'Dog': 'Dog' cannot be cloned: its base class 'Animal' declares 'Clone()', which copies every value as class 'Animal', and which 'Dog' cannot declare again.",
             diagnostic.Message);
     }
 
@@ -61,14 +62,7 @@ public sealed class CloneRefusalSiteTests
         var box = Class("Box");
         Hold(box, "Value", DeclarationFragments.Parameter(box, box.Scope, "T"));
         var boxOfStyle = model.Interner.GetOrCreateConstructedType(box, [style]);
-        var clone = new Method("Clone", boxOfStyle, [], DeclarationFragments.Public with { IsReadonly = true }) { DeclaringType = box, IsDerivedClone = true };
-        box.MethodsList.Add(clone);
-        box.DerivedClone = clone;
-
-        var diagnostics = Run(boxOfStyle, value => new ExpressionStatement(new InvocationExpression(
-            HandBuiltModel.Node(40), new MemberAccessExpression(HandBuiltModel.Node(40), value, "Clone", boxOfStyle), [], boxOfStyle, clone, [])));
-
-        var diagnostic = Assert.Single(diagnostics);
+        var diagnostic = Assert.Single(Clone(boxOfStyle, 40));
         Assert.Equal("MIST0506", diagnostic.Number.Value);
         Assert.Equal(41, diagnostic.Position().Start.Column);
         Assert.Equal(
@@ -76,16 +70,14 @@ public sealed class CloneRefusalSiteTests
             diagnostic.Message);
     }
 
-    private IReadOnlyList<Diagnostic> Run(IMistType parameterType, Func<Expression, Statement> statement)
+    private IReadOnlyList<Diagnostic> Clone(IMistType type, int offset)
     {
-        var parameter = new Parameter("a", parameterType);
-        var source = new LocalReferenceExpression(HandBuiltModel.Node(24), new LocalVariable("a", parameterType) { Parameter = parameter });
-        var body = HandBuiltModel.Block(statement(source), new ReturnStatement(null, null));
-        var probe = Class("Probe");
-        var run = new Method("Run", model.Type("Void"), [parameter], default) { DeclaringType = probe, Body = body };
-        probe.MethodsList.Add(run);
+        model.Model.Clones = new CloneDerivation(declared);
+        var source = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("a", type));
+        var access = new MemberAccessExpression(HandBuiltModel.Node(offset), source, "Clone", ErrorType.Instance, member: new NotFoundResult());
+        var call = new InvocationExpression(HandBuiltModel.Node(offset), access, [], ErrorType.Instance, null, null);
 
-        return model.Analyze(new OwnershipAnalyzer(), body, declared, probe, run);
+        return model.Analyze(new OperatorAnalyzer(), HandBuiltModel.Block(new ExpressionStatement(call)), declared);
     }
 
     private ClassType Class(string name, MistType? baseType = null)

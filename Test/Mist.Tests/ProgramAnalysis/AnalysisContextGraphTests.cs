@@ -110,6 +110,23 @@ public sealed class AnalysisContextGraphTests
     }
 
     [Fact]
+    public void AnEnteredCompileResolvesASourceBodyToItsMember()
+    {
+        var model = new HandBuiltModel();
+        var assembly = model.Model.AddSelfAssembly("Probe", isLibrary: false);
+        var body = HandBuiltModel.Block();
+        var method = new Method("Main", model.Type("Void"), [], default) { Body = body };
+        assembly.CompilationUnits.Add(new CompilationUnit { SourcePath = "probe.mist", HasTopLevelStatements = true, TopLevelMethod = method });
+        var loose = new FlowGraphs();
+
+        using var scope = FlowGraphs.Enter(model.Model);
+
+        Assert.Same(method, FlowGraphs.Shared.MemberOf(body));
+        Assert.Null(FlowGraphs.Shared.MemberOf(HandBuiltModel.Block()));
+        Assert.Null(loose.MemberOf(body));
+    }
+
+    [Fact]
     public void NestedBodiesShareTheGraphsThatIntroduceTheirParametersEvenWhenRequestedFirst()
     {
         var model = new HandBuiltModel();

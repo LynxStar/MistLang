@@ -24,8 +24,7 @@ internal static class ClosedContainment
     {
         var owners = context.Types.ToHashSet(ReferenceEqualityComparer.Instance);
         var closings = context.Model.TypeClosings.Where(closing => owners.Contains(closing.Definition));
-        var methodArguments = context.Model.ConstructorConstraintClosures;
-        foreach(var (node, violation) in FindViolations(closings, context.Model.TypeInterner, methodArguments.Closings.Concat(methodArguments.OpenClosings)))
+        foreach(var (node, violation) in FindViolations(closings, context.Model.TypeInterner, context.Model.MemberClosings))
         {
             context.Report(
                 ProgramAnalysisDiagnostics.FieldDisciplineContainment, node, [],
@@ -35,21 +34,21 @@ internal static class ClosedContainment
     }
 
     internal static IEnumerable<(SyntaxNode Node, Violation Violation)> FindViolations(
-        IEnumerable<TypeClosing> closings, TypeInterner interner, IEnumerable<TypeArgumentClosing>? methodArguments = null)
+        IEnumerable<TypeClosing> closings, TypeInterner interner, IEnumerable<MemberClosing>? memberClosings = null)
     {
         var judged = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
         var reported = new HashSet<(string Container, string Slot)>();
-        var written = new List<StorageClosing>();
+        var written = new List<ScopedTypeUse>();
 
         foreach(var closing in closings)
         {
             if(closing.Resolve(interner) is { } type)
             {
-                written.Add(new StorageClosing(type, closing.Node, closing.BoundIn));
+                written.Add(new ScopedTypeUse(type, closing.Node, closing.BoundIn));
             }
         }
 
-        var substituted = MethodStorageClosings.Expand(written, methodArguments ?? [], interner);
+        var substituted = MemberTypeClosings.Expand(written, (memberClosings ?? []).Where(closing => !closing.HasAdaptedStorage), interner);
         foreach(var (type, node, _) in written.Concat(substituted))
         {
             if(!judged.Add(type))

@@ -72,7 +72,7 @@ internal static class MemberBinder
             {
                 BodyBinder.BindAccessors(
                     property.Getter, property.Setter, property.Type, [],
-                    property.Modifiers.IsStatic, property, block.Scope, context);
+                    property.Modifiers.IsStatic, property, property.Scope ?? block.Scope, context);
                 context.StorageWrites.MarkComplete(property);
             }
         }
@@ -99,7 +99,7 @@ internal static class MemberBinder
             foreach(var field in concreteType.FieldsList)
             {
                 field.Initializer = AtSlot(
-                    OwnedProvenance.IsOwned(field), BodyBinder.BindInitializer(field.Initializer, field.Type, memberType.Scope, context), context);
+                    OwnedProvenance.IsOwned(field), BodyBinder.BindInitializer(field.Initializer, field.Type, field.Scope ?? memberType.Scope, context), context);
                 context.StorageWrites.MarkComplete(field);
             }
 
@@ -109,7 +109,7 @@ internal static class MemberBinder
         foreach(var property in memberType.PropertiesList)
         {
             property.Initializer = AtSlot(
-                OwnedProvenance.IsOwned(property), BodyBinder.BindInitializer(property.Initializer, property.Type, memberType.Scope, context), context);
+                OwnedProvenance.IsOwned(property), BodyBinder.BindInitializer(property.Initializer, property.Type, property.Scope ?? memberType.Scope, context), context);
         }
     }
 
@@ -168,7 +168,7 @@ internal static class MemberBinder
         {
             BodyBinder.BindAccessors(
                 property.Getter, property.Setter, property.Type, [],
-                property.Modifiers.IsStatic, property, memberType.Scope, context);
+                property.Modifiers.IsStatic, property, property.Scope ?? memberType.Scope, context);
             context.StorageWrites.MarkComplete(property);
         }
 
@@ -176,7 +176,7 @@ internal static class MemberBinder
         {
             BodyBinder.BindAccessors(
                 indexer.Getter, indexer.Setter, indexer.Type, indexer.ParametersList,
-                indexer.Modifiers.IsStatic, owningProperty: null, memberType.Scope, context);
+                indexer.Modifiers.IsStatic, owningProperty: null, indexer.Scope ?? memberType.Scope, context);
             context.StorageWrites.MarkComplete(indexer);
         }
     }

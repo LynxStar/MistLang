@@ -34,7 +34,7 @@ public sealed class AdaptedContainmentDecisionTests
             new(result, [parameter], null, HandBuiltModel.Node(), method.Scope),
             new(result, [payload], null, site, BoundIn: null),
         ];
-        var call = new TypeArgumentClosing(parameter, resource, site, closing, HasAdaptedStorage: true);
+        var call = new MemberClosing(method.Scope, closing, site, HasAdaptedStorage: true);
 
         var findings = ClosedContainment.FindViolations(uses, new TypeInterner(), [call]);
 

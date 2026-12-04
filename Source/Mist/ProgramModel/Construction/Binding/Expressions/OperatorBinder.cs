@@ -423,6 +423,7 @@ internal static partial class OperatorBinder
                     if(called is [var chosen])
                     {
                         chosen.Operator.IsCalled = true;
+                        context.ProgramModel.ConstructorConstraintClosures.RecordMember(chosen.Operator.Scope, chosen.Closing, node, ctx.Scope);
                         operand = ImplicitConversions.At(operand, chosen.Parameter, context.ProgramModel.TypeInterner);
                     }
 
@@ -510,7 +511,7 @@ internal static partial class OperatorBinder
             choice = choice with { Type = numeric };
         }
 
-        if(selected is { Declaration.TypeParametersList.Count: > 0 })
+        if(selected is not null)
         {
             var arguments = selected.Declaration.TypeParametersList.Select(parameter => selected.Closing.Apply(parameter, interner)).ToArray();
             context.ProgramModel.GenericCalls.Record(selected.Declaration, arguments);
@@ -597,7 +598,7 @@ internal static partial class OperatorBinder
         UnaryNode node, UnaryOperatorKind op, Expression operand, IMistType? type, OperatorChoice choice, BindingContext ctx, BuilderContext context)
     {
         var selected = choice.Selected;
-        if(selected is { Declaration.TypeParametersList.Count: > 0 })
+        if(selected is not null)
         {
             var arguments = selected.Declaration.TypeParametersList.Select(parameter => selected.Closing.Apply(parameter, context.ProgramModel.TypeInterner)).ToArray();
             context.ProgramModel.GenericCalls.Record(selected.Declaration, arguments);

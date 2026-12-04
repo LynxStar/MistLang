@@ -572,7 +572,7 @@ public sealed class ClosedContainmentDecisionTests
         var resource = HandBuiltModel.Class("Resource");
         resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
         var at = HandBuiltModel.Node();
-        TypeArgumentClosing[] calls =
+        MemberClosing[] calls =
         [
             Call(stored, forwarded, HandBuiltModel.Node(), new BodyScope(forward.Scope)),
             Call(forwarded, resource, at),
@@ -597,10 +597,10 @@ public sealed class ClosedContainmentDecisionTests
         var resource = HandBuiltModel.Class("Resource");
         resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
         var at = HandBuiltModel.Node();
-        TypeArgumentClosing[] calls =
+        MemberClosing[] calls =
         [
-            new(first, second, HandBuiltModel.Node(), TypeSubstitution.ForMethod(method, [second, third, third]), method.Scope),
-            new(first, plain, at, TypeSubstitution.ForMethod(method, [plain, plain, resource])),
+            new(method.Scope, TypeSubstitution.ForMethod(method, [second, third, third]), HandBuiltModel.Node(), method.Scope),
+            new(method.Scope, TypeSubstitution.ForMethod(method, [plain, plain, resource]), at),
         ];
 
         var finding = Assert.Single(ClosedContainment.FindViolations([use], new TypeInterner(), calls));
@@ -619,7 +619,7 @@ public sealed class ClosedContainmentDecisionTests
         _ = DeclarationFragments.Parameter(wrapper, wrapper.Scope, "T");
         var plain = HandBuiltModel.Struct("Int32");
         var use = new TypeClosing(container, [parameter], null, HandBuiltModel.Node(), method.Scope);
-        TypeArgumentClosing[] calls =
+        MemberClosing[] calls =
         [
             Call(parameter, new ConstructedType(wrapper, [parameter]), HandBuiltModel.Node(), method.Scope),
             Call(parameter, plain, HandBuiltModel.Node()),
@@ -643,9 +643,9 @@ public sealed class ClosedContainmentDecisionTests
         return (method, parameter);
     }
 
-    private static TypeArgumentClosing Call(TypeParameter parameter, IMistType argument, Storm.Runtime.SyntaxNode node, Scope? boundIn = null)
+    private static MemberClosing Call(TypeParameter parameter, IMistType argument, Storm.Runtime.SyntaxNode node, Scope? boundIn = null)
     {
-        return new TypeArgumentClosing(parameter, argument, node, TypeSubstitution.ForParameters([parameter], [argument]), boundIn);
+        return new MemberClosing(parameter.DeclaringMethod!.Scope, TypeSubstitution.ForParameters([parameter], [argument]), node, boundIn);
     }
 
     private static IEnumerable<ClosedContainment.Violation> ForwardThroughUnionRecursion(IMistType firstArgument, IMistType secondArgument, IMistType thirdArgument)

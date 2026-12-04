@@ -28,16 +28,15 @@ public sealed class OwnershipReportThisTests
     }
 
     [Fact]
-    public void AUseOfThisRefusedInAMemberThatWritesNoLevelIsThisTierInsufficientWithNoLevelToName()
+    public void AUseOfThisRefusedInAMemberThatWritesNoLevelNamesTheEffectiveTier()
     {
         var self = new ThisExpression(HandBuiltModel.Node(9), r.Gauge);
         var refusal = new Refusal(Use(BodyView.ThisPlace, UseAction.Borrow, self, Holder.Frozen, made: new Parameter("p", r.Gauge)), Holder: Holder.Frozen);
         var unwritten = new Method("Tune", r.Gauge, [], default) { DeclaringType = r.Gauge };
 
-        Assert.Contains(nameof(D.ThisTierInsufficient), Assert.Throws<NotSupportedException>(() => Single(refusal, r.View())).Message, StringComparison.Ordinal);
-        Assert.Contains(
-            nameof(D.ThisTierInsufficient),
-            Assert.Throws<NotSupportedException>(() => OwnershipReports.Of(new FlowStep(FlowStepKind.Evaluate, self), new StepRefusals([refusal], []), r.View(), unwritten)).Message,
-            StringComparison.Ordinal);
+        var found = Assert.Single(OwnershipReports.Of(new FlowStep(FlowStepKind.Evaluate, self), new StepRefusals([refusal], []), r.View(), unwritten));
+
+        Assert.Equal("MIST0618", found.Descriptor.Number.Value);
+        Assert.Equal(["borrow", "this", "'Tune'", "frozen", "borrowed"], Args(found));
     }
 }

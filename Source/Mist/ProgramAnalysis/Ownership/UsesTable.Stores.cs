@@ -32,7 +32,7 @@ internal static partial class UsesTable
             Row.For<ResultPropagationExpression>(
                 (node, view) => view.IsOwnedValue(node.Type) ? Operand(node.Operand, view) with { First = [] } : Stands.Copy,
                 (node, _, view) => Testing(view, node.Operand)),
-            Row.For<ResultConstructionExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering([node.Payload], _ => null, UseAction.Move, [], view)),
+            Row.For<ResultConstructionExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering([node.Payload], _ => null, UseAction.Move, [], view, "in a result")),
             Row.For<CoalesceExpression>(
                 (node, view) => Either([Operand(node.Left, view) with { First = [] }, Operand(node.Right, view)]),
                 (node, _, view) => Testing(view, node.Left)),
@@ -40,16 +40,16 @@ internal static partial class UsesTable
             Row.For<SwitchArm>(Surviving, (node, step, view) => step.Kind == FlowStepKind.Run ? Arming(node, view) : []),
             Row.For<TupleLiteralExpression>(
                 Yielded,
-                (node, _, view) => Gathering(node.Elements, index => SharedElement(node, index, view) is { } element ? (RowReason.Shared, element) : null, UseAction.Move, YieldedBy(node, view), view)),
-            Row.For<ArrayLiteralExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Elements, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view)),
-            Row.For<AnonymousObjectExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Values, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view)),
+                (node, _, view) => Gathering(node.Elements, index => SharedElement(node, index, view) is { } element ? (RowReason.Shared, element) : null, UseAction.Move, YieldedBy(node, view), view, "in a tuple")),
+            Row.For<ArrayLiteralExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Elements, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an array")),
+            Row.For<AnonymousObjectExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Values, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an anonymous object")),
             Row.For<DefaultExpression>(Yielded, (node, _, view) => Gathering([], _ => null, UseAction.Move, YieldedBy(node, view), view)),
             Row.For<InterpolatedStringExpression>(
                 (_, _) => Stands.Copy,
                 (node, _, view) => [.. node.Parts.OfType<InterpolatedStringHole>().SelectMany(hole => Of(new FlowStep(FlowStepKind.Evaluate, hole), view))]),
             Row.For<InterpolatedStringHole>(
                 (_, _) => Stands.Copy,
-                (node, _, view) => Gathering([node.Expression], _ => (RowReason.ClrMemberOnOwnedValue, null), UseAction.Read, [], view)),
+                (node, _, view) => Gathering([node.Expression], _ => (RowReason.ClrMemberOnOwnedValue, ImplicitClrUse.Formatting), UseAction.Read, [], view)),
             Row.Inert<InterpolatedStringText>(Stands.Copy),
         ];
     }
@@ -75,7 +75,7 @@ internal static partial class UsesTable
             && Shares(Operand(node.Elements[index], view), node.Elements[index], tuple.ElementTypes[index], view) ? tuple.ElementTypes[index] : null;
     }
 
-    private static ImmutableArray<Call> Gathering(IReadOnlyList<Expression> values, Func<int, (RowReason Reason, object? Subject)?> refuses, UseAction action, ImmutableArray<Place> starts, BodyView view)
+    private static ImmutableArray<Call> Gathering(IReadOnlyList<Expression> values, Func<int, (RowReason Reason, object? Subject)?> refuses, UseAction action, ImmutableArray<Place> starts, BodyView view, string? destination = null)
     {
         var taken = new List<Stands>();
         var uses = new List<Use>();
@@ -87,12 +87,12 @@ internal static partial class UsesTable
 
             if(HandsOwned(value, values[index], view) && refuses(index) is { } reason)
             {
-                refused.Add(new RowRefusal(reason.Reason, values[index], reason.Subject));
+                refused.Add(new RowRefusal(reason.Reason, values[index], reason.Subject, reason.Subject is ImplicitClrUse ? Operands.Unwrapped(values[index]).Type : null));
                 continue;
             }
 
             taken.Add(value);
-            uses.AddRange(Takes.By(value, action, values[index], view));
+            uses.AddRange(destination is null ? Takes.By(value, action, values[index], view) : MoveTo(value, values[index], view, "store", destination));
         }
 
         return Running(taken, new Call { Uses = [.. uses], Starts = starts, Refused = [.. refused] });
@@ -171,7 +171,19 @@ internal static partial class UsesTable
             ? Takes.Location(slot, UseAction.Write, target, view)
             : [.. Takes.Location(slot, UseAction.Replace, target, view), .. slot.Places.IsEmpty ? [] : DropReads(target.Type, at, view)];
 
-        return Running([slot, value], new Call { Uses = [.. Takes.By(value, UseAction.Move, from, view), .. stores] });
+        return Running([slot, value], new Call { Uses = [.. MoveTo(value, from, view, "store", StorageName(target, "in the target of this assignment")), .. stores] });
+    }
+
+    private static string StorageName(Expression target, string unnamed)
+    {
+        return target switch
+        {
+            LocalReferenceExpression named => $"in '{named.Local.Name}'",
+            FieldReferenceExpression named => $"in '{named.Field.Name}'",
+            BackingFieldReferenceExpression named => $"in '{named.Property.Name}'",
+            MemberAccessExpression { Member: FieldResult named } => $"in '{named.Field.Name}'",
+            _ => unnamed,
+        };
     }
 
     private static object? Destination(Expression target)
@@ -253,7 +265,7 @@ internal static partial class UsesTable
 
         return Running(
             [value, Operand(node.Slot, view)],
-            new Call { Uses = [.. Takes.By(value, UseAction.Move, node.Value, view), .. Exchanged(node.Slot, view)], Starts = old });
+            new Call { Uses = [.. MoveTo(value, node.Value, view, "store", StorageName(node.Slot, "in the slot of this exchange")), .. Exchanged(node.Slot, view)], Starts = old });
     }
 
     private static ImmutableArray<Use> Exchanged(Expression location, BodyView view)

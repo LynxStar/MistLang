@@ -54,4 +54,14 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("kind", SlotKind.Enum), new Slot("name", SlotKind.Name), new Slot("parameter", SlotKind.Name), new Slot("member", SlotKind.Name)],
         Related: [DiagnosticNumber.Mint("MIST0509")]);
+
+    public static readonly MistDiagnostic ImplicitClrUseOnOwnedValue = new(
+        DiagnosticNumber.Mint("MIST0619"),
+        Title: "Implicit foreign use of owned value",
+        Template: "Cannot use {operation} on {value}, an owned value of type '{type}': the .NET operation may keep a reference to it.",
+        Description: "String interpolation and a target-supplied list pattern can operate on a value through .NET without naming a member in Mist. Use a copyable value or read the data you need through members that can operate on the owned value.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("operation", SlotKind.Enum), new Slot("value", SlotKind.Name), new Slot("type", SlotKind.Type)]);
 }

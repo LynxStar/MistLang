@@ -186,7 +186,7 @@ internal static partial class UsesTable
         }
 
         return OwnedTypes.IsOwnedType(field.Type, view.Clones)
-            ? Takes.After([value], new Call { Uses = [.. Takes.By(value, UseAction.Move, node.Value, view), .. Takes.Location(slot, UseAction.Replace, node, view)] })
+            ? Takes.After([value], new Call { Uses = [.. MoveTo(value, node.Value, view, "store", $"in '{field.Name}'"), .. Takes.Location(slot, UseAction.Replace, node, view)] })
             : [new Call { Refused = [new RowRefusal(RowReason.Shared, node.Value, field)] }];
     }
 
@@ -269,7 +269,7 @@ internal static partial class UsesTable
 
         var moves = OwnedTypes.IsValue(OwnedTypes.Unwrapped(operand.Type)) && !stands.Places.Any(place => IsLeaseName(place, view));
         var copy = moves
-            ? new Call { Uses = Takes.By(stands, UseAction.Move, operand, view), Starts = [new Place(node)] }
+            ? new Call { Uses = MoveTo(stands, operand, view, "store", "in the result of this conversion"), Starts = [new Place(node)] }
             : Copying(stands, operand, called.ClonesThrough ?? CloneOf(operand.Type), node, view);
 
         return Takes.After([stands], [.. test, copy]);

@@ -137,14 +137,14 @@ internal static partial class UsesTable
 
         if(Lends(view.HolderOf(place)) is not { } grant || HoldsItsCopy(local, place, view))
         {
-            return Takes.After([value], new Call { Uses = Takes.By(value, UseAction.Move, from, view), Starts = [place] });
+            return Takes.After([value], new Call { Uses = MoveTo(value, from, view, "store", $"in '{local.Name}'"), Starts = [place] });
         }
 
         var unowned = value.As != StandsAs.Nothing && (value.As != StandsAs.Places || value.Places.Any(lender => !IsHeldByAName(lender)));
 
         return unowned && !HeldInPlace(local.Type)
             ? [RefusedAt(RowReason.LeaseOfUnownedValue, from, local, place)]
-            : Takes.After([value], new Call { Uses = Takes.By(value, grant, from, view, local), Starts = [place] });
+            : Takes.After([value], new Call { Uses = For(Takes.By(value, grant, from, view, local), local), Starts = [place] });
     }
 
     private static ImmutableArray<Call> Deconstructing(TupleDeconstructionStatement node, FlowStep step, BodyView view)
@@ -171,7 +171,7 @@ internal static partial class UsesTable
 
             if(moves)
             {
-                calls.Add(new Call { Uses = Takes.By(tuple, UseAction.Move, node.Initializer, view) });
+                calls.Add(new Call { Uses = MoveTo(tuple, node.Initializer, view, "store", "in the deconstructed bindings") });
             }
         }
 
@@ -206,7 +206,7 @@ internal static partial class UsesTable
         var call = result.IsRef && LenderOf(returned, view) is { } lender ? RefusedAt(RowReason.PendingTaskEscapes, returned, lender)
             : result.IsRef && NamesOwnedLocation(value, returned, view) ? RefusedAt(RowReason.OwnedLocationAliasedByRef, returned, result.Type)
             : owned && result.Type is { } target and not ErrorType && !OwnedTypes.IsOwnedType(target, view.Clones) ? RefusedAt(RowReason.Shared, returned, target)
-            : new Call { Uses = result.IsRef ? [] : Takes.By(value, UseAction.Move, returned, view) };
+            : new Call { Uses = result.IsRef ? [] : MoveTo(value, returned, view, "return", "from this member") };
 
         return Takes.After([value], call);
     }

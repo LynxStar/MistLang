@@ -106,11 +106,12 @@ public sealed class OwnershipRowReportsTests
     {
         var self = new ThisExpression(HandBuiltModel.Node(31), r.Gauge);
         var lifted = new AsyncExpression(HandBuiltModel.Node(32), self, r.Gauge, true);
-        r.Takes(lifted, self);
-        var found = Single(new RowRefusal(RowReason.Captured, self, BodyView.ThisRoot), r.View());
+        var row = new RowRefusal(RowReason.Captured, self, BodyView.ThisRoot);
+        var found = Assert.Single(OwnershipReports.Of(new FlowStep(FlowStepKind.Evaluate, lifted), new StepRefusals([], [row]), r.View()));
 
+        Assert.Equal("MIST0269", found.Descriptor.Number.Value);
         Assert.Same(self.Node, found.At);
-        Assert.Equal(["borrowed", "this", "async operand"], Args(found)[..3]);
+        Assert.Equal(["borrowed", "this", "async operand", "an async task may use an enclosing owned value only as a lease argument, which it holds until it is awaited"], Args(found));
     }
 
     [Fact]
@@ -129,7 +130,7 @@ public sealed class OwnershipRowReportsTests
 
         r.Takes(lambda, gRef);
 
-        Pinned(() => Single(new RowRefusal(RowReason.Captured, gRef), r.View()), nameof(D.CapturedBinding));
+        Pinned(() => Single(new RowRefusal(RowReason.Captured, lambda), r.View()), nameof(D.CapturedBinding));
     }
 
     [Fact]
@@ -236,11 +237,11 @@ public sealed class OwnershipRowReportsTests
     [Fact]
     public void ADotNetMemberOnAnOwnedValueNamesTheMemberAndTheValue()
     {
-        var found = Single(new RowRefusal(RowReason.ClrMemberOnOwnedValue, gRef, Member("ToText")), r.View());
+        var found = Single(new RowRefusal(RowReason.ClrMemberOnOwnedValue, gRef, Member("ToText"), r.Gauge), r.View());
 
         Assert.Same(D.ClrMemberOnOwnedValue, found.Descriptor);
         Assert.Same(gRef.Node, found.At);
-        Assert.Equal(["ToText", "'g'", "Gauge"], Args(found)[..3]);
+        Assert.Equal(["ToText", "'g'", "Gauge", "Declare the member on the owned type, or read the fields you need and pass those to .NET."], Args(found));
         Pinned(() => Single(new RowRefusal(RowReason.ClrMemberOnOwnedValue, gRef), r.View()), nameof(D.ClrMemberOnOwnedValue));
     }
 
@@ -262,11 +263,15 @@ public sealed class OwnershipRowReportsTests
     {
         var make = new Method("Make", r.Engine, [], default);
         var loop = HandBuiltModel.Block();
-        var found = Single(new RowRefusal(RowReason.ClrResultUnproven, gRef, make), r.View());
+        var found = Single(new RowRefusal(RowReason.ClrResultUnproven, gRef, make, r.Gauge), r.View());
 
         Assert.Same(D.ClrResultUnproven, found.Descriptor);
         Assert.Equal(["Make", "Gauge"], Args(found));
-        Assert.Equal(["Make", "Engine"], Args(Single(new RowRefusal(RowReason.ClrResultUnproven, loop, make), r.View())));
+        var current = new Property("Current", r.Gauge, default);
+        var projected = Single(new RowRefusal(RowReason.ClrResultUnproven, loop, current, r.Engine), r.View());
+
+        Assert.Equal("MIST0597", projected.Descriptor.Number.Value);
+        Assert.Equal(["Current", "Engine"], Args(projected));
         Pinned(() => Single(new RowRefusal(RowReason.ClrResultUnproven, gRef), r.View()), nameof(D.ClrResultUnproven));
     }
 

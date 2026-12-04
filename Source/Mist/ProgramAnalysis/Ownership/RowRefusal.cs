@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 
 namespace Mist.ProgramAnalysis.Ownership;
@@ -7,7 +8,14 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// are never consulted (ownership-v3 design, "Reports"). <see cref="Subject"/> is the one thing its report names
 /// that <see cref="At"/> and what takes it do not: the destination, the member, the lender or the captured name.
 /// </summary>
-internal readonly record struct RowRefusal(RowReason Reason, object At, object? Subject = null);
+internal readonly record struct RowRefusal(RowReason Reason, object At, object? Subject = null, IMistType? ValueType = null);
+
+internal enum ImplicitClrUse
+{
+    Formatting,
+
+    ListPattern,
+}
 
 internal readonly record struct Passed(object? Member, Parameter Parameter);
 

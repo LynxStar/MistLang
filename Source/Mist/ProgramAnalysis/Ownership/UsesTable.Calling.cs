@@ -76,7 +76,7 @@ internal static partial class UsesTable
 
         if(yielded is { } owned && ForeignMembers.Is(member) && !ForeignMembers.SuppliesContract(member as Method) && !ClrBoundary.OwnsResult(member, owned.Type, view.Clones))
         {
-            refused.Add(new RowRefusal(RowReason.ClrResultUnproven, at, member));
+            refused.Add(new RowRefusal(RowReason.ClrResultUnproven, at, member, owned.Type));
         }
 
         return Takes.After(operands, new Call
@@ -184,7 +184,7 @@ internal static partial class UsesTable
         var level = Consumes(member, receiver.Type) ? ThisTier.Owned : signature.Level;
 
         return level == ThisTier.None
-            ? Refuse(ForeignMembers.Is(member) ? RowReason.ClrMemberOnOwnedValue : RowReason.Shared, receiver.At, member)
+            ? ([], new RowRefusal(ForeignMembers.Is(member) ? RowReason.ClrMemberOnOwnedValue : RowReason.Shared, receiver.At, member, receiver.Type))
             : (For(Takes.By(stands, OwnershipTable.Receiver(level), receiver.At, view, role: UseRole.Receiver), member), null);
     }
 
@@ -260,6 +260,11 @@ internal static partial class UsesTable
     private static (ImmutableArray<Use> Uses, RowRefusal? Refused) Refuse(RowReason reason, object at, object? subject)
     {
         return ([], new RowRefusal(reason, at, subject));
+    }
+
+    private static ImmutableArray<Use> MoveTo(Stands source, Expression from, BodyView view, string action, string destination)
+    {
+        return For(Takes.By(source, UseAction.Move, from, view), new MoveDestination(action, destination));
     }
 
     private static ImmutableArray<Use> For(ImmutableArray<Use> uses, object? made)

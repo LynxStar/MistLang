@@ -33,4 +33,34 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("member", SlotKind.Name), new Slot("place", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic HolderTierInsufficient = new(
+        DiagnosticNumber.Mint("MIST0616"),
+        Title: "Insufficient access for ownership operation",
+        Template: "Cannot {action} '{place}' with {available} access: this operation needs at least {required} access.",
+        Description: "An ownership operation needs more access than this holder provides. Use an operation the current tier allows, or obtain a tier that allows the operation.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("action", SlotKind.Enum), new Slot("place", SlotKind.Name), new Slot("available", SlotKind.Enum), new Slot("required", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic IncompatibleLocalLend = new(
+        DiagnosticNumber.Mint("MIST0617"),
+        Title: "Incompatible lend to a binding",
+        Template: "Cannot lend {available} '{place}' to binding '{binding}': this lend needs at least {required} access.",
+        Description: "A lease binding is initialized from a value whose holder provides too little access for the lend. Lend from a holder with sufficient access, or use a weaker lend.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("available", SlotKind.Enum), new Slot("place", SlotKind.Name), new Slot("required", SlotKind.Enum), new Slot("binding", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic EffectiveThisTierInsufficient = new(
+        DiagnosticNumber.Mint("MIST0618"),
+        Title: "Insufficient receiver access in a body",
+        Template: "Cannot {action} '{place}' in {scope}: this body holds 'this' at {available}, and the operation needs at least {required} access.",
+        Description: "The effective receiver tier of this body is lower than the tier the operation needs. Use an operation that the receiver tier allows, or use a member that can hold the receiver at a sufficient tier.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("action", SlotKind.Enum), new Slot("place", SlotKind.Name), new Slot("scope", SlotKind.Name), new Slot("available", SlotKind.Enum), new Slot("required", SlotKind.Enum)]);
 }

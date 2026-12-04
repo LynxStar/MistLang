@@ -1,4 +1,6 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -14,12 +16,26 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
     public void Analyze(AnalysisContext context)
     {
         var statementLevel = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var readonlyReturns = new HashSet<ReturnStatement>(ReferenceEqualityComparer.Instance);
+        foreach(var root in context.Bodies)
+        {
+            if(root.Member is Method { Modifiers.ReturnsReadonlyRef: true }
+                or Property { Modifiers.ReturnsReadonlyRef: true }
+                or Indexer { Modifiers.ReturnsReadonlyRef: true })
+            {
+                readonlyReturns.UnionWith(BodyWalker.RefReturns(root.Root));
+            }
+        }
 
         foreach(var node in context.Nodes)
         {
             if(node is ExpressionStatement { Expression: AssignmentExpression { IsCoalescing: true } assignment })
             {
                 _ = statementLevel.Add(assignment);
+            }
+            else if(node is LocalFunctionStatement { Function.Modifiers.ReturnsReadonlyRef: true } function)
+            {
+                readonlyReturns.UnionWith(BodyWalker.RefReturns(function.Body));
             }
         }
 
@@ -36,7 +52,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     break;
 
                 case AssignmentExpression { Target: LocalReferenceExpression target } assignment
-                    when PositionDecision.Reassignment(target.Local) is { } reassigned:
+                    when PositionDecision.Reassignment(target.Local, context.MemberOf(target), context.Model.Clones) is { } reassigned:
                     ReportReadonly(context, reassigned, assignment.Node, target, "reassigned");
                     break;
 
@@ -50,7 +66,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     break;
 
                 case CompoundAssignmentExpression { Target: LocalReferenceExpression target } compound
-                    when PositionDecision.Reassignment(target.Local) is { } reassigned:
+                    when PositionDecision.Reassignment(target.Local, context.MemberOf(target), context.Model.Clones) is { } reassigned:
                     ReportReadonly(context, reassigned, compound.Node, target, "reassigned");
                     break;
 
@@ -71,8 +87,8 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     JudgeReference(context, aliased, $"bound to ref local '{local.Name}'", writable: !local.IsReadonly);
                     break;
 
-                case ReturnStatement { IsRef: true, Value: { } returned }:
-                    JudgeReference(context, returned, "returned by ref", writable: true);
+                case ReturnStatement { IsRef: true, Value: { } value } returned:
+                    JudgeReference(context, value, "returned by ref", writable: !readonlyReturns.Contains(returned));
                     break;
 
                 case InvocationExpression { Parameters: { } parameters } call:
@@ -118,7 +134,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
         if(written is LocalReferenceExpression target)
         {
-            if(PositionDecision.Reassignment(target.Local) is { } reassigned)
+            if(PositionDecision.Reassignment(target.Local, context.MemberOf(exchange), context.Model.Clones) is { } reassigned)
             {
                 ReportReadonly(context, reassigned, written.Node, target, action);
             }
@@ -137,7 +153,24 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
             {
                 JudgeReference(context, arguments[i], position, writable: PositionDecision.WritableArgument(parameters[i].Modifier) is not null);
             }
+            else if(LendingConvention.ByLocation(parameters[i]))
+            {
+                JudgeLocationLend(context, arguments[i]);
+            }
         }
+    }
+
+    private static void JudgeLocationLend(AnalysisContext context, Expression source)
+    {
+        var member = context.MemberOf(source);
+        var clones = context.Model.Clones;
+        if(Operands.Unwrapped(source) is LocalReferenceExpression { Local: var self } && ReferenceEquals(self, PositionDecision.ExtensionReceiver(member))
+            && OwnedTypes.IsValue(Requirement.Unrefined(self.Type)) && OwnedTypes.IsOwnedType(self.Type, clones))
+        {
+            return;
+        }
+
+        ReadonlyStorage.Of(source, member, clones)?.Report(context, "lent by location");
     }
 
     private static void JudgeReference(AnalysisContext context, Expression source, string position, bool writable)
@@ -146,13 +179,9 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         {
             context.Report(ProgramAnalysisDiagnostics.ReferenceToNonLocation, source.Node, [source], new NameValue(what), new EnumValue(position));
         }
-        else if(writable && PositionDecision.ReadonlyReference(source) is { } through)
+        else if(writable)
         {
-            context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, source.Node, [source], new NameValue(through), new EnumValue(position));
-        }
-        else if(writable && source is LocalReferenceExpression { Local.IsRef: false } bound && PositionDecision.Reassignment(bound.Local) is { } reassigned)
-        {
-            ReportReadonly(context, reassigned, source.Node, bound, position);
+            ReadonlyStorage.Of(source, context.MemberOf(source), context.Model.Clones)?.Report(context, position);
         }
     }
 
@@ -160,7 +189,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
     {
         context.Report(
             descriptor, at, [target],
-            new EnumValue(PositionDecision.ReadonlyKind(target.Local)!), new NameValue(target.Local.Name), new EnumValue(action));
+            new EnumValue(PositionDecision.ReadonlyKind(target.Local, context.MemberOf(target), context.Model.Clones)!), new NameValue(target.Local.Name), new EnumValue(action));
     }
 
     private static void JudgeCaptures(

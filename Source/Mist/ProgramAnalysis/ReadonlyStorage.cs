@@ -32,13 +32,13 @@ internal sealed record ReadonlyHit(MistDiagnostic Descriptor, Expression At, str
 
 internal static class ReadonlyStorage
 {
-    public static ReadonlyHit? Of(Expression location, object? member, CloneDerivation clones, bool leaseRoots = false)
+    public static ReadonlyHit? Of(Expression location, object? member, CloneDerivation clones)
     {
         var current = Operands.Unwrapped(location);
 
         while(true)
         {
-            if(Hit(current, member, clones, leaseRoots) is { } hit)
+            if(Hit(current, member, clones) is { } hit)
             {
                 return hit;
             }
@@ -54,18 +54,16 @@ internal static class ReadonlyStorage
         }
     }
 
-    private static ReadonlyHit? Hit(Expression current, object? member, CloneDerivation clones, bool leaseRoots)
+    private static ReadonlyHit? Hit(Expression current, object? member, CloneDerivation clones)
     {
         if(PositionDecision.ReadonlyReference(current) is { } through)
         {
-            return leaseRoots && current is LocalReferenceExpression { Local: var lease } && OwnedTypes.IsOwnedValue(lease.Type, clones)
-                ? null
-                : new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, current, through, null);
+            return new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, current, through, null);
         }
 
         return current switch
         {
-            LocalReferenceExpression { Local: { IsRef: false } local } when PositionDecision.ReadonlyKind(local) is { } kind
+            LocalReferenceExpression { Local: { IsRef: false } local } when PositionDecision.ReadonlyKind(local, member, clones) is { } kind
                 => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyVariableReassigned, current, local.Name, kind),
             ThisExpression when !OwnedTypes.IsValue(Requirement.Unrefined(current.Type))
                 => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyVariableReassigned, current, "this", "receiver"),

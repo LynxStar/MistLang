@@ -128,18 +128,23 @@ public sealed class FrameEscapeSiteTests
     [Theory]
     [InlineData("local", "local 'x'")]
     [InlineData("alias-of-a-local", "local 'x'")]
+    [InlineData("readonly-alias-of-a-local", "local 'x'")]
+    [InlineData("tuple-element", "local 'pair'")]
     [InlineData("value-parameter", "parameter 'p'")]
     [InlineData("element-of-stack-memory", "stackalloc memory")]
     public void AReferenceReturnedToFrameStorageIsRefusedAtTheReturnedValue(string shape, string origin)
     {
         var x = Local("x", f.Integer);
-        var alias = Local("alias", f.Integer, isRef: true);
+        var alias = new LocalVariable("alias", f.Integer) { IsRef = true, IsReadonly = shape == "readonly-alias-of-a-local" };
+        var tuple = new TupleType([f.Integer, f.Integer]);
+        var pair = new LocalVariable("pair", tuple);
         var st = Local("st", f.Span);
         var body = shape switch
         {
             "local" => HandBuiltModel.Block(Declare(x, HandBuiltModel.Literal(f.Integer, 1L)), Return(Ref(x, 37), isRef: true)),
-            "alias-of-a-local" => HandBuiltModel.Block(
+            "alias-of-a-local" or "readonly-alias-of-a-local" => HandBuiltModel.Block(
                 Declare(x, HandBuiltModel.Literal(f.Integer, 1L)), Declare(alias, Ref(x)), Return(Ref(alias, 37), isRef: true)),
+            "tuple-element" => HandBuiltModel.Block(Declare(pair, null), Return(Member(Ref(pair), tuple.PositionalFields[0], 37), isRef: true)),
             "value-parameter" => HandBuiltModel.Block(Return(Ref(Parameter("p", f.Integer), 37), isRef: true)),
             _ => HandBuiltModel.Block(Declare(st, f.Stackalloc()), Return(f.Element(Ref(st), 37), isRef: true)),
         };
@@ -188,16 +193,10 @@ public sealed class FrameEscapeSiteTests
         Assert.Empty(f.Model.Analyze(new EscapeAnalyzer(), body));
     }
 
-    [Theory]
-    [InlineData("literal")]
-    [InlineData("readonly-alias")]
-    public void AReferenceThePositionRuleRefusesGetsNoSecondComplaint(string shape)
+    [Fact]
+    public void AValueThatIsNotALocationDoesNotHaveAReferentLifetime()
     {
-        var view = new LocalVariable("view", f.Integer) { IsRef = true, IsReadonly = true };
-        var x = Local("x", f.Integer);
-        var body = shape == "literal"
-            ? HandBuiltModel.Block(Return(HandBuiltModel.Literal(f.Integer, 5L), isRef: true))
-            : HandBuiltModel.Block(Declare(x, HandBuiltModel.Literal(f.Integer, 1L)), Declare(view, Ref(x)), Return(Ref(view), isRef: true));
+        var body = HandBuiltModel.Block(Return(HandBuiltModel.Literal(f.Integer, 5L), isRef: true));
 
         Assert.Empty(f.Model.Analyze(new EscapeAnalyzer(), body));
     }

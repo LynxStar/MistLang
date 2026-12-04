@@ -56,7 +56,7 @@ internal static class FrameScopes
             FieldReferenceExpression { Field: { Modifiers.IsStatic: false, DeclaringType: { } owner } } when OwnedTypes.IsValue(owner) => Receiver(owner),
             BackingFieldReferenceExpression { Property: { Modifiers.IsStatic: false, DeclaringType: { } owner } } when OwnedTypes.IsValue(owner) => Receiver(owner),
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } } access
-                when OwnedTypes.IsValue(Requirement.Unrefined(access.Receiver.Type)) => Referent(access.Receiver, locals),
+                when OwnedTypes.IsValueHolder(access.Receiver.Type) => Referent(access.Receiver, locals),
             IndexExpression index when IsSpan(index.Receiver.Type) => Value(index.Receiver, locals),
             IndexExpression { Indexer: { Modifiers.IsRef: true } indexer } index
                 => Narrowest([Held(index.Receiver, locals), .. Lent([index.Index], indexer.ParametersList, locals)]),

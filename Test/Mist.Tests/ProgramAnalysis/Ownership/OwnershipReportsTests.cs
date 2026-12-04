@@ -369,14 +369,17 @@ public sealed class OwnershipReportsTests
     }
 
     [Fact]
-    public void AContextReadRefusedByAGrantHasNoDescriptorThatNamesItsContextTypeAndMember()
+    public void AContextReadRefusedByAGrantReportsLeaseViolationAtTheReadingCall()
     {
         var conn = r.Local("conn", Holder.Borrowed);
-        var scope = new WithBlockStatement(Ref(g), HandBuiltModel.Block(), conn);
-        var read = new Use(new Place(conn), Holder.Borrowed, UseAction.Borrow, gRef, Role: UseRole.Installed, For: new ReadThrough(r.Gauge, Member("Tune")));
-        r.Declares(scope, conn);
+        var at = UsesFragments.Call(Member("Tune"), null);
+        var read = Use(new Place(conn), UseAction.Borrow, at, Holder.Borrowed, UseRole.Installed, new ReadThrough(r.Gauge, at.Method));
+        var found = Single(new Refusal(read, Lent: new Grant(new Place(conn), Holder.Frozen, g, gRef)), r.View());
 
-        Unreported(() => Single(new Refusal(read, Lent: new Grant(new Place(conn), Holder.Frozen, g, gRef)), r.View()), nameof(D.LeaseViolation));
+        Assert.Equal("MIST0229", found.Descriptor.Number.Value);
+        Assert.Same(at.Node, found.At);
+        Assert.Same(at, Assert.Single(found.About));
+        Assert.Equal(["conn (Gauge from context through Tune)", "borrow", "frozen"], Args(found));
     }
 
     [Fact]

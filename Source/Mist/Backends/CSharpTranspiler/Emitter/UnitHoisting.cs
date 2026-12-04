@@ -50,13 +50,19 @@ internal static class UnitHoisting
         return new Body();
     }
 
-    public static Hoisting Plan(Expression? root, bool discarded = false, bool branchTaken = false, bool location = false)
+    public static Hoisting Plan(Expression? root, bool discarded = false, bool branchTaken = false, bool location = false, bool readOnly = false)
     {
         var planner = new Planner(root, branchTaken);
 
         if(root is not null)
         {
-            _ = planner.Visit(root, isValue: !discarded, location ? Reading.Location : Reading.Value);
+            var reading = (location, readOnly) switch
+            {
+                (true, true) => Reading.ReadonlyLocation,
+                (true, false) => Reading.Location,
+                _ => Reading.Value,
+            };
+            _ = planner.Visit(root, isValue: !discarded, reading);
         }
 
         return new Hoisting(planner.Steps, planner.Unplaced);
@@ -116,7 +122,7 @@ internal static class UnitHoisting
             BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr } chain => Links(chain),
             BinaryExpression binary => [.. Arguments([binary.Left, binary.Right], binary.Operator?.ParametersList, conditional: false)],
             CoalesceExpression coalesce =>
-                [new Operand(coalesce.Left, Reading: reading == Reading.Location ? reading : Reading.Value), new Operand(coalesce.Right, Conditional: true)],
+                [new Operand(coalesce.Left, Reading: IsLocationReading(reading) ? reading : Reading.Value), new Operand(coalesce.Right, Conditional: true)],
             AssignmentExpression assignment => [.. Target(assignment.Target), new Operand(assignment.Value, Conditional: assignment.IsCoalescing)],
             CompoundAssignmentExpression compound => [.. Target(compound.Target),
                 new Operand(compound.Value, Reading: ArgumentReading(compound.Operator?.ParametersList, 1))],
@@ -239,6 +245,11 @@ internal static class UnitHoisting
         return expression is not (FieldReferenceExpression or InvocationExpression { Signature.Modifiers.IsRef: true });
     }
 
+    private static bool IsLocationReading(Reading reading)
+    {
+        return reading is Reading.Location or Reading.ReadonlyLocation;
+    }
+
     private sealed class Planner(Expression? root, bool branchTaken)
     {
         private readonly HashSet<Expression> spilled = new(ReferenceEqualityComparer.Instance);
@@ -254,7 +265,7 @@ internal static class UnitHoisting
                 return false;
             }
 
-            if(reading == Reading.Location && expression is CloneExpression clone && CloneDemand.IsSkipped(clone))
+            if(IsLocationReading(reading) && expression is CloneExpression clone && CloneDemand.IsSkipped(clone))
             {
                 return Visit(clone.Source, isValue, reading);
             }
@@ -334,10 +345,10 @@ internal static class UnitHoisting
                 }
             }
 
-            var kind = reading == Reading.Location && expression is SwitchExpression or CoalesceExpression
+            var kind = IsLocationReading(reading) && expression is SwitchExpression or CoalesceExpression
                 ? StepKind.LowerLocation
                 : StepKind.Lower;
-            Steps.Add(new Step(expression, kind, isValue));
+            Steps.Add(new Step(expression, kind, isValue, ReadOnly: reading == Reading.ReadonlyLocation));
             return true;
         }
 
@@ -388,10 +399,10 @@ internal static class UnitHoisting
                 return [];
             }
 
-            if(operand.Reading == Reading.Location)
+            if(IsLocationReading(operand.Reading))
             {
                 _ = spilled.Add(expression);
-                return [new Step(expression, StepKind.SpillLocation)];
+                return [new Step(expression, StepKind.SpillLocation, ReadOnly: operand.Reading == Reading.ReadonlyLocation)];
             }
 
             if(operand.Reading is Reading.Receiver or Reading.Reference && IsLocation(expression))
@@ -425,10 +436,11 @@ internal static class UnitHoisting
         Receiver,
         Reference,
         Location,
+        ReadonlyLocation,
         Fixed,
     }
 
-    internal sealed record Step(Expression Expression, StepKind Kind, bool Valued = true);
+    internal sealed record Step(Expression Expression, StepKind Kind, bool Valued = true, bool ReadOnly = false);
 
     internal sealed record Unplaced(InvocationExpression Call, string Reason);
 

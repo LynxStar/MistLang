@@ -27,6 +27,7 @@ public sealed class StructLeaseDecisionTests
     [InlineData("owned struct", null, true, false, "AsDeclared")]
     [InlineData("owned class", "Borrowed", true, false, "AsDeclared")]
     [InlineData("linear struct", "Borrowed", false, false, "NonAddressable")]
+    [InlineData("linear struct", "Borrowed", false, true, "NonAddressable")]
     [InlineData("owned struct", "ReadonlyRef", false, false, "NonAddressable")]
     [InlineData("affine struct", "Borrowed", true, true, "AsyncLocation")]
     [InlineData("affine struct", "ReadonlyRef", true, true, "AsyncLocation")]

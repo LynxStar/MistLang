@@ -5,6 +5,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -15,6 +16,13 @@ internal static class LentCopies
         return parameter.Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed }
             && !LendingConvention.ByLocation(parameter) && LendingConvention.Of(operand.Type, clones) == LendForm.Clone
             && !Fresh(operand, clones, skipped);
+    }
+
+    public static OwnedCopy? Lease(StructLease lease, LocalDeclarationStatement declaration, CloneDerivation clones, Func<CloneExpression, bool>? skipped = null)
+    {
+        return lease == StructLease.Clone && declaration.Initializer is { } value && !Fresh(value, clones, skipped)
+            ? OwnedStructCopies.Of(declaration.Local.Type, clones)
+            : null;
     }
 
     public static bool Fresh(Expression value, CloneDerivation clones, Func<CloneExpression, bool>? skipped = null)

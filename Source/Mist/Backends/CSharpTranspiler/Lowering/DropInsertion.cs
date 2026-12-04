@@ -264,6 +264,11 @@ internal static partial class DropInsertion
             return LifetimeRelease.None;
         }
 
+        if(HoldsLeaseCopy(declaration, lifetimes))
+        {
+            return LifetimeRelease.AtExit;
+        }
+
         if(lifetimes.Covers(declaration))
         {
             return lifetimes.ReleaseOf(declaration);
@@ -273,6 +278,16 @@ internal static partial class DropInsertion
             ? LifetimeRelease.AtExit
             : LifetimeRelease.None
             ;
+    }
+
+    public static LifetimeRelease ReleaseOf(LocalDeclarationStatement declaration, LifetimePlan lifetimes)
+    {
+        return Releases(declaration.Local.Type) && HoldsLeaseCopy(declaration, lifetimes) ? LifetimeRelease.AtExit : lifetimes.ReleaseOf(declaration);
+    }
+
+    private static bool HoldsLeaseCopy(LocalDeclarationStatement declaration, LifetimePlan lifetimes)
+    {
+        return StructLeases.HoldsCopy(declaration, lifetimes.Tiers, CloneDemand.Clones ?? FlowGraphs.Shared.Clones);
     }
 
     /// <summary>

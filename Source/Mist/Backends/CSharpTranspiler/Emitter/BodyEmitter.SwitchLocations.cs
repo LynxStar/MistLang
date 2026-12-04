@@ -6,7 +6,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private static void EmitSwitchLocation(SwitchExpression selection, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitSwitchLocation(SwitchExpression selection, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly)
     {
         var subject = TemporaryName();
         var narrowed = NarrowedUnion(selection);
@@ -26,7 +26,7 @@ internal static partial class BodyEmitter
             writer.Append($"{subject} is ");
             EmitArmHead(arm, narrowed, writer, diagnostics, guardLead: " && ");
             writer.Append(" ? ref ");
-            EmitLocation(arm.Result, writer, diagnostics);
+            EmitLocation(arm.Result, writer, diagnostics, readOnly);
             writer.Append(" : ref ");
         }
 

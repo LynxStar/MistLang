@@ -4,6 +4,7 @@
 
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -42,6 +43,28 @@ public sealed class DropInsertionTests
 
         plan.Mark(Ref(t), t, owned: false);
         Assert.Equal(LifetimeRelease.Guarded, DropInsertion.ReleaseOf(declaration, [], plan));
+    }
+
+    [Theory]
+    [InlineData(SubstructuralDiscipline.Relevant, false, "AtExit")]
+    [InlineData(SubstructuralDiscipline.Relevant, true, "AtExit")]
+    [InlineData(SubstructuralDiscipline.Linear, false, "None")]
+    [InlineData(SubstructuralDiscipline.Linear, true, "AtExit")]
+    public void ABorrowedStructLeaseIsReleasedOnlyWhenItHoldsItsOwnCopy(SubstructuralDiscipline discipline, bool fresh, string expected)
+    {
+        var type = HandBuiltModel.OwnedStruct("Gauge");
+        type.Modifiers = type.Modifiers with { Discipline = discipline };
+        type.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = type });
+        var lease = new LocalVariable("lease", type) { InfersOwnership = true };
+        Expression value = fresh ? new NewExpression(HandBuiltModel.Node(), type, [], null, [], []) : Ref(new LocalVariable("lender", type));
+        var declaration = Declare(lease, value);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [lease] = declaration })
+        {
+            Tiers = new LocalTiers(asked => ReferenceEquals(asked, lease) ? Holder.Borrowed : null, _ => null),
+        };
+
+        Assert.Equal(Enum.Parse<LifetimeRelease>(expected), DropInsertion.ReleaseOf(declaration, [], plan));
+        Assert.Equal(Enum.Parse<LifetimeRelease>(expected), DropInsertion.ReleaseOf(declaration, plan));
     }
 
     [Fact]

@@ -17,25 +17,28 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
         var identities = new ClosingIdentity();
         var visited = new Dictionary<int, bool>();
         var storage = new ContainmentStorageProjection();
-        var sameType = identities.Same;
+        var expanded = new Dictionary<(object Definition, string Summary), bool>();
+        IReadOnlySet<TypeParameter> inScope = new HashSet<TypeParameter>();
 
         // Exhaust each source seed before the next one so transitive uses inherit the earliest source site.
         foreach(var seed in seeds.Where(use => use.Node is not null)
             .OrderBy(use => DiagnosticHelper.ResolveLocation(use.Node!).Location.Path, StringComparer.Ordinal)
             .ThenBy(use => use.Node!.Span.Start))
         {
+            inScope = ClosingDependencies.ParametersInScope(seed.BoundIn);
+            expanded.Clear();
             add(seed, TypeSubstitution.Empty, seed, parent: null);
 
             while(pending.TryPop(out var current))
             {
                 if(current.Type is UnionType or ITupleType)
                 {
-                    yield return new ClosedTypeUse(current.Type, current.Seed.Node!, current.Seed.BoundIn, current.Route, current.Open, current.HoldsStorage);
+                    yield return reached(current, current.Type);
                     continue;
                 }
 
                 var key = current.Type is { } closed ? identities.Of(closed) : identities.Of(current.Scope!, current.Arguments);
-                if((visited.TryGetValue(key, out var judgedStorage) && (judgedStorage || !current.HoldsStorage)) || Repeats(current, storage, sameType))
+                if(visited.TryGetValue(key, out var judgedStorage) && (judgedStorage || !current.HoldsStorage))
                 {
                     continue;
                 }
@@ -43,17 +46,45 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                 visited[key] = current.HoldsStorage;
                 if(current.Type is { } type)
                 {
-                    yield return new ClosedTypeUse(type, current.Seed.Node!, current.Seed.BoundIn, current.Route, current.Open, current.HoldsStorage);
+                    yield return reached(current, type);
+                }
+
+                // Arguments with one summary give every rule the same verdicts, so a recursion stops after the finitely many
+                // summaries rather than after every path; a first, non-recursive visit always expands, so no instantiation
+                // the source names directly is merged with another.
+                if(Recursive(current))
+                {
+                    var positions = current.Type is ConstructedType held ? Positions(held) : current.Arguments;
+                    var shape = (current.Definition, string.Join(";", positions.Select(storage.Summary)));
+                    if(expanded.TryGetValue(shape, out var expandedStorage) && (expandedStorage || !current.HoldsStorage))
+                    {
+                        continue;
+                    }
+
+                    expanded[shape] = current.HoldsStorage;
                 }
 
                 var uses = current.Type is ConstructedType construction
                     ? dependencies.Of(construction.Definition)
                     : dependencies.OfCallable(current.Scope);
-                foreach(var use in uses.Reverse())
+                foreach(var dependency in uses.Reverse())
                 {
-                    add(use, current.Substitution, current.Seed, current);
+                    add(dependency, current.Substitution, current.Seed, current);
                 }
             }
+        }
+
+        ClosedTypeUse reached(Visit visit, IMistType type)
+        {
+            List<IMistType> earlier = [];
+            var form = visit.Open;
+            for(var level = visit.Parent; form is not null && level?.Written is { } written; level = level.Parent)
+            {
+                form = written.Apply(form, interner);
+                earlier.Add(form);
+            }
+
+            return new ClosedTypeUse(type, visit.Seed.Node!, visit.Seed.BoundIn, visit.Route, visit.Open, visit.HoldsStorage, earlier, visit.Parent is not null);
         }
 
         void add(ClosingUse use, TypeSubstitution substitution, ClosingUse seed, Visit? parent)
@@ -68,55 +99,73 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                         route += typeUse.RouteFrom(container);
                     }
 
-                    addType(substitution.Apply(typeUse.Type, interner), typeUse.Type, use, seed, parent, route, holdsStorage);
+                    addType(substitution.Apply(typeUse.Type, interner), typeUse.Type, substitution, seed, parent, route, holdsStorage);
                     break;
 
                 case CallableUse callable:
                     var closing = callable.Closing.Substitution.CloseArguments(substitution, interner);
                     foreach(var (parameter, argument) in closing.Bindings)
                     {
-                        addType(argument, callable.Closing.Substitution.Bindings.GetValueOrDefault(parameter), use, seed, parent, route, holdsStorage);
+                        addType(argument, callable.Closing.Substitution.Bindings.GetValueOrDefault(parameter), substitution, seed, parent, route, holdsStorage);
                     }
 
                     var receiver = ReceiverOf(callable.Closing.Target, closing);
                     if(receiver is not null)
                     {
-                        addType(receiver, ReceiverOf(callable.Closing.Target, callable.Closing.Substitution), use, seed, parent, route, holdsStorage);
+                        addType(receiver, ReceiverOf(callable.Closing.Target, callable.Closing.Substitution), substitution, seed, parent, route, holdsStorage);
                     }
 
                     var target = callable.Closing.Target;
                     var parameters = dependencies.CallableParameters(target);
                     if(parameters.Count > 0
-                        && parameters.All(parameter => closing.Bindings.TryGetValue(parameter, out var argument) && IsClosed(argument)))
+                        && parameters.All(parameter => closing.Bindings.TryGetValue(parameter, out var argument) && Settled(argument, inScope)))
                     {
-                        pending.Push(new Visit(target, null, null, target, parameters.Select(parameter => closing.Bindings[parameter]).ToArray(),
-                            closing, seed, use, parent, route, holdsStorage && !callable.Closing.HasAdaptedStorage));
+                        pending.Push(new Visit(target, null, null, callable.Closing.Substitution, target, parameters.Select(parameter => closing.Bindings[parameter]).ToArray(),
+                            closing, seed, parent, route, holdsStorage && !callable.Closing.HasAdaptedStorage));
                     }
 
                     break;
             }
         }
 
-        void addType(IMistType type, IMistType? open, ClosingUse use, ClosingUse seed, Visit? parent, string route, bool holdsStorage)
+        void addType(IMistType type, IMistType? open, TypeSubstitution substitution, ClosingUse seed, Visit? parent, string route, bool holdsStorage)
         {
             switch(type)
             {
-                case ConstructedType construction when IsClosed(construction):
-                    pending.Push(new Visit(construction.Definition, construction, open, null, [construction],
-                        TypeSubstitution.ForReceiver(construction), seed, use, parent, route, holdsStorage));
+                case ConstructedType construction when Settled(construction, inScope):
+                    var written = open is ConstructedType form && ReferenceEquals(form.Definition, construction.Definition) ? TypeSubstitution.ForReceiver(form) : null;
+                    pending.Push(new Visit(construction.Definition, construction, open, written, null, [construction],
+                        TypeSubstitution.ForReceiver(construction), seed, parent, route, holdsStorage));
                     break;
 
                 case UnionType or ITupleType when IsClosed(type):
                     var composite = OwnedTypes.Unwrapped(type);
-                    pending.Push(new Visit(composite.GetType(), composite, open is null ? null : OwnedTypes.Unwrapped(open), null, [composite],
-                        TypeSubstitution.Empty, seed, use, parent, route, holdsStorage));
+                    pending.Push(new Visit(composite.GetType(), composite, open is null ? null : OwnedTypes.Unwrapped(open), null, null, [composite],
+                        TypeSubstitution.Empty, seed, parent, route, holdsStorage));
                     break;
             }
 
-            foreach(var (part, openPart) in Parts(type).Zip(OpenParts(type, open)).Reverse())
+            foreach(var (part, openPart) in Parts(type).Zip(openParts(type, open, substitution)).Reverse())
             {
-                addType(part, openPart, use, seed, parent, route, holdsStorage);
+                addType(part, openPart, substitution, seed, parent, route, holdsStorage);
             }
+        }
+
+        IEnumerable<IMistType?> openParts(IMistType type, IMistType? open, TypeSubstitution substitution)
+        {
+            var parts = Parts(type).ToList();
+            if(ReferenceEquals(type, open))
+            {
+                return parts;
+            }
+
+            if(type is UnionType && open is UnionType union)
+            {
+                return parts.Select(part => union.Constituents.Where(candidate => identities.Same(substitution.Apply(candidate, interner), part)).ToList() is [var single] ? single : null);
+            }
+
+            var written = open is not null && open.GetType() == type.GetType() ? Parts(open).ToList() : [];
+            return written.Count == parts.Count ? written : parts.Select(_ => (IMistType?)null);
         }
     }
 
@@ -137,13 +186,23 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
 
     internal static bool IsClosed(IMistType type)
     {
+        return Settled(type, new HashSet<TypeParameter>());
+    }
+
+    private static bool Settled(IMistType type, IReadOnlySet<TypeParameter> open)
+    {
         if(type is ConstructedType { Definition: IHasTypeParameters generic } construction
             && construction.TypeArguments.Count != generic.TypeParametersList.Count)
         {
             return false;
         }
 
-        return type is not (TypeParameter or PackElementType or SpreadType or ErrorType) && Parts(type).All(IsClosed);
+        return type switch
+        {
+            TypeParameter parameter => open.Contains(parameter),
+            PackElementType or SpreadType or ErrorType => false,
+            _ => Parts(type).All(part => Settled(part, open)),
+        };
     }
 
     private static IEnumerable<IMistType> Parts(IMistType type)
@@ -161,24 +220,16 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
         };
     }
 
-    private static IEnumerable<IMistType?> OpenParts(IMistType type, IMistType? open)
+    private static IEnumerable<IMistType> Positions(ConstructedType type)
     {
-        var parts = Parts(type).ToList();
-        if(ReferenceEquals(type, open))
-        {
-            return parts;
-        }
-
-        var openParts = open is not null && open.GetType() == type.GetType() ? Parts(open).ToList() : [];
-        return openParts.Count == parts.Count ? openParts : parts.Select(_ => (IMistType?)null);
+        return type.Enclosing is { } enclosing ? type.TypeArguments.Concat(Positions(enclosing)) : type.TypeArguments;
     }
 
-    private static bool Repeats(Visit current, ContainmentStorageProjection storage, Func<IMistType, IMistType, bool> sameType)
+    private static bool Recursive(Visit current)
     {
         for(var earlier = current.Parent; earlier is not null; earlier = earlier.Parent)
         {
-            if(ReferenceEquals(earlier.Edge, current.Edge) && Matches(earlier, current, storage, sameType)
-                && earlier.Parent is { } previous && current.Parent is { } parent && Matches(previous, parent, storage, sameType))
+            if(ReferenceEquals(earlier.Definition, current.Definition))
             {
                 return true;
             }
@@ -187,27 +238,15 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
         return false;
     }
 
-    private static bool Matches(Visit earlier, Visit later, ContainmentStorageProjection storage, Func<IMistType, IMistType, bool> sameType)
-    {
-        if(!ReferenceEquals(earlier.Definition, later.Definition))
-        {
-            return false;
-        }
-
-        if(earlier.Type is ConstructedType first && later.Type is ConstructedType second)
-        {
-            return ClosedContainment.RepeatsArgument(first, second, sameType) && storage.SameArguments(first, second);
-        }
-
-        return earlier.Arguments.Count == later.Arguments.Count && earlier.Arguments.Zip(later.Arguments).All(pair =>
-            ClosedContainment.RepeatsArgument(pair.First, pair.Second, sameType) && storage.Same(pair.First, pair.Second));
-    }
-
-    private sealed record Visit(object Definition, IMistType? Type, IMistType? Open, Scope? Scope, IReadOnlyList<IMistType> Arguments,
-        TypeSubstitution Substitution, ClosingUse Seed, ClosingUse Edge, Visit? Parent, string Route, bool HoldsStorage);
+    private sealed record Visit(object Definition, IMistType? Type, IMistType? Open, TypeSubstitution? Written, Scope? Scope, IReadOnlyList<IMistType> Arguments,
+        TypeSubstitution Substitution, ClosingUse Seed, Visit? Parent, string Route, bool HoldsStorage);
 }
 
-internal sealed record ClosedTypeUse(IMistType Type, SyntaxNode Node, Scope? BoundIn, string Route, IMistType? Open, bool HoldsStorage);
+internal sealed record ClosedTypeUse(
+    IMistType Type, SyntaxNode Node, Scope? BoundIn, string Route, IMistType? Open, bool HoldsStorage, IReadOnlyList<IMistType>? Earlier = null, bool Derived = false)
+{
+    public IEnumerable<IMistType> Forms => Open is null ? [] : [Open, .. Earlier ?? []];
+}
 
 internal abstract record ClosingUse(SyntaxNode? Node, Scope? BoundIn);
 

@@ -122,6 +122,11 @@ internal sealed class ClosingDependencies
         return parameters;
     }
 
+    public static IReadOnlySet<TypeParameter> ParametersInScope(Scope? scope)
+    {
+        return ParametersIn(scope).ToHashSet();
+    }
+
     private static IEnumerable<TypeParameter> ParametersIn(Scope? scope)
     {
         return LexicalScopes(scope).SelectMany(current => current switch

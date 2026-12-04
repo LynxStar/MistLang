@@ -15,21 +15,57 @@ internal sealed class ContainmentStorageProjection
     private readonly List<ConcreteType> definitions = [];
     private readonly Dictionary<ConcreteType, HashSet<TypeParameter>> parameters = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<IMistType, HashSet<Observation>> observations = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<IMistType, string> summaries = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, int> heads = new(ReferenceEqualityComparer.Instance);
 
-    public bool SameArguments(ConstructedType earlier, ConstructedType later)
+    public string Summary(IMistType type)
     {
-        return earlier.TypeArguments.Zip(later.TypeArguments).All(pair => Same(pair.First, pair.Second))
-            && (earlier.Enclosing, later.Enclosing) switch
-            {
-                (null, null) => true,
-                ({ } first, { } second) => SameArguments(first, second),
-                _ => false,
-            };
+        if(summaries.TryGetValue(type, out var known))
+        {
+            return known;
+        }
+
+        var whole = new SortedSet<string>(StringComparer.Ordinal);
+        Label(type, whole, ClosedContainment.Children);
+        var stored = new SortedSet<string>(StringComparer.Ordinal);
+        Label(type, stored, child => ProjectedChildren(child, ParametersOf));
+        var held = ObservationsOf(type).Select(observation => $"{Head(observation.Definition)}:{observation.Arguments}").Order(StringComparer.Ordinal);
+        known = $"{Label(type)}|{string.Join(",", whole)}|{string.Join(",", stored)}|{string.Join(",", held)}";
+        summaries.Add(type, known);
+        return known;
     }
 
-    public bool Same(IMistType earlier, IMistType later)
+    private void Label(IMistType type, SortedSet<string> into, Func<IMistType, IEnumerable<IMistType>> children)
     {
-        return ReferenceEquals(earlier, later) || ObservationsOf(earlier).SetEquals(ObservationsOf(later));
+        _ = into.Add(Label(type));
+        foreach(var child in children(type))
+        {
+            Label(child, into, children);
+        }
+    }
+
+    private string Label(IMistType type)
+    {
+        object head = type switch
+        {
+            ConstructedType construction => construction.Definition,
+            RefinedType refined => refined.Declaration,
+            UnionType or ITupleType or FunctionType or LiftedType { Value: TypePackValue } => type.GetType(),
+            _ => type,
+        };
+        var label = $"{Head(head)}/{OwnedTypes.DisciplineOf(type)}/{OwnedTypes.Substructural(type)}/{OwnedTypes.UndroppedTuple(type)}";
+        return type is LiftedType { Value: TypePackValue pack } ? $"{label}[{string.Join(",", pack.Elements.Select(Summary))}]" : label;
+    }
+
+    private int Head(object head)
+    {
+        if(!heads.TryGetValue(head, out var identity))
+        {
+            identity = heads.Count;
+            heads.Add(head, identity);
+        }
+
+        return identity;
     }
 
     private HashSet<Observation> ObservationsOf(IMistType type)

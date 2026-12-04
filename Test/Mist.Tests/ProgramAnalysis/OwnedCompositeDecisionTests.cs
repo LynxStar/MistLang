@@ -282,6 +282,71 @@ public sealed class OwnedCompositeDecisionTests
         Assert.Same(stringBuilder, refusal.Member);
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AClosedCompositeWhoseOpenFormIsRefusedWhereWrittenIsNotRefusedThroughAnotherRoute(bool parameterFirst)
+    {
+        var holder = Owned("Holder");
+        var parameter = DeclarationFragments.Parameter(holder, holder.Scope, "T");
+        var interner = new TypeInterner();
+        var written = interner.GetOrCreateTupleType([engine, parameter]);
+        var closed = interner.GetOrCreateTupleType([engine, stringBuilder]);
+        ClosedTypeUse[] uses =
+        [
+            new(closed, HandBuiltModel.Node(10), null, "", Open: written, HoldsStorage: true),
+            new(closed, HandBuiltModel.Node(20), null, "", Open: parameter, HoldsStorage: true),
+        ];
+
+        Assert.Empty(OwnedFieldTypes.ClosedCompositeRefusals(parameterFirst ? uses.Reverse() : uses, Clones, [written]));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ACompositeRefusedWhereWrittenIsNotRefusedAgainThroughAGenericContainersField()
+    {
+        var box = Owned("Box<>");
+        var item = DeclarationFragments.Parameter(box, box.Scope, "X");
+        item.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+        box.FieldsList.Add(new Field("Item", item, OwnershipKind.Unrestricted, default) { DeclaringType = box });
+        var program = HandBuiltModel.Class("Program");
+        var method = DeclarationFragments.Method(program, "Keep", nothing);
+        var parameter = DeclarationFragments.Parameter(method, method.Scope, "T");
+        parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+        var interner = new TypeInterner();
+        var written = interner.GetOrCreateTupleType([parameter, stringBuilder]);
+        var use = new TypeUse(new ConstructedType(box, [written]), HandBuiltModel.Node(20), new BodyScope(method.Scope));
+        var call = new MemberClosing(method.Scope, TypeSubstitution.ForMethod(method, [engine]), HandBuiltModel.Node(30));
+
+        Assert.Empty(Refusals([use], [call], interner, Clones, [written]));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AUnionThatSubstitutionReordersKeepsEachMembersOwnFormBeforeSubstitution()
+    {
+        var list = new ClassType("List<>", "Standard", new Scope(null), null, null);
+        _ = DeclarationFragments.Parameter(list, list.Scope, "E");
+        var program = HandBuiltModel.Class("Program");
+        var method = DeclarationFragments.Method(program, "Keep", nothing);
+        var parameter = DeclarationFragments.Parameter(method, method.Scope, "T");
+        var interner = new TypeInterner();
+        var written = interner.GetOrCreateTupleType([parameter, stringBuilder]);
+        var union = interner.GetOrCreateUnionType([new ConstructedType(list, [written]), parameter]);
+        var use = new TypeUse(union, HandBuiltModel.Node(20), new BodyScope(method.Scope));
+        var call = new CallableUse(new MemberClosing(method.Scope, TypeSubstitution.ForMethod(method, [engine]), HandBuiltModel.Node(30)));
+        ClosingUse[] uses = [use, call];
+
+        var reached = new DeclarationClosings(new ClosingDependencies(uses), interner).Reach(uses).ToList();
+
+        Assert.Same(parameter, Assert.IsType<UnionType>(union).Constituents[1]);
+        var closedUnion = Assert.IsType<UnionType>(Assert.Single(reached, closing => closing.Type is UnionType).Type);
+        Assert.Same(engine, closedUnion.Constituents[0]);
+        var tuple = Assert.Single(reached, closing => closing.Type is ITupleType);
+        Assert.Same(written, tuple.Open);
+    }
+
     private static IEnumerable<(Storm.Runtime.SyntaxNode Node, OwnedFieldTypes.CompositeMember Refusal)> Refusals(
         IReadOnlyList<TypeUse> types, IEnumerable<MemberClosing> calls, TypeInterner interner, CloneDerivation clones, IMistType[]? written = null)
     {

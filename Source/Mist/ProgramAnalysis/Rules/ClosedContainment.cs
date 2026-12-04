@@ -14,9 +14,7 @@ internal static class ClosedContainment
 {
     public static void Judge(AnalysisContext context)
     {
-        var owners = context.Types.ToHashSet(ReferenceEqualityComparer.Instance);
-        var open = context.Model.TypeClosings.Where(closing => owners.Contains(closing.Definition));
-        foreach(var (node, violation) in OpenViolations(open, context.Model.TypeInterner).Concat(FindViolations(context.Model.ClosedTypes, context.Model.TypeInterner)))
+        foreach(var (node, violation) in FindViolations(context.Model.ClosedTypes, context.Model.TypeInterner))
         {
             context.Report(
                 ProgramAnalysisDiagnostics.FieldDisciplineContainment, node, [],
@@ -28,31 +26,22 @@ internal static class ClosedContainment
     internal static IEnumerable<(SyntaxNode Node, Violation Violation)> FindViolations(
         IEnumerable<ClosedTypeUse> uses, TypeInterner interner)
     {
-        foreach(var use in uses)
+        var identities = new ClosingIdentity();
+        var judged = uses.Where(use => use is { Type: ConstructedType, HoldsStorage: true })
+            .Select(use => (Use: use, Violations: StorageViolations((ConstructedType)use.Type, TypeSubstitution.ForReceiver((ConstructedType)use.Type), interner, use.Route).ToList()))
+            .ToList();
+        var reported = judged.Where(item => !item.Use.Derived)
+            .SelectMany(item => item.Violations.Select(violation => (identities.Of(item.Use.Type), violation.Slot)))
+            .ToHashSet();
+        foreach(var (use, violations) in judged)
         {
-            if(use is { Type: ConstructedType closed, HoldsStorage: true })
+            var identity = identities.Of(use.Type);
+            var earlier = use.Derived ? use.Forms.Select(identities.Of).Where(form => form != identity).ToList() : [];
+            foreach(var violation in violations)
             {
-                foreach(var violation in StorageViolations(closed, TypeSubstitution.ForReceiver(closed), interner, use.Route))
+                if(!use.Derived || (!earlier.Exists(form => reported.Contains((form, violation.Slot))) && reported.Add((identity, violation.Slot))))
                 {
                     yield return (use.Node, violation);
-                }
-            }
-        }
-    }
-
-    internal static IEnumerable<(SyntaxNode Node, Violation Violation)> OpenViolations(IEnumerable<TypeClosing> closings, TypeInterner interner)
-    {
-        var reported = new HashSet<(string Container, string Slot)>();
-        foreach(var closing in closings)
-        {
-            if(interner.GetOrCreateConstructedType(closing.Definition, closing.Arguments, closing.Enclosing) is var type && !DeclarationClosings.IsClosed(type))
-            {
-                foreach(var violation in StorageViolations(type, TypeSubstitution.ForReceiver(type), interner, route: ""))
-                {
-                    if(reported.Add((DiagnosticSnapshot.Type(type).Identity, violation.Slot)))
-                    {
-                        yield return (closing.Node, violation);
-                    }
                 }
             }
         }
@@ -150,7 +139,7 @@ internal static class ClosedContainment
         return matches || Children(later).Any(part => Embeds(earlier, part, sameType));
     }
 
-    private static IEnumerable<IMistType> Children(IMistType type)
+    internal static IEnumerable<IMistType> Children(IMistType type)
     {
         return type switch
         {

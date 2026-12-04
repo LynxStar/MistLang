@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -483,24 +484,31 @@ public sealed class ClosedContainmentTraversalTests
     [InlineData("partly-open", true)]
     [InlineData("constrained", true)]
     [InlineData("unconstrained", false)]
+    [InlineData("alias", true)]
     public void AnOpenClosingIsJudgedAtItsOwnSite(string shape, bool refused)
     {
-        var pair = HandBuiltModel.Class("Pair<,>");
-        AddStorage(pair, "First", DeclarationFragments.Parameter(pair, pair.Scope, "A"), property: false);
-        AddStorage(pair, "Second", DeclarationFragments.Parameter(pair, pair.Scope, "B"), property: false);
+        var pair = Pair();
         var (method, parameter) = GenericMethod(HandBuiltModel.Class("Program"), "Hold");
         var other = DeclarationFragments.Parameter(method, method.Scope, "U");
-        var resource = HandBuiltModel.Class("Resource");
-        resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        var resource = Relevant();
         if(shape == "constrained")
         {
             other.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Relevant));
         }
 
-        var at = HandBuiltModel.Node();
-        var closing = new TypeClosing(pair, [parameter, shape == "partly-open" ? resource : other], null, at, method.Scope);
+        MistType closed = pair;
+        if(shape == "alias")
+        {
+            var alias = new TypeAlias("PR", "Probe", new Scope(null), null, DeclarationFragments.At<TypeAliasDeclarationNode>());
+            var x = DeclarationFragments.Parameter(alias, alias.Scope, "X");
+            alias.AliasedType = new ConstructedType(pair, [x, DeclarationFragments.Parameter(alias, alias.Scope, "Y")]);
+            closed = alias;
+        }
 
-        var findings = ClosedContainment.OpenViolations([closing], new TypeInterner()).ToList();
+        var at = HandBuiltModel.Node();
+        var closing = new TypeClosing(closed, [parameter, shape is "partly-open" or "alias" ? resource : other], null, at, method.Scope);
+
+        var findings = FindViolations([closing], new TypeInterner()).ToList();
 
         if(!refused)
         {
@@ -510,8 +518,46 @@ public sealed class ClosedContainmentTraversalTests
 
         var (node, violation) = Assert.Single(findings);
         Assert.Same(at, node);
+        Assert.Same(pair, violation.Container.Definition);
+        Assert.Same(parameter, violation.Container.TypeArguments[0]);
         Assert.Equal("Second", violation.Slot);
         Assert.Equal(SubstructuralDiscipline.Relevant, violation.Held);
+    }
+
+    [Fact]
+    public void APartlyOpenCallIsJudgedWhereItClosesTheCallee()
+    {
+        var pair = Pair();
+        var program = HandBuiltModel.Class("Program");
+        var (make, first) = GenericMethod(program, "Make");
+        var second = DeclarationFragments.Parameter(make, make.Scope, "B");
+        var (hold, parameter) = GenericMethod(program, "Hold");
+        var at = HandBuiltModel.Node(30);
+        var call = new MemberClosing(make.Scope, TypeSubstitution.ForMethod(make, [parameter, Relevant()]), at, hold.Scope);
+
+        var findings = FindViolations([new TypeClosing(pair, [first, second], null, HandBuiltModel.Node(10), make.Scope)], new TypeInterner(), [call]).ToList();
+
+        var (node, violation) = Assert.Single(findings);
+        Assert.Same(at, node);
+        Assert.Same(parameter, violation.Container.TypeArguments[0]);
+        Assert.Equal("Second", violation.Slot);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AClosingOfAnOpenFormRefusedWhereWrittenIsNotRefusedAgain(bool callFirst)
+    {
+        var pair = Pair();
+        var (hold, parameter) = GenericMethod(HandBuiltModel.Class("Program"), "Hold");
+        var written = HandBuiltModel.Node(callFirst ? 30 : 10);
+        var closing = new TypeClosing(pair, [parameter, Relevant()], null, written, hold.Scope);
+        var call = new MemberClosing(hold.Scope, TypeSubstitution.ForMethod(hold, [HandBuiltModel.Struct("Int32")]), HandBuiltModel.Node(callFirst ? 10 : 30));
+
+        var (node, violation) = Assert.Single(FindViolations([closing], new TypeInterner(), [call]));
+
+        Assert.Same(written, node);
+        Assert.Same(parameter, violation.Container.TypeArguments[0]);
     }
 
     [Fact]
@@ -586,6 +632,21 @@ public sealed class ClosedContainmentTraversalTests
         var cell = HandBuiltModel.Class("Cell<>");
         AddStorage(cell, "Stored", DeclarationFragments.Parameter(cell, cell.Scope, "T"), property: false);
         return cell;
+    }
+
+    private static ClassType Pair()
+    {
+        var pair = HandBuiltModel.Class("Pair<,>");
+        AddStorage(pair, "First", DeclarationFragments.Parameter(pair, pair.Scope, "A"), property: false);
+        AddStorage(pair, "Second", DeclarationFragments.Parameter(pair, pair.Scope, "B"), property: false);
+        return pair;
+    }
+
+    private static ClassType Relevant()
+    {
+        var resource = HandBuiltModel.Class("Resource");
+        resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        return resource;
     }
 
     private static (Method Method, TypeParameter Parameter) GenericMethod(MemberType owner, string name)

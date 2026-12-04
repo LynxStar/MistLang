@@ -52,11 +52,56 @@ internal static class OwnedFieldTypes
 
     public static CompositeMember? CompositeRefusal(IMistType type, CloneDerivation clones)
     {
+        return RefusedComposites(type, clones).Select(found => found.Refusal).FirstOrDefault();
+    }
+
+    public static CompositeMember? CompositeRefusal(TypeClosing closing, CloneDerivation clones, TypeInterner? interner)
+    {
+        return closing.Resolve(interner) is { } resolved ? CompositeRefusal(resolved, clones) : null;
+    }
+
+    public static CompositeMember? LiteralRefusal(IMistType literal, CloneDerivation clones, Func<IMistType, bool> judgedElsewhere)
+    {
+        return RefusedComposites(literal, clones)
+            .Where(found => ReferenceEquals(found.Composite, OwnedTypes.Unwrapped(literal)) || !(DeclarationClosings.IsClosed(found.Composite) || judgedElsewhere(found.Composite)))
+            .Select(found => found.Refusal).FirstOrDefault();
+    }
+
+    public static CompositeMember? OpenAliasRefusal(TypeClosing closing, CloneDerivation clones, TypeInterner? interner, Func<IMistType, bool> judgedElsewhere)
+    {
+        return closing.Definition is TypeAlias { AliasedType: { } aliased }
+            && RefusedComposites(aliased, clones).Any(found => judgedElsewhere(found.Composite))
+            ? null
+            : CompositeRefusal(closing, clones, interner);
+    }
+
+    public static IEnumerable<(SyntaxNode Node, CompositeMember Refusal)> ClosedCompositeRefusals(
+        IEnumerable<ClosedTypeUse> types, CloneDerivation clones, IEnumerable<IMistType>? judgedWhereWritten = null)
+    {
+        var identities = new ClosingIdentity();
+        var judged = (judgedWhereWritten ?? []).Select(identities.Of).ToHashSet();
+        var reported = new HashSet<int>();
+        var composites = types.Where(use => Parts(use.Type) is not null).ToList();
+        var covered = composites.Where(use => use.Forms.Any(form => judged.Contains(identities.Of(form)) && Parts(form) is { } parts && CompositeRefusal(KindOf(form), parts, clones) is not null))
+            .Select(use => identities.Of(use.Type)).ToHashSet();
+        foreach(var use in composites)
+        {
+            var identity = identities.Of(use.Type);
+            if(!judged.Contains(identity) && !covered.Contains(identity) && !use.Forms.Any(form => reported.Contains(identities.Of(form)))
+                && CompositeRefusal(KindOf(use.Type), Parts(use.Type)!, clones) is { } refusal && judged.Add(identity) && reported.Add(identity))
+            {
+                yield return (use.Node, refusal);
+            }
+        }
+    }
+
+    private static IEnumerable<(IMistType Composite, CompositeMember Refusal)> RefusedComposites(IMistType type, CloneDerivation clones)
+    {
         var unwrapped = OwnedTypes.Unwrapped(type);
         var parts = Parts(unwrapped);
-        if(parts is not null && CompositeRefusal(unwrapped is UnionType ? CompositeKind.Union : CompositeKind.Tuple, parts, clones) is { } refusal)
+        if(parts is not null && CompositeRefusal(KindOf(unwrapped), parts, clones) is { } refusal)
         {
-            return refusal;
+            yield return (unwrapped, refusal);
         }
 
         var nested = unwrapped switch
@@ -66,27 +111,9 @@ internal static class OwnedFieldTypes
             IFunctionType function => function.ParameterTypes.Append(function.ReturnType),
             _ => parts ?? [],
         };
-        return nested.Select(part => CompositeRefusal(part, clones)).FirstOrDefault(found => found is not null);
-    }
-
-    public static CompositeMember? CompositeRefusal(TypeClosing closing, CloneDerivation clones, TypeInterner? interner)
-    {
-        return closing.Resolve(interner) is { } resolved ? CompositeRefusal(resolved, clones) : null;
-    }
-
-    public static IEnumerable<(SyntaxNode Node, CompositeMember Refusal)> ClosedCompositeRefusals(
-        IEnumerable<ClosedTypeUse> types, CloneDerivation clones, IEnumerable<IMistType>? judgedWhereWritten = null)
-    {
-        var identities = new ClosingIdentity();
-        var judged = (judgedWhereWritten ?? []).Select(identities.Of).ToHashSet();
-        foreach(var use in types)
+        foreach(var found in nested.SelectMany(part => RefusedComposites(part, clones)))
         {
-            if(Parts(use.Type) is { } parts && !judged.Contains(identities.Of(use.Type))
-                && !(use.Open is { } open && judged.Contains(identities.Of(open)) && Parts(open) is { } openParts && CompositeRefusal(KindOf(open), openParts, clones) is not null)
-                && CompositeRefusal(KindOf(use.Type), parts, clones) is { } refusal && judged.Add(identities.Of(use.Type)))
-            {
-                yield return (use.Node, refusal);
-            }
+            yield return found;
         }
     }
 

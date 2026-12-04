@@ -191,4 +191,73 @@ public sealed class WholeDeclarationClosingTests
 
         Assert.InRange(reached, 1, bound - 1);
     }
+
+    [Fact]
+    public void AnArgumentWhoseDisciplineChangesOnAPassThroughIsJudgedAfterTheChange()
+    {
+        var relevant = HandBuiltModel.Class("R");
+        relevant.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        var box = HandBuiltModel.Class("Box<>");
+        var element = DeclarationFragments.Parameter(box, box.Scope, "X");
+        box.FieldsList.Add(new Field("Value", element, OwnershipKind.Unrestricted, default) { DeclaringType = box });
+        var phantom = HandBuiltModel.Class("Ph<>");
+        _ = DeclarationFragments.Parameter(phantom, phantom.Scope, "X");
+        var program = HandBuiltModel.Class("Program");
+        var voidType = HandBuiltModel.Struct("Void");
+        var grow = DeclarationFragments.Method(program, "Grow", voidType);
+        var t = DeclarationFragments.Parameter(grow, grow.Scope, "T");
+        var pass = DeclarationFragments.Method(program, "H", voidType);
+        var u = DeclarationFragments.Parameter(pass, pass.Scope, "U");
+        var interner = new TypeInterner();
+        ClosingUse[] uses =
+        [
+            new TypeUse(new ConstructedType(box, [t]), HandBuiltModel.Node(20), grow.Scope),
+            new CallableUse(new MemberClosing(pass.Scope, TypeSubstitution.ForMethod(pass, [new TupleType([relevant, t])]), HandBuiltModel.Node(21), grow.Scope)),
+            new CallableUse(new MemberClosing(grow.Scope, TypeSubstitution.ForMethod(grow, [u]), HandBuiltModel.Node(30), pass.Scope)),
+        ];
+        var padded = interner.GetOrCreateConstructedType(phantom, [interner.GetOrCreateTupleType([relevant, HandBuiltModel.Struct("Int32")])]);
+        var at = HandBuiltModel.Node(10);
+        var seed = new CallableUse(new MemberClosing(pass.Scope, TypeSubstitution.ForMethod(pass, [padded]), at));
+        var expected = interner.GetOrCreateConstructedType(box, [interner.GetOrCreateTupleType([relevant, padded])]);
+        var identities = new ClosingIdentity();
+
+        var findings = ClosedContainment.FindViolations(new DeclarationClosings(new ClosingDependencies(uses), interner).Reach([seed]), interner).ToList();
+
+        Assert.Contains(findings, finding => ReferenceEquals(finding.Node, at) && identities.Same(finding.Violation.Container, expected));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SeveralGrowingRecursiveCallsReachFewInstantiations(bool mutual)
+    {
+        const int budget = 5000;
+        var relevant = HandBuiltModel.Class("RelP<>");
+        relevant.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        _ = DeclarationFragments.Parameter(relevant, relevant.Scope, "X");
+        var ordinary = HandBuiltModel.Class("Ord<>");
+        _ = DeclarationFragments.Parameter(ordinary, ordinary.Scope, "X");
+        var phantom = HandBuiltModel.Class("Ph<>");
+        _ = DeclarationFragments.Parameter(phantom, phantom.Scope, "X");
+        var program = HandBuiltModel.Class("Program");
+        var voidType = HandBuiltModel.Struct("Void");
+        var first = DeclarationFragments.Method(program, "F", voidType);
+        var t = DeclarationFragments.Parameter(first, first.Scope, "T");
+        var second = mutual ? DeclarationFragments.Method(program, "G", voidType) : first;
+        var u = mutual ? DeclarationFragments.Parameter(second, second.Scope, "U") : t;
+        IMistType[] fromFirst = mutual
+            ? [new ConstructedType(relevant, [t]), new TupleType([t, HandBuiltModel.Struct("Int32")])]
+            : [new ConstructedType(ordinary, [t]), new ConstructedType(relevant, [t]), new ConstructedType(phantom, [t])];
+        IMistType[] fromSecond = mutual ? [new ConstructedType(ordinary, [u]), new UnionType([u, HandBuiltModel.Class("Text")])] : [];
+        List<ClosingUse> uses = [new TypeUse(new ConstructedType(phantom, [t]), HandBuiltModel.Node(20), first.Scope)];
+        uses.AddRange(fromFirst.Select(argument =>
+            new CallableUse(new MemberClosing(second.Scope, TypeSubstitution.ForMethod(second, [argument]), HandBuiltModel.Node(21), first.Scope))));
+        uses.AddRange(fromSecond.Select(argument =>
+            new CallableUse(new MemberClosing(first.Scope, TypeSubstitution.ForMethod(first, [argument]), HandBuiltModel.Node(22), second.Scope))));
+        var seed = new CallableUse(new MemberClosing(first.Scope, TypeSubstitution.ForMethod(first, [HandBuiltModel.Struct("Int32")]), HandBuiltModel.Node(10)));
+
+        var reached = new DeclarationClosings(new ClosingDependencies(uses), new TypeInterner()).Reach([seed]).Take(budget).Count();
+
+        Assert.InRange(reached, 1, budget - 1);
+    }
 }

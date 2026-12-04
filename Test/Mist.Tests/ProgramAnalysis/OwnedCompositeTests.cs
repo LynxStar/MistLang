@@ -4,6 +4,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -163,6 +164,43 @@ public sealed class OwnedCompositeTests
         var diagnostic = Assert.Single(fragment.Run(new OwnedCompositeAnalyzer()));
 
         Assert.Equal(38, diagnostic.Position().Start.Column);
+    }
+
+    [Fact]
+    public void ATupleLiteralDoesNotRefuseAClosedCompositeNestedInItsMembersAgain()
+    {
+        var alias = fragment.Alias("Two", builder);
+        alias.AliasedType = new TupleType([DeclarationFragments.Parameter(alias, alias.Scope, "A"), builder]);
+        var wrapper = fragment.Class("Wrapper<>");
+        _ = DeclarationFragments.Parameter(wrapper, wrapper.Scope, "Value");
+        fragment.Built.Model.ConstructorConstraintClosures.RecordType(alias, [engine], HandBuiltModel.Node(15));
+        IMistType plain = fragment.Class("Plain");
+        IMistType wrapped = new ConstructedType(wrapper, [new ConstructedType(alias, [engine])]);
+        fragment.Root = HandBuiltModel.Block(
+            new ExpressionStatement(new TupleLiteralExpression(HandBuiltModel.Node(37),
+                [HandBuiltModel.Literal(plain, offset: 38), HandBuiltModel.Literal(wrapped, offset: 40)], [null, null], new TupleType([plain, wrapped]))),
+            new ExpressionStatement(new TupleLiteralExpression(HandBuiltModel.Node(57),
+                [HandBuiltModel.Literal(plain, offset: 58), HandBuiltModel.Literal(wrapped, offset: 60)], [null, null], new TupleType([plain, wrapped]))));
+
+        var diagnostic = Assert.Single(fragment.Run(new OwnedCompositeAnalyzer()));
+
+        Assert.Equal(16, diagnostic.Position().Start.Column);
+    }
+
+    [Fact]
+    public void AnOpenClosingOfAnAliasWhoseOwnBodyIsRefusedWhereWrittenIsNotRefusedAgain()
+    {
+        var alias = fragment.Alias("Bad", builder);
+        var x = DeclarationFragments.Parameter(alias, alias.Scope, "X");
+        alias.AliasedType = new TupleType([engine, builder, x]);
+        fragment.Built.Model.CompositeApplications.Record(CompositeKind.Tuple, [engine, builder, x], HandBuiltModel.Node(11));
+        var holder = fragment.Class("Holder<>");
+        var t = DeclarationFragments.Parameter(holder, holder.Scope, "T");
+        fragment.Built.Model.ConstructorConstraintClosures.RecordType(alias, [t], HandBuiltModel.Node(37));
+
+        var diagnostic = Assert.Single(fragment.Run(new OwnedCompositeAnalyzer()));
+
+        Assert.Equal(12, diagnostic.Position().Start.Column);
     }
 
     [Fact]

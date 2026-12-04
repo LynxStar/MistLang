@@ -4,6 +4,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -74,7 +75,15 @@ public sealed class UnionDisciplineDecisionTests
     [Fact]
     public void AResultInspectionKeepsItsPayloadReading()
     {
-        var inspection = new ResultModel().Inspection(f.Token, Text);
+        RefinedType tag(string name, bool value)
+        {
+            return new RefinedType(f.Boolean, HandBuiltModel.Node(), name)
+            {
+                Predicate = new ComparisonPattern(HandBuiltModel.Node(), f.Boolean, ComparisonKind.Equal, HandBuiltModel.Literal(f.Boolean, value)),
+            };
+        }
+
+        var inspection = new UnionType([new TupleType([tag("False", false), Text]), new TupleType([tag("True", true), f.Token])]);
 
         Assert.Equal(SubstructuralDiscipline.Linear, ResultTransfers.Discipline(inspection));
     }

@@ -196,6 +196,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.ResultNotOwned"] = "'arg0' returns the owned value type 'arg1' without 'owned'. A result of an owned value type is handed to its caller as its one owner; arg2.",
         ["ProgramAnalysisDiagnostics.NoTierPosition"] = "arg0 'arg1' takes or gives the owned value type 'arg2', and it has no position for a tier. Only a method, constructor or cast can give an owned value, and only a method, constructor, operator or cast can take one.",
         ["ProgramAnalysisDiagnostics.LeaseField"] = "Field 'arg0' is written 'arg1'; a field is never a lease. Remove 'arg1': arg2.",
+        ["ProgramAnalysisDiagnostics.OwnedLocationAliasedByRef"] = "Cannot alias 'arg0' by reference because the alias carries no ownership tier to keep the owned value in place.",
         ["ProgramAnalysisDiagnostics.RefReturnOfOwnedValue"] = "'arg0' cannot return 'arg1' by reference: it would alias a location holding an owned value. Return it 'owned' instead, leaving its location filled. arg2",
         ["ProgramAnalysisDiagnostics.BaseDropObligation"] = "arg0 class 'arg1' cannot derive from arg2 class 'arg3': arg4.",
         ["ProgramAnalysisDiagnostics.ExchangeOperandNotALocation"] = "Cannot arg0 arg1: each operand of 'arg2' must be a storage location named in this scope, a local, a parameter, a field path or an array element.",

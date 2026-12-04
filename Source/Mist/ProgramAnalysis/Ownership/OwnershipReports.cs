@@ -204,6 +204,7 @@ internal static class OwnershipReports
             RowReason.Captured => Captured(row, view),
             RowReason.NotAnOwningSlot => Report(D.NotAnOwningSlot, row.At, view, new EnumValue(Verb(UseAction.SlotBorrow)), new NameValue(Value(row.At)),
                 new EnumValue(row.At is Expression slot && Operands.Unwrapped(slot) is ThisExpression ? "'this' is no location of the member" : "a temporary is held in no location")),
+            RowReason.OwnedLocationAliasedByRef => Report(D.OwnedLocationAliasedByRef, row.At, view, new NameValue(ReferencePlace(row.At))),
             RowReason.PassedByRef => row.Subject is Parameter parameter && row.At is Expression passed && view.IsOwnedValue(passed.Type)
                 ? Report(D.OwnedPassedByRef, row.At, view, new EnumValue(Holding(passed)), new NameValue(Value(row.At)), new NameValue(parameter.Name))
                 : throw Unreported(nameof(D.OwnedPassedByRef), "a 'ref' to a location that is no bare 'ref' parameter or holds no owned value"),
@@ -403,6 +404,16 @@ internal static class OwnershipReports
     private static string Value(object at)
     {
         return at is Expression expression && Named(expression) is { } name ? name : "the value of this expression";
+    }
+
+    private static string ReferencePlace(object at)
+    {
+        return at switch
+        {
+            Expression expression when Operands.Unwrapped(expression) is BackingFieldReferenceExpression backing => backing.Property.Name,
+            Expression expression when Named(expression) is { } name => name,
+            _ => "the location named here",
+        };
     }
 
     private static string Holding(Expression passed)

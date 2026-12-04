@@ -40,40 +40,6 @@ public sealed class LentLocationEmissionTests
     }
 
     [Fact]
-    public void AnIndexerSharesItsIndexLocationWithBothAccessors()
-    {
-        var node = HandBuiltModel.Node();
-        var type = (StructType)LendingConventionTests.Type("linear struct");
-        var integer = new HandBuiltModel().Type("Int32");
-        var home = HandBuiltModel.Class("Catalog");
-        var slot = LendingConventionTests.Declared(type, "borrowed");
-        var mark = new Field("Mark", integer, OwnershipKind.Unrestricted, default) { DeclaringType = type };
-        var marked = new MemberAccessExpression(node, Ref(new LocalVariable("p", type)), "Mark", integer, member: new FieldResult(mark, type, []));
-        var assigned = new AssignmentExpression(node, marked, Ref(new LocalVariable("value", integer)), integer);
-        var indexer = new Indexer(integer, [slot], default)
-        {
-            DeclaringType = home,
-            Getter = new PropertyAccessor { ExpressionBody = marked },
-            Setter = new PropertyAccessor { ExpressionBody = assigned },
-        };
-        var access = new IndexExpression(node, Ref(new LocalVariable("catalog", home)), Ref(new LocalVariable("ticket", type)), integer)
-        {
-            Indexer = indexer,
-            ParameterType = type,
-        };
-        var diagnostics = new DiagnosticBag();
-        var writer = new CSharpWriter();
-        BodyEmitter.ResetTemporaries();
-
-        IndexerEmitter.Emit(indexer, emitReadonly: false, readonlyGetter: false, writer, diagnostics);
-
-        Assert.Contains("this[scoped global::MistIndexLocation<Ticket> __e1]", writer.ToString(), StringComparison.Ordinal);
-        Assert.Matches(@"(?s)get\s+\{\s+ref var p = ref __e1.Value;\s+return p\.Mark;", writer.ToString());
-        Assert.Matches(@"(?s)set\s+\{\s+ref var p = ref __e1.Value;\s+p\.Mark = value;", writer.ToString());
-        Assert.Equal("catalog[new global::MistIndexLocation<Ticket>(ref ticket)]", BodyEmitter.Render(access, diagnostics));
-    }
-
-    [Fact]
     public void AnAssignmentLendsItsTargetAndMarksTheStoredValueAsOwned()
     {
         var f = new LifetimeFragments();
@@ -211,17 +177,17 @@ public sealed class LentLocationEmissionTests
         MemberType home = shape == "struct" ? new StructType("Catalog", "", null, null, null) : HandBuiltModel.Class("Catalog");
         var parameter = new TypeParameter("T", 0, new Scope(null), null);
         parameter.ConstraintsList.Add(new TypeConstraint(home));
-        var indexer = new Indexer(offset, [Owned("index", ticket, OwnershipKind.Borrowed)], default) { DeclaringType = home };
+        var indexer = new Indexer(offset, [new Parameter("index", offset)], default) { DeclaringType = home };
         var returned = shape.StartsWith("type parameter", StringComparison.Ordinal) ? parameter : (IMistType)home;
         var getCatalog = new Method("GetCatalog", returned, [], new MemberModifiers { IsStatic = true, IsRef = shape is "struct" or "type parameter location" })
         {
             DeclaringType = f.Sink,
         };
-        var getIndex = new Method("GetIndex", ticket, [], new MemberModifiers { IsStatic = true, IsRef = true }) { DeclaringType = f.Sink };
+        var getIndex = new Method("GetIndex", offset, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
         var target = new IndexExpression(HandBuiltModel.Node(), f.Call(getCatalog), f.Call(getIndex), offset)
         {
             Indexer = indexer,
-            ParameterType = ticket,
+            ParameterType = offset,
         };
         var plus = new Operator(OperatorKind.Plus, offset, [new Parameter("left", offset), Owned("step", ticket, OwnershipKind.Borrowed)],
             new MemberModifiers { IsStatic = true })
@@ -235,68 +201,12 @@ public sealed class LentLocationEmissionTests
         var emitted = BodyEmitter.Render(compound, new DiagnosticBag());
 
         var targetSlot = $"{boundReceiver}[__e2]";
-        Assert.Equal($"({receiver} switch {{ var __e1 => (new global::MistIndexLocation<Value>(ref Sink.GetIndex()) switch {{ var __e2 => {targetSlot} = Offset.op_Addition({targetSlot}, ref step) }}) }})", emitted);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ACompoundAssignmentToAValuePropertyLendsItsTemporariesUntilStatementExit(bool borrowsGetter)
-    {
-        var f = new LifetimeFragments();
-        var type = (StructType)f.DisciplinedValue("struct", SubstructuralDiscipline.Linear);
-        var home = HandBuiltModel.Class("Catalog");
-        var property = new Property("Value", type, default) { DeclaringType = home };
-        var target = new MemberAccessExpression(HandBuiltModel.Node(), Ref(new LocalVariable("catalog", home)), "Value", type,
-            member: new PropertyResult(property, home, []));
-        var left = Owned("left", type, borrowsGetter ? OwnershipKind.Borrowed : OwnershipKind.Owned);
-        var plus = new Operator(OperatorKind.Plus, type, [left, new Parameter("step", f.Int32)],
-            new MemberModifiers { IsStatic = true })
-        {
-            DeclaringType = type,
-        };
-        var compound = new CompoundAssignmentExpression(HandBuiltModel.Node(), target, BinaryOperatorKind.Add,
-            HandBuiltModel.Literal(f.Int32, 2L), type, plus, IncrementForm.None);
-        var borrow = new Method("Borrow", f.Void, [Owned("value", type, OwnershipKind.Borrowed)], new MemberModifiers { IsStatic = true });
-        var body = HandBuiltModel.Block(Run(f.Call(borrow, compound)));
-
-        BodyEmitter.ResetTemporaries();
-        using var lifetime = LifetimeLowering.Enter(body, tiers: LocalTiers.Declared);
-        var emitted = Emitted(body);
-
-        if(borrowsGetter)
-        {
-            Assert.Matches(
-                @"(?s)Borrow\(ref MistOwnership\.Lent\(ref (__e\d+), \(catalog switch \{ var (__e\d+) => \2\.Value = "
-                + @"Value\.op_Addition\(ref MistOwnership\.Lent\(ref (__e\d+), \2\.Value, ref (__e\d+)\), 2\) \}\), ref (__e\d+)\)\)"
-                + @".*finally.*if \(\4\).*\3\.Drop\(\).*if \(\5\).*\1\.Drop\(\)",
-                emitted);
-        }
-        else
-        {
-            Assert.Matches(@"(?s)Borrow\(ref MistOwnership.Lent\(ref (__e\d+), catalog\.Value \+= 2, ref (__e\d+)\)\).*finally.*if \(\2\).*\1.Drop\(\)", emitted);
-        }
-    }
-
-    [Fact]
-    public void AValueGetterIsEvaluatedOnceAndLentUntilStatementExit()
-    {
-        var f = new LifetimeFragments();
-        var type = f.DisciplinedValue("struct", SubstructuralDiscipline.Linear);
-        var node = HandBuiltModel.Node();
-        var home = HandBuiltModel.Class("Catalog");
-        var property = new Property("Value", type, default) { DeclaringType = home };
-        var access = new MemberAccessExpression(node, Ref(new LocalVariable("catalog", home)), "Value", type,
-            member: new PropertyResult(property, home, []));
-        var borrow = new Method("Borrow", f.Void, [Owned("value", type, OwnershipKind.Borrowed)], new MemberModifiers { IsStatic = true });
-        var body = HandBuiltModel.Block(Run(f.Call(borrow, access)));
-        BodyEmitter.ResetTemporaries();
-        using var lifetime = LifetimeLowering.Enter(body, tiers: LocalTiers.Declared);
-
-        var emitted = Emitted(body);
-
-        _ = Assert.Single(System.Text.RegularExpressions.Regex.Matches(emitted, @"catalog\.Value"));
-        Assert.Matches(@"(?s)Borrow\(ref MistOwnership.Lent\(ref (__e\d+), catalog\.Value, ref (__e\d+)\)\).*finally.*if \(\2\).*\1.Drop\(\)", emitted);
+        var update = $"{targetSlot} = Offset.op_Addition({targetSlot}, ref step)";
+        Assert.Equal(
+            receiver.StartsWith("new ", StringComparison.Ordinal)
+                ? $"({receiver} switch {{ var __e1 => (Sink.GetIndex() switch {{ var __e2 => {update} }}) }})"
+                : $"(({receiver}, Sink.GetIndex()) switch {{ (var __e1, var __e2) => {update} }})",
+            emitted);
     }
 
     [Fact]

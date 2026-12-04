@@ -13,7 +13,7 @@ internal static class ParameterEmitter
     /// renamed with it. A method's parameters are spelled as written.
     /// </param>
     public static string Emit(
-        IReadOnlyList<Parameter> parameters, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null, bool indexer = false)
+        IReadOnlyList<Parameter> parameters, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics);
         if(parameters.Count == 0)
@@ -28,8 +28,7 @@ internal static class ParameterEmitter
             var passing = RefKeywords.For(parameter.Modifier.IsRef, parameter.Modifier.IsReadonly);
             if(LendingConvention.ByLocation(parameter))
             {
-                passing = indexer ? "scoped " : "scoped ref ";
-                type = indexer ? IndexerLocations.Carrier(type) : type;
+                passing = "scoped ref ";
             }
 
             parts.Add(AttributeEmitter.Inline(parameter.DeclaredAttributesList, diagnostics) + passing + Collects(parameter)

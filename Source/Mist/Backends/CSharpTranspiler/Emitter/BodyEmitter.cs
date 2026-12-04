@@ -1374,7 +1374,17 @@ internal static partial class BodyEmitter
                 EmitSubExpression(elementAccess.Receiver, PostfixPrecedence, writer, diagnostics);
                 writer.Append("[");
 
-                EmitIndexArgument(elementAccess, writer, diagnostics);
+                if(elementAccess.Indexer is { ParametersList: [var slot] } indexer
+                    && OverloadPinning.CastFor(elementAccess.Index, slot.Type, OverloadPinning.Overloaded(indexer)) is { } pinnedIndex)
+                {
+                    writer.Append($"(({pinnedIndex})");
+                    EmitSubExpression(elementAccess.Index, PrefixPrecedence, writer, diagnostics);
+                    writer.Append(")");
+                }
+                else
+                {
+                    EmitExpression(elementAccess.Index, writer, diagnostics);
+                }
 
                 writer.Append("]");
                 break;

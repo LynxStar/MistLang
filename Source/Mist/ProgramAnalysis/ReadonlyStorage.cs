@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -62,13 +63,14 @@ internal static class ReadonlyStorage
         return nested;
     }
 
-    public static ReadonlyHit? Of(Expression location, object? member, CloneDerivation clones)
+    public static ReadonlyHit? Of(Expression location, object? member, CloneDerivation clones, Func<Method, ThisTier>? level = null, bool holdsPart = false)
     {
         var current = Operands.Unwrapped(location);
+        var whole = !holdsPart;
 
         while(true)
         {
-            if(Hit(current, member, clones) is { } hit)
+            if(Hit(current, member, clones, whole ? null : level) is { } hit)
             {
                 return hit;
             }
@@ -77,6 +79,7 @@ internal static class ReadonlyStorage
                 && OwnedTypes.IsValueHolder(receiver.Type))
             {
                 current = Operands.Unwrapped(receiver);
+                whole = false;
                 continue;
             }
 
@@ -84,7 +87,12 @@ internal static class ReadonlyStorage
         }
     }
 
-    private static ReadonlyHit? Hit(Expression current, object? member, CloneDerivation clones)
+    private static bool ChangesReceiver(LocalVariable local, object? member, Func<Method, ThisTier> level)
+    {
+        return member is Method method && ReferenceEquals(local, PositionDecision.ExtensionReceiver(method)) && level(method) == ThisTier.Borrowed;
+    }
+
+    private static ReadonlyHit? Hit(Expression current, object? member, CloneDerivation clones, Func<Method, ThisTier>? partLevel)
     {
         if(PositionDecision.ReadonlyReference(current) is { } through)
         {
@@ -94,6 +102,7 @@ internal static class ReadonlyStorage
         return current switch
         {
             LocalReferenceExpression { Local: { IsRef: false } local } when PositionDecision.ReadonlyKind(local, member, clones) is { } kind
+                && (partLevel is null || !ChangesReceiver(local, member, partLevel))
                 => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyVariableReassigned, current, local.Name, kind),
             ThisExpression when !OwnedTypes.IsValue(Requirement.Unrefined(current.Type))
                 => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyVariableReassigned, current, "this", "receiver"),

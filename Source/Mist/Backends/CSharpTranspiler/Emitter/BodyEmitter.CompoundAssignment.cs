@@ -60,11 +60,9 @@ internal static partial class BodyEmitter
 
         // A lone part governs the switch itself, so it binds tighter than one; a tuple element only needs to sit
         // in its parentheses.
-        var indexed = compound.Target as IndexExpression;
-        var bindsIndexLocation = BindsIndexLocation(indexed);
         var receiver = ReceiverOf(compound.Target);
         var bound = BoundParts(compound).ToList();
-        var hasLocationCarrier = bindsIndexLocation || (receiver is not null && CarriesReceiver(receiver) && bound.Contains(receiver));
+        var hasLocationCarrier = receiver is not null && CarriesReceiver(receiver) && bound.Contains(receiver);
         var precedence = bound.Count > 1 && !hasLocationCarrier ? AssignmentPrecedence : SwitchPrecedence + 1;
         var parts = new List<(Expression Part, string Rendered, string Name, string Replacement)>();
         foreach(var part in bound)
@@ -72,13 +70,9 @@ internal static partial class BodyEmitter
             var carrier = ReferenceEquals(part, receiver) && CarriesReceiver(part)
                 ? IndexerLocations.Carrier(TypeNameEmitter.EmitInferable(part.Type))
                 : null;
-            var indexArgument = bindsIndexLocation && ReferenceEquals(part, indexed!.Index);
-            var rendered = (indexArgument, carrier) switch
-            {
-                (true, _) => RenderIndexArgument(indexed!, diagnostics),
-                (_, null) => RenderAt(part, precedence, diagnostics),
-                (_, { } location) => $"new {location}(ref {RenderLocation(part, diagnostics)})",
-            };
+            var rendered = carrier is null
+                ? RenderAt(part, precedence, diagnostics)
+                : $"new {carrier}(ref {RenderLocation(part, diagnostics)})";
 
             var name = TemporaryName();
             parts.Add((part, rendered, name, carrier is null ? name : $"{carrier}.Reference({name})"));
@@ -129,7 +123,7 @@ internal static partial class BodyEmitter
         }
 
         var old = TemporaryName();
-        var operand = LendingConvention.ByLocation(compound.Operator!.ParametersList[0]) && !CarriedOperator.BorrowsGetter(compound) ? target : old;
+        var operand = LendingConvention.ByLocation(compound.Operator!.ParametersList[0]) ? target : old;
         return $"({target} switch {{ var {old} => ({target} = {Operation(compound, operand, diagnostics)}, {old}).Item2 }})";
     }
 
@@ -139,11 +133,6 @@ internal static partial class BodyEmitter
             or PropertyReferenceExpression { Property.Modifiers.IsRef: true }
             or MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: true } }
             or IndexExpression { Indexer.Modifiers.IsRef: true };
-    }
-
-    private static bool BindsIndexLocation(IndexExpression? index)
-    {
-        return index?.Indexer?.ParametersList is [var slot] && LendingConvention.ByLocation(slot);
     }
 
     private static Expression? ReceiverOf(Expression target)

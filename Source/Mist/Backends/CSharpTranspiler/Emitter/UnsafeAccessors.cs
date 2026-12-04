@@ -24,8 +24,6 @@ internal sealed class UnsafeAccessors(MemberType home, string prefix, Diagnostic
 
     public IReadOnlyList<IReadOnlyList<string>> Declarations => declarations;
 
-    public DiagnosticBag Diagnostics => diagnostics;
-
     public IEnumerable<AccessorHolder> Holders => holders.Select(
         holder => new AccessorHolder(HolderName(holder.Key), holder.Key, [.. holder.Value.SelectMany(member => member.Lines)]));
 
@@ -60,16 +58,12 @@ internal sealed class UnsafeAccessors(MemberType home, string prefix, Diagnostic
         var declaring = indexer.DeclaringType!;
         var accessor = $"{(isSetter ? "set" : "get")}_{IndexerMetadataName.Of(declaring)}";
         return Declare((indexer, isSetter), declaring, owner, accessor, (accessibility, name) =>
-        {
-            var parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics, indexer: true);
-            return
-            [
-                $"{Attribute}.Method, Name = \"{accessor}\")]",
-                isSetter
-                    ? $"{accessibility} static extern void {name}({Target(declaring, false)}, {parameters}, {TypeNameEmitter.Emit(indexer.Type)} value);"
-                    : $"{accessibility} static extern {TypeNameEmitter.Emit(indexer.Type)} {name}({Target(declaring, false)}, {parameters});",
-            ];
-        });
+        [
+            $"{Attribute}.Method, Name = \"{accessor}\")]",
+            isSetter
+                ? $"{accessibility} static extern void {name}({Target(declaring, false)}, {ParameterEmitter.Emit(indexer.ParametersList, diagnostics)}, {TypeNameEmitter.Emit(indexer.Type)} value);"
+                : $"{accessibility} static extern {TypeNameEmitter.Emit(indexer.Type)} {name}({Target(declaring, false)}, {ParameterEmitter.Emit(indexer.ParametersList, diagnostics)});",
+        ]);
     }
 
     public string Method(Method method, IMistType owner)

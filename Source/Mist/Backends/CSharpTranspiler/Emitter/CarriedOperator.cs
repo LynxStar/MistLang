@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -38,12 +37,6 @@ internal static class CarriedOperator
         return op.ParametersList.Any(LendingConvention.ByLocation);
     }
 
-    public static bool BorrowsGetter(CompoundAssignmentExpression compound)
-    {
-        return compound.Operator is { ParametersList: [var left, _] }
-            && LendingConvention.ByLocation(left) && LentValues.IsAccessorResult(compound.Target);
-    }
-
     public static string Name(Operator op)
     {
         var prefix = op.DeclaringType is ConcreteType { IsIntrinsic: true } ? op.DeclaringType.Name + "_" : "";
@@ -67,9 +60,8 @@ internal static class CarriedOperator
     public static string Call(CompoundAssignmentExpression compound, string target, DiagnosticBag diagnostics)
     {
         var op = compound.Operator!;
-        var operand = BorrowsGetter(compound) ? BodyEmitter.RenderTemporaryLocation(compound.Target, target, diagnostics) : target;
         var first = LendingConvention.ByLocation(op.ParametersList[0])
-            ? $"ref {operand}" : operand;
+            ? $"ref {target}" : target;
         return Call(op, compound.OperatorClosing, compound.ParameterTypes, [first, Argument(op.ParametersList[1], compound.Value, diagnostics)]);
     }
 

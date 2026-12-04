@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -18,12 +19,13 @@ public sealed class PositionReceiverRebindingTests
 {
     private readonly OwnedSlotFragments f = new();
     private readonly StructType token;
+    private readonly Field id;
 
     public PositionReceiverRebindingTests()
     {
         token = HandBuiltModel.OwnedStruct("Token");
         token.Modifiers = DeclarationFragments.Public with { Discipline = SubstructuralDiscipline.Linear };
-        _ = Hold(token, "Id", f.Int32);
+        id = Hold(token, "Id", f.Int32);
     }
 
     [Theory]
@@ -210,6 +212,143 @@ public sealed class PositionReceiverRebindingTests
 
         Assert.Equal("MIST0262", refused.Number.Value);
         Assert.Contains("'Fixed'", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(ThisTier.Borrowed)]
+    [InlineData(ThisTier.Frozen)]
+    public void AnOwnedStructReceiversFieldIsWrittenOnlyAtTheBorrowedLevel(ThisTier tier)
+    {
+        var findings = Positions(token, tier, self => Run(Assign(Access(Ref(self), id), HandBuiltModel.Literal(f.Int32, 1))));
+
+        if(tier == ThisTier.Borrowed)
+        {
+            Assert.Empty(findings);
+        }
+        else
+        {
+            var refused = Assert.Single(findings);
+            Assert.Equal("MIST0207", refused.Number.Value);
+            Assert.Contains("Readonly receiver 'self' cannot be assigned to", refused.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData("a readonly field", "MIST0262")]
+    [InlineData("a readonly ref parameter", "MIST0208")]
+    [InlineData("a writable local", null)]
+    public void ABorrowedLeaseOfALocatedStructRequiresWritableStorage(string source, string? refused)
+    {
+        var (owner, field) = ReadonlyHolder();
+        Expression lent = source switch
+        {
+            "a readonly field" => Access(Ref(new LocalVariable("h", owner)), field),
+            "a readonly ref parameter" => Ref(new LocalVariable("c", token) { IsRef = true, IsReadonly = true }),
+            _ => Ref(new LocalVariable("slot", token)),
+        };
+
+        var findings = f.Model.Analyze(new PositionAnalyzer(), Declare(Local("r", token, OwnershipKind.Borrowed), lent));
+
+        if(refused is null)
+        {
+            Assert.Empty(findings);
+        }
+        else
+        {
+            Assert.Equal(refused, Assert.Single(findings).Number.Value);
+        }
+    }
+
+    [Theory]
+    [InlineData("a readonly field", "MIST0262")]
+    [InlineData("a readonly local", "MIST0207")]
+    [InlineData("a writable local", null)]
+    public void ABorrowedExtensionMemberRequiresAWritableReceiver(string source, string? refused)
+    {
+        var (owner, field) = ReadonlyHolder();
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = token, Receiver = new LocalVariable("self", token) { IsReceiver = true } };
+        var extension = new Method("Ext", f.Void, [], DeclarationFragments.Public)
+        {
+            DeclaringBlock = block,
+            DeclaredThisTier = ThisTier.Borrowed,
+            Body = HandBuiltModel.Block(),
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        block.MethodsList.Add(extension);
+        Expression receiver = source switch
+        {
+            "a readonly field" => Access(Ref(new LocalVariable("h", owner)), field),
+            "a readonly local" => Ref(new LocalVariable("slot", token) { IsReadonly = true }),
+            _ => Ref(new LocalVariable("slot", token)),
+        };
+        var caller = HandBuiltModel.Block(Run(Invoke(extension, receiver)));
+
+        var findings = f.Model.Analyze(new PositionAnalyzer(), [Root(caller, null), Root(extension.Body, extension)]);
+
+        if(refused is null)
+        {
+            Assert.Empty(findings);
+        }
+        else
+        {
+            var refusal = Assert.Single(findings);
+            Assert.Equal(refused, refusal.Number.Value);
+        }
+    }
+
+    [Theory]
+    [InlineData(ThisTier.Borrowed, false, "MIST0262")]
+    [InlineData(ThisTier.Borrowed, true, null)]
+    [InlineData(ThisTier.ReadonlyRef, false, null)]
+    public void AMemberThatChangesAStructInAReadonlyFieldRunsOnlyWhileItIsConstructed(ThisTier tier, bool constructing, string? refused)
+    {
+        var (owner, field) = ReadonlyHolder();
+        var change = new Method("Inc", f.Void, [], DeclarationFragments.Public)
+        {
+            DeclaringType = token,
+            DeclaredThisTier = tier,
+            Body = HandBuiltModel.Block(),
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        token.MethodsList.Add(change);
+        var create = new Constructor("Holder", owner, [], DeclarationFragments.Public) { DeclaringType = owner };
+        var receiver = constructing ? Access(This(owner), field) : Access(Ref(new LocalVariable("h", owner)), field);
+        var caller = HandBuiltModel.Block(Run(Invoke(change, receiver)));
+
+        var findings = f.Model.Analyze(new PositionAnalyzer(), [Root(caller, constructing ? create : null), Root(change.Body, change)]);
+
+        if(refused is null)
+        {
+            Assert.Empty(findings);
+        }
+        else
+        {
+            var refusal = Assert.Single(findings);
+            Assert.Equal(refused, refusal.Number.Value);
+            Assert.Contains("'Fixed'", refusal.Message, StringComparison.Ordinal);
+        }
+    }
+
+    private (ClassType Owner, Field Fixed) ReadonlyHolder()
+    {
+        var owner = HandBuiltModel.Class("Holder");
+        var field = new Field("Fixed", token, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsReadonly = true })
+        {
+            DeclaringType = owner,
+        };
+        owner.FieldsList.Add(field);
+        return (owner, field);
+    }
+
+    private static SourceRoot Root(object root, object? member)
+    {
+        return new SourceRoot(root, null, MistAssembly.Synthetic, member);
+    }
+
+    private static InvocationExpression Invoke(Method method, Expression receiver)
+    {
+        return new InvocationExpression(
+            HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, method.ReturnType), [], method.ReturnType, method, []);
     }
 
     private IReadOnlyList<Diagnostic> Positions(IMistType type, ThisTier? tier, Func<LocalVariable, Statement> statement)

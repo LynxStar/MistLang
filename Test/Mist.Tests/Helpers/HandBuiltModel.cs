@@ -104,12 +104,20 @@ internal sealed class HandBuiltModel
         IReadOnlyList<ExtensionBlock>? extensions = null, ExpressionFailures? failures = null, FlowGraphs? graphs = null)
     {
         var bodies = root is null ? Array.Empty<SourceRoot>() : [new SourceRoot(root, owner, MistAssembly.Synthetic, member)];
-        var nodes = bodies.SelectMany(body => BodyWalker.DescendantsAndSelf(body.Root)).ToList();
+        return Context(analyzer, diagnostics, bodies, types, extensions, failures, graphs);
+    }
+
+    public AnalysisContext Context(
+        IProgramAnalyzer analyzer, DiagnosticBag diagnostics, IReadOnlyList<SourceRoot> bodies,
+        IReadOnlyList<MistType>? types = null, IReadOnlyList<ExtensionBlock>? extensions = null, ExpressionFailures? failures = null, FlowGraphs? graphs = null)
+    {
+        var nodes = new List<object>();
         var roots = new Dictionary<object, SourceRoot>(ReferenceEqualityComparer.Instance);
         var assignments = new Dictionary<object, Expression>(ReferenceEqualityComparer.Instance);
-        foreach(var node in nodes)
+        foreach(var (body, node) in bodies.SelectMany(body => BodyWalker.DescendantsAndSelf(body.Root).Select(node => (body, node))))
         {
-            roots[node] = bodies[0];
+            nodes.Add(node);
+            roots[node] = body;
             if(node is AssignmentExpression assignment)
             {
                 assignments[assignment.Target] = assignment;
@@ -136,6 +144,13 @@ internal sealed class HandBuiltModel
     {
         var diagnostics = new DiagnosticBag();
         analyzer.Analyze(Context(analyzer, diagnostics, root, types, owner, member, extensions));
+        return diagnostics.ToImmutableArray();
+    }
+
+    public IReadOnlyList<Diagnostic> Analyze(IProgramAnalyzer analyzer, IReadOnlyList<SourceRoot> bodies, IReadOnlyList<MistType>? types = null)
+    {
+        var diagnostics = new DiagnosticBag();
+        analyzer.Analyze(Context(analyzer, diagnostics, bodies, types));
         return diagnostics.ToImmutableArray();
     }
 }

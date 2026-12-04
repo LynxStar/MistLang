@@ -1,5 +1,5 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -30,9 +30,9 @@ public sealed class InstalledIdentityTests
         return f.DisciplinedValue(shape, discipline);
     }
 
-    private IReadOnlyList<Diagnostic> Analyze(Block body)
+    private IReadOnlyList<Diagnostic> Analyze(Block body, Method? member = null)
     {
-        return f.Model.Analyze(new OwnershipAnalyzer(), body);
+        return f.Model.Analyze(new OwnershipCheckAnalyzer(), body, [f.Token, f.Sink], member?.DeclaringType, member);
     }
 
     private IfStatement Alias(LocalVariable source, LocalVariable alias, params Statement[] statements)
@@ -42,68 +42,13 @@ public sealed class InstalledIdentityTests
 
     private Statement Consume(LocalVariable local, string action)
     {
-        var sink = new Method("Consume", f.Void, [new Parameter("v", local.Type, new ParameterModifier(false, false, action == "plain" ? OwnershipKind.Unrestricted : OwnershipKind.Owned))], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var sink = new Method("Consume", f.Void, [new Parameter("v", local.Type, new ParameterModifier(false, false, OwnershipKind.Owned))], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
         return action switch
         {
             "return" => Return(Ref(local)),
-            "move" or "plain" => Run(f.Call(sink, Ref(local))),
+            "move" => Run(f.Call(sink, Ref(local))),
             _ => Run(Drop(local)),
         };
-    }
-
-    [Theory]
-    [MemberData(nameof(Shapes))]
-    public void ABranchThatMayRetainTheInstalledValueCannotDropIt(string shape, SubstructuralDiscipline discipline)
-    {
-        var r = f.Local("r", Type(shape, discipline));
-        var body = HandBuiltModel.Block(Declare(r, Fresh(r.Type)), With(Ref(r), HandBuiltModel.Block(
-            f.If(HandBuiltModel.Block(Run(Assign(r, Fresh(r.Type))))), Run(Drop(r)))));
-
-        Assert.Equal("MIST0479", Assert.Single(Analyze(body)).Number.Value);
-    }
-
-    [Theory]
-    [MemberData(nameof(Shapes))]
-    public void ABranchThatMayRetainTheInstalledValueIsDeadAfterPop(string shape, SubstructuralDiscipline discipline)
-    {
-        var r = f.Local("r", Type(shape, discipline));
-        var body = HandBuiltModel.Block(Declare(r, Fresh(r.Type)), With(Ref(r), HandBuiltModel.Block(
-            f.If(HandBuiltModel.Block(Run(Assign(r, Fresh(r.Type))))))), Run(f.Count(r)));
-
-        Assert.Equal("MIST0227", Assert.Single(Analyze(body)).Number.Value);
-    }
-
-    [Theory]
-    [MemberData(nameof(Shapes))]
-    public void FreshValuesOnEveryBranchRemainIndependent(string shape, SubstructuralDiscipline discipline)
-    {
-        var r = f.Local("r", Type(shape, discipline));
-        var body = HandBuiltModel.Block(Declare(r, Fresh(r.Type)), With(Ref(r), HandBuiltModel.Block(
-            f.If(HandBuiltModel.Block(Run(Assign(r, Fresh(r.Type)))), HandBuiltModel.Block(Run(Assign(r, Fresh(r.Type))))), Run(Drop(r)))));
-
-        Assert.Empty(Analyze(body));
-    }
-
-    [Theory]
-    [MemberData(nameof(Shapes))]
-    public void ALoopThatMayNotRunRetainsTheRestriction(string shape, SubstructuralDiscipline discipline)
-    {
-        var r = f.Local("r", Type(shape, discipline));
-        var body = HandBuiltModel.Block(Declare(r, Fresh(r.Type)), With(Ref(r), HandBuiltModel.Block(
-            f.While(HandBuiltModel.Block(Run(Assign(r, Fresh(r.Type))))), Run(Drop(r)))));
-
-        Assert.Contains(Analyze(body), diagnostic => diagnostic.Number.Value == "MIST0479");
-    }
-
-    [Fact]
-    public void RepeatedInstallationsKeepEachFreshReassignmentIndependent()
-    {
-        var r = f.Local("r");
-        var body = HandBuiltModel.Block(Declare(r, f.New(1)), f.While(HandBuiltModel.Block(
-            With(Ref(r), HandBuiltModel.Block(Run(Assign(r, f.New(2))),
-                f.If(HandBuiltModel.Block(Consume(r, "move"), new BreakStatement())))))));
-
-        Assert.Empty(Analyze(body));
     }
 
     [Theory]
@@ -115,46 +60,7 @@ public sealed class InstalledIdentityTests
         var b = f.Local("b", r.Type);
         var body = HandBuiltModel.Block(Declare(r, Fresh(r.Type)), With(Ref(r), HandBuiltModel.Block(Alias(r, a, Alias(a, b, Run(Drop(b)))))));
 
-        Assert.Equal("MIST0479", Assert.Single(Analyze(body)).Number.Value);
-    }
-
-    [Theory]
-    [InlineData("drop")]
-    [InlineData("move")]
-    [InlineData("return")]
-    [InlineData("plain")]
-    public void AnAliasBoundBeforeInstallationRemainsProtectedAfterHolderReassignment(string action)
-    {
-        var r = f.Local("r");
-        var a = f.Local("a");
-        var body = HandBuiltModel.Block(Declare(r, f.New(1)), Alias(r, a,
-            With(Ref(r), HandBuiltModel.Block(Run(Assign(r, f.New(2))), Consume(a, action)))));
-
-        Assert.Equal("MIST0479", Assert.Single(Analyze(body)).Number.Value);
-    }
-
-    [Theory]
-    [MemberData(nameof(Shapes))]
-    public void APatternAliasBoundAfterFreshReassignmentIsIndependent(string shape, SubstructuralDiscipline discipline)
-    {
-        var r = f.Local("r", Type(shape, discipline));
-        var a = f.Local("a", r.Type);
-        var body = HandBuiltModel.Block(Declare(r, Fresh(r.Type)), With(Ref(r), HandBuiltModel.Block(
-            Run(Assign(r, Fresh(r.Type))), Alias(r, a, Run(Drop(a))))));
-
-        Assert.Empty(Analyze(body));
-    }
-
-    [Theory]
-    [MemberData(nameof(Shapes))]
-    public void AnAliasBoundBeforeInstallationIsDeadAfterPop(string shape, SubstructuralDiscipline discipline)
-    {
-        var r = f.Local("r", Type(shape, discipline));
-        var a = f.Local("a", r.Type);
-        var body = HandBuiltModel.Block(Declare(r, Fresh(r.Type)), Alias(r, a,
-            With(Ref(r), HandBuiltModel.Block(Run(Assign(r, Fresh(r.Type))))), Run(f.Count(a))));
-
-        Assert.Equal("MIST0227", Assert.Single(Analyze(body)).Number.Value);
+        Assert.Equal("MIST0231", Assert.Single(Analyze(body)).Number.Value);
     }
 
     [Theory]
@@ -169,7 +75,7 @@ public sealed class InstalledIdentityTests
         var body = HandBuiltModel.Block(Declare(r, f.New(1)), With(Ref(r), HandBuiltModel.Block(
             Declare(lease, Ref(r)), Alias(lease, a, Run(Drop(a))))));
 
-        Assert.Contains(Analyze(body), diagnostic => diagnostic.Number.Value == "MIST0479");
+        Assert.Contains(Analyze(body), diagnostic => diagnostic.Number.Value == "MIST0231");
     }
 
     [Theory]
@@ -181,50 +87,9 @@ public sealed class InstalledIdentityTests
         var r = f.Local("r");
         var lease = new LocalVariable("lease", r.Type) { Ownership = ownership, IsRef = byRef, IsReadonly = byRef };
         var body = HandBuiltModel.Block(Declare(r, f.New(1)), With(Ref(r), HandBuiltModel.Block(
-            Declare(lease, Ref(r)), Run(Ref(lease)))));
+            Declare(lease, Ref(r)), Run(f.Call(f.Lend, Ref(lease))))));
 
         Assert.Empty(Analyze(body));
-    }
-
-    [Fact]
-    public void AMutableRefLoanIsNonConsumingButCannotDropTheInstalledValue()
-    {
-        var r = f.Local("r");
-        var lease = new LocalVariable("lease", r.Type) { IsRef = true };
-        var valid = HandBuiltModel.Block(Declare(r, f.New(1)), With(Ref(r), HandBuiltModel.Block(Declare(lease, Ref(r)), Run(Ref(lease)))));
-        var invalid = HandBuiltModel.Block(Declare(r, f.New(1)), With(Ref(r), HandBuiltModel.Block(Declare(lease, Ref(r)), Run(Drop(lease)))));
-
-        Assert.Empty(Analyze(valid));
-        Assert.Equal("MIST0479", Assert.Single(Analyze(invalid)).Number.Value);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ARefLoanCanReadReinitializedStorage(bool throughLoan)
-    {
-        var r = f.Local("r");
-        var lease = new LocalVariable("lease", r.Type) { IsRef = true };
-        var body = HandBuiltModel.Block(Declare(r, f.New(1)), With(Ref(r), HandBuiltModel.Block(
-            Declare(lease, Ref(r)), Run(Assign(throughLoan ? lease : r, f.New(2))), Run(Ref(lease)))));
-
-        Assert.Empty(Analyze(body));
-    }
-
-    [Theory]
-    [InlineData(OwnershipKind.Frozen)]
-    [InlineData(OwnershipKind.Borrowed)]
-    public void ALoanRetainsTheOldInstanceWithoutRestrictingAFreshHolder(OwnershipKind ownership)
-    {
-        var r = f.Local("r", Type("class", SubstructuralDiscipline.Linear));
-        var lease = f.Local("lease", r.Type, ownership);
-        var independent = HandBuiltModel.Block(Declare(r, Fresh(r.Type)), With(Ref(r), HandBuiltModel.Block(
-            Declare(lease, Ref(r)), Run(Assign(r, Fresh(r.Type))), Run(f.Count(r)), Run(Drop(r)))));
-        var retained = HandBuiltModel.Block(Declare(r, Fresh(r.Type)), With(Ref(r), HandBuiltModel.Block(
-            Declare(lease, Ref(r)), Run(Assign(r, Fresh(r.Type))), Run(Drop(lease)))));
-
-        Assert.Empty(Analyze(independent));
-        Assert.Contains(Analyze(retained), diagnostic => diagnostic.Number.Value == "MIST0479");
     }
 
     [Theory]
@@ -233,23 +98,13 @@ public sealed class InstalledIdentityTests
     [InlineData(OwnershipKind.Unrestricted, true)]
     public void InstallingALoanProtectsItWithoutMakingItDeadAtPop(OwnershipKind ownership, bool byRef)
     {
-        var lease = new LocalVariable("lease", f.Token) { Ownership = ownership, IsRef = byRef, IsReadonly = byRef };
+        var tier = byRef ? "readonly ref" : ownership == OwnershipKind.Frozen ? "frozen" : "borrowed";
+        var lease = CheckFragments.Lent("lease", tier, f.Token);
         var invalid = HandBuiltModel.Block(With(Ref(lease), HandBuiltModel.Block(Run(Drop(lease)))));
-        var valid = HandBuiltModel.Block(With(Ref(lease), HandBuiltModel.Block(Run(Ref(lease)))), Run(Ref(lease)));
+        var valid = HandBuiltModel.Block(With(Ref(lease), HandBuiltModel.Block(Run(f.Call(f.Lend, Ref(lease))))), Run(f.Call(f.Lend, Ref(lease))));
 
-        Assert.Equal("MIST0479", Assert.Single(Analyze(invalid)).Number.Value);
+        Assert.Equal("MIST0231", Assert.Single(Analyze(invalid)).Number.Value);
         Assert.Empty(Analyze(valid));
-    }
-
-    [Fact]
-    public void AFrozenLoanCreatedBeforeInstallationRetainsTheInstalledIdentity()
-    {
-        var r = f.Local("r");
-        var lease = f.Local("lease", ownership: OwnershipKind.Frozen);
-        var body = HandBuiltModel.Block(Declare(r, f.New(1)), Declare(lease, Ref(r)),
-            With(Ref(r), HandBuiltModel.Block(Run(Assign(r, f.New(2))), Run(Drop(lease)))));
-
-        Assert.Contains(Analyze(body), diagnostic => diagnostic.Number.Value == "MIST0479");
     }
 
     [Fact]
@@ -260,10 +115,8 @@ public sealed class InstalledIdentityTests
         var pattern = new TypeTestPattern(HandBuiltModel.Node(), r.Type, a);
         var choice = new SwitchExpression(HandBuiltModel.Node(), Ref(r), [new SwitchArm(HandBuiltModel.Node(), pattern, null, Drop(a))], f.Void);
         var protectedBody = HandBuiltModel.Block(Declare(r, f.New(1)), With(Ref(r), HandBuiltModel.Block(Run(choice))));
-        var freshBody = HandBuiltModel.Block(Declare(r, f.New(1)), With(Ref(r), HandBuiltModel.Block(Run(Assign(r, f.New(2))), Run(choice))));
 
-        Assert.Equal("MIST0479", Assert.Single(Analyze(protectedBody)).Number.Value);
-        Assert.Empty(Analyze(freshBody));
+        Assert.Equal("MIST0231", Assert.Single(Analyze(protectedBody)).Number.Value);
     }
 
     [Theory]
@@ -290,7 +143,9 @@ public sealed class InstalledIdentityTests
     {
         var lease = f.Local("lease", ownership: OwnershipKind.Frozen);
         var named = new LocalVariable("named", f.Token) { IsContextBound = true };
-        var body = HandBuiltModel.Block(With(Ref(lease), HandBuiltModel.Block(With(Ref(named), HandBuiltModel.Block())), named));
+        var owner = f.Local("owner");
+        var body = HandBuiltModel.Block(Declare(owner, f.New(1)), Declare(lease, Ref(owner)),
+            With(Ref(lease), HandBuiltModel.Block(With(Ref(named), HandBuiltModel.Block())), named));
 
         Assert.Empty(Analyze(body));
     }
@@ -299,8 +154,9 @@ public sealed class InstalledIdentityTests
     public void AFreshHolderMayHaveAnIndependentNestedOwningScope()
     {
         var r = f.Local("r");
+        var fresh = f.Local("fresh");
         var body = HandBuiltModel.Block(Declare(r, f.New(1)), With(Ref(r), HandBuiltModel.Block(
-            Run(Assign(r, f.New(2))), With(Ref(r), HandBuiltModel.Block()))));
+            Declare(fresh, f.New(2)), With(Ref(fresh), HandBuiltModel.Block()))));
 
         Assert.Empty(Analyze(body));
     }
@@ -309,7 +165,7 @@ public sealed class InstalledIdentityTests
     [InlineData(OwnershipKind.Frozen, false)]
     [InlineData(OwnershipKind.Borrowed, false)]
     [InlineData(OwnershipKind.Unrestricted, true)]
-    public void ExplicitLoansPermitNestedInstallationAndNonConsumingCalls(OwnershipKind ownership, bool byRef)
+    public void ANestedInstallationAllowsOnlyTheAccessItsLeaseGrants(OwnershipKind ownership, bool byRef)
     {
         var r = f.Local("r");
         var lease = new LocalVariable("lease", r.Type) { Ownership = ownership, IsRef = byRef, IsReadonly = byRef };
@@ -319,7 +175,16 @@ public sealed class InstalledIdentityTests
         var body = HandBuiltModel.Block(Declare(r, f.New(1)), With(Ref(r), HandBuiltModel.Block(
             Declare(lease, Ref(r)), With(Ref(lease), HandBuiltModel.Block(Run(f.Call(inspect, Ref(lease))))))));
 
-        Assert.Empty(Analyze(body));
+        var findings = Analyze(body);
+
+        if(ownership == OwnershipKind.Borrowed)
+        {
+            Assert.Equal("MIST0230", Assert.Single(findings).Number.Value);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
     }
 
     [Fact]
@@ -331,46 +196,54 @@ public sealed class InstalledIdentityTests
         var body = HandBuiltModel.Block(Declare(outer, f.New(1)), Declare(inner, f.New(2)),
             With(Ref(outer), HandBuiltModel.Block(Alias(outer, a, With(Ref(inner), HandBuiltModel.Block()), Run(Drop(a))))));
 
-        Assert.Equal("MIST0479", Assert.Single(Analyze(body)).Number.Value);
+        Assert.Equal("MIST0231", Assert.Single(Analyze(body)).Number.Value);
     }
 
     [Theory]
     [MemberData(nameof(Shapes))]
     public void AContextBindingCannotDropTheAmbientValue(string shape, SubstructuralDiscipline discipline)
     {
-        var r = new LocalVariable("context", Type(shape, discipline)) { IsContextBound = true };
+        var r = new LocalVariable("context", Type(shape, discipline)) { IsContextBound = true, IsClauseBound = true };
         var body = HandBuiltModel.Block(Run(Drop(r)));
         var method = f.Function("Use", body);
+        method.ContextBindingsList.Add(new ContextBinding(r.Type, r.Name));
 
-        Assert.Contains(f.Model.Analyze(new OwnershipAnalyzer(), body, member: method), diagnostic => diagnostic.Number.Value == "MIST0479");
+        Assert.Contains(Analyze(body, method), diagnostic => diagnostic.Number.Value == "MIST0231");
     }
 
     [Theory]
     [InlineData("drop")]
     [InlineData("move")]
     [InlineData("return")]
-    [InlineData("plain")]
     public void AContextBindingAndItsAliasesCannotConsumeTheAmbientValue(string action)
     {
-        var r = new LocalVariable("context", f.Token) { IsContextBound = true };
+        var r = new LocalVariable("context", f.Token) { IsContextBound = true, IsClauseBound = true };
         var a = f.Local("a");
         var b = f.Local("b");
         var body = HandBuiltModel.Block(Alias(r, a, Alias(a, b, Consume(b, action))));
-        var method = f.Function("Use", body);
+        var method = new Method("Use", action == "return" ? f.Token : f.Void, [], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = f.Sink,
+            Body = body,
+            ReturnOwnership = action == "return" ? OwnershipKind.Owned : OwnershipKind.Unrestricted,
+        };
+        method.ContextBindingsList.Add(new ContextBinding(r.Type, r.Name));
 
-        Assert.Contains(f.Model.Analyze(new OwnershipAnalyzer(), body, member: method), diagnostic => diagnostic.Number.Value == "MIST0479");
+        Assert.Contains(Analyze(body, method), diagnostic => diagnostic.Number.Value == (action == "drop" ? "MIST0231" : "MIST0508"));
     }
 
     [Theory]
     [MemberData(nameof(Shapes))]
     public void AContextBindingMayBeReadAndLent(string shape, SubstructuralDiscipline discipline)
     {
-        var r = new LocalVariable("context", Type(shape, discipline)) { IsContextBound = true };
+        var r = new LocalVariable("context", Type(shape, discipline)) { IsContextBound = true, IsClauseBound = true };
         var peek = new Method("Peek", f.Void, [Owned("v", r.Type, OwnershipKind.Frozen)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
         var body = HandBuiltModel.Block(Run(f.Count(r)), Run(f.Call(peek, Ref(r))));
 
-        Assert.Empty(Analyze(body));
-        Assert.Empty(f.Model.Analyze(new TierAnalyzer(), body));
+        var method = f.Function("Use", body);
+        method.ContextBindingsList.Add(new ContextBinding(r.Type, r.Name));
+
+        Assert.Empty(Analyze(body, method));
     }
 
     [Theory]

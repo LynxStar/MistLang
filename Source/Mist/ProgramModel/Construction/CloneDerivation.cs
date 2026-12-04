@@ -63,9 +63,13 @@ internal sealed class CloneDerivation
                 known.Add(type);
             }
         }
+
+        DropCandidates = new DropCandidates(concretes, this);
     }
 
-    public bool IsEmpty => subclasses.Count == 0;
+    public DropCandidates DropCandidates { get; }
+
+    public bool IsEmpty => concretes.Count == 0;
 
     public IReadOnlyList<ConcreteType> ConformersOf(AbstractType definition)
     {

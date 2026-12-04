@@ -25,8 +25,8 @@ internal static partial class UsesTable
     {
         return
         [
-            Row.For<AssignmentExpression>((node, view) => StoredAs(node.Target, Operand(node.Value, view), view), Assigning),
-            Row.For<CompoundAssignmentExpression>((node, view) => StoredAs(node.Target, Computed(node, view), view), Compounding),
+            Row.For<AssignmentExpression>(AssignmentOperand, Assigning),
+            Row.For<CompoundAssignmentExpression>(AssignmentOperand, Compounding),
             Row.For<SwapExpression>((_, _) => Stands.Nothing, (node, _, view) => Swapping(node, view)),
             Row.For<ReplaceExpression>(Yielded, (node, _, view) => Replacing(node, view)),
             Row.For<ResultIdentityExpression>((node, view) => Operand(node.Operand, view), (_, _, _) => []),
@@ -40,9 +40,7 @@ internal static partial class UsesTable
                 (node, _, view) => Testing(view, node.Left)),
             Row.For<SwitchExpression>((node, view) => Either(node.Arms.Select(arm => Chosen(arm, view))), (_, _, _) => []),
             Row.For<SwitchArm>(Surviving, (node, step, view) => step.Kind == FlowStepKind.Run ? Arming(node, view) : []),
-            Row.For<TupleLiteralExpression>(
-                Yielded,
-                (node, _, view) => Gathering(node.Elements, index => SharedElement(node, index, view) is { } element ? (RowReason.Shared, element) : null, UseAction.Move, YieldedBy(node, view), view, "in a tuple")),
+            Row.For<TupleLiteralExpression>(TupleResult, GatheringTuple),
             Row.For<ArrayLiteralExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Elements, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an array")),
             Row.For<AnonymousObjectExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Values, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an anonymous object")),
             Row.For<DefaultExpression>(Yielded, (node, _, view) => Gathering([], _ => null, UseAction.Move, YieldedBy(node, view), view)),
@@ -116,20 +114,18 @@ internal static partial class UsesTable
         return view.IsOwnedValue(node.ResultType) ? Stands.Temporary(node) : Stands.Copy;
     }
 
-    private static Stands StoredAs(Expression target, Stands value, BodyView view)
-    {
-        var slot = Operand(target, view);
-
-        return slot.As == StandsAs.Places ? slot with { First = [] }
-            : value.As is StandsAs.Places or StandsAs.Temporary ? value with { First = [] }
-            : Stands.Copy;
-    }
-
     private static ImmutableArray<Call> Assigning(AssignmentExpression node, FlowStep step, BodyView view)
     {
-        return step.Kind == FlowStepKind.Run
-            ? Made(Takes.By(Operand(node.Target, view), UseAction.Read, node.Target, view))
-            : Storing(node.Target, Operand(node.Value, view), node.Value, node, node.IsCoalescing, view);
+        if(step.Kind == FlowStepKind.Run)
+        {
+            return Made(Takes.By(Operand(node.Target, view), UseAction.Read, node.Target, view));
+        }
+
+        var stores = node.IsCoalescing
+            ? Storing(node.Target, Operand(node.Value, view), node.Value, node, again: true, view)
+            : StoreParts(node.Target, node.Value, node, view);
+
+        return [.. stores, .. RefuseAssignmentValue(node, view)];
     }
 
     private static ImmutableArray<Call> Compounding(CompoundAssignmentExpression node, FlowStep step, BodyView view)
@@ -143,11 +139,21 @@ internal static partial class UsesTable
         var operated = node.Operator is { } called
             ? CallOf(called, view.Signatures.Of(called), null, Arguments([node.Target, node.Value], called.ParametersList, [], node.ParameterTypes), node, view, new CallResult(node, node.ResultType))
             : Takes.After([Operand(node.Value, view)]);
-        ImmutableArray<Call> spent = computed.As == StandsAs.Temporary && Operand(node, view).As != StandsAs.Temporary
-            ? [Call.Of(new Use(new Place(node), Holder.Owner, UseAction.End, node))]
-            : [];
+        var spent = computed.As == StandsAs.Temporary ? Dropped(computed, node.ResultType, node, view) : [];
 
-        return [.. operated, .. Storing(node.Target, computed, node, node, again: true, view), .. spent];
+        return [.. operated, .. Storing(node.Target, computed, node, node, again: true, view), .. spent, .. RefuseAssignmentValue(node, view)];
+    }
+
+    private static Stands AssignmentOperand(Expression node, BodyView view)
+    {
+        return RestrictedValueTypes.Contains(node.Type, view.Clones) ? Stands.Nothing : Stands.Copy;
+    }
+
+    private static ImmutableArray<Call> RefuseAssignmentValue(Expression node, BodyView view)
+    {
+        return ResultIsUsed(node, view) && RestrictedValueTypes.Contains(node.Type, view.Clones)
+            ? [RefusedAt(new RowRefusal(RowReason.AssignmentValueUsed, node, ValueType: node.Type))]
+            : [];
     }
 
     private static ImmutableArray<Call> Storing(Expression target, Stands value, Expression from, object at, bool again, BodyView view)
@@ -157,7 +163,7 @@ internal static partial class UsesTable
             return [RefusedAt(EscapingTask(target, lender, "assign"))];
         }
 
-        if(Setting(target, from, at, again, view) is { } set)
+        if(Setting(target, value, from, at, again, view) is { } set)
         {
             return set;
         }
@@ -182,7 +188,7 @@ internal static partial class UsesTable
 
         var stores = slot.As == StandsAs.Copy
             ? Takes.Location(slot, UseAction.Write, target, view)
-            : [.. Takes.Location(slot, UseAction.Replace, target, view), .. slot.Places.IsEmpty ? [] : DropReads(target.Type, at, view)];
+            : [.. Takes.Location(slot, UseAction.Replace, target, view), .. slot.Places.IsEmpty ? [] : DropReads(target.Type, at, view, slot.Places)];
 
         return Running([slot, value], new Call { Uses = [.. MoveTo(value, from, view, "store", StorageName(target, "in the target of this assignment", view)), .. stores] });
     }
@@ -242,7 +248,7 @@ internal static partial class UsesTable
         };
     }
 
-    private static ImmutableArray<Call>? Setting(Expression target, Expression from, object at, bool again, BodyView view)
+    private static ImmutableArray<Call>? Setting(Expression target, Stands value, Expression from, object at, bool again, BodyView view)
     {
         (object? Member, CallReceiver? Receiver) set = target switch
         {
@@ -263,7 +269,7 @@ internal static partial class UsesTable
         List<CallArgument> arguments =
         [
             .. index is not null && member is Indexer { ParametersList: [var position, ..] } ? [IndexArgument(index, position)] : Array.Empty<CallArgument>(),
-            new CallArgument(from, new Parameter("value", target.Type)),
+            new CallArgument(from, new Parameter("value", target.Type)) { Evaluated = value },
         ];
 
         return

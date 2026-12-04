@@ -48,6 +48,18 @@ internal static partial class UsesTable
         };
     }
 
+    private static bool ResultIsUsed(Expression full, BodyView view)
+    {
+        return view.Taker(full) switch
+        {
+            ExpressionStatement => false,
+            ForStatement loop when ReferenceEquals(full, loop.Iterator) => false,
+            null when ReferenceEquals(full, view.Body) => view.Returns is not null,
+            null => view.Initializes is not null || view.Body is not null,
+            _ => true,
+        };
+    }
+
     private static ImmutableArray<Call> Leaving(Block block, BodyView view)
     {
         var scoped = view.Taker(block);
@@ -133,14 +145,21 @@ internal static partial class UsesTable
 
     private static Call Ending(Place place, IMistType? type, object made, BodyView view)
     {
-        return new Call { Uses = [new Use(place, Holder.Owner, UseAction.End, made), .. DropReads(type, made, view)] };
+        return new Call { Uses = [new Use(place, Holder.Owner, UseAction.End, made), .. DropReads(type, made, view, [place])] };
     }
 
-    private static ImmutableArray<Use> DropReads(IMistType? type, object at, BodyView view)
+    private static ImmutableArray<Use> DropReads(IMistType? type, object at, BodyView view, ImmutableArray<Place> targets = default)
     {
         var drops = type is null ? [] : Drops(type, view).OfType<Method>().ToList();
 
-        return [.. ContextArguments(ReadTogether(drops.Select(view.Signatures.Of)), at, view).Select(use => use.For is ReadThrough read ? use with { For = read with { Member = DropReading(drops, read.Context, view) } } : use)];
+        return
+        [
+            .. ContextArguments(ReadTogether(drops.Select(view.Signatures.Of)), at, view).Select(use => use with
+            {
+                For = use.For is ReadThrough read ? read with { Member = DropReading(drops, read.Context, view) } : use.For,
+                DropTargets = targets.IsDefault ? [] : targets,
+            }),
+        ];
     }
 
     private static Method? DropReading(List<Method> drops, IMistType context, BodyView view)

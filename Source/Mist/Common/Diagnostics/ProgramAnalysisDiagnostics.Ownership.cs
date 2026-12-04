@@ -544,6 +544,16 @@ public static partial class ProgramAnalysisDiagnostics
         Slots: [new Slot("action", SlotKind.Enum), new Slot("tier", SlotKind.Enum), new Slot("variable", SlotKind.Name), new Slot("destination", SlotKind.Name)],
         Related: [IncompatibleLend.Number, CapturedBinding.Number]);
 
+    public static readonly MistDiagnostic AssignmentValueUsed = new(
+        DiagnosticNumber.Mint("MIST0625"),
+        Title: "Restricted assignment result used",
+        Template: "Cannot use the result of this assignment of type '{type}': it is or contains an owned, linear, affine or relevant value.",
+        Description: "An assignment stores its value in the destination and gives no ownership to the surrounding expression. Use the assignment as a statement, then name the destination in a separate expression.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type)]);
+
     public static readonly MistDiagnostic OwnedPassedByRef = new(
         DiagnosticNumber.Mint("MIST0509"),
         Title: "Owned value passed by bare ref",

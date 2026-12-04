@@ -45,11 +45,11 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
         return grants.Count > 0 ? new Refusal(use, Lent: grants[0]) : null;
     }
 
-    public StepRefusals Judge(OwnershipState state, FlowStep step)
+    public StepRefusals Judge(OwnershipState state, FlowStep step, Action<Use>? dropRead = null)
     {
         var refused = new List<Refusal>();
         var made = calls(step);
-        _ = Step(state, made, refused);
+        _ = Step(state, made, refused, dropRead);
 
         return new StepRefusals([.. refused], [.. made.SelectMany(call => call.Refused)]);
     }
@@ -66,7 +66,7 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
 
     public OwnershipState Transfer(OwnershipState state, FlowStep step)
     {
-        return Step(state, calls(step), refused: null);
+        return Step(state, calls(step), refused: null, dropRead: null);
     }
 
     public OwnershipState Widen(OwnershipState previous, OwnershipState joined, int round)
@@ -74,13 +74,23 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
         return previous.Join(joined);
     }
 
-    private OwnershipState Run(OwnershipState entering, Call call, List<Refusal>? refused)
+    private OwnershipState Run(OwnershipState entering, Call call, List<Refusal>? refused, Action<Use>? dropRead)
     {
         var after = entering;
         var allowed = new List<Use>();
 
         foreach(var use in call.Uses)
         {
+            if(!use.DropTargets.IsEmpty)
+            {
+                if(use.DropTargets.All(entering.HoldsNoValue))
+                {
+                    continue;
+                }
+
+                dropRead?.Invoke(use);
+            }
+
             var refusal = Judge(entering, use, order) ?? Beside(entering, allowed, use);
 
             if(refusal is null)
@@ -114,8 +124,8 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
         return null;
     }
 
-    private OwnershipState Step(OwnershipState state, ImmutableArray<Call> made, List<Refusal>? refused)
+    private OwnershipState Step(OwnershipState state, ImmutableArray<Call> made, List<Refusal>? refused, Action<Use>? dropRead)
     {
-        return made.Aggregate(state, (current, call) => Run(current.Ending(call.Releases), call, refused));
+        return made.Aggregate(state, (current, call) => Run(current.Ending(call.Releases), call, refused, dropRead));
     }
 }

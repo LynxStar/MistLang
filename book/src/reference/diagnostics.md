@@ -395,6 +395,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0622 | Lease name reassigned | A lease name keeps the source it was bound to for its entire scope. Declare another lease to borrow a different value. | Error | Fixed | name: Name, tier: Enum | None |
 | MIST0623 | Bare ref lacks ownership tier | A bare writable reference parameter, including a projected CLR 'ref' or 'out' parameter, does not preserve the ownership rules for an owned value, a lease of one or a borrow of its slot. Use a parameter with an ownership tier that the argument can grant. | Error | Fixed | value: Name, parameter: Name | MIST0509 |
 | MIST0624 | Disciplined value captured | Capturing an owned receiver or a value held by a context lease would let the capture keep access beyond the value's lifetime or lease. Pass it to a parameter with a matching tier or avoid the capture. | Error | Fixed | value: Name, tier: Optional&lt;Enum&gt;, closure: Enum, reason: Name | MIST0269 |
+| MIST0625 | Restricted assignment result used | An assignment stores its value in the destination and gives no ownership to the surrounding expression. Use the assignment as a statement, then name the destination in a separate expression. | Error | Fixed | type: Type | None |
 
 ## EFF
 

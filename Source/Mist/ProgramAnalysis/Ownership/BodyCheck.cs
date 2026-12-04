@@ -93,7 +93,8 @@ internal static class BodyCheck
             }
 
             var walked = body.Nesting == Nesting.None ? raw : raw.ToDictionary(pair => pair.Key, pair => AsTheOwner(pair.Value, body, tiers));
-            var (refused, rows) = Walk(flows, chain, body.Body, walked, view);
+            var dropReads = new List<Use>();
+            var (refused, rows) = Walk(flows, chain, body.Body, walked, view, dropReads.Add);
 
             if(tiers.Charge(refused.Select(found => found.Refusal), view))
             {
@@ -105,7 +106,8 @@ internal static class BodyCheck
                 body.Roots.SelectMany(Within).OfType<CloneExpression>().ToImmutableDictionary(clone => clone, clone => UsesTable.IsCloneCall(clone, view)));
 
             var (allFresh, unfresh) = UsesTable.ReturnFreshness(view);
-            var proved = Proved(body, tiers, raw.Values.SelectMany(calls => calls).SelectMany(used => used.Uses), view.Order) with { ReturnsFresh = allFresh };
+            var unconditional = raw.Values.SelectMany(calls => calls).SelectMany(used => used.Uses).Where(use => use.DropTargets.IsEmpty);
+            var proved = Proved(body, tiers, unconditional.Concat(dropReads), view.Order) with { ReturnsFresh = allFresh };
 
             return new BodyFindings(annotation, refused, rows, [.. tiers.Untiered], proved, unfresh, view);
         }
@@ -117,7 +119,7 @@ internal static class BodyCheck
     }
 
     private static (ImmutableArray<Found<Refusal>> Uses, ImmutableArray<Found<RowRefusal>> Rows) Walk(
-        List<(object Root, FlowGraph Graph)> flows, FlowStep? chain, object? body, Dictionary<FlowStep, ImmutableArray<Call>> calls, BodyView view)
+        List<(object Root, FlowGraph Graph)> flows, FlowStep? chain, object? body, Dictionary<FlowStep, ImmutableArray<Call>> calls, BodyView view, Action<Use> dropRead)
     {
         var walk = new OwnershipWalk(step => calls[step], view.Order);
         var uses = new List<Found<Refusal>>();
@@ -129,7 +131,7 @@ internal static class BodyCheck
 
         void judge(OwnershipState entering, FlowStep step)
         {
-            var judged = walk.Judge(entering, step);
+            var judged = walk.Judge(entering, step, dropRead);
             uses.AddRange(judged.Uses.Select(refusal => new Found<Refusal>(step, refusal)));
             rows.AddRange(judged.Rows.Where(refusal => !IsCapture(refusal)).Select(refusal => new Found<RowRefusal>(step, refusal)));
         }

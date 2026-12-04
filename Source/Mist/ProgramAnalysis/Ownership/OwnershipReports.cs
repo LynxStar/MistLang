@@ -202,6 +202,9 @@ internal static class OwnershipReports
             RowReason.Shared => (row.ReportDestination ?? row.Subject) is Field field
                 ? Report(D.OwnedValueInNonOwningField, row.At, view, new NameValue(row.ValueName ?? "the value of this expression"), new NameValue(field.Name))
                 : Shared(row, view),
+            RowReason.AssignmentValueUsed => row is { At: Expression assignment, ValueType: { } type }
+                ? Report(D.AssignmentValueUsed, assignment, view, DiagnosticSnapshot.Type(type))
+                : throw Missing(nameof(D.AssignmentValueUsed), "the assignment whose result is used and its type"),
             RowReason.Captured => Captured(step, row, view),
             RowReason.OwnedStructCopyUnavailable => row is { At: CloneExpression copy, Subject: CloneRefusal refusal }
                 ? Report(D.NotClonable, copy, view, DiagnosticSnapshot.Type(copy.Type), new NameValue(CopyRefusal(copy, refusal)))

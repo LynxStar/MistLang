@@ -212,6 +212,20 @@ public sealed class OwnershipWalkTests
         Assert.Equal(["} of a"], refused);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CleanupReadsContextIfAnyIncomingPathStillHoldsTheValue(bool movesOnBothPaths)
+    {
+        var read = new Use(H, Holder.Frozen, UseAction.Borrow, "Drop() context") { DropTargets = [A] };
+        var refused = Diamond(
+            [("left: Eat(a)", Uses(Owner(A, UseAction.Move)))],
+            movesOnBothPaths ? [("right: Eat(a)", Uses(Owner(A, UseAction.Move)))] : [],
+            [("a = new", Uses(Owner(A, UseAction.Replace), read))]);
+
+        Assert.Equal(movesOnBothPaths ? [] : new[] { "a = new" }, refused);
+    }
+
     [Fact]
     public void TwoUsesOfOneCallThatRefuseEachOtherAreReportedOnceAtTheLaterOperandNamingTheEarlier()
     {

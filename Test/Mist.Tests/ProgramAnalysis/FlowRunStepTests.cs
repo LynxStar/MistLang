@@ -60,6 +60,26 @@ public sealed class FlowRunStepTests
     }
 
     [Fact]
+    public void TupleTargetPartsRunOnceFromLeftToRightBeforeTheValue()
+    {
+        var receiver = f.Call(f.Make);
+        var field = new MemberAccessExpression(Node(), receiver, "Count", f.Int32);
+        var array = LifetimeFragments.Ref(f.Local("array"));
+        var offset = f.Call(f.Risky);
+        var indexed = new IndexExpression(Node(), array, offset, f.Int32);
+        var nestedType = OwnedSlotFragments.Tuple(f.Int32, f.Int32);
+        var spare = LifetimeFragments.Ref(f.Local("spare", f.Int32));
+        var nested = OwnedSlotFragments.Literal(nestedType, indexed, spare);
+        var targets = OwnedSlotFragments.Literal(OwnedSlotFragments.Tuple(f.Int32, nestedType), field, nested);
+        var value = OwnedSlotFragments.Call(OwnedSlotFragments.Static("GetValues", targets.Type));
+        var assignment = new AssignmentExpression(Node(), targets, value, targets.Type);
+
+        Shows(Along(FlowGraphBuilder.Build(assignment)),
+            (Kind.Evaluate, receiver), (Kind.Evaluate, array), (Kind.Evaluate, offset),
+            (Kind.Evaluate, value), (Kind.Evaluate, assignment), (Kind.End, assignment));
+    }
+
+    [Fact]
     public void AWithBlockRunsAfterItsValueAndBeforeItsBinding()
     {
         var value = f.New(1);

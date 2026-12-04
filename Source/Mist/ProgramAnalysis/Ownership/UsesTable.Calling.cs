@@ -29,7 +29,10 @@ internal static partial class UsesTable
         }
     }
 
-    internal readonly record struct CallArgument(Expression Value, Parameter Parameter, bool WrittenRef = false, IMistType? ReportType = null);
+    internal readonly record struct CallArgument(Expression Value, Parameter Parameter, bool WrittenRef = false, IMistType? ReportType = null)
+    {
+        public Stands? Evaluated { get; init; }
+    }
 
     internal readonly record struct CallResult(object Root, IMistType Type);
 
@@ -62,7 +65,7 @@ internal static partial class UsesTable
 
         foreach(var argument in arguments)
         {
-            var stands = Operand(argument.Value, view);
+            var stands = argument.Evaluated ?? Operand(argument.Value, view);
             operands.Add(stands);
             take(Pass(argument, stands, member, view));
         }

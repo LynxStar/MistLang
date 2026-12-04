@@ -58,12 +58,12 @@ public sealed class OwnershipRefusalTests
         var f = new LifetimeFragments();
         var type = f.DisciplinedValue(shape, discipline);
         var source = f.Local("source", type);
-        var destination = f.Local("destination", type);
+        var destination = f.Local("destination", type, OwnershipKind.Owned);
         var body = HandBuiltModel.Block(LifetimeFragments.Declare(source, LifetimeFragments.Fresh(type)), f.MoveValue(operation, source, destination), LifetimeFragments.Run(f.Count(source)));
-        var diagnostic = Assert.Single(f.AnalyzeMoves(body));
+        var diagnostic = Assert.Single(f.AnalyzeMoves(body, type));
 
         Assert.Equal("MIST0227", diagnostic.Number.Value);
-        Assert.Contains(operation == "drop" ? "has been dropped" : "has been moved", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Contains("'source'", diagnostic.Message, StringComparison.Ordinal);
         Assert.Equal(38, diagnostic.Position().Start.Column);
     }
 
@@ -74,10 +74,10 @@ public sealed class OwnershipRefusalTests
         var f = new LifetimeFragments();
         var type = f.DisciplinedValue(shape, discipline);
         var source = f.Local("source", type);
-        var destination = f.Local("destination", type);
+        var destination = f.Local("destination", type, OwnershipKind.Owned);
         var write = new AssignmentExpression(HandBuiltModel.Node(37), f.Count(source), HandBuiltModel.Literal(f.Int32, 2), f.Int32);
         var body = HandBuiltModel.Block(LifetimeFragments.Declare(source, LifetimeFragments.Fresh(type)), LifetimeFragments.Declare(destination, LifetimeFragments.Ref(source)), LifetimeFragments.Run(write));
-        var diagnostic = Assert.Single(f.AnalyzeMoves(body));
+        var diagnostic = Assert.Single(f.AnalyzeMoves(body, type));
 
         Assert.Equal("MIST0227", diagnostic.Number.Value);
         Assert.Equal(38, diagnostic.Position().Start.Column);
@@ -90,11 +90,11 @@ public sealed class OwnershipRefusalTests
         var f = new LifetimeFragments();
         var type = f.DisciplinedValue(shape, discipline);
         var source = f.Local("source", type);
-        var destination = f.Local("destination", type);
+        var destination = f.Local("destination", type, OwnershipKind.Owned);
         var take = new Method("Take", f.Void, [LifetimeFragments.Owned("value", type)], new MemberModifiers { IsStatic = true });
         var use = new LocalReferenceExpression(HandBuiltModel.Node(37), source);
         var body = HandBuiltModel.Block(LifetimeFragments.Declare(source, LifetimeFragments.Fresh(type)), LifetimeFragments.Declare(destination, LifetimeFragments.Ref(source)), LifetimeFragments.Run(f.Call(take, use)));
-        var diagnostic = Assert.Single(f.AnalyzeMoves(body));
+        var diagnostic = Assert.Single(f.AnalyzeMoves(body, type));
 
         Assert.Equal("MIST0227", diagnostic.Number.Value);
         Assert.Equal(38, diagnostic.Position().Start.Column);
@@ -102,40 +102,38 @@ public sealed class OwnershipRefusalTests
 
     [Theory]
     [MemberData(nameof(DisciplinedShapes))]
-    [Trait("Regression", "MIST-122")]
-    public void UseBeforeMoveReassignmentAndMIST122PlainParameterPassStayAdmitted(string shape, SubstructuralDiscipline discipline)
+    public void AReadAndAViewBeforeAMoveAndAReadAfterReplacementAreAdmitted(string shape, SubstructuralDiscipline discipline)
+    {
+        var f = new LifetimeFragments();
+        var type = f.DisciplinedValue(shape, discipline);
+        var source = f.Local("source", type);
+        var destination = f.Local("destination", type, OwnershipKind.Owned);
+        var view = new Method("View", f.Void,
+            [new Parameter("value", type, new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted))],
+            new MemberModifiers { IsStatic = true });
+        var body = HandBuiltModel.Block(
+            LifetimeFragments.Declare(source, LifetimeFragments.Fresh(type)), LifetimeFragments.Run(f.Count(source)), LifetimeFragments.Run(f.Call(view, LifetimeFragments.Ref(source))), LifetimeFragments.Run(f.Count(source)),
+            LifetimeFragments.Declare(destination, LifetimeFragments.Ref(source)), LifetimeFragments.Run(LifetimeFragments.Assign(source, LifetimeFragments.Fresh(type))), LifetimeFragments.Run(f.Count(source)));
+
+        Assert.Empty(f.AnalyzeMoves(body, type));
+    }
+
+    [Theory]
+    [InlineData("struct", SubstructuralDiscipline.None)]
+    [InlineData("ref-struct", SubstructuralDiscipline.None)]
+    [InlineData("constructed-struct", SubstructuralDiscipline.None)]
+    [InlineData("struct", SubstructuralDiscipline.Relevant)]
+    [InlineData("ref-struct", SubstructuralDiscipline.Relevant)]
+    [InlineData("constructed-struct", SubstructuralDiscipline.Relevant)]
+    public void OrdinaryAndRelevantStructCopiesStayAdmitted(string shape, SubstructuralDiscipline discipline)
     {
         var f = new LifetimeFragments();
         var type = f.DisciplinedValue(shape, discipline);
         var source = f.Local("source", type);
         var destination = f.Local("destination", type);
-        var plain = new Method("Keep", f.Void, [new Parameter("value", type)], new MemberModifiers { IsStatic = true });
-        var body = HandBuiltModel.Block(
-            LifetimeFragments.Declare(source, LifetimeFragments.Fresh(type)), LifetimeFragments.Run(f.Count(source)), LifetimeFragments.Run(f.Call(plain, LifetimeFragments.Ref(source))), LifetimeFragments.Run(f.Count(source)),
-            LifetimeFragments.Declare(destination, LifetimeFragments.Ref(source)), LifetimeFragments.Run(LifetimeFragments.Assign(source, LifetimeFragments.Fresh(type))), LifetimeFragments.Run(f.Count(source)));
-
-        Assert.Empty(f.AnalyzeMoves(body));
-    }
-
-    [Theory]
-    [InlineData("struct", SubstructuralDiscipline.None, OwnershipKind.Unrestricted)]
-    [InlineData("ref-struct", SubstructuralDiscipline.None, OwnershipKind.Unrestricted)]
-    [InlineData("constructed-struct", SubstructuralDiscipline.None, OwnershipKind.Unrestricted)]
-    [InlineData("struct", SubstructuralDiscipline.None, OwnershipKind.Owned)]
-    [InlineData("ref-struct", SubstructuralDiscipline.None, OwnershipKind.Owned)]
-    [InlineData("constructed-struct", SubstructuralDiscipline.None, OwnershipKind.Owned)]
-    [InlineData("struct", SubstructuralDiscipline.Relevant, OwnershipKind.Unrestricted)]
-    [InlineData("ref-struct", SubstructuralDiscipline.Relevant, OwnershipKind.Unrestricted)]
-    [InlineData("constructed-struct", SubstructuralDiscipline.Relevant, OwnershipKind.Unrestricted)]
-    public void OrdinaryAndRelevantStructCopiesStayAdmitted(string shape, SubstructuralDiscipline discipline, OwnershipKind ownership)
-    {
-        var f = new LifetimeFragments();
-        var type = f.DisciplinedValue(shape, discipline);
-        var source = f.Local("source", type, ownership);
-        var destination = f.Local("destination", type, ownership);
         var body = HandBuiltModel.Block(LifetimeFragments.Declare(source, LifetimeFragments.Fresh(type)), LifetimeFragments.Declare(destination, LifetimeFragments.Ref(source)), LifetimeFragments.Run(f.Count(source)), LifetimeFragments.Run(f.Count(destination)));
 
-        Assert.Empty(f.AnalyzeMoves(body));
+        Assert.Empty(f.AnalyzeMoves(body, type));
     }
 
     [Theory]

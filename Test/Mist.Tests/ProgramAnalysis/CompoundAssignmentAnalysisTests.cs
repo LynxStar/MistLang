@@ -56,14 +56,14 @@ public sealed class CompoundAssignmentAnalysisTests
         var f = new LifetimeFragments();
         var type = f.DisciplinedValue(shape, SubstructuralDiscipline.Linear);
         var source = f.Local("source", type);
-        var destination = f.Local("destination", type);
+        var destination = f.Local("destination", type, OwnershipKind.Owned);
         var write = new CompoundAssignmentExpression(HandBuiltModel.Node(37), f.Count(source), BinaryOperatorKind.Add,
             HandBuiltModel.Literal(f.Int32, 2L), f.Int32, null, IncrementForm.None);
 
         var diagnostic = Assert.Single(f.AnalyzeMoves(HandBuiltModel.Block(
             LifetimeFragments.Declare(source, LifetimeFragments.Fresh(type)),
             LifetimeFragments.Declare(destination, LifetimeFragments.Ref(source)),
-            LifetimeFragments.Run(write))));
+            LifetimeFragments.Run(write)), type));
 
         Assert.Equal("MIST0227", diagnostic.Number.Value);
         Assert.Equal(38, diagnostic.Position().Start.Column);

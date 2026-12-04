@@ -4,6 +4,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -110,6 +111,87 @@ public sealed class UsesTableAssignmentValueTests
         Assert.Empty(Refusals(assignment, View(assignment, new ReturnStatement(assignment, assignment.Type))));
     }
 
+    [Theory]
+    [InlineData("plain")]
+    [InlineData("compound")]
+    [InlineData("deconstructing")]
+    public void AUsedResultContainingARelevantArrayInAGenericFieldIsRefused(string kind)
+    {
+        var shapes = new OwnedTypeArgumentShapes();
+        var (packet, data) = GenericStruct("Packet<>");
+        _ = Hold(packet, "Data", data);
+        var assignment = Assignment(kind, new ConstructedType(packet, [shapes.ArrayOf(shapes.Of("relevant-class"))]));
+
+        var refusal = Assert.Single(Refusals(assignment, View(assignment, new ReturnStatement(assignment, assignment.Type))));
+
+        Assert.Equal(RowReason.AssignmentValueUsed, refusal.Reason);
+        Assert.Same(assignment, refusal.At);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARecursiveGenericFieldIsFollowedUntilItsStoredValuesAreKnown(bool grows)
+    {
+        var shapes = new OwnedTypeArgumentShapes();
+        var (packet, data) = GenericStruct("Packet<>");
+        var nested = new ConstructedType(packet, [grows ? shapes.ArrayOf(data) : data]);
+        _ = Hold(packet, "Next", shapes.ArrayOf(nested));
+        _ = Hold(packet, "Data", data);
+        var assignment = Assignment("plain", new ConstructedType(packet, [shapes.ArrayOf(shapes.Int32)]));
+
+        Assert.Empty(Refusals(assignment, View(assignment, new ReturnStatement(assignment, assignment.Type))));
+    }
+
+    [Fact]
+    public void ANestedClosingOfTheSameGenericTypeCanStoreARelevantValue()
+    {
+        var shapes = new OwnedTypeArgumentShapes();
+        var (packet, data) = GenericStruct("Packet<>");
+        _ = Hold(packet, "Data", data);
+        var inner = new ConstructedType(packet, [shapes.ArrayOf(shapes.Of("relevant-class"))]);
+        var assignment = Assignment("plain", new ConstructedType(packet, [inner]));
+
+        var refusal = Assert.Single(Refusals(assignment, View(assignment, new ReturnStatement(assignment, assignment.Type))));
+
+        Assert.Equal(RowReason.AssignmentValueUsed, refusal.Reason);
+        Assert.Same(assignment, refusal.At);
+    }
+
+    [Theory]
+    [InlineData("anonymous", true)]
+    [InlineData("anonymous", false)]
+    [InlineData("standard-list", true)]
+    [InlineData("standard-list", false)]
+    [InlineData("clr-list", true)]
+    [InlineData("clr-list", false)]
+    public void AUsedResultIsJudgedByItsAnonymousFieldsOrListElements(string shape, bool restricted)
+    {
+        var shapes = new OwnedTypeArgumentShapes();
+        var element = restricted ? shapes.Of("relevant-class") : shapes.Int32;
+        var type = shape switch
+        {
+            "anonymous" => new AnonymousType(["Data"], [shapes.ArrayOf(element)]),
+            "standard-list" => new ConstructedType(new ClassType("List<>", "Standard", new Scope(null), null, null), [element]),
+            "clr-list" => shapes.ListOf(element),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+        var assignment = Assignment("plain", type);
+
+        var refusals = Refusals(assignment, View(assignment, new ReturnStatement(assignment, assignment.Type)));
+
+        if(restricted)
+        {
+            var refusal = Assert.Single(refusals);
+            Assert.Equal(RowReason.AssignmentValueUsed, refusal.Reason);
+            Assert.Same(assignment, refusal.At);
+        }
+        else
+        {
+            Assert.Empty(refusals);
+        }
+    }
+
     [Fact]
     public void AForIteratorDiscardsTheResult()
     {
@@ -149,6 +231,12 @@ public sealed class UsesTableAssignmentValueTests
     {
         return new Operator(OperatorKind.Plus, type, [Parameter("left", type, OwnershipKind.Owned), Parameter("right", type, OwnershipKind.Owned)],
             new MemberModifiers { IsStatic = true });
+    }
+
+    private static (StructType Struct, TypeParameter Parameter) GenericStruct(string name)
+    {
+        var type = new StructType(name, "Probe", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public };
+        return (type, DeclarationFragments.Parameter(type, type.Scope, "T"));
     }
 
     private BodyView View(Expression assignment, object? taker)

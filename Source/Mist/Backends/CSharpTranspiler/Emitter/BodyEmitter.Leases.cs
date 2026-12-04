@@ -79,7 +79,6 @@ internal static partial class BodyEmitter
 
         var location = lease is StructLease.Location or StructLease.ReadonlyLocation;
         var readOnly = lease == StructLease.ReadonlyLocation;
-        using var hoisted = EmitHoisted(UnitHoisting.Plan(declaration.Initializer, location: location, readOnly: readOnly), writer, diagnostics);
         var keyword = lease switch
         {
             StructLease.Location => "ref ",
@@ -88,31 +87,51 @@ internal static partial class BodyEmitter
             _ => "",
         };
 
-        writer.Write($"{keyword}{TypeNameEmitter.EmitInferable(local.Type)} {LocalNames.Of(local)}");
-        if(declaration.Initializer is { } initializer)
+        var name = LocalNames.Of(local);
+        var type = TypeNameEmitter.EmitInferable(local.Type);
+        var declared = $"{keyword}{type} {name}";
+        if(declaration.Initializer is not { } initializer)
         {
+            writer.WriteLine($"{declared};");
+        }
+        else if(LifetimeLowering.Active.Bound(declaration) is { Count: > 0 } owners)
+        {
+            var reference = keyword.Length > 0;
+            writer.WriteLine(reference ? $"{declared} = ref System.Runtime.CompilerServices.Unsafe.NullRef<{type}>();" : $"{declared};");
+            EmitWithPatternOwners(owners, () => emitInitializer(initializer, name), writer);
+        }
+        else
+        {
+            emitInitializer(initializer, declared);
+        }
+
+        if(local.IsDiscard)
+        {
+            writer.WriteLine($"_ = {name};");
+        }
+
+        void emitInitializer(Expression value, string lead)
+        {
+            using var hoisted = EmitHoisted(UnitHoisting.Plan(value, location: location, readOnly: readOnly), writer, diagnostics);
+            writer.Write(lead);
             writer.Append(keyword.Length == 0 ? " = " : " = ref ");
             var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
             if(location)
             {
-                EmitLocation(initializer, locationPlan, writer, diagnostics, readOnly);
+                EmitLocation(value, locationPlan, writer, diagnostics, readOnly);
             }
             else if(LentCopies.Lease(lease, declaration, clones) is { } copy)
             {
                 var counter = 0;
-                writer.Append(StructCopyEmitter.Copy(RenderAt(initializer, PostfixPrecedence, diagnostics), copy, clones, ref counter));
+                writer.Append(StructCopyEmitter.Copy(RenderAt(value, PostfixPrecedence, diagnostics), copy, clones, ref counter));
             }
             else
             {
-                EmitCoerced(initializer, local.Type, writer, diagnostics);
+                EmitCoerced(value, local.Type, writer, diagnostics);
             }
-        }
 
-        writer.Append(";");
-        writer.AppendLine();
-        if(local.IsDiscard)
-        {
-            writer.WriteLine($"_ = {LocalNames.Of(local)};");
+            writer.Append(";");
+            writer.AppendLine();
         }
     }
 

@@ -63,6 +63,16 @@ internal static class LocalNames
         return new PatternNames(enclosing);
     }
 
+    public static IDisposable RenamePatternBinding(LocalVariable binding, string name)
+    {
+        var enclosing = active;
+        active = new Dictionary<LocalVariable, string>(enclosing ?? [], ReferenceEqualityComparer.Instance)
+        {
+            [binding] = name,
+        };
+        return new PatternNames(enclosing);
+    }
+
     private sealed class PatternNames(Dictionary<LocalVariable, string>? enclosing) : IDisposable
     {
         public void Dispose()

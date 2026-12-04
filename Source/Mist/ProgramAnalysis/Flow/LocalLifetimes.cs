@@ -30,13 +30,15 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
     private static readonly Holdings Nothing = ImmutableDictionary.Create<object, Holding>(ReferenceEqualityComparer.Instance);
 
     private readonly LifetimeOwners owners;
+    private readonly LifetimePlan plan;
     private readonly HashSet<object> callees;
     private readonly Dictionary<object, List<WithBlockStatement>> enclosing = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, InvocationExpression?> selected = new(ReferenceEqualityComparer.Instance);
 
-    private LocalLifetimes(LifetimeOwners owners, object root)
+    private LocalLifetimes(LifetimeOwners owners, object root, LifetimePlan plan)
     {
         this.owners = owners;
+        this.plan = plan;
         callees = BodyWalker.DescendantsAndSelf(root)
             .OfType<InvocationExpression>()
             .Select(invocation => invocation.Receiver)
@@ -100,9 +102,14 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             plan.DiscardAt(node);
         }
 
+        foreach(var handoff in owners.Patterns)
+        {
+            plan.Bind(handoff);
+        }
+
         if(owners.Count > 0)
         {
-            var lifetimes = new LocalLifetimes(owners, root);
+            var lifetimes = new LocalLifetimes(owners, root, plan);
             var entry = owners.Entered.Aggregate(Nothing, (state, owner) => state.SetItem(owner, Holding.Owned));
             lifetimes.Solve(graph ?? FlowGraphs.Shared.GraphOf(root), plan, entry);
             plan.Settle();
@@ -141,25 +148,46 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             state = state.SetItem(expression, Holding.Owned);
         }
 
+        if(plan.Handoff(step) is { } handoff)
+        {
+            var held = state.GetValueOrDefault(handoff.Holder, Holding.Owned);
+            return state.SetItem(handoff.Holder, Holding.Unowned).SetItem(handoff.Site.Binding, held);
+        }
+
         switch(step)
         {
             case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement declaration } when owners.Owns(declaration.Local):
-                return state.SetItem(declaration.Local, declaration.Initializer is null ? Holding.Unowned : Holding.Owned);
+                state = state.SetItem(declaration.Local, declaration.Initializer is null ? Holding.Unowned : Holding.Owned);
+                break;
 
             case { Kind: FlowStepKind.Introduce, Variable: { } variable } when owners.Introduced(variable) is { } introduced:
-                return state.SetItem(introduced, Holding.Owned);
+                state = state.SetItem(introduced, Holding.Owned);
+                break;
 
-            case { Kind: FlowStepKind.Leave, Node: var scope }:
+            case { Kind: FlowStepKind.Leave or FlowStepKind.End, Node: var scope }:
                 if(owners.ScopeEndingAt(scope) is { Owner: var released } && state.ContainsKey(released))
                 {
                     state = state.SetItem(released, Holding.Unowned);
                 }
 
-                return state.RemoveRange(state.Keys.Where(owner => owners.IsHome(owner, scope)));
-
-            default:
-                return state;
+                break;
         }
+
+        return EndsAt(step) is { } ending ? state.RemoveRange(state.Keys.Where(owner => owners.IsHome(owner, ending))) : state;
+    }
+
+    private object? EndsAt(FlowStep step)
+    {
+        return step switch
+        {
+            { Kind: FlowStepKind.Leave or FlowStepKind.End } => step.Node,
+            { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement }
+                or { Kind: FlowStepKind.Evaluate, Node: ReturnStatement }
+                or { Kind: FlowStepKind.Run, Node: WithBlockStatement } => plan.Bound(step.Node).Count > 0 ? step.Node : null,
+            { Kind: FlowStepKind.Introduce, Node: TupleDeconstructionStatement { Targets: [.., var last] } }
+                when ReferenceEquals(step.Variable, last) && plan.Bound(step.Node).Count > 0 => step.Node,
+            _ => null,
+        };
     }
 
     private void Solve(FlowGraph graph, LifetimePlan plan, Holdings entry)
@@ -189,6 +217,8 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
     private void Record(Holdings state, FlowStep step, LifetimePlan plan)
     {
+        var ending = EndsAt(step);
+        var atExit = state;
         foreach(var (owner, owned, at) in Changes(state, step))
         {
             var call = ReferenceEquals(at, step.Node) && selected.TryGetValue(at, out var taker) ? taker : CallOf(step);
@@ -200,18 +230,23 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             {
                 plan.Owe(owner);
             }
+
+            if(ending is not null)
+            {
+                atExit = atExit.SetItem(owner, owned ? Holding.Owned : Holding.Unowned);
+            }
         }
 
-        if(step.Kind == FlowStepKind.Leave)
+        if(ending is not null)
         {
-            if(owners.ScopeEndingAt(step.Node) is var (scope, released) && state.TryGetValue(released, out var held))
+            if(owners.ScopeEndingAt(ending) is var (scope, released) && atExit.TryGetValue(released, out var held))
             {
                 plan.Scope(scope, released, held);
             }
 
-            foreach(var (owner, holding) in state)
+            foreach(var (owner, holding) in atExit)
             {
-                if(owners.IsHome(owner, step.Node) && holding.HasFlag(Holding.Owned))
+                if(owners.IsHome(owner, ending) && holding.HasFlag(Holding.Owned))
                 {
                     plan.Owe(owner);
                 }

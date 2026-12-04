@@ -170,14 +170,21 @@ public sealed class OwnedValueStoreTests
         var f = new Stores();
         var holder = new LocalVariable("holder", f.Holder);
         var value = new LocalVariable("value", f.Item);
-        var alias = new LocalVariable("alias", f.Field.Type) { IsRef = true };
-        var second = new LocalVariable("second", f.Field.Type) { IsRef = true };
+        var location = f.Field;
+        if(coalescing)
+        {
+            location = new Field("Optional", new UnionType([f.Field.Type, f.Model.Type("Void")]), OwnershipKind.Unrestricted, default) { DeclaringType = f.Holder };
+            f.Holder.FieldsList.Add(location);
+        }
+
+        var alias = new LocalVariable("alias", location.Type) { IsRef = true };
+        var second = new LocalVariable("second", location.Type) { IsRef = true };
         var read = new LocalReferenceExpression(HandBuiltModel.Node(37), value);
         Statement[] intermediate = chained ? [new LocalDeclarationStatement(second, new LocalReferenceExpression(HandBuiltModel.Node(), alias))] : [];
         var body = HandBuiltModel.Block([
             new LocalDeclarationStatement(holder, Stores.Fresh(f.Holder)),
             new LocalDeclarationStatement(value, Stores.Fresh(f.Item)),
-            new LocalDeclarationStatement(alias, f.Access(new LocalReferenceExpression(HandBuiltModel.Node(), holder), f.Field)),
+            new LocalDeclarationStatement(alias, f.Access(new LocalReferenceExpression(HandBuiltModel.Node(), holder), location)),
             .. intermediate,
             Stores.Write(chained ? second : alias, read, coalescing),
         ]);

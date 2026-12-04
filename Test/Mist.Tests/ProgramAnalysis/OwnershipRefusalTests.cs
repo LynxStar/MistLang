@@ -4,9 +4,11 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -191,51 +193,15 @@ public sealed class OwnershipRefusalTests
     }
 
     [Theory]
-    [InlineData("access-while-borrowed", "MIST0229")]
     [InlineData("affine-declared-owned", "MIST0239")]
     [InlineData("affine-field-in-relevant-container", "MIST0240")]
-    [InlineData("affine-used-after-drop", "MIST0227")]
-    [InlineData("borrow-while-frozen", "MIST0229")]
-    [InlineData("borrower-mutation-while-frozen", "MIST0229")]
     [InlineData("field-assigned-in-readonly-method", "MIST0251")]
     [InlineData("field-assigned-in-readonly-type", "MIST0251")]
     [InlineData("field-assigned-on-readonly-parameter", "MIST0252")]
-    [InlineData("field-write-while-frozen", "MIST0229")]
-    [InlineData("frozen-to-borrowed-parameter", "MIST0230")]
-    [InlineData("lambda-captures-borrowed-parameter", "MIST0269")]
-    [InlineData("lambda-captures-frozen-parameter", "MIST0269")]
-    [InlineData("lambda-captures-owned-binding", "MIST0269")]
-    [InlineData("lambda-captures-readonly-ref-parameter", "MIST0269")]
     [InlineData("lambda-captures-ref-struct", "MIST0269")]
-    [InlineData("linear-dropped-twice", "MIST0227")]
     [InlineData("linear-field-in-affine-container", "MIST0240")]
     [InlineData("linear-field-in-unrestricted-container", "MIST0240")]
-    [InlineData("linear-task-awaited-twice", "MIST0227")]
-    [InlineData("linear-task-dropped-twice", "MIST0227")]
-    [InlineData("linear-used-after-alias-move", "MIST0227")]
-    [InlineData("linear-used-after-drop", "MIST0227")]
-    [InlineData("local-function-captures-a-borrowed-binding", "MIST0269")]
-    [InlineData("local-function-captures-an-owned-binding", "MIST0269")]
-    [InlineData("move-while-frozen", "MIST0229")]
-    [InlineData("move-while-readonly-ref-outstanding", "MIST0229")]
-    [InlineData("moved-inside-loop", "MIST0228")]
-    [InlineData("mutation-while-frozen", "MIST0229")]
     [InlineData("owned-abstract", "MIST0236")]
-    [InlineData("owned-field-borrowed-then-read", "MIST0229")]
-    [InlineData("owned-field-frozen-then-whole-move", "MIST0234")]
-    [InlineData("owned-field-frozen-then-write", "MIST0229")]
-    [InlineData("owned-field-move-into-owned-parameter-then-read", "MIST0227")]
-    [InlineData("owned-field-move-then-method-reading-it", "MIST0235")]
-    [InlineData("owned-field-move-then-method-writing-it", "MIST0235")]
-    [InlineData("owned-field-move-then-read", "MIST0227")]
-    [InlineData("owned-field-move-then-whole-move", "MIST0234")]
-    [InlineData("owned-field-move-then-whole-read", "MIST0234")]
-    [InlineData("owned-field-moved-in-one-branch-then-read", "MIST0227")]
-    [InlineData("owned-field-moved-inside-loop", "MIST0228")]
-    [InlineData("owned-field-moved-while-holder-frozen", "MIST0229")]
-    [InlineData("owned-field-read-into-unrestricted-then-read", "MIST0227")]
-    [InlineData("owned-field-readonly-ref-then-move", "MIST0229")]
-    [InlineData("owned-parameter-used-after-move", "MIST0227")]
     [InlineData("readonly-block-in-constructor-assigns-field", "MIST0255")]
     [InlineData("readonly-field-assigned-from-outside-the-type", "MIST0262")]
     [InlineData("readonly-field-assigned-outside-constructor", "MIST0262")]
@@ -249,66 +215,30 @@ public sealed class OwnershipRefusalTests
     [InlineData("readonly-method-writes-through-index", "MIST0256")]
     [InlineData("readonly-parameter-calls-mutable-method", "MIST0253")]
     [InlineData("readonly-parameter-sets-property", "MIST0254")]
-    [InlineData("readonly-ref-to-frozen-parameter", "MIST0230")]
     [InlineData("ref-on-class", "MIST0242")]
     [InlineData("ref-struct-as-type-argument", "MIST0244")]
     [InlineData("ref-struct-field-in-class", "MIST0243")]
     [InlineData("relevant-declared-owned", "MIST0239")]
-    [InlineData("shared-extract", "MIST0233")]
-    [InlineData("shared-extract-by-assignment", "MIST0233")]
-    [InlineData("shared-extract-frozen", "MIST0233")]
-    [InlineData("shared-extract-into-owned-parameter", "MIST0233")]
-    [InlineData("shared-extract-unrestricted-nonclonable", "MIST0233")]
     [InlineData("stack-span-returned-through-alias", "MIST0265")]
     [InlineData("stack-span-returned", "MIST0265")]
     [InlineData("task-field-in-unrestricted-container", "MIST0240")]
-    [InlineData("this-tier-insufficient-frozen", "MIST0232")]
-    [InlineData("this-tier-insufficient-readonly-ref", "MIST0232")]
-    [InlineData("this-tier-mismatch-bare-field", "MIST0231")]
-    [InlineData("this-tier-mismatch-frozen-receiver", "MIST0231")]
-    [InlineData("this-tier-mismatch-owned-required", "MIST0231")]
-    [InlineData("this-tier-mismatch-readonly-ref-parameter", "MIST0231")]
-    [InlineData("this-tier-mismatch-through-explicit-this-call", "MIST0231")]
-    [InlineData("this-tier-mismatch-unrestricted-parameter", "MIST0231")]
     [InlineData("unconstrained-type-parameter-field-in-linear-container", "MIST0241")]
     [InlineData("linear-argument-closing-a-generic-alias", "MIST0240")]
     [InlineData("linear-argument-closing-an-unconstrained-field", "MIST0240")]
     [InlineData("linear-argument-reaching-an-unconstrained-field-through-a-wrapper", "MIST0240")]
-    [InlineData("unrestricted-to-borrowed-parameter", "MIST0230")]
-    [InlineData("unrestricted-to-frozen-parameter", "MIST0230")]
-    [InlineData("use-after-consuming-call", "MIST0227")]
-    [InlineData("use-after-move-by-assignment", "MIST0227")]
-    [InlineData("use-after-move-in-else-branch", "MIST0227")]
-    [InlineData("use-after-move-in-one-branch", "MIST0227")]
-    [InlineData("use-after-move-into-array-literal", "MIST0227")]
-    [InlineData("use-after-move-into-owned-binding", "MIST0227")]
-    [InlineData("use-after-move-into-owned-constructor-parameter", "MIST0227")]
-    [InlineData("use-after-move-into-owned-parameter", "MIST0227")]
-    [InlineData("use-after-move-into-unrestricted-binding", "MIST0227")]
-    [InlineData("use-after-move-through-interpolation", "MIST0227")]
-    public void RefusedFragmentKeepsItsDiagnostic(string caseName, string expected)
+    public void ADeclarationFrameOrReadonlyRefusalKeepsItsDiagnostic(string shape, string expected)
     {
-        var diagnostic = Assert.Single(new OwnershipFragments().Analyze(caseName));
-
-        Assert.True(diagnostic.Number.Value == expected, $"{caseName}: expected {expected}, got {diagnostic.Number.Value}");
+        Assert.Equal(expected, Assert.Single(RunNeutral(shape)).Number.Value);
     }
 
     [Theory]
-    [InlineData("use-after-move-into-owned-binding")]
-    [InlineData("access-while-borrowed")]
-    [InlineData("owned-field-move-then-read")]
-    [InlineData("owned-field-frozen-then-write")]
-    [InlineData("owned-field-move-then-whole-move")]
-    [InlineData("shared-extract-frozen")]
     [InlineData("linear-argument-closing-an-unconstrained-field")]
-    [InlineData("this-tier-mismatch-unrestricted-parameter")]
-    [InlineData("lambda-captures-owned-binding")]
     [InlineData("stack-span-returned")]
     [InlineData("field-assigned-in-readonly-method")]
     [InlineData("ref-struct-field-in-class")]
-    public void RefusalPointsAtTheUseCaptureReturnWriteOrDeclaration(string site)
+    public void ADeclarationFrameOrReadonlyRefusalPointsAtItsOrigin(string shape)
     {
-        var diagnostic = Assert.Single(new OwnershipFragments().Analyze(site));
+        var diagnostic = Assert.Single(RunNeutral(shape));
 
         Assert.Equal("hand-built.mist", diagnostic.Location.Path);
         Assert.Equal(38, diagnostic.Position().Start.Column);
@@ -319,7 +249,7 @@ public sealed class OwnershipRefusalTests
     [InlineData("readonly-method-calls-mutable-method", "readonly method 'Peek'")]
     public void ARefusalNamesTheReadonlyScopeItWasMadeIn(string caseName, string scope)
     {
-        var diagnostic = Assert.Single(new OwnershipFragments().Analyze(caseName));
+        var diagnostic = Assert.Single(ReadonlyFragments.Analyze(caseName));
 
         Assert.Equal("MIST0257", diagnostic.Number.Value);
         Assert.Contains($"from {scope}:", diagnostic.Message, StringComparison.Ordinal);
@@ -328,45 +258,54 @@ public sealed class OwnershipRefusalTests
     [Fact]
     public void AReadonlyMethodMaySetALocalIndexerOnWhatItOwns()
     {
-        Assert.Empty(new OwnershipFragments().Analyze("readonly-method-sets-indexer-on-fresh-local"));
+        Assert.Empty(ReadonlyFragments.Analyze("readonly-method-sets-indexer-on-fresh-local"));
     }
 
     [Theory]
-    [InlineData("owned-field-move-then-sibling-read")]
-    [InlineData("owned-field-move-then-restore-then-whole-move")]
-    [InlineData("owned-field-move-then-method-reading-sibling")]
-    [InlineData("owned-field-frozen-then-sibling-write")]
-    [InlineData("owned-field-frozen-then-whole-freeze")]
-    [InlineData("owned-field-frozen-lease-ends-then-write")]
-    [InlineData("owned-field-borrowed-then-sibling-read")]
-    [InlineData("owned-field-moved-in-loop-and-restored")]
-    [InlineData("owned-field-cloned-into-owned-then-read")]
-    [InlineData("owned-string-field-read-then-read")]
-    [InlineData("this-lend-in-constructor")]
-    [InlineData("this-lend-with-borrowed")]
-    [InlineData("this-lend-struct")]
-    [InlineData("this-lend-undeclared")]
-    [InlineData("shared-extract-unrestricted-string")]
-    [InlineData("shared-extract-cloned")]
     [InlineData("plain-argument-closing-an-unconstrained-field")]
     [InlineData("linear-argument-closing-an-affine-constrained-field")]
-    public void AnOwnedFieldShapeTheContractAdmits_IsAdmitted(string caseName)
+    public void AllowedGenericClosuresHaveNoDisciplineRefusal(string shape)
     {
-        Assert.Empty(new OwnershipFragments().Analyze(caseName));
+        Assert.Empty(OwnershipDeclarations.Analyze(shape));
     }
 
-    /// <summary>
-    /// Refused twice, as a call through `this` already is: the site names the parameter, the
-    /// declaration names what the body needs.
-    /// </summary>
-    [Theory]
-    [InlineData("this-lend-frozen-to-borrowed")]
-    [InlineData("this-lend-readonly-ref-to-frozen")]
-    public void ThisLentPastItsDeclaredTier_IsRefusedAtTheLendAndTheDeclaration(string caseName)
+    private static IReadOnlyList<Diagnostic> RunNeutral(string shape)
     {
-        var ids = new OwnershipFragments().Analyze(caseName).Select(diagnostic => diagnostic.Number.Value).Order().ToList();
+        if(shape.StartsWith("readonly-", StringComparison.Ordinal) || shape.StartsWith("field-assigned-", StringComparison.Ordinal))
+        {
+            return ReadonlyFragments.Analyze(shape);
+        }
 
-        Assert.Equal(new[] { "MIST0230", "MIST0232" }, ids);
+        if(shape != "lambda-captures-ref-struct" && !shape.StartsWith("stack-span-", StringComparison.Ordinal))
+        {
+            return OwnershipDeclarations.Analyze(shape);
+        }
+
+        var model = new HandBuiltModel();
+        var integer = model.Type("Int32");
+        if(shape == "lambda-captures-ref-struct")
+        {
+            var cursor = UsesFragments.Struct("Cursor", new MemberModifiers { IsRef = true });
+            var local = new LocalVariable("cursor", cursor);
+            var use = new LocalReferenceExpression(HandBuiltModel.Node(37), local);
+            var lambda = new LambdaExpression(HandBuiltModel.Node(), [], use, null, false, model.Interner.GetOrCreateFunctionType([], cursor));
+            return model.Analyze(new EscapeAnalyzer(), lambda);
+        }
+
+        var definition = UsesFragments.Struct("Span", new MemberModifiers { IsRef = true });
+        var span = model.Interner.GetOrCreateConstructedType(definition, [integer]);
+        var stack = new LocalVariable("stack", span);
+        var allocation = new StackallocExpression(HandBuiltModel.Node(), integer, HandBuiltModel.Literal(integer, 4L), span);
+        var statements = new List<Statement> { new LocalDeclarationStatement(stack, allocation) };
+        if(shape == "stack-span-returned-through-alias")
+        {
+            var alias = new LocalVariable("alias", span);
+            statements.Add(new LocalDeclarationStatement(alias, new LocalReferenceExpression(HandBuiltModel.Node(), stack)));
+            stack = alias;
+        }
+
+        statements.Add(new ReturnStatement(new LocalReferenceExpression(HandBuiltModel.Node(37), stack), span));
+        return model.Analyze(new EscapeAnalyzer(), HandBuiltModel.Block([.. statements]));
     }
 
     /// <summary>

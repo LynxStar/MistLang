@@ -26,27 +26,39 @@ public sealed class LentEscapeDecisionTests
     }
 
     [Theory]
-    [InlineData("lambda", true)]
-    [InlineData("local function", true)]
-    [InlineData("static lambda", false)]
-    [InlineData("static local function", false)]
-    [InlineData("closure parameter", false)]
-    [InlineData("declared inside", false)]
-    [InlineData("no closure", false)]
-    public void AClosureCapturesWhatItReadsButDoesNotDeclare(string shape, bool captured)
+    [InlineData("outer name", false)]
+    [InlineData("nested function parameter", true)]
+    [InlineData("closure parameter", true)]
+    [InlineData("declared inside", true)]
+    public void AClosureOnlyOwnsNamesDeclaredInItsScope(string shape, bool owns)
     {
-        var kept = new LocalVariable("kept", f.Box);
-        var own = Parameter("kept", f.Box, default);
-        var read = Access(Ref(shape == "closure parameter" ? own : kept), f.V);
+        var name = new LocalVariable("name", f.Box);
+        var read = Ref(name);
+        LocalVariable[] parameters = shape == "closure parameter" ? [name] : [];
+        object[] nodes = shape switch
+        {
+            "declared inside" => [Declare(name, Fresh(f.Box)), read],
+            "nested function parameter" => [Local("Look", f.Box, HandBuiltModel.Block(new ReturnStatement(read, f.Box)), isStatic: false, [name]), read],
+            _ => [read],
+        };
+
+        Assert.Equal(owns, Captures.OwnNames(parameters, nodes).Contains(name));
+    }
+
+    [Theory]
+    [InlineData("static lambda")]
+    [InlineData("static local function")]
+    [InlineData("no closure")]
+    public void NoncapturingShapesHaveNoCaptureScope(string shape)
+    {
+        var read = Access(Ref(new LocalVariable("name", f.Box)), f.V);
         object root = shape switch
         {
-            "lambda" or "static lambda" => f.Lambda(read, isStatic: shape == "static lambda"),
-            "local function" or "static local function" or "closure parameter"
-                => Local("Look", f.Int32, HandBuiltModel.Block(new ReturnStatement(read, f.Int32)), shape == "static local function", shape == "closure parameter" ? [own] : []),
-            "declared inside" => Local("Look", f.Int32, HandBuiltModel.Block(Declare(kept, Fresh(f.Box)), new ReturnStatement(read, f.Int32)), isStatic: false),
+            "static lambda" => f.Lambda(read, isStatic: true),
+            "static local function" => Local("Look", f.Int32, HandBuiltModel.Block(new ReturnStatement(read, f.Int32)), isStatic: true),
             _ => Run(read),
         };
 
-        Assert.Equal(captured, Captures.Captured([root]).Contains(kept));
+        Assert.Null(Captures.Of(root));
     }
 }

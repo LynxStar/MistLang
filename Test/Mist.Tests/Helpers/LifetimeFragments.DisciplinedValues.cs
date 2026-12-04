@@ -95,11 +95,11 @@ internal sealed partial class LifetimeFragments
                 definition.MethodsList.Add(consume);
                 return Run(new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), value, consume.Name, Void), [], Void, consume, []));
             case "owned-field":
-                var holder = new LocalVariable("holder", Holder);
+                var holder = new LocalVariable("holder", Holder) { Parameter = Owned("holder", Holder, OwnershipKind.Borrowed) };
                 var field = new Field("Kept", source.Type, OwnershipKind.Unrestricted, default) { DeclaringType = Holder };
                 Holder.FieldsList.Add(field);
                 var slot = new MemberAccessExpression(HandBuiltModel.Node(), Ref(holder), field.Name, field.Type, member: new FieldResult(field, Holder, []));
-                return HandBuiltModel.Block(Declare(holder, Fresh(Holder)), Run(new AssignmentExpression(HandBuiltModel.Node(), slot, value, field.Type)));
+                return Run(new AssignmentExpression(HandBuiltModel.Node(), slot, value, field.Type));
             case "return":
                 return Return(value);
             case "drop":

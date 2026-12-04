@@ -64,4 +64,25 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("operation", SlotKind.Enum), new Slot("value", SlotKind.Name), new Slot("type", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic OwnedValueShared = new(
+        DiagnosticNumber.Mint("MIST0621"),
+        Title: "Owned value handed out shared",
+        Template: "Cannot hand {value}, an owned value of type '{type}', to '{destination}': there it would be a shared reference, and an owned value has exactly one holder.",
+        Description: "A value of an owned type that cannot be copied has one holder at a time. It cannot be handed to a destination that takes it as a shared reference. Use a destination that accepts the owned value with a tier, or hand out copyable data instead.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("value", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("destination", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic ValuePassedByBareRef = new(
+        DiagnosticNumber.Mint("MIST0623"),
+        Title: "Bare ref lacks ownership tier",
+        Template: "Cannot pass {value} to bare ref parameter '{parameter}': a bare 'ref' carries no ownership tier.",
+        Description: "A bare writable reference parameter, including a projected CLR 'ref' or 'out' parameter, does not preserve the ownership rules for an owned value, a lease of one or a borrow of its slot. Use a parameter with an ownership tier that the argument can grant.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("value", SlotKind.Name), new Slot("parameter", SlotKind.Name)],
+        Related: [DiagnosticNumber.Mint("MIST0509")]);
 }

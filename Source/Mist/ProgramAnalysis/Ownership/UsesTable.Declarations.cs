@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -78,7 +79,12 @@ internal static partial class UsesTable
 
     private static Call RefusedAt(RowReason reason, object at, object? subject, params Place[] starts)
     {
-        return new Call { Starts = [.. starts], Refused = [new RowRefusal(reason, at, subject)] };
+        return RefusedAt(new RowRefusal(reason, at, subject), starts);
+    }
+
+    private static Call RefusedAt(RowRefusal refusal, params Place[] starts)
+    {
+        return new Call { Starts = [.. starts], Refused = [refusal] };
     }
 
     private static ImmutableArray<Call> Declaring(LocalDeclarationStatement node, BodyView view)
@@ -119,14 +125,14 @@ internal static partial class UsesTable
             : new Call { Uses = value.As == StandsAs.Copy ? Takes.Location(value, UseAction.LiveView, initializer, view, local) : [], Starts = [place] };
     }
 
-    private static ImmutableArray<Call> Bound(LocalVariable local, Stands value, bool owned, Expression from, object at, BodyView view)
+    private static ImmutableArray<Call> Bound(LocalVariable local, Stands value, bool owned, Expression from, object at, BodyView view, IMistType? sourceType = null)
     {
         var place = Named(at, new Place(local), view);
 
         if(!view.IsOwnedValue(local.Type))
         {
             return owned && local.Type is not ErrorType && !OwnedTypes.IsOwnedType(local.Type, view.Clones)
-                ? [RefusedAt(RowReason.Shared, from, local, place)]
+                ? [RefusedAt(new RowRefusal(RowReason.Shared, from, local, sourceType ?? HandedType(from, view), local.Type, sourceType is null ? null : "the enumerated value"), place)]
                 : Takes.After([value], new Call { Uses = owned ? [] : Takes.By(value, UseAction.Read, from, view), Starts = [place] });
         }
 
@@ -205,7 +211,7 @@ internal static partial class UsesTable
         var owned = HandsOwned(value, returned, view);
         var call = result.IsRef && LenderOf(returned, view) is { } lender ? RefusedAt(RowReason.PendingTaskEscapes, returned, lender)
             : result.IsRef && NamesOwnedLocation(value, returned, view) ? RefusedAt(RowReason.OwnedLocationAliasedByRef, returned, result.Type)
-            : owned && result.Type is { } target and not ErrorType && !OwnedTypes.IsOwnedType(target, view.Clones) ? RefusedAt(RowReason.Shared, returned, target)
+            : owned && result.Type is { } target and not ErrorType && !OwnedTypes.IsOwnedType(target, view.Clones) ? RefusedAt(Sharing(returned, target, target, view))
             : new Call { Uses = result.IsRef ? [] : MoveTo(value, returned, view, "return", "from this member") };
 
         return Takes.After([value], call);
@@ -258,7 +264,7 @@ internal static partial class UsesTable
                 ? CallOf(current, view.Signatures.OfGetter(current), enumerator, [], node, view, new CallResult((object?)conversion?.Operand ?? node.Body, yielded))
                 : [],
             .. conversion is null ? [] : Of(new FlowStep(FlowStepKind.Evaluate, conversion), view),
-            .. Bound(node.Variable, value, conversion is null ? item.As == StandsAs.Temporary : HandsOwned(value, conversion, view), conversion ?? node.Collection, node, view),
+            .. Bound(node.Variable, value, conversion is null ? item.As == StandsAs.Temporary : HandsOwned(value, conversion, view), conversion ?? node.Collection, node, view, conversion is null ? yielded : null),
             .. conversion is null ? Dropped(item, yielded, node, view) : Finished(conversion, view),
         ];
     }

@@ -104,14 +104,6 @@ internal sealed class ReportFragments
         Assert.Contains(descriptor, missing.Message, StringComparison.Ordinal);
     }
 
-    public static void Unreported(Action report, string closest)
-    {
-        var missing = Assert.Throws<NotSupportedException>(report);
-
-        Assert.Contains("no descriptor in the catalogue", missing.Message, StringComparison.Ordinal);
-        Assert.Contains(closest, missing.Message, StringComparison.Ordinal);
-    }
-
     public static string[] Args(Finding finding)
     {
         return [.. finding.Args.Select(Shown)];

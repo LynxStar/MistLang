@@ -1,10 +1,13 @@
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.ReportFragments;
 using D = Mist.Common.Diagnostics.ProgramAnalysisDiagnostics;
@@ -40,11 +43,30 @@ public sealed class OwnershipRowReportsTests
         Assert.Equal(["g", "Kept"], Args(found));
     }
 
-    [Fact]
-    public void AnOwnedValueSharedWithADestinationThatIsNoFieldHasNoDescriptor()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnOwnedValueSharedWithAParameterOrLocalReportsBothTypes(bool parameter)
     {
-        Unreported(() => Single(new RowRefusal(RowReason.Shared, gRef, new Parameter("p", r.Gauge)), r.View()), nameof(D.OwnedValueInNonOwningField));
-        Unreported(() => Single(new RowRefusal(RowReason.Shared, gRef, r.Local("x")), r.View()), nameof(D.OwnedValueInNonOwningField));
+        var at = Ref(r.Local("engine", type: r.Engine));
+        var destination = parameter ? (object)new Parameter("p", new TypeParameter("T", 0, new Scope(null), null)) : r.Local("x");
+        var found = Single(new RowRefusal(RowReason.Shared, at, destination, r.Engine, r.Gauge), r.View());
+
+        Assert.Equal("MIST0621", found.Descriptor.Number.Value);
+        Assert.Same(at.Node, found.At);
+        Assert.Equal(["'engine'", "Engine", "Gauge"], Args(found));
+    }
+
+    [Fact]
+    public void ASharedForEachBindingNamesTheElementAndItsTypeAtTheCollection()
+    {
+        var collection = Ref(r.Local("items"));
+        var local = r.Local("item");
+        var found = Single(new RowRefusal(RowReason.Shared, collection, local, r.Engine, r.Gauge, "the enumerated value"), r.View());
+
+        Assert.Equal("MIST0621", found.Descriptor.Number.Value);
+        Assert.Same(collection.Node, found.At);
+        Assert.Equal(["the enumerated value", "Engine", "Gauge"], Args(found));
     }
 
     [Fact]
@@ -75,7 +97,9 @@ public sealed class OwnershipRowReportsTests
         var lifted = new AsyncExpression(HandBuiltModel.Node(32), gRef, r.Gauge, true);
         var found = Single(new RowRefusal(RowReason.Captured, lifted, installed), r.View());
 
-        Assert.Equal(["frozen", "the value this with scope installs", "async operand"], Args(found)[..3]);
+        Assert.Equal("MIST0624", found.Descriptor.Number.Value);
+        Assert.Equal(["the value this with scope installs", "frozen", "async operand",
+            "an async task may use an enclosing owned value only as a lease argument, which it holds until it is awaited"], Args(found));
     }
 
     [Fact]
@@ -91,36 +115,101 @@ public sealed class OwnershipRowReportsTests
     }
 
     [Fact]
-    public void ThisCapturedByAFunctionValueIsCapturedBindingNamingTheFunctionValue()
+    public void ThisCapturedByAFunctionValueNamesTheReceiver()
     {
         var method = new Method("Run", r.Gauge, [], default);
         var reference = new FunctionReferenceExpression(HandBuiltModel.Node(81), null, method, r.Gauge);
         var found = Single(new RowRefusal(RowReason.Captured, reference, BodyView.ThisRoot), r.View());
 
+        Assert.Equal("MIST0624", found.Descriptor.Number.Value);
         Assert.Same(reference.Node, found.At);
-        Assert.Equal(["borrowed", "this", "function value"], Args(found)[..3]);
+        Assert.Equal(["the receiver 'this'", "borrowed", "function value",
+            "a function value can be called after the value it captured has been moved or has ended"], Args(found));
     }
 
     [Fact]
-    public void ThisUsedInsideAnAsyncOperandIsCapturedBindingNamingTheAsyncOperand()
+    public void ThisUsedInsideAnAsyncOperandNamesTheReceiverAndTheAsyncOperand()
     {
         var self = new ThisExpression(HandBuiltModel.Node(31), r.Gauge);
         var lifted = new AsyncExpression(HandBuiltModel.Node(32), self, r.Gauge, true);
         var row = new RowRefusal(RowReason.Captured, self, BodyView.ThisRoot);
         var found = Assert.Single(OwnershipReports.Of(new FlowStep(FlowStepKind.Evaluate, lifted), new StepRefusals([], [row]), r.View()));
 
-        Assert.Equal("MIST0269", found.Descriptor.Number.Value);
+        Assert.Equal("MIST0624", found.Descriptor.Number.Value);
         Assert.Same(self.Node, found.At);
-        Assert.Equal(["borrowed", "this", "async operand", "an async task may use an enclosing owned value only as a lease argument, which it holds until it is awaited"], Args(found));
+        Assert.Equal(["the receiver 'this'", "borrowed", "async operand",
+            "an async task may use an enclosing owned value only as a lease argument, which it holds until it is awaited"], Args(found));
     }
 
     [Fact]
-    public void AContextValueReadByAnAsyncBlockIsCapturedBindingNamingTheContextType()
+    public void AContextValueReadByAnAsyncBlockNamesTheContextType()
     {
         var block = new AsyncBlockExpression(HandBuiltModel.Node(33), HandBuiltModel.Block(), r.Gauge, false);
         var found = Single(new RowRefusal(RowReason.Captured, block, r.Gauge), r.View());
 
-        Assert.Equal(["context", "Gauge", "async block"], Args(found)[..3]);
+        Assert.Equal("MIST0624", found.Descriptor.Number.Value);
+        Assert.Equal(["the context value of 'Gauge'", "(none)", "async block",
+            "an async task may use an enclosing owned value only as a lease argument, which it holds until it is awaited"], Args(found));
+    }
+
+    [Fact]
+    public void AFunctionValueThatReadsContextNamesTheContextValue()
+    {
+        var reference = new FunctionReferenceExpression(HandBuiltModel.Node(81), null, Member("Run"), r.Gauge);
+        var found = Single(new RowRefusal(RowReason.Captured, reference, r.Engine), r.View());
+
+        Assert.Equal("MIST0624", found.Descriptor.Number.Value);
+        Assert.Equal(["the context value of 'Engine'", "(none)", "function value",
+            "a function value can be called after the value it captured has been moved or has ended"], Args(found));
+        Assert.StartsWith("Cannot capture the context value of 'Engine' in this function value", DiagnosticRenderer.Render(found.Descriptor, [.. found.Args]));
+    }
+
+    [Fact]
+    public void ACapturedTemporaryReceiverNamesTheReceiverAndTheFunctionValue()
+    {
+        var receiver = new NewExpression(HandBuiltModel.Node(18), r.Engine, [], null, [], []);
+        var reference = new FunctionReferenceExpression(HandBuiltModel.Node(81), receiver, Member("Run"), r.Gauge);
+        var row = new RowRefusal(RowReason.Captured, receiver, receiver);
+        var found = Assert.Single(OwnershipReports.Of(new FlowStep(FlowStepKind.Evaluate, reference), new StepRefusals([], [row]), r.View()));
+
+        Assert.Equal("MIST0624", found.Descriptor.Number.Value);
+        Assert.Same(receiver.Node, found.At);
+        Assert.Equal(["the temporary receiver", "(none)", "function value",
+            "a function value can be called after the value it captured has been moved or has ended"], Args(found));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFunctionValueNamesTheFieldOrLocalItCaptures(bool field)
+    {
+        Expression receiver = field
+            ? new MemberAccessExpression(HandBuiltModel.Node(18), gRef, r.Inner.Name, r.Gauge)
+            : gRef;
+        var named = new FunctionReferenceExpression(HandBuiltModel.Node(81), receiver, Member("Run"), r.Gauge);
+        var row = new RowRefusal(RowReason.Captured, receiver, g, CapturedField: field ? new Place(g).Field(r.Inner) : null);
+        var found = Assert.Single(OwnershipReports.Of(new FlowStep(FlowStepKind.Evaluate, named), new StepRefusals([], [row]), r.View()));
+        var reason = "a function value can be called after the value it captured has been moved or has ended";
+
+        Assert.Equal(field ? "MIST0624" : "MIST0269", found.Descriptor.Number.Value);
+        Assert.Same(receiver.Node, found.At);
+        Assert.Equal(field
+            ? ["the field receiver g.Inner", "(none)", "function value", reason]
+            : new[] { "owned", "g", "function value", reason }, Args(found));
+    }
+
+    [Fact]
+    public void AFunctionValueNamesTheReceiverSelectedByAnExpression()
+    {
+        var receiver = new CoalesceExpression(HandBuiltModel.Node(18), gRef, Ref(r.Local("spare")), r.Gauge);
+        var named = new FunctionReferenceExpression(HandBuiltModel.Node(81), receiver, Member("Run"), r.Gauge);
+        var row = new RowRefusal(RowReason.Captured, receiver, g, HasReceiverAlternatives: true);
+        var found = Assert.Single(OwnershipReports.Of(new FlowStep(FlowStepKind.Evaluate, named), new StepRefusals([], [row]), r.View()));
+
+        Assert.Equal("MIST0624", found.Descriptor.Number.Value);
+        Assert.Same(receiver.Node, found.At);
+        Assert.Equal(["the receiver selected by this expression", "(none)", "function value",
+            "a function value can be called after the value it captured has been moved or has ended"], Args(found));
     }
 
     [Fact]
@@ -152,13 +241,39 @@ public sealed class OwnershipRowReportsTests
     {
         var engine = r.Local("engine", type: r.Engine);
         var at = Ref(engine, 18);
-        var found = Single(new RowRefusal(RowReason.PassedByRef, at, new Parameter("p", r.Engine)), r.View());
+        var found = Single(new RowRefusal(RowReason.PassedByRef, at, new Parameter("p", r.Engine), Holder: Holder.Owner), r.View());
 
         Assert.Same(D.OwnedPassedByRef, found.Descriptor);
         Assert.Same(at.Node, found.At);
         Assert.Equal(["owned binding", "engine", "p"], Args(found));
-        Unreported(() => Single(new RowRefusal(RowReason.PassedByRef, at, engine), r.View()), nameof(D.OwnedPassedByRef));
-        Unreported(() => Single(new RowRefusal(RowReason.PassedByRef, gRef, new Parameter("p", r.Gauge)), r.View()), nameof(D.OwnedPassedByRef));
+        Pinned(() => Single(new RowRefusal(RowReason.PassedByRef, at, engine), r.View()), nameof(D.OwnedPassedByRef));
+    }
+
+    [Fact]
+    public void ABareRefRefusalNamesTheOwnedBindingThroughAnImplicitConversion()
+    {
+        var engine = r.Local("engine", type: r.Engine);
+        var at = new ImplicitConversionExpression(HandBuiltModel.Node(18), Ref(engine), r.Gauge, []);
+        var found = Single(new RowRefusal(RowReason.PassedByRef, at, new Parameter("p", r.Gauge), Holder: Holder.Owner), r.View());
+
+        Assert.Equal("MIST0509", found.Descriptor.Number.Value);
+        Assert.Equal(["owned binding", "engine", "p"], Args(found));
+    }
+
+    [Theory]
+    [InlineData(false, "the frozen lease 'lease'")]
+    [InlineData(true, "the slot borrow 'lease'")]
+    public void ALeaseOrSlotBorrowPassedByBareRefReportsItsRole(bool slot, string value)
+    {
+        var at = Ref(r.Local("lease", type: r.Engine), 18);
+        var row = new RowRefusal(RowReason.PassedByRef, at, new Parameter("p", r.Engine), Holder: slot ? Holder.BorrowedRef : Holder.Frozen);
+        var found = Single(row, r.View());
+
+        Assert.Equal("MIST0623", found.Descriptor.Number.Value);
+        Assert.Same(at.Node, found.At);
+        Assert.Equal([value, "p"], Args(found));
+        Assert.Equal($"Cannot pass {value} to bare ref parameter 'p': a bare 'ref' carries no ownership tier.",
+            DiagnosticRenderer.Render(found.Descriptor, [.. found.Args]));
     }
 
     [Fact]
@@ -250,12 +365,45 @@ public sealed class OwnershipRowReportsTests
     {
         var k = r.Local("k", type: r.Ticket);
         var at = Ref(k, 19);
-        var found = Single(new RowRefusal(RowReason.ObligationPassedToClr, at, new Passed(Member("Sink"), new Parameter("p", r.Ticket))), r.View());
+        var found = Single(new RowRefusal(RowReason.ObligationPassedToClr, at, new Passed(Member("Sink"), new Parameter("p", r.Ticket)), r.Ticket), r.View());
 
         Assert.Same(D.ObligationPassedToClr, found.Descriptor);
         Assert.Same(at.Node, found.At);
         Assert.Equal(["'k'", "linear", "Ticket", "p", "Sink"], Args(found));
         Pinned(() => Single(new RowRefusal(RowReason.ObligationPassedToClr, at), r.View()), nameof(D.ObligationPassedToClr));
+    }
+
+    [Fact]
+    public void ACoalescingArgumentPassedToDotNetReportsItsResultType()
+    {
+        var optional = new UnionType([r.Ticket, new StructType("Void", "Standard", new Scope(null), null, null)]);
+        var left = Ref(r.Local("maybeTicket", type: optional));
+        var right = Ref(r.Local("spareTicket", type: r.Ticket));
+        var at = new CoalesceExpression(HandBuiltModel.Node(19), left, right, r.Ticket);
+        var parameter = new Parameter("record", r.Ticket);
+        var row = new RowRefusal(RowReason.ObligationPassedToClr, at, new Passed(Member("Import", parameter), parameter), r.Ticket);
+        var found = Single(row, r.View());
+
+        Assert.Equal("MIST0598", found.Descriptor.Number.Value);
+        Assert.Same(at.Node, found.At);
+        Assert.Equal(["'the value of this expression'", "linear", "Ticket", "record", "Import"], Args(found));
+    }
+
+    [Fact]
+    public void AnObligationInASwitchArgumentCanDescribeASelectedValue()
+    {
+        r.Ticket.BaseType = r.Engine;
+        var ticket = Ref(r.Local("ticket", type: r.Ticket));
+        var widened = new ImplicitConversionExpression(HandBuiltModel.Node(), ticket, r.Engine, []);
+        var at = PatternFragments.Switch(gRef, r.Engine, PatternFragments.Arm(PatternFragments.Any(r.Gauge), widened));
+        var parameter = new Parameter("record", r.Engine);
+        var row = new RowRefusal(RowReason.ObligationPassedToClr, at, new Passed(Member("Import", parameter), parameter), r.Ticket,
+            ValueName: "a value selected by this expression");
+        var found = Single(row, r.View());
+
+        Assert.Equal("MIST0598", found.Descriptor.Number.Value);
+        Assert.Same(at.Node, found.At);
+        Assert.Equal(["a value selected by this expression", "linear", "Ticket", "record", "Import"], Args(found));
     }
 
     [Fact]
@@ -341,24 +489,26 @@ public sealed class OwnershipRowReportsTests
     }
 
     [Fact]
-    public void AnAssignmentToALeaseNameIsALeaseViolationNamingItsTier()
+    public void AnAssignmentToALeaseNameReportsRebindingEvenWithoutAGrant()
     {
         var b = r.Local("b", Holder.Borrowed);
         var target = Ref(b, 40);
-        var found = Single(new RowRefusal(RowReason.LeaseNameAssigned, target), r.View());
+        var found = Single(new RowRefusal(RowReason.LeaseNameAssigned, target, Holder: Holder.Borrowed), r.View());
 
-        Assert.Same(D.LeaseViolation, found.Descriptor);
+        Assert.Equal("MIST0622", found.Descriptor.Number.Value);
         Assert.Same(target.Node, found.At);
-        Assert.Equal(["b", "assign", "borrowed"], Args(found));
+        Assert.Equal(["b", "borrowed"], Args(found));
+        Assert.Equal("Cannot assign to 'b': it is a borrowed lease name and cannot be rebound.", DiagnosticRenderer.Render(found.Descriptor, [.. found.Args]));
     }
 
     [Fact]
     public void AnAssignmentToThisHeldAsALeaseNamesThisAndItsLevel()
     {
-        r.This = Holder.Frozen;
-        var found = Single(new RowRefusal(RowReason.LeaseNameAssigned, new ThisExpression(HandBuiltModel.Node(41), r.Gauge)), r.View());
+        var target = new ThisExpression(HandBuiltModel.Node(41), r.Gauge);
+        var found = Single(new RowRefusal(RowReason.LeaseNameAssigned, target, Holder: Holder.Frozen), r.View());
 
-        Assert.Equal(["this", "assign", "frozen"], Args(found));
+        Assert.Equal("MIST0622", found.Descriptor.Number.Value);
+        Assert.Equal(["this", "frozen"], Args(found));
     }
 
     [Fact]

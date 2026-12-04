@@ -140,7 +140,11 @@ internal static partial class UsesTable
 
         if(receiver is not null && view.IsOwnedValue(receiver.Type) && written.As is StandsAs.Places or StandsAs.Temporary)
         {
-            refused.Add(new RowRefusal(RowReason.Captured, receiver, written.Places[0].Root));
+            var place = written.Places[0];
+            var hasAlternatives = written.Places.Length > 1;
+
+            refused.Add(new RowRefusal(RowReason.Captured, receiver, place.Root,
+                CapturedField: !hasAlternatives && place.IsField ? place : null, HasReceiverAlternatives: hasAlternatives));
         }
         else if(receiver is not null && LenderOf(receiver, view) is { } lender)
         {

@@ -251,12 +251,15 @@ public sealed class OwnershipReportsTests
     }
 
     [Fact]
-    public void AChangingContextReadUnderAFrozenInstallationIsNotInstalledValueConsumedAndHasNoDescriptor()
+    public void AChangingContextReadNamesItsConsumerAndTheInstalledValuesAccess()
     {
-        var installed = new Installed(new WithBlockStatement(Ref(g), HandBuiltModel.Block()), Holder.Frozen);
+        var conn = r.Local("conn", Holder.Frozen);
         var read = new ReadThrough(r.Gauge, Member("Tune"));
+        var use = Use(new Place(conn), UseAction.Borrow, gRef, Holder.Frozen, UseRole.Installed, read);
+        var found = Single(new Refusal(use, Holder: Holder.Frozen), r.View());
 
-        Unreported(() => Single(new Refusal(Use(new Place(installed), UseAction.Borrow, gRef, Holder.Frozen, UseRole.Installed, read), Holder: Holder.Frozen), r.View()), nameof(D.IncompatibleLend));
+        Assert.Equal("MIST0620", found.Descriptor.Number.Value);
+        Assert.Equal(["Gauge", "'Tune'", "conn", "frozen", "borrowed"], Args(found));
     }
 
     [Fact]

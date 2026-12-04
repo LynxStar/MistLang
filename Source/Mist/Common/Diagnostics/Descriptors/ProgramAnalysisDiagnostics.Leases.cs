@@ -63,4 +63,25 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("action", SlotKind.Enum), new Slot("place", SlotKind.Name), new Slot("scope", SlotKind.Name), new Slot("available", SlotKind.Enum), new Slot("required", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic LeaseNameReassigned = new(
+        DiagnosticNumber.Mint("MIST0622"),
+        Title: "Lease name reassigned",
+        Template: "Cannot assign to '{name}': it is a {tier} lease name and cannot be rebound.",
+        Description: "A lease name keeps the source it was bound to for its entire scope. Declare another lease to borrow a different value.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("name", SlotKind.Name), new Slot("tier", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic CapturedValue = new(
+        DiagnosticNumber.Mint("MIST0624"),
+        Title: "Disciplined value captured",
+        Template: "Cannot capture {value}{tier? at {tier} access} in this {closure}: {reason}.",
+        Description: "Capturing an owned receiver or a value held by a context lease would let the capture keep access beyond the value's lifetime or lease. Pass it to a parameter with a matching tier or avoid the capture.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("value", SlotKind.Name), new Slot("tier", SlotKind.Optional, SlotKind.Enum), new Slot("closure", SlotKind.Enum), new Slot("reason", SlotKind.Name)],
+        Related: [DiagnosticNumber.Mint("MIST0269")]);
 }

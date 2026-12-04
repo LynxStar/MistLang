@@ -41,7 +41,7 @@ internal static partial class UsesTable
             Row.For<TupleLiteralExpression>(
                 Yielded,
                 (node, _, view) => Gathering(node.Elements, index => SharedElement(node, index, view) is { } element ? (RowReason.Shared, element) : null, UseAction.Move, YieldedBy(node, view), view, "in a tuple")),
-            Row.For<ArrayLiteralExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Elements, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an array")),
+            Row.For<ArrayLiteralExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Elements, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an array", reportTarget: node.ElementType)),
             Row.For<AnonymousObjectExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Values, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an anonymous object")),
             Row.For<DefaultExpression>(Yielded, (node, _, view) => Gathering([], _ => null, UseAction.Move, YieldedBy(node, view), view)),
             Row.For<InterpolatedStringExpression>(
@@ -64,6 +64,16 @@ internal static partial class UsesTable
         return call.Uses.IsEmpty && call.Starts.IsEmpty && call.Refused.IsEmpty ? Takes.After(operands) : Takes.After(operands, call);
     }
 
+    private static RowRefusal Sharing(Expression value, object? destination, IMistType type, BodyView view)
+    {
+        return new RowRefusal(RowReason.Shared, value, destination, HandedType(value, view), type);
+    }
+
+    private static IMistType HandedType(Expression value, BodyView view)
+    {
+        return view.IsOwnedValue(value.Type) ? value.Type : Operands.Selected(value).FirstOrDefault(leaf => view.IsOwnedValue(leaf.Type))?.Type ?? value.Type;
+    }
+
     private static bool Shares(Stands value, Expression from, IMistType? destination, BodyView view)
     {
         return HandsOwned(value, from, view) && destination is not (null or ErrorType) && !OwnedTypes.IsOwnedType(destination, view.Clones);
@@ -75,7 +85,7 @@ internal static partial class UsesTable
             && Shares(Operand(node.Elements[index], view), node.Elements[index], tuple.ElementTypes[index], view) ? tuple.ElementTypes[index] : null;
     }
 
-    private static ImmutableArray<Call> Gathering(IReadOnlyList<Expression> values, Func<int, (RowReason Reason, object? Subject)?> refuses, UseAction action, ImmutableArray<Place> starts, BodyView view, string? destination = null)
+    private static ImmutableArray<Call> Gathering(IReadOnlyList<Expression> values, Func<int, (RowReason Reason, object? Subject)?> refuses, UseAction action, ImmutableArray<Place> starts, BodyView view, string? destination = null, IMistType? reportTarget = null)
     {
         var taken = new List<Stands>();
         var uses = new List<Use>();
@@ -83,16 +93,17 @@ internal static partial class UsesTable
 
         for(var index = 0; index < values.Count; index++)
         {
-            var value = Operand(values[index], view);
+            var from = values[index];
+            var value = Operand(from, view);
 
-            if(HandsOwned(value, values[index], view) && refuses(index) is { } reason)
+            if(HandsOwned(value, from, view) && refuses(index) is { } reason)
             {
-                refused.Add(new RowRefusal(reason.Reason, values[index], reason.Subject, reason.Subject is ImplicitClrUse ? Operands.Unwrapped(values[index]).Type : null));
+                refused.Add(new RowRefusal(reason.Reason, from, reason.Subject, HandedType(from, view), reportTarget ?? reason.Subject as IMistType));
                 continue;
             }
 
             taken.Add(value);
-            uses.AddRange(destination is null ? Takes.By(value, action, values[index], view) : MoveTo(value, values[index], view, "store", destination));
+            uses.AddRange(destination is null ? Takes.By(value, action, from, view) : MoveTo(value, from, view, "store", destination));
         }
 
         return Running(taken, new Call { Uses = [.. uses], Starts = starts, Refused = [.. refused] });
@@ -128,7 +139,7 @@ internal static partial class UsesTable
 
         var computed = Computed(node, view);
         var operated = node.Operator is { } called
-            ? CallOf(called, view.Signatures.Of(called), null, Arguments([node.Target, node.Value], called.ParametersList, []), node, view, new CallResult(node, node.ResultType))
+            ? CallOf(called, view.Signatures.Of(called), null, Arguments([node.Target, node.Value], called.ParametersList, [], node.ParameterTypes), node, view, new CallResult(node, node.ResultType))
             : Takes.After([Operand(node.Value, view)]);
         ImmutableArray<Call> spent = computed.As == StandsAs.Temporary && Operand(node, view).As != StandsAs.Temporary
             ? [Call.Of(new Use(new Place(node), Holder.Owner, UseAction.End, node))]
@@ -159,12 +170,12 @@ internal static partial class UsesTable
 
         if(slot.As == StandsAs.Places && written is { } name && IsLeaseName(name, view))
         {
-            return [RefusedAt(RowReason.LeaseNameAssigned, target, null)];
+            return [RefusedAt(new RowRefusal(RowReason.LeaseNameAssigned, target, Holder: view.HolderOf(name)))];
         }
 
         if(Shares(value, from, target.Type, view))
         {
-            return [RefusedAt(RowReason.Shared, from, Destination(target))];
+            return [RefusedAt(Sharing(from, Destination(target), target.Type, view))];
         }
 
         var stores = slot.As == StandsAs.Copy
@@ -217,7 +228,7 @@ internal static partial class UsesTable
         var count = again ? null : index?.FromEnd?.Count;
         List<CallArgument> arguments =
         [
-            .. index is not null && member is Indexer { ParametersList: [var position, ..] } ? [new CallArgument(index.Index, position)] : Array.Empty<CallArgument>(),
+            .. index is not null && member is Indexer { ParametersList: [var position, ..] } ? [IndexArgument(index, position)] : Array.Empty<CallArgument>(),
             new CallArgument(from, new Parameter("value", target.Type)),
         ];
 
@@ -260,7 +271,7 @@ internal static partial class UsesTable
 
         if(Shares(value, node.Value, node.Slot.Type, view))
         {
-            return [RefusedAt(RowReason.Shared, node.Value, Destination(node.Slot), [.. old])];
+            return [RefusedAt(Sharing(node.Value, Destination(node.Slot), node.Slot.Type, view), [.. old])];
         }
 
         return Running(

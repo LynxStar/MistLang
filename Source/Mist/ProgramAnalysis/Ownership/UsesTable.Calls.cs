@@ -50,10 +50,10 @@ internal static partial class UsesTable
             Row.For<CloneExpression>(Cloned, (_, _, _) => []),
             Row.For<ImplicitConversionExpression>(
                 (node, view) => Converted(node, node.Operand, node.Operator, isConditional: false, view),
-                (node, _, view) => Converting(node, node.Operand, node.Operator, isConditional: false, view)),
+                (node, _, view) => Converting(node, node.Operand, node.Operator, node.ParameterType, isConditional: false, view)),
             Row.For<CastExpression>(
                 (node, view) => Converted(node, node.Operand, node.Operator, node.IsConditional, view),
-                (node, _, view) => Converting(node, node.Operand, node.Operator, node.IsConditional, view)),
+                (node, _, view) => Converting(node, node.Operand, node.Operator, node.ParameterType, node.IsConditional, view)),
             Row.For<AsExpression>(
                 (node, view) => YieldsCopy(node, view) ? Stands.Copy : HandedOn(node.Operand, Tests(node, view), view),
                 (node, _, view) => Tests(node, view) ? Testing(view, node.Operand) : []),
@@ -61,14 +61,14 @@ internal static partial class UsesTable
                 Yielded,
                 (node, _, view) => node switch
                 {
-                    { Operator: { } called } => CallOf(called, view.Signatures.Of(called), null, Arguments([node.Left, node.Right], called.ParametersList, []), node, view, Result(node)),
+                    { Operator: { } called } => CallOf(called, view.Signatures.Of(called), null, Arguments([node.Left, node.Right], called.ParametersList, [], node.ParameterTypes), node, view, Result(node)),
                     { OperatorKind: BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual } => Testing(view, node.Left, node.Right),
                     _ => [],
                 }),
             Row.For<UnaryExpression>(
                 Yielded,
                 (node, _, view) => node.Operator is { } called
-                    ? CallOf(called, view.Signatures.Of(called), null, Arguments([node.Operand], called.ParametersList, []), node, view, Result(node))
+                    ? CallOf(called, view.Signatures.Of(called), null, Arguments([node.Operand], called.ParametersList, [], node.ParameterTypes), node, view, Result(node))
                     : []),
         ];
     }
@@ -134,15 +134,20 @@ internal static partial class UsesTable
         };
         var parameters = node.Parameters ?? (method is null ? node.ParameterTypes?.Select(type => new Parameter("", type)).ToList() : null);
 
-        return CallOf(method, signature, receiver, Arguments(node.Arguments, parameters, node.WrittenRef), node, view, Result(node));
+        return CallOf(method, signature, receiver, Arguments(node.Arguments, parameters, node.WrittenRef, node.ParameterTypes), node, view, Result(node));
     }
 
     private static ImmutableArray<Call> Indexing(IndexExpression node, BodyView view)
     {
         var member = node.Slice is { } slice ? (object?)slice.Method ?? slice.Indexer : ForeignMembers.IndexerOf(node);
-        List<CallArgument> index = member is Indexer { ParametersList: [var position, ..] } ? [new CallArgument(node.Index, position)] : [];
+        List<CallArgument> index = member is Indexer { ParametersList: [var position, ..] } ? [IndexArgument(node, position)] : [];
 
         return Counted(ReceiverOf(node.Receiver, view), node.FromEnd?.Count ?? node.Slice?.Count, member, index, node, view, Result(node));
+    }
+
+    private static CallArgument IndexArgument(IndexExpression node, Parameter parameter)
+    {
+        return new CallArgument(node.Index, parameter, BoundType: node.ParameterType ?? node.FromEnd?.ParameterType);
     }
 
     private static ImmutableArray<Call> Constructing(NewExpression node, BodyView view)
@@ -150,7 +155,7 @@ internal static partial class UsesTable
         var made = (object?)node.Constructor ?? Definition(node.Type);
         var signature = made is null ? MemberSignature.Nothing : view.Signatures.Of(made);
 
-        return CallOf(made, signature, null, Arguments(node.Arguments, node.Constructor?.ParametersList, node.WrittenRef), node, view, Result(node));
+        return CallOf(made, signature, null, Arguments(node.Arguments, node.Constructor?.ParametersList, node.WrittenRef, node.ParameterTypes), node, view, Result(node));
     }
 
     private static ImmutableArray<Call> Initializing(ObjectInitializerAssignment node, BodyView view)
@@ -164,12 +169,19 @@ internal static partial class UsesTable
 
         if(node.MemberName is null)
         {
-            return node.Add is { ParametersList: [var element, ..] } add ? CallOf(add, view.Signatures.Of(add), made, [new CallArgument(node.Value, element)], node, view) : [];
+            if(node.Add is not { ParametersList: [var element, ..] } add)
+            {
+                return [];
+            }
+
+            var type = ArgumentDestination(node.Value, element, node.AddParameterTypes?.FirstOrDefault() ?? element.Type, collected: 1, position: 0);
+
+            return CallOf(add, view.Signatures.Of(add), made, [new CallArgument(node.Value, element, BoundType: type)], node, view);
         }
 
         if(node.Member is PropertyResult { Property: var property })
         {
-            return CallOf(property, view.Signatures.OfSetter(property), made, [new CallArgument(node.Value, new Parameter("value", property.Type))], node, view);
+            return CallOf(property, view.Signatures.OfSetter(property), made, [new CallArgument(node.Value, new Parameter("value", property.Type), BoundType: node.TargetType)], node, view);
         }
 
         if(node.Member is not FieldResult { Field: var field })
@@ -242,7 +254,7 @@ internal static partial class UsesTable
         return SharesOwned(node, operand, view) ? Stands.Nothing : HandedOn(operand, isConditional, view);
     }
 
-    private static ImmutableArray<Call> Converting(Expression node, Expression operand, CastOperator? called, bool isConditional, BodyView view)
+    private static ImmutableArray<Call> Converting(Expression node, Expression operand, CastOperator? called, IMistType? parameterType, bool isConditional, BodyView view)
     {
         var stands = Operand(operand, view);
         var tests = isConditional || (called is null && YieldsCopy(node, view));
@@ -250,14 +262,14 @@ internal static partial class UsesTable
 
         if(called is null)
         {
-            ImmutableArray<Call> shared = SharesOwned(node, operand, view) ? [new Call { Refused = [new RowRefusal(RowReason.Shared, operand, node.Type)] }] : [];
+            ImmutableArray<Call> shared = SharesOwned(node, operand, view) ? [new Call { Refused = [Sharing(operand, node.Type, node.Type, view)] }] : [];
 
             return tests ? Takes.After([stands], [.. test, .. shared]) : shared;
         }
 
         if(called is { CopiesClone: false, ClonesThrough: null })
         {
-            var calls = CallOf(called, view.Signatures.Of(called), null, [new CallArgument(operand, called.SourceParameter)], node, view, Result(node));
+            var calls = CallOf(called, view.Signatures.Of(called), null, [new CallArgument(operand, called.SourceParameter, BoundType: parameterType)], node, view, Result(node));
 
             return [.. calls[..^1], .. test, calls[^1]];
         }

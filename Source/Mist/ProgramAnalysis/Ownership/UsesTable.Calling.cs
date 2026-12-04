@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
@@ -27,7 +28,7 @@ internal static partial class UsesTable
         }
     }
 
-    internal readonly record struct CallArgument(Expression Value, Parameter Parameter, bool WrittenRef = false);
+    internal readonly record struct CallArgument(Expression Value, Parameter Parameter, bool WrittenRef = false, IMistType? BoundType = null);
 
     internal readonly record struct CallResult(object Root, IMistType Type);
 
@@ -183,9 +184,24 @@ internal static partial class UsesTable
 
         var level = Consumes(member, receiver.Type) ? ThisTier.Owned : signature.Level;
 
-        return level == ThisTier.None
-            ? ([], new RowRefusal(ForeignMembers.Is(member) ? RowReason.ClrMemberOnOwnedValue : RowReason.Shared, receiver.At, member, receiver.Type))
-            : (For(Takes.By(stands, OwnershipTable.Receiver(level), receiver.At, view, role: UseRole.Receiver), member), null);
+        if(level != ThisTier.None)
+        {
+            return (For(Takes.By(stands, OwnershipTable.Receiver(level), receiver.At, view, role: UseRole.Receiver), member), null);
+        }
+
+        var target = member switch
+        {
+            Method method => method.DeclaringBlock?.ResolvedReceiverType ?? method.DeclaringType,
+            Property property => property.DeclaringBlock?.ResolvedReceiverType ?? property.DeclaringType,
+            Indexer indexer => indexer.DeclaringType,
+            _ => null,
+        };
+
+        var name = stands.Places is [var place] && place == BodyView.ThisPlace ? "'this'" : null;
+
+        return ForeignMembers.Is(member)
+            ? ([], new RowRefusal(RowReason.ClrMemberOnOwnedValue, receiver.At, member, receiver.Type, ValueName: name))
+            : ([], new RowRefusal(RowReason.Shared, receiver.At, member, receiver.Type, target ?? receiver.Type, name));
     }
 
     private static UseAction RunOn(bool changes, bool pending)
@@ -232,21 +248,34 @@ internal static partial class UsesTable
 
         var foreign = ForeignMembers.Is(member);
 
+        var destination = argument.BoundType ?? parameter.Type;
+
         if(!foreign && !OwnedTypes.IsOwnedType(parameter.Type, view.Clones))
         {
-            return Refuse(RowReason.Shared, value, parameter);
+            return ([], Sharing(value, parameter, destination, view));
         }
 
         var taken = ForeignMembers.Taken(parameter, member, value, view.Clones, argument.WrittenRef);
 
         if(Levels.OfArgument(taken) is not { } action)
         {
-            return Refuse(taken is { IsRef: true, Ownership: OwnershipKind.Unrestricted } ? RowReason.PassedByRef : RowReason.Shared, value, parameter);
+            if(taken is { IsRef: true, Ownership: OwnershipKind.Unrestricted })
+            {
+                var holder = stands.Places is [var place] ? view.HolderOf(place) : (Holder?)null;
+
+                return ([], new RowRefusal(RowReason.PassedByRef, value, parameter, Holder: holder));
+            }
+
+            return ([], Sharing(value, parameter, destination, view));
         }
 
-        if(foreign && action == UseAction.Move && Operands.Selected(value).Any(leaf => ClrBoundary.Obligation(leaf.Type)))
+        if(foreign && action == UseAction.Move && Operands.Selected(value).FirstOrDefault(leaf => ClrBoundary.Obligation(leaf.Type)) is { } owed)
         {
-            return Refuse(RowReason.ObligationPassedToClr, value, new Passed(member, parameter));
+            var source = Operands.Unwrapped(value).Type;
+            var sourceCarriesObligation = ClrBoundary.Obligation(source);
+
+            return ([], new RowRefusal(RowReason.ObligationPassedToClr, value, new Passed(member, parameter),
+                sourceCarriesObligation ? source : owed.Type, ValueName: sourceCarriesObligation ? null : "a value selected by this expression"));
         }
 
         if(action == UseAction.SlotBorrow && (stands.As == StandsAs.Temporary || stands.Places.Contains(BodyView.ThisPlace)))
@@ -294,7 +323,8 @@ internal static partial class UsesTable
         };
     }
 
-    private static List<CallArgument> Arguments(IReadOnlyList<Expression> values, IReadOnlyList<Parameter>? parameters, IReadOnlyList<bool> writtenRef)
+    private static List<CallArgument> Arguments(
+        IReadOnlyList<Expression> values, IReadOnlyList<Parameter>? parameters, IReadOnlyList<bool> writtenRef, IReadOnlyList<IMistType>? boundTypes = null)
     {
         var passed = new List<CallArgument>();
 
@@ -302,11 +332,34 @@ internal static partial class UsesTable
         {
             if(ValuePack.SlotOf(parameters, values.Count, index) is var slot && slot >= 0 && slot < parameters.Count)
             {
-                passed.Add(new CallArgument(values[index], parameters[slot], index < writtenRef.Count && writtenRef[index]));
+                var parameter = parameters[slot];
+                var bound = boundTypes is not null && slot < boundTypes.Count ? boundTypes[slot] : parameter.Type;
+                var destination = ArgumentDestination(values[index], parameter, bound, values.Count - (parameters.Count - 1), index - slot);
+
+                passed.Add(new CallArgument(values[index], parameter, index < writtenRef.Count && writtenRef[index], destination));
             }
         }
 
         return passed;
+    }
+
+    private static IMistType ArgumentDestination(Expression value, Parameter parameter, IMistType type, int collected, int position)
+    {
+        if(!parameter.IsFlattened)
+        {
+            return type;
+        }
+
+        if(ParamsCollection.ElementOf(type) is { } element)
+        {
+            return collected == 1 && (ConversionRelation.IsImplicit(value.Type, type) || ConstantConversion.Fits(value, type)) ? type : element;
+        }
+
+        var elements = Inner(type) is ITupleType tuple ? tuple.ElementTypes : null;
+
+        return elements is not null && elements.Count == collected && !elements.Any(element => element is SpreadType)
+            ? elements[position]
+            : type;
     }
 
     private static (object? Member, Parameter Parameter)? SlotOf(Expression argument, BodyView view)

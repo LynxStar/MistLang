@@ -529,6 +529,125 @@ public sealed class ClosedContainmentDecisionTests
         });
     }
 
+    [Theory]
+    [InlineData(false, SubstructuralDiscipline.Relevant)]
+    [InlineData(false, SubstructuralDiscipline.None)]
+    [InlineData(true, SubstructuralDiscipline.Relevant)]
+    [InlineData(true, SubstructuralDiscipline.None)]
+    public void AMethodClosingChecksStorageInItsSignatureOrBodyScope(bool inBody, SubstructuralDiscipline discipline)
+    {
+        var container = Cell();
+        var owner = HandBuiltModel.Class("Program");
+        var (method, parameter) = GenericMethod(owner, "Use");
+        var use = new TypeClosing(container, [parameter], null, HandBuiltModel.Node(), inBody ? new BodyScope(method.Scope) : method.Scope);
+        var argument = HandBuiltModel.Class("Resource");
+        argument.Modifiers = new MemberModifiers { Discipline = discipline };
+        var at = HandBuiltModel.Node();
+        var call = Call(parameter, argument, at);
+
+        var findings = ClosedContainment.FindViolations([use], new TypeInterner(), [call]);
+
+        if(discipline == SubstructuralDiscipline.None)
+        {
+            Assert.Empty(findings);
+            return;
+        }
+
+        var (node, violation) = Assert.Single(findings);
+        Assert.Same(at, node);
+        Assert.Same(container, violation.Container.Definition);
+        Assert.Same(argument, Assert.Single(violation.Container.TypeArguments));
+        Assert.Equal("Stored", violation.Slot);
+        Assert.Equal(discipline, violation.Held);
+    }
+
+    [Fact]
+    public void ACallThatForwardsAGenericArgumentChecksTheStorageAtTheClosingCall()
+    {
+        var container = Cell();
+        var owner = HandBuiltModel.Class("Program");
+        var (store, stored) = GenericMethod(owner, "Store");
+        var (forward, forwarded) = GenericMethod(owner, "Forward");
+        var use = new TypeClosing(container, [stored], null, HandBuiltModel.Node(), new BodyScope(store.Scope));
+        var resource = HandBuiltModel.Class("Resource");
+        resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        var at = HandBuiltModel.Node();
+        TypeArgumentClosing[] calls =
+        [
+            Call(stored, forwarded, HandBuiltModel.Node(), new BodyScope(forward.Scope)),
+            Call(forwarded, resource, at),
+        ];
+
+        var finding = Assert.Single(ClosedContainment.FindViolations([use], new TypeInterner(), calls));
+
+        Assert.Same(at, finding.Node);
+        Assert.Same(resource, Assert.Single(finding.Violation.Container.TypeArguments));
+    }
+
+    [Fact]
+    public void ARecursiveMethodCanForwardAnArgumentThroughMultiplePositionsBeforeItReachesStorage()
+    {
+        var container = Cell();
+        var owner = HandBuiltModel.Class("Program");
+        var (method, first) = GenericMethod(owner, "Forward");
+        var second = DeclarationFragments.Parameter(method, method.Scope, "U");
+        var third = DeclarationFragments.Parameter(method, method.Scope, "V");
+        var use = new TypeClosing(container, [first], null, HandBuiltModel.Node(), new BodyScope(method.Scope));
+        var plain = HandBuiltModel.Struct("Int32");
+        var resource = HandBuiltModel.Class("Resource");
+        resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        var at = HandBuiltModel.Node();
+        TypeArgumentClosing[] calls =
+        [
+            new(first, second, HandBuiltModel.Node(), TypeSubstitution.ForMethod(method, [second, third, third]), method.Scope),
+            new(first, plain, at, TypeSubstitution.ForMethod(method, [plain, plain, resource])),
+        ];
+
+        var finding = Assert.Single(ClosedContainment.FindViolations([use], new TypeInterner(), calls));
+
+        Assert.Same(at, finding.Node);
+        Assert.Same(resource, Assert.Single(finding.Violation.Container.TypeArguments));
+    }
+
+    [Fact]
+    public void ARecursiveMethodMayGrowAnOrdinaryArgumentWithoutIntroducingIncompatibleStorage()
+    {
+        var container = Cell();
+        var owner = HandBuiltModel.Class("Program");
+        var (method, parameter) = GenericMethod(owner, "Grow");
+        var wrapper = HandBuiltModel.Class("Wrapper<>");
+        _ = DeclarationFragments.Parameter(wrapper, wrapper.Scope, "T");
+        var plain = HandBuiltModel.Struct("Int32");
+        var use = new TypeClosing(container, [parameter], null, HandBuiltModel.Node(), method.Scope);
+        TypeArgumentClosing[] calls =
+        [
+            Call(parameter, new ConstructedType(wrapper, [parameter]), HandBuiltModel.Node(), method.Scope),
+            Call(parameter, plain, HandBuiltModel.Node()),
+        ];
+
+        Assert.Empty(ClosedContainment.FindViolations([use], new TypeInterner(), calls));
+    }
+
+    private static ClassType Cell()
+    {
+        var cell = HandBuiltModel.Class("Cell<>");
+        AddStorage(cell, "Stored", DeclarationFragments.Parameter(cell, cell.Scope, "T"), property: false);
+        return cell;
+    }
+
+    private static (Method Method, TypeParameter Parameter) GenericMethod(MemberType owner, string name)
+    {
+        var method = DeclarationFragments.Method(owner, name, HandBuiltModel.Struct("Void"));
+        var parameter = DeclarationFragments.Parameter(method, method.Scope, "T");
+        parameter.DeclaringMethod = method;
+        return (method, parameter);
+    }
+
+    private static TypeArgumentClosing Call(TypeParameter parameter, IMistType argument, Storm.Runtime.SyntaxNode node, Scope? boundIn = null)
+    {
+        return new TypeArgumentClosing(parameter, argument, node, TypeSubstitution.ForParameters([parameter], [argument]), boundIn);
+    }
+
     private static IEnumerable<ClosedContainment.Violation> ForwardThroughUnionRecursion(IMistType firstArgument, IMistType secondArgument, IMistType thirdArgument)
     {
         var node = HandBuiltModel.Class("Node<,,>");

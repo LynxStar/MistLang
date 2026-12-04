@@ -27,7 +27,7 @@ internal sealed class ContainmentStorageProjection
             };
     }
 
-    private bool Same(IMistType earlier, IMistType later)
+    public bool Same(IMistType earlier, IMistType later)
     {
         return ReferenceEquals(earlier, later) || ObservationsOf(earlier).SetEquals(ObservationsOf(later));
     }

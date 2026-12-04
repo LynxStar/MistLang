@@ -97,19 +97,26 @@ internal sealed class ConstraintClosureRegistry
     }
 
     public void RecordMethod(
-        Method method, IReadOnlyList<IMistType> typeArguments, TypeSubstitution closing, SyntaxNode node, Scope? boundIn = null)
+        Method method, IReadOnlyList<IMistType> typeArguments, TypeSubstitution closing, SyntaxNode node, Scope? boundIn = null,
+        ConstructedType? adaptedStorage = null)
     {
-        Record(method.TypeParametersList, typeArguments, method.BlockClosing.Extend(closing), node, boundIn);
+        if(adaptedStorage is not null)
+        {
+            typeClosings.Add(new TypeClosing(adaptedStorage.Definition, adaptedStorage.TypeArguments, adaptedStorage.Enclosing, node, boundIn));
+        }
+
+        Record(method.TypeParametersList, typeArguments, method.BlockClosing.Extend(closing), node, boundIn, adaptedStorage is not null);
     }
 
     private void Record(
-        IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> typeArguments, TypeSubstitution closing, SyntaxNode node, Scope? boundIn)
+        IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> typeArguments, TypeSubstitution closing, SyntaxNode node, Scope? boundIn,
+        bool hasAdaptedStorage = false)
     {
         var (site, subject) = sites.TryGetValue(node, out var marked) ? marked : (ClosingSite.Written, null);
 
         for(var i = 0; i < parameters.Count && i < typeArguments.Count; i++)
         {
-            var recorded = new TypeArgumentClosing(parameters[i], typeArguments[i], node, closing, boundIn, site, subject);
+            var recorded = new TypeArgumentClosing(parameters[i], typeArguments[i], node, closing, boundIn, site, subject, hasAdaptedStorage);
             (typeArguments[i] is TypeParameter ? openClosings : closings).Add(recorded);
 
             foreach(var signature in Parameterized(parameters[i]))
@@ -179,7 +186,7 @@ internal sealed record ConstraintClosure(
 /// </param>
 internal sealed record TypeArgumentClosing(
     TypeParameter Parameter, IMistType Argument, SyntaxNode Node, TypeSubstitution Closing, Scope? BoundIn = null,
-    ClosingSite Site = ClosingSite.Written, MistType? Subject = null);
+    ClosingSite Site = ClosingSite.Written, MistType? Subject = null, bool HasAdaptedStorage = false);
 
 internal enum ClosingSite
 {

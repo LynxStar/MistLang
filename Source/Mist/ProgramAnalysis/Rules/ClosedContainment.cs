@@ -24,7 +24,8 @@ internal static class ClosedContainment
     {
         var owners = context.Types.ToHashSet(ReferenceEqualityComparer.Instance);
         var closings = context.Model.TypeClosings.Where(closing => owners.Contains(closing.Definition));
-        foreach(var (node, violation) in FindViolations(closings, context.Model.TypeInterner))
+        var methodArguments = context.Model.ConstructorConstraintClosures;
+        foreach(var (node, violation) in FindViolations(closings, context.Model.TypeInterner, methodArguments.Closings.Concat(methodArguments.OpenClosings)))
         {
             context.Report(
                 ProgramAnalysisDiagnostics.FieldDisciplineContainment, node, [],
@@ -33,22 +34,25 @@ internal static class ClosedContainment
         }
     }
 
-    internal static IEnumerable<(SyntaxNode Node, Violation Violation)> FindViolations(IEnumerable<TypeClosing> closings, TypeInterner interner)
+    internal static IEnumerable<(SyntaxNode Node, Violation Violation)> FindViolations(
+        IEnumerable<TypeClosing> closings, TypeInterner interner, IEnumerable<TypeArgumentClosing>? methodArguments = null)
     {
         var judged = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
         var reported = new HashSet<(string Container, string Slot)>();
+        var written = new List<StorageClosing>();
 
         foreach(var closing in closings)
         {
-            var type = closing.Definition switch
+            if(closing.Resolve(interner) is { } type)
             {
-                TypeAlias { AliasedType: { } aliased } alias => TypeSubstitution.ForReceiver(closing.Enclosing)
-                    .Extend(TypeSubstitution.ForParameters(alias.TypeParametersList, closing.Arguments)).Apply(aliased, interner),
-                ConcreteType container => interner.GetOrCreateConstructedType(container, closing.Arguments, closing.Enclosing),
-                _ => null,
-            };
+                written.Add(new StorageClosing(type, closing.Node, closing.BoundIn));
+            }
+        }
 
-            if(type is null || !judged.Add(type))
+        var substituted = MethodStorageClosings.Expand(written, methodArguments ?? [], interner);
+        foreach(var (type, node, _) in written.Concat(substituted))
+        {
+            if(!judged.Add(type))
             {
                 continue;
             }
@@ -57,7 +61,7 @@ internal static class ClosedContainment
             {
                 if(reported.Add((DiagnosticSnapshot.Type(violation.Container).Identity, violation.Slot)))
                 {
-                    yield return (closing.Node, violation);
+                    yield return (node, violation);
                 }
             }
         }
@@ -169,7 +173,7 @@ internal static class ClosedContainment
             };
     }
 
-    private static bool RepeatsArgument(IMistType earlier, IMistType later)
+    internal static bool RepeatsArgument(IMistType earlier, IMistType later)
     {
         return Embeds(earlier, later) && Observations(earlier).ToHashSet().SetEquals(Observations(later));
     }

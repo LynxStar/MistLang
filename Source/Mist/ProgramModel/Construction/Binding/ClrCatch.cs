@@ -4,6 +4,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
@@ -42,5 +43,10 @@ internal static class ClrCatch
         }
 
         return task(interner.GetOrCreateConstructedType(result.Type.Definition, [completion, result.Error]));
+    }
+
+    public static ConstructedType? AdaptedStorage(Method method, IMistType effectiveReturn)
+    {
+        return Is(method) ? ResultTypes.Of(TaskResult.Of(effectiveReturn))?.Type : null;
     }
 }

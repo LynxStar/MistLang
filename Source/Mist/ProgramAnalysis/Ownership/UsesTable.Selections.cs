@@ -60,31 +60,67 @@ internal static partial class UsesTable
         return ArmResult(Operand(arm.Result, view), arm, view);
     }
 
-    private static Stands ArmResult(Stands result, SwitchArm arm, BodyView view)
+    private static Stands ArmResult(Stands result, SwitchArm arm, BodyView view, bool read = false)
     {
         if(result.As != StandsAs.Places && result.Elements.IsDefault && result.Alternatives.IsDefault)
         {
-            return result;
+            return read ? result with { ReadPlaces = result.Places } : result;
         }
 
-        ImmutableArray<Place> places = [.. result.Places.SelectMany(place => BoundTo(arm, place, view)).Distinct()];
-        var owned = result.ReadPlaces.IsEmpty && places.All(place => !place.IsField && BinderOf(arm, place) is not null && OwnsItsValue(place, view));
+        var bindings = result.Places.Select(place => BoundTo(arm, place, view, read || result.ReadPlaces.Contains(place))).ToList();
+        var bound = bindings.Count == 1 ? bindings[0] : Either(bindings, keepCopyPlaces: true);
+        var owned = bound.ReadPlaces.IsEmpty && bound.Places.All(place => !place.IsField && BinderOf(arm, place) is not null && OwnsItsValue(place, view));
 
         return result with
         {
             As = result.As == StandsAs.Places && owned ? StandsAs.Temporary : result.As,
-            Places = places,
-            ReadPlaces = [.. result.ReadPlaces.SelectMany(place => BoundTo(arm, place, view)).Distinct()],
-            Elements = result.Elements.IsDefault ? default : [.. result.Elements.Select(element => ArmResult(element, arm, view))],
-            Alternatives = result.Alternatives.IsDefault ? default : [.. result.Alternatives.Select(operand => ArmResult(operand, arm, view))],
+            Places = bound.Places,
+            ReadPlaces = bound.ReadPlaces,
+            Elements = result.Elements.IsDefault ? bound.Elements : [.. result.Elements.Select(element => ArmResult(element, arm, view, read))],
+            Alternatives = result.Alternatives.IsDefault ? bound.Alternatives : [.. result.Alternatives.Select(operand => ArmResult(operand, arm, view, read))],
         };
     }
 
-    private static IEnumerable<Place> BoundTo(SwitchArm arm, Place place, BodyView view)
+    private static Stands BoundTo(SwitchArm arm, Place place, BodyView view, bool read)
     {
-        var lenders = BinderOf(arm, place) is { } binder && !OwnsItsValue(place, view) ? Scrutinee(binder, view).Stands.Places : [];
+        if(BinderOf(arm, place) is { } binder && !OwnsItsValue(place, view) && Scrutinee(binder, view).Stands is { Places.IsEmpty: false } lender)
+        {
+            return ArmResult(Follow(lender, place.Path.AsSpan()), arm, view, read);
+        }
 
-        return lenders.IsEmpty ? [place] : lenders.SelectMany(lender => BoundTo(arm, Rerooted(place, new Place(place.Root), lender), view));
+        return Stands.Of(place) with { ReadPlaces = read ? [place] : [] };
+    }
+
+    private static Stands Follow(Stands source, ReadOnlySpan<object> path)
+    {
+        if(path.IsEmpty)
+        {
+            return source;
+        }
+
+        if(!source.Alternatives.IsDefault)
+        {
+            var projected = new List<Stands>();
+
+            foreach(var operand in source.Alternatives)
+            {
+                projected.Add(Follow(operand, path));
+            }
+
+            return Either(projected, keepCopyPlaces: true);
+        }
+
+        if(!source.Elements.IsDefault && path[0] is int position && position < source.Elements.Length)
+        {
+            return Follow(source.Elements[position], path[1..]);
+        }
+
+        var suffix = path.ToArray();
+        return source with
+        {
+            Places = [.. source.Places.Select(place => new Place(place.Root, [.. place.Path, .. suffix]))],
+            ReadPlaces = [.. source.ReadPlaces.Select(place => new Place(place.Root, [.. place.Path, .. suffix]))],
+        };
     }
 
     private static Stands Surviving(SwitchArm arm, BodyView view)

@@ -169,7 +169,7 @@ internal static partial class UsesTable
 
         if(node.Member is PropertyResult { Property: var property })
         {
-            return CallOf(property, view.Signatures.OfSetter(property), made, [new CallArgument(node.Value, new Parameter("value", property.Type))], node, view);
+            return CallOf(property, view.Signatures.OfSetter(property), made, [SetterValue(node.Value, property.Type)], node, view);
         }
 
         if(node.Member is not FieldResult { Field: var field })

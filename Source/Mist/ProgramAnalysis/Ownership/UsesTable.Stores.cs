@@ -24,7 +24,7 @@ internal static partial class UsesTable
         return
         [
             Row.For<AssignmentExpression>(AssignmentResult, Assigning),
-            Row.For<CompoundAssignmentExpression>((node, view) => StoredAs(node.Target, Computed(node, view), view), Compounding),
+            Row.For<CompoundAssignmentExpression>((node, view) => ReadAssignmentTarget(node.Target, node.Type, view), Compounding),
             Row.For<SwapExpression>((_, _) => Stands.Nothing, (node, _, view) => Swapping(node, view)),
             Row.For<ReplaceExpression>(Yielded, (node, _, view) => Replacing(node, view)),
             Row.For<ResultIdentityExpression>((node, view) => Operand(node.Operand, view), (_, _, _) => []),
@@ -101,15 +101,6 @@ internal static partial class UsesTable
         return view.IsOwnedValue(node.ResultType) ? Stands.Temporary(node) : Stands.Copy;
     }
 
-    private static Stands StoredAs(Expression target, Stands value, BodyView view)
-    {
-        var slot = Operand(target, view);
-
-        return slot.As == StandsAs.Places ? slot with { First = [] }
-            : value.As is StandsAs.Places or StandsAs.Temporary ? value with { First = [] }
-            : Stands.Copy;
-    }
-
     private static ImmutableArray<Call> Assigning(AssignmentExpression node, FlowStep step, BodyView view)
     {
         return step.Kind == FlowStepKind.Run
@@ -130,9 +121,7 @@ internal static partial class UsesTable
         var operated = node.Operator is { } called
             ? CallOf(called, view.Signatures.Of(called), null, Arguments([node.Target, node.Value], called.ParametersList, []), node, view, new CallResult(node, node.ResultType))
             : Takes.After([Operand(node.Value, view)]);
-        ImmutableArray<Call> spent = computed.As == StandsAs.Temporary && Operand(node, view).As != StandsAs.Temporary
-            ? [Call.Of(new Use(new Place(node), Holder.Owner, UseAction.End, node))]
-            : [];
+        var spent = computed.As == StandsAs.Temporary ? Dropped(computed, node.ResultType, node, view) : [];
 
         return [.. operated, .. Storing(node.Target, computed, node, node, again: true, view), .. spent];
     }
@@ -144,9 +133,7 @@ internal static partial class UsesTable
             return [RefusedAt(RowReason.PendingTaskEscapes, target, lender)];
         }
 
-        var element = from is ElementReadExpression { OwnershipSource: not null } ? value : (Stands?)null;
-
-        if(Setting(target, element, from, at, again, view) is { } set)
+        if(Setting(target, value, from, at, again, view) is { } set)
         {
             return set;
         }
@@ -171,7 +158,7 @@ internal static partial class UsesTable
 
         var stores = slot.As == StandsAs.Copy
             ? Takes.Location(slot, UseAction.Write, target, view)
-            : [.. Takes.Location(slot, UseAction.Replace, target, view), .. slot.Places.IsEmpty ? [] : DropReads(target.Type, at, view)];
+            : [.. Takes.Location(slot, UseAction.Replace, target, view), .. slot.Places.IsEmpty ? [] : DropReads(target.Type, at, view, slot.Places)];
 
         var moves = Takes.By(value, UseAction.Move, from, view);
         var stored = at is AssignmentExpression { Target: TupleLiteralExpression group } && !ReferenceEquals(group, target) ? For(moves, target) : moves;
@@ -190,7 +177,7 @@ internal static partial class UsesTable
         };
     }
 
-    private static ImmutableArray<Call>? Setting(Expression target, Stands? element, Expression from, object at, bool again, BodyView view)
+    private static ImmutableArray<Call>? Setting(Expression target, Stands value, Expression from, object at, bool again, BodyView view)
     {
         (object? Member, CallReceiver? Receiver) set = target switch
         {
@@ -211,7 +198,7 @@ internal static partial class UsesTable
         List<CallArgument> arguments =
         [
             .. index is not null && member is Indexer { ParametersList: [var position, ..] } ? [new CallArgument(index.Index, position)] : Array.Empty<CallArgument>(),
-            new CallArgument(from, new Parameter("value", target.Type)) { Evaluated = element },
+            SetterValue(from, target.Type) with { Evaluated = value },
         ];
 
         return

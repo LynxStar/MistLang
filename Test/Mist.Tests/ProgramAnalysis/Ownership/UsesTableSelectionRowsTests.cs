@@ -90,6 +90,46 @@ public sealed class UsesTableSelectionRowsTests
         Assert.Equal([["a:Move", "b:Move"]], f.Told(sunk));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APatternBindingKeepsAnAssignmentResultReadOnly(bool typePattern)
+    {
+        var held = u.Local("held", u.F.Engine, Holder.Frozen);
+        var stored = Assign(UsesFragments.Ref(a), UsesFragments.New(u.F.Engine, null, []));
+        var arm = Arm(typePattern ? Test(u.F.Engine, held) : Any(u.F.Engine, held), UsesFragments.Ref(held));
+        var selected = Switch(stored, u.F.Engine, arm);
+        var sunk = UsesFragments.Call(f.S.Sink(), null, selected);
+
+        var refusal = Assert.Single(f.Walk(sunk).Uses);
+
+        Assert.Same(selected, refusal.Use.At);
+        Assert.Equal((new Place(a), UseAction.Move, Holder.Frozen), (Assert.IsType<SlotRead>(refusal.Use.Place.Root).Source, refusal.Use.Action, refusal.Holder));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APatternBindingKeepsThePositionsOfATupleAssignmentResult(bool project)
+    {
+        var pair = OwnedSlotFragments.Tuple(u.F.Engine, u.F.Engine);
+        var held = u.Local("held", pair, Holder.Frozen);
+        var targets = OwnedSlotFragments.Literal(pair, UsesFragments.Ref(a), UsesFragments.Ref(b));
+        var values = OwnedSlotFragments.Literal(pair, UsesFragments.New(u.F.Engine, null, []), UsesFragments.New(u.F.Engine, null, []));
+        var stored = Assign(targets, values);
+        var result = project ? OwnedSlotFragments.Access(UsesFragments.Ref(held), pair.PositionalFields[0]) : (Expression)UsesFragments.Ref(held);
+        var selected = Switch(stored, result.Type, Arm(Any(pair, held), result));
+        var sunk = UsesFragments.Call(f.S.Sink("owned", result.Type), null, selected);
+        var read = UsesFragments.Call(f.S.Sink("frozen", result.Type), null, selected);
+
+        var expected = project ? new[] { new Place(a) } : [new Place(a), new Place(b)];
+        var refused = f.Walk(sunk).Uses;
+
+        Assert.Equal(expected, refused.Select(refusal => Assert.IsType<SlotRead>(refusal.Use.Place.Root).Source));
+        Assert.All(refused, refusal => Assert.Same(selected, refusal.Use.At));
+        Assert.True(f.Walk(read).IsClean);
+    }
+
     [Fact]
     public void AnArmsRunReadsTheScrutineeForItsTestUnlessItsPatternIsADiscard()
     {

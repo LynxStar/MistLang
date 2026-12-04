@@ -79,24 +79,25 @@ internal static partial class UsesTable
         [
             .. value.First,
             .. temporary ? Made(Takes.By(value, UseAction.Move, from, view)) : [],
-            .. StoreElements(projected, from, elements, value with { First = [] }, at, temporary, view),
+            .. StoreElements(projected, from, from, elements, value with { First = [] }, at, temporary, view),
         ];
     }
 
     // A tuple temporary is taken whole. Its detached elements can move independently of the tuple's storage.
     private static IEnumerable<Call> StoreElements(
-        TupleLiteralExpression targets, Expression from, IReadOnlyList<IMistType> elements, Stands tuple, AssignmentExpression at, bool temporary, BodyView view)
+        TupleLiteralExpression targets, Expression from, Expression syntax, IReadOnlyList<IMistType> elements, Stands tuple, AssignmentExpression at, bool temporary, BodyView view)
     {
         for(var index = 0; index < elements.Count; index++)
         {
             var target = targets.Elements[index];
             var type = elements[index];
-            var element = new ElementReadExpression(from.Node, type, from);
+            var source = syntax is TupleLiteralExpression literal && index < literal.Elements.Count ? literal.Elements[index] : syntax;
+            var element = new ElementReadExpression(source.Node, type, from);
             var value = temporary ? Yielded(element, view) : Field(from, tuple, [index], type, view);
 
             if(Targets(target, type) is { } nested)
             {
-                foreach(var call in StoreElements(nested, from, ((ITupleType)Inner(type)).ElementTypes, value, at, temporary, view))
+                foreach(var call in StoreElements(nested, from, source, ((ITupleType)Inner(type)).ElementTypes, value, at, temporary, view))
                 {
                     yield return call;
                 }

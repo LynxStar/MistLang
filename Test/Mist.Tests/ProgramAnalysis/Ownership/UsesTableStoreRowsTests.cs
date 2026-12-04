@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.PatternFragments;
 using static Mist.Tests.Helpers.StoreFragments;
 
 namespace Mist.Tests.ProgramAnalysis.Ownership;
@@ -106,6 +107,49 @@ public sealed class UsesTableStoreRowsTests
         Assert.Equal(["g:Borrow", "!Shared"], StatementUsesFragments.Told(made));
         Assert.Same(stored.Value, Assert.Single(made.Refused).At);
         Assert.Equal([["l:LiveView", "+tmp"], ["g:Borrow", "!Shared"]], f.Told(cloned));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASetterRefusesAnOwnedArgumentAtItsOperand(bool deconstruct)
+    {
+        var motor = f.Property(u.Gauge, "Motor", u.F.Engine, ThisTier.ReadonlyRef);
+        var target = UsesFragments.Get(UsesFragments.Ref(g), motor);
+        var source = UsesFragments.New(u.F.Engine, null, []);
+        var pair = OwnedSlotFragments.Tuple(u.F.Engine, u.F.Int32);
+        var stored = deconstruct
+            ? Assign(OwnedSlotFragments.Literal(pair, target, UsesFragments.Ref(u.Local("n", u.F.Int32))), OwnedSlotFragments.Literal(pair, source, f.One()))
+            : Assign(target, source);
+        var step = new FlowStep(FlowStepKind.Evaluate, stored);
+        var view = f.View(stored);
+        var walk = new OwnershipWalk(at => UsesTable.Of(at, view));
+        var refused = walk.Judge(OwnershipState.Empty, step);
+
+        var row = Assert.Single(refused.Rows);
+        var finding = Assert.Single(OwnershipReports.Of(step, refused, view));
+
+        Assert.Same(stored.Value, deconstruct ? Assert.IsType<ElementReadExpression>(row.At).OwnershipSource : row.At);
+        Assert.Same(source.Node, finding.At);
+        Assert.Equal("MIST0557", finding.Descriptor.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACompoundAssignmentRefillsItsTargetAndItsResultCannotMove(bool select)
+    {
+        var plus = f.Plus(u.F.Engine, "owned", "owned");
+        var stored = Compound(UsesFragments.Ref(a), UsesFragments.Ref(b), plus);
+        var operand = select ? Switch(f.One(), stored.Type, Arm(Any(f.One().Type), stored)) : (Expression)stored;
+        var take = UsesFragments.Call(f.S.Sink(), null, operand);
+        var followed = UsesFragments.Call(f.S.Sink(), null, UsesFragments.Ref(a));
+        var body = HandBuiltModel.Block(StatementUsesFragments.Run(take), StatementUsesFragments.Run(followed));
+
+        var refusal = Assert.Single(f.Walk(body).Uses);
+
+        Assert.Equal((new Place(a), UseAction.Move, Holder.Frozen), (Assert.IsType<SlotRead>(refusal.Use.Place.Root).Source, refusal.Use.Action, refusal.Holder));
+        Assert.Same(operand, refusal.Use.At);
     }
 
     [Fact]

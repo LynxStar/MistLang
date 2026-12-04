@@ -30,6 +30,13 @@ internal static partial class UsesTable
     internal readonly record struct CallArgument(Expression Value, Parameter Parameter, bool WrittenRef = false)
     {
         public Stands? Evaluated { get; init; }
+
+        public bool IsSetterValue { get; init; }
+    }
+
+    private static CallArgument SetterValue(Expression value, IMistType type)
+    {
+        return new CallArgument(value, new Parameter("value", type)) { IsSetterValue = true };
     }
 
     internal readonly record struct CallResult(object Root, IMistType Type);
@@ -234,6 +241,11 @@ internal static partial class UsesTable
         }
 
         var foreign = ForeignMembers.Is(member);
+
+        if(!foreign && argument.IsSetterValue)
+        {
+            return Refuse(RowReason.Shared, value, new SetterInput(member!));
+        }
 
         if(!foreign && !OwnedTypes.IsOwnedType(parameter.Type, view.Clones))
         {

@@ -270,6 +270,14 @@ internal static class OwnershipReports
             return Report(D.OwnedValueInNonOwningField, row.At, view, new NameValue(Value(row.At)), new NameValue(field.Name));
         }
 
+        if(row.Subject is SetterInput(var setter) && row.At is Expression value)
+        {
+            var owned = Operands.Selected(value).Prepend(value).FirstOrDefault(operand => view.IsOwnedValue(operand.Type));
+
+            return Report(D.NoTierPosition, row.At, view, new EnumValue(setter is Property ? "Property" : "Indexer"),
+                new NameValue(MemberName(setter)), DiagnosticSnapshot.Type(owned?.Type ?? value.Type));
+        }
+
         var source = row.At is ElementReadExpression { OwnershipSource: { } tuple } ? tuple : row.At;
 
         return source is Expression expression && !UsesTable.Operand(expression, view).ReadPlaces.IsEmpty

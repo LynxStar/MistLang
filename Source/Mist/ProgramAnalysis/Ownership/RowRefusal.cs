@@ -2,6 +2,8 @@ using Mist.ProgramModel.Model.Members;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
+internal sealed record SetterInput(object Member);
+
 /// <summary>
 /// A refusal a row makes itself because the node asks for something no action exists for, so the two tables
 /// are never consulted (ownership-v3 design, "Reports"). <see cref="Subject"/> is the one thing its report names

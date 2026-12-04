@@ -78,6 +78,68 @@ internal sealed class DeclarationTierFragments
         };
     }
 
+    public (ClassType Child, ConstructedType Receiver, MistType[] Types) GenericReceiver(bool constrained, bool compatible)
+    {
+        var linear = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        var parent = Declared("Base<>", linear);
+        _ = DeclarationFragments.Parameter(parent, parent.Scope, "T");
+        var child = Declared("Child<>", linear);
+        var parameter = DeclarationFragments.Parameter(child, child.Scope, "U");
+        var interner = Model.Interner;
+
+        if(constrained)
+        {
+            var marker = new AbstractType("IMarker<>", "Probe", new Scope(null), null, null);
+            _ = DeclarationFragments.Parameter(marker, marker.Scope, "T");
+            var marked = Declared("Marked", default);
+            marked.BaseAbstractTypes.Add(interner.GetOrCreateConstructedType(marker, [marked]));
+            parameter.ConstraintsList.Add(new TypeConstraint(interner.GetOrCreateConstructedType(marker, [parameter])));
+            child.BaseType = interner.GetOrCreateConstructedType(parent, [parameter]);
+            return (child, interner.GetOrCreateConstructedType(parent, [compatible ? marked : Int32]), [parent, marker, marked, child]);
+        }
+
+        var box = Declared("Box<>", default);
+        _ = DeclarationFragments.Parameter(box, box.Scope, "T");
+        child.BaseType = interner.GetOrCreateConstructedType(parent, [interner.GetOrCreateConstructedType(box, [parameter])]);
+        var stored = compatible ? interner.GetOrCreateConstructedType(box, [Int32]) : (IMistType)Int32;
+        return (child, interner.GetOrCreateConstructedType(parent, [stored]), [parent, box, child]);
+    }
+
+    public (ClassType Child, ConstructedType Receiver, MistType[] Types) UnionReceiver(string argument)
+    {
+        var linear = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        var parent = Declared("Base<>", linear);
+        _ = DeclarationFragments.Parameter(parent, parent.Scope, "T");
+        var child = Declared("Child<>", linear);
+        var parameter = DeclarationFragments.Parameter(child, child.Scope, "U");
+        var interner = Model.Interner;
+        var text = Model.Type("String");
+        child.BaseType = interner.GetOrCreateConstructedType(parent, [interner.GetOrCreateUnionType([parameter, text])]);
+        var stored = argument switch
+        {
+            "bool | int" => interner.GetOrCreateUnionType([HandBuiltModel.Struct("Boolean"), Int32]),
+            "int | string" => interner.GetOrCreateUnionType([Int32, text]),
+            "string" => text,
+            _ => Int32,
+        };
+        return (child, interner.GetOrCreateConstructedType(parent, [stored]), [parent, child]);
+    }
+
+    public (ClassType Child, ConstructedType Receiver, MistType[] Types) ArrayReceiver(IMistType length, IMistType? element = null)
+    {
+        var linear = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        var parent = Declared("Base<>", linear);
+        _ = DeclarationFragments.Parameter(parent, parent.Scope, "T");
+        var child = Declared("Child<>", linear);
+        var parameter = DeclarationFragments.Parameter(child, child.Scope, "U");
+        var interner = Model.Interner;
+        var array = Model.Type("Array<,>");
+        var written = interner.GetOrCreateConstructedType(array, [parameter, new LiftedType(Int32, 1L)]);
+        var stored = interner.GetOrCreateConstructedType(array, [element ?? Int32, length]);
+        child.BaseType = interner.GetOrCreateConstructedType(parent, [written]);
+        return (child, interner.GetOrCreateConstructedType(parent, [stored]), [parent, child]);
+    }
+
     public static ClassType Declared(string name, MemberModifiers modifiers)
     {
         return new ClassType(name, "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())

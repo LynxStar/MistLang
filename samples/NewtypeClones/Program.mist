@@ -97,10 +97,7 @@ public class Tiger : Cat, IClonable<Tiger>
     public Tiger Clone()
     {
         made = made + 1;
-        var copy = new Tiger(Inherited());
-        copy.Name = $"{Name}#{made}";
-        copy.keeper = keeper;
-        return copy;
+        return new Tiger(Inherited()) { Name = $"{Name}#{made}", keeper = keeper };
     }
 
     public string Describe()
@@ -277,7 +274,7 @@ public class Lynx : IClonable<Lynx>
         int fromRead = read ?? 0;
         int tagged = Shown<Mark>(new Mark("ab")).Length + copy.Shown<Mark>(new Mark("xyz")).Length;
         copy.spots = copy.spots + three() + copyThree() + fromRead + tagged;
-        return copy;
+        return new Lynx(copy.spots) { Spare = copy.Spare };
     }
 
     public string Describe()
@@ -312,9 +309,7 @@ public class Node<T> : IClonable<Node<T>>
     {
         if(this.Next is Node<T> next)
         {
-            var copy = new Node<T>(this.Item, next.Clone());
-            copy.depth = next.depth + 1;
-            return copy;
+            return new Node<T>(this.Item, next.Clone()) { depth = next.depth + 1 };
         }
 
         Node<T>? end = void;

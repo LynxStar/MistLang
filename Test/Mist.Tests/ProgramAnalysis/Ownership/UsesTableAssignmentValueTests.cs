@@ -192,6 +192,66 @@ public sealed class UsesTableAssignmentValueTests
         }
     }
 
+    [Theory]
+    [InlineData("dictionary-value", "plain", true)]
+    [InlineData("dictionary-key", "plain", true)]
+    [InlineData("stack", "plain", true)]
+    [InlineData("nested", "compound", true)]
+    [InlineData("nested", "deconstructing", true)]
+    [InlineData("dictionary-value", "plain", false)]
+    [InlineData("stack", "plain", false)]
+    public void AUsedResultIsJudgedByTheTypesAnImportedCollectionCanStore(string shape, string kind, bool restricted)
+    {
+        var shapes = new OwnedTypeArgumentShapes();
+        var element = restricted ? shapes.Of("relevant-class") : shapes.Int32;
+        var type = shape switch
+        {
+            "dictionary-value" => ClrCollection("Dictionary<,>", shapes.Int32, element),
+            "dictionary-key" => ClrCollection("Dictionary<,>", element, shapes.Int32),
+            "stack" => ClrCollection("Stack<>", element),
+            "nested" => ClrCollection("Dictionary<,>", shapes.Int32, ClrCollection("Stack<>", element)),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+        var assignment = Assignment(kind, type);
+
+        var refusals = Refusals(assignment, View(assignment, new ReturnStatement(assignment, assignment.Type)));
+
+        if(restricted)
+        {
+            var refusal = Assert.Single(refusals);
+            Assert.Equal(RowReason.AssignmentValueUsed, refusal.Reason);
+            Assert.Same(assignment, refusal.At);
+        }
+        else
+        {
+            Assert.Empty(refusals);
+        }
+    }
+
+    [Fact]
+    public void ASpanWithRelevantElementsRestrictsTheResult()
+    {
+        var shapes = new OwnedTypeArgumentShapes();
+        var span = new StructType("Span<,>", "Standard", new Scope(null), null, null) { ClrMetadataName = "System.Span`1" };
+        var type = new ConstructedType(span, [shapes.Of("relevant-class"), new LiftedType(shapes.Int32, 3L)]);
+        var assignment = Assignment("plain", type);
+
+        var refusal = Assert.Single(Refusals(assignment, View(assignment, new ReturnStatement(assignment, assignment.Type))));
+
+        Assert.Equal(RowReason.AssignmentValueUsed, refusal.Reason);
+        Assert.Same(assignment, refusal.At);
+    }
+
+    [Fact]
+    public void AnUnusedGenericParameterOfAMistTypeDoesNotRestrictTheResult()
+    {
+        var shapes = new OwnedTypeArgumentShapes();
+        var (marker, _) = GenericStruct("Marker<>");
+        var assignment = Assignment("plain", new ConstructedType(marker, [shapes.Of("relevant-class")]));
+
+        Assert.Empty(Refusals(assignment, View(assignment, new ReturnStatement(assignment, assignment.Type))));
+    }
+
     [Fact]
     public void AForIteratorDiscardsTheResult()
     {
@@ -237,6 +297,16 @@ public sealed class UsesTableAssignmentValueTests
     {
         var type = new StructType(name, "Probe", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public };
         return (type, DeclarationFragments.Parameter(type, type.Scope, "T"));
+    }
+
+    private static ConstructedType ClrCollection(string name, params IMistType[] arguments)
+    {
+        const string collectionNamespace = "System.Collections.Generic";
+        var definition = new ClassType(name, collectionNamespace, new Scope(null), null, null)
+        {
+            ClrMetadataName = $"{collectionNamespace}.{name[..name.IndexOf('<')]}`{arguments.Length}",
+        };
+        return new ConstructedType(definition, arguments);
     }
 
     private BodyView View(Expression assignment, object? taker)

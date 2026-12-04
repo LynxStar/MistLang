@@ -168,14 +168,20 @@ internal static partial class UsesTable
 
         bool holdsStorage(IMistType container)
         {
+            var receiver = container as ConstructedType;
             if(OwnedTypes.IsValue(container))
             {
                 var layout = ValueStorage.Describe(container);
                 return layout.Fields.Any(field => holdsSlot(container, field.Name, field.Type))
-                    || (layout.BaseType is { } parent && holdsSlot(container, null, parent));
+                    || (layout.BaseType is { } parent && holdsSlot(container, null, parent))
+                    || (!layout.IsComplete && holdsOpaqueArguments(receiver));
             }
 
-            var receiver = container as ConstructedType;
+            if(holdsOpaqueArguments(receiver))
+            {
+                return true;
+            }
+
             if((receiver?.Definition ?? container) is not ClassType definition)
             {
                 return false;
@@ -184,6 +190,13 @@ internal static partial class UsesTable
             var closing = TypeSubstitution.ForReceiver(receiver);
             return InstanceStorage.Of(definition).Any(slot => holdsSlot(container, slot.Name, closing.Apply(slot.Type, interner: null)))
                 || (definition.BaseType is { } inherited && holdsSlot(container, null, closing.Apply(inherited, interner: null)));
+        }
+
+        bool holdsOpaqueArguments(ConstructedType? receiver)
+        {
+            // Ambient metadata can omit private storage, so a closed argument may be stored even when no slot is visible.
+            return receiver is { Definition: DeclaredType { ClrMetadataName: not null } }
+                && (receiver.TypeArguments.Any(holds) || holdsOpaqueArguments(receiver.Enclosing));
         }
 
         bool holdsSlot(IMistType container, string? slot, IMistType stored)

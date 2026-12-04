@@ -310,6 +310,7 @@ internal static class ExpressionBinder
             else if(ScopeResolver.Absorbs(definition))
             {
                 var typeArgs = context.Resolver.BindPack(definition, [], node);
+                context.ProgramModel.ConstructorConstraintClosures.RecordType(definition, typeArgs, node, boundIn: ctx.Scope);
                 type = context.ProgramModel.TypeInterner.GetOrCreateConstructedType(definition, typeArgs);
             }
             else
@@ -431,6 +432,11 @@ internal static class ExpressionBinder
         var settled = choice.FailureExpression is not null
             ? arguments
             : ArgumentBinder.Settle(arguments, choice.Selected?.ParametersList, choice.Substitution, ctx, context);
+
+        if(choice is { Selected: { } constructor, FailureExpression: null })
+        {
+            context.ProgramModel.ConstructorConstraintClosures.RecordMember(constructor.Scope, choice.Substitution, node, ctx.Scope);
+        }
 
         return (settled, choice);
     }

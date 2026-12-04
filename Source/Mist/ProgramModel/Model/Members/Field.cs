@@ -2,6 +2,7 @@ using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Model.Members;
@@ -23,6 +24,8 @@ internal sealed class Field(
     public Field? StorageSource { get; init; }
 
     public int? StorageElementIndex { get; init; }
+
+    public Scope? Scope { get; init; }
 
     public MemberType? DeclaringType { get; init; }
 

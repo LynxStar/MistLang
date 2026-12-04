@@ -267,6 +267,7 @@ internal sealed class ConformanceBuilder
         {
             DeclaringType = property.DeclaringType,
             DeclarationNode = property.DeclarationNode,
+            Scope = property.Scope,
             Getter = property.Getter,
             Setter = property.Setter,
         };

@@ -4,6 +4,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
@@ -53,6 +54,8 @@ internal static class ObjectInitializerBinder
         var memberName = named.Name.Lexeme;
         var lookup = ResolveTarget(type, memberName, named, context);
         var (target, found) = lookup;
+        var closing = TypeSubstitution.ForMember(type as ConstructedType, found, context.ProgramModel.TypeInterner);
+        context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(found, closing, named, ctx.Scope);
 
         Expression value;
 
@@ -117,6 +120,9 @@ internal static class ObjectInitializerBinder
         }
 
         var interner = context.ProgramModel.TypeInterner;
+        var arguments = choice.Selected.TypeParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter, interner));
+        context.ProgramModel.ConstructorConstraintClosures.RecordMethod(choice.Selected, arguments, choice.Substitution, assignment, ctx.Scope);
+
         var parameterTypes = choice.Selected.ParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter.Type, interner));
 
         bound.Add(new ObjectInitializerAssignment(

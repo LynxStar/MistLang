@@ -91,6 +91,7 @@ internal static class IndexBinder
             return new ErrorExpression(node, [receiver, index]);
         }
 
+        context.ProgramModel.ConstructorConstraintClosures.RecordMember(selected.Scope, choice.Substitution, node, ctx.Scope);
         var type = Indexability.ArrayElement(receiver.Type) ?? Indexability.IndexerType(selected, choice.Substitution, context);
         var interner = context.ProgramModel.TypeInterner;
         var parameterTypes = selected.ParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter.Type, interner));
@@ -131,6 +132,7 @@ internal static class IndexBinder
         if(Indexability.Count(receiver.Type) is { } count
             && Indexability.SelectSlice(receiver.Type, node, context) is { Selected: { } slice } choice)
         {
+            context.ProgramModel.ConstructorConstraintClosures.RecordMember(slice.Scope, choice.Substitution, node, ctx.Scope);
             context.ProgramModel.TaskDrops.RecordCall(ctx.EnclosingMethod, slice);
 
             return new IndexExpression(node, receiver, index, Indexability.SliceResult(slice, choice.Substitution, context))

@@ -26,6 +26,12 @@ internal static class IdentifierBinder
             context.ProgramModel.TypeNamings.Record(named.Type, ctx.Scope, node);
         }
 
+        if(result is FieldResult or PropertyResult)
+        {
+            var closing = TypeSubstitution.ForMember(null, result, context.ProgramModel.TypeInterner);
+            context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(result, closing, node, ctx.Scope);
+        }
+
         return result switch
         {
             VariableResult variable => new LocalReferenceExpression(node, variable.Variable, BodyScope.NarrowedIn(ctx.Scope, variable.Variable)),

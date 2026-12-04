@@ -119,14 +119,17 @@ internal static class MethodGroupConversion
     {
         var converted = Convert(group, targetType, context.ProgramModel.TypeInterner, out ambiguous, context.Resolver.ConstructTask);
 
-        if(converted is FunctionReferenceExpression { TypeArguments.Count: > 0 } reference)
+        if(converted is FunctionReferenceExpression reference)
         {
             var closing = Receiver(group, reference.Method, context.ProgramModel.TypeInterner)
                 .Extend(TypeSubstitution.ForMethod(reference.Method, reference.TypeArguments));
 
             context.ProgramModel.ConstructorConstraintClosures.RecordMethod(reference.Method, reference.TypeArguments, closing, group.Node, boundIn, reference.CatchAdapter?.AdaptedStorage);
-            context.ProgramModel.VariadicUses.Record(reference.Method, reference.TypeArguments);
-            context.ProgramModel.GenericCalls.Record(reference.Method, reference.TypeArguments);
+            if(reference.TypeArguments.Count > 0)
+            {
+                context.ProgramModel.VariadicUses.Record(reference.Method, reference.TypeArguments);
+                context.ProgramModel.GenericCalls.Record(reference.Method, reference.TypeArguments);
+            }
         }
 
         return converted;

@@ -424,9 +424,9 @@ internal static partial class PostfixBinder
             return new MemberAccessExpression(node, receiver, memberName, ErrorType.Instance, isConditional: true, member: found, isFailed: true);
         }
 
-        var resolved = TypeSubstitution
-            .ForMember(constructed, found, interner)
-            .Apply(MemberTypeOf(found), interner);
+        var substitution = TypeSubstitution.ForMember(constructed, found, interner);
+        context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(found, substitution, node, ctx.Scope);
+        var resolved = substitution.Apply(MemberTypeOf(found), interner);
 
         var lifted = OptionalLifting.Lift(
             resolved, context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner);
@@ -477,6 +477,10 @@ internal static partial class PostfixBinder
             return new MemberAccessExpression(node, receiver, memberName, ErrorType.Instance, member: found, isFailed: true);
         }
 
+        var interner = context.ProgramModel.TypeInterner;
+        var substitution = TypeSubstitution.ForMember(constructed, found, interner);
+        context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(found, substitution, node, ctx.Scope);
+
         // C# has no extension property, so this access is not one in the output: it becomes a call
         // to the carrier's generated getter. Reclassified here rather than at emission because the
         // expression's TYPE comes from the property either way, and a node that still said "access"
@@ -518,9 +522,7 @@ internal static partial class PostfixBinder
 
         var resolved = ClrInboundLifting.Close(
             found,
-            TypeSubstitution
-                .ForMember(constructed, found, context.ProgramModel.TypeInterner)
-                .Apply(MemberTypeOf(found), context.ProgramModel.TypeInterner),
+            substitution.Apply(MemberTypeOf(found), interner),
             context.Resolver.LookupWellKnown(WellKnownTypes.Void),
             context.ProgramModel.TypeInterner);
 

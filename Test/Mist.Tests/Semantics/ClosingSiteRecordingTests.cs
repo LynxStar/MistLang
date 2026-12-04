@@ -5,6 +5,8 @@ using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Scaffolding;
 using Mist.ProgramModel.Construction.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -216,6 +218,66 @@ public sealed class ClosingSiteRecordingTests
         Assert.Same(slot, closing.Parameter);
         Assert.Same(plain, closing.Argument);
         Assert.Same(node, closing.Node);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASelectedNongenericMethodRecordsItsReceiverClosingOnce(bool isStatic)
+    {
+        var f = new BindingFragments();
+        var owner = HandBuiltModel.Class("Outer<>");
+        var parameter = DeclarationFragments.Parameter(owner, owner.Scope, "T");
+        var integer = f.Built.Type("Int32");
+        var selected = new Method("Store", f.Built.Type("Void"), [], DeclarationFragments.Public with { IsStatic = isStatic })
+        {
+            DeclaringType = owner,
+            Scope = new MethodScope(owner.Scope),
+        };
+        owner.MethodsList.Add(selected);
+        var receiver = f.Built.Interner.GetOrCreateConstructedType(owner, [integer]);
+        var at = HandBuiltModel.Node();
+        var target = isStatic ? (Expression)new TypeReferenceExpression(at, receiver) : f.Local("receiver", receiver);
+
+        var group = PostfixBinder.BindMemberAccess(at, target, selected.Name, f.Binding, f.Builder);
+        var invocation = PostfixBinder.BindInvocation(at, group, null, null, f.Binding, f.Builder);
+
+        Assert.Same(selected, Assert.IsType<InvocationExpression>(invocation).Method);
+        var closing = Assert.Single(f.Built.Model.ConstructorConstraintClosures.MemberClosings);
+        Assert.Same(selected.Scope, closing.Target);
+        Assert.Same(f.Scope, closing.BoundIn);
+        Assert.Same(at, closing.Node);
+        Assert.Same(integer, Assert.Single(closing.Substitution.Bindings).Value);
+        Assert.Same(integer, closing.Substitution.Bindings[parameter]);
+        Assert.Empty(f.Built.Model.ConstructorConstraintClosures.Closings);
+    }
+
+    [Fact]
+    public void AConstructionRecordsTheSelectedConstructorAndItsReceiver()
+    {
+        var f = new BindingFragments();
+        var owner = HandBuiltModel.Class("Outer<>");
+        var parameter = DeclarationFragments.Parameter(owner, owner.Scope, "T");
+        var constructor = new Constructor("Outer", owner, [], DeclarationFragments.Public)
+        {
+            DeclaringType = owner,
+            Scope = new MethodScope(owner.Scope),
+        };
+        owner.ConstructorsList.Add(constructor);
+        f.Register(owner);
+        var node = BindingFragments.At<ObjectCreationExpressionPrimaryNode>();
+        node.Type = BindingFragments.Name("Outer");
+        node.TypeArgs = BindingFragments.TypeArguments("Int32");
+
+        _ = f.Bind(node);
+
+        var registry = f.Built.Model.ConstructorConstraintClosures;
+        var type = Assert.Single(registry.TypeClosings);
+        Assert.Same(owner, type.Definition);
+        var closing = Assert.Single(registry.MemberClosings);
+        Assert.Same(constructor.Scope, closing.Target);
+        Assert.Same(node, closing.Node);
+        Assert.Same(f.Built.Type("Int32"), closing.Substitution.Bindings[parameter]);
     }
 
     private static NamedSingleTypeRefSingleTypeRefNode Box(string argument)

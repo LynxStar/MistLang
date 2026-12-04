@@ -54,6 +54,42 @@ public sealed class NestedCaptureReachabilityTests
     }
 
     [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public void AHoistedLocalFunctionCannotCaptureATaskHoldingALease(bool afterReturn, bool holdsLease)
+    {
+        var u = c.U;
+        var lease = Lent("lease", "borrowed", u.F.Engine);
+        var pending = new LocalVariable("pending", u.Pending);
+        var use = u.Static("Use", u.Pending, holdsLease ? [lease.Parameter!] : []);
+        var observe = u.Static("Observe", u.F.Int32, new Parameter("task", u.Pending, default));
+        var helper = new Method("Read", u.F.Int32, [], default)
+        {
+            Body = Block(new ReturnStatement(UsesFragments.Call(observe, null, UsesFragments.Ref(pending)), u.F.Int32)),
+            DeclarationNode = Node(37),
+        };
+        var bound = new LocalDeclarationStatement(pending, UsesFragments.Call(use, null, holdsLease ? [UsesFragments.Ref(lease)] : []));
+        var call = Run(UsesFragments.Call(helper, null));
+        var declaration = new LocalFunctionStatement(helper, []);
+        var exit = new ReturnStatement(Literal(u.F.Int32, 0L), u.F.Int32);
+        var outer = c.Static("Outer", [lease], afterReturn ? [bound, call, exit, declaration] : [bound, call, declaration, exit]);
+
+        var diagnostics = c.Analyze(outer);
+
+        if(!holdsLease)
+        {
+            Assert.Empty(diagnostics);
+            return;
+        }
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal("MIST0601", diagnostic.Number.Value);
+        Assert.Equal(38, diagnostic.Position().Start.Column);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]

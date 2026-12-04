@@ -123,7 +123,7 @@ internal static class BodyCheck
         var uses = new List<Found<Refusal>>();
         // The graph includes declarations in unreachable blocks, and their capture restrictions need no entering state.
         var rows = calls.SelectMany(pair => pair.Value.SelectMany(call => call.Refused)
-            .Where(refusal => refusal.Reason == RowReason.Captured)
+            .Where(IsCapture)
             .Select(refusal => new Found<RowRefusal>(pair.Key, refusal))).ToList();
         var state = OwnershipState.Empty;
 
@@ -131,7 +131,7 @@ internal static class BodyCheck
         {
             var judged = walk.Judge(entering, step);
             uses.AddRange(judged.Uses.Select(refusal => new Found<Refusal>(step, refusal)));
-            rows.AddRange(judged.Rows.Where(refusal => refusal.Reason != RowReason.Captured).Select(refusal => new Found<RowRefusal>(step, refusal)));
+            rows.AddRange(judged.Rows.Where(refusal => !IsCapture(refusal)).Select(refusal => new Found<RowRefusal>(step, refusal)));
         }
 
         foreach(var (root, graph) in flows)
@@ -148,6 +148,11 @@ internal static class BodyCheck
         }
 
         return ([.. uses.OrderBy(found => view.Order(found.Refusal.Use.At))], [.. rows.OrderBy(found => view.Order(found.Refusal.At))]);
+    }
+
+    private static bool IsCapture(RowRefusal refusal)
+    {
+        return refusal is { Reason: RowReason.Captured } or { Reason: RowReason.PendingTaskEscapes, Escape.Action: "capture" };
     }
 
     private static bool Encloses(CheckedBody body, BodyTiers tiers, Use use)

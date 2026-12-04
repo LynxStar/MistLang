@@ -1,7 +1,5 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -57,25 +55,9 @@ internal sealed partial class LifetimeFragments
         return shape == "constructed-struct" ? new ConstructedType(definition, [Int32]) : definition;
     }
 
-    public IReadOnlyList<Diagnostic> AnalyzeMoves(Block body)
+    public IReadOnlyList<Diagnostic> AnalyzeMoves(Block body, IMistType valueType)
     {
-        var diagnostics = new DiagnosticBag();
-        var context = Model.Context(new OwnershipAnalyzer(), diagnostics, body);
-        var declarations = BodyWalker.DescendantsAndSelf(body).OfType<Block>()
-            .SelectMany(block => block.Statements.OfType<LocalDeclarationStatement>().Select(declaration => (declaration.Local, Block: block)))
-            .ToDictionary(pair => pair.Local, pair => pair.Block);
-        var parents = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
-        foreach(var parent in BodyWalker.DescendantsAndSelf(body))
-        {
-            foreach(var child in BodyWalker.ChildrenOf(parent))
-            {
-                parents[child] = parent;
-            }
-        }
-
-        new OwnershipFlow(context, new ThisTiers(), declarations, WithScopes.Of(body), parents, owning: null)
-            .Judge(FlowGraphBuilder.Build(body), OwnershipFlow.Nothing);
-        return diagnostics.ToImmutableArray();
+        return Model.Analyze(new OwnershipCheckAnalyzer(), body, [Definition(valueType), Holder, Sink]);
     }
 
     public static NewExpression Fresh(IMistType type)
@@ -85,10 +67,15 @@ internal sealed partial class LifetimeFragments
 
     public MemberAccessExpression Count(LocalVariable local, int offset = 37)
     {
-        var definition = (ConcreteType)(local.Type is ConstructedType constructed ? constructed.Definition : local.Type);
+        var definition = Definition(local.Type);
         var receiver = new LocalReferenceExpression(HandBuiltModel.Node(offset), local);
         var field = definition.FieldsList.Single(field => field.Name == "Count");
         return new MemberAccessExpression(HandBuiltModel.Node(offset), receiver, field.Name, Int32, member: new FieldResult(field, definition, []));
+    }
+
+    private static ConcreteType Definition(IMistType type)
+    {
+        return (ConcreteType)(type is ConstructedType constructed ? constructed.Definition : type);
     }
 
     public Statement MoveValue(string operation, LocalVariable source, LocalVariable destination)
@@ -103,10 +90,16 @@ internal sealed partial class LifetimeFragments
             case "owned-argument":
                 return Run(Call(new Method("Take", Void, [Owned("value", source.Type)], new MemberModifiers { IsStatic = true }) { DeclaringType = Sink }, value));
             case "owned-receiver":
-                var consume = new Method("Consume", Void, [], default) { DeclaredThisTier = ThisTier.Owned };
+                var definition = Definition(source.Type);
+                var consume = new Method("Consume", Void, [], default) { DeclaringType = definition, DeclaredThisTier = ThisTier.Owned };
+                definition.MethodsList.Add(consume);
                 return Run(new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), value, consume.Name, Void), [], Void, consume, []));
             case "owned-field":
-                return Run(Store(new Field("Kept", source.Type, OwnershipKind.Owned, default) { DeclaringType = Sink }, value));
+                var holder = new LocalVariable("holder", Holder) { Parameter = Owned("holder", Holder, OwnershipKind.Borrowed) };
+                var field = new Field("Kept", source.Type, OwnershipKind.Unrestricted, default) { DeclaringType = Holder };
+                Holder.FieldsList.Add(field);
+                var slot = new MemberAccessExpression(HandBuiltModel.Node(), Ref(holder), field.Name, field.Type, member: new FieldResult(field, Holder, []));
+                return Run(new AssignmentExpression(HandBuiltModel.Node(), slot, value, field.Type));
             case "return":
                 return Return(value);
             case "drop":

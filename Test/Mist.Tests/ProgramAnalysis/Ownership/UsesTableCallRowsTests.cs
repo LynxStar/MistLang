@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis.Ownership;
@@ -91,6 +92,79 @@ public sealed class UsesTableCallRowsTests
     }
 
     [Fact]
+    public void ARefusedArgumentCarriesTheBoundTypeOfItsParameterAfterAValuePack()
+    {
+        var open = new TypeParameter("T", 0, new Scope(null), null);
+        var pack = new Parameter("items", u.Top) { IsFlattened = true };
+        var parameter = new Parameter("destination", open);
+        var method = u.Static("Take", u.F.Int32, pack, parameter);
+        var item = HandBuiltModel.Literal(u.F.Int32, 1L);
+        var value = UsesFragments.Ref(e);
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method, []),
+            [item, item, value], u.F.Int32, method, [u.Top, u.F.Engine]);
+        var row = Assert.Single(u.At(call).SelectMany(made => made.Refused));
+
+        Assert.Equal(RowReason.Shared, row.Reason);
+        Assert.Same(value, row.At);
+        Assert.Same(parameter, row.Subject);
+        Assert.Same(parameter.Type, row.TargetType);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABareRefusalCarriesTheHolderOfTheArgument(bool slot)
+    {
+        var holder = slot ? Holder.BorrowedRef : Holder.Frozen;
+        var lease = u.Local("lease", u.F.Engine, holder);
+        var method = u.Method(null, "Take", u.F.Int32, ThisTier.None, Foreign, UsesFragments.Taking("ref", u.F.Engine));
+        var call = UsesFragments.Call(method, null, UsesFragments.Ref(lease));
+        var row = Assert.Single(u.At(call).SelectMany(made => made.Refused));
+
+        Assert.Equal(RowReason.PassedByRef, row.Reason);
+        Assert.Equal(holder, row.Holder);
+    }
+
+    [Theory]
+    [InlineData("owned", true, "MIST0509", "owned field")]
+    [InlineData("borrowed", true, "MIST0509", "owned field")]
+    [InlineData("frozen", true, "MIST0623", "the owning field 'holder.Inner' reached through a frozen lease")]
+    [InlineData("readonly ref", true, "MIST0623", "the owning field 'holder.Inner' reached through a readonly ref lease")]
+    [InlineData("frozen", false, "MIST0623", "the frozen lease 'holder'")]
+    [InlineData("readonly ref", false, "MIST0623", "the readonly ref lease 'holder'")]
+    public void AClrBareRefRefusalNamesTheFieldOrBindingAtItsHolderTier(string tier, bool field, string number, string phrase)
+    {
+        var held = tier switch
+        {
+            "borrowed" => Holder.Borrowed,
+            "frozen" => Holder.Frozen,
+            "readonly ref" => Holder.ReadonlyRef,
+            _ => Holder.Owner,
+        };
+        var holder = UsesFragments.Ref(u.Local("holder", field ? u.Gauge : u.F.Engine, held));
+        Expression value = field ? OwnedSlotFragments.Access(holder, u.Inner) : holder;
+        var open = new TypeParameter("T", 0, new Scope(null), null);
+        var parameter = new Parameter("target", open, LendFragments.Tier("ref"));
+        var pin = u.Method(null, "ClrPin", u.F.Int32, ThisTier.None, Foreign, parameter);
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), pin),
+            [value], u.F.Int32, pin, [value.Type])
+        {
+            WrittenRef = [true],
+        };
+        var row = Assert.Single(u.At(call).SelectMany(made => made.Refused));
+
+        Assert.Equal(RowReason.PassedByRef, row.Reason);
+        Assert.Equal(held, row.Holder);
+
+        var found = ReportFragments.Single(row, u.View(call));
+
+        Assert.Equal(number, found.Descriptor.Number.Value);
+        Assert.Same(value.Node, found.At);
+        string[] expected = number == "MIST0509" ? [phrase, "holder.Inner", "target"] : [phrase, "target"];
+        Assert.Equal(expected, ReportFragments.Args(found));
+    }
+
+    [Fact]
     public void ASlotBorrowOfATemporaryOrOfThisNamesNoOwningSlot()
     {
         var engines = u.Static("Swap", u.F.Int32, UsesFragments.Taking("borrowed ref", u.F.Engine));
@@ -117,6 +191,44 @@ public sealed class UsesTableCallRowsTests
         Assert.Equal([RowReason.ObligationPassedToClr], UsesFragments.Refused(owed));
         Assert.Equal(new Passed(sink, sink.ParametersList[0]), ReportFactFragments.Subject(owed));
         Assert.Empty(UsesFragments.Uses(owed));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACoalescingArgumentCarriesItsResultTypeForTheDotNetRefusal(bool widened)
+    {
+        var ticket = u.F.Ticket;
+        var optional = new UnionType([ticket, u.F.Model.Type("Void")]);
+        var left = UsesFragments.Ref(u.Local("maybeTicket", optional));
+        var right = UsesFragments.Ref(u.Local("spareTicket", ticket));
+        var coalesce = new CoalesceExpression(HandBuiltModel.Node(), left, right, ticket);
+        var parameter = new Parameter("record", widened ? u.Top : ticket);
+        var import = u.Method(null, "Import", u.F.Int32, ThisTier.None, Foreign, parameter);
+        var argument = widened ? (Expression)new ImplicitConversionExpression(HandBuiltModel.Node(), coalesce, u.Top, []) : coalesce;
+        var calls = u.At(UsesFragments.Call(import, null, argument));
+        var row = Assert.Single(calls.SelectMany(call => call.Refused));
+
+        Assert.Equal(new RowRefusal(RowReason.ObligationPassedToClr, argument, new Passed(import, parameter)), row);
+        Assert.Empty(UsesFragments.Uses(calls));
+        Assert.Same(ticket, row.ValueType);
+        Assert.Null(row.ValueName);
+    }
+
+    [Fact]
+    public void ASwitchWhoseResultTypeHidesTheObligationCarriesTheTypeOfAnObligatedAlternative()
+    {
+        u.F.Ticket.BaseType = u.F.Engine;
+        var ticket = UsesFragments.Ref(u.Local("ticket", u.F.Ticket));
+        var widened = new ImplicitConversionExpression(HandBuiltModel.Node(), ticket, u.F.Engine, []);
+        var argument = PatternFragments.Switch(UsesFragments.Ref(g), u.F.Engine, PatternFragments.Arm(PatternFragments.Any(u.Gauge), widened));
+        var parameter = new Parameter("record", u.F.Engine);
+        var import = u.Method(null, "Import", u.F.Int32, ThisTier.None, Foreign, parameter);
+        var row = Assert.Single(u.At(UsesFragments.Call(import, null, argument)).SelectMany(call => call.Refused));
+
+        Assert.Equal(new RowRefusal(RowReason.ObligationPassedToClr, argument, new Passed(import, parameter)), row);
+        Assert.Same(u.F.Ticket, row.ValueType);
+        Assert.Equal("a value selected by this expression", row.ValueRole);
     }
 
     [Fact]

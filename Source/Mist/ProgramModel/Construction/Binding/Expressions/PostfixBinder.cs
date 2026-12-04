@@ -271,7 +271,8 @@ internal static partial class PostfixBinder
         var callee = group.Receiver is null
             ? new MethodReferenceExpression(node, selected, methodTypeArguments)
             : (Expression)new MemberAccessExpression(
-                node, group.Receiver, group.MemberName, returnType, methodTypeArguments, group.IsConditional);
+                node, group.Receiver, group.MemberName, returnType, methodTypeArguments, group.IsConditional)
+            { BoundReceiverType = group.BoundReceiverType };
 
         context.ProgramModel.TaskDrops.RecordCall(ctx.EnclosingMethod, selected);
 
@@ -416,6 +417,7 @@ internal static partial class PostfixBinder
                 node, receiver, memberName, group.Methods, constructed, isConditional: true)
             {
                 Paths = group.Paths,
+                BoundReceiverType = projected,
             };
         }
 
@@ -432,7 +434,8 @@ internal static partial class PostfixBinder
             resolved, context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner);
 
         return new MemberAccessExpression(
-            node, receiver, memberName, lifted, isConditional: true, member: found, isFailed: reported);
+            node, receiver, memberName, lifted, isConditional: true, member: found, isFailed: reported)
+        { BoundReceiverType = projected };
     }
 
     /// <summary>

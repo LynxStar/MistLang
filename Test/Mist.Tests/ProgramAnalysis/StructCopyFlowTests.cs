@@ -1,6 +1,7 @@
+using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -21,116 +22,86 @@ public sealed class StructCopyFlowTests
     [InlineData("field")]
     public void MovingAnOwnedStructInvalidatesItsSource(string destination)
     {
-        var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
-        var model = new HandBuiltModel();
-        model.Model.Clones = clones;
-        var source = new LocalVariable("m", type) { Ownership = OwnershipKind.Owned };
-        var value = new LocalReferenceExpression(HandBuiltModel.Node(20), source);
+        var f = new UsesFragments();
+        var type = f.Blade;
+        var carrier = HandBuiltModel.OwnedClass("Carrier");
+        var field = LendFragments.Member(carrier, "Held", type);
+        var holder = new LocalVariable("holder", carrier);
+        var source = new LocalVariable("source", type) { Ownership = OwnershipKind.Owned };
+        var value = UsesFragments.Ref(source);
+        var take = f.Static("Take", f.F.Int32, UsesFragments.Taking("owned", type));
+        var look = f.Static("Look", f.F.Int32, UsesFragments.Taking("readonly ref", type));
         Statement move = destination switch
         {
-            "parameter" => new ExpressionStatement(Call(type, OwnershipKind.Owned, value)),
-            "field" => new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(),
-                new FieldReferenceExpression(HandBuiltModel.Node(), new Field("Held", type, OwnershipKind.Owned, default)), value, type)),
-            _ => new LocalDeclarationStatement(new LocalVariable("q", type) { Ownership = OwnershipKind.Owned }, value),
+            "parameter" => new ExpressionStatement(UsesFragments.Call(take, null, value)),
+            "field" => LendFragments.Run(LendFragments.Store(LendFragments.Access(UsesFragments.Ref(holder), field), value)),
+            _ => new LocalDeclarationStatement(new LocalVariable("other", type) { Ownership = OwnershipKind.Owned }, value),
         };
+        var later = new LocalReferenceExpression(HandBuiltModel.Node(40), source);
         var body = HandBuiltModel.Block(
-            new LocalDeclarationStatement(source, new NewExpression(HandBuiltModel.Node(), type, [], null, [], [])), move,
-            new ExpressionStatement(Call(type, OwnershipKind.Unrestricted, new LocalReferenceExpression(HandBuiltModel.Node(40), source))));
+            new LocalDeclarationStatement(holder, UsesFragments.New(carrier, null, [])),
+            new LocalDeclarationStatement(source, UsesFragments.New(type, null, [])),
+            move,
+            new ExpressionStatement(UsesFragments.Call(look, null, later)));
 
-        var diagnostic = Assert.Single(model.Analyze(new OwnershipAnalyzer(), body));
+        var diagnostic = Assert.Single(f.F.Model.Analyze(new OwnershipCheckAnalyzer(), body, [.. f.F.Types, carrier, type]));
 
         Assert.Equal("MIST0227", diagnostic.Number.Value);
         Assert.Equal(41, diagnostic.Position().Start.Column);
-        Assert.Contains("m", diagnostic.Message);
-    }
-
-    [Theory]
-    [InlineData("mixed")]
-    [InlineData("nested")]
-    [InlineData("plain")]
-    public void ASharedStructCopyLeavesTheSourceUsable(string shape)
-    {
-        var (type, clones) = StructCopyDecisionTests.Mixed(shape);
-        var model = new HandBuiltModel();
-        model.Model.Clones = clones;
-        var local = new LocalVariable("m", type);
-        var source = new LocalReferenceExpression(HandBuiltModel.Node(20), local);
-        var body = HandBuiltModel.Block(
-            new LocalDeclarationStatement(local, new NewExpression(HandBuiltModel.Node(), type, [], null, [], [])),
-            new LocalDeclarationStatement(new LocalVariable("q", type) { Ownership = OwnershipKind.Owned }, shape == "plain" ? source : new CloneExpression(source.Node, source, copiesOwnedFields: true)),
-            new ExpressionStatement(Call(type, OwnershipKind.Unrestricted, new LocalReferenceExpression(HandBuiltModel.Node(40), local))));
-
-        Assert.Empty(model.Analyze(new OwnershipAnalyzer(), body));
-    }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public void ACopyIntoANonOwnedBindingLeavesTheOwnedSourceUsable(bool assignment, bool throughField)
-    {
-        var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
-        var model = new HandBuiltModel();
-        model.Model.Clones = clones;
-        var holder = HandBuiltModel.Class("Holder");
-        var field = new Field("Held", type, OwnershipKind.Unrestricted, default) { DeclaringType = holder };
-        holder.FieldsList.Add(field);
-        var source = new LocalVariable("m", throughField ? holder : type) { Ownership = OwnershipKind.Owned };
-        Expression read(int offset)
-        {
-            var local = new LocalReferenceExpression(HandBuiltModel.Node(offset), source);
-            return throughField
-                ? new MemberAccessExpression(HandBuiltModel.Node(offset), local, field.Name, type, member: new FieldResult(field, holder, []))
-                : local;
-        }
-
-        var destination = new LocalVariable("q", type);
-        var value = read(0);
-        Statement copy = assignment
-            ? new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), destination), value, type))
-            : new LocalDeclarationStatement(destination, value);
-        var statements = new List<Statement>
-        {
-            new LocalDeclarationStatement(source, new NewExpression(HandBuiltModel.Node(), source.Type, [], null, [], [])),
-        };
-        if(assignment)
-        {
-            statements.Add(new LocalDeclarationStatement(destination, new NewExpression(HandBuiltModel.Node(), type, [], null, [], [])));
-        }
-
-        statements.Add(copy);
-        statements.Add(new ExpressionStatement(Call(type, OwnershipKind.Unrestricted, read(40))));
-        var body = HandBuiltModel.Block([.. statements]);
-
-        Assert.Empty(model.Analyze(new OwnershipAnalyzer(), body));
-    }
-
-    [Fact]
-    public void AStructFieldCopyDoesNotLendItsClassHolder()
-    {
-        var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
-        var model = new HandBuiltModel();
-        model.Model.Clones = clones;
-        var holder = HandBuiltModel.Class("Holder");
-        var field = new Field("Held", type, OwnershipKind.Unrestricted, default) { DeclaringType = holder };
-        holder.FieldsList.Add(field);
-        var source = new LocalVariable("h", holder) { Ownership = OwnershipKind.Owned };
-        var copy = new LocalVariable("copy", type) { InfersOwnership = true };
-        var value = new MemberAccessExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), source), field.Name, type,
-            member: new FieldResult(field, holder, []));
-        var body = HandBuiltModel.Block(
-            new LocalDeclarationStatement(source, new NewExpression(HandBuiltModel.Node(), holder, [], null, [], [])),
-            new LocalDeclarationStatement(copy, value),
-            new LocalDeclarationStatement(new LocalVariable("other", holder) { Ownership = OwnershipKind.Owned }, new LocalReferenceExpression(HandBuiltModel.Node(40), source)));
-
-        Assert.Empty(model.Analyze(new OwnershipAnalyzer(), body));
+        Assert.Contains("'source'", diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ASharedCopyRefusalNamesTheOwnedFieldTypeAndRemedy(bool mistType)
+    public void AnOwnedStructCopiedFromALeaseLeavesItsSourceUsable(bool nested)
+    {
+        var f = new UsesFragments();
+        var type = f.Blade;
+        if(nested)
+        {
+            var wrapper = UsesFragments.Struct("Wrapper", new MemberModifiers { IsOwned = true });
+            wrapper.FieldsList.Add(new Field("Wrapped", type, OwnershipKind.Unrestricted, default) { DeclaringType = wrapper });
+            type = wrapper;
+        }
+
+        var lease = CheckFragments.Lent("source", "readonly ref", type);
+        var clone = new CloneExpression(HandBuiltModel.Node(), UsesFragments.Ref(lease));
+        var owned = new LocalVariable("owned", type) { Ownership = OwnershipKind.Owned };
+        var look = f.Static("Look", f.F.Int32, UsesFragments.Taking("readonly ref", type));
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(owned, clone),
+            new ExpressionStatement(UsesFragments.Call(look, null, UsesFragments.Ref(lease))));
+
+        Assert.Empty(f.F.Model.Analyze(new OwnershipCheckAnalyzer(), body, [.. f.F.Types, type]));
+        var context = f.F.Model.Context(new OwnershipCheckAnalyzer(), new DiagnosticBag(), body, [.. f.F.Types, type]);
+        Assert.Equal(true, OwnershipResults.Of(context).RunsClone(clone));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACopyIntoABorrowedStructLocalLeavesTheOwnerUsable(bool throughField)
+    {
+        var f = new UsesFragments();
+        var type = f.Blade;
+        var carrier = HandBuiltModel.OwnedClass("Carrier");
+        var field = LendFragments.Member(carrier, "Held", type);
+        var source = new LocalVariable("source", throughField ? carrier : type);
+        Expression value = throughField ? LendFragments.Access(UsesFragments.Ref(source), field) : UsesFragments.Ref(source);
+        var copy = new LocalVariable("copy", type) { Ownership = OwnershipKind.Borrowed };
+        var take = f.Static("Take", f.F.Int32, UsesFragments.Taking("owned", source.Type));
+        var body = HandBuiltModel.Block(
+            new LocalDeclarationStatement(source, UsesFragments.New(source.Type, null, [])),
+            new LocalDeclarationStatement(copy, value),
+            new ExpressionStatement(UsesFragments.Call(take, null, UsesFragments.Ref(source))));
+
+        Assert.Empty(f.F.Model.Analyze(new OwnershipCheckAnalyzer(), body, [.. f.F.Types, carrier, type]));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnUnavailableCloneNamesTheOwnedFieldAndItsBlockingType(bool mistType)
     {
         var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
         var structure = Assert.IsType<StructType>(type);
@@ -145,25 +116,18 @@ public sealed class StructCopyFlowTests
         var model = new HandBuiltModel();
         model.Model.Clones = clones;
         var local = new LocalVariable("m", type);
-        var source = new LocalReferenceExpression(HandBuiltModel.Node(40), local);
-        var copy = new CloneExpression(source.Node, source, copiesOwnedFields: true);
-        var body = HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("q", type) { Ownership = OwnershipKind.Owned }, copy));
+        var source = new LocalReferenceExpression(HandBuiltModel.Node(20), local);
+        var access = new MemberAccessExpression(HandBuiltModel.Node(40), source, "Clone", ErrorType.Instance, member: new NotFoundResult());
+        var body = HandBuiltModel.Block(new ExpressionStatement(new InvocationExpression(HandBuiltModel.Node(40), access, [], ErrorType.Instance, null, null)));
 
-        var diagnostic = Assert.Single(model.Analyze(new OwnershipAnalyzer(), body));
+        var diagnostic = Assert.Single(model.Analyze(new OperatorAnalyzer(), body));
 
         Assert.Equal("MIST0506", diagnostic.Number.Value);
         Assert.Equal("hand-built.mist", diagnostic.Location.Path);
         Assert.Equal(1, diagnostic.Position().Start.Line);
         Assert.Equal(41, diagnostic.Position().Start.Column);
         Assert.Equal(mistType
-            ? "Cannot clone this 'Mixed': 'Mixed' cannot be cloned: field 'Own' of 'Mixed' is owned but holds 'Bad', which cannot be cloned (field 'Plain' of 'Bad' is not owned and holds 'Style', which can change); declare the field's type owned, and the type that holds it, or give the type a 'Clone()' of its own."
-            : "Cannot clone this 'Mixed': 'Mixed' cannot be cloned: field 'Own' of 'Mixed' is owned but holds 'StringBuilder', which cannot be cloned (it implements no 'IClonable<T>'); give that field's type a 'Clone()' of its own or move from an owned source.", diagnostic.Message);
-    }
-
-    private static InvocationExpression Call(IMistType type, OwnershipKind ownership, Expression value)
-    {
-        var method = new Method("Take", new StructType("Void", "Standard", new Scope(null), null, null),
-            [new Parameter("value", type, new ParameterModifier(false, false, ownership))], new MemberModifiers { IsStatic = true });
-        return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method), [value], method.ReturnType, method, [type]);
+            ? "Cannot clone this 'Mixed': 'Mixed' cannot be cloned: field 'Own' of 'Mixed' is owned but holds 'Bad', which cannot be cloned (field 'Plain' of 'Bad' is not owned and holds 'Style', which can change)."
+            : "Cannot clone this 'Mixed': 'Mixed' cannot be cloned: field 'Own' of 'Mixed' is owned but holds 'StringBuilder', which cannot be cloned (it implements no 'IClonable<T>').", diagnostic.Message);
     }
 }

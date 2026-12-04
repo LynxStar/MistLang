@@ -1,4 +1,4 @@
-using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -23,10 +23,10 @@ public sealed class LoanConsumptionTests
                 (OwnershipKind.Frozen, false, false),
                 (OwnershipKind.Borrowed, false, false),
                 (OwnershipKind.Unrestricted, true, true),
-                (OwnershipKind.Unrestricted, true, false),
+                (OwnershipKind.Borrowed, true, false),
             })
             {
-                foreach(var action in new[] { "drop", "move", "return", "plain" })
+                foreach(var action in new[] { "drop", "move", "return" })
                 {
                     cases.Add(ownership, byRef, readOnly, action);
                 }
@@ -44,7 +44,7 @@ public sealed class LoanConsumptionTests
         var lease = new LocalVariable("lease", f.Token) { Parameter = parameter, Ownership = ownership, IsRef = byRef, IsReadonly = readOnly };
         var a = f.Local("a");
         var b = f.Local("b");
-        var sink = new Method("Take", f.Void, [Owned("value", f.Token, action == "plain" ? OwnershipKind.Unrestricted : OwnershipKind.Owned)],
+        var sink = new Method("Take", f.Void, [Owned("value", f.Token)],
             new MemberModifiers { IsStatic = true })
         { DeclaringType = f.Sink };
         Statement consuming = action switch
@@ -56,9 +56,10 @@ public sealed class LoanConsumptionTests
         var body = HandBuiltModel.Block(new IfStatement(f.Is(Ref(lease), a),
             HandBuiltModel.Block(new IfStatement(f.Is(Ref(a), b), HandBuiltModel.Block(consuming), null)), null));
         var method = new Method("Inspect", action == "return" ? f.Token : f.Void, [parameter], new MemberModifiers { IsStatic = true })
-        { DeclaringType = f.Sink, Body = body };
+        { DeclaringType = f.Sink, Body = body, ReturnOwnership = action == "return" ? OwnershipKind.Owned : OwnershipKind.Unrestricted };
 
-        Assert.Contains(f.Model.Analyze(new OwnershipAnalyzer(), body, member: method), diagnostic => diagnostic.Number.Value == "MIST0229");
+        Assert.Contains(f.Model.Analyze(new OwnershipCheckAnalyzer(), body, [f.Token, f.Sink], f.Sink, method),
+            diagnostic => diagnostic.Number.Value == (action == "drop" ? "MIST0231" : "MIST0508"));
     }
 
     [Theory]
@@ -68,23 +69,12 @@ public sealed class LoanConsumptionTests
     public void ALocalLoanAndItsPatternAliasStayNonConsumingOutsideWith(OwnershipKind ownership, bool byRef)
     {
         var r = f.Local("r");
-        var lease = new LocalVariable("lease", f.Token) { Ownership = ownership, IsRef = byRef };
+        var lease = new LocalVariable("lease", f.Token) { Ownership = ownership, IsRef = byRef, IsReadonly = byRef };
         var alias = f.Local("alias");
         var body = HandBuiltModel.Block(Declare(r, f.New(1)), Declare(lease, Ref(r)),
             new IfStatement(f.Is(Ref(lease), alias), HandBuiltModel.Block(Run(Drop(alias))), null));
 
-        Assert.Contains(f.Model.Analyze(new OwnershipAnalyzer(), body), diagnostic => diagnostic.Number.Value == "MIST0229");
-    }
-
-    [Fact]
-    public void ARefLoanStillFollowsItsSlotAfterANonOwningInstallation()
-    {
-        var r = f.Local("r");
-        var lease = new LocalVariable("lease", f.Token) { IsRef = true };
-        var body = HandBuiltModel.Block(Declare(r, f.New(1)), With(Ref(r), HandBuiltModel.Block(
-            Declare(lease, Ref(r)), With(Ref(lease), HandBuiltModel.Block(Run(Assign(r, f.New(2))))), Run(Ref(lease)))));
-
-        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body));
+        Assert.Contains(f.AnalyzeMoves(body, f.Token), diagnostic => diagnostic.Number.Value == "MIST0231");
     }
 
     [Theory]
@@ -100,7 +90,7 @@ public sealed class LoanConsumptionTests
         var valid = HandBuiltModel.Block(Run(f.Count(lease)));
         var invalid = HandBuiltModel.Block(Run(Drop(lease)));
 
-        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), valid));
-        Assert.Equal("MIST0229", Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), invalid)).Number.Value);
+        Assert.Empty(f.AnalyzeMoves(valid, type));
+        Assert.Equal("MIST0231", Assert.Single(f.AnalyzeMoves(invalid, type)).Number.Value);
     }
 }

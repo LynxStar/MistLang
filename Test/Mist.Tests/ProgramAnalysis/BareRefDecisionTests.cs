@@ -1,14 +1,7 @@
-using Mist.Generated;
-using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Rules;
-using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
-using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LendFragments;
 
@@ -17,91 +10,54 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "1")]
 public sealed class BareRefDecisionTests
 {
-    private readonly LendFragments f = new();
+    private readonly UsesFragments f = new();
 
     [Theory]
-    [InlineData("owned local", "ref", "owned binding", "b")]
-    [InlineData("owned local", "out", "owned binding", "b")]
-    [InlineData("owned parameter", "ref", "owned binding", "b")]
-    [InlineData("owned field of an owned local", "ref", "owned field", "p.Kept")]
-    [InlineData("owned field of an unrestricted local", "ref", "owned field", "p.Kept")]
-    [InlineData("owned field of a borrowed parameter", "ref", "owned field", "p.Kept")]
-    [InlineData("field of an owned type", "ref", "owned field", "q.In")]
-    [InlineData("owned field of this", "ref", "owned field", "Kept")]
-    [InlineData("owned local of a struct holding an object", "ref", "owned binding", "s")]
-    [InlineData("owned local", "readonly ref", null, null)]
-    [InlineData("owned local", "borrowed", null, null)]
-    [InlineData("owned local", "owned", null, null)]
-    [InlineData("owned local", "", null, null)]
-    [InlineData("owned local of a struct holding an int", "ref", null, null)]
-    [InlineData("owned local of an int", "ref", null, null)]
-    [InlineData("owned local of a string", "ref", null, null)]
-    [InlineData("plain field of an owned local", "ref", null, null)]
-    [InlineData("unrestricted local", "ref", null, null)]
-    [InlineData("inferred local", "ref", null, null)]
-    [InlineData("borrowed parameter", "ref", null, null)]
-    [InlineData("ref local", "ref", null, null)]
-    [InlineData("static field", "ref", null, null)]
-    public void OnlyAnOwnedBindingOrOwnedFieldThatCanChangeIsRefusedABareRef(string argument, string parameter, string? kind, string? name)
+    [InlineData("owned local", "ref", "PassedByRef")]
+    [InlineData("owned local", "out", "PassedByRef")]
+    [InlineData("owned parameter", "ref", "PassedByRef")]
+    [InlineData("owned field of an owner", "ref", "PassedByRef")]
+    [InlineData("owned field under a borrow", "ref", "PassedByRef")]
+    [InlineData("field of this", "ref", "PassedByRef")]
+    [InlineData("owned struct", "ref", "PassedByRef")]
+    [InlineData("owned local", "readonly ref", "LiveView")]
+    [InlineData("owned local", "borrowed", "Borrow")]
+    [InlineData("owned local", "owned", "Move")]
+    [InlineData("owned local", "plain", "Shared")]
+    [InlineData("borrowed parameter", "ref", "PassedByRef")]
+    [InlineData("copyable field of an owner", "ref", "Borrow")]
+    [InlineData("ordinary local", "ref", null)]
+    [InlineData("ordinary static field", "ref", null)]
+    public void TheArgumentPositionUsesTheStorageItsTierPermits(string shape, string tier, string? expected)
     {
-        var refused = TierAnalyzer.PassedByBareRef(Argument(argument), Tier(parameter), new CloneDerivation([]), root: null);
+        var value = Argument(shape);
+        var parameter = new Parameter("parameter", tier == "plain" ? f.Top : value.Type, Tier(tier));
+        var target = f.Static("Call", f.F.Int32, parameter);
+        var view = new BodyView(_ => Holder.Owner, Holder.Owner, _ => null, Signatures.Empty, f.F.Clones());
 
-        Assert.Equal(kind is null ? null : (kind, name!), refused);
+        var calls = UsesTable.CallOf(target, MemberSignature.Nothing, null, [new UsesTable.CallArgument(value, parameter)], target, view);
+        var outcomes = calls.SelectMany(call => call.Refused.Select(refusal => refusal.Reason.ToString())
+            .Concat(call.Uses.Select(use => use.Action.ToString())));
+
+        Assert.Equal(expected is null ? [] : [expected], outcomes);
     }
 
-    [Theory]
-    [InlineData("ref", ThisTier.None)]
-    [InlineData("out", ThisTier.None)]
-    [InlineData("readonly ref", ThisTier.Owned)]
-    [InlineData("", ThisTier.Owned)]
-    public void AnInferredLocalPassedByBareRefHoldsNothingAsOwned(string parameter, ThisTier inferred)
+    private Expression Argument(string shape)
     {
-        var b = new LocalVariable("b", f.Box) { InfersOwnership = true };
-        var pass = new Method("Pass", f.Model.Type("Void"), [new Parameter("x", f.Box, Tier(parameter))], new MemberModifiers { IsStatic = true });
-        var set = new Method("Set", f.Model.Type("Void"), [new Parameter("x", f.Box, Tier("borrowed"))], new MemberModifiers { IsStatic = true });
-        var block = HandBuiltModel.Block(Declare(b, Fresh(f.Box)), Run(Call(pass, null, 0, Ref(b))), Run(Call(set, null, 0, Ref(b))));
-
-        Assert.Equal(inferred, LocalOwnership.For(block).Of(b));
-    }
-
-    private Expression Argument(string argument)
-    {
-        var owned = new LocalVariable("p", f.Holder) { Ownership = OwnershipKind.Owned };
-        return argument switch
+        var owner = new LocalVariable("owner", f.Gauge);
+        var ordinary = HandBuiltModel.Class("Ordinary");
+        return shape switch
         {
-            "owned local" => Ref(new LocalVariable("b", f.Box) { Ownership = OwnershipKind.Owned }),
-            "owned parameter" => Ref(Parameter("b", f.Box, Tier("owned"))),
-            "owned field of an owned local" => Access(Ref(owned), f.Kept),
-            "owned field of an unrestricted local" => Access(Ref(new LocalVariable("p", f.Holder)), f.Kept),
-            "owned field of a borrowed parameter" => Access(Ref(Parameter("p", f.Holder, Tier("borrowed"))), f.Kept),
-            "field of an owned type" => OfOwnedType(),
-            "owned field of this" => new FieldReferenceExpression(HandBuiltModel.Node(), f.Kept),
-            "owned local of a struct holding an object" => Ref(new LocalVariable("s", Struct("Held", f.Box)) { Ownership = OwnershipKind.Owned }),
-            "owned local of a struct holding an int" => Ref(new LocalVariable("s", Struct("Count", Int32)) { Ownership = OwnershipKind.Owned }),
-            "owned local of an int" => Ref(new LocalVariable("n", Int32) { Ownership = OwnershipKind.Owned }),
-            "owned local of a string" => Ref(new LocalVariable("s", f.Model.Type("String")) { Ownership = OwnershipKind.Owned }),
-            "plain field of an owned local" => Access(Ref(owned), f.In),
-            "unrestricted local" => Ref(new LocalVariable("b", f.Box)),
-            "inferred local" => Ref(new LocalVariable("b", f.Box) { InfersOwnership = true }),
-            "borrowed parameter" => Ref(Parameter("b", f.Box, Tier("borrowed"))),
-            "ref local" => Ref(new LocalVariable("r", f.Box) { IsRef = true, Ownership = OwnershipKind.Owned }),
-            _ => Static(f.S),
+            "owned parameter" => Ref(Parameter("value", f.F.Engine, Tier("owned"))),
+            "borrowed parameter" => Ref(Parameter("value", f.F.Engine, Tier("borrowed"))),
+            "owned field of an owner" => Access(Ref(owner), f.Inner),
+            "owned field under a borrow" => Access(Ref(Parameter("owner", f.Gauge, Tier("borrowed"))), f.Inner),
+            "copyable field of an owner" => Access(Ref(owner), f.V),
+            "field of this" => new FieldReferenceExpression(HandBuiltModel.Node(), f.Inner),
+            "owned struct" => Ref(new LocalVariable("blade", f.Blade)),
+            "ordinary local" => Ref(new LocalVariable("ordinary", ordinary)),
+            "ordinary static field" => Static(Member(HandBuiltModel.Class("Store"), "Cell", ordinary, isStatic: true)),
+            _ => Ref(new LocalVariable("value", f.F.Engine)),
         };
-    }
-
-    private Expression OfOwnedType()
-    {
-        var type = HandBuiltModel.Class("Q");
-        type.Modifiers = DeclarationFragments.Public with { IsOwned = true };
-        return Access(Ref(new LocalVariable("q", type) { Ownership = OwnershipKind.Owned }), Member(type, "In", f.Box));
-    }
-
-    private static StructType Int32 { get; } = new("Int32", "Standard", new Scope(null), null, null);
-
-    private static StructType Struct(string name, IMistType held)
-    {
-        var structure = new StructType(name, "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
-        structure.FieldsList.Add(new Field("B", held, default, DeclarationFragments.Public) { DeclaringType = structure });
-        return structure;
     }
 }

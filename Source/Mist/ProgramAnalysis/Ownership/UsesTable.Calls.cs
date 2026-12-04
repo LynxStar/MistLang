@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -47,7 +48,7 @@ internal static partial class UsesTable
                 Yielded,
                 (node, step, view) => step.Kind == Ran(node).Kind ? Constructing(node, view) : []),
             Row.For<ObjectInitializerAssignment>((_, _) => Stands.Nothing, (node, _, view) => Initializing(node, view)),
-            Row.For<CloneExpression>(Cloned, (_, _, _) => []),
+            Row.For<CloneExpression>(Cloned, (node, _, view) => CheckingCopy(node, view)),
             Row.For<ImplicitConversionExpression>(
                 (node, view) => Converted(node, node.Operand, node.Operator, isConditional: false, view),
                 (node, _, view) => Converting(node, node.Operand, node.Operator, isConditional: false, view)),
@@ -61,14 +62,14 @@ internal static partial class UsesTable
                 Yielded,
                 (node, _, view) => node switch
                 {
-                    { Operator: { } called } => CallOf(called, view.Signatures.Of(called), null, Arguments([node.Left, node.Right], called.ParametersList, []), node, view, Result(node)),
+                    { Operator: { } called } => CallOf(called, view.Signatures.Of(called), null, Arguments([node.Left, node.Right], called.ParametersList, [], node.ParameterTypes), node, view, Result(node)),
                     { OperatorKind: BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual } => Testing(view, node.Left, node.Right),
                     _ => [],
                 }),
             Row.For<UnaryExpression>(
                 Yielded,
                 (node, _, view) => node.Operator is { } called
-                    ? CallOf(called, view.Signatures.Of(called), null, Arguments([node.Operand], called.ParametersList, []), node, view, Result(node))
+                    ? CallOf(called, view.Signatures.Of(called), null, Arguments([node.Operand], called.ParametersList, [], node.ParameterTypes), node, view, Result(node))
                     : []),
         ];
     }
@@ -127,22 +128,28 @@ internal static partial class UsesTable
         var receiver = method switch
         {
             null => null,
-            _ when Operands.ReceiverOf(node) is { } written => ReceiverOf(written, view),
+            _ when Operands.ReceiverOf(node) is { } written => ReceiverOf(written, view, (node.Receiver as MemberAccessExpression)?.BoundReceiverType),
             { Modifiers.IsStatic: false, DeclaringBlock.Receiver: { } self } => new CallReceiver(Held(node, self, view), node, self.Type),
             { DeclaringType: null, DeclaringBlock: null } when signature.Level != ThisTier.None => new CallReceiver(Stands.Of(Named(node, BodyView.ThisPlace, view)), node, null),
             _ => ThisOf(method.Modifiers.IsStatic, method.DeclaringType, node, view),
         };
         var parameters = node.Parameters ?? (method is null ? node.ParameterTypes?.Select(type => new Parameter("", type)).ToList() : null);
+        var arguments = Arguments(node.Arguments, parameters, node.WrittenRef, node.ParameterTypes, declared: node.Signature?.SourceDeclaration?.ParametersList);
 
-        return CallOf(method, signature, receiver, Arguments(node.Arguments, parameters, node.WrittenRef), node, view, Result(node));
+        return CallOf(method, signature, receiver, arguments, node, view, Result(node));
     }
 
     private static ImmutableArray<Call> Indexing(IndexExpression node, BodyView view)
     {
         var member = node.Slice is { } slice ? (object?)slice.Method ?? slice.Indexer : ForeignMembers.IndexerOf(node);
-        List<CallArgument> index = member is Indexer { ParametersList: [var position, ..] } ? [new CallArgument(node.Index, position)] : [];
+        List<CallArgument> index = member is Indexer { ParametersList: [var position, ..] } ? [IndexArgument(node, position)] : [];
 
         return Counted(ReceiverOf(node.Receiver, view), node.FromEnd?.Count ?? node.Slice?.Count, member, index, node, view, Result(node));
+    }
+
+    private static CallArgument IndexArgument(IndexExpression node, Parameter parameter)
+    {
+        return new CallArgument(node.Index, parameter);
     }
 
     private static ImmutableArray<Call> Constructing(NewExpression node, BodyView view)
@@ -150,7 +157,7 @@ internal static partial class UsesTable
         var made = (object?)node.Constructor ?? Definition(node.Type);
         var signature = made is null ? MemberSignature.Nothing : view.Signatures.Of(made);
 
-        return CallOf(made, signature, null, Arguments(node.Arguments, node.Constructor?.ParametersList, node.WrittenRef), node, view, Result(node));
+        return CallOf(made, signature, null, Arguments(node.Arguments, node.Constructor?.ParametersList, node.WrittenRef, node.ParameterTypes), node, view, Result(node));
     }
 
     private static ImmutableArray<Call> Initializing(ObjectInitializerAssignment node, BodyView view)
@@ -164,7 +171,15 @@ internal static partial class UsesTable
 
         if(node.MemberName is null)
         {
-            return node.Add is { ParametersList: [var element, ..] } add ? CallOf(add, view.Signatures.Of(add), made, [new CallArgument(node.Value, element)], node, view) : [];
+            if(node.Add is not { ParametersList: [var element, ..] } add)
+            {
+                return [];
+            }
+
+            var declared = add.SourceDeclaration?.ParametersList[0] ?? element;
+            var type = ArgumentDestination(node.Value, declared, node.AddParameterTypes?.FirstOrDefault() ?? element.Type, collected: 1);
+
+            return CallOf(add, view.Signatures.Of(add), made, [new CallArgument(node.Value, element, ReportType: type)], node, view);
         }
 
         if(node.Member is PropertyResult { Property: var property })
@@ -186,8 +201,15 @@ internal static partial class UsesTable
         }
 
         return OwnedTypes.IsOwnedType(field.Type, view.Clones)
-            ? Takes.After([value], new Call { Uses = [.. Takes.By(value, UseAction.Move, node.Value, view), .. Takes.Location(slot, UseAction.Replace, node, view)] })
-            : [new Call { Refused = [new RowRefusal(RowReason.Shared, node.Value, field)] }];
+            ? Takes.After([value], new Call { Uses = [.. MoveTo(value, node.Value, view, "store", $"in '{field.Name}'"), .. Takes.Location(slot, UseAction.Replace, node, view)] })
+            : [new Call { Refused = [new RowRefusal(RowReason.Shared, node.Value, field, ValueName: ReportOperand.Name(node.Value))] }];
+    }
+
+    private static ImmutableArray<Call> CheckingCopy(CloneExpression node, BodyView view)
+    {
+        return node.CopiesOwnedFields && CloneOf(node.Type) is null && OwnedStructCopies.Of(node.Type, view.Clones).Refusal is { } refusal
+            ? [RefusedAt(RowReason.OwnedStructCopyUnavailable, node, refusal)]
+            : [];
     }
 
     private static Stands Cloned(CloneExpression node, BodyView view)
@@ -250,7 +272,7 @@ internal static partial class UsesTable
 
         if(called is null)
         {
-            ImmutableArray<Call> shared = SharesOwned(node, operand, view) ? [new Call { Refused = [new RowRefusal(RowReason.Shared, operand, node.Type)] }] : [];
+            ImmutableArray<Call> shared = SharesOwned(node, operand, view) ? [new Call { Refused = [Sharing(operand, node.Type, node.Type, view)] }] : [];
 
             return tests ? Takes.After([stands], [.. test, .. shared]) : shared;
         }
@@ -269,7 +291,7 @@ internal static partial class UsesTable
 
         var moves = OwnedTypes.IsValue(OwnedTypes.Unwrapped(operand.Type)) && !stands.Places.Any(place => IsLeaseName(place, view));
         var copy = moves
-            ? new Call { Uses = Takes.By(stands, UseAction.Move, operand, view), Starts = [new Place(node)] }
+            ? new Call { Uses = MoveTo(stands, operand, view, "store", "in the result of this conversion"), Starts = [new Place(node)] }
             : Copying(stands, operand, called.ClonesThrough ?? CloneOf(operand.Type), node, view);
 
         return Takes.After([stands], [.. test, copy]);

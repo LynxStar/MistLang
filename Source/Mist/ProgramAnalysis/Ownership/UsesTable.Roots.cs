@@ -34,16 +34,16 @@ internal static partial class UsesTable
             ? [.. declared.Select((parameter, index) => new Parameter(parameter.Name, closed[index], parameter.Modifier) { IsFlattened = parameter.IsFlattened })]
             : declared;
 
-        return [.. CallOf(chained, ClosedByChain(view.Signatures.Of(chained), Deriving(constructor)), null, Arguments(values, parameters, constructor.ChainWrittenRef), at, view), .. ended];
+        return [.. CallOf(chained, ClosedByChain(view.Signatures.Of(chained), Deriving(constructor)), null, Arguments(values, parameters, constructor.ChainWrittenRef, declared: declared), at, view), .. ended];
     }
 
     private static ImmutableArray<Call> Rooted(Expression full, BodyView view)
     {
-        var stored = view.Initializes switch
+        var (stored, destination) = view.Initializes switch
         {
-            Field field => field.Type,
-            Property property => property.Type,
-            _ => null,
+            Field field => (field.Type, $"in '{field.Name}'"),
+            Property property => (property.Type, $"in '{property.Name}'"),
+            _ => (null, ""),
         };
 
         if(stored is null)
@@ -56,8 +56,8 @@ internal static partial class UsesTable
         return
         [
             .. Shares(value, full, stored, view)
-                ? [RefusedAt(RowReason.Shared, full, view.Initializes)]
-                : Running([value], new Call { Uses = Takes.By(value, UseAction.Move, full, view) }),
+                ? [RefusedAt(Sharing(full, view.Initializes, stored, view))]
+                : Running([value], new Call { Uses = MoveTo(value, full, view, "store", destination) }),
             .. Finished(full, view),
         ];
     }

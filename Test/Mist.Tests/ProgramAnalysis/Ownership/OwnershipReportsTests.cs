@@ -78,15 +78,15 @@ public sealed class OwnershipReportsTests
     }
 
     [Fact]
-    public void AReceiverThatWouldConsumeAnInstalledValueIsStillThisTierMismatch()
+    public void AReceiverThatWouldConsumeAnInstalledValueReportsTheInstallation()
     {
         var c = r.Local("c", Holder.Borrowed);
         var scope = new WithBlockStatement(Ref(g), HandBuiltModel.Block(), c);
         r.Declares(scope, c);
         var found = Single(new Refusal(Use(new Place(c), UseAction.Move, scope.Value, Holder.Borrowed, UseRole.Receiver, Member("Drop")), Holder: Holder.Borrowed), r.View());
 
-        Assert.Same(D.ThisTierMismatch, found.Descriptor);
-        Assert.Equal(["Drop", "owned", "c", "borrowed"], Args(found));
+        Assert.Same(D.InstalledValueConsumed, found.Descriptor);
+        Assert.Equal(["move", "c"], Args(found));
     }
 
     [Fact]
@@ -122,28 +122,29 @@ public sealed class OwnershipReportsTests
         Assert.Same(D.IncompatibleLend, found.Descriptor);
         Assert.Same(at.Node, found.At);
         Assert.Equal(["frozen", "'f'", "borrowed", "p"], Args(found));
-        Pinned(() => Single(new Refusal(Use(new Place(f), UseAction.Borrow, at, Holder.Frozen), Holder: Holder.Frozen), r.View()), nameof(D.IncompatibleLend));
     }
 
-    [Fact]
-    public void AWriteThroughAFrozenLeaseIsWriteThroughReadingLease()
+    [Theory]
+    [InlineData((int)Holder.Frozen, (int)UseAction.Write, "write to")]
+    [InlineData((int)Holder.Frozen, (int)UseAction.Replace, "replace")]
+    [InlineData((int)Holder.Frozen, (int)UseAction.Exchange, "exchange")]
+    [InlineData((int)Holder.Frozen, (int)UseAction.SlotBorrow, "lend the slot of")]
+    [InlineData((int)Holder.ReadonlyRef, (int)UseAction.Write, "write to")]
+    [InlineData((int)Holder.ReadonlyRef, (int)UseAction.Replace, "replace")]
+    [InlineData((int)Holder.ReadonlyRef, (int)UseAction.Exchange, "exchange")]
+    [InlineData((int)Holder.ReadonlyRef, (int)UseAction.SlotBorrow, "lend the slot of")]
+    public void AChangeThroughAReadingLeaseReportsTheActionAndHolder(int held, int operation, string verb)
     {
-        var f = r.Local("f", Holder.Frozen);
-        var at = Ref(f, 9);
-        var found = Single(new Refusal(Use(Under(f, r.V), UseAction.Write, at, Holder.Frozen), Holder: Holder.Frozen), r.View());
+        var holder = (Holder)held;
+        var action = (UseAction)operation;
+        var local = r.Local("g", holder);
+        var field = action == UseAction.Write ? r.V : r.Inner;
+        var at = OwnedSlotFragments.Access(Ref(local), field);
+        var found = Single(new Refusal(Use(Under(local, field), action, at, holder), Holder: holder), r.View());
 
         Assert.Same(D.WriteThroughReadingLease, found.Descriptor);
         Assert.Same(at.Node, found.At);
-        Assert.Equal(["write to", "f.V", "'f'", "frozen"], Args(found));
-    }
-
-    [Fact]
-    public void AWriteThroughAReadonlyRefLeaseNamesThatTier()
-    {
-        var v = r.Local("v", Holder.ReadonlyRef);
-        var found = Single(new Refusal(Use(Under(v, r.V), UseAction.Write, Ref(v), Holder.ReadonlyRef), Holder: Holder.ReadonlyRef), r.View());
-
-        Assert.Equal(["write to", "v.V", "'v'", "readonly ref"], Args(found));
+        Assert.Equal([verb, $"g.{field.Name}", "'g'", holder == Holder.Frozen ? "frozen" : "readonly ref"], Args(found));
     }
 
     [Fact]
@@ -153,15 +154,20 @@ public sealed class OwnershipReportsTests
         var passed = Ref(b, 14);
         var returned = Ref(b, 15);
         var kept = Ref(b, 16);
-        r.Takes(new ReturnStatement(returned, r.Gauge), returned);
-        r.Takes(HandBuiltModel.Block(), kept);
         var found = Single(new Refusal(Use(new Place(b), UseAction.Move, passed, Holder.Borrowed, made: new Parameter("sink", r.Gauge)), Holder: Holder.Borrowed), r.View());
 
         Assert.Same(D.LentReferenceEscapes, found.Descriptor);
         Assert.Same(passed.Node, found.At);
         Assert.Equal(["pass", "borrowed", "b", "to parameter 'sink'"], Args(found));
-        Assert.Equal(["return", "borrowed", "b", "from this member"], Args(Single(new Refusal(Use(new Place(b), UseAction.Move, returned, Holder.Borrowed), Holder: Holder.Borrowed), r.View())));
-        Pinned(() => Single(new Refusal(Use(new Place(b), UseAction.Move, kept, Holder.Borrowed), Holder: Holder.Borrowed), r.View()), nameof(D.LentReferenceEscapes));
+        var toReturn = Use(new Place(b), UseAction.Move, returned, Holder.Borrowed, made: new MoveDestination("return", "from this member"));
+        var toResult = Use(new Place(b), UseAction.Move, kept, Holder.Borrowed, made: new MoveDestination("store", "in a result"));
+        var returnedReport = Single(new Refusal(toReturn, Holder: Holder.Borrowed), r.View());
+        var keptReport = Single(new Refusal(toResult, Holder: Holder.Borrowed), r.View());
+
+        Assert.Equal("MIST0508", returnedReport.Descriptor.Number.Value);
+        Assert.Equal("MIST0508", keptReport.Descriptor.Number.Value);
+        Assert.Equal(["return", "borrowed", "b", "from this member"], Args(returnedReport));
+        Assert.Equal(["store", "borrowed", "b", "in a result"], Args(keptReport));
     }
 
     [Fact]
@@ -236,13 +242,26 @@ public sealed class OwnershipReportsTests
     }
 
     [Fact]
-    public void AChangingContextReadUnderAFrozenInstallationIsNotInstalledValueConsumedAndHasNoDescriptor()
+    public void AChangingContextReadNamesItsConsumerAndTheInstalledValuesAccess()
+    {
+        var conn = r.Local("conn", Holder.Frozen);
+        var read = new ReadThrough(r.Gauge, Member("Tune"));
+        var use = Use(new Place(conn), UseAction.Borrow, gRef, Holder.Frozen, UseRole.Installed, read);
+        var found = Single(new Refusal(use, Holder: Holder.Frozen), r.View());
+
+        Assert.Equal("MIST0620", found.Descriptor.Number.Value);
+        Assert.Equal(["Gauge", "'Tune'", "conn", "frozen", "borrowed"], Args(found));
+    }
+
+    [Fact]
+    public void AnInstallationWithoutAParameterNamesItsAvailableAccess()
     {
         var installed = new Installed(new WithBlockStatement(Ref(g), HandBuiltModel.Block()), Holder.Frozen);
-        var read = new ReadThrough(r.Gauge, Member("Tune"));
+        var use = Use(new Place(installed), UseAction.Borrow, gRef, Holder.Frozen, UseRole.Installed);
+        var found = Single(new Refusal(use, Holder: Holder.Frozen), r.View());
 
-        Unreported(() => Single(new Refusal(Use(new Place(installed), UseAction.Borrow, gRef, Holder.Frozen, UseRole.Installed, read), Holder: Holder.Frozen), r.View()), nameof(D.IncompatibleLend));
-        Pinned(() => Single(new Refusal(Use(new Place(installed), UseAction.Borrow, gRef, Holder.Frozen, UseRole.Installed), Holder: Holder.Frozen), r.View()), nameof(D.IncompatibleLend));
+        Assert.Equal("MIST0616", found.Descriptor.Number.Value);
+        Assert.Equal(["borrow", "the value this with scope installs", "frozen", "borrowed"], Args(found));
     }
 
     [Fact]

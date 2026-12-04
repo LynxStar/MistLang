@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
@@ -69,8 +70,8 @@ internal static partial class UsesTable
         var stands = matched.Stands;
         var uses = Moves(pattern) ? []
             : !view.IsOwnedValue(name.Type) ? Takes.By(stands, UseAction.Read, matched.At, view)
-            : stands.As == StandsAs.Temporary ? Takes.By(stands, UseAction.Move, matched.At, view)
-            : Takes.By(stands, LentAs(view.TierOf(name)), matched.At, view, until: name);
+            : stands.As == StandsAs.Temporary ? MoveTo(stands, matched.At, view, "store", $"in '{name.Name}'")
+            : For(Takes.By(stands, LentAs(view.TierOf(name)), matched.At, view, until: name), name);
 
         return [new Call { Uses = uses, Starts = [named] }];
     }
@@ -83,6 +84,15 @@ internal static partial class UsesTable
     private static bool Moves(Pattern pattern)
     {
         return pattern is TypeTestPattern { MovesScrutinee: true } or TuplePattern { MovesScrutinee: true };
+    }
+
+    private static bool AliasesInstallation(Place place, BodyView view)
+    {
+        return place.Root is LocalVariable alias && view.DeclarationOf(alias) is Pattern pattern && !Moves(pattern)
+            && Scrutinee(pattern, view).Stands.Places.Any(source => !source.IsField
+                && (source.Root is Installed { Scope: WithBlockStatement }
+                    || (source.Root is LocalVariable local && view.DeclarationOf(local) is WithBlockStatement)
+                    || AliasesInstallation(source, view)));
     }
 
     private static bool BindsMember(Pattern pattern, Matched matched, BodyView view)
@@ -246,7 +256,7 @@ internal static partial class UsesTable
 
         if(view.IsOwnedValue(list.NarrowedType))
         {
-            return [new Call { Refused = [new RowRefusal(RowReason.ClrMemberOnOwnedValue, holder.At)] }];
+            return [new Call { Refused = [new RowRefusal(RowReason.ClrMemberOnOwnedValue, holder.At, ImplicitClrUse.ListPattern, list.NarrowedType, ValueName: ReportOperand.Name(holder.At))] }];
         }
 
         return RunsInPlace(list.NarrowedType) ? Made(Takes.Location(stands, UseAction.Read, holder.At, view, role: UseRole.Receiver)) : [];

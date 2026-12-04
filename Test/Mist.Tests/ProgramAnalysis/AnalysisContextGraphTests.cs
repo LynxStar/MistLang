@@ -1,6 +1,6 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
@@ -70,7 +70,9 @@ public sealed class AnalysisContextGraphTests
         {
             Assert.Equal(LifetimeRelease.AtExit, LocalLifetimes.Plan(body).ReleaseOf(source));
             Assert.Equal([body], built);
-            _ = LocalOwnership.For(body);
+            var ownership = f.Model.Context(new OwnershipCheckAnalyzer(), new DiagnosticBag(), body);
+            var results = OwnershipResults.Of(ownership);
+            Assert.Equal(Holder.Owner, results.TierOf(source));
             _ = new LiftedReturns().Of(method);
             Assert.Equal([body, lifted], built);
 

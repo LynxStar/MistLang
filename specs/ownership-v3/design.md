@@ -681,20 +681,23 @@ name the Place, the action, and the reason, and where a requirement states what 
 | the holder's Tier does not allow the action | `ThisTierMismatch` for a receiver at a call; `ThisTierInsufficient` for a use of `this` that the member's own written level does not allow; `IncompatibleLend` otherwise | the holder, its Tier, and the Tier the use needs |
 
 Where the holder's Tier is the reason and the catalogue has a narrower diagnostic for the action,
-that one is used: a Write through a `frozen` or `readonly ref` Lease is `WriteThroughReadingLease`,
-a Move from a Lease name, which is a store, a `return` or a pass to where it could be kept, is
+that one is used. A Write, Replace, Exchange or Slot Borrow of a field through a `frozen` or
+`readonly ref` Lease is `WriteThroughReadingLease`.
+A Move from a Lease name, which is a store, a `return` or a pass to where it could be kept, is
 `LentReferenceEscapes`, and a Move out of a field is `MoveOutOfOwningSlot`, which names `:=` and
 `=:` as Requirement 9.1 asks. A receiver's refusal at a call is `ThisTierMismatch`, a consuming
-call on a name held `borrowed`, `frozen` or `readonly ref` among them. A consuming call on a field
-or on a `borrowed ref` name is a Move out of one, so it is `MoveOutOfOwningSlot`.
+call on a name held `borrowed`, `frozen` or `readonly ref` among them. A consuming call on an
+installed value, including through its pattern binding, uses `InstalledValueConsumed`. A consuming
+call on a field or a `borrowed ref` name uses `MoveOutOfOwningSlot`.
 
 A row's own refusal, one the node-kind table marks "refused", is reported with the diagnostic the
-catalogue already has for the requirement the row names. The reports add none:
+catalogue holds for the requirement the row names.
 
 | Requirement | Diagnostic |
 |---|---|
 | 2: an Owned_Value handed to a destination with no Tier | `OwnedValueShared` |
 | 2.5, 12.3 and 20.6: a capture by a lambda or a local function; a use inside an async block that is not a Lease argument | `CapturedBinding` |
+| 6.5 and 6.6: an inserted owned-struct copy with no clone and a refused field copy | `NotClonable` |
 | 7.4: a Slot Borrow of something that is no Owning_Slot | `NotAnOwningSlot` |
 | 9.4: a bare `ref` to a location that holds an Owned_Value | `OwnedPassedByRef` |
 | 10.3 and 10.4: a moving pattern on a value its holder may not move; an owned member bound by a pattern | `MovingPatternSourceNotOwner`, `OwnedMemberBoundByPattern` |
@@ -704,9 +707,22 @@ catalogue already has for the requirement the row names. The reports add none:
 | 20.1: an installed value moved, replaced or lent by slot inside its scope | `InstalledValueConsumed` |
 | 21.9: a Lease of a value nothing owns; an assignment to a Lease name | `LeaseOfUnownedValue`, `LeaseViolation` |
 
-Every name in the two tables is in the catalogue except `OwnedValueShared`. That one is MIST0486,
-which the switch-over renames from `OwnedValueInNonOwningField` and rewords: the non-owning field
-its text describes is gone. `CapturedBinding` is reported by `EscapeAnalyzer` today, from the Tier
+The reports add the following descriptors. The frozen text or premise of the catalogued
+diagnostic does not describe these cases.
+
+| Added | Requirement | Previous diagnostic | Frozen text and where it fails |
+|---|---|---|---|
+| MIST0616 | 21.3, an operation without a specific report or lend target | MIST0230 `IncompatibleLend` | “Cannot pass {sourceKind} {source} to {targetKind} parameter '{parameter}'” names a parameter even when the operation takes none. |
+| MIST0617 | 21.3 and 21.9, lending to a local or pattern binding | MIST0230 `IncompatibleLend` | “The argument is lent with less access than the parameter's discipline requires.” The destination is a binding. |
+| MIST0618 | 21.3 and 21.6, an effective receiver tier with no written level or parameter | MIST0232 `ThisTierInsufficient` | “The method's 'with' clause declares one access tier to 'this', but the operations in its body need a higher one.” A method or accessor can have an effective receiver tier without a written clause. |
+| MIST0619 | 11, an implicit foreign operation | MIST0596 `ClrMemberOnOwnedValue` | “Cannot call .NET member '{member}'” requires a selected member. Interpolation and a target-supplied list pattern may carry only the operation. |
+| MIST0620 | 20.4 and 20.8, insufficient access for a context read | MIST0230 `IncompatibleLend` and MIST0229 `LeaseViolation` are the nearest holder reports | “The argument is lent with less access than the parameter's discipline requires.” “A lease of this variable is still outstanding, and the operation would conflict with the access the lease grants.” An installed holder may lack access before a grant exists, and the consumer reads from context. |
+| MIST0621 | 2.1 and 2.2, an ordinary destination beyond named fields | MIST0486 `OwnedValueInNonOwningField`, the current number for the planned `OwnedValueShared` | “A non-owning field cannot retain a value held by an owned binding.” A parameter, local, result or literal can also be the destination. Merged into MIST0486 when the switch renames it `OwnedValueShared`. |
+| MIST0622 | 21.9, assignment to a lease name | MIST0229 `LeaseViolation` | “A lease of this variable is still outstanding, and the operation would conflict with the access the lease grants.” Assignment to the lease name itself is refused even without an outstanding grant from it. |
+| MIST0623 | 9.4, passing a lease, slot borrow or field through a reading lease by bare reference | MIST0509 `OwnedPassedByRef` | “Lend it as 'borrowed' to change it in place, or pass it to an 'owned' parameter and take the replacement from an 'owned' return.” A reading lease grants neither remedy. |
+| MIST0624 | 2.5, 12.3 and 20.6, capture of a receiver or context value | MIST0269 `CapturedBinding` | “Cannot capture {discipline} variable '{variable}'” requires a variable. A receiver selected by an expression or a value read from context can lack a variable to name. |
+
+`CapturedBinding` is reported by `EscapeAnalyzer` today, from the Tier
 a local writes. The check reports it from the Tier a name has, written or inferred, and for
 `this`. So at the switch-over `EscapeAnalyzer` keeps only the captures that are not ownership's: a
 ref struct, and a `ref` or `readonly ref` local of a value that is not an Owned_Value. One routine
@@ -717,7 +733,7 @@ order decides. A refusal at a `Leave` or an `End`, which has no operand, is repo
 Place that ends was made, and names where the outstanding Grant was made. That is the declaration
 of a local, a parameter or a pattern name, the binding in the `with` clause for an installed value,
 and the expression that yields it for a temporary. Requirement
-13.2's error is reported at the use that refused the local under `readonly ref`.
+13.2's error is reported at the use that refused the local under `readonly ref` and takes the place of that refusal's step report.
 
 The check changes nothing in the model. Beside its reports it publishes two results, and the
 lifetime plan and the emitter read them as the emitter reads the lifetime plan today:
@@ -768,7 +784,9 @@ that position at `Clone()`'s level, since a level is the least that every use ne
 name and the answer is no call: `Sink(this)` moves it, as it moves an `owned` parameter.
 
 An operand at such a destination that the binder gave no `CloneExpression`, because its type cannot
-be cloned, is a Move. From a Lease the holder table refuses it.
+be cloned, is a Move. From a Lease the holder table refuses it. If the binder requests a struct
+construction that copies its owned fields, the row reports `NotClonable` at the copy node when
+there is no `Clone()` and the field-copy judgment supplies a refusal.
 
 ### Size, tests and what it replaces
 

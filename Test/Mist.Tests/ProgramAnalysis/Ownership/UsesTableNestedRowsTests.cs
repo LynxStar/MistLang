@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis.Ownership;
@@ -489,6 +490,57 @@ public sealed class UsesTableNestedRowsTests
         Assert.Empty(n.At(naming(zero, null)));
         Assert.Empty(n.At(naming(print, UsesFragments.Ref(u.Local("o", u.Top)))));
         Assert.Equal("Copy", u.Stood(bare));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFunctionValueBoundToAFieldCapturesThatField(bool group)
+    {
+        var outer = u.Local("outer", u.Gauge);
+        var receiver = new MemberAccessExpression(HandBuiltModel.Node(), UsesFragments.Ref(outer), u.Inner.Name, u.F.Engine,
+            member: new FieldResult(u.Inner, u.Gauge, []));
+        var run = u.Method(u.F.Engine, "Run", u.F.Int32, ThisTier.Borrowed);
+        Expression named = group
+            ? new MethodGroupExpression(HandBuiltModel.Node(), receiver, run.Name, [run], null)
+            : new FunctionReferenceExpression(HandBuiltModel.Node(), receiver, run, u.Top);
+        var step = new FlowStep(FlowStepKind.Evaluate, named);
+        var view = u.View(named);
+        var row = Assert.Single(UsesTable.Of(step, view).SelectMany(call => call.Refused));
+        var found = Assert.Single(OwnershipReports.Of(step, new StepRefusals([], [row]), view));
+
+        Assert.Equal(RowReason.Captured, row.Reason);
+        Assert.Same(receiver, row.At);
+        Assert.Equal(new Place(outer).Field(u.Inner), row.CapturedField);
+        Assert.Equal("MIST0624", found.Descriptor.Number.Value);
+        Assert.Equal(["the field receiver outer.Inner", "(none)", "function value",
+            "a function value can be called after the value it captured has been moved or has ended"], ReportFragments.Args(found));
+    }
+
+    [Fact]
+    public void AFunctionValueBoundToACoalescingReceiverCapturesTheSelectedReceiver()
+    {
+        var outer = u.Local("outer", u.Gauge);
+        var optional = new UnionType([u.F.Engine, u.F.Model.Type("Void")]);
+        var maybeInner = OwnedSlotFragments.Hold(u.Gauge, "MaybeInner", optional);
+        var spare = OwnedSlotFragments.Hold(u.Gauge, "Spare", u.F.Engine);
+        var left = OwnedSlotFragments.Access(UsesFragments.Ref(outer), maybeInner);
+        var right = OwnedSlotFragments.Access(UsesFragments.Ref(outer), spare);
+        var receiver = new CoalesceExpression(HandBuiltModel.Node(), left, right, u.F.Engine);
+        var run = u.Method(u.F.Engine, "Run", u.F.Int32, ThisTier.Borrowed);
+        var named = new FunctionReferenceExpression(HandBuiltModel.Node(), receiver, run, u.Top);
+        var step = new FlowStep(FlowStepKind.Evaluate, named);
+        var view = u.View(named);
+        var row = Assert.Single(UsesTable.Of(step, view).SelectMany(call => call.Refused));
+        var found = Assert.Single(OwnershipReports.Of(step, new StepRefusals([], [row]), view));
+
+        Assert.Equal(new RowRefusal(RowReason.Captured, receiver, outer), row);
+        Assert.Equal("MIST0624", found.Descriptor.Number.Value);
+        Assert.Same(receiver.Node, found.At);
+        Assert.Equal(["the receiver selected by this expression", "(none)", "function value",
+            "a function value can be called after the value it captured has been moved or has ended"], ReportFragments.Args(found));
+        Assert.True(row.HasReceiverAlternatives);
+        Assert.Null(row.CapturedField);
     }
 
     [Fact]

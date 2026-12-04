@@ -6,6 +6,8 @@ internal enum RowReason
 
     Captured,
 
+    OwnedStructCopyUnavailable,
+
     NotAnOwningSlot,
 
     PassedByRef,

@@ -9,9 +9,34 @@ internal static partial class UsesTable
 {
     private static Stands AssignmentResult(AssignmentExpression node, BodyView view)
     {
-        return !node.IsCoalescing && Targets(node.Target, node.Value.Type) is not null
-            ? Stands.Copy
+        return !node.IsCoalescing && Targets(node.Target, node.Value.Type) is { } targets
+            ? StoredTuple(targets, view)
             : StoredAs(node.Target, Operand(node.Value, view), view);
+    }
+
+    private static Stands StoredTuple(TupleLiteralExpression targets, BodyView view)
+    {
+        ImmutableArray<Stands> elements = [.. targets.Elements.Select(target => StoredElement(target, view))];
+        var owned = elements.Any(element => element.As == StandsAs.Places);
+
+        return new Stands(owned ? StandsAs.Places : StandsAs.Copy, [.. elements.SelectMany(element => element.Places).Distinct()], []) { Elements = elements };
+    }
+
+    private static Stands StoredElement(Expression target, BodyView view)
+    {
+        if(target is TupleLiteralExpression nested)
+        {
+            return StoredTuple(nested, view);
+        }
+
+        if(!view.IsOwnedValue(target.Type))
+        {
+            return Stands.Copy;
+        }
+
+        var slot = Operand(target, view);
+
+        return new Stands(StandsAs.Places, slot.As == StandsAs.Places ? slot.Places : [], []);
     }
 
     private static Stands TupleResult(TupleLiteralExpression node, BodyView view)
@@ -108,7 +133,7 @@ internal static partial class UsesTable
 
             if(value.As == StandsAs.Temporary)
             {
-                foreach(var call in Dropped(value, type, element, view))
+                foreach(var call in Dropped(value, type, at, view))
                 {
                     yield return call;
                 }

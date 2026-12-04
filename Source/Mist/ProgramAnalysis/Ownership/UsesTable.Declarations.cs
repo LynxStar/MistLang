@@ -175,7 +175,7 @@ internal static partial class UsesTable
             }
         }
 
-        if(moves && !value.Places.IsEmpty && value.Places.All(place => tuple.Places.Any(held => held.IsAncestorOf(place))))
+        if(moves && !value.Places.IsEmpty && value.Places.All(place => tuple.Places.Any(held => held.IsAncestorOf(place) || (!tuple.Elements.IsDefault && held == place))))
         {
             calls.Add(new Call { Starts = [Named(node, new Place(node.Targets[index]), view)] });
         }

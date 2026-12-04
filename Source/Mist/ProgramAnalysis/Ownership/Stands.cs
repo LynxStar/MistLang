@@ -10,6 +10,9 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// </summary>
 internal readonly record struct Stands(StandsAs As, ImmutableArray<Place> Places, ImmutableArray<Call> First)
 {
+    // An assignment result can name separate destination places instead of fields of one tuple place.
+    public ImmutableArray<Stands> Elements { get; init; }
+
     public ImmutableArray<Place> Places
     {
         get => field.IsDefault ? [] : field;

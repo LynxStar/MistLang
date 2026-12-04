@@ -37,6 +37,11 @@ internal static partial class UsesTable
 
     private static Stands Field(object node, Stands holder, IReadOnlyList<object> keys, IMistType type, BodyView view)
     {
+        if(keys is [int position] && !holder.Elements.IsDefault && position < holder.Elements.Length)
+        {
+            return holder.Elements[position] with { First = holder.First };
+        }
+
         return holder.Places.IsEmpty
             ? Stands.Copy
             : new Stands(

@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.OwnedSlotFragments;
 
@@ -78,6 +79,64 @@ public sealed class UsesTableTupleStoreTests
         Assert.Empty(Calls(view, tuple));
     }
 
+    [Fact]
+    public void AConsumedTupleAssignmentRefusesEachSharedDestination()
+    {
+        var first = Ref(Local("first", f.Engine));
+        var second = Ref(Local("second", f.Engine));
+        var value = Assign(Pair(first, second), Pair(Ref(Local("a", f.Engine)), Ref(Local("b", f.Engine))));
+        var holder = HandBuiltModel.Class("Ordinary");
+        var left = Hold(holder, "Left", holder);
+        var right = Hold(holder, "Right", holder);
+        var leftTarget = new FieldReferenceExpression(HandBuiltModel.Node(), left);
+        var rightTarget = new FieldReferenceExpression(HandBuiltModel.Node(), right);
+        var chained = Assign(Pair(leftTarget, rightTarget), value);
+        var plain = new[] { Assign(leftTarget, first), Assign(rightTarget, second) };
+        var view = View(_ => Holder.Owner, Signatures.Empty, [chained, .. plain]);
+        var refused = Calls(view, chained).SelectMany(call => call.Refused).ToArray();
+
+        Assert.Equal([(RowReason.Shared, left), (RowReason.Shared, right)], refused.Select(row => (row.Reason, row.Subject)));
+        Assert.Equal(plain.SelectMany(store => Calls(view, store)).SelectMany(call => call.Refused).Select(row => (row.Reason, row.Subject)),
+            refused.Select(row => (row.Reason, row.Subject)));
+        Assert.All(refused, row => Assert.Same(value, Assert.IsType<ElementReadExpression>(row.At).OwnershipSource));
+        Assert.Empty(Uses(view, chained));
+    }
+
+    [Fact]
+    public void AConsumedNestedTupleAssignmentMovesTheCorrespondingStoredPlaces()
+    {
+        var first = Ref(Local("first", f.Engine));
+        var second = Ref(Local("second", f.Engine));
+        var spare = Ref(Local("spare", f.Int32));
+        var value = Assign(Pair(first, Pair(spare, second)), Pair(Ref(Local("a", f.Engine)), Pair(HandBuiltModel.Literal(f.Int32, 1L), Ref(Local("b", f.Engine)))));
+        var left = Ref(Local("left", f.Engine));
+        var right = Ref(Local("right", f.Engine));
+        var count = Ref(Local("count", f.Int32));
+        var chained = Assign(Pair(left, Pair(count, right)), value);
+        var plain = new[] { Assign(left, first), Assign(count, spare), Assign(right, second) };
+        var view = View(_ => Holder.Owner, Signatures.Empty, [chained, .. plain]);
+
+        Assert.Equal(Uses(view, plain), Uses(view, chained));
+        Assert.Equal([new Place(first.Local), new Place(second.Local)], Uses(view, chained).Where(use => use.Action == UseAction.Move).Select(use => use.Place));
+    }
+
+    [Fact]
+    public void ADeconstructionDeclarationTakesTheAssignmentResultOnlyOnce()
+    {
+        var first = Ref(Local("first", f.Engine));
+        var second = Ref(Local("second", f.Engine));
+        var value = Assign(Pair(first, second), Pair(Ref(Local("a", f.Engine)), Ref(Local("b", f.Engine))));
+        var left = Local("left", f.Engine);
+        var right = Local("right", f.Engine);
+        var deconstruction = new TupleDeconstructionStatement([left, right], value);
+        var view = View(_ => Holder.Owner, Signatures.Empty, deconstruction);
+        var introduced = deconstruction.Targets.SelectMany(local => UsesTable.Of(new FlowStep(FlowStepKind.Introduce, deconstruction, local), view)).ToArray();
+
+        Assert.Equal([(new Place(first.Local), UseAction.Move), (new Place(second.Local), UseAction.Move)],
+            introduced.SelectMany(call => call.Uses).Select(use => (use.Place, use.Action)));
+        Assert.Equal([new Place(left), new Place(right)], introduced.SelectMany(call => call.Starts));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -128,7 +187,7 @@ public sealed class UsesTableTupleStoreTests
         Assert.Equal(plain, Uses(view, assignment));
     }
 
-    private BodyView View(Func<LocalVariable, Holder> tier, Signatures signatures, params Expression[] roots)
+    private BodyView View(Func<LocalVariable, Holder> tier, Signatures signatures, params object[] roots)
     {
         return new BodyView(tier, Holder.ReadonlyRef, BodyView.TakersOf(roots), signatures, f.Clones());
     }

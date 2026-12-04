@@ -124,7 +124,7 @@ internal sealed partial class Origins
             AsExpression converted => Narrows(converted.Operand.Type, converted.Type) ? Origin.External : Of(converted.Operand),
             SpreadExpression spread => Of(spread.Operand),
             AssignmentExpression assignment => Of(assignment.Value),
-            ReplaceExpression replace => Of(replace.Slot),
+            ReplaceExpression replace => OwnedTypes.IsOwnedValue(replace.Slot.Type, OwnedSlots.Clones) ? Origin.Own : Of(replace.Slot),
             SwapExpression => Origin.Own,
             CoalesceExpression coalesce => Worst(Of(coalesce.Left), Of(coalesce.Right)),
             SwitchExpression chosen => chosen.Arms.Select(arm => Of(arm.Result)).Aggregate(Origin.Own, Worst),
@@ -387,7 +387,7 @@ internal sealed partial class Origins
 
     private Origin OfClone(CloneExpression clone)
     {
-        if(IsOwnCopy(clone.Type))
+        if(clone.CopiesOwnedFields || IsOwnCopy(clone.Type))
         {
             return Origin.Own;
         }
@@ -476,6 +476,7 @@ internal sealed partial class Origins
         return local switch
         {
             { Ownership: OwnershipKind.Owned } => Origin.Own,
+            { Parameter: { } parameter } when LendingConvention.ByLocation(parameter) => Origin.External,
             _ when local.Ownership == OwnershipKind.Unrestricted && ResultTransfers.Payloads(local.Type).Count > 0
                 && ResultTransfers.Discipline(local.Type) != SubstructuralDiscipline.None => Origin.Own,
             { Ownership: OwnershipKind.Frozen } when assigned.Contains(local) => Origin.External,

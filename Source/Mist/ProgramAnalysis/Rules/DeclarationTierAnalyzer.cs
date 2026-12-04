@@ -4,6 +4,9 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -67,7 +70,7 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
             case TierFault.RefReturnOfOwnedValue:
                 context.Report(
                     ProgramAnalysisDiagnostics.RefReturnOfOwnedValue, at, [], new NameValue(site.Name), DiagnosticSnapshot.Type(site.Type),
-                    new TextValue(RefReturnRemedy(site.Type, context.Model.Clones)));
+                    new TextValue(RefReturnRemedy(context, site.Type, at)));
                 break;
 
             case TierFault.ResultNotOwned:
@@ -91,11 +94,37 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
         return context.Types.OfType<ConcreteType>().FirstOrDefault(type => type.FieldsList.Any(field => ReferenceEquals(field.DeclarationNode, at)));
     }
 
-    internal static string RefReturnRemedy(IMistType type, CloneDerivation clones)
+    private static string RefReturnRemedy(AnalysisContext context, IMistType type, SyntaxNode at)
+    {
+        var method = context.Types.OfType<MemberType>().SelectMany(type => type.MethodsList)
+            .Concat(context.Extensions.SelectMany(block => block.MethodsList))
+            .FirstOrDefault(candidate => ReferenceEquals(candidate.DeclarationNode, at));
+        return RefReturnRemedy(type, method, method?.Body is { } body ? RefReturns(body) : [], context.Model.Clones);
+    }
+
+    private static IEnumerable<Expression> RefReturns(object node)
+    {
+        return node switch
+        {
+            ReturnStatement { IsRef: true, Value: { } value } => [value],
+            ReturnStatement or LocalFunctionStatement or LambdaExpression or AsyncBlockExpression => [],
+            _ => BodyWalker.ChildrenOf(node).SelectMany(RefReturns),
+        };
+    }
+
+    private static string RefReturnRemedy(IMistType type, Method? method, IEnumerable<Expression> returned, CloneDerivation clones)
     {
         var union = UnionMembers.Of(type) is not null;
         var clonable = !union && (clones.Judge(type).Kind == CloneKind.Declared
             || (clones.Judge(type).Kind == CloneKind.Derived && OwnedTypes.DisciplineOf(type) == SubstructuralDiscipline.None));
+
+        var fixedAt = returned.Select(value => ReadonlyStorage.Of(value, method, clones)).FirstOrDefault(hit => hit is not null);
+        if(fixedAt is not null)
+        {
+            return clonable ? "It cannot be exchanged where it is read-only, so copy it with 'Clone()'."
+                : fixedAt.Field is { } field ? $"It cannot be exchanged where it is read-only: remove 'readonly' from field '{field.Name}' and replace it with '=:'."
+                : "It cannot be exchanged where it is read-only, so it cannot leave its location here.";
+        }
 
         var narrowed = $"take its value with ':=' and narrow what you took with 'is owned {TypeDisplay.Mist(type)}'";
         var take = TaskResult.IsTask(type) ? $"Declare it optional, {narrowed}"

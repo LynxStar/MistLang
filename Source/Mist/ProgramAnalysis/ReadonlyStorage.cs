@@ -1,0 +1,91 @@
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+
+namespace Mist.ProgramAnalysis;
+
+internal sealed record ReadonlyHit(MistDiagnostic Descriptor, Expression At, string Name, string? Kind, Field? Field = null)
+{
+    public void Report(AnalysisContext context, string action)
+    {
+        if(Field is { } field)
+        {
+            context.Report(
+                Descriptor, At.Node, [At],
+                new NameValue(field.Name), field.DeclaringType is { } declaring ? DiagnosticSnapshot.Type(declaring, declaring.Name) : new TypeValue("unavailable", "?"));
+        }
+        else if(Kind is { } kind)
+        {
+            context.Report(Descriptor, At.Node, [At], new EnumValue(kind), new NameValue(Name), new EnumValue(action));
+        }
+        else
+        {
+            context.Report(Descriptor, At.Node, [At], new NameValue(Name), new EnumValue(action));
+        }
+    }
+}
+
+internal static class ReadonlyStorage
+{
+    public static ReadonlyHit? Of(Expression location, object? member, CloneDerivation clones, bool leaseRoots = false)
+    {
+        var current = Operands.Unwrapped(location);
+
+        while(true)
+        {
+            if(Hit(current, member, clones, leaseRoots) is { } hit)
+            {
+                return hit;
+            }
+
+            if(current is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
+                && OwnedTypes.IsValueHolder(receiver.Type))
+            {
+                current = Operands.Unwrapped(receiver);
+                continue;
+            }
+
+            return null;
+        }
+    }
+
+    private static ReadonlyHit? Hit(Expression current, object? member, CloneDerivation clones, bool leaseRoots)
+    {
+        if(PositionDecision.ReadonlyReference(current) is { } through)
+        {
+            return leaseRoots && current is LocalReferenceExpression { Local: var lease } && OwnedTypes.IsOwnedValue(lease.Type, clones)
+                ? null
+                : new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, current, through, null);
+        }
+
+        return current switch
+        {
+            LocalReferenceExpression { Local: { IsRef: false } local } when PositionDecision.ReadonlyKind(local) is { } kind
+                => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyVariableReassigned, current, local.Name, kind),
+            ThisExpression when !OwnedTypes.IsValue(Requirement.Unrefined(current.Type))
+                => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyVariableReassigned, current, "this", "receiver"),
+            FieldReferenceExpression { Field: { Modifiers.IsReadonly: true } field } when !Constructs(field, current, member)
+                => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, current, field.Name, null, field),
+            MemberAccessExpression { Member: FieldResult { Field: { Modifiers.IsReadonly: true } field } } when !Constructs(field, current, member)
+                => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, current, field.Name, null, field),
+            _ => null,
+        };
+    }
+
+    public static bool Constructs(Field field, Expression target, object? member)
+    {
+        if(member is not Constructor { DeclaringType: { } built } constructor || !ReferenceEquals(field.DeclaringType, built))
+        {
+            return false;
+        }
+
+        return field.Modifiers.IsStatic
+            ? constructor.Modifiers.IsStatic
+            : !constructor.Modifiers.IsStatic && target is FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression };
+    }
+}

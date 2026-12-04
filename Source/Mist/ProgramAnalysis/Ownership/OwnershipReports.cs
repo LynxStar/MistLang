@@ -60,17 +60,8 @@ internal static class OwnershipReports
 
         return refusal switch
         {
-            { Moved: { } moved } when use.For is ReadThrough read
-                => Report(D.UseAfterMove, use, view, ContextPlace(moved, read), new EnumValue("moved")),
-            { Lent: { } grant } when use.For is ReadThrough read
-                => Report(D.LeaseViolation, use, view, ContextPlace(use.Place, read), new EnumValue(Verb(use.Action)), new EnumValue(Tier(grant.Tier))),
-            { Beside: { } other } when (use.Action == UseAction.Move || other.Action == UseAction.Move)
-                && (use.For as ReadThrough? ?? other.For as ReadThrough?) is { } read
-                => Report(D.UseAfterMove, use, view, ContextPlace(other.Action == UseAction.Move ? other.Place : use.Place, read), new EnumValue("moved")),
-            { Beside: { } other } when use.For is ReadThrough || other.For is ReadThrough
-                => throw Unreported(nameof(D.LeaseViolation), "a context read refused beside another use of the same call"),
-            { Moved: { } moved } => Report(D.UseAfterMove, use, view, new NameValue(Spell(moved)), new EnumValue("moved")),
-            { Lent: { } grant } => Report(D.LeaseViolation, use, view, new NameValue(Spell(use.Place)), new EnumValue(Verb(use.Action)), new EnumValue(Tier(grant.Tier))),
+            { Moved: { } moved } => Report(D.UseAfterMove, use, view, ReportedPlace(moved, use.For as ReadThrough?), new EnumValue("moved")),
+            { Lent: { } grant } => Report(D.LeaseViolation, use, view, ReportedPlace(use.Place, use.For as ReadThrough?), new EnumValue(Verb(use.Action)), new EnumValue(Tier(grant.Tier))),
             { Holder: { } holder } => Held(step, use, holder, view, within),
             { Beside: { } earlier } => Paired(use, earlier, view),
             _ => throw new ArgumentException("ICE: a refusal of the ownership walk names no reason.", nameof(refusal)),
@@ -151,18 +142,20 @@ internal static class OwnershipReports
 
     private static Finding Paired(Use later, Use earlier, BodyView view)
     {
-        if(earlier.Action == UseAction.Move || (later.Action == UseAction.Move && OwnershipTable.Granted(earlier.Action) is null))
+        var read = later.For as ReadThrough? ?? earlier.For as ReadThrough?;
+
+        if(earlier.Action == UseAction.Move || (later.Action == UseAction.Move && (read is not null || OwnershipTable.Granted(earlier.Action) is null)))
         {
-            return Report(D.UseAfterMove, later, view, new NameValue(Spell(earlier.Action == UseAction.Move ? earlier.Place : later.Place)), new EnumValue("moved"));
+            return Report(D.UseAfterMove, later, view, ReportedPlace(earlier.Action == UseAction.Move ? earlier.Place : later.Place, read), new EnumValue("moved"));
         }
 
         if(OwnershipTable.Granted(earlier.Action) is { } lent)
         {
-            return Report(D.LeaseViolation, later, view, new NameValue(Spell(later.Place)), new EnumValue(Verb(later.Action)), new EnumValue(Tier(lent)));
+            return Report(D.LeaseViolation, later, view, ReportedPlace(later.Place, read), new EnumValue(Verb(later.Action)), new EnumValue(Tier(lent)));
         }
 
         return OwnershipTable.Granted(later.Action) is { } lending
-            ? Report(D.LeaseViolation, later, view, new NameValue(Spell(earlier.Place)), new EnumValue(Verb(earlier.Action)), new EnumValue(Tier(lending)))
+            ? Report(D.LeaseViolation, later, view, ReportedPlace(earlier.Place, read), new EnumValue(Verb(earlier.Action)), new EnumValue(Tier(lending)))
             : throw new ArgumentException("ICE: two uses of one call refuse each other though neither moves nor lends.", nameof(earlier));
     }
 
@@ -422,8 +415,13 @@ internal static class OwnershipReports
         return lender.Root is Installed { Scope: IMistType context } ? TypeDisplay.Mist(context) : Spell(lender);
     }
 
-    private static NameValue ContextPlace(Place place, ReadThrough read)
+    private static NameValue ReportedPlace(Place place, ReadThrough? throughContext)
     {
+        if(throughContext is not { } read)
+        {
+            return new NameValue(Spell(place));
+        }
+
         var context = TypeDisplay.Mist(read.Context);
         var through = read.Member switch
         {

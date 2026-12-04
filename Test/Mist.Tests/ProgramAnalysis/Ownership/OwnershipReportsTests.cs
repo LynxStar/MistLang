@@ -400,14 +400,26 @@ public sealed class OwnershipReportsTests
     }
 
     [Fact]
-    public void AContextReadRefusedBesideALeaseOfItsCallHasNoDescriptorThatNamesItsContextTypeAndMember()
+    public void AContextReadRefusedBesideALeaseOfItsCallReportsLeaseViolationAtTheRefusedUse()
     {
         var conn = r.Local("conn", Holder.Borrowed);
-        var read = new Use(new Place(conn), Holder.Borrowed, UseAction.Borrow, gRef, Role: UseRole.Installed, For: new ReadThrough(r.Gauge, Member("Bump")));
-        var passed = Use(new Place(conn), UseAction.Borrow, gRef, Holder.Borrowed, made: new Parameter("c", r.Gauge));
+        var argument = Ref(conn, 47);
+        var parameter = new Parameter("c", r.Gauge);
+        var at = UsesFragments.Call(Member("Bump", parameter), null, argument);
+        var read = Use(new Place(conn), UseAction.Borrow, at, Holder.Borrowed, UseRole.Installed, new ReadThrough(r.Gauge, at.Method));
+        var passed = Use(new Place(conn), UseAction.Freeze, argument, Holder.Borrowed, made: parameter);
 
-        Unreported(() => Single(Beside(read, passed), r.View()), nameof(D.LeaseViolation));
-        Unreported(() => Single(Beside(passed, read), r.View()), nameof(D.LeaseViolation));
+        var atCall = Single(Beside(read, passed), r.View());
+        var atArgument = Single(Beside(passed, read), r.View());
+
+        Assert.Equal("MIST0229", atCall.Descriptor.Number.Value);
+        Assert.Same(at.Node, atCall.At);
+        Assert.Same(at, Assert.Single(atCall.About));
+        Assert.Equal(["conn (Gauge from context through Bump)", "borrow", "frozen"], Args(atCall));
+        Assert.Equal("MIST0229", atArgument.Descriptor.Number.Value);
+        Assert.Same(argument.Node, atArgument.At);
+        Assert.Same(argument, Assert.Single(atArgument.About));
+        Assert.Equal(["conn (Gauge from context through Bump)", "freeze", "borrowed"], Args(atArgument));
     }
 
     [Fact]

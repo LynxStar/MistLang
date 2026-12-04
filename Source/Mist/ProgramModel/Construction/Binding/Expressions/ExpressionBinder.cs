@@ -457,7 +457,7 @@ internal static class ExpressionBinder
                 }
                 else
                 {
-                    registry.RecordInstanceInitializers(definition, substitution, node, ctx.Scope);
+                    registry.RecordConstructionInitializers(definition, substitution, node, ctx.Scope);
                 }
             }
         }

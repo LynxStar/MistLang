@@ -90,7 +90,7 @@ internal static class BodyBinder
         {
             case Constructor { DeclaringType: ConcreteType declaration } constructor:
                 registry.RecordMember(constructor.Scope, closing, node, scope);
-                registry.RecordInstanceInitializers(declaration, closing, node, scope);
+                registry.RecordConstructionInitializers(declaration, closing, node, scope);
                 break;
 
             case ConcreteType declaration:

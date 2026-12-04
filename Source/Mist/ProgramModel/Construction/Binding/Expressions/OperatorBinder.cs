@@ -423,7 +423,7 @@ internal static partial class OperatorBinder
                     if(called is [var chosen])
                     {
                         chosen.Operator.IsCalled = true;
-                        context.ProgramModel.ConstructorConstraintClosures.RecordMember(chosen.Operator.Scope, chosen.Closing, node, ctx.Scope);
+                        context.ProgramModel.ConstructorConstraintClosures.RecordCallable(chosen.Operator, chosen.Closing, node, ctx.Scope);
                         operand = ImplicitConversions.At(operand, chosen.Parameter, context.ProgramModel.TypeInterner, (ctx.Scope, context));
                     }
 

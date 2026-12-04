@@ -21,10 +21,13 @@ internal abstract class ConcreteType : MemberType, IConcreteType
         : base(name, namespaceName, parentScope, declaringType, declarationNode)
     {
         InstanceInitializers = new InitializerScope(Scope);
+        StaticInitializers = new InitializerScope(Scope);
         DefaultInitializers = new InitializerScope(Scope);
     }
 
     internal InitializerScope InstanceInitializers { get; }
+
+    internal InitializerScope StaticInitializers { get; }
 
     internal InitializerScope DefaultInitializers { get; }
 

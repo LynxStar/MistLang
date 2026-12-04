@@ -523,6 +523,8 @@ public sealed class UsesTableDropsLookupTests
         _ = OwnedSlotFragments.Hold(bin, "Item", item);
         _ = OwnedSlotFragments.Hold(bin, "Held", stops);
 
+        Assert.Equal(["q:End", "x:Freeze"], Ended(Holding("Holder", closable), bin));
+
         var token = OwnedSlotFragments.Class("Token", Linear);
         _ = Drop(token, n.Conn);
 

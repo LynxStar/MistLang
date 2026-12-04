@@ -41,6 +41,7 @@ internal sealed class DropCandidates(IEnumerable<ConcreteType> types, CloneDeriv
         {
             yield return TypeParameterConstraintKind.Linear;
             yield return TypeParameterConstraintKind.Affine;
+            yield return TypeParameterConstraintKind.Relevant;
         }
         else if(discipline == SubstructuralDiscipline.Affine)
         {

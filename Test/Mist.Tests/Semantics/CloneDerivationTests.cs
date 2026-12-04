@@ -315,8 +315,11 @@ public sealed class CloneDerivationTests
         var file = Class("File", stream);
         var pipe = Class("Pipe");
         pipe.ConformancesList.Add(new ConformanceDeclaration(pipe, closable, "Probe", [], [], HandBuiltModel.Node()));
+        var tube = Class("Tube", pipe);
+        var cell = Struct("Cell");
+        cell.BaseAbstractTypes.Add(closable);
 
-        Assert.Equal<ConcreteType>([plug, stream, file, pipe], Clones().ConformersOf(closable));
+        Assert.Equal<ConcreteType>([plug, stream, file, pipe, tube, cell], Clones().ConformersOf(closable));
         Assert.Equal<ConcreteType>([plug], Clones().ConformersOf(socketlike));
     }
 

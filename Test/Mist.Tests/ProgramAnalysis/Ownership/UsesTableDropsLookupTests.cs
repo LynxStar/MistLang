@@ -331,6 +331,49 @@ public sealed class UsesTableDropsLookupTests
         Assert.Equal(ReadsBoth, Ended(Holding("Holder", closable), pipe));
     }
 
+    [Fact]
+    public void AConformanceNamesOnlyTheMemberItAnswersDropWith()
+    {
+        var closable = Abstract("Closable", n.Conn);
+        var flush = new Method("Flush", u.F.Void, [], default) { DeclaringType = closable };
+        closable.MethodsList.Add(n.Signed(flush, MemberSignature.Nothing));
+        var pipe = OwnedSlotFragments.Class("Pipe", Owned);
+        var close = new Method("Close", u.F.Void, [], default) { DeclaringType = pipe };
+        var push = new Method("Push", u.F.Void, [], default) { DeclaringType = pipe };
+        pipe.MethodsList.Add(n.Signed(close, MemberSignature.Nothing));
+        pipe.MethodsList.Add(n.Signed(push, NestedFragments.Reading(u.F.Engine, Holder.Frozen)));
+        MethodMapping[] mappings = [new(close, closable.MethodsList[0], closable), new(push, flush, closable)];
+        pipe.ConformancesList.Add(new ConformanceDeclaration(pipe, closable, "Probe", [.. mappings], [], HandBuiltModel.Node()));
+
+        Assert.Equal(ReadsConn, Ended(Holding("Holder", closable), pipe));
+    }
+
+    [Fact]
+    public void AStructConformerIsNamed()
+    {
+        var closable = Abstract("Closable", n.Conn);
+        var cell = UsesFragments.Struct("Cell", Owned);
+        cell.BaseAbstractTypes.Add(closable);
+        _ = OwnedSlotFragments.Hold(cell, "Held", stops);
+
+        Assert.Equal(ReadsBoth, Ended(Holding("Holder", closable), cell));
+    }
+
+    [Fact]
+    public void ASubclassOfATypeThatConformsByADeclarationIsNamedWithItsBaseClosedByItsArguments()
+    {
+        var closable = Abstract("Closable", n.Conn);
+        var pipe = OwnedSlotFragments.Class("Pipe<>", Owned);
+        var item = DeclarationFragments.Parameter(pipe, pipe.Scope, "T");
+        item.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+        _ = OwnedSlotFragments.Hold(pipe, "Item", item);
+        pipe.ConformancesList.Add(new ConformanceDeclaration(pipe, closable, "Probe", [], [], HandBuiltModel.Node()));
+        var tube = OwnedSlotFragments.Class("Tube", default);
+        tube.BaseType = new ConstructedType(pipe, [stops]);
+
+        Assert.Equal(ReadsBoth, Ended(Holding("Holder", closable), pipe, tube));
+    }
+
     private string[] Ended(IMistType type, params MistType[] program)
     {
         var scope = NestedFragments.With(UsesFragments.Ref(u.Local("p", type)), u.Local("q", type, Holder.Borrowed));

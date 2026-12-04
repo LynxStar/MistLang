@@ -31,10 +31,9 @@ internal sealed class OwnedTypeArgumentShapes
         ValueTaskParameter = Parameter(valueTask, "TResult");
         Array = Intrinsic(new ClassType("Array<,>", "Standard", new Scope(null), null, null), owned: false, readOnly: false);
         _ = Parameter(Array, "T");
-        Clones = new CloneDerivation([Engine, Token, Counter, Shelf]);
     }
 
-    public CloneDerivation Clones { get; }
+    public CloneDerivation Clones => field ??= new CloneDerivation([Engine, Token, Counter, Shelf]);
 
     public StructType Int32 { get; }
 

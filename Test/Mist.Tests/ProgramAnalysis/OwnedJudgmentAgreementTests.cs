@@ -1,4 +1,6 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -82,5 +84,40 @@ public sealed class OwnedJudgmentAgreementTests
 
         Assert.Equal(declared, OwnedTypes.DisciplineOf(type));
         Assert.Equal(undropped, OwnedTypes.UndroppedTuple(type));
+    }
+
+    [Theory]
+    [InlineData("engine")]
+    [InlineData("newtype-of-engine")]
+    [InlineData("int")]
+    [InlineData("string")]
+    [InlineData("optional-int")]
+    [InlineData("optional-engine")]
+    [InlineData("owned-parameter")]
+    [InlineData("error")]
+    [InlineData("spread-of-engine")]
+    public void AdmitsFieldTypesWithoutCloneDerivation(string shape)
+    {
+        Assert.Null(OwnedFieldTypes.WhyRefused(s.Of(shape), clones: null!));
+    }
+
+    [Theory]
+    [InlineData("optional-engine")]
+    [InlineData("optional-int")]
+    public void AnOptionalOfAnUndisciplinedTypeHasNoTransferDiscipline(string shape)
+    {
+        Assert.Equal(SubstructuralDiscipline.None, ResultTransfers.Discipline(s.Of(shape)));
+    }
+
+    [Theory]
+    [InlineData("int-and-token", SubstructuralDiscipline.Linear, true)]
+    [InlineData("int-and-relevant", SubstructuralDiscipline.Relevant, true)]
+    [InlineData("optional-int-and-token", SubstructuralDiscipline.Linear, true)]
+    [InlineData("engine-tuple", SubstructuralDiscipline.None, false)]
+    public void TheTransferDisciplineDiffersForAnUndroppedTuple(string shape, SubstructuralDiscipline declared, bool undropped)
+    {
+        var type = s.Of(shape);
+
+        Assert.Equal(undropped, ResultTransfers.Discipline(type) != declared);
     }
 }

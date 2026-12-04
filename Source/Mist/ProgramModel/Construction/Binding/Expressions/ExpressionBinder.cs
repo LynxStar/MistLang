@@ -203,12 +203,7 @@ internal static class ExpressionBinder
 
     private static DefaultExpression BindDefault(Storm.Runtime.SyntaxNode node, IMistType type, BindingContext ctx, BuilderContext context)
     {
-        if(Defaultability.DeclarationOf(type) is { } definition)
-        {
-            context.ProgramModel.ConstructorConstraintClosures.RecordDefaultConstruction(
-                definition, TypeSubstitution.ForReceiver(type as ConstructedType), node, ctx.Scope);
-        }
-
+        context.ProgramModel.ConstructorConstraintClosures.RecordDefaultUse(type, node, ctx.Scope);
         return new DefaultExpression(node, type);
     }
 
@@ -448,7 +443,11 @@ internal static class ExpressionBinder
             var registry = context.ProgramModel.ConstructorConstraintClosures;
             registry.RecordMember(choice.Selected?.Scope, choice.Substitution, node, ctx.Scope);
 
-            if(node is not ThisChainConstructorChainNode && ConstructionTarget(type) is ConcreteType definition)
+            if(type is TypeParameter parameter)
+            {
+                registry.RecordParameterConstruction(parameter, settled.Select(argument => argument.Type).ToList(), node, ctx.Scope);
+            }
+            else if(node is not ThisChainConstructorChainNode && ConstructionTarget(type) is ConcreteType definition)
             {
                 var substitution = TypeSubstitution.ForReceiver(type as ConstructedType);
                 if(choice.Selected is null)

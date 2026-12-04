@@ -85,9 +85,10 @@ internal static class OwnedFieldTypes
     }
 
     public static IEnumerable<(SyntaxNode Node, CompositeMember Refusal)> ClosedCompositeRefusals(
-        IReadOnlyList<ScopedTypeUse> types, IEnumerable<MemberClosing> closings, TypeInterner interner, CloneDerivation clones)
+        IReadOnlyList<ScopedTypeUse> types, IEnumerable<MemberClosing> closings, TypeInterner interner, CloneDerivation clones,
+        IReadOnlyList<ConstructionDependency>? constructionDependencies = null)
     {
-        foreach(var use in MemberTypeClosings.Expand(types, closings, interner))
+        foreach(var use in MemberTypeClosings.Expand(types, closings, interner, constructionDependencies ?? []))
         {
             if(CompositeRefusal(use.Type, clones, deferOpen: true) is { } refusal)
             {

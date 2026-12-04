@@ -51,7 +51,8 @@ internal sealed class OwnedCompositeAnalyzer : IProgramAnalyzer
             uses.Add(new ScopedTypeUse(type, closing.Node, closing.BoundIn));
         }
 
-        foreach(var (node, refusal) in OwnedFieldTypes.ClosedCompositeRefusals(uses, context.Model.MemberClosings, interner, clones))
+        foreach(var (node, refusal) in OwnedFieldTypes.ClosedCompositeRefusals(
+            uses, context.Model.MemberClosings, interner, clones, context.Model.ConstructionDependencies))
         {
             Report(context, reported, refusal, node, []);
         }

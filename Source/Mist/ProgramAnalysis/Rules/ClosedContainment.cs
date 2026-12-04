@@ -24,7 +24,7 @@ internal static class ClosedContainment
     {
         var owners = context.Types.ToHashSet(ReferenceEqualityComparer.Instance);
         var closings = context.Model.TypeClosings.Where(closing => owners.Contains(closing.Definition));
-        foreach(var (node, violation) in FindViolations(closings, context.Model.TypeInterner, context.Model.MemberClosings))
+        foreach(var (node, violation) in FindViolations(closings, context.Model.TypeInterner, context.Model.MemberClosings, context.Model.ConstructionDependencies))
         {
             context.Report(
                 ProgramAnalysisDiagnostics.FieldDisciplineContainment, node, [],
@@ -34,7 +34,8 @@ internal static class ClosedContainment
     }
 
     internal static IEnumerable<(SyntaxNode Node, Violation Violation)> FindViolations(
-        IEnumerable<TypeClosing> closings, TypeInterner interner, IEnumerable<MemberClosing>? memberClosings = null)
+        IEnumerable<TypeClosing> closings, TypeInterner interner, IEnumerable<MemberClosing>? memberClosings = null,
+        IReadOnlyList<ConstructionDependency>? constructionDependencies = null)
     {
         var judged = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
         var reported = new HashSet<(string Container, string Slot)>();
@@ -48,7 +49,8 @@ internal static class ClosedContainment
             }
         }
 
-        var substituted = MemberTypeClosings.Expand(written, (memberClosings ?? []).Where(closing => !closing.HasAdaptedStorage), interner);
+        var substituted = MemberTypeClosings.Expand(
+            written, (memberClosings ?? []).Where(closing => !closing.HasAdaptedStorage), interner, constructionDependencies ?? []);
         foreach(var (type, node, _) in written.Concat(substituted))
         {
             if(!judged.Add(type))

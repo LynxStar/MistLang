@@ -29,6 +29,7 @@ internal sealed class ConstraintClosureRegistry
     private readonly Dictionary<(IMistType, string), ConstraintClosure> closures = [];
     private readonly List<TypeClosing> typeClosings = [];
     private readonly List<MemberClosing> memberClosings = [];
+    private readonly List<ConstructionDependency> constructionDependencies = [];
     private readonly List<TypeArgumentClosing> closings = [];
     private readonly List<TypeArgumentClosing> openClosings = [];
     private readonly Dictionary<SyntaxNode, (ClosingSite Site, MistType Subject)> sites = new(ReferenceEqualityComparer.Instance);
@@ -39,6 +40,8 @@ internal sealed class ConstraintClosureRegistry
     public IReadOnlyList<TypeClosing> TypeClosings => typeClosings;
 
     public IReadOnlyList<MemberClosing> MemberClosings => memberClosings;
+
+    public IReadOnlyList<ConstructionDependency> ConstructionDependencies => constructionDependencies;
 
     /// <summary>
     /// Every type argument written or inferred in source against the parameter it closes, whatever
@@ -186,45 +189,61 @@ internal sealed class ConstraintClosureRegistry
         }
     }
 
+    public void RecordParameterConstruction(TypeParameter parameter, IReadOnlyList<IMistType> arguments, SyntaxNode node, Scope boundIn)
+    {
+        constructionDependencies.Add(ConstructionDependency.Bind(parameter, arguments, node, boundIn));
+    }
+
+    public void RecordDefaultUse(IMistType type, SyntaxNode node, Scope boundIn)
+    {
+        if(type is TypeParameter)
+        {
+            constructionDependencies.Add(new ConstructionDependency(type, null, null, node, boundIn));
+        }
+        else if(Defaultability.DeclarationOf(type) is { } definition)
+        {
+            RecordDefaultConstruction(definition, TypeSubstitution.ForReceiver(type as ConstructedType), node, boundIn);
+        }
+    }
+
+    public void RecordStorageDefaults(ConcreteType type)
+    {
+        foreach(var (slot, source) in ConstructionScopes.StorageDefaults(type))
+        {
+            if((slot.DeclarationNode ?? type.DeclarationNode) is { } at)
+            {
+                constructionDependencies.Add(new ConstructionDependency(source, null, null, at, type.DefaultInitializers));
+            }
+        }
+    }
+
     public void RecordDefaultConstruction(ConcreteType type, TypeSubstitution substitution, SyntaxNode node, Scope boundIn)
     {
-        RecordConstructionInitializers(type, substitution, node, boundIn);
-
-        if(type.DefaultBlock is not null || type.BaseType is not null)
+        foreach(var scope in ConstructionScopes.Initializers(type, usesDefault: true))
         {
-            RecordMember(type.DefaultInitializers, substitution, node, boundIn);
+            var hasStorageDefaults = ReferenceEquals(scope, type.DefaultInitializers) && ConstructionScopes.StorageDefaults(type).Any();
+            RecordMember(scope, substitution, node, boundIn, includeUnsubstituted: hasStorageDefaults);
         }
     }
 
     public void RecordConstructionInitializers(ConcreteType type, TypeSubstitution substitution, SyntaxNode node, Scope boundIn)
     {
-        RecordTypeInitialization(type, substitution, node, boundIn);
-        if(type.FieldsList.Exists(field => !field.Modifiers.IsStatic && field.Initializer is not null)
-            || type.PropertiesList.Exists(property => !property.Modifiers.IsStatic && property.Initializer is not null))
+        foreach(var scope in ConstructionScopes.Initializers(type, usesDefault: false))
         {
-            RecordMember(type.InstanceInitializers, substitution, node, boundIn);
+            RecordMember(scope, substitution, node, boundIn);
         }
     }
 
     private void RecordTypeInitialization(ConcreteType type, TypeSubstitution substitution, SyntaxNode node, Scope? boundIn)
     {
-        // A type without an explicit static constructor can still run its initializers before a call or allocation.
-        if(type.FieldsList.Exists(field => field.Modifiers.IsStatic && field.Initializer is not null)
-            || type.PropertiesList.Exists(property => property.Modifiers.IsStatic && property.Initializer is not null))
+        foreach(var scope in ConstructionScopes.Static(type))
         {
-            RecordMember(type.StaticInitializers, substitution, node, boundIn);
-        }
-
-        foreach(var constructor in type.ConstructorsList)
-        {
-            if(constructor.Modifiers.IsStatic)
-            {
-                RecordMember(constructor.Scope, substitution, node, boundIn);
-            }
+            RecordMember(scope, substitution, node, boundIn);
         }
     }
 
-    public void RecordMember(Scope? target, TypeSubstitution substitution, SyntaxNode node, Scope? boundIn, bool hasAdaptedStorage = false)
+    public void RecordMember(
+        Scope? target, TypeSubstitution substitution, SyntaxNode node, Scope? boundIn, bool hasAdaptedStorage = false, bool includeUnsubstituted = false)
     {
         if(target is null)
         {
@@ -250,7 +269,7 @@ internal sealed class ConstraintClosureRegistry
         }
 
         var closing = lexical.Extend(substitution);
-        if(closing.Bindings.Values.Any(argument => argument is not ErrorType))
+        if(includeUnsubstituted || closing.Bindings.Values.Any(argument => argument is not ErrorType))
         {
             memberClosings.Add(new MemberClosing(target, closing, node, boundIn, hasAdaptedStorage));
         }

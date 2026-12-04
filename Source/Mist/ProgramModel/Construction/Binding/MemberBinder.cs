@@ -120,6 +120,11 @@ internal static class MemberBinder
             property.Initializer = AtSlot(
                 OwnedProvenance.IsOwned(property), BodyBinder.BindInitializer(property.Initializer, property.Type, scope, context), context);
         }
+
+        if(concreteType is not null)
+        {
+            context.ProgramModel.ConstructorConstraintClosures.RecordStorageDefaults(concreteType);
+        }
     }
 
     private static Expression? AtSlot(bool owned, Expression? bound, BuilderContext context)

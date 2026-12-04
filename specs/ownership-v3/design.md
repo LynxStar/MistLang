@@ -1393,11 +1393,17 @@ reading the rows now hold:
 - **the lookup returns for every type**: each distinct type is expanded once in a lookup, and a
   definition met inside its own expansion, concrete or abstract, answers by the drops of its
   arguments;
-- **two kinds of value are still named short**, and both wait for an index of the whole program
-  that a body's view does not carry: a generic subclass held through its base, whose own type
-  parameter the base's closing does not fix, and the conformers of an abstract type that
-  declares `Drop()`, each of which also releases its own slots. The check is not registered
-  before the lookup names them.
+- **a value typed by an abstract type that declares `Drop()` names its conformers.** It may hold
+  any concrete type of the program that reaches that abstract type: directly, through an
+  abstract type that extends it, through a base class, or through a conformance declaration. The
+  lookup names the slot, then what it names for each such type in the order the program declares
+  them, and the member a conformance maps `Drop()` to. The conformers are indexed once for a
+  compiled program, beside its subclasses;
+- **a generic subclass held through its base, and a generic conformer, answer by their own
+  parameters' constraints.** A slot typed by such a parameter is `linear`, `affine` or `relevant`
+  and has a drop that reads nothing known, or it is unconstrained and Requirement 5.2 lets no
+  Owned_Value into it. Where the closing in hand does fix the parameter, as `Sink<Closes>` fixes
+  the `T` of `Bin<T> : Sink<T>`, the lookup still answers by the constraint and not by `Closes`.
 
 ## Where the rules live
 

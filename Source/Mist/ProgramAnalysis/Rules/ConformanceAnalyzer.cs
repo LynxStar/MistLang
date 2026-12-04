@@ -110,6 +110,16 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             var synthesizedDrop = slot.Name == "Drop" && SlotFillers.HasSynthesizedDrop(concrete);
             if(synthesizedDrop && SlotFillers.MatchesSynthesizedDrop(slot, substitution, interner))
             {
+                if(Promise.Declared(slot.Modifiers) != Promise.None)
+                {
+                    var kept = inference.ThroughSlot(slot, concrete);
+                    if(CheckPromise(context, kept, concrete, abstractType, slot.Name, slot.Modifiers, slot.Name, at)
+                        && slot.Modifiers.IsReadonly && !kept.Readonly)
+                    {
+                        ReportContract(context, concrete, abstractType, slot.Name, at);
+                    }
+                }
+
                 continue;
             }
 

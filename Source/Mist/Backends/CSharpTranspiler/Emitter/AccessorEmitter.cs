@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -32,22 +33,23 @@ internal static class AccessorEmitter
             return;
         }
 
-        if(accessor.ExpressionBody is { } expression && BodyEmitter.NeedsStatements(expression, discarded: isSetter))
+        if(accessor.ExpressionBody is { } expression)
         {
-            writer.WriteLine(header);
-
-            using(writer.Block())
+            using var lifetimes = LifetimeLowering.Enter(expression, discarded: isSetter);
+            if(BodyEmitter.NeedsStatements(expression, discarded: isSetter) || BodyEmitter.OwnsPatterns(expression))
             {
-                BodyEmitter.EmitSequenced(expression, isSetter ? null : "return ", writer, diagnostics, slot: result);
+                writer.WriteLine(header);
+
+                using(writer.Block())
+                {
+                    BodyEmitter.EmitOwnedSequenced(expression, isSetter ? null : "return ", result, writer, diagnostics);
+                }
+
+                return;
             }
 
-            return;
-        }
-
-        if(accessor.ExpressionBody is { } expressionBody)
-        {
             writer.Write($"{header} => ");
-            BodyEmitter.EmitEntering(expressionBody, result, writer, diagnostics);
+            BodyEmitter.EmitEntering(expression, result, writer, diagnostics);
             writer.Append(";");
             writer.AppendLine();
             return;

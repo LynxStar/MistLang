@@ -1,9 +1,11 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -44,6 +46,68 @@ public sealed class DiscardedLifetimePlanTests
     }
 
     [Theory]
+    [InlineData("ref-call", false)]
+    [InlineData("linear-parameter", true)]
+    [InlineData("relevant-parameter", true)]
+    [InlineData("affine-parameter", false)]
+    [InlineData("relevant-or-void", true)]
+    [InlineData("loop-step", true)]
+    [InlineData("converted", true)]
+    [InlineData("new", true)]
+    [InlineData("clone", true)]
+    [InlineData("void-lambda", true)]
+    [InlineData("valued-lambda", false)]
+    public void EachShapeOfADiscardedTemporaryEndsWhereItsDisciplineSays(string shape, bool releases)
+    {
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        var (site, ended) = Discarded(shape);
+
+        plan.DiscardAt(site);
+
+        Assert.Equal(releases, plan.EndsAtStatement(ended));
+    }
+
+    [Fact]
+    public void EachArmOfADiscardedSwitchEndsItsOwnResult()
+    {
+        var first = new ReplaceExpression(HandBuiltModel.Node(), Ref(f.Local("slot")), f.New(1), f.Token);
+        var second = new ReplaceExpression(HandBuiltModel.Node(), Ref(f.Local("slot")), f.New(2), f.Token);
+        var choice = f.Selected("switch", first, second);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+
+        plan.DiscardAt(Run(choice));
+
+        Assert.True(plan.EndsAtStatement(first));
+        Assert.True(plan.EndsAtStatement(second));
+        Assert.False(plan.EndsAtStatement(choice));
+    }
+
+    [Fact]
+    public void ADiscardedCoalesceOfFreshValuesEndsWhole()
+    {
+        var left = f.Call(new Method("Maybe", f.Optional(f.Token), [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink });
+        var coalesce = new CoalesceExpression(HandBuiltModel.Node(), left, f.New(2), f.Token);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+
+        plan.DiscardAt(Run(coalesce));
+
+        Assert.True(plan.EndsAtStatement(coalesce));
+        Assert.False(plan.EndsAtStatement(left));
+    }
+
+    [Fact]
+    public void ADiscardedReplaceOfATaskIsBoundAndAwaitedLikeADiscardedTaskCall()
+    {
+        var replace = new ReplaceExpression(HandBuiltModel.Node(), Ref(f.Local("pending", f.Task)), Fresh(f.Task), f.Task);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+
+        plan.DiscardAt(Run(replace));
+
+        Assert.Equal(DiscardedLifetime.Scope, EndedValues.Discard(replace));
+        Assert.False(plan.EndsAtStatement(replace));
+    }
+
+    [Theory]
     [InlineData("return")]
     [InlineData("initializer")]
     [InlineData("argument")]
@@ -63,5 +127,53 @@ public sealed class DiscardedLifetimePlanTests
         plan.DiscardAt(statement);
 
         Assert.False(plan.EndsAtStatement(replace));
+    }
+
+    private (object Site, Expression Ended) Discarded(string shape)
+    {
+        switch(shape)
+        {
+            case "ref-call":
+                var call = f.Call(new Method("Slot", f.Token, [], new MemberModifiers { IsStatic = true, IsRef = true }) { DeclaringType = f.Sink });
+                return (Run(call), call);
+            case "linear-parameter" or "relevant-parameter" or "affine-parameter":
+                var parameter = new TypeParameter("T", 0, f.Sink.Scope, f.Sink);
+                parameter.ConstraintsList.Add(new KeywordConstraint(shape switch
+                {
+                    "linear-parameter" => TypeParameterConstraintKind.Linear,
+                    "relevant-parameter" => TypeParameterConstraintKind.Relevant,
+                    _ => TypeParameterConstraintKind.Affine,
+                }));
+                return Replaced(parameter);
+            case "relevant-or-void":
+                return Replaced(f.Optional(f.Shared));
+            case "loop-step":
+                var step = Replace(f.Token);
+                return (new ForStatement(null, f.Condition(), step, HandBuiltModel.Block()), step);
+            case "converted":
+                var converted = Converted(Replace(f.Token), "implicit");
+                return (Run(converted), converted);
+            case "new":
+                var made = f.New(3);
+                return (Run(made), made);
+            case "clone":
+                var clone = new CloneExpression(HandBuiltModel.Node(), Ref(f.Local("page")));
+                return (Run(clone), clone);
+            default:
+                var result = Replace(f.Token);
+                var type = f.Model.Interner.GetOrCreateFunctionType([], shape == "void-lambda" ? f.Void : f.Token);
+                return (new LambdaExpression(HandBuiltModel.Node(), [], result, null, false, type), result);
+        }
+    }
+
+    private static (object Site, Expression Ended) Replaced(IMistType type)
+    {
+        var replace = Replace(type);
+        return (Run(replace), replace);
+    }
+
+    private static ReplaceExpression Replace(IMistType type)
+    {
+        return new ReplaceExpression(HandBuiltModel.Node(), Ref(new LocalVariable("slot", type)), Fresh(type), type);
     }
 }

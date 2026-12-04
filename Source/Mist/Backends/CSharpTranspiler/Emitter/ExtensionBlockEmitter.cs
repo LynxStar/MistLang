@@ -135,7 +135,8 @@ internal static class ExtensionBlockEmitter
             }
             else if(getter.ExpressionBody is { } expression)
             {
-                BodyEmitter.EmitSequenced(expression, "return ", writer, diagnostics, slot: property.Type);
+                using var lifetimes = LifetimeLowering.Enter(expression, discarded: false);
+                BodyEmitter.EmitOwnedSequenced(expression, "return ", property.Type, writer, diagnostics);
             }
         }
     }

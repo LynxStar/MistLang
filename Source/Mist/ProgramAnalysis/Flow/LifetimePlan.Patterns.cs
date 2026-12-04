@@ -9,6 +9,8 @@ internal sealed partial class LifetimePlan
     private readonly Dictionary<object, List<PatternHandoff>> bound = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, PatternHandoff> taken = new(ReferenceEqualityComparer.Instance);
 
+    public IEnumerable<PatternHandoff> Handoffs => bound.Values.SelectMany(sites => sites);
+
     public IReadOnlyList<PatternHandoff> Bound(object scope)
     {
         return bound.TryGetValue(scope, out var sites) ? sites : [];

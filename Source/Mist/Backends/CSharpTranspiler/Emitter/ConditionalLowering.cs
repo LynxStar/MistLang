@@ -217,6 +217,8 @@ internal static class ConditionalLowering
 
     private static string? Discarding(Expression result)
     {
-        return result is InvocationExpression or AssignmentExpression or CompoundAssignmentExpression or SwapExpression or ReplaceExpression ? null : "_ = ";
+        return LifetimeLowering.Active.EndsAtStatement(result)
+            || result is InvocationExpression or AssignmentExpression or CompoundAssignmentExpression or SwapExpression or ReplaceExpression
+                ? null : "_ = ";
     }
 }

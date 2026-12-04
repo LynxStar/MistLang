@@ -63,6 +63,11 @@ internal static class LifetimeLowering
         return Enter(LocalLifetimes.Plan(body, method, holder, tiers: tiers));
     }
 
+    public static Body? Enter(Expression body, bool discarded)
+    {
+        return active is not null ? null : Enter(LocalLifetimes.Plan(body, discardsRoot: discarded));
+    }
+
     internal static Body Enter(LifetimePlan plan)
     {
         active = plan;

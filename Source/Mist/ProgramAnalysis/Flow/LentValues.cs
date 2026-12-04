@@ -4,6 +4,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -48,6 +49,18 @@ internal static class LentValues
         }
     }
 
+    public static Expression? Receiver(object node)
+    {
+        var receiver = node switch
+        {
+            InvocationExpression { Method: not ({ Name: "Drop" } or { DeclaredThisTier: ThisTier.Owned }), Receiver: MemberAccessExpression { Receiver: var called } } => called,
+            MemberAccessExpression { Member: not (null or MethodGroupResult) } access => access.Receiver,
+            _ => null,
+        };
+
+        return receiver is not null && EndedValues.IsTemporary(Operands.Unwrapped(receiver)) && LocalLifetimes.IsTracked(receiver.Type) ? receiver : null;
+    }
+
     public static List<Expression> Once(Statement statement, LocalTiers? tiers = null, object? root = null)
     {
         return statement is LocalDeclarationStatement declaration
@@ -73,7 +86,7 @@ internal static class LentValues
             {
                 InvocationExpression { Signature.Modifiers.IsRef: true } => !byLocation,
                 NewExpression or CloneExpression or InvocationExpression => true,
-                ReplaceExpression => byLocation,
+                ReplaceExpression => true,
                 CompoundAssignmentExpression compound => byLocation && StorageLocations.NotALocation(compound.Target) is not null,
                 _ => IsConversionCall(leaf),
             }));
@@ -155,6 +168,11 @@ internal static class LentValues
             }
 
             lent.AddRange(Of(node).Select(found => found.Value));
+            if(Receiver(node) is { } receiver && !lent.Contains(receiver))
+            {
+                lent.Add(receiver);
+            }
+
             if(ResultCarrierOf(node) is { } carrier && !lent.Contains(carrier))
             {
                 lent.Add(carrier);

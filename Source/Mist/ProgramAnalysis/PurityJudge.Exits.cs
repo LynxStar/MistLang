@@ -115,6 +115,51 @@ internal static partial class PurityJudge
                     yield return new ExitDrop($"lent {parameter.Name}", drop, value.Node, isAwait);
                 }
             }
+
+            if(LentValues.Receiver(node) is { } receiver)
+            {
+                foreach(var (drop, isAwait) in Ending(receiver.Type, awaitable: false))
+                {
+                    yield return new ExitDrop("lent receiver", drop, receiver.Node, isAwait);
+                }
+            }
+        }
+
+        var lambdaResult = root is LambdaExpression lambda ? EndedValues.DiscardedBy(lambda) : null;
+        if(lambdaResult is not null || nodes.Any(node => EndedValues.DiscardedBy(node) is not null || node is IsPatternExpression or SwitchArm))
+        {
+            var scoped = nodes.ToHashSet(ReferenceEqualityComparer.Instance);
+            var ended = planned().Discarded.Where(scoped.Contains)
+                .Concat(lambdaResult is null ? [] : EndedValues.Ending(lambdaResult));
+            foreach(var value in ended)
+            {
+                foreach(var (drop, isAwait) in Ending(value.Type, awaitable: false))
+                {
+                    yield return new ExitDrop("discarded result", drop, value.Node, isAwait);
+                }
+            }
+
+            foreach(var handoff in planned().Handoffs.Where(handoff => scoped.Contains(handoff.Site.Test)))
+            {
+                var released = new List<(string Name, IMistType Type)>();
+                if(planned().ReleaseOf(handoff.Site.Binding) != LifetimeRelease.None)
+                {
+                    released.Add((handoff.Site.Binding.Name, handoff.Site.Binding.Type));
+                }
+
+                if(handoff.Temporary && planned().ReleaseOf(handoff.Holder) != LifetimeRelease.None)
+                {
+                    released.Add(("matched temporary", handoff.Site.Scrutinee.Type));
+                }
+
+                foreach(var (name, type) in released)
+                {
+                    foreach(var (drop, isAwait) in Ending(type, awaitable: false))
+                    {
+                        yield return new ExitDrop(name, drop, handoff.Site.Pattern.Node, isAwait);
+                    }
+                }
+            }
         }
 
         if(member is Method { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: ConcreteType { IsIntrinsic: false } owner, DeclarationNode: { } declared } dropping

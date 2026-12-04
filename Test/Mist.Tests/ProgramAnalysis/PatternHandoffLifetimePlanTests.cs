@@ -30,6 +30,7 @@ public sealed class PatternHandoffLifetimePlanTests
         var step = matched ? new FlowStep(FlowStepKind.Bind, pattern, binding) : new FlowStep(FlowStepKind.Assume, test, Holds: false);
 
         Assert.Same(matched ? handoff : null, plan.Handoff(step));
+        Assert.Null(plan.Handoff(new FlowStep(FlowStepKind.Run, pattern)));
     }
 
     [Fact]

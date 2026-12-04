@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
@@ -18,6 +19,33 @@ internal static partial class BodyEmitter
             return;
         }
 
+        var guards = GuardChain.Split(branch.Condition);
+        if(branch.ElseBranch is { } alternative && guards.Count == 1)
+        {
+            using(writer.Block())
+            {
+                using var scope = EnterPatternOwners(bound, writer, branch.Condition);
+                using var hoisted = EmitHoisted(branch.Condition, writer, diagnostics);
+                writer.Write("if (");
+                EmitExpression(branch.Condition, writer, diagnostics);
+                writer.Append(")");
+                writer.AppendLine();
+                using(writer.Block())
+                {
+                    EmitBlock(branch.ThenBranch, writer, diagnostics);
+                }
+
+                writer.WriteLine("else");
+                using(writer.Block())
+                {
+                    scope?.EndFailed();
+                    EmitStatement(alternative, writer, diagnostics);
+                }
+            }
+
+            return;
+        }
+
         var taken = branch.ElseBranch is null ? null : TemporaryName();
         if(taken is not null)
         {
@@ -27,7 +55,7 @@ internal static partial class BodyEmitter
         using(writer.Block())
         {
             EmitWithPatternOwners(bound, () =>
-                GuardChain.EmitNested(GuardChain.Split(branch.Condition), BinaryOperatorKind.LogicalAnd, writer, diagnostics, () =>
+                GuardChain.EmitNested(guards, BinaryOperatorKind.LogicalAnd, writer, diagnostics, () =>
                 {
                     if(taken is not null)
                     {
@@ -85,7 +113,7 @@ internal static partial class BodyEmitter
             : null;
     }
 
-    private static PatternOwnerScope? EnterPatternOwners(IReadOnlyList<PatternHandoff> owners, CSharpWriter writer)
+    private static PatternOwnerScope? EnterPatternOwners(IReadOnlyList<PatternHandoff> owners, CSharpWriter writer, Expression? condition = null)
     {
         if(owners.Count == 0)
         {
@@ -93,6 +121,7 @@ internal static partial class BodyEmitter
         }
 
         var held = new List<(string? Flag, string Release)>();
+        var failed = new List<(string Flag, string Release)>();
         foreach(var handoff in owners)
         {
             if(handoff.Site.Test is SwitchArm)
@@ -102,7 +131,9 @@ internal static partial class BodyEmitter
 
             if(handoff.Temporary)
             {
-                HoldScrutinee(handoff.Site.Scrutinee, held, writer);
+                var (temp, holding, type) = LifetimeLowering.Hold(handoff.Site.Scrutinee, writer);
+                held.Add((holding, Released(temp, type)));
+                failed.Add((holding, $"{holding} = false; {Released(temp, type)}"));
             }
 
             var binding = handoff.Site.Binding;
@@ -110,27 +141,42 @@ internal static partial class BodyEmitter
             var flag = LifetimeLowering.Flag(binding, owned: false, writer);
             if(flag is not null)
             {
-                held.Add((flag, $"{flag} = false; {Released(LocalNames.Of(binding), binding.Type)}"));
+                var release = $"{flag} = false; {Released(LocalNames.Of(binding), binding.Type)}";
+                held.Add((flag, release));
+                if(condition is not null && !PatternBindings.BindsWhenFalse(condition, handoff.Site))
+                {
+                    failed.Add((flag, release));
+                }
             }
         }
 
-        return held.Count == 0 ? null : new PatternOwnerScope(held, writer);
+        return held.Count == 0 ? null : new PatternOwnerScope(held, failed, writer);
     }
 
     private sealed class PatternOwnerScope : IDisposable
     {
         private readonly List<(string? Flag, string Release)> held;
+        private readonly List<(string Flag, string Release)> failed;
         private readonly CSharpWriter writer;
 
-        public PatternOwnerScope(List<(string? Flag, string Release)> held, CSharpWriter writer)
+        public PatternOwnerScope(List<(string? Flag, string Release)> held, List<(string Flag, string Release)> failed, CSharpWriter writer)
         {
             this.held = held;
+            this.failed = failed;
             this.writer = writer;
             foreach(var _ in held)
             {
                 writer.WriteLine("try");
                 writer.WriteLine("{");
                 writer.Indent();
+            }
+        }
+
+        public void EndFailed()
+        {
+            foreach(var (flag, release) in failed)
+            {
+                EmitGuarded(flag, release, writer);
             }
         }
 
@@ -147,6 +193,16 @@ internal static partial class BodyEmitter
                 }
             }
         }
+    }
+
+    internal static bool OwnsPatterns(Expression body)
+    {
+        return LifetimeLowering.Active.Bound(body).Count > 0;
+    }
+
+    internal static void EmitOwnedSequenced(Expression body, string? lead, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        EmitWithPatternOwners(LifetimeLowering.Active.Bound(body), () => EmitSequenced(body, lead, writer, diagnostics, slot: slot), writer);
     }
 
     internal static void EmitPatternIterator(Expression iterator, CSharpWriter writer, DiagnosticBag diagnostics)

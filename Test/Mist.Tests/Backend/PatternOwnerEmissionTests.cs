@@ -41,15 +41,21 @@ public sealed class PatternOwnerEmissionTests
             _ => HandBuiltModel.Block(),
         };
         var branch = new IfStatement(condition, body, null, conditionBinds: true);
-        Statement subject = shape == "break" ? f.While(HandBuiltModel.Block(branch)) : branch;
+        var next = Run(f.Call(f.Risky));
+        Statement subject = shape == "break" ? f.While(HandBuiltModel.Block(branch, next)) : branch;
         var declaration = Declare(source, f.New(1));
         var handoff = new PatternHandoff(new MovingPatternSite(matched, binding, receiver, test, branch), source, Temporary: false);
         var plan = Plan(declaration, handoff);
 
         using var active = LifetimeLowering.Enter(plan);
-        var emitted = Emitted(HandBuiltModel.Block(declaration, subject));
+        var emitted = shape == "break"
+            ? Emitted(HandBuiltModel.Block(declaration, subject))
+            : Emitted(HandBuiltModel.Block(declaration, subject, next));
+        var flag = Regex.Match(emitted, @"Token binding = default!;\s*var (?<flag>__e\d+) = false;").Groups["flag"].Value;
+        Assert.NotEmpty(flag);
 
-        InOrder(emitted, "try", "is Token", "MistOwnership.Bound", "= false)", "= true)", "finally", "binding.Drop();", "source?.Drop();");
+        InOrder(emitted, "try", "is Token", "MistOwnership.Bound", "= false)", $"({flag} = true)", "finally", $"if ({flag})", $"{flag} = false;", "binding.Drop();",
+            "Sink.Risky()", "source?.Drop();");
         if(shape == "and")
         {
             InOrder(emitted, "= true)", " && ", "finally", "binding.Drop();");
@@ -83,7 +89,7 @@ public sealed class PatternOwnerEmissionTests
         object holder = temporary ? receiver : source;
         var plan = Plan(declaration,
             new PatternHandoff(new MovingPatternSite(firstPattern, first, receiver, arm, arm), holder, temporary),
-            new PatternHandoff(new MovingPatternSite(secondPattern, second, receiver, next, next), holder, Temporary: false));
+            new PatternHandoff(new MovingPatternSite(secondPattern, second, receiver, next, next), holder, temporary));
 
         using var active = LifetimeLowering.Enter(plan);
         var emitted = Emitted(temporary ? HandBuiltModel.Block(Return(choice)) : HandBuiltModel.Block(declaration, Return(choice)));
@@ -95,6 +101,70 @@ public sealed class PatternOwnerEmissionTests
 
         InOrder(emitted, gate, "case Token first:", $"{available} = false;", $"{sourceFlag} = false;", "try", "if (!(", "break;", "goto ",
             "finally", "first.Drop();", gate, "case Token second:", $"{available} = false;", $"{sourceFlag} = false;", "second.Drop();", "case var _:");
+        var owned = Regex.Match(emitted, @"case Token first:\s*\{\s*" + available + @" = false;\s*" + sourceFlag + @" = false;\s*var (?<flag>__e\d+) = true;");
+        Assert.True(owned.Success, emitted);
+        InOrder(emitted, "case Token first:", $"if ({owned.Groups["flag"].Value})", "first.Drop();");
+    }
+
+    [Fact]
+    public void AnElseRunsOnlyOnTheFailedPathAndEndsTheBindingTheConditionFilled()
+    {
+        var source = f.Local("source", f.Optional(f.Token), OwnershipKind.Owned);
+        var binding = f.Local("binding", f.Token, OwnershipKind.Owned);
+        var receiver = Ref(source);
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), f.Token, binding) { MovesScrutinee = true };
+        var test = new IsPatternExpression(HandBuiltModel.Node(), receiver, pattern, f.Boolean);
+        var condition = new BinaryExpression(HandBuiltModel.Node(), test, BinaryOperatorKind.LogicalAnd, f.Condition(), f.Boolean);
+        var branch = new IfStatement(condition, HandBuiltModel.Block(Return(f.Call(f.Risky))), HandBuiltModel.Block(Return(HandBuiltModel.Literal(f.Int32, 0))));
+        var declaration = Declare(source, f.New(1));
+        var plan = Plan(declaration, new PatternHandoff(new MovingPatternSite(pattern, binding, receiver, test, branch), source, Temporary: false));
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(HandBuiltModel.Block(declaration, branch));
+        var flag = Regex.Match(emitted, @"Token binding = default!;\s*var (?<flag>__e\d+) = false;").Groups["flag"].Value;
+        Assert.NotEmpty(flag);
+
+        InOrder(emitted, "try", "MistOwnership.Bound", "return Sink.Risky();", "else", $"if ({flag})", $"{flag} = false;", "binding.Drop();", "return 0;",
+            "finally", "binding.Drop();");
+        Assert.DoesNotContain("if (!__e", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AWhileConditionBindsAndReleasesInsideEachRound()
+    {
+        var source = f.Local("source", f.Optional(f.Token), OwnershipKind.Owned);
+        var binding = f.Local("binding", f.Token, OwnershipKind.Owned);
+        var receiver = Ref(source);
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), f.Token, binding) { MovesScrutinee = true };
+        var test = new IsPatternExpression(HandBuiltModel.Node(), receiver, pattern, f.Boolean);
+        var loop = new WhileStatement(test, HandBuiltModel.Block(Run(f.Call(f.Risky))));
+        var declaration = Declare(source, f.New(1));
+        var plan = Plan(declaration, new PatternHandoff(new MovingPatternSite(pattern, binding, receiver, test, loop), source, Temporary: false));
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(HandBuiltModel.Block(declaration, loop));
+
+        InOrder(emitted, "while (true)", "try", "MistOwnership.Bound", "break;", "Sink.Risky()", "finally", "binding.Drop();", "source?.Drop();");
+    }
+
+    [Fact]
+    public void AnExpressionLambdaThatBindsByMovingTakesABlockBody()
+    {
+        var maybe = new Method("Maybe", f.Optional(f.Token), [], new MemberModifiers { IsStatic = true, IsOwned = true }) { DeclaringType = f.Sink };
+        var binding = f.Local("binding", f.Token, OwnershipKind.Owned);
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), f.Token, binding) { MovesScrutinee = true };
+        var receiver = f.Call(maybe);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), receiver, pattern, f.Boolean);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], test, null, false, f.Model.Interner.GetOrCreateFunctionType([], f.Boolean));
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Bind(new PatternHandoff(new MovingPatternSite(pattern, binding, receiver, test, test), receiver, Temporary: true));
+        plan.Cover(binding);
+        plan.Owe(binding);
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(HandBuiltModel.Block(Declare(f.Local("ok", lambda.Type), lambda)));
+
+        InOrder(emitted, "() =>", "{", "try", "return (MistOwnership.Taken(", "MistOwnership.Bound", "finally", "binding.Drop();", "finally", ".Drop();");
     }
 
     [Fact]
@@ -163,8 +233,10 @@ public sealed class PatternOwnerEmissionTests
         using var active = LifetimeLowering.Enter(plan);
         var emitted = Emitted(HandBuiltModel.Block(branch));
 
-        InOrder(emitted, "MistOwnership.Taken(", " ?? ", "is Token", "MistOwnership.Bound", "= false)", "= true)",
-            "finally", "binding.Drop();", "finally", ".Drop();");
+        var held = Regex.Match(emitted, @"MistOwnership\.Taken\(.*?, ref (?<flag>__e\d+)\)").Groups["flag"].Value;
+        Assert.NotEmpty(held);
+        InOrder(emitted, "MistOwnership.Taken(", " ?? ", "is Token", "MistOwnership.Bound", $"!({held} = false)", "= true)",
+            "finally", "binding.Drop();", "finally", $"if ({held})", ".Drop();");
     }
 
     private static LifetimePlan Plan(LocalDeclarationStatement declaration, params PatternHandoff[] handoffs)

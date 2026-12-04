@@ -85,7 +85,7 @@ internal static class UnitHoisting
     private static bool TakesUnit(Expression expression)
     {
         return expression is ResultPropagationExpression || (expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
-            || UnitCalls(expression).Any() || Operands(expression).Any(operand => TakesUnit(operand.Expression));
+            || LifetimeLowering.Active.EndsAtStatement(expression) || UnitCalls(expression).Any() || Operands(expression).Any(operand => TakesUnit(operand.Expression));
     }
 
     private static IEnumerable<InvocationExpression> UnitCalls(Expression expression)

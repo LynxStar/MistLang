@@ -60,6 +60,11 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                 }
             }
         }
+
+        foreach(var leaf in owners.Selections)
+        {
+            _ = selected.TryAdd(leaf, null);
+        }
     }
 
     public static bool IsTracked(IMistType type)
@@ -90,7 +95,8 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         return ResultTransfers.Payloads(type) is { Count: > 0 } payloads ? payloads : UnionMembers.Of(type);
     }
 
-    public static LifetimePlan Plan(object root, Method? method = null, ConcreteType? holder = null, FlowGraph? graph = null, LocalTiers? tiers = null)
+    public static LifetimePlan Plan(
+        object root, Method? method = null, ConcreteType? holder = null, FlowGraph? graph = null, LocalTiers? tiers = null, bool discardsRoot = false)
     {
         var held = tiers ?? LocalTiers.Current;
         var owners = LifetimeOwners.Of(root, method, holder, held);
@@ -100,6 +106,14 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {
             plan.DiscardAt(node);
+        }
+
+        if(discardsRoot && root is Expression discarded)
+        {
+            foreach(var ending in EndedValues.Ending(discarded))
+            {
+                plan.EndAtStatement(ending);
+            }
         }
 
         foreach(var handoff in owners.Patterns)
@@ -183,9 +197,9 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             { Kind: FlowStepKind.Leave or FlowStepKind.End } => step.Node,
             { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement }
                 or { Kind: FlowStepKind.Evaluate, Node: ReturnStatement }
-                or { Kind: FlowStepKind.Run, Node: WithBlockStatement } => plan.Bound(step.Node).Count > 0 ? step.Node : null,
+                or { Kind: FlowStepKind.Run, Node: WithBlockStatement } => owners.HomesAt(step.Node) ? step.Node : null,
             { Kind: FlowStepKind.Introduce, Node: TupleDeconstructionStatement { Targets: [.., var last] } }
-                when ReferenceEquals(step.Variable, last) && plan.Bound(step.Node).Count > 0 => step.Node,
+                when ReferenceEquals(step.Variable, last) && owners.HomesAt(step.Node) => step.Node,
             _ => null,
         };
     }
@@ -383,6 +397,10 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
                 break;
 
+            case { Kind: FlowStepKind.Evaluate, Node: ReplaceExpression replace } when Source(replace.Value, state) is { } replaced:
+                yield return (replaced, false, replace.Value);
+                break;
+
             case { Kind: FlowStepKind.Evaluate, Node: NewExpression creation }:
                 foreach(var passed in Passed(creation.Arguments, creation.Constructor?.ParametersList, state))
                 {
@@ -440,6 +458,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         {
             LocalDeclarationStatement { Initializer: { } initializer } declaration when owners.Owns(declaration.Local) => [(initializer, null)],
             ReturnStatement { Value: { } returned } => [(returned, null)],
+            ReplaceExpression { IsTake: false } replace => [(replace.Value, null)],
             AssignmentExpression { IsCoalescing: false } assignment when owners.TargetOf(assignment.Target) is not null || Keeps(assignment.Target) => [(assignment.Value, null)],
             TupleDeconstructionStatement deconstruction => deconstruction.Targets.Select(owners.ElementOf).OfType<Expression>().Select(element => (element, (InvocationExpression?)null)),
             InvocationExpression { Method.Name: "Drop", Receiver: MemberAccessExpression { Receiver: var dropped } } => [(dropped, null)],

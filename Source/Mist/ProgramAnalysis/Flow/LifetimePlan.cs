@@ -33,6 +33,8 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
 
     private readonly HashSet<Expression> discarded = new(ReferenceEqualityComparer.Instance);
 
+    public IEnumerable<Expression> Discarded => discarded;
+
     public bool EndsAtStatement(Expression expression)
     {
         return discarded.Contains(expression);
@@ -40,10 +42,18 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
 
     internal void DiscardAt(object site)
     {
-        if(EndedValues.DiscardedBy(site) is { } expression && EndedValues.Discard(expression) is DiscardedLifetime.Statement)
+        if(EndedValues.DiscardedBy(site) is { } expression)
         {
-            _ = discarded.Add(expression);
+            foreach(var ending in EndedValues.Ending(expression, scopeless: site is ForStatement))
+            {
+                EndAtStatement(ending);
+            }
         }
+    }
+
+    internal void EndAtStatement(Expression expression)
+    {
+        _ = discarded.Add(expression);
     }
 
     public LocalTiers Tiers { get; init; } = LocalTiers.Declared;

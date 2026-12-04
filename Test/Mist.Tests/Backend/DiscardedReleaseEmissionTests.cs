@@ -37,10 +37,13 @@ public sealed class DiscardedReleaseEmissionTests
         var replace = new ReplaceExpression(HandBuiltModel.Node(), target, Fresh(type), type);
         var statement = Run(replace);
         var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
-        plan.DiscardAt(statement);
+        plan.EndAtStatement(replace);
         using var active = LifetimeLowering.Enter(plan);
+        LifetimeLowering.Reset();
 
         var emitted = Emitted(HandBuiltModel.Block(statement));
+
+        Assert.True(LifetimeLowering.Used());
 
         Assert.StartsWith("MistOwnership.Ended(MistExchange.Replace", emitted);
         var storage = slot switch
@@ -52,5 +55,67 @@ public sealed class DiscardedReleaseEmissionTests
         Assert.Contains($"ref {storage}", emitted);
         Assert.EndsWith(".Drop(); });", emitted);
         Assert.Equal(2, emitted.Split(".Drop()", StringSplitOptions.None).Length);
+    }
+
+    [Theory]
+    [InlineData("call", "MistOwnership.Ended(Sink.Make()")]
+    [InlineData("new", "MistOwnership.Ended(new Token(")]
+    public void APlanMarkedFreshValueEndsThroughTheSameRelease(string shape, string lead)
+    {
+        Expression value = shape == "call" ? f.Call(f.Make) : f.New(3);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.EndAtStatement(value);
+        using var active = LifetimeLowering.Enter(plan);
+        LifetimeLowering.Reset();
+
+        var emitted = Emitted(HandBuiltModel.Block(Run(value)));
+
+        Assert.StartsWith(lead, emitted);
+        Assert.Equal(2, emitted.Split(".Drop()", StringSplitOptions.None).Length);
+        Assert.True(LifetimeLowering.Used());
+    }
+
+    [Fact]
+    public void EachArmOfASwitchRunAsAStatementEndsItsOwnResult()
+    {
+        var first = new ReplaceExpression(HandBuiltModel.Node(), Ref(f.Local("slot")), f.New(1), f.Token);
+        var second = new ReplaceExpression(HandBuiltModel.Node(), Ref(f.Local("slot")), f.New(2), f.Token);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.EndAtStatement(first);
+        plan.EndAtStatement(second);
+        using var active = LifetimeLowering.Enter(plan);
+
+        var emitted = Emitted(HandBuiltModel.Block(Run(f.Selected("switch", first, second))));
+
+        Assert.StartsWith("switch (", emitted);
+        Assert.Equal(3, emitted.Split("MistOwnership.Ended(", StringSplitOptions.None).Length);
+        Assert.DoesNotContain("_ = MistOwnership", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AVoidLambdasEndedResultIsItsBody()
+    {
+        var replace = new ReplaceExpression(HandBuiltModel.Node(), Ref(f.Local("slot")), f.New(1), f.Token);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], replace, null, false, f.Model.Interner.GetOrCreateFunctionType([], f.Void));
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.EndAtStatement(replace);
+        using var active = LifetimeLowering.Enter(plan);
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(f.Local("reset", lambda.Type), lambda)));
+
+        Assert.Contains("() => MistOwnership.Ended(MistExchange.Replace", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADiscardedReplaceOfATaskIsAwaitedNotWaitedOn()
+    {
+        var replace = new ReplaceExpression(HandBuiltModel.Node(), Ref(f.Local("pending", f.Task)), Fresh(f.Task), f.Task);
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+
+        var emitted = Emitted(HandBuiltModel.Block(Run(replace)));
+
+        Assert.Contains("await ", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("MistOwnership.Ended", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("GetResult()", emitted, StringComparison.Ordinal);
     }
 }

@@ -100,6 +100,7 @@ public sealed class MovingTypePatternBindingTests
         Assert.Equal(["a", "b"], tuple.Elements.Select(element => element.Binding?.Name));
         Assert.Equal("t", tuple.Binding?.Name);
         Assert.Equal(owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted, tuple.Binding!.Ownership);
+        Assert.All(tuple.Elements, element => Assert.Equal(OwnershipKind.Unrestricted, element.Binding!.Ownership));
     }
 
     private static TupleTypeElementNode Element(string name, string type)

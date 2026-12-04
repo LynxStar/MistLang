@@ -257,14 +257,15 @@ internal static partial class DropInsertion
     }
 
     public static LifetimeRelease ReleaseOf(
-        LocalDeclarationStatement declaration, IReadOnlyList<Statement> remainder, LifetimePlan lifetimes)
+        LocalDeclarationStatement declaration, IReadOnlyList<Statement> remainder, LifetimePlan lifetimes, bool awaitFollows = false)
     {
         if(!Releases(declaration.Local.Type))
         {
             return LifetimeRelease.None;
         }
 
-        if(HoldsLeaseCopy(declaration, lifetimes, lent: LentValues.LoanedBy(declaration, lifetimes.Tiers, lifetimes.Root).Any()))
+        var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
+        if(HoldsLeaseCopy(declaration, lifetimes, lent: StructLeases.Held(declaration, lifetimes.Tiers, lifetimes.Root, clones, awaitFollows).Any()))
         {
             return LifetimeRelease.AtExit;
         }

@@ -74,14 +74,17 @@ internal static class LifetimeLowering
     /// it and empty until the value is made, so a release finds nothing to drop on a path that never made
     /// it. Each statement is lent for once; the second visit is the emission of its own body.
     /// </summary>
-    public static List<(string Temp, string Flag, IMistType Type)> Lend(Statement statement, CSharpWriter writer)
+    public static List<(string Temp, string Flag, IMistType Type)> Lend(Statement statement, CSharpWriter writer, bool awaitFollows = false)
     {
         if(lent is null || lending is null || renewed is null || !lending.Add(statement))
         {
             return [];
         }
 
-        var held = LentValues.Once(statement, Active.Tiers, Active.Root).Select(value => Hold(value, writer)).ToList();
+        var once = statement is LocalDeclarationStatement { Initializer: { } initializer } declaration
+            ? [.. LentValues.Within(initializer), .. StructLeases.Held(declaration, Active.Tiers, Active.Root, CloneDemand.Clones ?? FlowGraphs.Shared.Clones, awaitFollows)]
+            : LentValues.Once(statement, Active.Tiers, Active.Root);
+        var held = once.Select(value => Hold(value, writer)).ToList();
         var repeated = LentValues.Repeated(statement).Select(value => Hold(value, writer)).ToList();
 
         if(repeated.Count > 0)
@@ -119,9 +122,9 @@ internal static class LifetimeLowering
         return renewed?.GetValueOrDefault(body) ?? [];
     }
 
-    public static LifetimeRelease ReleaseOf(LocalDeclarationStatement declaration, IReadOnlyList<Statement> remainder)
+    public static LifetimeRelease ReleaseOf(LocalDeclarationStatement declaration, IReadOnlyList<Statement> remainder, bool awaitFollows = false)
     {
-        return DropInsertion.ReleaseOf(declaration, remainder, Active);
+        return DropInsertion.ReleaseOf(declaration, remainder, Active, awaitFollows);
     }
 
     public static string? Declare(

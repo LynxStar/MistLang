@@ -16,13 +16,13 @@ internal sealed class OwnedFieldTypeAnalyzer : IProgramAnalyzer
         {
             if(!OwnedTypes.IsOwnedType(type, clones))
             {
-                foreach(var field in OwnedFieldTypes.OrdinaryHolds(type, clones))
+                foreach(var slot in OwnedFieldTypes.OrdinaryHolds(type, clones))
                 {
-                    if((field.DeclarationNode ?? Declarations.NodeOf(type)) is { } held)
+                    if((slot.DeclarationNode ?? Declarations.NodeOf(type)) is { } held)
                     {
                         context.Report(
                             ProgramAnalysisDiagnostics.OwnedValueInOrdinaryType, held, [],
-                            new NameValue(field.Name), DiagnosticSnapshot.Type(type), DiagnosticSnapshot.Type(field.Type), new TextValue("Change the field's type."));
+                            new NameValue(slot.Name), DiagnosticSnapshot.Type(type), DiagnosticSnapshot.Type(slot.Type), new TextValue("Change the field's type."));
                     }
                 }
 

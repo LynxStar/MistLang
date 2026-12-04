@@ -38,7 +38,7 @@ public sealed class OrdinaryHoldsTests
         var garage = Declared("Garage", default);
         var field = Hold(garage, Type(shape), default);
 
-        Assert.Same(field, Assert.Single(OwnedFieldTypes.OrdinaryHolds(garage, new CloneDerivation([]))));
+        Assert.Same(field, Assert.Single(OwnedFieldTypes.OrdinaryHolds(garage, new CloneDerivation([]))).Field);
     }
 
     [Theory]
@@ -49,25 +49,37 @@ public sealed class OrdinaryHoldsTests
     [InlineData("relevant-class")]
     [InlineData("ordinary-class-marked-owned")]
     [InlineData("static-owned-class")]
-    [InlineData("auto-property-of-owned-class")]
     public void AFieldThatHoldsNoOwnedValueOrIsAnotherRulesIsAdmitted(string shape)
     {
         var garage = Declared("Garage", default);
-        if(shape == "auto-property-of-owned-class")
-        {
-            garage.PropertiesList.Add(new Property("Main", engine, default)
-            {
-                DeclaringType = garage,
-                Getter = new PropertyAccessor { IsAuto = true },
-                Setter = new PropertyAccessor { IsAuto = true },
-            });
-        }
-        else
-        {
-            _ = Hold(garage, Type(shape), new MemberModifiers { IsOwned = shape == "ordinary-class-marked-owned", IsStatic = shape == "static-owned-class" });
-        }
+        _ = Hold(garage, Type(shape), new MemberModifiers { IsOwned = shape == "ordinary-class-marked-owned", IsStatic = shape == "static-owned-class" });
 
         Assert.Empty(OwnedFieldTypes.OrdinaryHolds(garage, new CloneDerivation([])));
+    }
+
+    [Theory]
+    [InlineData(true, true, false, true)]
+    [InlineData(false, true, false, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(true, true, true, false)]
+    public void AnOrdinaryTypeCannotStoreAnOwnedValueInAProperty(bool owned, bool automatic, bool isStatic, bool refused)
+    {
+        var garage = Declared("Garage", default);
+        var property = new Property("Main", owned ? engine : int32, new MemberModifiers { IsStatic = isStatic })
+        {
+            DeclaringType = garage,
+            Getter = new PropertyAccessor { IsAuto = automatic },
+        };
+        garage.PropertiesList.Add(property);
+
+        var violations = OwnedFieldTypes.OrdinaryHolds(garage, new CloneDerivation([]));
+        if(refused)
+        {
+            Assert.Same(property, Assert.Single(violations).Property);
+            return;
+        }
+
+        Assert.Empty(violations);
     }
 
     private IMistType Type(string shape)

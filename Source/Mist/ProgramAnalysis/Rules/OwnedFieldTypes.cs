@@ -2,7 +2,6 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -27,9 +26,9 @@ internal static class OwnedFieldTypes
             : null;
     }
 
-    public static IEnumerable<Field> OrdinaryHolds(ConcreteType ordinary, CloneDerivation clones)
+    public static IEnumerable<InstanceStorage> OrdinaryHolds(ConcreteType ordinary, CloneDerivation clones)
     {
-        return ordinary.FieldsList.Where(field => !field.Modifiers.IsStatic && OwnedTypes.IsOwnedValue(field.Type, clones));
+        return InstanceStorage.Of(ordinary).Where(slot => OwnedTypes.IsOwnedValue(slot.Type, clones));
     }
 
     public static CompositeMember? CompositeRefusal(CompositeKind kind, IReadOnlyList<IMistType> parts, CloneDerivation clones)

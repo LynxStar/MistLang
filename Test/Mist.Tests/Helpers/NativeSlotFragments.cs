@@ -41,6 +41,18 @@ internal sealed class NativeSlotFragments
         return type;
     }
 
+    public StructType SourceStruct(string name, MistType? baseType)
+    {
+        var type = new StructType(name, "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>(Next()))
+        {
+            BaseType = baseType,
+            Assembly = new MistAssembly("Probe", MistAssemblyKind.Self),
+            Modifiers = DeclarationFragments.Public,
+        };
+        Types.Add(type);
+        return type;
+    }
+
     public static Method Slot(
         MemberType owner, string name, NativeSlotKind kind, IMistType returns, Accessibility access = Accessibility.Public,
         params IMistType[] parameters)

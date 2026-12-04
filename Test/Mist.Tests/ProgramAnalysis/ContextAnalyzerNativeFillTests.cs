@@ -193,6 +193,111 @@ public sealed class ContextAnalyzerNativeFillTests
     [InlineData("Reset", true)]
     [InlineData("Dispose", false)]
     [InlineData("Dispose", true)]
+    public void AMappingOntoTheDotNetInterfaceDisplacesTheProjectedCallback(string name, bool callbackReads)
+    {
+        var concrete = f.Source("Enumerator", null);
+        concrete.BaseAbstractTypes.Add(new AbstractType("IEnumerator<>", "Standard", new Scope(null), null, null));
+        var contract = new AbstractType(
+            name == "Dispose" ? "IDisposable" : "IEnumerator", name == "Dispose" ? "System" : "System.Collections", new Scope(null), null, null)
+        {
+            Assembly = MistAssembly.Ambient,
+        };
+        var slot = f.Member(contract, name, f.Void);
+        var mapped = f.Member(concrete, "Finish", f.Void);
+        var callback = f.Member(concrete, name, f.Void);
+        var reader = f.Member(concrete, "ReadTicket", f.Void);
+        concrete.ConformancesList.Add(new ConformanceDeclaration(
+            concrete, contract, "Probe", [new MethodMapping(mapped, slot, contract)], [], HandBuiltModel.Node()));
+        var signatures = new Lazy<Signatures>(() => new Signatures(
+            new Dictionary<object, MemberSignature> { [callbackReads ? callback : mapped] = Reads(reader) },
+            new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>()));
+        var findings = ContextAnalyzer.NativeFillFindings(concrete, f.Built.Interner, signatures, []).ToList();
+
+        if(callbackReads)
+        {
+            Assert.Empty(findings);
+        }
+        else
+        {
+            AssertNames(Assert.Single(findings), mapped.DeclarationNode, mapped.Name, name, reader.Name);
+        }
+    }
+
+    [Theory]
+    [InlineData("MoveNext", true)]
+    [InlineData("Current getter", true)]
+    [InlineData("Current setter", false)]
+    [InlineData("GetEnumerator", true)]
+    public void AFillOfAStandardEnumerationSlotIsJudgedAsANativeFill(string shape, bool refused)
+    {
+        var contract = new AbstractType(shape == "GetEnumerator" ? "IEnumerable<>" : "IEnumerator<>", "Standard", new Scope(null), null, null);
+        var concrete = f.Source("Sequence", null);
+        concrete.BaseAbstractTypes.Add(contract);
+        var reader = f.Member(concrete, "ReadTicket", f.Void);
+        var members = new Dictionary<object, MemberSignature>();
+        var getter = new Dictionary<object, MemberSignature>();
+        var setter = new Dictionary<object, MemberSignature>();
+        SlotMember filler;
+
+        if(shape is "MoveNext" or "GetEnumerator")
+        {
+            _ = f.Member(contract, shape, f.Void);
+            var method = f.Member(concrete, shape, f.Void);
+            members[method] = Reads(reader);
+            filler = new SlotMember(method);
+        }
+        else
+        {
+            _ = f.MemberProperty(contract, "Current", f.Int, settable: false);
+            var property = f.MemberProperty(concrete, "Current", f.Int, settable: true);
+            (shape == "Current getter" ? getter : setter)[property] = Reads(reader);
+            filler = new SlotMember(property);
+        }
+
+        var signatures = new Lazy<Signatures>(() => new Signatures(members, getter, setter));
+        var findings = ContextAnalyzer.NativeFillFindings(concrete, f.Built.Interner, signatures, []).ToList();
+
+        if(refused)
+        {
+            AssertNames(Assert.Single(findings), filler.DeclarationNode, filler.Name, filler.Name, reader.Name);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStructAnswersTheProjectedDisposeFromItsFlattenedBaseOnlyWhenItConformsItself(bool derivedConforms)
+    {
+        var contract = new AbstractType("IEnumerator<>", "Standard", new Scope(null), null, null);
+        var ancestor = f.SourceStruct("BaseS", null);
+        var dispose = f.Member(ancestor, "Dispose", f.Void);
+        var reader = f.Member(ancestor, "ReadTicket", f.Void);
+        var concrete = f.SourceStruct("Counter", ancestor);
+        (derivedConforms ? concrete : ancestor).BaseAbstractTypes.Add(contract);
+        var signatures = new Lazy<Signatures>(() => new Signatures(
+            new Dictionary<object, MemberSignature> { [dispose] = Reads(reader) },
+            new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>()));
+        var findings = ContextAnalyzer.NativeFillFindings(concrete, f.Built.Interner, signatures, []).ToList();
+
+        if(derivedConforms)
+        {
+            AssertNames(Assert.Single(findings), dispose.DeclarationNode, "Dispose", "Dispose", reader.Name);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+    }
+
+    [Theory]
+    [InlineData("Reset", false)]
+    [InlineData("Reset", true)]
+    [InlineData("Dispose", false)]
+    [InlineData("Dispose", true)]
     public void AReadingDerivedMethodFillsTheSlotOnlyWhenItReimplementsTheEnumerator(string name, bool reimplements)
     {
         var contract = new AbstractType("IEnumerator<>", "Standard", new Scope(null), null, null);

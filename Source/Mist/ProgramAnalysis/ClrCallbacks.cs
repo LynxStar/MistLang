@@ -4,7 +4,6 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -50,7 +49,7 @@ internal static class ClrCallbacks
         return null;
     }
 
-    public static IEnumerable<Method> ProjectedEnumeratorAnswers(ConcreteType type)
+    public static IEnumerable<(Method Answer, string Slot)> ProjectedEnumeratorAnswers(ConcreteType type)
     {
         var candidates = type is StructType ? [type] : SelfAndBases(type);
         var conformer = candidates.FirstOrDefault(candidate => AbstractInheritance.Reached(TypeSlots.Reached(candidate), interner: null)
@@ -61,61 +60,17 @@ internal static class ClrCallbacks
             yield break;
         }
 
-        var ancestors = SelfAndBases(conformer).Skip(1).ToList();
-        var declared = conformer is StructType
-            ? [.. conformer.MethodsList, .. ancestors.SelectMany(ancestor => ancestor.MethodsList)]
+        IReadOnlyList<Method> declared = conformer is StructType
+            ? [.. SelfAndBases(conformer).SelectMany(each => each.MethodsList)]
             : conformer.MethodsList;
-        var restated = DefaultMemberDuplication.For(conformer, declared);
 
-        foreach(var name in (string[])["Dispose", "Reset"])
+        foreach(var name in ProjectedEnumeratorCallbacks.Names)
         {
-            var written = declared.Find(method => IsAdapterShape(method, name));
-            var fallback = RestatedCallback(restated, name);
-            var answer = written is { Modifiers.Accessibility: Accessibility.Public } && OptionalUnion.IsVoid(written.ReturnType)
-                ? written
-                : fallback ?? InheritedEnumeratorAnswer(ancestors, name, written is not null);
-
-            if(answer is not null)
+            if(ProjectedEnumeratorCallbacks.Answer(conformer, declared, name) is { } answer)
             {
-                yield return answer;
+                yield return (answer, name);
             }
         }
-    }
-
-    private static Method? InheritedEnumeratorAnswer(IReadOnlyList<ConcreteType> ancestors, string name, bool hasOwnMethod)
-    {
-        var written = ancestors.SelectMany(ancestor => ancestor.MethodsList)
-            .FirstOrDefault(method => method.Modifiers.Accessibility == Accessibility.Public && IsAdapterShape(method, name));
-
-        // The conformer emits an adapter unless its own declarations or a written public base method occupy the signature.
-        if(!hasOwnMethod && written is null)
-        {
-            return null;
-        }
-
-        foreach(var ancestor in ancestors)
-        {
-            var publicMethod = ancestor.MethodsList.Find(method => method.Modifiers.Accessibility == Accessibility.Public
-                && IsAdapterShape(method, name) && OptionalUnion.IsVoid(method.ReturnType));
-            var inherited = publicMethod ?? RestatedCallback(DefaultMemberDuplication.For(ancestor, ancestor.MethodsList), name);
-
-            if(inherited is not null)
-            {
-                return inherited;
-            }
-        }
-
-        return null;
-    }
-
-    private static Method? RestatedCallback(List<RestatedDefault> restated, string name)
-    {
-        return restated.Find(entry => IsAdapterShape(entry.Method, name) && OptionalUnion.IsVoid(entry.Method.ReturnType))?.Method;
-    }
-
-    private static bool IsAdapterShape(Method method, string name)
-    {
-        return method.Name == name && method is { ParametersList.Count: 0, TypeParametersList.Count: 0, Modifiers.IsStatic: false };
     }
 
     private static IEnumerable<ConcreteType> SelfAndBases(ConcreteType type)

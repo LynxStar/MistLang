@@ -72,26 +72,57 @@ public sealed class ContextAnalyzerNativeFillDecisionTests
         }
     }
 
-    private SlotMember AccessorMember(bool indexer, string name, bool settable, SyntaxNode? node)
+    [Theory]
+    [InlineData("constructor", "the constructor of Holder")]
+    [InlineData("type", "Holder")]
+    public void MethodFillNamesTheConstructionTheReadIsReachedThrough(string shape, string through)
     {
-        var getter = new PropertyAccessor();
+        var node = HandBuiltModel.Node();
+        var method = new Method("Run", contextType, [], default) { DeclarationNode = node };
+        var holder = HandBuiltModel.Class("Holder");
+        object reached = shape == "constructor" ? new Constructor("Holder", holder, [], default) { DeclaringType = holder } : holder;
+        var signatures = new Lazy<Signatures>(() => new Signatures(
+            new Dictionary<object, MemberSignature> { [method] = ReadingSignature(reached) },
+            new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>()));
+        var finding = ContextAnalyzer.NativeFillFinding(new ContextAnalyzer.NativeFill(new SlotMember(method), "Invoke"), signatures);
+
+        AssertRead(finding, node, "Run", "Invoke", through);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AReadingGetterIsNotReportedForASetOnlySlot(bool indexer)
+    {
+        var slot = AccessorMember(indexer, "Count", settable: true, null, gettable: false);
+        var filler = AccessorMember(indexer, "Size", settable: true, HandBuiltModel.Node());
+        var getter = new Dictionary<object, MemberSignature> { [filler.Member] = ReadingSignature() };
+        var signatures = new Lazy<Signatures>(() => new Signatures(
+            new Dictionary<object, MemberSignature>(), getter, new Dictionary<object, MemberSignature>()));
+
+        Assert.Null(ContextAnalyzer.NativeFillFinding(new ContextAnalyzer.NativeFill(filler, slot.Name, slot), signatures));
+    }
+
+    private SlotMember AccessorMember(bool indexer, string name, bool settable, SyntaxNode? node, bool gettable = true)
+    {
+        var getter = gettable ? new PropertyAccessor() : null;
         var setter = settable ? new PropertyAccessor() : null;
         return indexer
             ? new SlotMember(new Indexer(contextType, [], default) { Getter = getter, Setter = setter, DeclarationNode = node })
             : new SlotMember(new Property(name, contextType, default) { Getter = getter, Setter = setter, DeclarationNode = node });
     }
 
-    private MemberSignature ReadingSignature()
+    private MemberSignature ReadingSignature(object? through = null)
     {
-        var reader = new Method("ReadTicket", contextType, [], default);
+        var reader = through ?? new Method("ReadTicket", contextType, [], default);
         return MemberSignature.Nothing with { Reads = [new ContextRead(contextType, Holder.Frozen, reader)] };
     }
 
-    private void AssertRead(Finding? finding, SyntaxNode node, string member, string slot)
+    private void AssertRead(Finding? finding, SyntaxNode node, string member, string slot, string through = "ReadTicket")
     {
         var report = Assert.IsType<Finding>(finding);
         Assert.Same(ProgramAnalysisDiagnostics.OwnedContextReadBySlotFill, report.Descriptor);
         Assert.Same(node, report.At);
-        Assert.Equal([new NameValue(member), new NameValue(slot), DiagnosticSnapshot.Type(contextType), new NameValue("ReadTicket")], report.Args);
+        Assert.Equal([new NameValue(member), new NameValue(slot), DiagnosticSnapshot.Type(contextType), new NameValue(through)], report.Args);
     }
 }

@@ -383,8 +383,7 @@ internal static class TypeEmitter
                 ConstraintSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 PackSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
-                IteratorBoilerplateEmitter.Emit(
-                    concrete, [.. methods, .. restated.ConvertAll(entry => entry.Method)], writer, ref anyEmitted);
+                IteratorBoilerplateEmitter.Emit(concrete, methods, writer, ref anyEmitted);
             }
 
             foreach(var (witness, i) in closedConstraints.Select((witness, i) => (witness, i)))

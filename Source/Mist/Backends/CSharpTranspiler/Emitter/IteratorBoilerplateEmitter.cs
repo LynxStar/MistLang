@@ -1,8 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -49,59 +49,23 @@ internal static class IteratorBoilerplateEmitter
         TypeEmitter.SeparateMember(writer, ref anyEmitted);
         writer.WriteLine("object System.Collections.IEnumerator.Current => Current;");
 
-        if(!Answered(type, declared, "Reset"))
+        if(ProjectedEnumeratorCallbacks.Synthesizes(type, declared, "Reset"))
         {
             TypeEmitter.SeparateMember(writer, ref anyEmitted);
             writer.WriteLine("public void Reset() { throw new System.NotSupportedException(); }");
         }
 
-        if(!Answered(type, declared, "Dispose"))
+        if(ProjectedEnumeratorCallbacks.Synthesizes(type, declared, "Dispose"))
         {
             TypeEmitter.SeparateMember(writer, ref anyEmitted);
             writer.WriteLine("public void Dispose() { }");
         }
     }
 
-    /// <summary>
-    /// <paramref name="declared"/> is every method the conformer emits, its restated defaults and a struct's
-    /// flattened set included, so any of it collides with the adapter whatever its accessibility. A base
-    /// class's member implements the CLR interface for its deriver only when public.
-    /// </summary>
-    private static bool Answered(ConcreteType type, IReadOnlyList<Method> declared, string name)
-    {
-        if(declared.Any(method => Parameterless(method, name)))
-        {
-            return true;
-        }
-
-        for(var ancestor = Base(type); ancestor is not null; ancestor = Base(ancestor))
-        {
-            if(ancestor.MethodsList.Exists(
-                method => method.Modifiers.Accessibility == Accessibility.Public && Parameterless(method, name)))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     public static bool InheritsUndeclared(AbstractType definition, Method method)
     {
-        return Is(definition, WellKnownTypes.IEnumerator) && (Parameterless(method, "Reset") || Parameterless(method, "Dispose"));
-    }
-
-    private static bool Parameterless(Method method, string name)
-    {
-        return method.Name == name
-            && !method.Modifiers.IsStatic
-            && method.ParametersList.Count == 0
-            && method.TypeParametersList.Count == 0;
-    }
-
-    private static ConcreteType? Base(ConcreteType type)
-    {
-        return type.BaseType is { } baseType ? SlotLift.Definition(baseType) as ConcreteType : null;
+        return Is(definition, WellKnownTypes.IEnumerator)
+            && ProjectedEnumeratorCallbacks.Names.Any(name => ProjectedEnumeratorCallbacks.IsShaped(method, name));
     }
 
     private static void EmitEnumerable(string element, CSharpWriter writer, ref bool anyEmitted)

@@ -154,7 +154,20 @@ internal sealed class ConstraintClosureRegistry
 }
 
 internal sealed record TypeClosing(
-    IMistType Definition, IReadOnlyList<IMistType> Arguments, ConstructedType? Enclosing, SyntaxNode Node, Scope? BoundIn);
+    IMistType Definition, IReadOnlyList<IMistType> Arguments, ConstructedType? Enclosing, SyntaxNode Node, Scope? BoundIn)
+{
+    public IMistType? Resolve(TypeInterner? interner)
+    {
+        return Definition switch
+        {
+            TypeAlias { AliasedType: { } aliased } alias => TypeSubstitution.ForReceiver(Enclosing)
+                .Extend(TypeSubstitution.ForParameters(alias.TypeParametersList, Arguments)).Apply(aliased, interner),
+            ConcreteType concrete => interner?.GetOrCreateConstructedType(concrete, Arguments, Enclosing)
+                ?? new ConstructedType(concrete, Arguments, Enclosing),
+            _ => null,
+        };
+    }
+}
 
 internal sealed record ConstraintClosure(
     IMistType TypeArgument, IReadOnlyList<IMistType> Signature, IReadOnlyList<IMistType> Closed, SyntaxNode Node);

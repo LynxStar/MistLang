@@ -68,6 +68,11 @@ internal static class OwnedFieldTypes
         return nested.Select(part => CompositeRefusal(part, clones)).FirstOrDefault(found => found is not null);
     }
 
+    public static CompositeMember? CompositeRefusal(TypeClosing closing, CloneDerivation clones, TypeInterner? interner)
+    {
+        return closing.Resolve(interner) is { } resolved ? CompositeRefusal(resolved, clones) : null;
+    }
+
     private static (IMistType Member, string Predicate)? Refusal(IMistType type, CloneDerivation clones)
     {
         if(OwnedTypes.Holdable(type, clones))

@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -25,21 +24,12 @@ internal sealed class OwnedCompositeAnalyzer : IProgramAnalyzer
             }
         }
 
-        var aliases = AliasesByParameter(context.Types);
-        var judged = new HashSet<(TypeAlias, TypeSubstitution)>();
-        var closures = context.Model.ConstructorConstraintClosures;
+        var aliases = context.Types.OfType<TypeAlias>().ToHashSet(ReferenceEqualityComparer.Instance);
 
-        foreach(var closing in closures.Closings.Concat(closures.OpenClosings))
+        foreach(var closing in context.Model.TypeClosings)
         {
-            if(!context.IsInSource(closing.Node) || !aliases.TryGetValue(closing.Parameter, out var alias)
-                || alias.AliasedType is not { } aliased || !judged.Add((alias, closing.Closing)))
-            {
-                continue;
-            }
-
-            var closed = closing.Closing.Apply(aliased, context.Model.TypeInterner);
-
-            if(OwnedFieldTypes.CompositeRefusal(closed, clones) is { } refusal)
+            if(aliases.Contains(closing.Definition)
+                && OwnedFieldTypes.CompositeRefusal(closing, clones, context.Model.TypeInterner) is { } refusal)
             {
                 Report(context, reported, refusal, closing.Node, []);
             }
@@ -52,21 +42,6 @@ internal sealed class OwnedCompositeAnalyzer : IProgramAnalyzer
                 Report(context, reported, refusal, tuple.Node, [tuple]);
             }
         }
-    }
-
-    private static Dictionary<TypeParameter, TypeAlias> AliasesByParameter(IReadOnlyList<MistType> types)
-    {
-        var aliases = new Dictionary<TypeParameter, TypeAlias>(ReferenceEqualityComparer.Instance);
-
-        foreach(var alias in types.OfType<TypeAlias>())
-        {
-            foreach(var parameter in alias.TypeParametersList)
-            {
-                aliases[parameter] = alias;
-            }
-        }
-
-        return aliases;
     }
 
     private static void Report(

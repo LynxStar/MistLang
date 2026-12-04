@@ -404,7 +404,8 @@ internal static partial class DropInsertion
     {
         return UnionMembers.Of(type) is { } members
             ? members.Any(DropsAtScopeExit)
-            : OwnedTypes.DisciplineOf(type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
+            : OwnedTypes.Unwrapped(type) is not TypeParameter
+                && OwnedTypes.DisciplineOf(type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
     }
 
     /// <summary>

@@ -754,12 +754,12 @@ internal static partial class BodyEmitter
             using(writer.Block())
             {
                 writer.WriteLine($"{flag} = false;");
-                EmitRelease(name, type, writer);
+                writer.WriteLine($"{DropInsertion.DropChain(name, type)};");
             }
         }
         else if(release is not LifetimeRelease.None)
         {
-            EmitRelease(name, type, writer);
+            writer.WriteLine($"{DropInsertion.DropChain(name, type)};");
         }
     }
 

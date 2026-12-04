@@ -32,6 +32,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
     private readonly LifetimeOwners owners;
     private readonly HashSet<object> callees;
     private readonly Dictionary<object, List<WithBlockStatement>> enclosing = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Expression> selected = new(ReferenceEqualityComparer.Instance);
 
     private LocalLifetimes(LifetimeOwners owners, object root)
     {
@@ -45,6 +46,14 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         foreach(var (scope, _) in owners.Scopes)
         {
             Enclose(scope);
+        }
+
+        foreach(var taken in BodyWalker.DescendantsAndSelf(root).SelectMany(Taken))
+        {
+            if(Operands.Unwrapped(taken) is SwitchExpression or CoalesceExpression && owners.OwnerOf(taken) is null)
+            {
+                selected.UnionWith(Operands.Selected(taken));
+            }
         }
     }
 
@@ -275,6 +284,11 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             yield return (previous, false, expression);
         }
 
+        if(step is { Kind: FlowStepKind.Evaluate, Node: Expression leaf } && selected.Contains(leaf) && Source(leaf, state) is { } chosen)
+        {
+            yield return (chosen, false, leaf);
+        }
+
         switch(step)
         {
             case { Kind: FlowStepKind.Evaluate, Node: Expression installed }
@@ -370,13 +384,30 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
     {
         for(var i = 0; i < arguments.Count; i++)
         {
-            if(Source(arguments[i], state) is { } source && !Lends(parameters, i)
-                && (!IsScoped(arguments[i].Type)
-                    || (parameters is not null && i < parameters.Count && parameters[i].Modifier.Ownership == OwnershipKind.Owned)))
+            if(Source(arguments[i], state) is { } source && Hands(arguments, parameters, i))
             {
                 yield return (source, false, Settled(arguments, i, parameters));
             }
         }
+    }
+
+    private static bool Hands(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, int i)
+    {
+        return !Lends(parameters, i)
+            && (!IsScoped(arguments[i].Type) || (parameters is not null && i < parameters.Count && parameters[i].Modifier.Ownership == OwnershipKind.Owned));
+    }
+
+    private IEnumerable<Expression> Taken(object node)
+    {
+        return node switch
+        {
+            LocalDeclarationStatement { Initializer: { } initializer } declaration when owners.Owns(declaration.Local) => [initializer],
+            ReturnStatement { Value: { } returned } => [returned],
+            AssignmentExpression { IsCoalescing: false } assignment when owners.TargetOf(assignment.Target) is not null || Keeps(assignment.Target) => [assignment.Value],
+            InvocationExpression invocation => invocation.Arguments.Where((_, i) => Hands(invocation.Arguments, invocation.Parameters, i)),
+            NewExpression creation => creation.Arguments.Where((_, i) => Hands(creation.Arguments, creation.Constructor?.ParametersList, i)),
+            _ => [],
+        };
     }
 
     private static Expression Settled(IReadOnlyList<Expression> arguments, int handed, IReadOnlyList<Parameter>? parameters)

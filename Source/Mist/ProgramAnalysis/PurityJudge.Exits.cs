@@ -72,7 +72,7 @@ internal static partial class PurityJudge
             var local = declaration.Local;
             foreach(var value in LentValues.LoanedBy(declaration, tiers, start))
             {
-                foreach(var (drop, isAwait) in Drops(value.Type, awaitable: false, []))
+                foreach(var (drop, isAwait) in Ending(value.Type, awaitable: false))
                 {
                     yield return new ExitDrop($"lent {local.Name}", drop, value.Node, isAwait);
                 }
@@ -87,7 +87,7 @@ internal static partial class PurityJudge
             {
                 if(planned().ReleaseOf(declaration) != LifetimeRelease.None && planned().AcquiredAt(declaration) is { } acquired)
                 {
-                    foreach(var (drop, isAwait) in Drops(local.Type, awaitable: true, []))
+                    foreach(var (drop, isAwait) in Ending(local.Type, awaitable: true))
                     {
                         yield return new ExitDrop(local.Name, drop, acquired, isAwait, declaration);
                     }
@@ -99,7 +99,7 @@ internal static partial class PurityJudge
             if(declaration.Initializer is { } initializer
                 && !Moved(nodes, moved => moved is LocalReferenceExpression reference && ReferenceEquals(reference.Local, local)))
             {
-                foreach(var (drop, isAwait) in Drops(local.Type, awaitable: true, []))
+                foreach(var (drop, isAwait) in Ending(local.Type, awaitable: true))
                 {
                     yield return new ExitDrop(local.Name, drop, initializer.Node, isAwait, declaration);
                 }
@@ -110,7 +110,7 @@ internal static partial class PurityJudge
         {
             foreach(var (value, parameter) in LentValues.Of(node))
             {
-                foreach(var (drop, isAwait) in Drops(value.Type, awaitable: false, []))
+                foreach(var (drop, isAwait) in Ending(value.Type, awaitable: false))
                 {
                     yield return new ExitDrop($"lent {parameter.Name}", drop, value.Node, isAwait);
                 }
@@ -157,7 +157,7 @@ internal static partial class PurityJudge
 
             if(released)
             {
-                foreach(var (drop, isAwait) in Drops(type, awaitable: false, []))
+                foreach(var (drop, isAwait) in Ending(type, awaitable: false))
                 {
                     yield return new ExitDrop(name, drop, at, isAwait);
                 }
@@ -238,7 +238,16 @@ internal static partial class PurityJudge
 
     private static bool DropsAtScopeExit(IMistType type)
     {
-        return DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant };
+        return UnionMembers.Of(type) is { } members
+            ? members.Any(DropsAtScopeExit)
+            : DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant };
+    }
+
+    private static IEnumerable<(Method Drop, bool IsAwait)> Ending(IMistType type, bool awaitable)
+    {
+        return UnionMembers.Of(type) is { } members
+            ? members.Where(DropsAtScopeExit).SelectMany(member => Ending(member, awaitable))
+            : Drops(type, awaitable, []);
     }
 
     public static IEnumerable<(Method Drop, bool IsAwait)> Drops(IMistType type, bool awaitable)

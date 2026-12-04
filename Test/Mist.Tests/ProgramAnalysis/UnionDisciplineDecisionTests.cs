@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -82,6 +83,21 @@ public sealed class UnionDisciplineDecisionTests
         Assert.Equal(SubstructuralDiscipline.None, OwnedTypes.DisciplineOf(Optional(open)));
         Assert.Equal(SubstructuralDiscipline.Linear, ResultTransfers.Discipline(Optional(linear)));
         Assert.Equal(SubstructuralDiscipline.None, ResultTransfers.Discipline(Optional(open)));
+    }
+
+    [Fact]
+    public void AUnionIsTrackedOrScopedAsItsMembersAre()
+    {
+        Assert.True(LocalLifetimes.IsTracked(Optional(f.Token)));
+        Assert.True(LocalLifetimes.IsTracked(new UnionType([f.Token, Text])));
+        Assert.False(LocalLifetimes.IsScoped(new UnionType([f.Token, Text])));
+        Assert.False(LocalLifetimes.IsTracked(Optional(f.Once)));
+        Assert.True(LocalLifetimes.IsScoped(Optional(f.Once)));
+        Assert.True(LocalLifetimes.IsScoped(new UnionType([f.Once, Text])));
+        Assert.True(LocalLifetimes.IsTracked(new UnionType([f.Once, f.Token])));
+        Assert.False(LocalLifetimes.IsScoped(new UnionType([f.Once, f.Token])));
+        Assert.False(LocalLifetimes.IsTracked(new UnionType([f.Shared, f.Void])));
+        Assert.False(LocalLifetimes.IsScoped(new UnionType([f.Shared, f.Void])));
     }
 
     [Fact]

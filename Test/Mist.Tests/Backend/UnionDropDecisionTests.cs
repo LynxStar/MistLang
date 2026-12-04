@@ -1,10 +1,12 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -67,14 +69,21 @@ public sealed class UnionDropDecisionTests
     [Fact]
     public void AUnionOwesAReleaseAtScopeExitWhenAMemberIsLinearOrRelevant()
     {
+        Assert.True(DropInsertion.Releases(new UnionType([f.Token, Text])));
+        Assert.True(DropInsertion.Releases(new UnionType([f.Once, f.Token])));
+        Assert.True(DropInsertion.Releases(new UnionType([f.Shared, f.Void])));
+        Assert.False(DropInsertion.Releases(new UnionType([f.Once, Text])));
+        Assert.False(DropInsertion.Releases(new UnionType([Text, f.Void])));
+    }
+
+    [Fact]
+    public void ALocalOfALinearTypeParameterOwesNoReleaseTheSyntacticFallbackWouldDecide()
+    {
         var item = new TypeParameter("T", 0, new Scope(null), null);
         item.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
 
-        Assert.True(DropInsertion.Releases(new UnionType([f.Token, Text])));
-        Assert.True(DropInsertion.Releases(new UnionType([f.Once, f.Token])));
-        Assert.True(DropInsertion.Releases(new UnionType([item, f.Void])));
-        Assert.False(DropInsertion.Releases(new UnionType([f.Once, Text])));
-        Assert.False(DropInsertion.Releases(new UnionType([Text, f.Void])));
+        Assert.False(DropInsertion.Releases(item));
+        Assert.False(DropInsertion.Releases(new UnionType([item, f.Void])));
     }
 
     [Fact]
@@ -100,7 +109,11 @@ public sealed class UnionDropDecisionTests
         holder.FieldsList.Add(slot);
         holder.MethodsList.Add(drop);
 
-        Assert.Equal([slot], DropInsertion.FieldsOwedBy(drop, holder));
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Cover(slot);
+        plan.Owe(slot);
+
+        Assert.Equal<(Field, LifetimeRelease)>([(slot, LifetimeRelease.AtExit)], DropInsertion.ReleasedFields(drop, holder, plan));
         Assert.Equal("this.Slot.Drop();", DropInsertion.FieldDrop(slot));
     }
 

@@ -12,6 +12,10 @@ internal static partial class BodyEmitter
     {
         switch(clone)
         {
+            case { } skipped when CloneDemand.IsSkipped(skipped):
+                EmitExpression(skipped.Source, writer, diagnostics);
+                break;
+
             case { CopiesOwnedFields: true } copy:
                 StructCopyEmitter.EmitExpression(copy, writer, diagnostics);
                 break;

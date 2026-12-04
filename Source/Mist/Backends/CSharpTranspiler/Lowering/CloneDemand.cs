@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
@@ -39,13 +40,16 @@ internal sealed class CloneDemand
 
     private readonly CloneDerivation clones;
 
+    private readonly Func<CloneExpression, bool?> runsClone;
+
     private readonly AbstractType? clonable;
 
     private bool copiesGenericSlots;
 
-    private CloneDemand(ProgramModelClass model)
+    private CloneDemand(ProgramModelClass model, Func<CloneExpression, bool?> runsClone)
     {
         clones = model.Clones;
+        this.runsClone = runsClone;
         clonable = model.TypesByFQN.GetValueOrDefault(WellKnownTypes.IClonable.FullyQualifiedName) as AbstractType;
         var types = SourceTypes.Of(model).OfType<ConcreteType>().ToList();
         derivable = types.Where(type => type.DerivedClone is not null && type is not StructType { IsRef: true }).ToList();
@@ -85,6 +89,9 @@ internal sealed class CloneDemand
             {
                 switch(node)
                 {
+                    case CloneExpression clone when runsClone(clone) == false:
+                        break;
+
                     case CloneExpression { CopiesOwnedFields: true } copy:
                         NeedConstruction(OwnedStructCopies.Of(copy.Type, clones));
                         break;
@@ -135,11 +142,21 @@ internal sealed class CloneDemand
         };
     }
 
-    public static IDisposable Enter(ProgramModelClass model)
+    public static IDisposable Enter(ProgramModelClass model, Func<CloneExpression, bool?>? runsClone = null)
     {
         var enclosing = active;
-        active = new CloneDemand(model);
+        active = new CloneDemand(model, runsClone ?? CheckedClone);
         return new Scope(() => active = enclosing);
+    }
+
+    public static bool IsSkipped(CloneExpression clone)
+    {
+        return (active is { } demand ? demand.runsClone(clone) : CheckedClone(clone)) == false;
+    }
+
+    private static bool? CheckedClone(CloneExpression clone)
+    {
+        return FlowGraphs.Shared.Check()?.RunsClone(clone);
     }
 
     public static CloneDerivation? Clones => active?.clones;

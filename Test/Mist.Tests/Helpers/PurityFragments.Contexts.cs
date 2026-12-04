@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -141,14 +142,16 @@ internal sealed partial class PurityFragments
 
     private IReadOnlyList<Diagnostic> OwnedReturnOfThis()
     {
-        var same = new Method("Same", box, [], Public)
+        var owned = HandBuiltModel.OwnedClass("Box");
+        var same = new Method("Same", owned, [], Public)
         {
-            DeclaringType = box,
+            DeclaringType = owned,
+            DeclaredThisTier = ThisTier.Borrowed,
             ReturnOwnership = OwnershipKind.Owned,
-            Body = HandBuiltModel.Block(new ReturnStatement(new ThisExpression(Node(37), box), box)),
+            Body = HandBuiltModel.Block(new ReturnStatement(new ThisExpression(Node(37), owned), owned)),
         };
-        box.MethodsList.Add(same);
-        return Judge(new OwnershipAnalyzer(), same);
+        owned.MethodsList.Add(same);
+        return Judge(new OwnershipCheckAnalyzer(), same);
     }
 
     private IReadOnlyList<Diagnostic> ReadonlyFieldPassedByRef()

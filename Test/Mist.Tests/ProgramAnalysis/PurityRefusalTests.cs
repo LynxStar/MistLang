@@ -24,7 +24,7 @@ public sealed class PurityRefusalTests
     [InlineData("local-method-reads-through-an-argument", "MIST0140")]
     [InlineData("local-readonly-method-writes-its-instance", "MIST0137")]
     [InlineData("local-type-member-reads-an-argument", "MIST0140")]
-    [InlineData("owned-return-of-this", "MIST0263")]
+    [InlineData("owned-return-of-this", "MIST0508")]
     [InlineData("owned-slot-answered-by-an-unowned-return", "MIST0186")]
     [InlineData("plain-func-to-pure-func", "MIST0157")]
     [InlineData("pure-abstract-member-implemented-impurely", "MIST0144")]

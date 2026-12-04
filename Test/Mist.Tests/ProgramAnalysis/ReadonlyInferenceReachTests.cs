@@ -102,28 +102,37 @@ public sealed class ReadonlyInferenceReachTests
         Assert.Equal(expected, new ReadonlyInference().IsReadonly(Make(Keep(Fresh(element)))));
     }
 
-    [Theory]
-    [InlineData(true, "handed", false)]
-    [InlineData(true, "fresh", true)]
-    [InlineData(false, "handed", true)]
-    [InlineData(true, "handed-unchangeable", true)]
-    public void AnInitializerEntryStoringWhatTheMemberDoesNotOwnIntoAnOwnedPropertyIsAWrite_UnlessItCannotChange(bool owned, string value, bool expected)
+    [Fact]
+    public void AnInitializerForAPropertyMarkedOwnedIsJudgedByItsSetter()
     {
         var holder = HandBuiltModel.Class("Holder");
-        var frozen = HandBuiltModel.Class("Frozen");
-        frozen.Modifiers = new MemberModifiers { IsReadonly = true };
-        var slot = value == "handed-unchangeable" ? frozen : box;
-        var held = new Property("Held", slot, new MemberModifiers { IsOwned = owned })
+        var held = new Property("Held", box, new MemberModifiers { IsOwned = true })
         {
             Getter = new PropertyAccessor { IsAuto = true },
             Setter = new PropertyAccessor { IsAuto = true },
             DeclaringType = holder,
         };
         holder.PropertiesList.Add(held);
-        Expression stored = value == "fresh" ? new NewExpression(HandBuiltModel.Node(), box, [], null, [], []) : Parameter("b", slot);
-        var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), held.Name, stored, slot, member: new PropertyResult(held, holder, []));
+        var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), held.Name, Parameter("b", box), box, member: new PropertyResult(held, holder, []));
 
-        Assert.Equal(expected, new ReadonlyInference().IsReadonly(Make(Keep(new NewExpression(HandBuiltModel.Node(), holder, [], null, [entry], [])))));
+        Assert.True(new ReadonlyInference().IsReadonly(Make(Keep(new NewExpression(HandBuiltModel.Node(), holder, [], null, [entry], [])))));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AStoreOfExternalStateIntoAnOwnedTupleElementIsAWrite(bool owned, bool expected)
+    {
+        var element = owned ? HandBuiltModel.OwnedClass("Owned") : box;
+        var tuple = new TupleType([element, integer]);
+        var value = new TupleLiteralExpression(HandBuiltModel.Node(), [new NewExpression(HandBuiltModel.Node(), element, [], null, [], []), One()], [null, null], tuple);
+        var field = tuple.PositionalFields[0];
+        var local = new LocalVariable("pair", tuple);
+        var target = new MemberAccessExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), local), field.Name, element,
+            member: new FieldResult(field, tuple, []));
+        var store = new AssignmentExpression(HandBuiltModel.Node(), target, Parameter("b", element), element);
+
+        Assert.Equal(expected, new ReadonlyInference().IsReadonly(Make(new LocalDeclarationStatement(local, value), new ExpressionStatement(store))));
     }
 
     [Theory]

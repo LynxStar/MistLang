@@ -125,13 +125,13 @@ internal static class LifetimeLowering
     }
 
     public static string? Declare(
-        LocalDeclarationStatement declaration, LifetimeRelease release, CSharpWriter writer, DiagnosticBag diagnostics)
+        LocalDeclarationStatement declaration, LifetimeRelease release, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows = false)
     {
         var local = declaration.Local;
 
         if(release is not LifetimeRelease.Guarded || flags is null)
         {
-            BodyEmitter.EmitStatement(declaration, writer, diagnostics);
+            BodyEmitter.EmitStatement(declaration, writer, diagnostics, awaitFollows);
             return null;
         }
 
@@ -141,7 +141,7 @@ internal static class LifetimeLowering
         }
         else
         {
-            BodyEmitter.EmitStatement(declaration, writer, diagnostics);
+            BodyEmitter.EmitStatement(declaration, writer, diagnostics, awaitFollows);
         }
 
         return Flag(local, declaration.Initializer is not null, writer);
@@ -268,6 +268,20 @@ internal static class LifetimeLowering
             using(writer.Block())
             {
                 writer.WriteLine("return slot is null ? default : System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref slot, 1);");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static System.ReadOnlySpan<T> PresentReadonlyPayload<T>(in T? slot) where T : struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("return slot.HasValue ? System.Runtime.InteropServices.MemoryMarshal.CreateReadOnlySpan(in System.Nullable.GetValueRefOrDefaultRef(in slot), 1) : default;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static System.ReadOnlySpan<T> PresentReadonlyLocation<T>(in T slot)");
+            using(writer.Block())
+            {
+                writer.WriteLine("return slot is null ? default : System.Runtime.InteropServices.MemoryMarshal.CreateReadOnlySpan(in slot, 1);");
             }
 
             writer.WriteBlankLine();

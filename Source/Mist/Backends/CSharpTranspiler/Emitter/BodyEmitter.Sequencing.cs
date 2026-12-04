@@ -62,11 +62,11 @@ internal static partial class BodyEmitter
         writer.AppendLine();
     }
 
-    internal static void EmitSequencedLocation(Expression value, string lead, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static void EmitSequencedLocation(Expression value, string lead, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly = false)
     {
-        using var hoisted = EmitHoisted(UnitHoisting.Plan(value, location: true), writer, diagnostics);
+        using var hoisted = EmitHoisted(UnitHoisting.Plan(value, location: true, readOnly: readOnly), writer, diagnostics);
         writer.Write(lead);
-        EmitLocation(value, writer, diagnostics);
+        EmitLocation(value, writer, diagnostics, readOnly);
         writer.Append(";");
         writer.AppendLine();
     }
@@ -104,8 +104,8 @@ internal static partial class BodyEmitter
             if(step.Kind == UnitHoisting.StepKind.SpillLocation)
             {
                 var location = TemporaryName();
-                writer.Write($"scoped ref {TypeNameEmitter.EmitInferable(step.Expression.Type)} {location} = ref ");
-                EmitLocation(step.Expression, writer, diagnostics);
+                writer.Write($"scoped {RefKeywords.For(true, step.ReadOnly)}{TypeNameEmitter.EmitInferable(step.Expression.Type)} {location} = ref ");
+                EmitLocation(step.Expression, writer, diagnostics, step.ReadOnly);
                 writer.Append(";");
                 writer.AppendLine();
                 hoisting.Bind(step, location);
@@ -115,7 +115,7 @@ internal static partial class BodyEmitter
             if(step.Kind is UnitHoisting.StepKind.Lower or UnitHoisting.StepKind.LowerLocation)
             {
                 if(ConditionalLowering.Emit(step.Expression, step.Valued, writer, diagnostics,
-                    location: step.Kind == UnitHoisting.StepKind.LowerLocation) is { } result)
+                    location: step.Kind == UnitHoisting.StepKind.LowerLocation, readOnly: step.ReadOnly) is { } result)
                 {
                     hoisting.Bind(step, result);
                 }

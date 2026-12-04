@@ -38,14 +38,14 @@ internal static class StructLeases
 
         if(lease is StructLease.Location or StructLease.ReadonlyLocation)
         {
-            if(asynchronous)
-            {
-                return StructLease.AsyncLocation;
-            }
-
             if(!addressable)
             {
                 return StructLease.NonAddressable;
+            }
+
+            if(asynchronous)
+            {
+                return StructLease.AsyncLocation;
             }
         }
 

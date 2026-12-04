@@ -26,7 +26,12 @@ internal static class StructReceivers
 
     public static ThisTier Level(Method method)
     {
-        return (stipulated ?? FlowGraphs.Shared.Check()?.Signatures)?.Of(method).Level ?? ThisTier.None;
+        return Signature(method).Level;
+    }
+
+    private static MemberSignature Signature(Method method)
+    {
+        return (stipulated ?? FlowGraphs.Shared.Check()?.Signatures)?.Of(method) ?? MemberSignature.Nothing;
     }
 
     public static string? LocalPassing(Method? function, IMistType? enclosing)
@@ -36,7 +41,9 @@ internal static class StructReceivers
             return null;
         }
 
-        return enclosing is StructType { IsReadonly: true } || Level(function) < ThisTier.Borrowed ? "in" : "ref";
+        var signature = Signature(function);
+        var readonlyReceiver = signature.Level == ThisTier.None ? signature.Readonly : signature.Level < ThisTier.Borrowed;
+        return enclosing is StructType { IsReadonly: true } || readonlyReceiver ? "in" : "ref";
     }
 
     public static IDisposable Enter(Signatures signatures)

@@ -160,7 +160,7 @@ public sealed class OwnershipRefusalTests
         Expression made = creation == "literal"
             ? new ArrayLiteralExpression(HandBuiltModel.Node(37), type, [LifetimeFragments.Ref(source)], array)
             : new ArrayCreationExpression(HandBuiltModel.Node(37), type, HandBuiltModel.Literal(f.Int32, 1), array);
-        var diagnostics = f.Model.Analyze(new DisciplineAnalyzer(), HandBuiltModel.Block(LifetimeFragments.Declare(source, LifetimeFragments.Fresh(type)), LifetimeFragments.Run(made)));
+        var diagnostics = f.Model.Analyze(new OwnedTypeArgumentAnalyzer(), HandBuiltModel.Block(LifetimeFragments.Declare(source, LifetimeFragments.Fresh(type)), LifetimeFragments.Run(made)));
 
         if(!refused)
         {

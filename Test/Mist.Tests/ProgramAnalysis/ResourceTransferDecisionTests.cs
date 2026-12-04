@@ -48,33 +48,6 @@ public sealed class ResourceTransferDecisionTests
         Assert.Equal(expected, OwnershipAnalyzer.Tracked(f.Local("value", f.DisciplinedValue(shape, discipline), ownership)));
     }
 
-    public static TheoryData<string, SubstructuralDiscipline> ArrayElementCases
-    {
-        get
-        {
-            var cases = new TheoryData<string, SubstructuralDiscipline>();
-            foreach(var shape in new[] { "struct", "ref-struct", "constructed-struct", "class", "type-parameter" })
-            {
-                foreach(var discipline in Enum.GetValues<SubstructuralDiscipline>())
-                {
-                    cases.Add(shape, discipline);
-                }
-            }
-
-            return cases;
-        }
-    }
-
-    [Theory]
-    [MemberData(nameof(ArrayElementCases))]
-    public void AnArrayRefusesOnlyLinearAndAffineElementsThatAreNotRefStructs(string shape, SubstructuralDiscipline discipline)
-    {
-        var element = shape == "type-parameter" ? Constrained(discipline) : f.DisciplinedValue(shape, discipline);
-        var refused = discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine && shape != "ref-struct";
-
-        Assert.Equal(refused ? discipline : null, DisciplineAnalyzer.ArrayRefuses(element));
-    }
-
     [Fact]
     public void OnlyACallThatCanFailToBeginLeavesItsArgumentsWithTheCaller()
     {
@@ -222,24 +195,5 @@ public sealed class ResourceTransferDecisionTests
 
         Assert.False(LocalLifetimes.IsTracked(ticket));
         Assert.True(LocalLifetimes.IsTracked(f.Holder));
-    }
-
-    private static TypeParameter Constrained(SubstructuralDiscipline discipline)
-    {
-        var parameter = new TypeParameter("T", 0, new Scope(null), null);
-        TypeParameterConstraintKind? kind = discipline switch
-        {
-            SubstructuralDiscipline.Linear => TypeParameterConstraintKind.Linear,
-            SubstructuralDiscipline.Affine => TypeParameterConstraintKind.Affine,
-            SubstructuralDiscipline.Relevant => TypeParameterConstraintKind.Relevant,
-            _ => null,
-        };
-
-        if(kind is { } constraint)
-        {
-            parameter.ConstraintsList.Add(new KeywordConstraint(constraint));
-        }
-
-        return parameter;
     }
 }

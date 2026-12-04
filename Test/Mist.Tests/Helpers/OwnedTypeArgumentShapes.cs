@@ -130,6 +130,7 @@ internal sealed class OwnedTypeArgumentShapes
             "error" => ErrorType.Instance,
             "array" => ArrayOf(Int32),
             "spread-of-engine" => new SpreadType(Engine),
+            "spread-of-token" => new SpreadType(Token),
             "spread-of-list" => new SpreadType(ListOf(Int32)),
             "optional-pending" => new UnionType([new ConstructedType(ValueTaskParameter.DeclaringType!, [ShelfParameter]), Void]),
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),

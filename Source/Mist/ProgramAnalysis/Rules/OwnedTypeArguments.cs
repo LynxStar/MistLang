@@ -57,6 +57,11 @@ internal static class OwnedTypeArguments
             return Element(spread.Operand, position, clones);
         }
 
+        if(position == ElementPosition.ArrayElement && RefStructs.Is(element))
+        {
+            return null;
+        }
+
         var held = OwnedTypes.DisciplineOf(element);
 
         if(position == ElementPosition.ArrayElement && held is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine)

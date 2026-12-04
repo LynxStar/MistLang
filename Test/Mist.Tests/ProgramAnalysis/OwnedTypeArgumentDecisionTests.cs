@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -198,10 +199,39 @@ public sealed class OwnedTypeArgumentDecisionTests
     [InlineData("ordinary-class", "StackElement", null)]
     [InlineData("ordinary-class", "FunctionParameter", null)]
     [InlineData("alias-placeholder", "ArrayElement", null)]
+    [InlineData("spread-of-engine", "FunctionParameter", "MIST0538")]
+    [InlineData("spread-of-token", "ArrayElement", "MIST0458")]
     public void AnOrdinaryContainerRefusesAnOwnedValueElement(string element, string written, string? expected)
     {
         var position = Enum.Parse<ElementPosition>(written);
         Assert.Equal(expected, OwnedTypeArguments.Element(s.Of(element), position, s.Clones)?.Descriptor.Number.Value);
+    }
+
+    public static TheoryData<string, SubstructuralDiscipline> ArrayElementCases
+    {
+        get
+        {
+            var cases = new TheoryData<string, SubstructuralDiscipline>();
+            foreach(var shape in new[] { "struct", "ref-struct", "constructed-struct", "class", "type-parameter" })
+            {
+                foreach(var discipline in Enum.GetValues<SubstructuralDiscipline>())
+                {
+                    cases.Add(shape, discipline);
+                }
+            }
+
+            return cases;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(ArrayElementCases))]
+    public void AnArrayRefusesOnlyLinearAndAffineElementsThatAreNotRefStructs(string shape, SubstructuralDiscipline discipline)
+    {
+        var element = shape == "type-parameter" ? Constrained(discipline) : new LifetimeFragments().DisciplinedValue(shape, discipline);
+        var refused = discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine && shape != "ref-struct";
+
+        Assert.Equal(refused ? "MIST0458" : null, OwnedTypeArguments.Element(element, ElementPosition.ArrayElement, new CloneDerivation([]))?.Descriptor.Number.Value);
     }
 
     [Theory]
@@ -460,6 +490,25 @@ public sealed class OwnedTypeArgumentDecisionTests
     private TypeArgumentRefusal? Slot(TypeParameter parameter, IMistType argument)
     {
         return OwnedTypeArguments.Slot(new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty), argument, s.Clones);
+    }
+
+    private static TypeParameter Constrained(SubstructuralDiscipline discipline)
+    {
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        TypeParameterConstraintKind? kind = discipline switch
+        {
+            SubstructuralDiscipline.Linear => TypeParameterConstraintKind.Linear,
+            SubstructuralDiscipline.Affine => TypeParameterConstraintKind.Affine,
+            SubstructuralDiscipline.Relevant => TypeParameterConstraintKind.Relevant,
+            _ => null,
+        };
+
+        if(kind is { } constraint)
+        {
+            parameter.ConstraintsList.Add(new KeywordConstraint(constraint));
+        }
+
+        return parameter;
     }
 
     private static TypeArgumentClosing Closing(IHasTypeParameters definition, IMistType argument)

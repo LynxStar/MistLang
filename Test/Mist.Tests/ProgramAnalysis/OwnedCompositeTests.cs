@@ -83,6 +83,30 @@ public sealed class OwnedCompositeTests
     }
 
     [Fact]
+    public void DistinctCompositesReachedAtOneInstantiationAreEachJudgedOnce()
+    {
+        var secondBuilder = fragment.Class("OtherBuilder");
+        var carrier = fragment.Alias("Carrier", builder);
+        var parameter = DeclarationFragments.Parameter(carrier, carrier.Scope, "T");
+        carrier.AliasedType = new FunctionType(
+            [new UnionType([parameter, builder]), new UnionType([parameter, secondBuilder])], builder, isPure: false);
+        var registry = fragment.Built.Model.ConstructorConstraintClosures;
+        registry.RecordType(carrier, [engine], HandBuiltModel.Node(42));
+        registry.RecordType(carrier, [engine], HandBuiltModel.Node(37));
+
+        var diagnostics = fragment.Run(new OwnedCompositeAnalyzer());
+
+        Assert.Equal(2, diagnostics.Count);
+        Assert.All(diagnostics, diagnostic =>
+        {
+            Assert.Equal("MIST0532", diagnostic.Number.Value);
+            Assert.Equal(38, diagnostic.Position().Start.Column);
+        });
+        Assert.Contains(diagnostics, diagnostic => diagnostic.Message.Contains("'Builder'", StringComparison.Ordinal));
+        Assert.Contains(diagnostics, diagnostic => diagnostic.Message.Contains("'OtherBuilder'", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void AnOrdinaryCompositeIsAdmitted()
     {
         IMistType plain = fragment.Class("Plain");

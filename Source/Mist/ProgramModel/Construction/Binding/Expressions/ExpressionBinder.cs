@@ -134,7 +134,7 @@ internal static class ExpressionBinder
             TargetTypedNewExpressionNoArgsPrimaryNode initializerOnly => BindTargetTypedNew(
                 initializerOnly, null, initializerOnly.Initializer, ctx, context),
             FieldKeywordExpressionPrimaryNode fieldKeyword => BindFieldKeyword(fieldKeyword, ctx, context),
-            DefaultExpressionPrimaryNode named => BindDefault(named, context.Resolver.Resolve(named.Type, ctx.Scope), ctx, context),
+            DefaultExpressionPrimaryNode named => new DefaultExpression(named, context.Resolver.Resolve(named.Type, ctx.Scope)),
             DefaultLiteralExpressionPrimaryNode bare => BindBareDefault(bare, ctx, context),
 
             TypeLiteralExpressionPrimaryNode typeLiteral => BindTypeLiteral(typeLiteral, ctx, context),
@@ -198,13 +198,7 @@ internal static class ExpressionBinder
             return new ErrorExpression(node);
         }
 
-        return BindDefault(node, target, ctx, context);
-    }
-
-    private static DefaultExpression BindDefault(Storm.Runtime.SyntaxNode node, IMistType type, BindingContext ctx, BuilderContext context)
-    {
-        context.ProgramModel.ConstructorConstraintClosures.RecordDefaultUse(type, node, ctx.Scope);
-        return new DefaultExpression(node, type);
+        return new DefaultExpression(node, target);
     }
 
     private static Expression BindFieldKeyword(FieldKeywordExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
@@ -437,29 +431,6 @@ internal static class ExpressionBinder
         var settled = choice.FailureExpression is not null
             ? arguments
             : ArgumentBinder.Settle(arguments, choice.Selected?.ParametersList, choice.Substitution, ctx, context);
-
-        if(choice.FailureExpression is null)
-        {
-            var registry = context.ProgramModel.ConstructorConstraintClosures;
-            registry.RecordMember(choice.Selected?.Scope, choice.Substitution, node, ctx.Scope);
-
-            if(type is TypeParameter parameter)
-            {
-                registry.RecordParameterConstruction(parameter, settled.Select(argument => argument.Type).ToList(), node, ctx.Scope);
-            }
-            else if(node is not ThisChainConstructorChainNode && ConstructionTarget(type) is ConcreteType definition)
-            {
-                var substitution = TypeSubstitution.ForReceiver(type as ConstructedType);
-                if(choice.Selected is null)
-                {
-                    registry.RecordDefaultConstruction(definition, substitution, node, ctx.Scope);
-                }
-                else
-                {
-                    registry.RecordConstructionInitializers(definition, substitution, node, ctx.Scope);
-                }
-            }
-        }
 
         return (settled, choice);
     }

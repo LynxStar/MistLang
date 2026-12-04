@@ -1,5 +1,4 @@
 using Mist.Generated;
-using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -22,9 +21,9 @@ public sealed class ConstructionClosingContainmentDecisionTests
     [InlineData("initializer", true)]
     [InlineData("default", true)]
     [InlineData("default-storage", true)]
-    [InlineData("unselected-overload", false)]
+    [InlineData("unselected-overload", true)]
     [InlineData("ordinary-argument", false)]
-    public void AClosedConstructionJudgesStorageInTheReachedDeclarationScopes(string kind, bool refused)
+    public void AClosedTypeJudgesEveryDeclarationScope(string kind, bool refused)
     {
         var cell = HandBuiltModel.Class("Cell<>");
         var stored = DeclarationFragments.Parameter(cell, cell.Scope, "T");
@@ -71,26 +70,22 @@ public sealed class ConstructionClosingContainmentDecisionTests
         var use = new TypeClosing(cell, [parameter], null, HandBuiltModel.Node(20), new BodyScope(target));
         var factory = DeclarationFragments.Method(HandBuiltModel.Class("Factories"), "Make", outer);
         var product = DeclarationFragments.Parameter(factory, factory.Scope!, "Product");
-        var dependency = new ConstructionDependency(product, signature, signature, HandBuiltModel.Node(30), new BodyScope(factory.Scope!));
         var resource = HandBuiltModel.Class("Resource");
         resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
         IMistType argument = kind == "ordinary-argument" ? integer : resource;
         var at = HandBuiltModel.Node(40);
         IMistType constructed = new ConstructedType(outer, [argument]);
-        var dependencies = new List<ConstructionDependency> { dependency };
         if(kind == "default-storage")
         {
             var holder = HandBuiltModel.Class("Holder<>");
             var slot = DeclarationFragments.Parameter(holder, holder.Scope, "T");
-            slot.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Default));
             holder.FieldsList.Add(new Field("Value", slot, OwnershipKind.Unrestricted, default) { DeclaringType = holder });
-            dependencies.Add(new ConstructionDependency(slot, null, null, HandBuiltModel.Node(25), holder.DefaultInitializers));
             constructed = new ConstructedType(holder, [constructed]);
         }
 
         var closing = new MemberClosing(factory.Scope!, TypeSubstitution.ForParameters([product], [constructed]), at);
 
-        var findings = ClosedContainment.FindViolations([use], new TypeInterner(), [closing], dependencies);
+        var findings = ClosingFragments.FindViolations([use], new TypeInterner(), [closing]);
 
         if(!refused)
         {

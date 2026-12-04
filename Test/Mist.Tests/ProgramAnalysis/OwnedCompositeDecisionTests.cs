@@ -154,8 +154,8 @@ public sealed class OwnedCompositeDecisionTests
         var argument = owned ? (IMistType)engine : int32;
         var call = new MemberClosing(method.Scope, TypeSubstitution.ForMethod(method, [argument]), at);
 
-        var refusals = OwnedFieldTypes.ClosedCompositeRefusals(
-            [new ScopedTypeUse(closing.Resolve(interner)!, origin, closing.BoundIn)], [call], interner, Clones);
+        var refusals = Refusals(
+            [new TypeUse(closing.Resolve(interner)!, origin, closing.BoundIn)], [call], interner, Clones);
 
         if(!owned)
         {
@@ -177,11 +177,11 @@ public sealed class OwnedCompositeDecisionTests
         var program = HandBuiltModel.Class("Program");
         var method = DeclarationFragments.Method(program, "Inspect", nothing);
         var parameter = DeclarationFragments.Parameter(method, method.Scope, "T");
-        var use = new ScopedTypeUse(new TupleType([parameter, stringBuilder]), HandBuiltModel.Node(20), new BodyScope(method.Scope));
+        var use = new TypeUse(new TupleType([parameter, stringBuilder]), HandBuiltModel.Node(20), new BodyScope(method.Scope));
         var at = HandBuiltModel.Node(30);
         var call = new MemberClosing(method.Scope, TypeSubstitution.ForMethod(method, [owned ? engine : int32]), at);
 
-        var refusals = OwnedFieldTypes.ClosedCompositeRefusals([use], [call], new TypeInterner(), Clones);
+        var refusals = Refusals([use], [call], new TypeInterner(), Clones);
 
         if(!owned)
         {
@@ -196,31 +196,30 @@ public sealed class OwnedCompositeDecisionTests
         Assert.Same(stringBuilder, refusal.Member);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void APartialClosingWaitsForAnOpenMemberAndStillJudgesAChangedComposite(bool hasOrdinaryMember)
+    [Fact]
+    public void APartialClosingDefersTheCompositeUntilItsLastArgumentCloses()
     {
         var program = HandBuiltModel.Class("Program");
         var method = DeclarationFragments.Method(program, "Inspect", nothing);
         var first = DeclarationFragments.Parameter(method, method.Scope, "T");
         var second = DeclarationFragments.Parameter(method, method.Scope, "U");
-        var type = new UnionType(hasOrdinaryMember ? [first, second, stringBuilder] : [first, second]);
+        var type = new UnionType([first, second, stringBuilder]);
+        var partial = new MemberClosing(method.Scope, TypeSubstitution.ForMethod(method, [engine]), HandBuiltModel.Node(10));
         var at = HandBuiltModel.Node(30);
-        var call = new MemberClosing(method.Scope, TypeSubstitution.ForMethod(method, [engine]), at);
+        var closed = new MemberClosing(method.Scope, TypeSubstitution.ForMethod(method, [engine, nothing]), at);
+        var use = new TypeUse(type, HandBuiltModel.Node(20), method.Scope);
 
-        var refusals = OwnedFieldTypes.ClosedCompositeRefusals(
-            [new ScopedTypeUse(type, HandBuiltModel.Node(), method.Scope)], [call], new TypeInterner(), Clones);
+        var (node, refusal) = Assert.Single(Refusals([use], [partial, closed], new TypeInterner(), Clones));
 
-        if(!hasOrdinaryMember)
-        {
-            Assert.Empty(refusals);
-            return;
-        }
-
-        var (node, refusal) = Assert.Single(refusals);
         Assert.Same(at, node);
         Assert.Same(stringBuilder, refusal.Member);
+    }
+
+    private static IEnumerable<(Storm.Runtime.SyntaxNode Node, OwnedFieldTypes.CompositeMember Refusal)> Refusals(
+        IReadOnlyList<TypeUse> types, IEnumerable<MemberClosing> calls, TypeInterner interner, CloneDerivation clones)
+    {
+        var uses = types.Cast<ClosingUse>().Concat(calls.Select(call => new CallableUse(call))).ToList();
+        return OwnedFieldTypes.ClosedCompositeRefusals(new DeclarationClosings(new ClosingDependencies(uses), interner).Reach(uses), clones);
     }
 
     private IMistType Other(string shape)

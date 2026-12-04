@@ -34,11 +34,6 @@ internal static class OwnedFieldTypes
 
     public static CompositeMember? CompositeRefusal(CompositeKind kind, IReadOnlyList<IMistType> parts, CloneDerivation clones)
     {
-        return CompositeRefusal(kind, parts, clones, deferOpen: false);
-    }
-
-    private static CompositeMember? CompositeRefusal(CompositeKind kind, IReadOnlyList<IMistType> parts, CloneDerivation clones, bool deferOpen)
-    {
         if(parts.FirstOrDefault(part => OwnedTypes.IsOwnedValue(part, clones)) is not { } owned)
         {
             return null;
@@ -46,7 +41,7 @@ internal static class OwnedFieldTypes
 
         foreach(var part in parts.Where(part => !ReferenceEquals(part, owned)))
         {
-            if(Refusal(part, clones, deferOpen) is var (member, predicate))
+            if(Refusal(part, clones) is var (member, predicate))
             {
                 return new CompositeMember(kind, owned, member, predicate);
             }
@@ -57,14 +52,9 @@ internal static class OwnedFieldTypes
 
     public static CompositeMember? CompositeRefusal(IMistType type, CloneDerivation clones)
     {
-        return CompositeRefusal(type, clones, deferOpen: false);
-    }
-
-    private static CompositeMember? CompositeRefusal(IMistType type, CloneDerivation clones, bool deferOpen)
-    {
         var unwrapped = OwnedTypes.Unwrapped(type);
         var parts = Parts(unwrapped);
-        if(parts is not null && CompositeRefusal(unwrapped is UnionType ? CompositeKind.Union : CompositeKind.Tuple, parts, clones, deferOpen) is { } refusal)
+        if(parts is not null && CompositeRefusal(unwrapped is UnionType ? CompositeKind.Union : CompositeKind.Tuple, parts, clones) is { } refusal)
         {
             return refusal;
         }
@@ -76,7 +66,7 @@ internal static class OwnedFieldTypes
             IFunctionType function => function.ParameterTypes.Append(function.ReturnType),
             _ => parts ?? [],
         };
-        return nested.Select(part => CompositeRefusal(part, clones, deferOpen)).FirstOrDefault(found => found is not null);
+        return nested.Select(part => CompositeRefusal(part, clones)).FirstOrDefault(found => found is not null);
     }
 
     public static CompositeMember? CompositeRefusal(TypeClosing closing, CloneDerivation clones, TypeInterner? interner)
@@ -85,19 +75,19 @@ internal static class OwnedFieldTypes
     }
 
     public static IEnumerable<(SyntaxNode Node, CompositeMember Refusal)> ClosedCompositeRefusals(
-        IReadOnlyList<ScopedTypeUse> types, IEnumerable<MemberClosing> closings, TypeInterner interner, CloneDerivation clones,
-        IReadOnlyList<ConstructionDependency>? constructionDependencies = null)
+        IEnumerable<ClosedTypeUse> types, CloneDerivation clones)
     {
-        foreach(var use in MemberTypeClosings.Expand(types, closings, interner, constructionDependencies ?? []))
+        foreach(var use in types)
         {
-            if(CompositeRefusal(use.Type, clones, deferOpen: true) is { } refusal)
+            if(use.CheckComposite && Parts(use.Type) is { } parts
+                && CompositeRefusal(use.Type is UnionType ? CompositeKind.Union : CompositeKind.Tuple, parts, clones) is { } refusal)
             {
                 yield return (use.Node, refusal);
             }
         }
     }
 
-    private static (IMistType Member, string Predicate)? Refusal(IMistType type, CloneDerivation clones, bool deferOpen = false)
+    private static (IMistType Member, string Predicate)? Refusal(IMistType type, CloneDerivation clones)
     {
         if(OwnedTypes.Holdable(type, clones))
         {
@@ -108,17 +98,16 @@ internal static class OwnedFieldTypes
 
         if(unwrapped is SpreadType spread)
         {
-            return Refusal(spread.Operand, clones, deferOpen);
+            return Refusal(spread.Operand, clones);
         }
 
         if(Parts(unwrapped) is { } parts)
         {
-            return parts.Select(part => Refusal(part, clones, deferOpen)).FirstOrDefault(found => found is not null);
+            return parts.Select(part => Refusal(part, clones)).FirstOrDefault(found => found is not null);
         }
 
         return unwrapped switch
         {
-            TypeParameter when deferOpen => null,
             TypeParameter => (type, "is a type parameter not constrained 'owned', 'linear' or 'affine'"),
             ConstructedType { Definition.FullyQualifiedName: var name } when name == WellKnownTypes.Array.FullyQualifiedName
                 => (type, "is an array, an ordinary type"),

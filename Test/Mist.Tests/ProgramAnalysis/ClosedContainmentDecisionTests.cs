@@ -28,7 +28,7 @@ public sealed class ClosedContainmentDecisionTests
         argument.Modifiers = new MemberModifiers { Discipline = held };
         var closed = new ConstructedType(box, [argument]);
 
-        var violations = ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null);
+        var violations = ClosingFragments.Violations(closed);
 
         if(!refused)
         {
@@ -58,7 +58,7 @@ public sealed class ClosedContainmentDecisionTests
         argument.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
         var closed = new ConstructedType(box, [argument]);
 
-        var violation = Assert.Single(ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null));
+        var violation = Assert.Single(ClosingFragments.Violations(closed));
 
         Assert.Equal("Resource", violation.Slot);
         var closedArgument = Assert.Single(violation.Container.TypeArguments);
@@ -94,7 +94,7 @@ public sealed class ClosedContainmentDecisionTests
         argument.Modifiers = new MemberModifiers { Discipline = held };
         var closed = new ConstructedType(box, [argument]);
 
-        var violations = ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null);
+        var violations = ClosingFragments.Violations(closed);
         if(!refused)
         {
             Assert.Empty(violations);
@@ -117,7 +117,7 @@ public sealed class ClosedContainmentDecisionTests
         AddProperty(box, "Stored", new UnionType([parameter, resource]), automatic: true, isStatic: false);
         var closed = new ConstructedType(box, [HandBuiltModel.Struct("Int32")]);
 
-        Assert.Empty(ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null));
+        Assert.Empty(ClosingFragments.Violations(closed));
     }
 
     [Theory]
@@ -137,7 +137,7 @@ public sealed class ClosedContainmentDecisionTests
         argument.Modifiers = new MemberModifiers { Discipline = held };
         var closed = new ConstructedType(box, [argument]);
 
-        var violations = ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null);
+        var violations = ClosingFragments.Violations(closed);
 
         if(held == SubstructuralDiscipline.None)
         {
@@ -176,7 +176,7 @@ public sealed class ClosedContainmentDecisionTests
         argument.Modifiers = new MemberModifiers { Discipline = held };
         var closed = new ConstructedType(box, [argument]);
 
-        var violations = ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null);
+        var violations = ClosingFragments.Violations(closed);
 
         if(held == SubstructuralDiscipline.None)
         {
@@ -211,7 +211,7 @@ public sealed class ClosedContainmentDecisionTests
         resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
         var closed = new ConstructedType(box, [resource]);
 
-        var violation = Assert.Single(ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null));
+        var violation = Assert.Single(ClosingFragments.Violations(closed));
 
         Assert.Same(cell, violation.Container.Definition);
         Assert.Equal("Value", violation.Slot);
@@ -234,7 +234,7 @@ public sealed class ClosedContainmentDecisionTests
         resource.Modifiers = new MemberModifiers { Discipline = discipline };
         var closed = new ConstructedType(box, [resource]);
 
-        var violations = ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null);
+        var violations = ClosingFragments.Violations(closed);
         if(discipline == SubstructuralDiscipline.None)
         {
             Assert.Empty(violations);
@@ -268,7 +268,7 @@ public sealed class ClosedContainmentDecisionTests
         resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
         var closed = new ConstructedType(next, [resource]);
 
-        var violation = Assert.Single(ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null));
+        var violation = Assert.Single(ClosingFragments.Violations(closed));
 
         Assert.Same(terminal, violation.Container.Definition);
         Assert.Same(resource, Assert.Single(violation.Container.TypeArguments));
@@ -305,7 +305,7 @@ public sealed class ClosedContainmentDecisionTests
         argument.Modifiers = new MemberModifiers { Discipline = discipline };
         var firstLink = new ConstructedType(next, [argument, HandBuiltModel.Struct("Int32")]);
         var closed = new ConstructedType(holder, [firstLink]);
-        var violations = ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null);
+        var violations = ClosingFragments.Violations(closed);
 
         if(discipline == SubstructuralDiscipline.None)
         {
@@ -334,7 +334,7 @@ public sealed class ClosedContainmentDecisionTests
             closed = new ConstructedType(box, [closed]);
         }
 
-        var violation = Assert.Single(ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null));
+        var violation = Assert.Single(ClosingFragments.Violations(closed));
 
         Assert.Same(terminal, violation.Container);
         Assert.Equal("Value", violation.Slot);
@@ -353,7 +353,7 @@ public sealed class ClosedContainmentDecisionTests
         AddStorage(node, "Next", new ConstructedType(node, [argument]), property: false);
         var closed = new ConstructedType(node, [HandBuiltModel.Struct("Int32")]);
 
-        Assert.Empty(ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null));
+        Assert.Empty(ClosingFragments.Violations(closed));
     }
 
     [Theory]
@@ -441,7 +441,7 @@ public sealed class ClosedContainmentDecisionTests
         var terminal = new ConstructedType(carrier, [ordinary, argument]);
         var closed = new ConstructedType(grow, [parked, parked, terminal]);
 
-        var violations = ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null).ToList();
+        var violations = ClosingFragments.Violations(closed).ToList();
         if(discipline == SubstructuralDiscipline.None)
         {
             Assert.Empty(violations);
@@ -473,7 +473,7 @@ public sealed class ClosedContainmentDecisionTests
         var node = HandBuiltModel.Node();
         var closing = new TypeClosing(plain, [], enclosing, node, BoundIn: null);
 
-        var findings = ClosedContainment.FindViolations([closing], interner);
+        var findings = ClosingFragments.FindViolations([closing], interner);
 
         if(discipline == SubstructuralDiscipline.None)
         {
@@ -514,7 +514,7 @@ public sealed class ClosedContainmentDecisionTests
             new(inner, [ownArgument], first, HandBuiltModel.Node(), BoundIn: null),
         ];
 
-        var findings = ClosedContainment.FindViolations(closings, interner);
+        var findings = ClosingFragments.FindViolations(closings, interner);
 
         Assert.Collection(findings, finding =>
         {
@@ -545,7 +545,7 @@ public sealed class ClosedContainmentDecisionTests
         var at = HandBuiltModel.Node();
         var call = Call(parameter, argument, at);
 
-        var findings = ClosedContainment.FindViolations([use], new TypeInterner(), [call]);
+        var findings = ClosingFragments.FindViolations([use], new TypeInterner(), [call]);
 
         if(discipline == SubstructuralDiscipline.None)
         {
@@ -578,7 +578,7 @@ public sealed class ClosedContainmentDecisionTests
             Call(forwarded, resource, at),
         ];
 
-        var finding = Assert.Single(ClosedContainment.FindViolations([use], new TypeInterner(), calls));
+        var finding = Assert.Single(ClosingFragments.FindViolations([use], new TypeInterner(), calls));
 
         Assert.Same(at, finding.Node);
         Assert.Same(resource, Assert.Single(finding.Violation.Container.TypeArguments));
@@ -603,7 +603,7 @@ public sealed class ClosedContainmentDecisionTests
             new(method.Scope, TypeSubstitution.ForMethod(method, [plain, plain, resource]), at),
         ];
 
-        var finding = Assert.Single(ClosedContainment.FindViolations([use], new TypeInterner(), calls));
+        var finding = Assert.Single(ClosingFragments.FindViolations([use], new TypeInterner(), calls));
 
         Assert.Same(at, finding.Node);
         Assert.Same(resource, Assert.Single(finding.Violation.Container.TypeArguments));
@@ -625,7 +625,7 @@ public sealed class ClosedContainmentDecisionTests
             Call(parameter, plain, HandBuiltModel.Node()),
         ];
 
-        Assert.Empty(ClosedContainment.FindViolations([use], new TypeInterner(), calls));
+        Assert.Empty(ClosingFragments.FindViolations([use], new TypeInterner(), calls));
     }
 
     private static ClassType Cell()
@@ -658,7 +658,7 @@ public sealed class ClosedContainmentDecisionTests
         AddStorage(node, "Value", first, property: false);
         var closed = new ConstructedType(node, [firstArgument, secondArgument, thirdArgument]);
 
-        return ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null);
+        return ClosingFragments.Violations(closed);
     }
 
     private static void AddStorage(ConcreteType owner, string name, IMistType type, bool property)

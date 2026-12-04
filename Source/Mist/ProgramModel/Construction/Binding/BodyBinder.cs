@@ -2,7 +2,6 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -48,10 +47,6 @@ internal static class BodyBinder
         {
             BindChainArguments(constructor, chain, bodyScope, context);
         }
-        else if(method is Constructor { ChainKind: ConstructorChainKind.None, Modifiers.IsStatic: false, DeclaringType: ConcreteType derived })
-        {
-            RecordImplicitBase(derived, method.DeclarationNode ?? method.Body!.Node, bodyScope, context, usesDefault: false);
-        }
 
         // An async method's body returns the RESULT, not the task its signature advertises, so the
         // transform MethodBuilder applied is undone for the body's own target type.
@@ -71,32 +66,6 @@ internal static class BodyBinder
                 AssignedLocals = OperandFacts.AssignedNames(method.Body!.Node),
             },
             context);
-    }
-
-    internal static void RecordImplicitBase(ConcreteType derived, Storm.Runtime.SyntaxNode node, Scope scope, BuilderContext context, bool usesDefault)
-    {
-        if(derived.BaseType is not { } baseType)
-        {
-            return;
-        }
-
-        var target = usesDefault && Defaultability.IsDefaultable(derived) && Defaultability.DeclarationOf(baseType) is { } defaulted
-            ? defaulted
-            : ImplicitConstructorSelection.Of(derived);
-        var closing = TypeSubstitution.ForReceiver(baseType as ConstructedType);
-        var registry = context.ProgramModel.ConstructorConstraintClosures;
-
-        switch(target)
-        {
-            case Constructor { DeclaringType: ConcreteType declaration } constructor:
-                registry.RecordMember(constructor.Scope, closing, node, scope);
-                registry.RecordConstructionInitializers(declaration, closing, node, scope);
-                break;
-
-            case ConcreteType declaration:
-                registry.RecordDefaultConstruction(declaration, closing, node, scope);
-                break;
-        }
     }
 
     private static void BindChainArguments(Constructor constructor, ConstructorChainNode chain, BodyScope scope, BuilderContext context)

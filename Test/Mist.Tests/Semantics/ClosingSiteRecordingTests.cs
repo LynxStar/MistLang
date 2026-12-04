@@ -12,7 +12,6 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
@@ -258,11 +257,11 @@ public sealed class ClosingSiteRecordingTests
     }
 
     [Fact]
-    public void AConstructionRecordsTheSelectedConstructorAndItsReceiver()
+    public void AConstructionRecordsItsTypeAndRetainsTheSelectedConstructor()
     {
         var f = new BindingFragments();
         var owner = HandBuiltModel.Class("Outer<>");
-        var parameter = DeclarationFragments.Parameter(owner, owner.Scope, "T");
+        _ = DeclarationFragments.Parameter(owner, owner.Scope, "T");
         var constructor = new Constructor("Outer", owner, [], DeclarationFragments.Public)
         {
             DeclaringType = owner,
@@ -274,25 +273,20 @@ public sealed class ClosingSiteRecordingTests
         node.Type = BindingFragments.Name("Outer");
         node.TypeArgs = BindingFragments.TypeArguments("Int32");
 
-        _ = f.Bind(node);
+        var bound = Assert.IsType<NewExpression>(f.Bind(node));
 
         var registry = f.Built.Model.ConstructorConstraintClosures;
         var type = Assert.Single(registry.TypeClosings);
         Assert.Same(owner, type.Definition);
-        var closing = Assert.Single(registry.MemberClosings);
-        Assert.Same(constructor.Scope, closing.Target);
-        Assert.Same(node, closing.Node);
-        Assert.Same(f.Built.Type("Int32"), closing.Substitution.Bindings[parameter]);
+        Assert.Same(node, type.Node);
+        Assert.Same(f.Built.Type("Int32"), Assert.Single(type.Arguments));
+        Assert.Same(constructor, bound.Constructor);
     }
 
     [Theory]
-    [InlineData("implicit", false)]
-    [InlineData("explicit", false)]
-    [InlineData("default", false)]
-    [InlineData("implicit", true)]
-    [InlineData("explicit", true)]
-    [InlineData("default", true)]
-    public void AConstructionClosesTheScopeContainingItsInitializerDependencies(string construction, bool defaultBlock)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnInitializerRecordsItsOpenTypeInTheDeclaringScope(bool defaultBlock)
     {
         var f = new BindingFragments();
         var cell = HandBuiltModel.Class("Cell<>");
@@ -320,50 +314,11 @@ public sealed class ClosingSiteRecordingTests
 
         MemberBinder.BindAll([owner], f.Builder);
 
-        if(construction == "explicit")
-        {
-            owner.ConstructorsList.Add(new Constructor("Outer", owner, [], DeclarationFragments.Public)
-            {
-                DeclaringType = owner,
-                Scope = new MethodScope(owner.Scope),
-            });
-        }
-
-        PrimaryNode node;
-        if(construction == "default")
-        {
-            var expression = BindingFragments.At<DefaultExpressionPrimaryNode>();
-            expression.Type = new TypeReferenceNode
-            {
-                First = new NamedSingleTypeRefSingleTypeRefNode { Name = BindingFragments.Name("Outer"), TypeArgs = BindingFragments.TypeArguments("Int32") },
-            };
-            _ = Assert.IsType<DefaultExpression>(f.Bind(expression));
-            node = expression;
-        }
-        else
-        {
-            var expression = BindingFragments.At<ObjectCreationExpressionPrimaryNode>();
-            expression.Type = BindingFragments.Name("Outer");
-            expression.TypeArgs = BindingFragments.TypeArguments("Int32");
-            _ = Assert.IsType<NewExpression>(f.Bind(expression));
-            node = expression;
-        }
-
         var registry = f.Built.Model.ConstructorConstraintClosures;
         var use = Assert.Single(registry.TypeClosings, closing => ReferenceEquals(closing.Definition, cell));
         var scope = defaultBlock ? owner.DefaultInitializers : owner.InstanceInitializers;
         Assert.Same(scope, use.BoundIn!.Parent);
         Assert.Same(parameter, Assert.Single(use.Arguments));
-        var initializers = registry.MemberClosings.Where(closure => ReferenceEquals(closure.Target, scope));
-        if(defaultBlock && construction == "explicit")
-        {
-            Assert.Empty(initializers);
-            return;
-        }
-
-        var closing = Assert.Single(initializers);
-        Assert.Same(node, closing.Node);
-        Assert.Same(f.Built.Type("Int32"), closing.Substitution.Bindings[parameter]);
     }
 
     [Fact]
@@ -409,39 +364,6 @@ public sealed class ClosingSiteRecordingTests
         Assert.Same(node, Assert.Single(closings, closing => ReferenceEquals(closing.Target, indexer.Scope)).Node);
         Assert.Same(sliceNode, Assert.Single(closings, closing => ReferenceEquals(closing.Target, slice.Scope)).Node);
         Assert.All(closings, closing => Assert.Same(integer, closing.Substitution.Bindings[slot]));
-    }
-
-    [Fact]
-    public void AnImplicitBaseChainRecordsTheSelectedConstructorsClosing()
-    {
-        var f = new BindingFragments();
-        var parent = HandBuiltModel.Class("Parent<>");
-        var slot = DeclarationFragments.Parameter(parent, parent.Scope, "T");
-        var selected = new Constructor("Parent", parent, [], DeclarationFragments.Public)
-        {
-            DeclaringType = parent,
-            Scope = new MethodScope(parent.Scope),
-        };
-        parent.ConstructorsList.Add(selected);
-        var child = HandBuiltModel.Class("Child");
-        var argument = f.Built.Type("Int32");
-        child.BaseType = f.Built.Interner.GetOrCreateConstructedType(parent, [argument]);
-        var node = BindingFragments.At<BlockNode>();
-        node.Statements = [];
-        var constructor = new Constructor("Child", child, [], DeclarationFragments.Public)
-        {
-            DeclaringType = child,
-            Scope = new MethodScope(child.Scope),
-            Body = new Block(node),
-        };
-
-        BodyBinder.BindDelegate(constructor, f.Builder);
-
-        var closing = Assert.Single(f.Built.Model.ConstructorConstraintClosures.MemberClosings);
-        Assert.Same(selected.Scope, closing.Target);
-        Assert.Same(constructor.Scope, closing.BoundIn!.Parent);
-        Assert.Same(node, closing.Node);
-        Assert.Same(argument, closing.Substitution.Bindings[slot]);
     }
 
     private static PatternNode Pattern(PrimaryPatternNode primary)

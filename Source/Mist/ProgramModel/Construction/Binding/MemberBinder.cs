@@ -106,11 +106,6 @@ internal static class MemberBinder
             }
 
             BindDefaultBlock(concreteType, context);
-
-            if(concreteType.DeclarationNode is { } node && Defaultability.StatesAZero(concreteType))
-            {
-                BodyBinder.RecordImplicitBase(concreteType, node, concreteType.DefaultInitializers, context, usesDefault: true);
-            }
         }
 
         foreach(var property in memberType.PropertiesList)
@@ -119,11 +114,6 @@ internal static class MemberBinder
             var scope = initializers ?? property.Scope ?? memberType.Scope;
             property.Initializer = AtSlot(
                 OwnedProvenance.IsOwned(property), BodyBinder.BindInitializer(property.Initializer, property.Type, scope, context), context);
-        }
-
-        if(concreteType is not null)
-        {
-            context.ProgramModel.ConstructorConstraintClosures.RecordStorageDefaults(concreteType);
         }
     }
 

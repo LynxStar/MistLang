@@ -279,6 +279,17 @@ internal sealed class TypeSubstitution
             return ApplyToUnion(union, interner);
         }
 
+        if(type is AnonymousType anonymous)
+        {
+            var fields = anonymous.Fields.Select(field => Apply(field.Type, interner)).ToArray();
+            if(fields.SequenceEqual(anonymous.Fields.Select(field => field.Type), ReferenceEqualityComparer.Instance))
+            {
+                return anonymous;
+            }
+
+            return interner?.GetOrCreateAnonymousType(anonymous.MemberNames, fields) ?? new AnonymousType(anonymous.MemberNames, fields);
+        }
+
         if(type is RefinedType refined)
         {
             var refinedBase = Apply(refined.BaseType, interner);
@@ -362,7 +373,7 @@ internal sealed class TypeSubstitution
         return closed;
     }
 
-    private static IEnumerable<TypeParameter> NamedDependents(Pattern? predicate)
+    internal static IEnumerable<TypeParameter> NamedDependents(Pattern? predicate)
     {
         return predicate switch
         {

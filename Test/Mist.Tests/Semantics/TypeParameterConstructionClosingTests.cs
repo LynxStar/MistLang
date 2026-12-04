@@ -4,7 +4,6 @@ using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -19,7 +18,7 @@ public sealed class TypeParameterConstructionClosingTests
     [InlineData("target-default")]
     [InlineData("parameterless")]
     [InlineData("parameterized")]
-    public void BindingRecordsOneConstructionDependencyInItsScope(string kind)
+    public void BindingKeepsTheTypeParameterOnTheBoundExpression(string kind)
     {
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
@@ -55,54 +54,20 @@ public sealed class TypeParameterConstructionClosingTests
         {
             var result = PostfixBinder.BindPostfix(new PostfixNode { Target = primary }, binding, f.Builder);
             Assert.Same(parameter, result.Type);
-        }
-
-        var dependency = Assert.Single(f.Built.Model.ConstructorConstraintClosures.ConstructionDependencies);
-        Assert.Same(parameter, dependency.Type);
-        Assert.Same(primary, dependency.Node);
-        Assert.Same(binding.Scope, dependency.BoundIn);
-        Assert.Same(kind switch
-        {
-            "parameterless" => empty.ParameterTypes,
-            "parameterized" => integerConstructor.ParameterTypes,
-            _ => null,
-        }, dependency.Signature);
-        if(kind is "default" or "target-default")
-        {
-            Assert.Null(dependency.ArgumentTypes);
+            Assert.Same(primary, result.Node);
+            if(kind is "default" or "target-default")
+            {
+                _ = Assert.IsType<DefaultExpression>(result);
+            }
+            else
+            {
+                _ = Assert.IsType<NewExpression>(result);
+            }
         }
     }
 
     [Fact]
-    public void AStorageDefaultRecordsTheOmittedSlotsDependency()
-    {
-        var f = new BindingFragments();
-        var owner = new ClassType("Holder<>", "Probe", f.Types, null, null);
-        var parameter = DeclarationFragments.Parameter(owner, owner.Scope, "T");
-        parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Default));
-        var omitted = new Field("Missing", parameter, OwnershipKind.Unrestricted, DeclarationFragments.Public)
-        {
-            DeclaringType = owner,
-            DeclarationNode = HandBuiltModel.Node(30),
-        };
-        var assigned = new Field("Present", parameter, OwnershipKind.Unrestricted, DeclarationFragments.Public)
-        {
-            DeclaringType = owner,
-            Initializer = new ErrorExpression(HandBuiltModel.Node(40)),
-        };
-        owner.FieldsList.AddRange([omitted, assigned]);
-
-        MemberBinder.BindAll([owner], f.Builder);
-
-        var dependency = Assert.Single(f.Built.Model.ConstructorConstraintClosures.ConstructionDependencies);
-        Assert.Same(parameter, dependency.Type);
-        Assert.Same(omitted.DeclarationNode, dependency.Node);
-        Assert.Same(owner.DefaultInitializers, dependency.BoundIn);
-        Assert.Null(dependency.ArgumentTypes);
-    }
-
-    [Fact]
-    public void ATakeRecordsTheDefaultDependencyForItsReplacement()
+    public void ATakeCarriesTheTypeParameterInItsReplacement()
     {
         var f = new BindingFragments();
         var parameter = new TypeParameter("T", 0, f.Scope, null);
@@ -116,10 +81,8 @@ public sealed class TypeParameterConstructionClosingTests
         var statement = ExchangeBinder.BindDeclaration(take, f.Binding, f.Builder);
 
         var replace = Assert.IsType<ReplaceExpression>(statement.Initializer);
-        _ = Assert.IsType<DefaultExpression>(replace.Value);
-        var dependency = Assert.Single(f.Built.Model.ConstructorConstraintClosures.ConstructionDependencies);
-        Assert.Same(parameter, dependency.Type);
-        Assert.Same(take.Source, dependency.Node);
-        Assert.Same(f.Scope, dependency.BoundIn);
+        var fallback = Assert.IsType<DefaultExpression>(replace.Value);
+        Assert.Same(parameter, fallback.Type);
+        Assert.Same(take.Source, fallback.Node);
     }
 }

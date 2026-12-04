@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -14,6 +15,7 @@ internal static class AccessorEmitter
     /// </param>
     public static void Emit(
         PropertyAccessor accessor,
+        object owner,
         bool isSetter,
         bool isReadonly,
         CSharpWriter writer,
@@ -35,8 +37,8 @@ internal static class AccessorEmitter
 
         if(accessor.ExpressionBody is { } expression)
         {
-            using var lifetimes = LifetimeLowering.Enter(expression, discarded: isSetter);
-            if(BodyEmitter.NeedsStatements(expression, discarded: isSetter) || BodyEmitter.OwnsPatterns(expression))
+            using var lifetimes = LifetimeLowering.Enter(expression, owner);
+            if(BodyEmitter.NeedsStatements(expression, discarded: isSetter) || BodyEmitter.OwnsPatterns(expression) || LentValues.Within(expression).Count > 0)
             {
                 writer.WriteLine(header);
 

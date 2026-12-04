@@ -13,6 +13,27 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class PatternHandoffLifetimePlanTests
 {
     [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void TheFailedPathOfAnIfEndsTheBindingOnlyWhereTheConditionDidNotMatch(bool negated, bool ends)
+    {
+        var f = new LifetimeFragments();
+        var source = f.Local("source", f.Optional(f.Token), OwnershipKind.Owned);
+        var binding = f.Local("binding", f.Token, OwnershipKind.Owned);
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), f.Token, binding) { MovesScrutinee = true };
+        var scrutinee = Ref(source);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), scrutinee, pattern, f.Boolean);
+        Expression condition = negated ? new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.LogicalNot, test, f.Boolean) : test;
+        var branch = new IfStatement(condition, HandBuiltModel.Block(), HandBuiltModel.Block());
+        var handoff = new PatternHandoff(new MovingPatternSite(pattern, binding, scrutinee, test, branch), source, Temporary: false);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+
+        plan.Bind(handoff);
+
+        Assert.Equal(ends, plan.EndsOnFailure(handoff));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void OnlyTheMatchedPathHandsTheSourceToTheBinding(bool matched)

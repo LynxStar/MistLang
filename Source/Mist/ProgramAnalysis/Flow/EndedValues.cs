@@ -3,6 +3,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -28,22 +29,45 @@ internal static class EndedValues
         };
     }
 
+    public static Expression? DiscardedRoot(object? member, Expression root)
+    {
+        var setter = member switch
+        {
+            Property property => property.Setter,
+            Indexer indexer => indexer.Setter,
+            _ => null,
+        };
+
+        return setter is { ExpressionBody: { } body } && ReferenceEquals(body, root) ? root : null;
+    }
+
     /// <summary>
-    /// A discarded switch hands each arm its own end, because its arms run as statements; a coalesce is ended
-    /// whole, since its left operand is also the test of which operand is the value. A loop's step has no scope to
-    /// bind a task into, so it ends one at the statement as well.
+    /// A discarded switch hands each arm its own end, because its arms run as statements; a coalesce of
+    /// temporaries is ended whole, since its left operand is also the test of which operand is the value, and one
+    /// whose left operand is named ends only its right one, which runs only where the left is absent. A loop's
+    /// step, a lambda's body and a setter's have no scope to bind a task into, so they end one where it stands.
     /// </summary>
     public static IEnumerable<Expression> Ending(Expression discarded, bool scopeless = false)
     {
-        return Operands.Unwrapped(discarded) is SwitchExpression choice
-            ? choice.Arms.SelectMany(arm => Ending(arm.Result, scopeless))
-            : Discard(discarded) is DiscardedLifetime.Statement || (scopeless && Discard(discarded) is DiscardedLifetime.Scope) ? [discarded] : [];
+        var lifetime = Discard(discarded);
+        if(lifetime is DiscardedLifetime.Statement || (scopeless && lifetime is DiscardedLifetime.Scope))
+        {
+            return [discarded];
+        }
+
+        return lifetime is DiscardedLifetime.None ? Operands.Unwrapped(discarded) switch
+        {
+            SwitchExpression choice => choice.Arms.SelectMany(arm => Ending(arm.Result, scopeless)),
+            CoalesceExpression coalesce when !Operands.Selected(coalesce.Left).All(IsTemporary) => Ending(coalesce.Right, scopeless),
+            _ => [],
+        } : [];
     }
 
     public static DiscardedLifetime Discard(Expression expression)
     {
         var unwrapped = Operands.Unwrapped(expression);
-        if((expression is AsyncExpression or AsyncBlockExpression || unwrapped is InvocationExpression or ReplaceExpression { IsTake: false })
+        if((expression is AsyncExpression or AsyncBlockExpression || unwrapped is InvocationExpression or ReplaceExpression { IsTake: false }
+                || (unwrapped is SwitchExpression && Operands.Selected(unwrapped).All(leaf => leaf is AsyncExpression or AsyncBlockExpression || IsTemporary(leaf))))
             && TaskResult.Awaits(expression.Type))
         {
             return DiscardedLifetime.Scope;
@@ -62,7 +86,7 @@ internal static class EndedValues
             || LentValues.IsConversionCall(value);
     }
 
-    private static bool ReturnsNothing(LambdaExpression lambda)
+    public static bool ReturnsNothing(LambdaExpression lambda)
     {
         var result = lambda.Type is IFunctionType function ? function.ReturnType : lambda.Result?.Type ?? lambda.Type;
         return OptionalUnion.IsVoid(lambda.IsAsync ? TaskResult.Of(result) ?? result : result);

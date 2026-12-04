@@ -24,7 +24,7 @@ internal static partial class BodyEmitter
         {
             using(writer.Block())
             {
-                using var scope = EnterPatternOwners(bound, writer, branch.Condition);
+                using var scope = EnterPatternOwners(bound, writer, failing: true);
                 using var hoisted = EmitHoisted(branch.Condition, writer, diagnostics);
                 writer.Write("if (");
                 EmitExpression(branch.Condition, writer, diagnostics);
@@ -46,33 +46,36 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var taken = branch.ElseBranch is null ? null : TemporaryName();
-        if(taken is not null)
+        if(branch.ElseBranch is { } otherwise)
         {
-            writer.WriteLine($"var {taken} = false;");
+            var failed = TemporaryName();
+            var end = TemporaryName();
+            using(writer.Block())
+            {
+                using var scope = EnterPatternOwners(bound, writer, failing: true);
+                GuardChain.EmitSkips(guards, failed, writer, diagnostics);
+                using(writer.Block())
+                {
+                    EmitBlock(branch.ThenBranch, writer, diagnostics);
+                }
+
+                writer.WriteLine($"goto {end};");
+                writer.WriteLine($"{failed}:;");
+                scope?.EndFailed();
+                using(writer.Block())
+                {
+                    EmitStatement(otherwise, writer, diagnostics);
+                }
+
+                writer.WriteLine($"{end}:;");
+            }
+
+            return;
         }
 
         using(writer.Block())
         {
-            EmitWithPatternOwners(bound, () =>
-                GuardChain.EmitNested(guards, BinaryOperatorKind.LogicalAnd, writer, diagnostics, () =>
-                {
-                    if(taken is not null)
-                    {
-                        writer.WriteLine($"{taken} = true;");
-                    }
-
-                    EmitBlock(branch.ThenBranch, writer, diagnostics);
-                }), writer);
-        }
-
-        if(branch.ElseBranch is { } otherwise)
-        {
-            writer.WriteLine($"if (!{taken})");
-            using(writer.Block())
-            {
-                EmitStatement(otherwise, writer, diagnostics);
-            }
+            EmitWithPatternOwners(bound, () => GuardChain.EmitNested(guards, BinaryOperatorKind.LogicalAnd, writer, diagnostics, () => EmitBlock(branch.ThenBranch, writer, diagnostics)), writer);
         }
     }
 
@@ -113,7 +116,7 @@ internal static partial class BodyEmitter
             : null;
     }
 
-    private static PatternOwnerScope? EnterPatternOwners(IReadOnlyList<PatternHandoff> owners, CSharpWriter writer, Expression? condition = null)
+    private static PatternOwnerScope? EnterPatternOwners(IReadOnlyList<PatternHandoff> owners, CSharpWriter writer, bool failing = false)
     {
         if(owners.Count == 0)
         {
@@ -143,7 +146,7 @@ internal static partial class BodyEmitter
             {
                 var release = $"{flag} = false; {Released(LocalNames.Of(binding), binding.Type)}";
                 held.Add((flag, release));
-                if(condition is not null && !PatternBindings.BindsWhenFalse(condition, handoff.Site))
+                if(failing && LifetimeLowering.Active.EndsOnFailure(handoff))
                 {
                     failed.Add((flag, release));
                 }
@@ -202,7 +205,8 @@ internal static partial class BodyEmitter
 
     internal static void EmitOwnedSequenced(Expression body, string? lead, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        EmitWithPatternOwners(LifetimeLowering.Active.Bound(body), () => EmitSequenced(body, lead, writer, diagnostics, slot: slot), writer);
+        List<(string?, string)> held = [.. LifetimeLowering.Lend(body, writer).Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
+        EmitWrapped(held, 0, () => EmitWithPatternOwners(LifetimeLowering.Active.Bound(body), () => EmitSequenced(body, lead, writer, diagnostics, slot: slot), writer), writer);
     }
 
     internal static void EmitPatternIterator(Expression iterator, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -274,6 +278,7 @@ internal static partial class BodyEmitter
     private static void EmitPatternMatch(IsPatternExpression test, PatternHandoff planned, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var (pattern, inverted) = MatchedPattern(test.Pattern, planned.Site.Pattern);
+        var (head, tail) = Conjoined(pattern, planned.Site.Pattern);
         var binding = planned.Site.Binding;
         var name = LocalNames.Of(binding);
         var captured = TemporaryName();
@@ -288,7 +293,7 @@ internal static partial class BodyEmitter
 
         using(LocalNames.RenamePatternBinding(binding, captured))
         {
-            EmitIsPattern(test, pattern, writer, diagnostics);
+            EmitIsPattern(test, head, writer, diagnostics);
         }
 
         writer.Append($" && MistOwnership.Bound({captured}, out {name})");
@@ -302,7 +307,34 @@ internal static partial class BodyEmitter
             writer.Append($" && ({flag} = true)");
         }
 
+        foreach(var operand in tail)
+        {
+            writer.Append($" && {RenderPatternCondition(operand, name, diagnostics)}");
+        }
+
         writer.Append(inverted ? "))" : ")");
+    }
+
+    /// <summary>
+    /// The plan makes the move at the moving operand of a conjunction, so the operands after it test the bound
+    /// name, and a failure there leaves the value with the binding for the failed path to end.
+    /// </summary>
+    private static (Pattern Head, List<Pattern> Tail) Conjoined(Pattern pattern, Pattern moving)
+    {
+        if(pattern is not ConjunctionPattern conjunction)
+        {
+            return (pattern, []);
+        }
+
+        var operands = conjunction.Operands.ToList();
+        var at = operands.FindIndex(operand => ReferenceEquals(operand, moving));
+        if(at < 0)
+        {
+            return (pattern, []);
+        }
+
+        var head = at == 0 ? moving : new ConjunctionPattern(conjunction.Node, moving.NarrowedType, operands.GetRange(0, at + 1));
+        return (head, operands.GetRange(at + 1, operands.Count - at - 1));
     }
 
     private static (Pattern Pattern, bool Inverted) MatchedPattern(Pattern written, Pattern matched)

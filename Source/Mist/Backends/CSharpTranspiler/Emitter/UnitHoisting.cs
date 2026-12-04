@@ -285,6 +285,7 @@ internal static class UnitHoisting
             var hoisted = VisitAll(operands);
 
             if((expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
+                || (!isValue && ReferenceEquals(expression, root) && expression is SwitchExpression or CoalesceExpression)
                 || operands.Exists(operand => operand.Conditional && TakesUnit(operand.Expression)))
             {
                 return Lower(expression, operands, isValue, reading) || hoisted;

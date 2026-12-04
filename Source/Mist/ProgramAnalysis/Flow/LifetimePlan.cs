@@ -44,7 +44,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
     {
         if(EndedValues.DiscardedBy(site) is { } expression)
         {
-            foreach(var ending in EndedValues.Ending(expression, scopeless: site is ForStatement))
+            foreach(var ending in EndedValues.Ending(expression, scopeless: site is ForStatement or LambdaExpression))
             {
                 EndAtStatement(ending);
             }

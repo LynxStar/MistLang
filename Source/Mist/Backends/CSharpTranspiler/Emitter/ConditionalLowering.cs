@@ -24,7 +24,7 @@ internal static class ConditionalLowering
             BinaryExpression chain => EmitLogical(chain, valued, writer, diagnostics),
             CoalesceExpression coalesce => location
                 ? EmitCoalescedLocation(coalesce, writer, diagnostics, readOnly)
-                : EmitCoalesce(coalesce, writer, diagnostics),
+                : EmitCoalesce(coalesce, valued, writer, diagnostics),
             AssignmentExpression assignment => EmitCoalescingAssignment(assignment, valued, writer, diagnostics),
             InvocationExpression call => EmitConditionalCall(call, valued, writer, diagnostics),
             SwitchExpression switchExpression => EmitSwitch(switchExpression, valued, writer, diagnostics, location, readOnly),
@@ -53,8 +53,19 @@ internal static class ConditionalLowering
         return result;
     }
 
-    private static string EmitCoalesce(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static string? EmitCoalesce(CoalesceExpression coalesce, bool valued, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(!valued)
+        {
+            writer.WriteLine($"if ({BodyEmitter.RenderAt(coalesce.Left, BodyEmitter.RelationalPrecedence, diagnostics)} is null)");
+            using(writer.Block())
+            {
+                BodyEmitter.EmitSequenced(coalesce.Right, Discarding(coalesce.Right), writer, diagnostics);
+            }
+
+            return null;
+        }
+
         var result = BodyEmitter.TemporaryName();
         var present = BodyEmitter.TemporaryName();
 
@@ -219,6 +230,7 @@ internal static class ConditionalLowering
     {
         return LifetimeLowering.Active.EndsAtStatement(result)
             || result is InvocationExpression or AssignmentExpression or CompoundAssignmentExpression or SwapExpression or ReplaceExpression
+                or SwitchExpression or CoalesceExpression
                 ? null : "_ = ";
     }
 }

@@ -194,6 +194,14 @@ internal sealed partial class OwnershipFlow
 
                 break;
 
+            case { Kind: FlowStepKind.Evaluate, Node: ReplaceExpression { IsTake: false } replace }:
+                foreach(var source in LocalOwnership.Sources(replace.Value).Where(Tracked))
+                {
+                    JudgeAction(state, source, replace.Value, Action.Move);
+                }
+
+                break;
+
             case { Kind: FlowStepKind.Evaluate, Node: ArrayLiteralExpression literal }:
                 foreach(var element in literal.Elements)
                 {

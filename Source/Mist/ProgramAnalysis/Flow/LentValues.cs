@@ -49,23 +49,54 @@ internal static class LentValues
         }
     }
 
-    public static Expression? Receiver(object node)
+    public static Expression? Receiver(object node, Signatures? signatures = null)
     {
-        var receiver = node switch
+        var (receiver, method) = node switch
         {
-            InvocationExpression { Method: not ({ Name: "Drop" } or { DeclaredThisTier: ThisTier.Owned }), Receiver: MemberAccessExpression { Receiver: var called } } => called,
-            MemberAccessExpression { Member: not (null or MethodGroupResult) } access => access.Receiver,
-            _ => null,
+            InvocationExpression { Receiver: MemberAccessExpression { Receiver: var called } } call => (called, call.Method),
+            MemberAccessExpression { Member: not (null or MethodGroupResult) } access => (access.Receiver, null),
+            _ => (null, null),
         };
 
-        return receiver is not null && EndedValues.IsTemporary(Operands.Unwrapped(receiver)) && LocalLifetimes.IsTracked(receiver.Type) ? receiver : null;
+        return receiver is not null && EndedValues.IsTemporary(Operands.Unwrapped(receiver)) && LocalLifetimes.IsTracked(receiver.Type)
+            && !(method is not null && TakesThis(method, signatures)) ? receiver : null;
+    }
+
+    private static bool TakesThis(Method method, Signatures? signatures)
+    {
+        return method.Name == "Drop" || method.DeclaredThisTier is ThisTier.Owned
+            || (signatures ?? FlowGraphs.Shared.Check()?.Signatures)?.Of(method).Level is ThisTier.Owned;
+    }
+
+    /// <summary>
+    /// A temporary used only as a receiver is held for its full expression alone, so only a root that is a whole
+    /// statement's value, a loop's condition or step, or a body's expression holds one; a declaration or an
+    /// <c>if</c> would hold it for what follows.
+    /// </summary>
+    public static IEnumerable<Expression> HeldReceivers(object scope)
+    {
+        var roots = scope switch
+        {
+            ExpressionStatement or ReturnStatement => Roots((Statement)scope),
+            WhileStatement or ForStatement => RepeatedRoots((Statement)scope),
+            Expression body => [body],
+            _ => [],
+        };
+
+        return Nodes(roots).Select(node => Receiver(node)).OfType<Expression>();
     }
 
     public static List<Expression> Once(Statement statement, LocalTiers? tiers = null, object? root = null)
     {
+        var receivers = statement is ExpressionStatement or ReturnStatement;
         return statement is LocalDeclarationStatement declaration
-            ? [.. In(Roots(statement)), .. LoanedBy(declaration, tiers ?? LocalTiers.Current, root)]
-            : In(Roots(statement));
+            ? [.. In(Roots(statement), receivers), .. LoanedBy(declaration, tiers ?? LocalTiers.Current, root)]
+            : In(Roots(statement), receivers);
+    }
+
+    public static List<Expression> Initializing(Expression initializer)
+    {
+        return In([initializer], receivers: false);
     }
 
     public static IEnumerable<Expression> LoanedBy(LocalDeclarationStatement declaration, LocalTiers tiers, object? root)
@@ -101,17 +132,22 @@ internal static class LentValues
 
     public static List<Expression> Within(Expression root)
     {
-        return In([root]);
+        return In([root], receivers: true);
     }
 
     public static List<Expression> Repeated(Statement statement)
     {
-        return In(statement switch
+        return In(RepeatedRoots(statement), receivers: true);
+    }
+
+    private static IReadOnlyList<Expression> RepeatedRoots(Statement statement)
+    {
+        return statement switch
         {
             WhileStatement loop => [loop.Condition],
             ForStatement loop => [.. new[] { loop.Condition, loop.Iterator }.OfType<Expression>()],
             _ => [],
-        });
+        };
     }
 
     private static IReadOnlyList<Expression> Roots(Statement statement)
@@ -148,27 +184,14 @@ internal static class LentValues
                 ? carrier : null;
     }
 
-    private static List<Expression> In(IReadOnlyList<Expression> roots)
+    private static List<Expression> In(IReadOnlyList<Expression> roots, bool receivers)
     {
         var lent = new List<Expression>();
-        var pending = new Stack<object>(roots.Reverse());
 
-        while(pending.Count > 0)
+        foreach(var node in Nodes(roots))
         {
-            var node = pending.Pop();
-
-            if(node is LambdaExpression or AsyncBlockExpression or Block)
-            {
-                continue;
-            }
-
-            foreach(var child in BodyWalker.ChildrenOf(node).Reverse())
-            {
-                pending.Push(child);
-            }
-
             lent.AddRange(Of(node).Select(found => found.Value));
-            if(Receiver(node) is { } receiver && !lent.Contains(receiver))
+            if(receivers && Receiver(node) is { } receiver && !lent.Contains(receiver))
             {
                 lent.Add(receiver);
             }
@@ -180,5 +203,27 @@ internal static class LentValues
         }
 
         return lent;
+    }
+
+    private static IEnumerable<object> Nodes(IReadOnlyList<Expression> roots)
+    {
+        var pending = new Stack<object>(roots.Reverse());
+
+        while(pending.Count > 0)
+        {
+            var node = pending.Pop();
+
+            if(node is LambdaExpression or AsyncBlockExpression or Block or AsyncExpression { IsLift: true })
+            {
+                continue;
+            }
+
+            foreach(var child in BodyWalker.ChildrenOf(node).Reverse())
+            {
+                pending.Push(child);
+            }
+
+            yield return node;
+        }
     }
 }

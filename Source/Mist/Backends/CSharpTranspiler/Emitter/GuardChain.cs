@@ -52,6 +52,14 @@ internal static class GuardChain
         }
     }
 
+    public static void EmitSkips(List<List<Expression>> guards, string label, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        foreach(var guard in guards)
+        {
+            writer.WriteLine($"if (!({Test(guard, BinaryOperatorKind.LogicalAnd, writer, diagnostics)})) goto {label};");
+        }
+    }
+
     public static void EmitIf(
         IfStatement ifStmt, List<List<Expression>> guards, CSharpWriter writer, DiagnosticBag diagnostics)
     {

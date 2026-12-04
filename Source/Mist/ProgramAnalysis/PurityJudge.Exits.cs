@@ -64,7 +64,7 @@ internal static partial class PurityJudge
 
         LifetimePlan planned()
         {
-            return lifetimes ??= LocalLifetimes.Plan(start, owning, holder, tiers: tiers);
+            return lifetimes ??= LocalLifetimes.Plan(start, owning, holder, tiers: tiers, member: member);
         }
 
         foreach(var declaration in nodes.OfType<LocalDeclarationStatement>())
@@ -115,22 +115,25 @@ internal static partial class PurityJudge
                     yield return new ExitDrop($"lent {parameter.Name}", drop, value.Node, isAwait);
                 }
             }
+        }
 
-            if(LentValues.Receiver(node) is { } receiver)
+        var expressed = start as Expression;
+        var heldBody = expressed is not null && (root is LambdaExpression || AccessorBody(member, expressed));
+        foreach(var receiver in nodes.Where(node => node is Statement || (heldBody && ReferenceEquals(node, start))).SelectMany(LentValues.HeldReceivers))
+        {
+            foreach(var (drop, isAwait) in Ending(receiver.Type, awaitable: false))
             {
-                foreach(var (drop, isAwait) in Ending(receiver.Type, awaitable: false))
-                {
-                    yield return new ExitDrop("lent receiver", drop, receiver.Node, isAwait);
-                }
+                yield return new ExitDrop("lent receiver", drop, receiver.Node, isAwait);
             }
         }
 
         var lambdaResult = root is LambdaExpression lambda ? EndedValues.DiscardedBy(lambda) : null;
-        if(lambdaResult is not null || nodes.Any(node => EndedValues.DiscardedBy(node) is not null || node is IsPatternExpression or SwitchArm))
+        if(lambdaResult is not null || (expressed is not null && EndedValues.DiscardedRoot(member, expressed) is not null)
+            || nodes.Any(node => EndedValues.DiscardedBy(node) is not null || node is IsPatternExpression or SwitchArm))
         {
             var scoped = nodes.ToHashSet(ReferenceEqualityComparer.Instance);
             var ended = planned().Discarded.Where(scoped.Contains)
-                .Concat(lambdaResult is null ? [] : EndedValues.Ending(lambdaResult));
+                .Concat(lambdaResult is null ? [] : EndedValues.Ending(lambdaResult, scopeless: true));
             foreach(var value in ended)
             {
                 foreach(var (drop, isAwait) in Ending(value.Type, awaitable: false))
@@ -208,6 +211,19 @@ internal static partial class PurityJudge
                 }
             }
         }
+    }
+
+    private static bool AccessorBody(object? member, Expression body)
+    {
+        var (getter, setter) = member switch
+        {
+            Property property => (property.Getter, property.Setter),
+            Indexer indexer => (indexer.Getter, indexer.Setter),
+            PropertyAccessor accessor => (accessor, null),
+            _ => (null, null),
+        };
+
+        return ReferenceEquals(getter?.ExpressionBody, body) || ReferenceEquals(setter?.ExpressionBody, body);
     }
 
     private static object? StartOf(object root)

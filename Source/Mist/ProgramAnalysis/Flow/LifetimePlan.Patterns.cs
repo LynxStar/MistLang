@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Flow;
 
@@ -8,12 +9,18 @@ internal sealed partial class LifetimePlan
 {
     private readonly Dictionary<object, List<PatternHandoff>> bound = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, PatternHandoff> taken = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<PatternHandoff> failing = new(ReferenceEqualityComparer.Instance);
 
     public IEnumerable<PatternHandoff> Handoffs => bound.Values.SelectMany(sites => sites);
 
     public IReadOnlyList<PatternHandoff> Bound(object scope)
     {
         return bound.TryGetValue(scope, out var sites) ? sites : [];
+    }
+
+    public bool EndsOnFailure(PatternHandoff handoff)
+    {
+        return failing.Contains(handoff);
     }
 
     public PatternHandoff? Taken(object test)
@@ -34,6 +41,11 @@ internal sealed partial class LifetimePlan
         }
 
         sites.Add(handoff);
+        if(site.Scope is IfStatement branch && !PatternBindings.BindsWhenFalse(branch.Condition, site))
+        {
+            _ = failing.Add(handoff);
+        }
+
         _ = changing.Add(handoff.Holder);
         _ = changing.Add(site.Binding);
         if(!handoff.Temporary)

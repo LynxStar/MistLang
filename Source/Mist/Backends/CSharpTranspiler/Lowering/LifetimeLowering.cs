@@ -63,9 +63,9 @@ internal static class LifetimeLowering
         return Enter(LocalLifetimes.Plan(body, method, holder, tiers: tiers));
     }
 
-    public static Body? Enter(Expression body, bool discarded)
+    public static Body? Enter(Expression body, object member)
     {
-        return active is not null ? null : Enter(LocalLifetimes.Plan(body, discardsRoot: discarded));
+        return active is not null ? null : Enter(LocalLifetimes.Plan(body, member: member));
     }
 
     internal static Body Enter(LifetimePlan plan)
@@ -93,7 +93,7 @@ internal static class LifetimeLowering
 
         var declared = statement is ForStatement { Initializer: LocalDeclarationStatement initial } ? initial : statement as LocalDeclarationStatement;
         var once = declared is { Initializer: { } initializer }
-            ? [.. LentValues.Within(initializer), .. StructLeases.Held(declared, Active.Tiers, Active.Root, CloneDemand.Clones ?? FlowGraphs.Shared.Clones, awaitFollows)]
+            ? [.. LentValues.Initializing(initializer), .. StructLeases.Held(declared, Active.Tiers, Active.Root, CloneDemand.Clones ?? FlowGraphs.Shared.Clones, awaitFollows)]
             : LentValues.Once(statement, Active.Tiers, Active.Root);
         var held = once.Select(value => Hold(value, writer)).ToList();
         var repeated = LentValues.Repeated(statement).Select(value => Hold(value, writer)).ToList();

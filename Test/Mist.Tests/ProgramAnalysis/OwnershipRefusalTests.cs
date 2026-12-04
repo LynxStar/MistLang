@@ -68,6 +68,29 @@ public sealed class OwnershipRefusalTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AValueReplacedIntoASlotIsMovedThere(bool replacedAgain)
+    {
+        var f = new LifetimeFragments();
+        var type = f.DisciplinedValue("class", SubstructuralDiscipline.Linear);
+        var source = f.Local("source", type, OwnershipKind.Owned);
+        var slot = f.Local("slot", type, OwnershipKind.Owned);
+        var replace = new ReplaceExpression(HandBuiltModel.Node(), LifetimeFragments.Ref(slot), LifetimeFragments.Ref(source), type);
+        Expression after = replacedAgain
+            ? new ReplaceExpression(HandBuiltModel.Node(), LifetimeFragments.Ref(slot), new LocalReferenceExpression(HandBuiltModel.Node(37), source), type)
+            : f.Count(source);
+        var body = HandBuiltModel.Block(
+            LifetimeFragments.Declare(source, LifetimeFragments.Fresh(type)), LifetimeFragments.Declare(slot, LifetimeFragments.Fresh(type)),
+            LifetimeFragments.Run(replace), LifetimeFragments.Run(after));
+
+        var diagnostic = Assert.Single(f.AnalyzeMoves(body));
+
+        Assert.Equal("MIST0227", diagnostic.Number.Value);
+        Assert.Equal(38, diagnostic.Position().Start.Column);
+    }
+
+    [Theory]
     [MemberData(nameof(DisciplinedShapes))]
     public void AMovedDisciplinedBindingRefusesAMemberWrite(string shape, SubstructuralDiscipline discipline)
     {

@@ -130,6 +130,50 @@ public sealed class PatternOwnerEmissionTests
     }
 
     [Fact]
+    public void AConjunctionsLaterOperandsTestTheBindingTheMovingOperandFilled()
+    {
+        var source = f.Local("source", f.Optional(f.Token), OwnershipKind.Owned);
+        var binding = f.Local("binding", f.Token, OwnershipKind.Owned);
+        var receiver = Ref(source);
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), f.Token, binding) { MovesScrutinee = true };
+        var conjunction = new ConjunctionPattern(HandBuiltModel.Node(), f.Token, [pattern, new TypeTestPattern(HandBuiltModel.Node(), f.Token, null)]);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), receiver, conjunction, f.Boolean);
+        var branch = new IfStatement(test, HandBuiltModel.Block(Return(f.Call(f.Risky))), HandBuiltModel.Block(Return(HandBuiltModel.Literal(f.Int32, 0))));
+        var declaration = Declare(source, f.New(1));
+        var plan = Plan(declaration, new PatternHandoff(new MovingPatternSite(pattern, binding, receiver, test, branch), source, Temporary: false));
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(HandBuiltModel.Block(declaration, branch));
+
+        InOrder(emitted, "MistOwnership.Bound", "= true)", "(binding is Token)", "return Sink.Risky();", "else", "binding.Drop();", "return 0;");
+        Assert.DoesNotContain(" and Token", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnElseAfterAConditionOfSeveralGuardsIsReachedByLabelNotByAFlag()
+    {
+        var source = f.Local("source", f.Optional(f.Token), OwnershipKind.Owned);
+        var binding = f.Local("binding", f.Token, OwnershipKind.Owned);
+        var receiver = Ref(source);
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), f.Token, binding) { MovesScrutinee = true };
+        var test = new IsPatternExpression(HandBuiltModel.Node(), receiver, pattern, f.Boolean);
+        var nothing = new Method("Nothing", f.Void, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var hoisted = new IsPatternExpression(HandBuiltModel.Node(), f.Call(nothing), new CatchAllPattern(HandBuiltModel.Node(), f.Void, null), f.Boolean);
+        var condition = new BinaryExpression(HandBuiltModel.Node(), test, BinaryOperatorKind.LogicalAnd, hoisted, f.Boolean);
+        var branch = new IfStatement(condition, HandBuiltModel.Block(Return(f.Call(f.Risky))), HandBuiltModel.Block(Return(HandBuiltModel.Literal(f.Int32, 0))));
+        var declaration = Declare(source, f.New(1));
+        var plan = Plan(declaration, new PatternHandoff(new MovingPatternSite(pattern, binding, receiver, test, branch), source, Temporary: false));
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(HandBuiltModel.Block(declaration, branch));
+        var label = Regex.Match(emitted, @"\)\) goto (?<label>__e\d+);").Groups["label"].Value;
+        Assert.NotEmpty(label);
+
+        InOrder(emitted, "MistOwnership.Bound", $")) goto {label};", "Sink.Nothing()", $")) goto {label};", "return Sink.Risky();", $"{label}:;", "binding.Drop();", "return 0;", "finally");
+        Assert.DoesNotContain("if (!__e", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AWhileConditionBindsAndReleasesInsideEachRound()
     {
         var source = f.Local("source", f.Optional(f.Token), OwnershipKind.Owned);

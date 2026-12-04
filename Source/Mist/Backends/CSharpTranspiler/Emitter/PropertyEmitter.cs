@@ -100,7 +100,7 @@ internal static class PropertyEmitter
             }
             else
             {
-                AccessorEmitter.Emit(getter, isSetter: false, readonlyGetter, writer, diagnostics, property.Type);
+                AccessorEmitter.Emit(getter, property, isSetter: false, readonlyGetter, writer, diagnostics, property.Type);
             }
         }
 
@@ -112,7 +112,7 @@ internal static class PropertyEmitter
             }
             else
             {
-                AccessorEmitter.Emit(setter, isSetter: true, isReadonly: false, writer, diagnostics);
+                AccessorEmitter.Emit(setter, property, isSetter: true, isReadonly: false, writer, diagnostics);
             }
         }
     }

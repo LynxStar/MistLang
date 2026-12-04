@@ -242,6 +242,9 @@ internal sealed partial class OwnershipFlow(
             case { Kind: FlowStepKind.Evaluate, Node: ReturnStatement { Value: { } returned } }:
                 return LocalOwnership.Sources(returned).Where(source => owning is not null || !CopiesStruct(source)).Aggregate(state, (current, source) => Move(current, source, returned));
 
+            case { Kind: FlowStepKind.Evaluate, Node: ReplaceExpression { IsTake: false } replace }:
+                return LocalOwnership.Sources(replace.Value).Aggregate(state, (current, source) => Move(current, source, replace.Value));
+
             case { Kind: FlowStepKind.Evaluate, Node: TupleLiteralExpression tuple }:
                 return tuple.Elements.Aggregate(state, (kept, element) => Keep(kept, element, "a tuple"));
 

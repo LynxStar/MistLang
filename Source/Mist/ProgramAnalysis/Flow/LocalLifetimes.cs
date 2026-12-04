@@ -96,7 +96,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
     }
 
     public static LifetimePlan Plan(
-        object root, Method? method = null, ConcreteType? holder = null, FlowGraph? graph = null, LocalTiers? tiers = null, bool discardsRoot = false)
+        object root, Method? method = null, ConcreteType? holder = null, FlowGraph? graph = null, LocalTiers? tiers = null, object? member = null)
     {
         var held = tiers ?? LocalTiers.Current;
         var owners = LifetimeOwners.Of(root, method, holder, held);
@@ -108,9 +108,9 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             plan.DiscardAt(node);
         }
 
-        if(discardsRoot && root is Expression discarded)
+        if(root is Expression body && EndedValues.DiscardedRoot(member, body) is { } discarded)
         {
-            foreach(var ending in EndedValues.Ending(discarded))
+            foreach(var ending in EndedValues.Ending(discarded, scopeless: true))
             {
                 plan.EndAtStatement(ending);
             }

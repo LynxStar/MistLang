@@ -96,6 +96,60 @@ public sealed class DiscardedLifetimePlanTests
     }
 
     [Fact]
+    public void ADiscardedCoalesceWithANamedLeftEndsOnlyItsRightOperand()
+    {
+        var named = Ref(f.Local("maybe", f.Optional(f.Token), OwnershipKind.Owned));
+        var right = f.New(2);
+        var coalesce = new CoalesceExpression(HandBuiltModel.Node(), named, right, f.Token);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+
+        plan.DiscardAt(Run(coalesce));
+
+        Assert.True(plan.EndsAtStatement(right));
+        Assert.False(plan.EndsAtStatement(named));
+        Assert.False(plan.EndsAtStatement(coalesce));
+    }
+
+    [Fact]
+    public void ADiscardedSwitchOfTasksIsBoundAndAwaitedWhole()
+    {
+        var slow = new Method("Slow", f.Task, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var first = f.Call(slow);
+        var choice = f.Selected("switch", first, f.Call(slow));
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+
+        plan.DiscardAt(Run(choice));
+
+        Assert.Equal(DiscardedLifetime.Scope, EndedValues.Discard(choice));
+        Assert.False(plan.EndsAtStatement(first));
+        Assert.Same(choice, Assert.Single(EndedValues.Ending(choice, scopeless: true)));
+    }
+
+    [Fact]
+    public void AVoidLambdasDiscardedTaskReplaceEndsWhereItStands()
+    {
+        var replace = Replace(f.Task);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], replace, null, false, f.Model.Interner.GetOrCreateFunctionType([], f.Void));
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+
+        plan.DiscardAt(lambda);
+
+        Assert.True(plan.EndsAtStatement(replace));
+    }
+
+    [Fact]
+    public void OnlyASettersExpressionBodyIsADiscardedRoot()
+    {
+        var body = f.Call(f.Make);
+        var setter = new Property("Slot", f.Int32, default) { Setter = new PropertyAccessor { ExpressionBody = body } };
+        var getter = new Property("Slot", f.Int32, default) { Getter = new PropertyAccessor { ExpressionBody = body } };
+
+        Assert.Same(body, EndedValues.DiscardedRoot(setter, body));
+        Assert.Null(EndedValues.DiscardedRoot(getter, body));
+        Assert.Null(EndedValues.DiscardedRoot(null, body));
+    }
+
+    [Fact]
     public void ADiscardedReplaceOfATaskIsBoundAndAwaitedLikeADiscardedTaskCall()
     {
         var replace = new ReplaceExpression(HandBuiltModel.Node(), Ref(f.Local("pending", f.Task)), Fresh(f.Task), f.Task);

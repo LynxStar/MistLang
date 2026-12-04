@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
@@ -36,5 +37,52 @@ public sealed class ExitDropEndedValueTests
         var exits = PurityJudge.ExitDrops(body, member: null).ToList();
 
         Assert.Contains(exits, exit => exit.Name == "binding" && ReferenceEquals(exit.At, pattern.Node));
+    }
+
+    [Fact]
+    public void AFreshReceiverOfAStatementIsOneLentReceiverExitDrop()
+    {
+        var made = f.New(1);
+
+        var exit = Assert.Single(PurityJudge.ExitDrops(HandBuiltModel.Block(Run(f.CallOn(made, conditional: false))), member: null));
+
+        Assert.Equal("lent receiver", exit.Name);
+        Assert.Same(made.Node, exit.At);
+    }
+
+    [Theory]
+    [InlineData("declaration")]
+    [InlineData("if")]
+    public void AFreshReceiverTheBackendDoesNotHoldIsNoExitDrop(string root)
+    {
+        var call = f.CallOn(f.New(1), conditional: false);
+        Statement statement = root == "declaration" ? Declare(f.Local("kept", f.Int32), call) : new IfStatement(call, HandBuiltModel.Block(), null);
+
+        Assert.DoesNotContain(PurityJudge.ExitDrops(HandBuiltModel.Block(statement), member: null), exit => exit.Name == "lent receiver");
+    }
+
+    [Fact]
+    public void ASettersExpressionBodyEndsItsDiscardedResultAsTheBlockFormDoes()
+    {
+        var call = f.Call(f.Make);
+        var property = new Property("Slot", f.Int32, default) { Setter = new PropertyAccessor { ExpressionBody = call } };
+
+        var exit = Assert.Single(PurityJudge.ExitDrops(call, property));
+
+        Assert.Equal("discarded result", exit.Name);
+        Assert.Same(call.Node, exit.At);
+        Assert.Empty(PurityJudge.ExitDrops(call, new Property("Slot", f.Int32, default) { Getter = new PropertyAccessor { ExpressionBody = call } }));
+    }
+
+    [Theory]
+    [InlineData("getter", 1)]
+    [InlineData("initializer", 0)]
+    public void AReceiverInAnExpressionBodyIsAnExitDropWhereTheBackendHoldsIt(string root, int drops)
+    {
+        var made = f.New(1);
+        var call = f.CallOn(made, conditional: false);
+        var member = root == "getter" ? new Property("Read", f.Int32, default) { Getter = new PropertyAccessor { ExpressionBody = call } } : null;
+
+        Assert.Equal(drops, PurityJudge.ExitDrops(call, member).Count(exit => exit.Name == "lent receiver" && ReferenceEquals(exit.At, made.Node)));
     }
 }

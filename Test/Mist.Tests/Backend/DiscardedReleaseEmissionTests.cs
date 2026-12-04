@@ -1,4 +1,6 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -90,6 +92,72 @@ public sealed class DiscardedReleaseEmissionTests
         Assert.StartsWith("switch (", emitted);
         Assert.Equal(3, emitted.Split("MistOwnership.Ended(", StringSplitOptions.None).Length);
         Assert.DoesNotContain("_ = MistOwnership", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ANestedSwitchRunAsAStatementEndsEachArmAsAStatement()
+    {
+        var arms = new[] { f.New(1), f.New(2), f.New(3) };
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        foreach(var arm in arms)
+        {
+            plan.EndAtStatement(arm);
+        }
+
+        using var active = LifetimeLowering.Enter(plan);
+
+        var emitted = Emitted(HandBuiltModel.Block(Run(f.Selected("switch", f.Selected("switch", arms[0], arms[1]), arms[2]))));
+
+        Assert.Equal(4, emitted.Split("MistOwnership.Ended(", StringSplitOptions.None).Length);
+        Assert.DoesNotContain("= MistOwnership.Ended", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADiscardedCoalesceWithANamedLeftRunsItsRightOnlyWhereTheLeftIsAbsent(bool owned)
+    {
+        var maybe = Ref(f.Local("maybe", f.Optional(owned ? f.Token : f.Int32)));
+        Expression right = owned ? f.New(2) : HandBuiltModel.Literal(f.Int32, 3);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        if(owned)
+        {
+            plan.EndAtStatement(right);
+        }
+
+        using var active = LifetimeLowering.Enter(plan);
+
+        var emitted = Emitted(HandBuiltModel.Block(Run(new CoalesceExpression(HandBuiltModel.Node(), maybe, right, right.Type))));
+
+        Assert.StartsWith("if (maybe is null)", emitted);
+        Assert.Contains(owned ? "MistOwnership.Ended(new Token(2)" : "_ = 3;", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain(" ?? ", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADiscardedSwitchOfValuesRunsItsArmsAsStatements()
+    {
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+
+        var emitted = Emitted(HandBuiltModel.Block(Run(f.Selected("switch", f.Call(f.Risky), f.Call(f.Risky)))));
+
+        Assert.StartsWith("switch (", emitted);
+        Assert.Equal(3, emitted.Split("Sink.Risky();", StringSplitOptions.None).Length);
+    }
+
+    [Fact]
+    public void AnExpressionBodiedGetterHoldsAFreshReceiverUntilItsBodyEnds()
+    {
+        var getter = new PropertyAccessor { ExpressionBody = f.CallOn(f.New(1), conditional: false) };
+        var property = new Property("Read", f.Int32, default) { Getter = getter, DeclaringType = f.Sink };
+        var writer = new CSharpWriter();
+        BodyEmitter.ResetTemporaries();
+
+        AccessorEmitter.Emit(getter, property, isSetter: false, isReadonly: false, writer, new DiagnosticBag(), f.Int32);
+        var emitted = writer.ToString();
+
+        Assert.Contains("MistOwnership.Taken(", emitted, StringComparison.Ordinal);
+        Assert.True(emitted.IndexOf("finally", StringComparison.Ordinal) < emitted.IndexOf(".Drop();", StringComparison.Ordinal));
     }
 
     [Fact]

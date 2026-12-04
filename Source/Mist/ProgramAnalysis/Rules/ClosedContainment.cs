@@ -14,7 +14,9 @@ internal static class ClosedContainment
 {
     public static void Judge(AnalysisContext context)
     {
-        foreach(var (node, violation) in FindViolations(context.Model.ClosedTypes, context.Model.TypeInterner))
+        var owners = context.Types.ToHashSet(ReferenceEqualityComparer.Instance);
+        var open = context.Model.TypeClosings.Where(closing => owners.Contains(closing.Definition));
+        foreach(var (node, violation) in OpenViolations(open, context.Model.TypeInterner).Concat(FindViolations(context.Model.ClosedTypes, context.Model.TypeInterner)))
         {
             context.Report(
                 ProgramAnalysisDiagnostics.FieldDisciplineContainment, node, [],
@@ -33,6 +35,24 @@ internal static class ClosedContainment
                 foreach(var violation in StorageViolations(closed, TypeSubstitution.ForReceiver(closed), interner, use.Route))
                 {
                     yield return (use.Node, violation);
+                }
+            }
+        }
+    }
+
+    internal static IEnumerable<(SyntaxNode Node, Violation Violation)> OpenViolations(IEnumerable<TypeClosing> closings, TypeInterner interner)
+    {
+        var reported = new HashSet<(string Container, string Slot)>();
+        foreach(var closing in closings)
+        {
+            if(interner.GetOrCreateConstructedType(closing.Definition, closing.Arguments, closing.Enclosing) is var type && !DeclarationClosings.IsClosed(type))
+            {
+                foreach(var violation in StorageViolations(type, TypeSubstitution.ForReceiver(type), interner, route: ""))
+                {
+                    if(reported.Add((DiagnosticSnapshot.Type(type).Identity, violation.Slot)))
+                    {
+                        yield return (closing.Node, violation);
+                    }
                 }
             }
         }
@@ -109,19 +129,15 @@ internal static class ClosedContainment
             return true;
         }
 
-        if(OwnedTypes.DisciplineOf(earlier) != OwnedTypes.DisciplineOf(later)
-            || OwnedTypes.UndroppedTuple(earlier) != OwnedTypes.UndroppedTuple(later))
-        {
-            return false;
-        }
-
-        if(earlier is UnionType firstUnion && later is UnionType secondUnion)
+        var sameTop = OwnedTypes.DisciplineOf(earlier) == OwnedTypes.DisciplineOf(later)
+            && OwnedTypes.UndroppedTuple(earlier) == OwnedTypes.UndroppedTuple(later);
+        if(sameTop && earlier is UnionType firstUnion && later is UnionType secondUnion)
         {
             return firstUnion.Constituents.All(part => secondUnion.Constituents.Any(candidate => Embeds(part, candidate, sameType)))
                 && secondUnion.Constituents.All(part => firstUnion.Constituents.Any(candidate => Embeds(candidate, part, sameType)));
         }
 
-        var matches = (earlier, later) switch
+        var matches = sameTop && (earlier, later) switch
         {
             (ConstructedType first, ConstructedType second) => MatchesConstruction(first, second, sameType),
             (ITupleType first, ITupleType second) => EmbedsSequence(first.ElementTypes, second.ElementTypes, sameType),

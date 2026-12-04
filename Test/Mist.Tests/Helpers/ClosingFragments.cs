@@ -27,7 +27,7 @@ internal static class ClosingFragments
 
     public static IEnumerable<ClosedContainment.Violation> JudgeStorage(ConstructedType type)
     {
-        var use = new ClosedTypeUse(type, HandBuiltModel.Node(), null, "", CheckComposite: false, HoldsStorage: true);
+        var use = new ClosedTypeUse(type, HandBuiltModel.Node(), null, "", Open: null, HoldsStorage: true);
         return ClosedContainment.FindViolations([use], new TypeInterner()).Select(finding => finding.Violation);
     }
 

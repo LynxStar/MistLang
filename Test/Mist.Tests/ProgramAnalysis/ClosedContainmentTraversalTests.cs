@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -425,13 +426,18 @@ public sealed class ClosedContainmentTraversalTests
         var container = Cell();
         var owner = HandBuiltModel.Class("Program");
         var (method, parameter) = GenericMethod(owner, "Use");
-        var use = new TypeClosing(container, [parameter], null, HandBuiltModel.Node(), inBody ? new BodyScope(method.Scope) : method.Scope);
+        TypeClosing[] uses = inBody ? [new TypeClosing(container, [parameter], null, HandBuiltModel.Node(), new BodyScope(method.Scope))] : [];
+        if(!inBody)
+        {
+            method.ParametersList.Add(new Parameter("value", new ConstructedType(container, [parameter])));
+        }
+
         var argument = HandBuiltModel.Class("Resource");
         argument.Modifiers = new MemberModifiers { Discipline = discipline };
         var at = HandBuiltModel.Node();
         var call = Call(parameter, argument, at);
 
-        var findings = FindViolations([use], new TypeInterner(), [call]);
+        var findings = FindViolations(uses, new TypeInterner(), [call]);
 
         if(discipline == SubstructuralDiscipline.None)
         {
@@ -445,6 +451,67 @@ public sealed class ClosedContainmentTraversalTests
         Assert.Same(argument, Assert.Single(violation.Container.TypeArguments));
         Assert.Equal("Stored", violation.Slot);
         Assert.Equal(discipline, violation.Held);
+    }
+
+    [Theory]
+    [InlineData(SubstructuralDiscipline.Relevant)]
+    [InlineData(SubstructuralDiscipline.None)]
+    public void ATypeClosingReachesStorageNamedOnlyInAMethodSignature(SubstructuralDiscipline discipline)
+    {
+        var container = Cell();
+        var outer = HandBuiltModel.Class("Outer<>");
+        var parameter = DeclarationFragments.Parameter(outer, outer.Scope, "T");
+        _ = DeclarationFragments.Method(outer, "Take", HandBuiltModel.Struct("Void"), new ConstructedType(container, [parameter]));
+        var argument = HandBuiltModel.Class("Resource");
+        argument.Modifiers = new MemberModifiers { Discipline = discipline };
+        var at = HandBuiltModel.Node();
+
+        var findings = FindViolations([new TypeClosing(outer, [argument], null, at, null)], new TypeInterner());
+
+        if(discipline == SubstructuralDiscipline.None)
+        {
+            Assert.Empty(findings);
+            return;
+        }
+
+        var (node, violation) = Assert.Single(findings);
+        Assert.Same(at, node);
+        Assert.Same(container, violation.Container.Definition);
+    }
+
+    [Theory]
+    [InlineData("partly-open", true)]
+    [InlineData("constrained", true)]
+    [InlineData("unconstrained", false)]
+    public void AnOpenClosingIsJudgedAtItsOwnSite(string shape, bool refused)
+    {
+        var pair = HandBuiltModel.Class("Pair<,>");
+        AddStorage(pair, "First", DeclarationFragments.Parameter(pair, pair.Scope, "A"), property: false);
+        AddStorage(pair, "Second", DeclarationFragments.Parameter(pair, pair.Scope, "B"), property: false);
+        var (method, parameter) = GenericMethod(HandBuiltModel.Class("Program"), "Hold");
+        var other = DeclarationFragments.Parameter(method, method.Scope, "U");
+        var resource = HandBuiltModel.Class("Resource");
+        resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        if(shape == "constrained")
+        {
+            other.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Relevant));
+        }
+
+        var at = HandBuiltModel.Node();
+        var closing = new TypeClosing(pair, [parameter, shape == "partly-open" ? resource : other], null, at, method.Scope);
+
+        var findings = ClosedContainment.OpenViolations([closing], new TypeInterner()).ToList();
+
+        if(!refused)
+        {
+            Assert.Empty(findings);
+            return;
+        }
+
+        var (node, violation) = Assert.Single(findings);
+        Assert.Same(at, node);
+        Assert.Equal("Second", violation.Slot);
+        Assert.Equal(SubstructuralDiscipline.Relevant, violation.Held);
     }
 
     [Fact]

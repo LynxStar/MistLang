@@ -1,6 +1,8 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -104,6 +106,63 @@ public sealed class OwnedCompositeTests
         });
         Assert.Contains(diagnostics, diagnostic => diagnostic.Message.Contains("'Builder'", StringComparison.Ordinal));
         Assert.Contains(diagnostics, diagnostic => diagnostic.Message.Contains("'OtherBuilder'", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void EachWrittenCopyOfOneClosedCompositeIsRefusedWhereItIsWritten()
+    {
+        var applications = fragment.Built.Model.CompositeApplications;
+        applications.Record(CompositeKind.Union, [engine, builder], HandBuiltModel.Node(37));
+        applications.Record(CompositeKind.Union, [engine, builder], HandBuiltModel.Node(57));
+
+        var diagnostics = fragment.Run(new OwnedCompositeAnalyzer());
+
+        Assert.Equal([38, 58], diagnostics.Select(diagnostic => diagnostic.Position().Start.Column).Order());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AGenericAliasClosedByAnOwnedConstrainedParameterIsRefusedAtTheClosing(bool constrained)
+    {
+        var alias = fragment.Alias("Choice", builder);
+        var slot = DeclarationFragments.Parameter(alias, alias.Scope, "X");
+        alias.AliasedType = new UnionType([slot, builder]);
+        var holder = fragment.Class("Holder");
+        var t = DeclarationFragments.Parameter(holder, holder.Scope, "T");
+        if(constrained)
+        {
+            t.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+        }
+
+        fragment.Built.Model.ConstructorConstraintClosures.RecordType(alias, [t], HandBuiltModel.Node(37));
+
+        var diagnostics = fragment.Run(new OwnedCompositeAnalyzer());
+
+        if(!constrained)
+        {
+            Assert.Empty(diagnostics);
+            return;
+        }
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal("MIST0532", diagnostic.Number.Value);
+        Assert.Equal(38, diagnostic.Position().Start.Column);
+    }
+
+    [Fact]
+    public void AClosingOutsideTheSourceDoesNotClaimTheInstantiationFromTheUsersClosing()
+    {
+        var alias = fragment.Alias("Maybe", builder);
+        var t = DeclarationFragments.Parameter(alias, alias.Scope, "T");
+        alias.AliasedType = new UnionType([t, builder]);
+        var registry = fragment.Built.Model.ConstructorConstraintClosures;
+        registry.RecordType(alias, [engine], HandBuiltModel.Node(0, "a-library.mist"));
+        registry.RecordType(alias, [engine], HandBuiltModel.Node(37));
+
+        var diagnostic = Assert.Single(fragment.Run(new OwnedCompositeAnalyzer()));
+
+        Assert.Equal(38, diagnostic.Position().Start.Column);
     }
 
     [Fact]

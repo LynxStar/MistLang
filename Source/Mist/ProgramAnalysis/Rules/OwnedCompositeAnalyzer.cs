@@ -1,7 +1,9 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -13,29 +15,47 @@ internal sealed class OwnedCompositeAnalyzer : IProgramAnalyzer
     public void Analyze(AnalysisContext context)
     {
         var clones = context.Model.Clones;
+        var interner = context.Model.TypeInterner;
         var reportedDeclarations = new HashSet<SyntaxNode>(ReferenceEqualityComparer.Instance);
+        var written = new List<IMistType>();
 
         foreach(var application in context.Model.CompositeApplications)
         {
-            if(application.Kind is CompositeKind.Union or CompositeKind.Tuple && !application.FromLiteral
-                && !application.ThroughAlias && !application.Parts.All(DeclarationClosings.IsClosed)
-                && OwnedFieldTypes.CompositeRefusal(application.Kind, application.Parts, clones) is { } refusal
+            if(application.Kind is not (CompositeKind.Union or CompositeKind.Tuple) || application.ThroughAlias)
+            {
+                continue;
+            }
+
+            written.Add(application.Kind == CompositeKind.Union ? interner.GetOrCreateUnionType(application.Parts) : interner.GetOrCreateTupleType(application.Parts));
+            if(!application.FromLiteral && OwnedFieldTypes.CompositeRefusal(application.Kind, application.Parts, clones) is { } refusal
                 && reportedDeclarations.Add(application.Node))
             {
                 Report(context, refusal, application.Node, []);
             }
         }
 
+        var aliases = context.Types.OfType<TypeAlias>().ToHashSet(ReferenceEqualityComparer.Instance);
+        foreach(var closing in context.Model.TypeClosings)
+        {
+            if(aliases.Contains(closing.Definition)
+                && !DeclarationClosings.IsClosed(interner.GetOrCreateConstructedType(closing.Definition, closing.Arguments, closing.Enclosing))
+                && OwnedFieldTypes.CompositeRefusal(closing, clones, interner) is { } refusal
+                && reportedDeclarations.Add(closing.Node))
+            {
+                Report(context, refusal, closing.Node, []);
+            }
+        }
+
         foreach(var tuple in context.Nodes.OfType<TupleLiteralExpression>())
         {
-            if(!DeclarationClosings.IsClosed(tuple.Type) && OwnedFieldTypes.CompositeRefusal(tuple.Type, clones) is { } refusal
-                && reportedDeclarations.Add(tuple.Node))
+            written.Add(tuple.Type);
+            if(OwnedFieldTypes.CompositeRefusal(tuple.Type, clones) is { } refusal && reportedDeclarations.Add(tuple.Node))
             {
                 Report(context, refusal, tuple.Node, [tuple]);
             }
         }
 
-        foreach(var (node, refusal) in OwnedFieldTypes.ClosedCompositeRefusals(context.Model.ClosedTypes, clones))
+        foreach(var (node, refusal) in OwnedFieldTypes.ClosedCompositeRefusals(context.Model.ClosedTypes, clones, written))
         {
             Report(context, refusal, node, []);
         }

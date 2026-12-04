@@ -6,6 +6,7 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -154,15 +155,17 @@ public sealed class OwnedCompositeDecisionTests
         var alias = new TypeAlias("Choice<>", "Probe", program.Scope, null, BindingFragments.At<TypeAliasDeclarationNode>());
         var slot = DeclarationFragments.Parameter(alias, alias.Scope, "Choice");
         alias.AliasedType = new UnionType([slot, stringBuilder, nothing]);
-        var origin = HandBuiltModel.Node(10);
-        var closing = new TypeClosing(alias, [parameter], null, origin, inBody ? new BodyScope(method.Scope) : method.Scope);
         var at = HandBuiltModel.Node(30);
         var interner = new TypeInterner();
         var argument = owned ? (IMistType)engine : int32;
         var call = new MemberClosing(method.Scope, TypeSubstitution.ForMethod(method, [argument]), at);
+        var choice = interner.GetOrCreateConstructedType(alias, [parameter]);
+        if(!inBody)
+        {
+            method.ParametersList.Add(new Parameter("choice", choice));
+        }
 
-        var refusals = Refusals(
-            [new TypeUse(closing.Resolve(interner)!, origin, closing.BoundIn)], [call], interner, Clones);
+        var refusals = Refusals(inBody ? [new TypeUse(choice, HandBuiltModel.Node(10), new BodyScope(method.Scope))] : [], [call], interner, Clones);
 
         if(!owned)
         {
@@ -224,11 +227,66 @@ public sealed class OwnedCompositeDecisionTests
         Assert.Same(stringBuilder, refusal.Member);
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACompositeItsDeclarationAlreadyRefusesIsNotRefusedAgainAtAClosing(bool constrained)
+    {
+        var program = HandBuiltModel.Class("Program");
+        var method = DeclarationFragments.Method(program, "Inspect", nothing);
+        var parameter = DeclarationFragments.Parameter(method, method.Scope, "T");
+        if(constrained)
+        {
+            parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+        }
+
+        var interner = new TypeInterner();
+        var written = interner.GetOrCreateUnionType([parameter, stringBuilder]);
+        var use = new TypeUse(written, HandBuiltModel.Node(20), new BodyScope(method.Scope));
+        var at = HandBuiltModel.Node(30);
+        var call = new MemberClosing(method.Scope, TypeSubstitution.ForMethod(method, [engine]), at);
+
+        var refusals = Refusals([use], [call], interner, Clones, [written]);
+
+        if(constrained)
+        {
+            Assert.Empty(refusals);
+            return;
+        }
+
+        var (node, refusal) = Assert.Single(refusals);
+        Assert.Same(at, node);
+        Assert.Same(engine, refusal.Owned);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ACompositeReachedByAnAdapterAndThenByAPlainClosingIsRefusedOnce()
+    {
+        var program = HandBuiltModel.Class("Program");
+        var method = DeclarationFragments.Method(program, "Adapt", nothing);
+        var parameter = DeclarationFragments.Parameter(method, method.Scope, "T");
+        var use = new TypeUse(new TupleType([parameter, stringBuilder]), HandBuiltModel.Node(5), new BodyScope(method.Scope));
+        var closing = TypeSubstitution.ForMethod(method, [engine]);
+        var adapted = HandBuiltModel.Node(10);
+        MemberClosing[] calls =
+        [
+            new(method.Scope, closing, adapted, HasAdaptedStorage: true),
+            new(method.Scope, closing, HandBuiltModel.Node(20)),
+        ];
+
+        var (node, refusal) = Assert.Single(Refusals([use], calls, new TypeInterner(), Clones));
+
+        Assert.Same(adapted, node);
+        Assert.Same(stringBuilder, refusal.Member);
+    }
+
     private static IEnumerable<(Storm.Runtime.SyntaxNode Node, OwnedFieldTypes.CompositeMember Refusal)> Refusals(
-        IReadOnlyList<TypeUse> types, IEnumerable<MemberClosing> calls, TypeInterner interner, CloneDerivation clones)
+        IReadOnlyList<TypeUse> types, IEnumerable<MemberClosing> calls, TypeInterner interner, CloneDerivation clones, IMistType[]? written = null)
     {
         var uses = types.Cast<ClosingUse>().Concat(calls.Select(call => new CallableUse(call))).ToList();
-        return OwnedFieldTypes.ClosedCompositeRefusals(new DeclarationClosings(new ClosingDependencies(uses), interner).Reach(uses), clones);
+        return OwnedFieldTypes.ClosedCompositeRefusals(new DeclarationClosings(new ClosingDependencies(uses), interner).Reach(uses), clones, written);
     }
 
     private IMistType Other(string shape)

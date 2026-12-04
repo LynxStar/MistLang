@@ -48,4 +48,30 @@ public sealed class AdaptedContainmentDecisionTests
         Assert.Equal("Stored", violation.Slot);
         Assert.Same(resource, Assert.Single(violation.Container.TypeArguments));
     }
+
+    [Fact]
+    public void APlainClosingAfterAnAdapterJudgesTheStorageTheAdapterSkipped()
+    {
+        var result = HandBuiltModel.Class("Result<>");
+        var stored = DeclarationFragments.Parameter(result, result.Scope, "T");
+        result.FieldsList.Add(new Field("Stored", stored, OwnershipKind.Unrestricted, default) { DeclaringType = result });
+        var method = DeclarationFragments.Method(HandBuiltModel.Class("Program"), "Adapt", HandBuiltModel.Struct("Void"));
+        var parameter = DeclarationFragments.Parameter(method, method.Scope, "T");
+        parameter.DeclaringMethod = method;
+        var resource = HandBuiltModel.Class("Resource");
+        resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        var closing = TypeSubstitution.ForMethod(method, [resource]);
+        var plain = HandBuiltModel.Node(20);
+        MemberClosing[] calls =
+        [
+            new(method.Scope, closing, HandBuiltModel.Node(10), HasAdaptedStorage: true),
+            new(method.Scope, closing, plain),
+        ];
+
+        var findings = ClosingFragments.FindViolations([new(result, [parameter], null, HandBuiltModel.Node(), method.Scope)], new TypeInterner(), calls);
+
+        var (node, violation) = Assert.Single(findings);
+        Assert.Same(plain, node);
+        Assert.Equal("Stored", violation.Slot);
+    }
 }

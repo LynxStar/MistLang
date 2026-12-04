@@ -75,16 +75,24 @@ internal static class OwnedFieldTypes
     }
 
     public static IEnumerable<(SyntaxNode Node, CompositeMember Refusal)> ClosedCompositeRefusals(
-        IEnumerable<ClosedTypeUse> types, CloneDerivation clones)
+        IEnumerable<ClosedTypeUse> types, CloneDerivation clones, IEnumerable<IMistType>? judgedWhereWritten = null)
     {
+        var identities = new ClosingIdentity();
+        var judged = (judgedWhereWritten ?? []).Select(identities.Of).ToHashSet();
         foreach(var use in types)
         {
-            if(use.CheckComposite && Parts(use.Type) is { } parts
-                && CompositeRefusal(use.Type is UnionType ? CompositeKind.Union : CompositeKind.Tuple, parts, clones) is { } refusal)
+            if(Parts(use.Type) is { } parts && !judged.Contains(identities.Of(use.Type))
+                && !(use.Open is { } open && judged.Contains(identities.Of(open)) && Parts(open) is { } openParts && CompositeRefusal(KindOf(open), openParts, clones) is not null)
+                && CompositeRefusal(KindOf(use.Type), parts, clones) is { } refusal && judged.Add(identities.Of(use.Type)))
             {
                 yield return (use.Node, refusal);
             }
         }
+    }
+
+    private static CompositeKind KindOf(IMistType composite)
+    {
+        return composite is UnionType ? CompositeKind.Union : CompositeKind.Tuple;
     }
 
     private static (IMistType Member, string Predicate)? Refusal(IMistType type, CloneDerivation clones)

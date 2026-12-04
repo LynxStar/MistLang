@@ -75,6 +75,25 @@ public sealed class RefStructPositionSiteTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATupleLiteralsRecordedCompositeLeavesTheAnswerToTheLiteral(bool isTargetTyped)
+    {
+        var literal = Literal("tuple", isTargetTyped);
+        model.Model.CompositeApplications.Record(CompositeKind.Tuple, [cursor, model.Type("Int32")], literal.Node, fromLiteral: true);
+
+        var diagnostics = model.Analyze(new RefStructPositionAnalyzer(), new ExpressionStatement(literal));
+
+        if(isTargetTyped)
+        {
+            Assert.Empty(diagnostics);
+            return;
+        }
+
+        AssertSite(diagnostics, "MIST0249");
+    }
+
+    [Theory]
     [InlineData("class-property", "MIST0245")]
     [InlineData("ref-struct-static-field", "MIST0246")]
     [InlineData("ref-struct-static-auto-property", "MIST0246")]

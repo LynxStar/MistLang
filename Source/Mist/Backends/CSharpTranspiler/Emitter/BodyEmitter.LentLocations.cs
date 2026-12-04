@@ -2,12 +2,30 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    internal static IMistType? EnclosingType => enclosingType;
+
+    private static void EmitLocalReceiver(Method? callee, bool more, CSharpWriter writer)
+    {
+        if(StructReceivers.LocalPassing(callee, enclosingType) is { } pass)
+        {
+            writer.Append($"{pass} {ReceiverSpelling.This}{(more ? ", " : "")}");
+        }
+    }
+
+    private static bool EmitLentReceiver(Expression receiver, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        return OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && EmitHeldLocation(receiver, writer, diagnostics);
+    }
+
     internal static void EmitLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(UnitHoisting.Substitution(argument) is { } substituted)

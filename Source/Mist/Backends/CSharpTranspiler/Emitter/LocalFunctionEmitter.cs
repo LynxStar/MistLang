@@ -23,12 +23,18 @@ internal static class LocalFunctionEmitter
         var modifiers = (function.Modifiers.IsStatic ? "static " : "")
             + (AsyncPromotion.EmitsAsync(function) ? "async " : "");
 
+        var owner = BodyEmitter.EnclosingType;
+        var passing = StructReceivers.LocalPassing(function, owner);
+        var parameters = ParameterEmitter.Emit(function.ParametersList, diagnostics, spell);
+        var receiver = passing is null ? "" : $"{passing} {TypeNameEmitter.Emit(owner!)} {ReceiverSpelling.Carrier}{(parameters.Length > 0 ? ", " : "")}";
+
         writer.WriteLine(
             $"{modifiers}{MethodEmitter.EmitReturnType(function)} {LocalNames.Of(function)}"
-            + $"({ParameterEmitter.Emit(function.ParametersList, diagnostics, spell)})");
+            + $"({receiver}{parameters})");
 
         using(writer.Block())
         {
+            using var carried = passing is null ? null : ReceiverSpelling.Enter(owner!, qualifiesEveryMember: true);
             BodyEmitter.EmitLocalFunctionBody(statement, spell, writer, diagnostics);
         }
     }

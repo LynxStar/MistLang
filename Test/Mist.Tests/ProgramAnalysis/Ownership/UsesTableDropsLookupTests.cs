@@ -242,6 +242,62 @@ public sealed class UsesTableDropsLookupTests
     }
 
     [Fact]
+    public void AParameterHeldByItsOwnCandidateExpandsOnce()
+    {
+        var loop = OwnedSlotFragments.Class("Loop<>", Linear);
+        var item = Parameter(loop, TypeParameterConstraintKind.Linear);
+        _ = OwnedSlotFragments.Hold(loop, "First", item);
+        _ = OwnedSlotFragments.Hold(loop, "Second", item);
+        var token = OwnedSlotFragments.Class("Token", Linear);
+        var named = Drop(token, n.Conn);
+
+        Assert.Equal([named], NamedDrops(loop, loop, token));
+    }
+
+    [Fact]
+    public void TwoCandidatesCanHoldValuesTypedByEachOthersParameters()
+    {
+        var first = OwnedSlotFragments.Class("First<>", Linear);
+        var affine = Parameter(first, TypeParameterConstraintKind.Affine);
+        _ = OwnedSlotFragments.Hold(first, "Other", affine);
+        var second = OwnedSlotFragments.Class("Second<>", new MemberModifiers { Discipline = SubstructuralDiscipline.Affine });
+        var linear = Parameter(second, TypeParameterConstraintKind.Linear);
+        _ = OwnedSlotFragments.Hold(second, "Other", linear);
+        var namedFirst = Drop(first, n.Conn);
+        var namedSecond = Drop(second, u.F.Engine);
+        var parameter = Parameter(OwnedSlotFragments.Class("Box<>", Owned), TypeParameterConstraintKind.Linear);
+
+        Assert.Equal([namedFirst, namedSecond], NamedDrops(parameter, first, second));
+    }
+
+    [Fact]
+    public void AClosingThatReachesItsOpenCandidateStillNamesTheOpenParametersDrops()
+    {
+        var loop = OwnedSlotFragments.Class("Loop<,>", Linear);
+        var item = Parameter(loop, TypeParameterConstraintKind.Owned);
+        var recursive = DeclarationFragments.Parameter(loop, loop.Scope, "U");
+        recursive.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
+        recursive.ConstraintsList.Add(new TypeConstraint(new ConstructedType(loop, [item, recursive])));
+        _ = OwnedSlotFragments.Hold(loop, "Value", item);
+        _ = OwnedSlotFragments.Hold(loop, "Recursive", recursive);
+        var plain = OwnedSlotFragments.Class("Plain", Owned);
+
+        Assert.Equal(ReadsConn, Ended(new ConstructedType(loop, [plain, recursive]), loop, plain, closes));
+    }
+
+    [Fact]
+    public void AParameterCanNameACandidateThatReentersOverAnEverLargerArgument()
+    {
+        var loop = OwnedSlotFragments.Class("Loop<>", Linear);
+        var item = Parameter(loop, TypeParameterConstraintKind.Owned);
+        var larger = new ConstructedType(Pair(), [item, stops]);
+        _ = OwnedSlotFragments.Hold(loop, "Next", new ConstructedType(loop, [larger]));
+        var parameter = Parameter(OwnedSlotFragments.Class("Box<>", Owned), TypeParameterConstraintKind.Linear);
+
+        Assert.Equal(ReadsBoth, Ended(parameter, loop, closes));
+    }
+
+    [Fact]
     public void TwoClosingsOfOneDefinitionHeldSideBySideAnswerTheSameInEitherFieldOrder()
     {
         var id = OwnedSlotFragments.Class("Id<>", Owned);

@@ -8,7 +8,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-[Trait("Tier", "1")]
+[Trait("Tier", "2")]
 public sealed class ReceiverClosingContainmentDecisionTests
 {
     [Theory]

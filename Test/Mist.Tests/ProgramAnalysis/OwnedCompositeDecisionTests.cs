@@ -12,7 +12,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-[Trait("Tier", "1")]
 public sealed class OwnedCompositeDecisionTests
 {
     private static readonly CloneDerivation Clones = new([]);
@@ -26,6 +25,7 @@ public sealed class OwnedCompositeDecisionTests
     private readonly ClassType engine = Owned("Engine");
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData("ordinary-class", "StringBuilder")]
     [InlineData("array", "int[3]")]
     [InlineData("unconstrained-parameter", "T")]
@@ -39,6 +39,7 @@ public sealed class OwnedCompositeDecisionTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void AnOwnedConstrainedParameterIsTheOwnedValueThatMakesTheCompositeOwned()
     {
         var t = Parameter(TypeParameterConstraintKind.Owned);
@@ -51,6 +52,7 @@ public sealed class OwnedCompositeDecisionTests
     }
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData("void")]
     [InlineData("int")]
     [InlineData("owned")]
@@ -60,12 +62,14 @@ public sealed class OwnedCompositeDecisionTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void ACompositeWithNoOwnedValueIsOrdinaryAndNotThisRulesToJudge()
     {
         Assert.Null(OwnedFieldTypes.CompositeRefusal(CompositeKind.Tuple, [int32, stringBuilder], Clones));
     }
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData(false)]
     [InlineData(true)]
     public void ANestedCompositeIsJudgedWhereverTheOwnedValueSits(bool innerHoldsTheOwnedValue)
@@ -80,6 +84,7 @@ public sealed class OwnedCompositeDecisionTests
     }
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData(true, false)]
     [InlineData(true, true)]
     [InlineData(false, false)]
@@ -107,6 +112,7 @@ public sealed class OwnedCompositeDecisionTests
     }
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData(true)]
     [InlineData(false)]
     public void AnAliasWithNoParametersOfItsOwnIsJudgedWithItsEnclosingArguments(bool ownedArgument)
@@ -135,6 +141,7 @@ public sealed class OwnedCompositeDecisionTests
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]
@@ -170,6 +177,7 @@ public sealed class OwnedCompositeDecisionTests
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData(false)]
     [InlineData(true)]
     public void AMethodClosingJudgesTheTupleInferredFromItsTypeParameter(bool owned)
@@ -197,6 +205,7 @@ public sealed class OwnedCompositeDecisionTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void APartialClosingDefersTheCompositeUntilItsLastArgumentCloses()
     {
         var program = HandBuiltModel.Class("Program");

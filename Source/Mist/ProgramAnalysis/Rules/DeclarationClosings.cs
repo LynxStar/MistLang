@@ -14,8 +14,10 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
     public IEnumerable<ClosedTypeUse> Reach(IEnumerable<ClosingUse> seeds)
     {
         var pending = new Stack<Visit>();
-        var visited = new Dictionary<(object Definition, string Arguments), bool>();
+        var identities = new ClosingIdentity();
+        var visited = new Dictionary<int, bool>();
         var storage = new ContainmentStorageProjection();
+        var sameType = identities.Same;
 
         // Exhaust each source seed before the next one so transitive uses inherit the earliest source site.
         foreach(var seed in seeds.Where(use => use.Node is not null)
@@ -26,9 +28,9 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
 
             while(pending.TryPop(out var current))
             {
-                var key = (current.Definition, string.Join("\u001f", current.Arguments.Select(argument => DiagnosticSnapshot.Type(argument).Identity)));
+                var key = current.Type is { } closed ? identities.Of(closed) : identities.Of(current.Scope!, current.Arguments);
                 var seen = visited.TryGetValue(key, out var judgedStorage);
-                if((seen && (judgedStorage || !current.HoldsStorage)) || Repeats(current, storage))
+                if((seen && (judgedStorage || !current.HoldsStorage)) || Repeats(current, storage, sameType))
                 {
                     continue;
                 }
@@ -153,12 +155,12 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
         };
     }
 
-    private static bool Repeats(Visit current, ContainmentStorageProjection storage)
+    private static bool Repeats(Visit current, ContainmentStorageProjection storage, Func<IMistType, IMistType, bool> sameType)
     {
         for(var earlier = current.Parent; earlier is not null; earlier = earlier.Parent)
         {
-            if(ReferenceEquals(earlier.Edge, current.Edge) && Matches(earlier, current, storage)
-                && earlier.Parent is { } previous && current.Parent is { } parent && Matches(previous, parent, storage))
+            if(ReferenceEquals(earlier.Edge, current.Edge) && Matches(earlier, current, storage, sameType)
+                && earlier.Parent is { } previous && current.Parent is { } parent && Matches(previous, parent, storage, sameType))
             {
                 return true;
             }
@@ -167,7 +169,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
         return false;
     }
 
-    private static bool Matches(Visit earlier, Visit later, ContainmentStorageProjection storage)
+    private static bool Matches(Visit earlier, Visit later, ContainmentStorageProjection storage, Func<IMistType, IMistType, bool> sameType)
     {
         if(!ReferenceEquals(earlier.Definition, later.Definition))
         {
@@ -176,11 +178,11 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
 
         if(earlier.Type is ConstructedType first && later.Type is ConstructedType second)
         {
-            return ClosedContainment.RepeatsArgument(first, second) && storage.SameArguments(first, second);
+            return ClosedContainment.RepeatsArgument(first, second, sameType) && storage.SameArguments(first, second);
         }
 
         return earlier.Arguments.Count == later.Arguments.Count && earlier.Arguments.Zip(later.Arguments).All(pair =>
-            ClosedContainment.RepeatsArgument(pair.First, pair.Second) && storage.Same(pair.First, pair.Second));
+            ClosedContainment.RepeatsArgument(pair.First, pair.Second, sameType) && storage.Same(pair.First, pair.Second));
     }
 
     private sealed record Visit(object Definition, IMistType? Type, Scope? Scope, IReadOnlyList<IMistType> Arguments,

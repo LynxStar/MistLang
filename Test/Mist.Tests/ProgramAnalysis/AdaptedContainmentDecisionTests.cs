@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -36,7 +35,7 @@ public sealed class AdaptedContainmentDecisionTests
         ];
         var call = new MemberClosing(method.Scope, closing, site, HasAdaptedStorage: true);
 
-        var findings = ClosedContainment.FindViolations(uses, new TypeInterner(), [call]);
+        var findings = ClosingFragments.FindViolations(uses, new TypeInterner(), [call]);
 
         if(!storesResource)
         {

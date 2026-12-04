@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model.Enums;
@@ -31,7 +30,7 @@ public sealed class ReceiverClosingContainmentDecisionTests
         var at = HandBuiltModel.Node(40);
         var trigger = new MemberClosing(target, TypeSubstitution.ForParameters([parameter], [argument]), at);
 
-        var findings = ClosedContainment.FindViolations([use], new TypeInterner(), [trigger]);
+        var findings = ClosingFragments.FindViolations([use], new TypeInterner(), [trigger]);
 
         if(discipline == SubstructuralDiscipline.None)
         {
@@ -65,7 +64,7 @@ public sealed class ReceiverClosingContainmentDecisionTests
         var call = new MemberClosing(make.Scope, TypeSubstitution.ForParameters([parameter], [parameter]), HandBuiltModel.Node(30),
             new BodyScope(outer.InstanceInitializers));
 
-        var findings = ClosedContainment.FindViolations([use], new TypeInterner(), [construction, call]);
+        var findings = ClosingFragments.FindViolations([use], new TypeInterner(), [construction, call]);
 
         if(discipline == SubstructuralDiscipline.None)
         {
@@ -98,7 +97,7 @@ public sealed class ReceiverClosingContainmentDecisionTests
         var closed = new ConstructedType(outer, [argument]);
         var call = new MemberClosing(store.Scope, TypeSubstitution.ForReceiver(closed), at);
 
-        var findings = ClosedContainment.FindViolations([use], new TypeInterner(), [call]);
+        var findings = ClosingFragments.FindViolations([use], new TypeInterner(), [call]);
 
         if(discipline == SubstructuralDiscipline.None)
         {

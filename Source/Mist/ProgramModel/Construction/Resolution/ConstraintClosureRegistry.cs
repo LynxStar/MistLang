@@ -29,7 +29,6 @@ internal sealed class ConstraintClosureRegistry
     private readonly Dictionary<(IMistType, string), ConstraintClosure> closures = [];
     private readonly List<TypeClosing> typeClosings = [];
     private readonly List<MemberClosing> memberClosings = [];
-    private readonly List<ConstructionDependency> constructionDependencies = [];
     private readonly List<TypeArgumentClosing> closings = [];
     private readonly List<TypeArgumentClosing> openClosings = [];
     private readonly Dictionary<SyntaxNode, (ClosingSite Site, MistType Subject)> sites = new(ReferenceEqualityComparer.Instance);
@@ -40,8 +39,6 @@ internal sealed class ConstraintClosureRegistry
     public IReadOnlyList<TypeClosing> TypeClosings => typeClosings;
 
     public IReadOnlyList<MemberClosing> MemberClosings => memberClosings;
-
-    public IReadOnlyList<ConstructionDependency> ConstructionDependencies => constructionDependencies;
 
     /// <summary>
     /// Every type argument written or inferred in source against the parameter it closes, whatever
@@ -81,7 +78,7 @@ internal sealed class ConstraintClosureRegistry
                 new ConstructedType(definition, typeArguments, enclosing), !isQualifier && ReferenceEquals(node, capture.Target)));
         }
 
-        if(definition is ConcreteType or TypeAlias
+        if(definition is MemberType or TypeAlias or Newtype or EnumType
             && (enclosing is not null || typeArguments.Any(argument => argument is not ErrorType)))
         {
             typeClosings.Add(new TypeClosing(definition, typeArguments, enclosing, node, boundIn, location.Site, location.Subject));
@@ -155,10 +152,6 @@ internal sealed class ConstraintClosureRegistry
     public void RecordCallable(Method method, TypeSubstitution substitution, SyntaxNode node, Scope? boundIn, bool hasAdaptedStorage = false)
     {
         RecordMember(method.Scope, substitution, node, boundIn, hasAdaptedStorage);
-        if(method.Modifiers.IsStatic && method.DeclaringType is ConcreteType owner)
-        {
-            RecordTypeInitialization(owner, substitution, node, boundIn);
-        }
     }
 
     public void RecordStorageMember(LookupResult member, TypeSubstitution substitution, SyntaxNode node, Scope boundIn)
@@ -167,20 +160,10 @@ internal sealed class ConstraintClosureRegistry
         {
             case FieldResult field:
                 RecordMember(field.Field.Scope, substitution, node, boundIn);
-                if(field.Field.Modifiers.IsStatic && field.Field.DeclaringType is ConcreteType fieldOwner)
-                {
-                    RecordTypeInitialization(fieldOwner, substitution, node, boundIn);
-                }
-
                 break;
 
             case PropertyResult property:
                 RecordMember(property.Property.Scope, substitution, node, boundIn);
-                if(property.Property.Modifiers.IsStatic && property.Property.DeclaringType is ConcreteType propertyOwner)
-                {
-                    RecordTypeInitialization(propertyOwner, substitution, node, boundIn);
-                }
-
                 break;
 
             case ExtensionPropertyResult property:
@@ -189,61 +172,8 @@ internal sealed class ConstraintClosureRegistry
         }
     }
 
-    public void RecordParameterConstruction(TypeParameter parameter, IReadOnlyList<IMistType> arguments, SyntaxNode node, Scope boundIn)
-    {
-        constructionDependencies.Add(ConstructionDependency.Bind(parameter, arguments, node, boundIn));
-    }
-
-    public void RecordDefaultUse(IMistType type, SyntaxNode node, Scope boundIn)
-    {
-        if(type is TypeParameter)
-        {
-            constructionDependencies.Add(new ConstructionDependency(type, null, null, node, boundIn));
-        }
-        else if(Defaultability.DeclarationOf(type) is { } definition)
-        {
-            RecordDefaultConstruction(definition, TypeSubstitution.ForReceiver(type as ConstructedType), node, boundIn);
-        }
-    }
-
-    public void RecordStorageDefaults(ConcreteType type)
-    {
-        foreach(var (slot, source) in ConstructionScopes.StorageDefaults(type))
-        {
-            if((slot.DeclarationNode ?? type.DeclarationNode) is { } at)
-            {
-                constructionDependencies.Add(new ConstructionDependency(source, null, null, at, type.DefaultInitializers));
-            }
-        }
-    }
-
-    public void RecordDefaultConstruction(ConcreteType type, TypeSubstitution substitution, SyntaxNode node, Scope boundIn)
-    {
-        foreach(var scope in ConstructionScopes.Initializers(type, usesDefault: true))
-        {
-            var hasStorageDefaults = ReferenceEquals(scope, type.DefaultInitializers) && ConstructionScopes.StorageDefaults(type).Any();
-            RecordMember(scope, substitution, node, boundIn, includeUnsubstituted: hasStorageDefaults);
-        }
-    }
-
-    public void RecordConstructionInitializers(ConcreteType type, TypeSubstitution substitution, SyntaxNode node, Scope boundIn)
-    {
-        foreach(var scope in ConstructionScopes.Initializers(type, usesDefault: false))
-        {
-            RecordMember(scope, substitution, node, boundIn);
-        }
-    }
-
-    private void RecordTypeInitialization(ConcreteType type, TypeSubstitution substitution, SyntaxNode node, Scope? boundIn)
-    {
-        foreach(var scope in ConstructionScopes.Static(type))
-        {
-            RecordMember(scope, substitution, node, boundIn);
-        }
-    }
-
     public void RecordMember(
-        Scope? target, TypeSubstitution substitution, SyntaxNode node, Scope? boundIn, bool hasAdaptedStorage = false, bool includeUnsubstituted = false)
+        Scope? target, TypeSubstitution substitution, SyntaxNode node, Scope? boundIn, bool hasAdaptedStorage = false)
     {
         if(target is null)
         {
@@ -269,7 +199,7 @@ internal sealed class ConstraintClosureRegistry
         }
 
         var closing = lexical.Extend(substitution);
-        if(includeUnsubstituted || closing.Bindings.Values.Any(argument => argument is not ErrorType))
+        if(closing.Bindings.Values.Any(argument => argument is not ErrorType))
         {
             memberClosings.Add(new MemberClosing(target, closing, node, boundIn, hasAdaptedStorage));
         }
@@ -355,8 +285,8 @@ internal sealed record TypeClosing(
         {
             TypeAlias { AliasedType: { } aliased } alias => TypeSubstitution.ForReceiver(Enclosing)
                 .Extend(TypeSubstitution.ForParameters(alias.TypeParametersList, Arguments)).Apply(aliased, interner),
-            ConcreteType concrete => interner?.GetOrCreateConstructedType(concrete, Arguments, Enclosing)
-                ?? new ConstructedType(concrete, Arguments, Enclosing),
+            MemberType or Newtype or EnumType => interner?.GetOrCreateConstructedType(Definition, Arguments, Enclosing)
+                ?? new ConstructedType(Definition, Arguments, Enclosing),
             _ => null,
         };
     }

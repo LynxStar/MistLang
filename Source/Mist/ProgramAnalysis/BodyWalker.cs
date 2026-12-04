@@ -30,17 +30,22 @@ internal static class BodyWalker
 
     public static IEnumerable<object> DescendantsAndSelf(object root)
     {
-        var pending = new Stack<object>();
-        pending.Push(root);
+        return DescendantsAndSelf(root, false, static (_, state) => state).Select(entry => entry.Node);
+    }
 
-        while(pending.Count > 0)
+    public static IEnumerable<(object Node, T State)> DescendantsAndSelf<T>(object root, T initial, Func<object, T, T> enter)
+    {
+        var pending = new Stack<(object Node, T State)>();
+        pending.Push((root, initial));
+
+        while(pending.TryPop(out var next))
         {
-            var node = pending.Pop();
-            yield return node;
+            var state = enter(next.Node, next.State);
+            yield return (next.Node, state);
 
-            foreach(var child in ChildrenOf(node).Reverse())
+            foreach(var child in ChildrenOf(next.Node).Reverse())
             {
-                pending.Push(child);
+                pending.Push((child, state));
             }
         }
     }

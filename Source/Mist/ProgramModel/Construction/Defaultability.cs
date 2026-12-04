@@ -120,7 +120,7 @@ internal static class Defaultability
         return BlockEntry(type, slot) switch
         {
             DefaultBindingEntry binding => Declared(binding.BoundType),
-            null when slot.Initializer is null => Declared(StorageZeroType(slot.Type)),
+            null when slot.Initializer is null => Declared(Unrefined(slot.Type)),
             _ => null,
         };
     }
@@ -220,7 +220,7 @@ internal static class Defaultability
         return type.BaseType is not (MemberType or ConstructedType) || Synthesizes(arguments.Apply(type.BaseType, interner: null), assumed);
     }
 
-    internal static IEnumerable<(InstanceStorage Slot, IMistType Type)> StorageZeroSources(ConcreteType type)
+    private static IEnumerable<IMistType> ZeroSources(ConcreteType type)
     {
         foreach(var slot in InstanceStorage.Of(type))
         {
@@ -228,20 +228,12 @@ internal static class Defaultability
 
             if(entry is DefaultBindingEntry { BoundType: { } bound })
             {
-                yield return (slot, bound);
+                yield return bound;
             }
             else if(entry is null && slot.Initializer is null)
             {
-                yield return (slot, StorageZeroType(slot.Type));
+                yield return Unrefined(slot.Type);
             }
-        }
-    }
-
-    private static IEnumerable<IMistType> ZeroSources(ConcreteType type)
-    {
-        foreach(var source in StorageZeroSources(type))
-        {
-            yield return source.Type;
         }
 
         if(type.BaseType is MemberType or ConstructedType)
@@ -308,7 +300,7 @@ internal static class Defaultability
         var arguments = TypeSubstitution.ForReceiver(constructed);
 
         return ZeroNeeded(declaration)
-            .SelectMany(parameter => DeclarationsNeededBy(StorageZeroType(arguments.Apply(parameter, interner: null))))
+            .SelectMany(parameter => DeclarationsNeededBy(Unrefined(arguments.Apply(parameter, interner: null))))
             .Prepend(declaration);
     }
 
@@ -322,8 +314,8 @@ internal static class Defaultability
         return (type is ConstructedType constructed ? constructed.Definition : type) as MemberType;
     }
 
-    internal static IMistType StorageZeroType(IMistType type)
+    private static IMistType Unrefined(IMistType type)
     {
-        return type is RefinedType refined ? StorageZeroType(refined.BaseType) : type;
+        return type is RefinedType refined ? Unrefined(refined.BaseType) : type;
     }
 }

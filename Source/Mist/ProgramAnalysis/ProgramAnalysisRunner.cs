@@ -97,11 +97,12 @@ internal static class ProgramAnalysisRunner
         var clones = SourceTypes.Of(model).OfType<ConcreteType>().Where(IsClone).ToList();
         var conversions = bodies.Where(root => root.Member is CastOperator { ClonesThrough: not null }).ToList();
         var whole = new AnalysisScope([.. SourceTypes.Of(model)], bodies, [.. SourceTypes.ExtensionsOf(model)], []);
+        var closings = new Lazy<IReadOnlyList<ClosedTypeUse>>(() => ClosingSurvey.Of(model, bodies, sourcePaths));
 
         var refusals = CloneConversionRefusals.Judge(conversions, root =>
         {
             var findings = new DiagnosticBag(diagnostics.Operation, diagnostics.Stage);
-            Analyze(model, new AnalysisScope([], [root], [], [], RestrictToScope: true), whole, sourcePaths, findings, CloneConversionRefusals.None, timings, AnalysisScopeKind.CloneConversion);
+            Analyze(model, new AnalysisScope([], [root], [], [], RestrictToScope: true), whole, closings, sourcePaths, findings, CloneConversionRefusals.None, timings, AnalysisScopeKind.CloneConversion);
 
             return findings.ToImmutableArray();
         });
@@ -112,7 +113,7 @@ internal static class ProgramAnalysisRunner
             [.. SourceTypes.ExtensionsOf(model)],
             model.TypeNamings.Namings);
 
-        Analyze(model, program, whole, sourcePaths, diagnostics, refusals, timings, AnalysisScopeKind.Program);
+        Analyze(model, program, whole, closings, sourcePaths, diagnostics, refusals, timings, AnalysisScopeKind.Program);
 
         CloneDiagnostics.Run(
             clones,
@@ -120,6 +121,7 @@ internal static class ProgramAnalysisRunner
                 model,
                 new AnalysisScope([clone], [.. bodies.Where(root => root.Owner == clone).Except(conversions)], [], [], RestrictToScope: true),
                 whole,
+                closings,
                 sourcePaths,
                 diagnostics,
                 refusals,
@@ -132,6 +134,7 @@ internal static class ProgramAnalysisRunner
         ProgramModelClass model,
         AnalysisScope scope,
         AnalysisScope whole,
+        Lazy<IReadOnlyList<ClosedTypeUse>> closings,
         IReadOnlySet<string> sourcePaths,
         DiagnosticBag diagnostics,
         IReadOnlyDictionary<CastOperator, ConversionRefusal> refusals,
@@ -167,7 +170,7 @@ internal static class ProgramAnalysisRunner
             }
         }
 
-        var scopedModel = new AnalysisModel(model, scope, sourcePaths);
+        var scopedModel = new AnalysisModel(model, scope, sourcePaths, closings);
         var failures = new ExpressionFailures();
 
         foreach(var analyzer in Analyzers.Where(analyzer => Runs(analyzer, diagnostics.Operation.Policy)))

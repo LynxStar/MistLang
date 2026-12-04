@@ -77,7 +77,7 @@ internal static class RestrictedValueTypes
                 TypeAlias { AliasedType: { } target } => visitClosed(target),
                 Newtype { SourceType: { } source } => visitClosed(source),
                 ConcreteType concrete when concrete.Assembly.HasMistSource || CloneDerivation.IsInMist(concrete)
-                    => InstanceStorage.Of(concrete).Any(slot => isFieldOrAutomatic(slot) && visitClosed(slot.Type))
+                    => InstanceStorage.Of(concrete).Any(slot => visitClosed(slot.Type))
                         || (concrete.BaseType is { } parent && visitClosed(parent))
                         || (concrete.CloneSourceType is { } source && visitClosed(source)),
                 _ => false,
@@ -102,11 +102,6 @@ internal static class RestrictedValueTypes
                     ({ } first, { } second) => repeats(first, second),
                     _ => false,
                 };
-        }
-
-        static bool isFieldOrAutomatic(InstanceStorage slot)
-        {
-            return slot.Property is null or { Getter.IsAuto: true } or { Setter.IsAuto: true };
         }
     }
 }

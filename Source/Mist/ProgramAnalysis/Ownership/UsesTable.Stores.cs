@@ -168,9 +168,11 @@ internal static partial class UsesTable
             return [RefusedAt(RowReason.LeaseNameAssigned, target, null)];
         }
 
+        var projected = at is AssignmentExpression { Target: TupleLiteralExpression group } && !ReferenceEquals(group, target);
         if(Shares(value, from, target.Type, view))
         {
-            return [RefusedAt(RowReason.Shared, from, Destination(target))];
+            var destination = Destination(target);
+            return [RefusedAt(RowReason.Shared, from, projected && destination is not Field _ ? target : destination)];
         }
 
         var stores = slot.As == StandsAs.Copy
@@ -178,7 +180,7 @@ internal static partial class UsesTable
             : [.. Takes.Location(slot, UseAction.Replace, target, view), .. slot.Places.IsEmpty ? [] : DropReads(target.Type, at, view, slot.Places)];
 
         var moves = Takes.By(value, UseAction.Move, from, view);
-        var stored = at is AssignmentExpression { Target: TupleLiteralExpression group } && !ReferenceEquals(group, target) ? For(moves, target) : moves;
+        var stored = projected ? For(moves, target) : moves;
 
         return Running([slot, value], new Call { Uses = [.. stored, .. stores] });
     }

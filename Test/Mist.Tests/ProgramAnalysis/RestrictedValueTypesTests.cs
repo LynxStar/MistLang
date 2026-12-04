@@ -38,6 +38,7 @@ public sealed class RestrictedValueTypesTests
     [InlineData("class-field", true)]
     [InlineData("struct-field", true)]
     [InlineData("auto-property", true)]
+    [InlineData("explicit-backing-field", true)]
     [InlineData("anonymous-field", true)]
     [InlineData("owned-parameter", true)]
     [InlineData("relevant-parameter", true)]
@@ -75,6 +76,7 @@ public sealed class RestrictedValueTypesTests
             "class-field" => WithField(Class("Holder", default), restricted),
             "struct-field" => WithField(Struct("Holder"), restricted),
             "auto-property" => WithProperty(restricted, automatic: true),
+            "explicit-backing-field" => WithProperty(new FunctionType([], restricted), automatic: false, usesBackingField: true),
             "anonymous-field" => new AnonymousType(["Ticket"], [restricted]),
             "owned-type-bound" => BoundedBy(shapes.Engine),
             "relevant-type-bound" => BoundedBy(restricted),
@@ -133,13 +135,15 @@ public sealed class RestrictedValueTypesTests
         return owner;
     }
 
-    private static ConcreteType WithProperty(IMistType type, bool automatic)
+    private static ConcreteType WithProperty(IMistType type, bool automatic, bool usesBackingField = false)
     {
         var owner = Class("Holder", default);
         owner.PropertiesList.Add(new Property("Stored", type, default)
         {
             DeclaringType = owner,
             Getter = new PropertyAccessor { IsAuto = automatic },
+            Setter = usesBackingField ? new PropertyAccessor() : null,
+            UsesBackingField = usesBackingField,
         });
         return owner;
     }

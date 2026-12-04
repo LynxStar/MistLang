@@ -271,6 +271,11 @@ internal static class OwnershipReports
                 new NameValue(MemberName(setter)), DiagnosticSnapshot.Type(owned?.Type ?? value.Type));
         }
 
+        if(row is { At: ElementReadExpression projected, Subject: Expression target })
+        {
+            return Report(D.NoImplicitConversion, projected, view, DiagnosticSnapshot.Type(projected.Type), DiagnosticSnapshot.Type(target.Type));
+        }
+
         throw Unreported(nameof(D.OwnedValueInNonOwningField), "an owned value shared with a destination that is not a field");
     }
 

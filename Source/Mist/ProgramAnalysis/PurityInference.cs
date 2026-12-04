@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -51,7 +52,7 @@ internal readonly record struct Promise(bool Readonly, bool Local, bool Pure)
 /// Discovered callees join the fixed point. Constructors include the initializers they run;
 /// sibling chains delegate them. Implicit constructors key by type and use its initializers.
 /// </summary>
-internal sealed partial class PurityInference(AnalysisScope seeded, TypeInterner interner)
+internal sealed partial class PurityInference(AnalysisScope seeded, TypeInterner interner, CloneDerivation? clones = null)
 {
     private readonly Dictionary<object, Promise> inferred = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, List<object>> roots = new(ReferenceEqualityComparer.Instance);
@@ -64,17 +65,20 @@ internal sealed partial class PurityInference(AnalysisScope seeded, TypeInterner
     private readonly Dictionary<ConcreteType, List<ConformanceAnalyzer.Filler>> fillers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, Promise> settled = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Method> shadowed = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Method> answeringBodiless = new(ReferenceEqualityComparer.Instance);
     private ReadonlyInference readonlyInference = new();
     private bool built;
     private bool running;
     private bool dirty;
 
     public PurityInference(AnalysisContext context)
-        : this(new AnalysisScope(context.Types, context.Bodies, context.Extensions, []), context.Model.TypeInterner)
+        : this(new AnalysisScope(context.Types, context.Bodies, context.Extensions, []), context.Model.TypeInterner, context.Model.Clones)
     {
     }
 
     public FormattingCallbacks Formatting { get; } = new();
+
+    private CloneDerivation Clones { get; } = clones ?? new CloneDerivation(seeded.Types);
 
     public Promise Of(object member)
     {
@@ -234,7 +238,8 @@ internal sealed partial class PurityInference(AnalysisScope seeded, TypeInterner
             _ => Promise.None,
         };
 
-        if(!running && !dirty)
+        // Recursive bodiless answers are provisional until the outermost promise finishes.
+        if(!running && !dirty && answeringBodiless.Count == 0)
         {
             settled[member] = answer;
         }
@@ -310,16 +315,48 @@ internal sealed partial class PurityInference(AnalysisScope seeded, TypeInterner
 
     private Promise Bodiless(Method method)
     {
+        if(!answeringBodiless.Add(method))
+        {
+            return method.IsDerivedClone ? CopyPromise : Promise.All;
+        }
+
+        try
+        {
+            return PromiseWithoutBody(method);
+        }
+        finally
+        {
+            _ = answeringBodiless.Remove(method);
+        }
+    }
+
+    private Promise PromiseWithoutBody(Method method)
+    {
         if(method is CastOperator { CopiesClone: true })
         {
             return Promise.All;
+        }
+
+        if(method is { IsDerivedClone: true, DeclaringType: ConcreteType derived })
+        {
+            return Derived(derived);
         }
 
         var declared = Promise.Declared(method.Modifiers);
 
         if(method.DeclaringType is AbstractType abstractType && !method.Modifiers.IsStatic && declared == Promise.None && !ClrImplements(abstractType, method.Modifiers))
         {
-            return ImplementationsOf(method, abstractType).Select(filler => Through(method, filler)).Aggregate(Promise.All, (left, right) => left.Meet(right));
+            var promise = Promise.All;
+            foreach(var filler in ImplementationsOf(method, abstractType))
+            {
+                promise = promise.Meet(Through(method, filler));
+                if(promise == Promise.None)
+                {
+                    break;
+                }
+            }
+
+            return promise;
         }
 
         return declared;
@@ -332,6 +369,11 @@ internal sealed partial class PurityInference(AnalysisScope seeded, TypeInterner
 
     private Promise Through(Method slot, object filler)
     {
+        if(filler is ConcreteType receiver)
+        {
+            return SynthesizedDrop(slot, receiver);
+        }
+
         var kept = Answer(filler);
 
         return filler is Method implementation

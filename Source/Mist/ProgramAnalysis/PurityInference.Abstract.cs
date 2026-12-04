@@ -30,7 +30,7 @@ internal sealed partial class PurityInference
                     continue;
                 }
 
-                object? answering = slot switch
+                var answering = slot switch
                 {
                     Method method => AnsweringMethod(concrete, method, substitution, interner),
                     PropertyAccessor accessor => AnsweringAccessor(concrete, accessor, substitution, interner),
@@ -48,16 +48,20 @@ internal sealed partial class PurityInference
         return found;
     }
 
-    private Method? AnsweringMethod(ConcreteType concrete, Method slot, TypeSubstitution substitution, TypeInterner interner)
+    private object? AnsweringMethod(ConcreteType concrete, Method slot, TypeSubstitution substitution, TypeInterner interner)
     {
         var fillers = FillersOf(concrete);
         var mapped = concrete.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<MethodMapping>()
             .FirstOrDefault(mapping => mapping.TargetName == slot.Name && Declares(mapping.Declarer, slot.DeclaringType)
                 && SlotSignatures.Answers(slot, mapping.Source, substitution, ConformanceAnswers.SourceClosing(mapping.Source, fillers), interner));
 
-        return mapped?.Source
+        var answering = mapped?.Source
             ?? SlotSignatures.ExactFirst(fillers, slot, substitution, interner).FirstOrDefault(filler => filler.Method is { } method && method.Name == slot.Name
                 && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner))?.Method;
+
+        return answering ?? (SlotFillers.MatchesSynthesizedDrop(slot, substitution, interner) && SlotFillers.HasSynthesizedDrop(concrete)
+            ? (object)concrete
+            : null);
     }
 
     private static bool Declares(IMistType declarer, MemberType? slotOwner)

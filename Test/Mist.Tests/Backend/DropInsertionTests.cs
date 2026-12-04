@@ -128,15 +128,28 @@ public sealed class DropInsertionTests
     }
 
     [Theory]
-    [InlineData("never", true)]
-    [InlineData("always", false)]
-    [InlineData("on one branch", true)]
-    [InlineData("not droppable", false)]
-    public void ADeclaredDropOwesEveryAutomaticPropertyItDoesNotHandOnAlongEveryPath(string shape, bool owed)
+    [InlineData("Drop", "relevant", "never", true)]
+    [InlineData("Drop", "relevant", "always", false)]
+    [InlineData("Drop", "relevant", "on one branch", true)]
+    [InlineData("Drop", "not droppable", "never", false)]
+    [InlineData("Drop", "linear", "on one branch", true)]
+    [InlineData("Drop", "linear type parameter", "on one branch", true)]
+    [InlineData("Close", "relevant", "never", false)]
+    public void ADeclaredDropOwesEveryAutomaticPropertyItDoesNotHandOnAlongEveryPath(string method, string stored, string shape, bool owed)
     {
         var keeper = HandBuiltModel.Class("Keeper");
         keeper.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
-        var note = new Property("Note", shape == "not droppable" ? f.Int32 : f.Shared, default)
+        var item = new TypeParameter("T", 0, keeper.Scope, keeper);
+        item.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
+        keeper.TypeParametersList.Add(item);
+        MistType type = stored switch
+        {
+            "relevant" => f.Shared,
+            "linear" => f.Token,
+            "linear type parameter" => item,
+            _ => f.Int32,
+        };
+        var note = new Property("Note", type, default)
         {
             DeclaringType = keeper,
             Getter = new PropertyAccessor { IsAuto = true },
@@ -150,7 +163,7 @@ public sealed class DropInsertionTests
             "on one branch" => HandBuiltModel.Block(f.If(HandBuiltModel.Block(handOn))),
             _ => HandBuiltModel.Block(),
         };
-        var drop = new Method("Drop", f.Void, [], default) { DeclaringType = keeper, Body = body };
+        var drop = new Method(method, f.Void, [], default) { DeclaringType = keeper, Body = body };
 
         Assert.Equal(owed ? ["Note"] : [], DropInsertion.PropertiesOwedBy(drop, keeper).Select(slot => slot.Name));
     }

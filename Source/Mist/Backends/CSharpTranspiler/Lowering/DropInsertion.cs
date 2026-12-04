@@ -236,7 +236,7 @@ internal static partial class DropInsertion
 
     private static bool HandsOn(Block body, IMistType type, Func<Expression, bool> named)
     {
-        return LocalLifetimes.IsTracked(type) || TaskResult.Awaits(type) || OwnedTypes.DisciplineOf(type) is SubstructuralDiscipline.Relevant
+        return LocalLifetimes.IsTracked(type) || TaskResult.Awaits(type) || OwnedTypes.DisciplineOf(type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant
             ? HandedThroughout.Holds(body, statement => Moves(statement, named))
             : body.Statements.Any(statement => Moves(statement, named));
     }

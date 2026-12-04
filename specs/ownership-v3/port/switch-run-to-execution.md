@@ -42,7 +42,7 @@ at BodyEmitter.EmitTaskDrop                              BodyEmitter.cs:2084
 
 The aggregate reaches the same failure as standalone `ClrCatch` on the unmodified switch tip. The aggregate's stderr and the original switch tip's standalone stderr are byte-identical. The source trigger is `samples/ClrCatch/Tasks.mist:41` at `Exception.Catch(Boundary.CompleteLater).Inspect()`. `Boundary.CompleteLater` returns a non-generic CLR `Task` at `samples/ClrCatch/Foreign/Boundary.cs:72`, represented in Mist by the `Task = Task<void>` alias in `Source/Standard/Bootstrap/Task.mist:12`.
 
-This is a defect in the current emitter. The binder at `Source/Mist/ProgramModel/Construction/Binding/Expressions/PostfixBinder.cs:244` calls `ClrCatch.Adapt`. That method opens the task alias when checking the operation's result and constructs `Task<Result<void, Exception>>` (`ClrCatch.cs:38–45,53–58`). The emitter at `Source/Mist/Backends/CSharpTranspiler/Emitter/ClrCatchEmitter.cs:13–15` checks the closed call type but then passes the delegate's aliased return type directly to `TaskResult.Of`. That helper accepts only a constructed task type (`Source/Mist/ProgramModel/TaskResult.cs:15–20`). The emitter sees a null completion, chooses the outer task type as the Result type, and gets a null from `ResultTypes.Of` (`Source/Mist/ProgramModel/Construction/Binding/ResultTypes.cs:17–22`). It dereferences that null at `ClrCatchEmitter.cs:40`.
+Commit `b06ecd38c` introduced this emitter regression. Commit `a737836f3` fixed it. The binder at `Source/Mist/ProgramModel/Construction/Binding/Expressions/PostfixBinder.cs:244` calls `ClrCatch.Adapt`. That method opens the task alias when checking the operation's result and constructs `Task<Result<void, Exception>>` (`ClrCatch.cs:38–45,53–58`). The emitter at `Source/Mist/Backends/CSharpTranspiler/Emitter/ClrCatchEmitter.cs:13–15` checks the closed call type but then passes the delegate's aliased return type directly to `TaskResult.Of`. That helper accepts only a constructed task type (`Source/Mist/ProgramModel/TaskResult.cs:15–20`). The emitter sees a null completion, chooses the outer task type as the Result type, and gets a null from `ResultTypes.Of` (`Source/Mist/ProgramModel/Construction/Binding/ResultTypes.cs:17–22`). It dereferences that null at `ClrCatchEmitter.cs:40`.
 
 A build of a scratch copy of `ClrCatch` exited 0 with empty stdout and stderr when the single print around this call was removed from its copied `Tasks.mist`. This isolated the call using the same analyzer and emitter binaries. The canonical probes used the original source. [Exceptions Requirement 5.13](../../exceptions/requirements.md) says “Adapting a task-returning operation for completion SHALL produce `Task<Result<T, System.Exception>>` and protect both invocation and task completion.” This case exercises that contract for a void completion.
 
@@ -172,3 +172,18 @@ The filtered tests passed 60/60 under the original registration after the repair
 ```
 
 The filtered test runs reused their immediately preceding successful solution builds. Their local ledgers are `TestResults/ledger/20261204-113310/` (base) and `TestResults/ledger/20261204-113715/` (repaired).
+
+## Registered ownership check
+
+The committed registration at `58ec0944c` and the checkpoint with the v2 rules removed both ran
+AllFeaturesV2 with exit 0 and empty stderr. The 2,758 stdout lines (79,315 bytes) matched the
+committed baseline byte for byte.
+
+Of the 108 standalone references, all 101 that ran at `b44028338` kept byte-identical stdout.
+DropSemantics, SubstructuralFieldDiscipline and ResourceTransfer now run as well. TypeAliases,
+TypeUnions, Tuples and ClrRefReadonly still report MIST0108 because their standalone manifests
+have no entry point. ClrCatch runs successfully with the same stdout on both revisions.
+
+An owned `slot =: name` probe reports MIST0227 at the subsequent read of `name`. The valid
+variant drops the displaced value, reads the newly installed value, and drops that value once
+at scope exit.

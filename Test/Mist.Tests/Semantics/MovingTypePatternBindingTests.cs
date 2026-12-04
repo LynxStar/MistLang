@@ -70,7 +70,7 @@ public sealed class MovingTypePatternBindingTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void ANamedTuplePatternMovesItsScrutineeOnlyWhenOwnedAndOwnsTheWholeOnlyThen(bool owned)
+    public void ANamedTuplePatternMovesItsScrutineeAndOwnsItsBindingsOnlyWhenOwned(bool owned)
     {
         var f = Fixture();
         var type = new TypeReferenceNode
@@ -99,7 +99,8 @@ public sealed class MovingTypePatternBindingTests
         Assert.Equal(owned, tuple.MovesScrutinee);
         Assert.Equal(["a", "b"], tuple.Elements.Select(element => element.Binding?.Name));
         Assert.Equal("t", tuple.Binding?.Name);
-        Assert.Equal(owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted, tuple.Binding!.Ownership);
+        var expected = owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted;
+        Assert.All(tuple.Elements.Select(element => element.Binding!).Append(tuple.Binding!), binding => Assert.Equal(expected, binding.Ownership));
     }
 
     private static TupleTypeElementNode Element(string name, string type)

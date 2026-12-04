@@ -564,7 +564,7 @@ internal static partial class PatternBinder
                 ? null
                 : DeclareNamed(
                     elementSite ?? (SyntaxNode)node, elementName, elementTypes[i], bindingsPermitted, ctx, context, scrutineeFailed,
-                    elementSite?.Name?.Span)
+                    elementSite?.Name?.Span, moves: movesScrutinee)
                 ;
 
             elements.Add(new CatchAllPattern(node, elementTypes[i], elementBinding));

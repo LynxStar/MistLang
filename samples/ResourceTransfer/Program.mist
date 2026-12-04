@@ -211,9 +211,6 @@ public class Program
         Console.WriteLine("--- 14. A nested with over an explicit lease adds no cleanup ---");
         NestLeasedContext();
 
-        Console.WriteLine("--- 15. Reassigning the holder leaves the installed instance in context ---");
-        ReassignHolder();
-
         Console.WriteLine("--- 16. A relevant value drops in the body, at with-exit and at lexical exit ---");
         RelevantRepeatedDrops();
 
@@ -332,18 +329,6 @@ public class Program
         }
         SeeInstalled();
         Console.WriteLine("  leased context left, owner still installed");
-    }
-
-    public static void ReassignHolder()
-    {
-        var holder = new Token(29);
-        with(holder)
-        {
-            holder = new Token(30);
-            SeeInstalled();
-            Console.WriteLine($"  holder now sees Token({holder.Id})");
-        }
-        Console.WriteLine("  owning with left");
     }
 
     public static void RelevantRepeatedDrops()

@@ -326,7 +326,7 @@ public class ValueTypeTiersDemo
         AcceptReadonly(v);
         AcceptFrozen(v);
         AcceptBorrowed(v);
-        AcceptOwned(v);
+        AcceptOwned(v.Clone());
         Console.WriteLine($"[value-tiers] original intact={v.Describe()}");
     }
 }

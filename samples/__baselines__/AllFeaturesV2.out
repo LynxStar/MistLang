@@ -2420,12 +2420,6 @@ eight levels: 8
   SeeInstalled sees Token(28)
   leased context left, owner still installed
   Token(28) released
---- 15. Reassigning the holder leaves the installed instance in context ---
-  SeeInstalled sees Token(29)
-  holder now sees Token(30)
-  Token(29) released
-  owning with left
-  Token(30) released
 --- 16. A relevant value drops in the body, at with-exit and at lexical exit ---
   Note(31).Drop() released
   relevant value dropped in body

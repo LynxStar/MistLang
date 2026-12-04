@@ -64,8 +64,11 @@ internal static class OwnershipReports
                 => Report(D.UseAfterMove, use, view, ContextPlace(moved, read), new EnumValue("moved")),
             { Lent: { } grant } when use.For is ReadThrough read
                 => Report(D.LeaseViolation, use, view, ContextPlace(use.Place, read), new EnumValue(Verb(use.Action)), new EnumValue(Tier(grant.Tier))),
+            { Beside: { } other } when (use.Action == UseAction.Move || other.Action == UseAction.Move)
+                && (use.For as ReadThrough? ?? other.For as ReadThrough?) is { } read
+                => Report(D.UseAfterMove, use, view, ContextPlace(other.Action == UseAction.Move ? other.Place : use.Place, read), new EnumValue("moved")),
             { Beside: { } other } when use.For is ReadThrough || other.For is ReadThrough
-                => throw Unreported(use.Action == UseAction.Move || other.Action == UseAction.Move ? nameof(D.UseAfterMove) : nameof(D.LeaseViolation), "a context read refused beside another use of the same call"),
+                => throw Unreported(nameof(D.LeaseViolation), "a context read refused beside another use of the same call"),
             { Moved: { } moved } => Report(D.UseAfterMove, use, view, new NameValue(Spell(moved)), new EnumValue("moved")),
             { Lent: { } grant } => Report(D.LeaseViolation, use, view, new NameValue(Spell(use.Place)), new EnumValue(Verb(use.Action)), new EnumValue(Tier(grant.Tier))),
             { Holder: { } holder } => Held(step, use, holder, view, within),

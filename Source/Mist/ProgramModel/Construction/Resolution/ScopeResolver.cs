@@ -427,17 +427,17 @@ internal sealed partial class ScopeResolver
             context.ProgramModel.TypeNamings.Record(member, scope, node);
             var substitution = TypeSubstitution.ForPath(instantiation, found.BaseConstructions, interner);
 
-            if(generic)
+            var own = generic ? BindPack(member, ResolveTypeArguments(typeArgs!, scope, member), node) : [];
+            var enclosing = substitution.EnclosingInstantiation(member.DeclaringType, interner);
+
+            if(generic || enclosing is not null)
             {
-                var own = BindPack(member, ResolveTypeArguments(typeArgs!, scope, member), node);
-                var enclosing = substitution.EnclosingInstantiation(member.DeclaringType, interner);
                 context.ProgramModel.ConstructorConstraintClosures.RecordType(member, own, node, enclosing, scope);
-                current = interner.GetOrCreateConstructedType(member, own, enclosing);
             }
-            else
-            {
-                current = substitution.Apply(member is TypeAlias { AliasedType: { } aliased } ? aliased : member, interner);
-            }
+
+            current = generic
+                ? interner.GetOrCreateConstructedType(member, own, enclosing)
+                : substitution.Apply(member is TypeAlias { AliasedType: { } aliased } ? aliased : member, interner);
         }
 
         return current;

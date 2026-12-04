@@ -156,7 +156,6 @@ public sealed class OwnershipRowReportsTests
         Assert.Same(D.OwnedPassedByRef, found.Descriptor);
         Assert.Same(at.Node, found.At);
         Assert.Equal(["owned binding", "engine", "p"], Args(found));
-        Unreported(() => Single(new RowRefusal(RowReason.PassedByRef, gRef, new Parameter("p", r.Gauge)), r.View()), nameof(D.OwnedPassedByRef));
     }
 
     [Fact]
@@ -181,6 +180,32 @@ public sealed class OwnershipRowReportsTests
         Assert.Equal("MIST0614", found.Descriptor.Number.Value);
         Assert.Same(at.Node, found.At);
         Assert.Equal(["engine"], Args(found));
+    }
+
+    [Fact]
+    public void AFieldThatMayEscapeACallsGrantNamesTheFieldAndTheMember()
+    {
+        var at = OwnedSlotFragments.Access(gRef, r.V);
+        var pin = new Method("Pin", r.Gauge, [], new MemberModifiers { IsRef = true });
+        var found = Single(new RowRefusal(RowReason.RefResultOutlivesFieldGrant, at, pin), r.View());
+
+        Assert.Equal("MIST0615", found.Descriptor.Number.Value);
+        Assert.Same(at.Node, found.At);
+        Assert.Equal(["Pin", "g.V"], Args(found));
+    }
+
+    [Fact]
+    public void ABackingFieldThatMayEscapeACallsGrantNamesThePropertyAndTheMember()
+    {
+        var type = new OwnedSlotFragments().Int32;
+        var property = new Property("Count", type, default);
+        var at = new BackingFieldReferenceExpression(HandBuiltModel.Node(21), property);
+        var pin = new Method("Pin", type, [], new MemberModifiers { IsRef = true });
+        var found = Single(new RowRefusal(RowReason.RefResultOutlivesFieldGrant, at, pin), r.View());
+
+        Assert.Equal("MIST0615", found.Descriptor.Number.Value);
+        Assert.Same(at.Node, found.At);
+        Assert.Equal(["Pin", "Count"], Args(found));
     }
 
     [Fact]

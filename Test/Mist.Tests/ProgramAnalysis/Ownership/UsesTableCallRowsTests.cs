@@ -270,7 +270,10 @@ public sealed class UsesTableCallRowsTests
         Assert.Empty(u.At(((MemberAccessExpression)bump.Receiver).Receiver, bump));
         Assert.Equal(["g.Stats:Read"], UsesFragments.Uses(u.At(peek)));
         Assert.Equal(["g.Stats:Read"], UsesFragments.Uses(u.At(UsesFragments.Call(kept, stats()))));
-        Assert.Equal([RowReason.PassedByRef], UsesFragments.Refused(u.At(pinned)));
+        var refused = u.At(pinned);
+
+        Assert.Equal([RowReason.RefResultOutlivesFieldGrant], UsesFragments.Refused(refused));
+        Assert.Same(pinned.Method, ReportFactFragments.Subject(refused));
     }
 
     [Fact]
@@ -303,7 +306,11 @@ public sealed class UsesTableCallRowsTests
         Assert.Equal(["g.V:LiveView"], UsesFragments.Uses(u.At(passing("readonly ref", isStatic))));
         Assert.Empty(UsesFragments.Uses(u.At(byValue)));
         Assert.Equal(["g.V:Read"], UsesFragments.Uses(u.At(byValue.Arguments[0], byValue)));
-        Assert.Equal([RowReason.PassedByRef], UsesFragments.Refused(u.At(passing("ref", isStatic with { IsRef = true }))));
+        var returningRef = passing("ref", isStatic with { IsRef = true });
+        var refused = u.At(returningRef);
+
+        Assert.Equal([RowReason.RefResultOutlivesFieldGrant], UsesFragments.Refused(refused));
+        Assert.Same(returningRef.Method, ReportFactFragments.Subject(refused));
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -29,7 +30,7 @@ internal sealed record MethodGroupResult(
 /// substitution: a constructed base binds the base's parameters to the deriving type's, which is only
 /// half of what a member's type needs, the receiver's own arguments being the other half and known
 /// only to the caller. Composing the two is
-/// <see cref="Construction.Binding.TypeSubstitution.ForMember"/>.
+/// <see cref="TypeSubstitution.ForMember"/>.
 /// </param>
 internal sealed record FieldResult(
     Field Field, IMistType DeclaringType, IReadOnlyList<ConstructedType> BaseConstructions) : LookupResult;
@@ -73,4 +74,4 @@ internal sealed record NotFoundResult : LookupResult;
 /// invocation of the carrier's generated getter, so the site is reclassified rather than emitted as
 /// written, and the block comes along because only it knows the carrier's name.
 /// </summary>
-internal sealed record ExtensionPropertyResult(Property Property, ExtensionBlock Block) : LookupResult;
+internal sealed record ExtensionPropertyResult(Property Property, ExtensionBlock Block, TypeSubstitution? BlockClosing = null) : LookupResult;

@@ -64,7 +64,15 @@ internal sealed class TypeAliasBuilder
                 .Any(constraint => constraint is StampableConstraintConstraintNode)).ToImmutableArray();
         new ConstraintResolver(context, scopeResolver).Resolve(stampableClauses, typeDef.TypeParametersList, typeDef.Scope);
 
-        var refinableExpr = decl.Type;
+        var target = decl.Type is { RefinableSingleTypeExprs.Length: 0, First.Refinement: null }
+            ? TargetName(decl.Type.First.Type) : null;
+        var resolved = context.ProgramModel.ConstructorConstraintClosures.BindSubstitutionTarget(typeDef, typeDef.Scope, target, () => ResolveTarget(typeDef));
+        SetAliasedType(typeDef, resolved);
+    }
+
+    private IMistType ResolveTarget(TypeAlias typeDef)
+    {
+        var refinableExpr = typeDef.DeclarationNode.Type;
 
         if(refinableExpr.RefinableSingleTypeExprs.Length > 0)
         {
@@ -80,11 +88,22 @@ internal sealed class TypeAliasBuilder
             }
 
             context.ProgramModel.CompositeApplications.Record(CompositeKind.Union, constituents, refinableExpr, typeDef.Scope);
-            SetAliasedType(typeDef, context.ProgramModel.TypeInterner.GetOrCreateUnionType(constituents));
-            return;
+            return context.ProgramModel.TypeInterner.GetOrCreateUnionType(constituents);
         }
 
-        SetAliasedType(typeDef, ResolvePossiblyRefined(refinableExpr.First, typeDef));
+        return ResolvePossiblyRefined(refinableExpr.First, typeDef);
+    }
+
+    private static SingleTypeRefNode? TargetName(SingleTypeRefNode type)
+    {
+        return type switch
+        {
+            NamedSingleTypeRefSingleTypeRefNode { ArrayRank: null, Optional: null } => type,
+            NestedGenericSingleTypeRefSingleTypeRefNode { ArrayRank: null, Optional: null } => type,
+            ParenthesizedTypeRefSingleTypeRefNode { ArrayRank: null, Optional: null, Inner: { SingleTypeRefs.Length: 0 } inner }
+                => TargetName(inner.First),
+            _ => null,
+        };
     }
 
     /// <summary>

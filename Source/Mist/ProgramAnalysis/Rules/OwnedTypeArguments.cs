@@ -77,8 +77,8 @@ internal static class OwnedTypeArguments
     public static IEnumerable<TypeArgumentRefusal> Expansion(
         IHasTypeParameters definition, TypeSubstitution closing, ClosingSite site, MistType? subject, CloneDerivation clones)
     {
-        var open = OpenForm(definition);
-        return open is null ? [] : Walk(open, closing, site, subject, clones, new HashSet<IHasTypeParameters>(ReferenceEqualityComparer.Instance) { definition });
+        return WalkExpansion(definition, TypeSubstitution.Empty, closing, site, subject, clones,
+            new HashSet<IHasTypeParameters>(ReferenceEqualityComparer.Instance) { definition });
     }
 
     public static bool RefusesWithin(IMistType type, CloneDerivation clones)
@@ -143,8 +143,10 @@ internal static class OwnedTypeArguments
                     {
                         try
                         {
-                            var expanded = TypeSubstitution.ForReceiver(constructed).Apply(open, interner: null);
-                            if(RefusesWithin(expanded, clones, expanding))
+                            var closing = TypeSubstitution.ForReceiver(constructed);
+                            var targets = generic is DeclaredType { SubstitutionApplications: { Count: > 0 } applications }
+                                ? applications.Select(application => application.Type) : [open];
+                            if(targets.Any(target => RefusesWithin(closing.Apply(target, interner: null), clones, expanding)))
                             {
                                 return true;
                             }
@@ -220,10 +222,27 @@ internal static class OwnedTypeArguments
         return demand == Demand.Shared ? null : NotHoldable(parameter, offered);
     }
 
-    private static IEnumerable<TypeArgumentRefusal> Walk(
-        IMistType open, TypeSubstitution closing, ClosingSite site, MistType? subject, CloneDerivation clones, HashSet<IHasTypeParameters> expanding)
+    private static IEnumerable<TypeArgumentRefusal> WalkExpansion(
+        IHasTypeParameters definition, TypeSubstitution arguments, TypeSubstitution closing, ClosingSite site, MistType? subject,
+        CloneDerivation clones, HashSet<IHasTypeParameters> expanding)
     {
-        if(!Mentions(open, closing))
+        if(definition is DeclaredType { SubstitutionApplications: { Count: > 0 } applications })
+        {
+            return applications.SelectMany(application => Walk(
+                arguments.Apply(application.Type, interner: null), closing,
+                application.IsTarget ? site : ClosingSite.Written, application.IsTarget ? subject : null, clones, expanding, walkChildren: false));
+        }
+
+        return OpenForm(definition) is { } open
+            ? Walk(arguments.Apply(open, interner: null), closing, site, subject, clones, expanding)
+            : [];
+    }
+
+    private static IEnumerable<TypeArgumentRefusal> Walk(
+        IMistType open, TypeSubstitution closing, ClosingSite site, MistType? subject, CloneDerivation clones,
+        HashSet<IHasTypeParameters> expanding, bool walkChildren = true)
+    {
+        if(!Mentions(open, closing) && open is not ConstructedType { Definition: DeclaredType { SubstitutionApplications.Count: > 0 } })
         {
             yield break;
         }
@@ -256,15 +275,13 @@ internal static class OwnedTypeArguments
 
             if(constructed.Definition is IHasTypeParameters generic && !IsArray(constructed.Definition))
             {
-                if(OpenForm(generic) is { } source)
+                if(OpenForm(generic) is not null)
                 {
                     if(expanding.Add(generic))
                     {
                         try
                         {
-                            var expanded = TypeSubstitution.ForReceiver(constructed).Apply(source, interner: null);
-
-                            foreach(var refusal in Walk(expanded, closing, site, subject, clones, expanding))
+                            foreach(var refusal in WalkExpansion(generic, TypeSubstitution.ForReceiver(constructed), closing, site, subject, clones, expanding))
                             {
                                 yield return refusal;
                             }
@@ -297,7 +314,14 @@ internal static class OwnedTypeArguments
             }
         }
 
-        foreach(var part in Children(open))
+        var children = (walkChildren, open) switch
+        {
+            (true, _) => Children(open),
+            (false, ConstructedType { Enclosing: { } enclosing }) => [enclosing],
+            _ => [],
+        };
+
+        foreach(var part in children)
         {
             foreach(var nested in Walk(part, closing, ClosingSite.Written, null, clones, expanding))
             {

@@ -4,6 +4,7 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Scaffolding;
+using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -64,6 +65,85 @@ public sealed class ClosingSiteRecordingTests
         var sites = programModel.ConstructorConstraintClosures.Closings.ToDictionary(closing => closing.Node, closing => closing.Site);
         Assert.Equal(ClosingSite.ImplementsList, sites[outer]);
         Assert.Equal(ClosingSite.Written, Assert.Single(sites, site => !ReferenceEquals(site.Key, outer)).Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AQualifiedNameMarksOnlyItsFinalTypeEvenWhenTheQualifierIsAnAlias(bool aliasQualifier)
+    {
+        var nested = new AbstractType("Nested<>", "Probe", box.Scope, box, null) { Modifiers = DeclarationFragments.Public };
+        var nestedParameter = DeclarationFragments.Parameter(nested, nested.Scope, "U");
+        box.NestedTypes.Add(nested);
+
+        var qualifier = "Box";
+        var qualifierParameter = Assert.Single(box.TypeParametersList);
+        if(aliasQualifier)
+        {
+            var alias = new TypeAlias("Alias<>", "Probe", scope, null, BindingFragments.At<TypeAliasDeclarationNode>());
+            qualifierParameter = DeclarationFragments.Parameter(alias, alias.Scope, "T");
+            alias.AliasedType = new ConstructedType(box, [qualifierParameter]);
+            _ = programModel.RegisterType(alias);
+            qualifier = "Alias";
+        }
+
+        var at = BindingFragments.At<BaseTypeRefNode>();
+        programModel.ConstructorConstraintClosures.MarkSite(at, ClosingSite.ImplementsList, widget);
+
+        var type = Assert.IsType<ConstructedType>(resolver.ResolveNestedGeneric(
+            BindingFragments.Name(qualifier), BindingFragments.TypeArguments("Widget"),
+            BindingFragments.Name("Nested"), BindingFragments.TypeArguments("Widget"), scope, at));
+        Assert.Same(nested, type.Definition);
+
+        Assert.Collection(programModel.ConstructorConstraintClosures.Closings, outer =>
+        {
+            Assert.Same(qualifierParameter, outer.Parameter);
+            Assert.Equal(ClosingSite.Written, outer.Site);
+            Assert.Null(outer.Subject);
+        }, outermost =>
+        {
+            Assert.Same(nestedParameter, outermost.Parameter);
+            Assert.Equal(ClosingSite.ImplementsList, outermost.Site);
+            Assert.Same(widget, outermost.Subject);
+        });
+    }
+
+    [Fact]
+    public void AnAliasTargetRetainsTheQualifierThatItsResolvedTypeErases()
+    {
+        var marker = new AbstractType("Marker", "Probe", scope, null, null);
+        var nested = new TypeAlias("Mark", "Probe", box.Scope, box, BindingFragments.At<TypeAliasDeclarationNode>())
+        {
+            Modifiers = DeclarationFragments.Public,
+            AliasedType = marker,
+        };
+        box.NestedTypes.Add(nested);
+        var projectionDeclaration = BindingFragments.At<TypeAliasDeclarationNode>();
+        var qualified = BindingFragments.At<NestedGenericSingleTypeRefSingleTypeRefNode>();
+        qualified.Outer = BindingFragments.Name("Box");
+        qualified.OuterArgs = BindingFragments.TypeArguments("T");
+        qualified.Nested = BindingFragments.Name("Mark");
+        projectionDeclaration.Type = new RefinableTypeExpressionNode
+        {
+            First = new RefinableSingleTypeExprNode { Type = qualified },
+        };
+        var projection = new TypeAlias("Projection<>", "Probe", scope, null, projectionDeclaration);
+        var placeholder = DeclarationFragments.Parameter(projection, projection.Scope, "T");
+
+        new TypeAliasBuilder(context, resolver).Build(projection);
+
+        Assert.Same(marker, projection.AliasedType);
+        Assert.Collection(projection.SubstitutionApplications, qualifier =>
+        {
+            Assert.False(qualifier.IsTarget);
+            var construction = Assert.IsType<ConstructedType>(qualifier.Type);
+            Assert.Same(box, construction.Definition);
+            Assert.Same(placeholder, Assert.Single(construction.TypeArguments));
+        }, final =>
+        {
+            Assert.True(final.IsTarget);
+            Assert.Same(nested, Assert.IsType<ConstructedType>(final.Type).Definition);
+        });
     }
 
     [Fact]

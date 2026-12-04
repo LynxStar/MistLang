@@ -118,8 +118,10 @@ internal sealed partial class ScopeResolver
         }
 
         context.ProgramModel.CompositeApplications.Record(CompositeKind.Function, typeArguments, node, scope);
-        return context.ProgramModel.TypeInterner.GetOrCreateFunctionType(
+        var function = context.ProgramModel.TypeInterner.GetOrCreateFunctionType(
             [.. typeArguments.Take(typeArguments.Count - 1)], typeArguments[^1]);
+        context.ProgramModel.ConstructorConstraintClosures.RecordSubstitutionTargetComposite(function, scope);
+        return function;
     }
 
     private void ResolveTupleElement(TupleTypeElementNode element, Scope scope, List<IMistType> types, List<string?> names)
@@ -203,6 +205,7 @@ internal sealed partial class ScopeResolver
             {
                 context.ProgramModel.CompositeApplications.Record(CompositeKind.Array, [inner], singleRef, scope);
                 inner = ResolveArrayType(singleRef, inner);
+                context.ProgramModel.ConstructorConstraintClosures.RecordSubstitutionTargetComposite(inner, scope);
             }
         }
 
@@ -320,6 +323,7 @@ internal sealed partial class ScopeResolver
             if(AsFunctionType(baseType, typeArgs) is FunctionType functionType)
             {
                 context.ProgramModel.CompositeApplications.Record(CompositeKind.Function, [.. functionType.ParameterTypes, functionType.ReturnType], node, scope);
+                context.ProgramModel.ConstructorConstraintClosures.RecordSubstitutionTargetComposite(functionType, scope);
                 return functionType;
             }
 
@@ -398,11 +402,11 @@ internal sealed partial class ScopeResolver
 
         if(definition is TypeAlias alias)
         {
-            current = ExpandAlias(alias, arguments, node, scope);
+            current = ExpandAlias(alias, arguments, node, scope, isQualifier: true);
         }
         else
         {
-            context.ProgramModel.ConstructorConstraintClosures.RecordType(definition, arguments, node, boundIn: scope);
+            context.ProgramModel.ConstructorConstraintClosures.RecordType(definition, arguments, node, boundIn: scope, isQualifier: true);
             current = interner.GetOrCreateConstructedType(definition, arguments);
         }
 
@@ -430,9 +434,9 @@ internal sealed partial class ScopeResolver
             var own = generic ? BindPack(member, ResolveTypeArguments(typeArgs!, scope, member), node) : [];
             var enclosing = substitution.EnclosingInstantiation(member.DeclaringType, interner);
 
-            if(generic || enclosing is not null)
+            if(generic || enclosing is not null || member is TypeAlias)
             {
-                context.ProgramModel.ConstructorConstraintClosures.RecordType(member, own, node, enclosing, scope);
+                context.ProgramModel.ConstructorConstraintClosures.RecordType(member, own, node, enclosing, scope, isQualifier: i < segments.Count - 1);
             }
 
             current = generic
@@ -614,7 +618,8 @@ internal sealed partial class ScopeResolver
         return ExpandAlias(alias, typeArgs, node, boundIn: null);
     }
 
-    internal IMistType ExpandAlias(TypeAlias alias, IReadOnlyList<IMistType>? typeArgs, Storm.Runtime.SyntaxNode? node, Scope? boundIn)
+    internal IMistType ExpandAlias(
+        TypeAlias alias, IReadOnlyList<IMistType>? typeArgs, Storm.Runtime.SyntaxNode? node, Scope? boundIn, bool isQualifier = false)
     {
         if(alias.AliasedType is null)
         {
@@ -631,20 +636,18 @@ internal sealed partial class ScopeResolver
             return alias;
         }
 
-        if(typeArgs is null)
-        {
-            return aliased;
-        }
-
         if(node is not null)
         {
-            context.ProgramModel.ConstructorConstraintClosures.RecordType(alias, typeArgs, node, boundIn: boundIn);
-            context.ProgramModel.CompositeApplications.RecordClosing(aliased, alias.TypeParametersList, typeArgs, node, boundIn);
+            context.ProgramModel.ConstructorConstraintClosures.RecordType(alias, typeArgs ?? [], node, boundIn: boundIn, isQualifier: isQualifier);
+
+            if(typeArgs is not null)
+            {
+                context.ProgramModel.CompositeApplications.RecordClosing(aliased, alias.TypeParametersList, typeArgs, node, boundIn);
+            }
         }
 
-        return TypeSubstitution
-            .ForParameters(alias.TypeParametersList, typeArgs)
-            .Apply(aliased, context.ProgramModel.TypeInterner);
+        return typeArgs is null ? aliased : TypeSubstitution
+            .ForParameters(alias.TypeParametersList, typeArgs).Apply(aliased, context.ProgramModel.TypeInterner);
     }
 
     internal static int GetTypeArgumentArity(TypeArgumentListNode? typeArgList)

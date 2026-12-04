@@ -13,13 +13,12 @@ namespace Mist.ProgramAnalysis.Rules;
 /// Unconstrained fields need a containment check at closing; constrained fields rely on the declaration
 /// and <see cref="ConstraintAnalyzer"/>. Follow fields and bases changed by substitution, since the
 /// registry has no closing for those constructions. Report each closed field once across its uses.
-/// Only growing revisits consume the recursion allowance: a finite type argument can nest the same
-/// declaration, while a recursively expanding field can produce fresh constructions indefinitely.
+/// Cut a growing cycle only when the same storage edge repeats with the earlier argument shapes
+/// embedded on both ends and no change in the arguments' type heads or disciplines. A finite route
+/// can revisit a generic holder with unrelated, larger arguments.
 /// </summary>
 internal static class ClosedContainment
 {
-    private const int MaxGrowingRevisits = 8;
-
     public static void Judge(AnalysisContext context)
     {
         var closures = context.Model.ConstructorConstraintClosures;
@@ -39,7 +38,7 @@ internal static class ClosedContainment
             var violations = owner switch
             {
                 ConcreteType container => Violations(Closed(container, closing.Closing, interner), closing.Closing, interner),
-                TypeAlias { AliasedType: { } aliased } => Nested(closing.Closing.Apply(aliased, interner), interner, route: "", path: []),
+                TypeAlias { AliasedType: { } aliased } => Nested(closing.Closing.Apply(aliased, interner), interner, route: "", path: [], via: null),
                 _ => [],
             };
 
@@ -80,28 +79,21 @@ internal static class ClosedContainment
 
     internal static IEnumerable<Violation> Violations(ConstructedType closed, TypeSubstitution closing, TypeInterner? interner)
     {
-        foreach(var violation in Violations(closed, closing, interner, route: "", path: []))
+        foreach(var violation in Violations(closed, closing, interner, route: "", path: [], via: null))
         {
             yield return violation;
         }
     }
 
     private static IEnumerable<Violation> Violations(
-        ConstructedType closed, TypeSubstitution closing, TypeInterner? interner, string route, List<Visit> path)
+        ConstructedType closed, TypeSubstitution closing, TypeInterner? interner, string route, List<Visit> path, object? via)
     {
-        if(closed.Definition is not ConcreteType container)
+        if(closed.Definition is not ConcreteType container || Repeats(closed, via, path))
         {
             yield break;
         }
 
-        var size = ShapeSize(closed);
-        if(path.Exists(visit => ReferenceEquals(visit.Type.Definition, container) && ContextKeys.Same(visit.Type, closed))
-            || path.Count(visit => ReferenceEquals(visit.Type.Definition, container) && visit.Size < size) > MaxGrowingRevisits)
-        {
-            yield break;
-        }
-
-        path.Add(new Visit(closed, size));
+        path.Add(new Visit(closed, via));
         try
         {
             foreach(var violation in StorageViolations(closed, container, closing, interner, route, path))
@@ -137,7 +129,7 @@ internal static class ClosedContainment
             }
 
             var nextRoute = $"{route}, reached from '{TypeDisplay.Mist(closed)}' through field '{slot.Name}'";
-            foreach(var violation in Nested(argument, interner, nextRoute, path))
+            foreach(var violation in Nested(argument, interner, nextRoute, path, slot.Member))
             {
                 yield return violation;
             }
@@ -147,21 +139,127 @@ internal static class ClosedContainment
             && !ReferenceEquals(openBase, closedBase))
         {
             var nextRoute = $"{route}, reached through the base of '{TypeDisplay.Mist(closed)}'";
-            foreach(var violation in Nested(closedBase, interner, nextRoute, path))
+            foreach(var violation in Nested(closedBase, interner, nextRoute, path, openBase))
             {
                 yield return violation;
             }
         }
     }
 
-    private static int ShapeSize(IMistType type)
+    private static bool Repeats(ConstructedType closed, object? via, List<Visit> path)
+    {
+        for(var index = path.Count - 1; index >= 0; index--)
+        {
+            var visit = path[index];
+            if(!ReferenceEquals(visit.Type.Definition, closed.Definition))
+            {
+                continue;
+            }
+
+            if(ContextKeys.Same(visit.Type, closed) || (index > 0 && ReferenceEquals(visit.Via, via)
+                && MatchesConstruction(path[index - 1].Type, path[^1].Type)
+                && MatchesConstruction(visit.Type, closed)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool MatchesConstruction(ConstructedType earlier, ConstructedType later)
+    {
+        return ReferenceEquals(earlier.Definition, later.Definition)
+            && earlier.TypeArguments.Count == later.TypeArguments.Count
+            && earlier.TypeArguments.Zip(later.TypeArguments).All(pair => RepeatsArgument(pair.First, pair.Second))
+            && (earlier.Enclosing, later.Enclosing) switch
+            {
+                (null, null) => true,
+                ({ } first, { } second) => MatchesConstruction(first, second),
+                _ => false,
+            };
+    }
+
+    private static bool RepeatsArgument(IMistType earlier, IMistType later)
+    {
+        return Embeds(earlier, later) && Observations(earlier).ToHashSet().SetEquals(Observations(later));
+    }
+
+    private static IEnumerable<(string Head, SubstructuralDiscipline Discipline, bool UndroppedTuple)> Observations(IMistType type)
+    {
+        var head = type switch
+        {
+            ConstructedType construction => construction.Definition.FullyQualifiedName,
+            RefinedType refined => refined.Declaration.FullyQualifiedName,
+            UnionType or ITupleType or FunctionType or LiftedType { Value: TypePackValue } => type.GetType().Name,
+            _ => type.FullyQualifiedName,
+        };
+
+        yield return (head, OwnedTypes.DisciplineOf(type), OwnedTypes.UndroppedTuple(type));
+        foreach(var child in Children(type))
+        {
+            foreach(var observation in Observations(child))
+            {
+                yield return observation;
+            }
+        }
+    }
+
+    private static bool Embeds(IMistType earlier, IMistType later)
+    {
+        if(ContextKeys.Same(earlier, later))
+        {
+            return true;
+        }
+
+        if(OwnedTypes.DisciplineOf(earlier) != OwnedTypes.DisciplineOf(later)
+            || OwnedTypes.UndroppedTuple(earlier) != OwnedTypes.UndroppedTuple(later))
+        {
+            return false;
+        }
+
+        if(earlier is UnionType firstUnion && later is UnionType secondUnion)
+        {
+            return firstUnion.Constituents.All(part => secondUnion.Constituents.Any(candidate => Embeds(part, candidate)))
+                && secondUnion.Constituents.All(part => firstUnion.Constituents.Any(candidate => Embeds(candidate, part)));
+        }
+
+        var matches = (earlier, later) switch
+        {
+            (ConstructedType first, ConstructedType second) => MatchesConstruction(first, second),
+            (ITupleType first, ITupleType second) => EmbedsSequence(first.ElementTypes, second.ElementTypes),
+            (LiftedType { Value: TypePackValue first }, LiftedType { Value: TypePackValue second }) => EmbedsSequence(first.Elements, second.Elements),
+            (FunctionType first, FunctionType second) => first.IsPure == second.IsPure && Embeds(first.ReturnType, second.ReturnType)
+                && EmbedsSequence(first.ParameterTypes, second.ParameterTypes),
+            _ => false,
+        };
+
+        return matches || Children(later).Any(part => Embeds(earlier, part));
+    }
+
+    private static IEnumerable<IMistType> Children(IMistType type)
     {
         return type switch
         {
-            ConstructedType { Enclosing: { } enclosing } => 1 + ShapeSize(enclosing) + Declarations.Parts(type).Sum(ShapeSize),
-            LiftedType { Value: TypePackValue pack } => 1 + pack.Elements.Sum(ShapeSize),
-            _ => 1 + Declarations.Parts(type).Sum(ShapeSize),
+            ConstructedType { Enclosing: { } enclosing } constructed => constructed.TypeArguments.Append(enclosing),
+            ConstructedType constructed => constructed.TypeArguments,
+            LiftedType { Value: TypePackValue pack } => pack.Elements,
+            _ => Declarations.Parts(type),
         };
+    }
+
+    private static bool EmbedsSequence(IReadOnlyList<IMistType> earlier, IReadOnlyList<IMistType> later)
+    {
+        var index = 0;
+        foreach(var part in later)
+        {
+            if(index < earlier.Count && Embeds(earlier[index], part))
+            {
+                index++;
+            }
+        }
+
+        return index == earlier.Count;
     }
 
     private static bool NeedsClosingCheck(IMistType openType, SubstructuralDiscipline container)
@@ -174,13 +272,13 @@ internal static class ClosedContainment
         };
     }
 
-    private static IEnumerable<Violation> Nested(IMistType closed, TypeInterner? interner, string route, List<Visit> path)
+    private static IEnumerable<Violation> Nested(IMistType closed, TypeInterner? interner, string route, List<Visit> path, object? via)
     {
         return OwnedTypes.Unwrapped(closed) switch
         {
-            ConstructedType construction => Violations(construction, TypeSubstitution.ForReceiver(construction), interner, route, path),
-            UnionType union => union.Constituents.SelectMany(part => Nested(part, interner, route, path)),
-            ITupleType tuple => tuple.ElementTypes.SelectMany(part => Nested(part, interner, route, path)),
+            ConstructedType construction => Violations(construction, TypeSubstitution.ForReceiver(construction), interner, route, path, via),
+            UnionType union => union.Constituents.SelectMany(part => Nested(part, interner, route, path, via)),
+            ITupleType tuple => tuple.ElementTypes.SelectMany(part => Nested(part, interner, route, path, via)),
             _ => [],
         };
     }
@@ -192,5 +290,5 @@ internal static class ClosedContainment
 
     internal sealed record Violation(ConstructedType Container, string Slot, SubstructuralDiscipline Declared, SubstructuralDiscipline Held, string Reason);
 
-    private readonly record struct Visit(ConstructedType Type, int Size);
+    private readonly record struct Visit(ConstructedType Type, object? Via);
 }

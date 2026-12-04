@@ -17,18 +17,26 @@ internal sealed class OwnedTypeArgumentShapes
         Text = Intrinsic(new ClassType("String", "Standard", new Scope(null), null, null), owned: true, readOnly: true);
         Void = new StructType("Void", "Standard", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()) { Modifiers = DeclarationFragments.Public };
         List = new ClassType("List<>", "System.Collections.Generic", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public };
-        _ = Parameter(List, "T");
+        ListParameter = Parameter(List, "T");
         Engine = Class("Engine", new MemberModifiers { IsOwned = true });
         Hold(Engine, "Rpm", Int32);
         Token = Class("Token", new MemberModifiers { Discipline = SubstructuralDiscipline.Linear });
         Hold(Token, "Id", Int32);
         Counter = Class("Counter", default);
         Hold(Counter, "Count", Int32);
+        var box = Class("Box<>", new MemberModifiers { IsOwned = true });
+        BoxParameter = Parameter(box, "T", TypeParameterConstraintKind.Owned);
+        DeskParameter = Parameter(Class("Desk<>", new MemberModifiers { Discipline = SubstructuralDiscipline.Linear }), "T", TypeParameterConstraintKind.Linear);
         Shelf = Class("Shelf<>", new MemberModifiers { IsOwned = true });
         ShelfParameter = Parameter(Shelf, "T");
+        var holder = Class("Holder<>", new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant });
+        RelevantParameter = Parameter(holder, "T", TypeParameterConstraintKind.Relevant);
         var valueTask = Intrinsic(new ClassType("ValueTask<>", "Standard", new Scope(null), null, null), owned: false, readOnly: false);
         valueTask.Modifiers = valueTask.Modifiers with { Discipline = SubstructuralDiscipline.Linear };
         ValueTaskParameter = Parameter(valueTask, "TResult");
+        var foo = new AbstractType("IFoo<>", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()) { Modifiers = DeclarationFragments.Public };
+        FooParameter = Parameter(foo, "T");
+        BaseParameter = Parameter(Class("Base<>", default), "T");
         Array = Intrinsic(new ClassType("Array<,>", "Standard", new Scope(null), null, null), owned: false, readOnly: false);
         _ = Parameter(Array, "T");
         Clones = new CloneDerivation([Engine, Token, Counter, Shelf]);
@@ -44,6 +52,8 @@ internal sealed class OwnedTypeArgumentShapes
 
     public ClassType List { get; }
 
+    public TypeParameter ListParameter { get; }
+
     public ClassType Engine { get; }
 
     public ClassType Token { get; }
@@ -52,9 +62,19 @@ internal sealed class OwnedTypeArgumentShapes
 
     public ClassType Shelf { get; }
 
+    public TypeParameter BoxParameter { get; }
+
     public TypeParameter ShelfParameter { get; }
 
+    public TypeParameter DeskParameter { get; }
+
+    public TypeParameter RelevantParameter { get; }
+
     public TypeParameter ValueTaskParameter { get; }
+
+    public TypeParameter FooParameter { get; }
+
+    public TypeParameter BaseParameter { get; }
 
     public ClassType Array { get; }
 
@@ -81,6 +101,7 @@ internal sealed class OwnedTypeArgumentShapes
             "affine-or-relevant" => new UnionType([Holding(Class("Lease", new MemberModifiers { Discipline = SubstructuralDiscipline.Affine })), Of("relevant-class")]),
             "ordinary-class" => Counter,
             "relevant-class" => Class("Guard", new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant }),
+            "ref-struct" => new StructType("Cursor", "Probe", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public with { IsRef = true } },
             "unmodified-subclass" => Class("Turbo", default, Engine),
             "optional-int" => new UnionType([Int32, Void]),
             "optional-engine" => new UnionType([Engine, Void]),
@@ -98,12 +119,15 @@ internal sealed class OwnedTypeArgumentShapes
             "linear-parameter" => Parameter(GenericMethod(), "U", TypeParameterConstraintKind.Linear),
             "relevant-parameter" => Parameter(GenericMethod(), "U", TypeParameterConstraintKind.Relevant),
             "shelf-parameter" => ShelfParameter,
-            "newtype-placeholder" => ListNewtype().TypeParametersList[0],
+            "valuetask-parameter" => ValueTaskParameter,
+            "box-parameter" => BoxParameter,
+            "desk-parameter" => DeskParameter,
+            "newtype-placeholder" => Newtype("list").TypeParametersList[0],
             "unknown" => UnknownType.Instance,
             "int-and-token" => new TupleType([Int32, Token]),
             "int-and-relevant" => new TupleType([Int32, Of("relevant-class")]),
             "optional-int-and-token" => new UnionType([new TupleType([Int32, Token]), Void]),
-            "alias-placeholder" => BagAlias().TypeParametersList[0],
+            "alias-placeholder" => Alias("bag").TypeParametersList[0],
             "error" => ErrorType.Instance,
             "array" => ArrayOf(Int32),
             "spread-of-engine" => new SpreadType(Engine),
@@ -113,18 +137,47 @@ internal sealed class OwnedTypeArgumentShapes
         };
     }
 
-    private TypeAlias BagAlias()
+    public TypeAlias Alias(string shape)
     {
-        var alias = new TypeAlias("bag", "Probe", new Scope(null), null, DeclarationFragments.At<TypeAliasDeclarationNode>()) { Modifiers = DeclarationFragments.Public };
-        alias.AliasedType = ListOf(Parameter(alias, "T"));
+        var alias = new TypeAlias(shape, "Probe", new Scope(null), null, DeclarationFragments.At<TypeAliasDeclarationNode>()) { Modifiers = DeclarationFragments.Public };
+        var placeholder = Parameter(alias, "T");
+        alias.AliasedType = shape switch
+        {
+            "bag" => ListOf(placeholder),
+            "bag-of-engine" => new UnionType([ListOf(Engine), placeholder]),
+            "optional" => new UnionType([placeholder, Void]),
+            "pending" => new ConstructedType(ValueTaskParameter.DeclaringType!, [new UnionType([placeholder, Void])]),
+            "array" => ArrayOf(placeholder),
+            "action" => new FunctionType([placeholder], Void),
+            "clonable" => new ConstructedType(FooParameter.DeclaringType!, [placeholder]),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+
         return alias;
     }
 
-    private Newtype ListNewtype()
+    public IHasTypeParameters Newtype(string shape)
     {
-        var newtype = new Newtype("list", "Probe", new Scope(null), null, DeclarationFragments.At<NewtypeDeclarationNode>()) { Modifiers = DeclarationFragments.Public };
-        newtype.SourceType = ListOf(Parameter(newtype, "T"));
-        return newtype;
+        var newtype = new Newtype(shape, "Probe", new Scope(null), null, DeclarationFragments.At<NewtypeDeclarationNode>()) { Modifiers = DeclarationFragments.Public };
+        var placeholder = Parameter(newtype, "T");
+        if(shape == "list")
+        {
+            newtype.SourceType = ListOf(placeholder);
+            return newtype;
+        }
+
+        var holder = (ClassType)BaseParameter.DeclaringType!;
+        var clone = Class(shape, DeclarationFragments.Public);
+        clone.TypeParametersList.Add(placeholder);
+        (clone.CloneSource, clone.CloneSourceType) = shape switch
+        {
+            "holder" => (holder, new ConstructedType(holder, [placeholder])),
+            "shelf" => (Shelf, new ConstructedType(Shelf, [placeholder])),
+            "holder-of-array" => (holder, (IMistType)new ConstructedType(holder, [ArrayOf(placeholder)])),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+
+        return clone;
     }
 
     private static Method GenericMethod()

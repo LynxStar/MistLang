@@ -194,7 +194,7 @@ public class Held<K> : IClonable<Held<K>>
         this.copies = copies;
     }
 
-    public owned Held<K> Clone()
+    public Held<K> Clone()
     {
         return new Held<K>(this.item, this.copies + 1);
     }

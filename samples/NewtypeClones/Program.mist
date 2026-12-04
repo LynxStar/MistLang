@@ -94,7 +94,7 @@ public class Tiger : Cat, IClonable<Tiger>
         return new Tiger(Name + "-twin", stripes);
     }
 
-    public owned Tiger Clone()
+    public Tiger Clone()
     {
         made = made + 1;
         var copy = new Tiger(Inherited());
@@ -123,7 +123,7 @@ public class Lion : IClonable<Lion>
         this.mane = mane;
     }
 
-    public owned Lion Clone()
+    public Lion Clone()
     {
         return new Lion(0) { mane = mane + 1 };
     }
@@ -194,7 +194,7 @@ public class Cell<T> : IClonable<Cell<T>>
         this.label = label;
     }
 
-    public owned Cell<T> Clone()
+    public Cell<T> Clone()
     {
         made = made + 1;
         return new Cell<T>(content, $"{label}#{made}");
@@ -263,7 +263,7 @@ public class Lynx : IClonable<Lynx>
         spots = spots + 100;
     }
 
-    public owned Lynx Clone()
+    public Lynx Clone()
     {
         var copy = new Lynx(spots);
         copy[1] = this[1] + 10;
@@ -308,7 +308,7 @@ public class Node<T> : IClonable<Node<T>>
         return depth;
     }
 
-    public owned Node<T> Clone()
+    public Node<T> Clone()
     {
         if(this.Next is Node<T> next)
         {
@@ -333,7 +333,7 @@ public class Link : IClonable<Link>
         this.Next = next;
     }
 
-    public owned Link Clone()
+    public Link Clone()
     {
         return new Link(this.Item, this.Next?.Clone());
     }

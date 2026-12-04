@@ -94,14 +94,14 @@ internal static class MemberBinder
 
     private static void BindInitializers(MemberType memberType, BuilderContext context)
     {
-        var instance = (memberType as ConcreteType)?.InstanceInitializers;
-        if(memberType is ConcreteType concreteType)
+        var concreteType = memberType as ConcreteType;
+        if(concreteType is not null)
         {
             foreach(var field in concreteType.FieldsList)
             {
-                var scope = field.Modifiers.IsStatic ? field.Scope : instance;
+                var scope = field.Modifiers.IsStatic ? concreteType.StaticInitializers : concreteType.InstanceInitializers;
                 field.Initializer = AtSlot(
-                    OwnedProvenance.IsOwned(field), BodyBinder.BindInitializer(field.Initializer, field.Type, scope ?? memberType.Scope, context), context);
+                    OwnedProvenance.IsOwned(field), BodyBinder.BindInitializer(field.Initializer, field.Type, scope, context), context);
                 context.StorageWrites.MarkComplete(field);
             }
 
@@ -115,9 +115,10 @@ internal static class MemberBinder
 
         foreach(var property in memberType.PropertiesList)
         {
-            var scope = property.Modifiers.IsStatic ? property.Scope : instance ?? property.Scope;
+            var initializers = property.Modifiers.IsStatic ? concreteType?.StaticInitializers : concreteType?.InstanceInitializers;
+            var scope = initializers ?? property.Scope ?? memberType.Scope;
             property.Initializer = AtSlot(
-                OwnedProvenance.IsOwned(property), BodyBinder.BindInitializer(property.Initializer, property.Type, scope ?? memberType.Scope, context), context);
+                OwnedProvenance.IsOwned(property), BodyBinder.BindInitializer(property.Initializer, property.Type, scope, context), context);
         }
     }
 

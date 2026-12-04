@@ -32,7 +32,7 @@ internal static class ImplicitConversions
 
         if(called is [var actual] && site is { } bound)
         {
-            bound.Context.ProgramModel.ConstructorConstraintClosures.RecordMember(actual.Operator.Scope, actual.Closing, value.Node, bound.Scope);
+            bound.Context.ProgramModel.ConstructorConstraintClosures.RecordCallable(actual.Operator, actual.Closing, value.Node, bound.Scope);
         }
 
         return called.Count == 0 ? value : new ImplicitConversionExpression(value.Node, value, target, called);

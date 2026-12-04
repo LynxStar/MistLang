@@ -145,8 +145,17 @@ internal sealed class ConstraintClosureRegistry
         }
 
         var substitution = method.BlockClosing.Extend(closing);
-        RecordMember(method.Scope, substitution, node, boundIn, adaptedStorage is not null);
+        RecordCallable(method, substitution, node, boundIn, adaptedStorage is not null);
         Record(method.TypeParametersList, typeArguments, substitution, node, boundIn, SiteAt(node));
+    }
+
+    public void RecordCallable(Method method, TypeSubstitution substitution, SyntaxNode node, Scope? boundIn, bool hasAdaptedStorage = false)
+    {
+        RecordMember(method.Scope, substitution, node, boundIn, hasAdaptedStorage);
+        if(method.Modifiers.IsStatic && method.DeclaringType is ConcreteType owner)
+        {
+            RecordTypeInitialization(owner, substitution, node, boundIn);
+        }
     }
 
     public void RecordStorageMember(LookupResult member, TypeSubstitution substitution, SyntaxNode node, Scope boundIn)
@@ -155,10 +164,20 @@ internal sealed class ConstraintClosureRegistry
         {
             case FieldResult field:
                 RecordMember(field.Field.Scope, substitution, node, boundIn);
+                if(field.Field.Modifiers.IsStatic && field.Field.DeclaringType is ConcreteType fieldOwner)
+                {
+                    RecordTypeInitialization(fieldOwner, substitution, node, boundIn);
+                }
+
                 break;
 
             case PropertyResult property:
                 RecordMember(property.Property.Scope, substitution, node, boundIn);
+                if(property.Property.Modifiers.IsStatic && property.Property.DeclaringType is ConcreteType propertyOwner)
+                {
+                    RecordTypeInitialization(propertyOwner, substitution, node, boundIn);
+                }
+
                 break;
 
             case ExtensionPropertyResult property:
@@ -169,7 +188,7 @@ internal sealed class ConstraintClosureRegistry
 
     public void RecordDefaultConstruction(ConcreteType type, TypeSubstitution substitution, SyntaxNode node, Scope boundIn)
     {
-        RecordInstanceInitializers(type, substitution, node, boundIn);
+        RecordConstructionInitializers(type, substitution, node, boundIn);
 
         if(type.DefaultBlock is not null || type.BaseType is not null)
         {
@@ -177,12 +196,31 @@ internal sealed class ConstraintClosureRegistry
         }
     }
 
-    public void RecordInstanceInitializers(ConcreteType type, TypeSubstitution substitution, SyntaxNode node, Scope boundIn)
+    public void RecordConstructionInitializers(ConcreteType type, TypeSubstitution substitution, SyntaxNode node, Scope boundIn)
     {
+        RecordTypeInitialization(type, substitution, node, boundIn);
         if(type.FieldsList.Exists(field => !field.Modifiers.IsStatic && field.Initializer is not null)
             || type.PropertiesList.Exists(property => !property.Modifiers.IsStatic && property.Initializer is not null))
         {
             RecordMember(type.InstanceInitializers, substitution, node, boundIn);
+        }
+    }
+
+    private void RecordTypeInitialization(ConcreteType type, TypeSubstitution substitution, SyntaxNode node, Scope? boundIn)
+    {
+        // A type without an explicit static constructor can still run its initializers before a call or allocation.
+        if(type.FieldsList.Exists(field => field.Modifiers.IsStatic && field.Initializer is not null)
+            || type.PropertiesList.Exists(property => property.Modifiers.IsStatic && property.Initializer is not null))
+        {
+            RecordMember(type.StaticInitializers, substitution, node, boundIn);
+        }
+
+        foreach(var constructor in type.ConstructorsList)
+        {
+            if(constructor.Modifiers.IsStatic)
+            {
+                RecordMember(constructor.Scope, substitution, node, boundIn);
+            }
         }
     }
 

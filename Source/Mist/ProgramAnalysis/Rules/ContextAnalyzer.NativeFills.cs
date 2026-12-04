@@ -22,7 +22,7 @@ internal sealed partial class ContextAnalyzer
                 .Select(answer => new NativeFill(new SlotMember(answer.Answer.Member), answer.Slot.Name)))
             .Concat(ContextCalls.PropertyAnswers(concrete, interner).Where(answer => IsDotNet(answer.Abstract))
                 .Select(answer => new NativeFill(answer.Member, answer.Slot.Name, answer.Slot)))
-            .Concat(ProjectedEnumeratorFills(concrete));
+            .Concat(ClrCallbacks.ProjectedEnumeratorAnswers(concrete).Select(method => new NativeFill(new SlotMember(method), method.Name)));
 
         foreach(var fill in fills)
         {
@@ -63,22 +63,6 @@ internal sealed partial class ContextAnalyzer
         return abstractType.Assembly.Kind == MistAssemblyKind.Ambient
             || abstractType.FullyQualifiedName == WellKnownTypes.IEnumerable.FullyQualifiedName
             || abstractType.FullyQualifiedName == WellKnownTypes.IEnumerator.FullyQualifiedName;
-    }
-
-    private static IEnumerable<NativeFill> ProjectedEnumeratorFills(ConcreteType concrete)
-    {
-        if(!ClrCallbacks.Implements(concrete, MistType.StripArity(WellKnownTypes.IEnumerator.FullyQualifiedName)))
-        {
-            yield break;
-        }
-
-        foreach(var name in (string[])["Dispose", "Reset"])
-        {
-            if(ClrCallbacks.ProjectedEnumeratorAnswer(concrete, name) is { } member)
-            {
-                yield return new NativeFill(new SlotMember(member), name);
-            }
-        }
     }
 
     private static string Through(ContextRead read, SlotMember filler, Signatures signatures)

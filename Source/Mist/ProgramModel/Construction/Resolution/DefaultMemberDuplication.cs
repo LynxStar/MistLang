@@ -2,7 +2,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
-namespace Mist.Backends.CSharpTranspiler.Lowering;
+namespace Mist.ProgramModel.Construction.Resolution;
 
 /// <summary>
 /// The defaults a conformer has to restate as its own members, so a default is callable on a

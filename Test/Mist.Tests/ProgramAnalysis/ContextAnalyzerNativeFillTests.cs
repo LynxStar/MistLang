@@ -189,6 +189,81 @@ public sealed class ContextAnalyzerNativeFillTests
     }
 
     [Theory]
+    [InlineData("Reset", false)]
+    [InlineData("Reset", true)]
+    [InlineData("Dispose", false)]
+    [InlineData("Dispose", true)]
+    public void AReadingDerivedMethodFillsTheSlotOnlyWhenItReimplementsTheEnumerator(string name, bool reimplements)
+    {
+        var contract = new AbstractType("IEnumerator<>", "Standard", new Scope(null), null, null);
+        var ancestor = f.Source("Base", null);
+        ancestor.BaseAbstractTypes.Add(contract);
+        var concrete = f.Source("Enumerator", ancestor);
+
+        if(reimplements)
+        {
+            concrete.BaseAbstractTypes.Add(contract);
+        }
+
+        var callback = f.Member(concrete, name, f.Void);
+        var reader = f.Member(concrete, "ReadTicket", f.Void);
+        var signatures = new Lazy<Signatures>(() => new Signatures(
+            new Dictionary<object, MemberSignature> { [callback] = Reads(reader) },
+            new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>()));
+        var findings = ContextAnalyzer.NativeFillFindings(concrete, f.Built.Interner, signatures, []).ToList();
+
+        if(reimplements)
+        {
+            AssertNames(Assert.Single(findings), callback.DeclarationNode, name, name, reader.Name);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+    }
+
+    [Theory]
+    [InlineData("Reset", false)]
+    [InlineData("Reset", true)]
+    [InlineData("Dispose", false)]
+    [InlineData("Dispose", true)]
+    public void AReadingDefaultIsRefusedWhenRestatedAsTheProjectedCallback(string name, bool answered)
+    {
+        var contract = new AbstractType("ICallback", "Probe", new Scope(null), null, null);
+        var fallback = new Method(name, f.Void, [], DeclarationFragments.Public)
+        {
+            DeclaringType = contract,
+            Scope = new Scope(contract.Scope),
+            DeclarationNode = HandBuiltModel.Node(10),
+            Body = HandBuiltModel.Block(),
+        };
+        contract.MethodsList.Add(fallback);
+        contract.BaseAbstractTypes.Add(new AbstractType("IEnumerator<>", "Standard", new Scope(null), null, null));
+        var concrete = f.Source("Enumerator", null);
+        concrete.BaseAbstractTypes.Add(contract);
+
+        if(answered)
+        {
+            _ = f.Member(concrete, name, f.Void);
+        }
+
+        var reader = f.Member(concrete, "ReadTicket", f.Void);
+        var signatures = new Lazy<Signatures>(() => new Signatures(
+            new Dictionary<object, MemberSignature> { [fallback] = Reads(reader) },
+            new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>()));
+        var findings = ContextAnalyzer.NativeFillFindings(concrete, f.Built.Interner, signatures, []).ToList();
+
+        if(answered)
+        {
+            Assert.Empty(findings);
+        }
+        else
+        {
+            AssertNames(Assert.Single(findings), fallback.DeclarationNode, name, name, reader.Name);
+        }
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]

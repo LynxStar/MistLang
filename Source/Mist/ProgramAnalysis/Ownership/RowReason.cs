@@ -12,6 +12,8 @@ internal enum RowReason
 
     OwnedLocationAliasedByRef,
 
+    RefResultOutlivesFieldGrant,
+
     MemberBoundByPattern,
 
     ClrMemberOnOwnedValue,

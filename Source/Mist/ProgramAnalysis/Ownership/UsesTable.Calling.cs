@@ -170,7 +170,7 @@ internal static partial class UsesTable
         {
             if(ReturnsReference(member))
             {
-                return Refuse(RowReason.PassedByRef, receiver.At, member);
+                return Refuse(RowReason.RefResultOutlivesFieldGrant, receiver.At, member);
             }
 
             if(!RunsInPlace(receiver.Type))
@@ -216,7 +216,7 @@ internal static partial class UsesTable
             }
 
             return ReturnsReference(member)
-                ? Refuse(RowReason.PassedByRef, value, parameter)
+                ? Refuse(RowReason.RefResultOutlivesFieldGrant, value, member)
                 : (For(Takes.Location(stands, parameter.Modifier.IsReadonly ? UseAction.LiveView : UseAction.Borrow, value, view), parameter), null);
         }
 

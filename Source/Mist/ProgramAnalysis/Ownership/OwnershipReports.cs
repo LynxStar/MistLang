@@ -205,9 +205,12 @@ internal static class OwnershipReports
             RowReason.NotAnOwningSlot => Report(D.NotAnOwningSlot, row.At, view, new EnumValue(Verb(UseAction.SlotBorrow)), new NameValue(Value(row.At)),
                 new EnumValue(row.At is Expression slot && Operands.Unwrapped(slot) is ThisExpression ? "'this' is no location of the member" : "a temporary is held in no location")),
             RowReason.OwnedLocationAliasedByRef => Report(D.OwnedLocationAliasedByRef, row.At, view, new NameValue(ReferencePlace(row.At))),
-            RowReason.PassedByRef => row.Subject is Parameter parameter && row.At is Expression passed && view.IsOwnedValue(passed.Type)
-                ? Report(D.OwnedPassedByRef, row.At, view, new EnumValue(Holding(passed)), new NameValue(Value(row.At)), new NameValue(parameter.Name))
-                : throw Unreported(nameof(D.OwnedPassedByRef), "a 'ref' to a location that is no bare 'ref' parameter or holds no owned value"),
+            RowReason.PassedByRef => row.Subject is Parameter parameter && row.At is Expression passed
+                ? Report(D.OwnedPassedByRef, passed, view, new EnumValue(Holding(passed)), new NameValue(Value(passed)), new NameValue(parameter.Name))
+                : throw Missing(nameof(D.OwnedPassedByRef), "the value and the bare ref parameter"),
+            RowReason.RefResultOutlivesFieldGrant => row.Subject is { } called
+                ? Report(D.RefResultOutlivesFieldGrant, row.At, view, new NameValue(MemberName(called)), new NameValue(ReferencePlace(row.At)))
+                : throw Missing(nameof(D.RefResultOutlivesFieldGrant), "the member whose result returns by reference"),
             RowReason.MemberBoundByPattern => Report(D.OwnedMemberBoundByPattern, row.At, view,
                 new NameValue(row.At is Pattern { Binding: { } name } ? name.Name : throw Missing(nameof(D.OwnedMemberBoundByPattern), "the name a pattern binds")),
                 new OptionalValue(SlotKind.Name, null), new TextValue("Bind the whole value and reach the member through it, or take the member out of its slot with ':=' or '=:'.")),

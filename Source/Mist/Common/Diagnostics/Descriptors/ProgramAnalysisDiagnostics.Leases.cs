@@ -23,4 +23,14 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("place", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic RefResultOutlivesFieldGrant = new(
+        DiagnosticNumber.Mint("MIST0615"),
+        Title: "Ref result may outlive field grant",
+        Template: "Cannot give '{member}' reference access to '{place}' because its result could alias the field after the call's grant ends.",
+        Description: "A member that returns by reference may return an alias to a field it reached through its receiver or a reference argument. The field's grant ends when the call returns. Pass the field by value or call a member that returns a value.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("member", SlotKind.Name), new Slot("place", SlotKind.Name)]);
 }

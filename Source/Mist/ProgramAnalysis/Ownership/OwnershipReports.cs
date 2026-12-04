@@ -60,8 +60,8 @@ internal static class OwnershipReports
 
         return refusal switch
         {
-            { Moved: { } moved } => Report(D.UseAfterMove, use, view, ReportedPlace(moved, use.For as ReadThrough?), new EnumValue("moved")),
-            { Lent: { } grant } => Report(D.LeaseViolation, use, view, ReportedPlace(use.Place, use.For as ReadThrough?), new EnumValue(Verb(use.Action)), new EnumValue(Tier(grant.Tier))),
+            { Moved: { } moved } => Report(D.UseAfterMove, use, view, ReportedPlace(nameof(D.UseAfterMove), moved, use.For as ReadThrough?), new EnumValue("moved")),
+            { Lent: { } grant } => Report(D.LeaseViolation, use, view, ReportedPlace(nameof(D.LeaseViolation), use.Place, use.For as ReadThrough? ?? grant.Through), new EnumValue(Verb(use.Action)), new EnumValue(Tier(grant.Tier))),
             { Holder: { } holder } => Held(step, use, holder, view, within),
             { Beside: { } earlier } => Paired(use, earlier, view),
             _ => throw new ArgumentException("ICE: a refusal of the ownership walk names no reason.", nameof(refusal)),
@@ -116,9 +116,12 @@ internal static class OwnershipReports
                 : throw Missing(nameof(D.ThisTierInsufficient), "a level the member writes, where the member that makes this use of 'this' writes none");
         }
 
-        return use.For is Parameter parameter
-            ? Report(D.IncompatibleLend, use, view, new EnumValue(Tier(holder)), new NameValue($"'{Spell(place)}'"), new EnumValue(Needs(use)), new NameValue(parameter.Name))
-            : throw Missing(nameof(D.IncompatibleLend), "the parameter the value is lent to, which a use that fills none cannot give");
+        return use switch
+        {
+            { For: Parameter parameter } => Report(D.IncompatibleLend, use, view, new EnumValue(Tier(holder)), new NameValue($"'{Spell(place)}'"), new EnumValue(Needs(use)), new NameValue(parameter.Name)),
+            { Until: LocalVariable } => throw new NotSupportedException($"ICE: {nameof(D.IncompatibleLend)} has no slot for the lease local the value is lent to, which the finding names."),
+            _ => throw Missing(nameof(D.IncompatibleLend), "the parameter the value is lent to, which a use that fills none cannot give"),
+        };
     }
 
     private static Finding Escaped(Use use, Holder holder, BodyView view)
@@ -144,18 +147,18 @@ internal static class OwnershipReports
     {
         var read = later.For as ReadThrough? ?? earlier.For as ReadThrough?;
 
-        if(earlier.Action == UseAction.Move || (later.Action == UseAction.Move && (read is not null || OwnershipTable.Granted(earlier.Action) is null)))
+        if(earlier.Action == UseAction.Move || (later.Action == UseAction.Move && OwnershipTable.Granted(earlier.Action) is null))
         {
-            return Report(D.UseAfterMove, later, view, ReportedPlace(earlier.Action == UseAction.Move ? earlier.Place : later.Place, read), new EnumValue("moved"));
+            return Report(D.UseAfterMove, later, view, ReportedPlace(nameof(D.UseAfterMove), earlier.Action == UseAction.Move ? earlier.Place : later.Place, read), new EnumValue("moved"));
         }
 
         if(OwnershipTable.Granted(earlier.Action) is { } lent)
         {
-            return Report(D.LeaseViolation, later, view, ReportedPlace(later.Place, read), new EnumValue(Verb(later.Action)), new EnumValue(Tier(lent)));
+            return Report(D.LeaseViolation, later, view, ReportedPlace(nameof(D.LeaseViolation), later.Place, read), new EnumValue(Verb(later.Action)), new EnumValue(Tier(lent)));
         }
 
         return OwnershipTable.Granted(later.Action) is { } lending
-            ? Report(D.LeaseViolation, later, view, ReportedPlace(earlier.Place, read), new EnumValue(Verb(earlier.Action)), new EnumValue(Tier(lending)))
+            ? Report(D.LeaseViolation, later, view, ReportedPlace(nameof(D.LeaseViolation), earlier.Place, read), new EnumValue(Verb(earlier.Action)), new EnumValue(Tier(lending)))
             : throw new ArgumentException("ICE: two uses of one call refuse each other though neither moves nor lends.", nameof(earlier));
     }
 
@@ -331,6 +334,8 @@ internal static class OwnershipReports
         return member switch
         {
             Constructor constructor => MistType.StripArity(constructor.Name),
+            Operator op => $"operator {op.Symbol}",
+            CastOperator cast => $"{(cast.IsImplicit ? "implicit" : "explicit")} operator {TypeDisplay.Mist(cast.TargetType)}",
             Method method => method.Name,
             Property property => property.Name,
             Indexer => "this[]",
@@ -415,7 +420,7 @@ internal static class OwnershipReports
         return lender.Root is Installed { Scope: IMistType context } ? TypeDisplay.Mist(context) : Spell(lender);
     }
 
-    private static NameValue ReportedPlace(Place place, ReadThrough? throughContext)
+    private static NameValue ReportedPlace(string descriptor, Place place, ReadThrough? throughContext)
     {
         if(throughContext is not { } read)
         {
@@ -427,7 +432,7 @@ internal static class OwnershipReports
         {
             AsyncBlockExpression => " through the async block",
             { } member => $" through {MemberName(member)}",
-            null => "",
+            null => throw Missing(descriptor, "the member through which a context read is reached"),
         };
 
         var reading = $"{context} from context{through}";

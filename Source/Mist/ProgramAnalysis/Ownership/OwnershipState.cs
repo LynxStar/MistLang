@@ -71,7 +71,7 @@ internal sealed class OwnershipState(ImmutableDictionary<Place, object> moved, I
 
         if(OwnershipTable.Granted(use.Action) is { } tier && (use.Until ?? callMarker) is { } until)
         {
-            return new OwnershipState(Moved, Grants.Add(new Grant(use.Place, tier, until, use.At)));
+            return new OwnershipState(Moved, Grants.Add(new Grant(use.Place, tier, until, use.At, use.For as ReadThrough?)));
         }
 
         return this;

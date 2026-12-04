@@ -25,7 +25,22 @@ internal readonly record struct Use(Place Place, Holder Holder, UseAction Action
 
 internal readonly record struct ReadThrough(IMistType Context, object? Member);
 
-internal readonly record struct Grant(Place Lender, Holder Tier, object Until, object At);
+/// <summary>
+/// <see cref="Through"/> is the read of the context read that made the grant, kept, like <see cref="Use.For"/>,
+/// for the report of a use the grant refuses and out of equality.
+/// </summary>
+internal readonly record struct Grant(Place Lender, Holder Tier, object Until, object At, ReadThrough? Through = null)
+{
+    public bool Equals(Grant other)
+    {
+        return Lender == other.Lender && Tier == other.Tier && Equals(Until, other.Until) && Equals(At, other.At);
+    }
+
+    public override int GetHashCode()
+    {
+        return HashCode.Combine(Lender, Tier, Until, At);
+    }
+}
 
 internal readonly record struct Refusal(Use Use, Holder? Holder = null, Place? Moved = null, object? MovedAt = null, Grant? Lent = null, Use? Beside = null);
 

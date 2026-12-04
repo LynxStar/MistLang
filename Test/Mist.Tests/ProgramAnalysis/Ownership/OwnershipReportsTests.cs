@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -420,6 +421,86 @@ public sealed class OwnershipReportsTests
         Assert.Same(argument.Node, atArgument.At);
         Assert.Same(argument, Assert.Single(atArgument.About));
         Assert.Equal(["conn (Gauge from context through Bump)", "freeze", "borrowed"], Args(atArgument));
+    }
+
+    [Fact]
+    public void AMoveBesideAnEarlierContextReadOfItsCallIsALeaseViolationAtTheMovingOperand()
+    {
+        var conn = r.Local("conn", Holder.Borrowed);
+        var argument = Ref(conn, 49);
+        var parameter = new Parameter("c", r.Gauge);
+        var at = UsesFragments.Call(Member("Bump", parameter), null, argument);
+        var read = Use(new Place(conn), UseAction.Borrow, at, Holder.Borrowed, UseRole.Installed, new ReadThrough(r.Gauge, at.Method));
+        var passed = Use(new Place(conn), UseAction.Move, argument, Holder.Owner, made: parameter);
+        var found = Single(Beside(passed, read), r.View());
+
+        Assert.Same(D.LeaseViolation, found.Descriptor);
+        Assert.Same(argument.Node, found.At);
+        Assert.Equal(["conn (Gauge from context through Bump)", "move", "borrowed"], Args(found));
+    }
+
+    [Fact]
+    public void AUseRefusedByAGrantAContextReadMadeNamesTheContextTypeAndTheReadingMember()
+    {
+        var t = r.Local("t");
+        var watch = UsesFragments.Call(Member("Watch"), null);
+        var grant = new Grant(new Place(g), Holder.Borrowed, t, watch, new ReadThrough(r.Gauge, watch.Method));
+        var found = Single(new Refusal(Use(new Place(g), UseAction.Borrow, gRef, Holder.Owner, UseRole.Receiver, Member("Read")), Lent: grant), r.View());
+
+        Assert.Same(D.LeaseViolation, found.Descriptor);
+        Assert.Same(gRef.Node, found.At);
+        Assert.Equal(["g (Gauge from context through Watch)", "borrow", "borrowed"], Args(found));
+    }
+
+    [Fact]
+    public void AContextReadThroughAnOperatorOrAConversionNamesItAsItIsDeclared()
+    {
+        var conn = r.Local("conn", Holder.Borrowed);
+        var at = Ref(conn, 50);
+        var grant = new Grant(new Place(conn), Holder.Frozen, g, gRef);
+        var plus = new Operator(OperatorKind.Plus, r.Gauge, [new Parameter("a", r.Gauge), new Parameter("b", r.Gauge)], default);
+        var widen = new CastOperator(r.Gauge, new Parameter("value", r.Engine), isImplicit: true, default);
+
+        string spelledThrough(object member)
+        {
+            return Args(Single(new Refusal(Use(new Place(conn), UseAction.Borrow, at, Holder.Borrowed, UseRole.Installed, new ReadThrough(r.Gauge, member)), Lent: grant), r.View()))[0];
+        }
+
+        Assert.Equal("conn (Gauge from context through operator +)", spelledThrough(plus));
+        Assert.Equal("conn (Gauge from context through implicit operator Gauge)", spelledThrough(widen));
+    }
+
+    [Fact]
+    public void AContextReadOfTheValueAReadingMemberInheritsNamesOnlyTheContextTypeAndTheMember()
+    {
+        var at = UsesFragments.Call(Member("Tune"), null);
+        var inherited = new Place(new Installed(r.Gauge, Holder.Frozen));
+        var read = Use(inherited, UseAction.Borrow, at, Holder.Frozen, UseRole.Installed, new ReadThrough(r.Gauge, at.Method));
+        var found = Single(new Refusal(read, Lent: new Grant(inherited, Holder.Frozen, g, gRef)), r.View());
+
+        Assert.Equal(["Gauge from context through Tune", "borrow", "frozen"], Args(found));
+    }
+
+    [Fact]
+    public void AContextReadOfAnAsyncBlockNamesTheBlock()
+    {
+        var conn = r.Local("conn", Holder.Borrowed);
+        var block = new AsyncBlockExpression(HandBuiltModel.Node(51), HandBuiltModel.Block(), r.Gauge, isValueTask: false);
+        var read = Use(new Place(conn), UseAction.Borrow, block, Holder.Borrowed, UseRole.Installed, new ReadThrough(r.Gauge, block));
+        var found = Single(new Refusal(read, Moved: new Place(conn), MovedAt: gRef), r.View());
+
+        Assert.Equal(["conn (Gauge from context through the async block)", "moved"], Args(found));
+    }
+
+    [Fact]
+    public void AContextReadThatNamesNoMemberIsNotReportedWithoutOne()
+    {
+        var conn = r.Local("conn", Holder.Borrowed);
+        var at = Ref(conn, 52);
+        var read = Use(new Place(conn), UseAction.Borrow, at, Holder.Borrowed, UseRole.Installed, new ReadThrough(r.Gauge, null));
+
+        Pinned(() => Single(new Refusal(read, Moved: new Place(conn), MovedAt: gRef), r.View()), nameof(D.UseAfterMove));
+        Pinned(() => Single(new Refusal(read, Lent: new Grant(new Place(conn), Holder.Frozen, g, gRef)), r.View()), nameof(D.LeaseViolation));
     }
 
     [Fact]

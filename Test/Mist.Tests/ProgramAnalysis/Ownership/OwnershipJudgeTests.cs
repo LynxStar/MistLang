@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis.Ownership;
 
@@ -185,6 +186,17 @@ public sealed class OwnershipJudgeTests
         var lent = new OwnershipState(ImmutableDictionary<Place, object>.Empty, [new Grant(Inner, Holder.Frozen, "f", "frozen var f = h.Inner")]);
 
         Assert.Null(OwnershipWalk.Judge(lent, new Use(new Place("f"), Holder.Frozen, UseAction.Freeze, "Look(f)")));
+    }
+
+    [Fact]
+    public void AGrantAContextReadMakesKeepsTheReadForItsReportAndOutOfItsEquality()
+    {
+        var read = new ReadThrough(new ReportFragments().Gauge, "Watch");
+        var grant = Assert.Single(OwnershipState.Empty.After(new Use(Parent, Holder.Owner, UseAction.Borrow, "Watch()", "t", UseRole.Installed, read)).Grants);
+
+        Assert.Equal(read, grant.Through);
+        Assert.Equal(grant with { Through = null }, grant);
+        Assert.Equal((grant with { Through = null }).GetHashCode(), grant.GetHashCode());
     }
 
     private static bool LentRefuses(OwnershipState state, Use use)

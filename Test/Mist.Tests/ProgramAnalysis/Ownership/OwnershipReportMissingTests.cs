@@ -28,7 +28,7 @@ public sealed class OwnershipReportMissingTests
     }
 
     [Fact]
-    public void ALeaseLocalDeclaredFromAFrozenSourceLacksAParameter()
+    public void ALeaseLocalDeclaredFromAFrozenSourceHasNoTargetSlotToBeNamedIn()
     {
         var source = r.Local("source", Holder.Frozen, type: r.Engine);
         var local = r.Local("target", Holder.Borrowed, type: r.Engine);
@@ -36,7 +36,8 @@ public sealed class OwnershipReportMissingTests
         var use = Use(new Place(source), UseAction.Borrow, at, Holder.Frozen) with { Until = local };
         var exception = Assert.Throws<NotSupportedException>(() => Single(new Refusal(use, Holder: Holder.Frozen), r.View()));
 
-        Assert.Contains("IncompatibleLend names the parameter the value is lent to", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("IncompatibleLend has no slot for the lease local the value is lent to", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("no finding of the ownership check carries", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]

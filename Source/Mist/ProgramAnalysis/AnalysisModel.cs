@@ -28,6 +28,7 @@ internal sealed class AnalysisModel
         ConstructorConstraintClosures = new ScopedConstraintClosures(
             [.. registry.Closings.Where(closing => includes(closing.Node, closing.BoundIn))],
             [.. registry.OpenClosings.Where(closing => includes(closing.Node, closing.BoundIn))]);
+        TypeClosings = [.. registry.TypeClosings.Where(closing => includes(closing.Node, closing.BoundIn))];
         OptionalApplications = new ScopedOptionalApplications(
             [.. model.OptionalApplications.Applications.Where(application => includes(application.Node, application.BoundIn))]);
         CompositeApplications = [.. model.CompositeApplications.Applications.Where(application => includes(application.Node, application.BoundIn))];
@@ -40,6 +41,8 @@ internal sealed class AnalysisModel
     public CloneDerivation Clones { get; }
 
     public ScopedConstraintClosures ConstructorConstraintClosures { get; }
+
+    public IReadOnlyList<TypeClosing> TypeClosings { get; }
 
     public ScopedOptionalApplications OptionalApplications { get; }
 

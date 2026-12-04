@@ -1,8 +1,10 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -453,6 +455,77 @@ public sealed class ClosedContainmentDecisionTests
             Assert.Same(argument, violation.Container.TypeArguments[^1]);
             Assert.Equal("Stored", violation.Slot);
             Assert.Equal(discipline, violation.Held);
+        });
+    }
+
+    [Theory]
+    [InlineData(SubstructuralDiscipline.None)]
+    [InlineData(SubstructuralDiscipline.Relevant)]
+    public void ADirectNestedClosingChecksStorageTypedByTheEnclosingParameter(SubstructuralDiscipline discipline)
+    {
+        var outer = HandBuiltModel.Class("Outer<>");
+        var plain = new ClassType("Plain", "Probe", new Scope(outer.Scope), outer, null);
+        AddStorage(plain, "Stored", DeclarationFragments.Parameter(outer, outer.Scope, "T"), property: false);
+        var argument = HandBuiltModel.Class("Resource");
+        argument.Modifiers = new MemberModifiers { Discipline = discipline };
+        var interner = new TypeInterner();
+        var enclosing = interner.GetOrCreateConstructedType(outer, [argument]);
+        var node = HandBuiltModel.Node();
+        var closing = new TypeClosing(plain, [], enclosing, node, BoundIn: null);
+
+        var findings = ClosedContainment.FindViolations([closing], interner);
+
+        if(discipline == SubstructuralDiscipline.None)
+        {
+            Assert.Empty(findings);
+            return;
+        }
+
+        var (at, violation) = Assert.Single(findings);
+        Assert.Same(node, at);
+        Assert.Same(plain, violation.Container.Definition);
+        Assert.Same(enclosing, violation.Container.Enclosing);
+        Assert.Equal("Stored", violation.Slot);
+        Assert.Equal(discipline, violation.Held);
+    }
+
+    [Theory]
+    [InlineData("Other", "Probe")]
+    [InlineData("Resource", "OtherNamespace")]
+    public void DistinctEnclosingArgumentsGiveDistinctFindingsAtTheirWrittenClosings(string otherName, string otherNamespace)
+    {
+        var outer = HandBuiltModel.Class("Outer<>");
+        var inner = new ClassType("Inner<>", "Probe", new Scope(outer.Scope), outer, null);
+        _ = DeclarationFragments.Parameter(inner, inner.Scope, "U");
+        AddStorage(inner, "Stored", DeclarationFragments.Parameter(outer, outer.Scope, "T"), property: false);
+        var firstArgument = HandBuiltModel.Class("Resource");
+        firstArgument.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        var secondArgument = new ClassType(otherName, otherNamespace, new Scope(null), null, null) { Modifiers = firstArgument.Modifiers };
+        var interner = new TypeInterner();
+        var first = interner.GetOrCreateConstructedType(outer, [firstArgument]);
+        var second = interner.GetOrCreateConstructedType(outer, [secondArgument]);
+        var firstSite = HandBuiltModel.Node();
+        var secondSite = HandBuiltModel.Node();
+        var ownArgument = HandBuiltModel.Struct("Int32");
+        TypeClosing[] closings =
+        [
+            new(inner, [ownArgument], first, firstSite, BoundIn: null),
+            new(inner, [ownArgument], second, secondSite, BoundIn: null),
+            new(inner, [ownArgument], first, HandBuiltModel.Node(), BoundIn: null),
+        ];
+
+        var findings = ClosedContainment.FindViolations(closings, interner);
+
+        Assert.Collection(findings, finding =>
+        {
+            Assert.Same(firstSite, finding.Node);
+            Assert.Same(first, finding.Violation.Container.Enclosing);
+            Assert.Equal("Stored", finding.Violation.Slot);
+        }, finding =>
+        {
+            Assert.Same(secondSite, finding.Node);
+            Assert.Same(second, finding.Violation.Container.Enclosing);
+            Assert.Equal("Stored", finding.Violation.Slot);
         });
     }
 

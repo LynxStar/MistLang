@@ -6,6 +6,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
+using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -21,60 +22,45 @@ internal static class ClosedContainment
 {
     public static void Judge(AnalysisContext context)
     {
-        var closures = context.Model.ConstructorConstraintClosures;
-        var interner = context.Model.TypeInterner;
-        var reported = new HashSet<string>(StringComparer.Ordinal);
-        var judged = new HashSet<(IMistType, TypeSubstitution)>();
-        var owners = Owners(context.Types);
-
-        foreach(var closing in closures.Closings.Concat(closures.OpenClosings))
+        var owners = context.Types.ToHashSet(ReferenceEqualityComparer.Instance);
+        var closings = context.Model.TypeClosings.Where(closing => owners.Contains(closing.Definition));
+        foreach(var (node, violation) in FindViolations(closings, context.Model.TypeInterner))
         {
-            if(!context.IsInSource(closing.Node) || closing.Argument is ErrorType || !owners.TryGetValue(closing.Parameter, out var owner)
-                || !judged.Add((owner, closing.Closing)))
+            context.Report(
+                ProgramAnalysisDiagnostics.FieldDisciplineContainment, node, [],
+                new EnumValue(DisciplineAnalyzer.Display(violation.Declared)), DiagnosticSnapshot.Type(violation.Container),
+                new EnumValue(DisciplineAnalyzer.Display(violation.Held)), new NameValue(violation.Slot), new NameValue(violation.Reason));
+        }
+    }
+
+    internal static IEnumerable<(SyntaxNode Node, Violation Violation)> FindViolations(IEnumerable<TypeClosing> closings, TypeInterner interner)
+    {
+        var judged = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+        var reported = new HashSet<(string Container, string Slot)>();
+
+        foreach(var closing in closings)
+        {
+            var type = closing.Definition switch
+            {
+                TypeAlias { AliasedType: { } aliased } alias => TypeSubstitution.ForReceiver(closing.Enclosing)
+                    .Extend(TypeSubstitution.ForParameters(alias.TypeParametersList, closing.Arguments)).Apply(aliased, interner),
+                ConcreteType container => interner.GetOrCreateConstructedType(container, closing.Arguments, closing.Enclosing),
+                _ => null,
+            };
+
+            if(type is null || !judged.Add(type))
             {
                 continue;
             }
 
-            var violations = owner switch
+            foreach(var violation in Nested(type, interner, route: "", new Walk(), via: null))
             {
-                ConcreteType container => Violations(Closed(container, closing.Closing, interner), closing.Closing, interner),
-                TypeAlias { AliasedType: { } aliased } => Nested(closing.Closing.Apply(aliased, interner), interner, route: "", new Walk(), via: null),
-                _ => [],
-            };
-
-            foreach(var violation in violations)
-            {
-                if(reported.Add($"{violation.Container.FullyQualifiedName}.{violation.Slot}"))
+                if(reported.Add((DiagnosticSnapshot.Type(violation.Container).Identity, violation.Slot)))
                 {
-                    context.Report(
-                        ProgramAnalysisDiagnostics.FieldDisciplineContainment, closing.Node, [],
-                        new EnumValue(DisciplineAnalyzer.Display(violation.Declared)), DiagnosticSnapshot.Type(violation.Container),
-                        new EnumValue(DisciplineAnalyzer.Display(violation.Held)), new NameValue(violation.Slot), new NameValue(violation.Reason));
+                    yield return (closing.Node, violation);
                 }
             }
         }
-    }
-
-    private static Dictionary<TypeParameter, MistType> Owners(IReadOnlyList<MistType> types)
-    {
-        var owners = new Dictionary<TypeParameter, MistType>(ReferenceEqualityComparer.Instance);
-
-        foreach(var type in types)
-        {
-            var parameters = type switch
-            {
-                ConcreteType concrete => concrete.TypeParametersList,
-                TypeAlias alias => alias.TypeParametersList,
-                _ => [],
-            };
-
-            foreach(var parameter in parameters)
-            {
-                owners[parameter] = type;
-            }
-        }
-
-        return owners;
     }
 
     internal static IEnumerable<Violation> Violations(ConstructedType closed, TypeSubstitution closing, TypeInterner? interner)
@@ -284,11 +270,6 @@ internal static class ClosedContainment
             ITupleType tuple => tuple.ElementTypes.SelectMany(part => Nested(part, interner, route, walk, via)),
             _ => [],
         };
-    }
-
-    private static ConstructedType Closed(ConcreteType container, TypeSubstitution closing, TypeInterner interner)
-    {
-        return interner.GetOrCreateConstructedType(container, container.TypeParametersList.ConvertAll(parameter => closing.Apply(parameter, interner)));
     }
 
     internal sealed record Violation(ConstructedType Container, string Slot, SubstructuralDiscipline Declared, SubstructuralDiscipline Held, string Reason);

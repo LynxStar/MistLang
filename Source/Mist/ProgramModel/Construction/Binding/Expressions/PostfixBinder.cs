@@ -506,6 +506,11 @@ internal static partial class PostfixBinder
                     .Apply(nested, context.ProgramModel.TypeInterner)
                 : nested;
 
+            if(carried is ConstructedType closing)
+            {
+                context.ProgramModel.ConstructorConstraintClosures.RecordType(closing.Definition, closing.TypeArguments, node, closing.Enclosing, ctx.Scope);
+            }
+
             return new TypeReferenceExpression(node, carried);
         }
 

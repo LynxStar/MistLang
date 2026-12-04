@@ -27,11 +27,14 @@ namespace Mist.ProgramModel.Construction.Resolution;
 internal sealed class ConstraintClosureRegistry
 {
     private readonly Dictionary<(IMistType, string), ConstraintClosure> closures = [];
+    private readonly List<TypeClosing> typeClosings = [];
     private readonly List<TypeArgumentClosing> closings = [];
     private readonly List<TypeArgumentClosing> openClosings = [];
     private readonly Dictionary<SyntaxNode, (ClosingSite Site, MistType Subject)> sites = new(ReferenceEqualityComparer.Instance);
 
     public IEnumerable<ConstraintClosure> Closures => closures.Values;
+
+    public IReadOnlyList<TypeClosing> TypeClosings => typeClosings;
 
     /// <summary>
     /// Every type argument written or inferred in source against the parameter it closes, whatever
@@ -62,6 +65,12 @@ internal sealed class ConstraintClosureRegistry
     public void RecordType(
         IMistType definition, IReadOnlyList<IMistType> typeArguments, SyntaxNode node, ConstructedType? enclosing = null, Scope? boundIn = null)
     {
+        if(definition is ConcreteType or TypeAlias
+            && (enclosing is not null || typeArguments.Any(argument => argument is not ErrorType)))
+        {
+            typeClosings.Add(new TypeClosing(definition, typeArguments, enclosing, node, boundIn));
+        }
+
         if(definition is TypeAlias alias)
         {
             var aliasClosing = TypeSubstitution.ForReceiver(enclosing)
@@ -143,6 +152,9 @@ internal sealed class ConstraintClosureRegistry
         return signatures;
     }
 }
+
+internal sealed record TypeClosing(
+    IMistType Definition, IReadOnlyList<IMistType> Arguments, ConstructedType? Enclosing, SyntaxNode Node, Scope? BoundIn);
 
 internal sealed record ConstraintClosure(
     IMistType TypeArgument, IReadOnlyList<IMistType> Signature, IReadOnlyList<IMistType> Closed, SyntaxNode Node);

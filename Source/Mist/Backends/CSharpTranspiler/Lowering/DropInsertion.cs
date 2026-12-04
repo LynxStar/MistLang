@@ -310,9 +310,7 @@ internal static partial class DropInsertion
     /// </summary>
     public static bool IsDiscardedTask(Expression expression)
     {
-        return expression is InvocationExpression or AsyncExpression or AsyncBlockExpression
-            && IsAwaitable(expression.Type)
-            ;
+        return EndedValues.Discard(expression) is DiscardedLifetime.Scope;
     }
 
     public static bool IsAwaitable(IMistType type)

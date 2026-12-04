@@ -31,6 +31,21 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
     private readonly Dictionary<object, SyntaxNode> acquisitions = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<WithBlockStatement, (object Owner, Holding Holding)> scoped = new(ReferenceEqualityComparer.Instance);
 
+    private readonly HashSet<Expression> discarded = new(ReferenceEqualityComparer.Instance);
+
+    public bool EndsAtStatement(Expression expression)
+    {
+        return discarded.Contains(expression);
+    }
+
+    internal void DiscardAt(object site)
+    {
+        if(EndedValues.DiscardedBy(site) is { } expression && EndedValues.Discard(expression) is DiscardedLifetime.Statement)
+        {
+            _ = discarded.Add(expression);
+        }
+    }
+
     public LocalTiers Tiers { get; init; } = LocalTiers.Declared;
 
     public object? Root { get; init; }

@@ -60,7 +60,12 @@ internal static class LifetimeLowering
             return null;
         }
 
-        active = LocalLifetimes.Plan(body, method, holder, tiers: tiers);
+        return Enter(LocalLifetimes.Plan(body, method, holder, tiers: tiers));
+    }
+
+    internal static Body Enter(LifetimePlan plan)
+    {
+        active = plan;
         flags = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
         lent = new Dictionary<Expression, (string, string)>(ReferenceEqualityComparer.Instance);
         lending = new HashSet<Statement>(ReferenceEqualityComparer.Instance);
@@ -246,6 +251,14 @@ internal static class LifetimeLowering
 
         using(writer.Block())
         {
+            writer.WriteLine("public delegate void EndValue<T>(T value) where T : allows ref struct;");
+            writer.WriteLine("public static void Ended<T>(T value, EndValue<T> end) where T : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("end(value);");
+            }
+
+            writer.WriteBlankLine();
             writer.WriteLine("public static T Handed<T>(T value, scoped ref bool owned) where T : allows ref struct");
             using(writer.Block())
             {

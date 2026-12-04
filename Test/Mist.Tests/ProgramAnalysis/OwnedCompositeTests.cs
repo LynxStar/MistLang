@@ -35,12 +35,17 @@ public sealed class OwnedCompositeTests
             diagnostic.Message);
     }
 
-    [Fact]
-    public void AGenericAliasClosedByAnOwnedValueIsRefusedAtTheClosing()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AGenericAliasClosedByAnOwnedValueIsRefusedAtTheClosing(bool nested)
     {
         var alias = fragment.Alias("Maybe", builder);
         var t = DeclarationFragments.Parameter(alias, alias.Scope, "T");
-        alias.AliasedType = new UnionType([t, builder]);
+        var union = new UnionType([t, builder]);
+        var wrapper = fragment.Class("Wrapper<>");
+        _ = DeclarationFragments.Parameter(wrapper, wrapper.Scope, "Value");
+        alias.AliasedType = nested ? new ConstructedType(wrapper, [union]) : union;
         fragment.Built.Model.ConstructorConstraintClosures.RecordType(alias, [engine], HandBuiltModel.Node(37));
 
         var diagnostic = Assert.Single(fragment.Run(new OwnedCompositeAnalyzer()));

@@ -53,9 +53,20 @@ internal static class OwnedFieldTypes
     public static CompositeMember? CompositeRefusal(IMistType type, CloneDerivation clones)
     {
         var unwrapped = OwnedTypes.Unwrapped(type);
-        return Parts(unwrapped) is not { } parts ? null
-            : CompositeRefusal(unwrapped is UnionType ? CompositeKind.Union : CompositeKind.Tuple, parts, clones)
-                ?? parts.Select(part => CompositeRefusal(part, clones)).FirstOrDefault(found => found is not null);
+        var parts = Parts(unwrapped);
+        if(parts is not null && CompositeRefusal(unwrapped is UnionType ? CompositeKind.Union : CompositeKind.Tuple, parts, clones) is { } refusal)
+        {
+            return refusal;
+        }
+
+        var nested = unwrapped switch
+        {
+            ConstructedType { Enclosing: { } enclosing } constructed => constructed.TypeArguments.Prepend(enclosing),
+            ConstructedType constructed => constructed.TypeArguments,
+            IFunctionType function => function.ParameterTypes.Append(function.ReturnType),
+            _ => parts ?? [],
+        };
+        return nested.Select(part => CompositeRefusal(part, clones)).FirstOrDefault(found => found is not null);
     }
 
     private static (IMistType Member, string Predicate)? Refusal(IMistType type, CloneDerivation clones)

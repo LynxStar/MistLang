@@ -78,6 +78,33 @@ public sealed class OwnedCompositeDecisionTests
         Assert.Equal(CompositeKind.Tuple, refusal.Kind);
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void AClosedTypeArgumentIsJudgedAsACompleteComposite(bool union, bool admitted)
+    {
+        IMistType other = admitted ? int32 : stringBuilder;
+        IMistType composite = union ? new UnionType([engine, other]) : new TupleType([engine, other]);
+        var definition = Owned("Wrapper<>");
+        _ = DeclarationFragments.Parameter(definition, definition.Scope, "Value");
+        var wrapper = new ConstructedType(definition, [composite]);
+
+        var refusal = OwnedFieldTypes.CompositeRefusal(wrapper, Clones);
+
+        if(admitted)
+        {
+            Assert.Null(refusal);
+            return;
+        }
+
+        Assert.NotNull(refusal);
+        Assert.Equal(union ? CompositeKind.Union : CompositeKind.Tuple, refusal.Kind);
+        Assert.Same(engine, refusal.Owned);
+        Assert.Same(stringBuilder, refusal.Member);
+    }
+
     private IMistType Other(string shape)
     {
         return shape switch

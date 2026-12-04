@@ -1,6 +1,7 @@
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -30,25 +31,37 @@ internal static class ClrCallbacks
         return false;
     }
 
-    public static Method? Answering(IMistType type, string name, int arity, int? typeArity = null)
+    public static Method? Answering(IMistType type, string name, int arity)
     {
         for(var current = Concrete(type); current is not null; current = current.BaseType is { } baseType ? Concrete(baseType) : null)
         {
             var mapped = current.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<MethodMapping>()
-                .FirstOrDefault(mapping => mapping.TargetName == name && matchesArity(mapping.Source));
+                .FirstOrDefault(mapping => mapping.TargetName == name && mapping.Source.ParametersList.Count == arity);
 
-            if((mapped?.Source ?? current.MethodsList.Find(method => method.Name == name && !method.Modifiers.IsStatic && matchesArity(method))) is { } found)
+            if((mapped?.Source ?? current.MethodsList.Find(method => method.Name == name && method.ParametersList.Count == arity && !method.Modifiers.IsStatic)) is { } found)
             {
                 return found;
             }
         }
 
         return null;
+    }
 
-        bool matchesArity(Method method)
+    public static Method? ProjectedEnumeratorAnswer(ConcreteType type, string name)
+    {
+        for(var current = type; current is not null; current = current.BaseType is { } baseType ? Concrete(baseType) : null)
         {
-            return method.ParametersList.Count == arity && (typeArity is null || method.TypeParametersList.Count == typeArity);
+            var emittedOnConformer = ReferenceEquals(current, type) || type is StructType;
+
+            if(current.MethodsList.Find(method => method.Name == name
+                && method is { ParametersList.Count: 0, TypeParametersList.Count: 0, Modifiers.IsStatic: false }
+                && (emittedOnConformer || method.Modifiers.Accessibility == Accessibility.Public)) is { } found)
+            {
+                return found;
+            }
         }
+
+        return null;
     }
 
     public static Method? DisposeOf(ForEachStatement loop)

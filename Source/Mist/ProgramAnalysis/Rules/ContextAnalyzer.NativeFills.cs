@@ -74,7 +74,7 @@ internal sealed partial class ContextAnalyzer
 
         foreach(var name in (string[])["Dispose", "Reset"])
         {
-            if(ClrCallbacks.Answering(concrete, name, arity: 0, typeArity: 0) is { } member)
+            if(ClrCallbacks.ProjectedEnumeratorAnswer(concrete, name) is { } member)
             {
                 yield return new NativeFill(new SlotMember(member), name);
             }

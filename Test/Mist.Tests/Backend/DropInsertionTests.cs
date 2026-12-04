@@ -127,6 +127,34 @@ public sealed class DropInsertionTests
         Assert.Empty(DropInsertion.FieldsOwedBy(handing, box));
     }
 
+    [Theory]
+    [InlineData("never", true)]
+    [InlineData("always", false)]
+    [InlineData("on one branch", true)]
+    [InlineData("not droppable", false)]
+    public void ADeclaredDropOwesEveryAutomaticPropertyItDoesNotHandOnAlongEveryPath(string shape, bool owed)
+    {
+        var keeper = HandBuiltModel.Class("Keeper");
+        keeper.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        var note = new Property("Note", shape == "not droppable" ? f.Int32 : f.Shared, default)
+        {
+            DeclaringType = keeper,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        };
+        keeper.PropertiesList.Add(note);
+        var handOn = Return(new PropertyReferenceExpression(HandBuiltModel.Node(), note));
+        var body = shape switch
+        {
+            "always" => HandBuiltModel.Block(handOn),
+            "on one branch" => HandBuiltModel.Block(f.If(HandBuiltModel.Block(handOn))),
+            _ => HandBuiltModel.Block(),
+        };
+        var drop = new Method("Drop", f.Void, [], default) { DeclaringType = keeper, Body = body };
+
+        Assert.Equal(owed ? ["Note"] : [], DropInsertion.PropertiesOwedBy(drop, keeper).Select(slot => slot.Name));
+    }
+
     /// <summary>
     /// A hand-off is recognised by the binding it reaches, not by a local that shares its name.
     /// </summary>

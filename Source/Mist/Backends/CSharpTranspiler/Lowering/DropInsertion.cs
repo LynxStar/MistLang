@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -220,6 +221,27 @@ internal static partial class DropInsertion
     }
 
     /// <summary>
+    /// The automatic properties a DECLARED drop still owes, read as <see cref="ReleasedFields"/> reads a field except that a
+    /// lifetime plan follows no property: a linear, awaited or relevant one is owed unless every path hands it on.
+    /// </summary>
+    public static List<InstanceStorage> PropertiesOwedBy(Method drop, ConcreteType type)
+    {
+        if(drop is not { Name: "Drop", ParametersList.Count: 0 } || drop.Body is not { } body)
+        {
+            return [];
+        }
+
+        return [.. DroppableStorage(type).Where(slot => slot.Property is { } property && !HandsOn(body, slot.Type, Property(property)))];
+    }
+
+    private static bool HandsOn(Block body, IMistType type, Func<Expression, bool> named)
+    {
+        return LocalLifetimes.IsTracked(type) || TaskResult.Awaits(type) || OwnedTypes.DisciplineOf(type) is SubstructuralDiscipline.Relevant
+            ? HandedThroughout.Holds(body, statement => Moves(statement, named))
+            : body.Statements.Any(statement => Moves(statement, named));
+    }
+
+    /// <summary>
     /// Whether a call to <c>Drop</c> on this type reaches something. An INTRINSIC declaration does not:
     /// it says the target already supplies the member, and no CLR task has a Drop -- Standard declares
     /// one so a task can carry a discipline, which is a claim about Mist's type system and not about
@@ -385,6 +407,16 @@ internal static partial class DropInsertion
         {
             FieldReferenceExpression reference => ReferenceEquals(reference.Field, field),
             MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => ReferenceEquals(found.Field, field),
+            _ => false,
+        };
+    }
+
+    private static Func<Expression, bool> Property(Property property)
+    {
+        return candidate => candidate switch
+        {
+            PropertyReferenceExpression reference => ReferenceEquals(reference.Property, property),
+            MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult found } => ReferenceEquals(found.Property, property),
             _ => false,
         };
     }

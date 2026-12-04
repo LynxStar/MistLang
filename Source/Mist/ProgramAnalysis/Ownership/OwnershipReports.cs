@@ -60,8 +60,10 @@ internal static class OwnershipReports
 
         return refusal switch
         {
-            { Moved: not null } or { Lent: not null } when use.For is ReadThrough
-                => throw Unreported(refusal.Moved is null ? nameof(D.LeaseViolation) : nameof(D.UseAfterMove), "a context read refused by a move or a Grant"),
+            { Moved: { } moved } when use.For is ReadThrough read
+                => Report(D.UseAfterMove, use, view, ContextPlace(moved, read), new EnumValue("moved")),
+            { Lent: not null } when use.For is ReadThrough
+                => throw Unreported(nameof(D.LeaseViolation), "a context read refused by a Grant"),
             { Beside: { } other } when use.For is ReadThrough || other.For is ReadThrough
                 => throw Unreported(use.Action == UseAction.Move || other.Action == UseAction.Move ? nameof(D.UseAfterMove) : nameof(D.LeaseViolation), "a context read refused beside another use of the same call"),
             { Moved: { } moved } => Report(D.UseAfterMove, use, view, new NameValue(Spell(moved)), new EnumValue("moved")),
@@ -415,6 +417,20 @@ internal static class OwnershipReports
     private static string Lender(Place lender)
     {
         return lender.Root is Installed { Scope: IMistType context } ? TypeDisplay.Mist(context) : Spell(lender);
+    }
+
+    private static NameValue ContextPlace(Place place, ReadThrough read)
+    {
+        var name = Lender(place);
+        var context = TypeDisplay.Mist(read.Context);
+        var through = read.Member switch
+        {
+            AsyncBlockExpression => " through the async block",
+            { } member => $" through {MemberName(member)}",
+            null => "",
+        };
+
+        return new NameValue($"{name} ({context} from context{through})");
     }
 
     private static string Reading(ReadThrough read)

@@ -19,8 +19,7 @@ public sealed class OwnershipReportMissingTests
     {
         var getter = new Property("Count", r.Gauge, new MemberModifiers { IsReadonly = true }) { DeclaringType = r.Engine };
         var at = new ThisExpression(HandBuiltModel.Node(24), r.Engine);
-        var parameter = new Parameter("value", r.Engine, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Borrowed));
-        var use = Use(BodyView.ThisPlace, UseAction.Borrow, at, Holder.ReadonlyRef, made: parameter);
+        var use = Use(BodyView.ThisPlace, UseAction.Borrow, at, Holder.ReadonlyRef);
         var step = new FlowStep(FlowStepKind.Evaluate, at);
         var found = Assert.Single(OwnershipReports.Of(
             step, new StepRefusals([new Refusal(use, Holder: Holder.ReadonlyRef)], []), r.View(), getter));

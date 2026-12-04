@@ -85,7 +85,7 @@ public sealed class UsesTableBoundReportTests
     }
 
     [Fact]
-    public void AnAnonymousObjectStoreReportsTheTypeOfTheMember()
+    public void AnAnonymousObjectStoreReportsTheTypeOfTheObject()
     {
         var value = Ref(u.Local("engine", u.F.Engine));
         var type = new AnonymousType(["Engine"], [u.F.Engine]);
@@ -95,7 +95,7 @@ public sealed class UsesTableBoundReportTests
 
         Assert.Equal("MIST0621", report.Descriptor.Number.Value);
         Assert.Same(value.Node, report.At);
-        Assert.Equal(["'engine'", "Engine", "Engine"], Args(report));
+        Assert.Equal(["'engine'", "Engine", TypeDisplay.Mist(type)], Args(report));
     }
 
     private static Finding Render(Expression operation, BodyView view)

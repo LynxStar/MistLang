@@ -34,7 +34,7 @@ internal static partial class UsesTable
             ? [.. declared.Select((parameter, index) => new Parameter(parameter.Name, closed[index], parameter.Modifier) { IsFlattened = parameter.IsFlattened })]
             : declared;
 
-        return [.. CallOf(chained, ClosedByChain(view.Signatures.Of(chained), Deriving(constructor)), null, Arguments(values, parameters, constructor.ChainWrittenRef), at, view), .. ended];
+        return [.. CallOf(chained, ClosedByChain(view.Signatures.Of(chained), Deriving(constructor)), null, Arguments(values, parameters, constructor.ChainWrittenRef, declared: declared), at, view), .. ended];
     }
 
     private static ImmutableArray<Call> Rooted(Expression full, BodyView view)

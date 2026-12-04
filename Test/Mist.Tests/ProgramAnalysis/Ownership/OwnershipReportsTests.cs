@@ -124,36 +124,27 @@ public sealed class OwnershipReportsTests
         Assert.Equal(["frozen", "'f'", "borrowed", "p"], Args(found));
     }
 
-    [Fact]
-    public void AUseWithoutAParameterNamesTheActionAndAvailableAccess()
+    [Theory]
+    [InlineData((int)Holder.Frozen, (int)UseAction.Write, "write to")]
+    [InlineData((int)Holder.Frozen, (int)UseAction.Replace, "replace")]
+    [InlineData((int)Holder.Frozen, (int)UseAction.Exchange, "exchange")]
+    [InlineData((int)Holder.Frozen, (int)UseAction.SlotBorrow, "lend the slot of")]
+    [InlineData((int)Holder.ReadonlyRef, (int)UseAction.Write, "write to")]
+    [InlineData((int)Holder.ReadonlyRef, (int)UseAction.Replace, "replace")]
+    [InlineData((int)Holder.ReadonlyRef, (int)UseAction.Exchange, "exchange")]
+    [InlineData((int)Holder.ReadonlyRef, (int)UseAction.SlotBorrow, "lend the slot of")]
+    public void AChangeThroughAReadingLeaseReportsTheActionAndHolder(int held, int operation, string verb)
     {
-        var f = r.Local("f", Holder.Frozen);
-        var at = Ref(f, 6);
-        var found = Single(new Refusal(Use(Under(f, r.Inner), UseAction.Exchange, at, Holder.Frozen), Holder: Holder.Frozen), r.View());
-
-        Assert.Equal("MIST0616", found.Descriptor.Number.Value);
-        Assert.Equal(["exchange", "f.Inner", "frozen", "borrowed"], Args(found));
-    }
-
-    [Fact]
-    public void AWriteThroughAFrozenLeaseIsWriteThroughReadingLease()
-    {
-        var f = r.Local("f", Holder.Frozen);
-        var at = Ref(f, 9);
-        var found = Single(new Refusal(Use(Under(f, r.V), UseAction.Write, at, Holder.Frozen), Holder: Holder.Frozen), r.View());
+        var holder = (Holder)held;
+        var action = (UseAction)operation;
+        var local = r.Local("g", holder);
+        var field = action == UseAction.Write ? r.V : r.Inner;
+        var at = OwnedSlotFragments.Access(Ref(local), field);
+        var found = Single(new Refusal(Use(Under(local, field), action, at, holder), Holder: holder), r.View());
 
         Assert.Same(D.WriteThroughReadingLease, found.Descriptor);
         Assert.Same(at.Node, found.At);
-        Assert.Equal(["write to", "f.V", "'f'", "frozen"], Args(found));
-    }
-
-    [Fact]
-    public void AWriteThroughAReadonlyRefLeaseNamesThatTier()
-    {
-        var v = r.Local("v", Holder.ReadonlyRef);
-        var found = Single(new Refusal(Use(Under(v, r.V), UseAction.Write, Ref(v), Holder.ReadonlyRef), Holder: Holder.ReadonlyRef), r.View());
-
-        Assert.Equal(["write to", "v.V", "'v'", "readonly ref"], Args(found));
+        Assert.Equal([verb, $"g.{field.Name}", "'g'", holder == Holder.Frozen ? "frozen" : "readonly ref"], Args(found));
     }
 
     [Fact]

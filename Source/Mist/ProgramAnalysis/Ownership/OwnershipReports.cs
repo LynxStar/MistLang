@@ -129,7 +129,8 @@ internal static class OwnershipReports
             return Report(D.InstalledValueConsumed, use, view, new EnumValue(Verb(use.Action)), new NameValue(Spell(place)));
         }
 
-        if(use.Action == UseAction.Write && holder is Holder.Frozen or Holder.ReadonlyRef)
+        if(place.IsField && use.Action is UseAction.Write or UseAction.Replace or UseAction.Exchange or UseAction.SlotBorrow
+            && holder is Holder.Frozen or Holder.ReadonlyRef)
         {
             return Report(D.WriteThroughReadingLease, use, view, new EnumValue(Verb(use.Action)), new NameValue(Spell(place)), new NameValue($"'{Spell(new Place(place.Root))}'"), new EnumValue(Tier(holder)));
         }
@@ -141,10 +142,16 @@ internal static class OwnershipReports
 
         if(ReferenceEquals(place.Root, BodyView.ThisRoot))
         {
-            return within is Method { DeclaredThisTier: { } written } declaring
-                ? Report(D.ThisTierInsufficient, use, view, new NameValue(declaring.Name), new EnumValue(Tier(BodyCheck.Held(written))), new EnumValue(Needs(use)))
-                : Report(D.EffectiveThisTierInsufficient, use, view, new EnumValue(Verb(use.Action)), new NameValue(Spell(place)), new NameValue(Within(within)),
+            if(within is Method { DeclaredThisTier: { } written } declaring)
+            {
+                return Report(D.ThisTierInsufficient, use, view, new NameValue(declaring.Name), new EnumValue(Tier(BodyCheck.Held(written))), new EnumValue(Needs(use)));
+            }
+
+            if(use.For is not Parameter)
+            {
+                return Report(D.EffectiveThisTierInsufficient, use, view, new EnumValue(Verb(use.Action)), new NameValue(Spell(place)), new NameValue(Within(within)),
                     new EnumValue(Tier(holder)), new EnumValue(Needs(use)));
+            }
         }
 
         return use switch
@@ -442,7 +449,7 @@ internal static class OwnershipReports
         var kind = (row.RefOperand, row.Holder) switch
         {
             (RefOperandKind.Binding, Holder.Owner) => "owned binding",
-            (RefOperandKind.OwningField, _) => "owned field",
+            (RefOperandKind.OwningField, not (Holder.Frozen or Holder.ReadonlyRef)) => "owned field",
             _ => null,
         };
 
@@ -455,6 +462,7 @@ internal static class OwnershipReports
         {
             (RefOperandKind.Binding or RefOperandKind.Receiver, Holder.BorrowedRef, not null) => $"the slot borrow '{name}'",
             (RefOperandKind.Binding or RefOperandKind.Receiver, Holder.Borrowed or Holder.Frozen or Holder.ReadonlyRef, not null) => $"the {Tier(row.Holder.Value)} lease '{name}'",
+            (RefOperandKind.OwningField, Holder.Frozen or Holder.ReadonlyRef, not null) => $"the owning field '{name}' reached through a {Tier(row.Holder.Value)} lease",
             (_, _, null) => "the owned value of this expression",
             _ => $"the owned value '{name}'",
         };

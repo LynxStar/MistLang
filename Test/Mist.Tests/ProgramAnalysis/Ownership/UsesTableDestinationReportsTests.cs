@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -16,19 +17,30 @@ public sealed class UsesTableDestinationReportsTests
     private readonly TypeParameter open = new("T", 0, new Scope(null), null);
 
     [Fact]
-    public void ConstructionCarriesTheBoundParameterType()
+    public void InvocationCarriesTheDeclaredParameterType()
+    {
+        var value = OwnedArgument();
+        var method = u.Static("Keep", u.F.Int32, new Parameter("item", open));
+        var node = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method, []),
+            [value], u.F.Int32, method, [u.F.Engine]);
+
+        SharedAt(node, value, open);
+    }
+
+    [Fact]
+    public void ConstructionCarriesTheDeclaredParameterType()
     {
         var value = OwnedArgument();
         var constructor = new Constructor("Box", u.Top, [new Parameter("input", open)], default) { DeclaringType = u.Top };
         var node = new NewExpression(HandBuiltModel.Node(), u.Top, [value], constructor, [], [u.F.Engine]);
 
-        SharedAt(node, value, u.F.Engine);
+        SharedAt(node, value, open);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AnInitializerCarriesTheSelectedDestinationType(bool collection)
+    public void AnInitializerCarriesTheDeclaredDestinationType(bool collection)
     {
         var value = OwnedArgument();
         var add = u.Method(u.Gauge, "Add", u.F.Int32, ThisTier.Borrowed, default, new Parameter("item", open));
@@ -38,13 +50,13 @@ public sealed class UsesTableDestinationReportsTests
             : new ObjectInitializerAssignment(HandBuiltModel.Node(), property.Name, value, u.F.Engine, member: new PropertyResult(property, u.Gauge, []));
         var creation = UsesFragments.New(u.Gauge, null, [], entry);
 
-        SharedAt(entry, value, u.F.Engine, creation);
+        SharedAt(entry, value, open, creation);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AnIndexerCarriesTheTypeOfItsBoundIndex(bool setter)
+    public void AnIndexerCarriesTheTypeOfItsDeclaredIndex(bool setter)
     {
         var value = OwnedArgument();
         var indexer = u.Indexer(u.Top, ThisTier.Borrowed, new Parameter("position", open));
@@ -57,14 +69,14 @@ public sealed class UsesTableDestinationReportsTests
             ? new AssignmentExpression(HandBuiltModel.Node(), indexed, HandBuiltModel.Literal(u.F.Int32, 1L), u.F.Int32)
             : indexed;
 
-        SharedAt(node, value, u.F.Engine);
+        SharedAt(node, value, open);
     }
 
     [Theory]
     [InlineData("unary")]
     [InlineData("binary")]
     [InlineData("compound")]
-    public void AnOperatorCarriesTheTypeOfItsBoundOperand(string form)
+    public void AnOperatorCarriesTheTypeOfItsDeclaredOperand(string form)
     {
         var value = OwnedArgument();
         var target = UsesFragments.Ref(u.Local("target", u.F.Int32));
@@ -89,13 +101,13 @@ public sealed class UsesTableDestinationReportsTests
             },
         };
 
-        SharedAt(node, value, u.F.Engine);
+        SharedAt(node, value, open);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AConversionCarriesTheTypeOfItsBoundOperand(bool isImplicit)
+    public void AConversionCarriesTheTypeOfItsDeclaredOperand(bool isImplicit)
     {
         var value = OwnedArgument();
         var @operator = new CastOperator(u.F.Int32, new Parameter("value", open), isImplicit, new MemberModifiers { IsStatic = true });
@@ -104,7 +116,7 @@ public sealed class UsesTableDestinationReportsTests
             ? new ImplicitConversionExpression(HandBuiltModel.Node(), value, u.F.Int32, chosen)
             : new CastExpression(HandBuiltModel.Node(), value, u.F.Int32, chosen, u.F.Int32);
 
-        SharedAt(node, value, u.F.Engine);
+        SharedAt(node, value, open);
     }
 
     [Theory]
@@ -121,6 +133,20 @@ public sealed class UsesTableDestinationReportsTests
     }
 
     [Fact]
+    public void ExpandedGenericParamsArgumentsCarryTheDeclaredCollectionType()
+    {
+        var value = OwnedArgument();
+        var definition = u.F.Model.Type("Array<,>");
+        var declared = u.F.Model.Interner.GetOrCreateConstructedType(definition, [open]);
+        var closed = u.F.Model.Interner.GetOrCreateConstructedType(definition, [u.F.Engine]);
+        var method = u.Static("Take", u.F.Int32, new Parameter("items", declared) { IsFlattened = true });
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method, []),
+            [value], u.F.Int32, method, [closed]);
+
+        SharedAt(call, value, declared);
+    }
+
+    [Fact]
     public void AParamsArgumentPassedWholeCarriesTheCollectionType()
     {
         var collection = u.F.Model.Interner.GetOrCreateConstructedType(u.F.Model.Type("IEnumerable<>"), [u.Top]);
@@ -132,7 +158,7 @@ public sealed class UsesTableDestinationReportsTests
     }
 
     [Fact]
-    public void RefusedArgumentsOfAClosedValuePackCarryTheirPositionalTypes()
+    public void RefusedArgumentsOfAClosedValuePackCarryTheDeclaredPackType()
     {
         var value = OwnedArgument();
         var packType = new TupleType([u.F.Int32, u.Top]);
@@ -142,17 +168,17 @@ public sealed class UsesTableDestinationReportsTests
         var node = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method, []),
             [HandBuiltModel.Literal(u.F.Int32, 1L), value], u.F.Int32, method, [packType]);
 
-        SharedAt(node, value, u.Top);
+        SharedAt(node, value, pack.Type);
     }
 
     [Fact]
-    public void AnArrayLiteralCarriesTheTypeOfTheSlotTheElementFills()
+    public void AnArrayLiteralCarriesItsOwnType()
     {
         var value = OwnedArgument();
         var array = u.F.Model.Interner.GetOrCreateConstructedType(u.F.Model.Type("Array<,>"), [u.Top]);
         var node = new ArrayLiteralExpression(HandBuiltModel.Node(), u.Top, [value], array);
 
-        SharedAt(node, value, u.Top);
+        SharedAt(node, value, array);
     }
 
     private Expression OwnedArgument()
@@ -167,5 +193,10 @@ public sealed class UsesTableDestinationReportsTests
         Assert.Equal(RowReason.Shared, refusal.Reason);
         Assert.Same(value, refusal.At);
         Assert.Same(target, refusal.TargetType);
+
+        var report = Assert.Single(OwnershipReports.Of(new FlowStep(FlowStepKind.Evaluate, node), new StepRefusals([], [refusal]), u.View(root ?? node)));
+
+        Assert.Equal("MIST0621", report.Descriptor.Number.Value);
+        Assert.Equal(TypeDisplay.Mist(target), ReportFragments.Args(report)[2]);
     }
 }

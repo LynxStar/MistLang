@@ -69,7 +69,7 @@ internal static partial class UsesTable
         var stands = matched.Stands;
         var uses = Moves(pattern) ? []
             : !view.IsOwnedValue(name.Type) ? Takes.By(stands, UseAction.Read, matched.At, view)
-            : stands.As == StandsAs.Temporary ? Takes.By(stands, UseAction.Move, matched.At, view)
+            : stands.As == StandsAs.Temporary ? MoveTo(stands, matched.At, view, "store", $"in '{name.Name}'")
             : For(Takes.By(stands, LentAs(view.TierOf(name)), matched.At, view, until: name), name);
 
         return [new Call { Uses = uses, Starts = [named] }];

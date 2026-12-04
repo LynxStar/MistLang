@@ -30,7 +30,7 @@ internal static partial class UsesTable
         }
     }
 
-    internal readonly record struct CallArgument(Expression Value, Parameter Parameter, bool WrittenRef = false, IMistType? BoundType = null);
+    internal readonly record struct CallArgument(Expression Value, Parameter Parameter, bool WrittenRef = false, IMistType? ReportType = null);
 
     internal readonly record struct CallResult(object Root, IMistType Type);
 
@@ -252,7 +252,7 @@ internal static partial class UsesTable
 
         var foreign = ForeignMembers.Is(member);
 
-        var destination = argument.BoundType ?? parameter.Type;
+        var destination = argument.ReportType ?? parameter.Type;
 
         if(!foreign && !OwnedTypes.IsOwnedType(parameter.Type, view.Clones))
         {
@@ -316,7 +316,7 @@ internal static partial class UsesTable
         return ([], new RowRefusal(reason, at, subject));
     }
 
-    private static ImmutableArray<Use> MoveTo(Stands source, Expression from, BodyView view, string action, string destination)
+    private static ImmutableArray<Use> MoveTo(Stands source, object from, BodyView view, string action, string destination)
     {
         return For(Takes.By(source, UseAction.Move, from, view), new MoveDestination(action, destination));
     }
@@ -349,7 +349,8 @@ internal static partial class UsesTable
     }
 
     private static List<CallArgument> Arguments(
-        IReadOnlyList<Expression> values, IReadOnlyList<Parameter>? parameters, IReadOnlyList<bool> writtenRef, IReadOnlyList<IMistType>? boundTypes = null)
+        IReadOnlyList<Expression> values, IReadOnlyList<Parameter>? parameters, IReadOnlyList<bool> writtenRef,
+        IReadOnlyList<IMistType>? boundTypes = null, IReadOnlyList<Parameter>? declared = null)
     {
         var passed = new List<CallArgument>();
 
@@ -359,7 +360,7 @@ internal static partial class UsesTable
             {
                 var parameter = parameters[slot];
                 var bound = boundTypes is not null && slot < boundTypes.Count ? boundTypes[slot] : parameter.Type;
-                var destination = ArgumentDestination(values[index], parameter, bound, values.Count - (parameters.Count - 1), index - slot);
+                var destination = ArgumentDestination(values[index], declared?[slot] ?? parameter, bound, values.Count - (parameters.Count - 1));
 
                 passed.Add(new CallArgument(values[index], parameter, index < writtenRef.Count && writtenRef[index], destination));
             }
@@ -368,23 +369,15 @@ internal static partial class UsesTable
         return passed;
     }
 
-    private static IMistType ArgumentDestination(Expression value, Parameter parameter, IMistType type, int collected, int position)
+    private static IMistType ArgumentDestination(Expression value, Parameter parameter, IMistType bound, int collected)
     {
-        if(!parameter.IsFlattened)
+        if(parameter.IsFlattened && ParamsCollection.ElementOf(parameter.Type) is { } element && TypeParameterOccurrences.In(element).Count == 0
+            && !(collected == 1 && (ConversionRelation.IsImplicit(value.Type, bound) || ConstantConversion.Fits(value, bound))))
         {
-            return type;
+            return element;
         }
 
-        if(ParamsCollection.ElementOf(type) is { } element)
-        {
-            return collected == 1 && (ConversionRelation.IsImplicit(value.Type, type) || ConstantConversion.Fits(value, type)) ? type : element;
-        }
-
-        var elements = Inner(type) is ITupleType tuple ? tuple.ElementTypes : null;
-
-        return elements is not null && elements.Count == collected && !elements.Any(element => element is SpreadType)
-            ? elements[position]
-            : type;
+        return parameter.Type;
     }
 
     private static (object? Member, Parameter Parameter)? SlotOf(Expression argument, BodyView view)

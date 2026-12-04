@@ -107,7 +107,7 @@ public sealed class UsesTableCallRowsTests
         Assert.Equal(RowReason.Shared, row.Reason);
         Assert.Same(value, row.At);
         Assert.Same(parameter, row.Subject);
-        Assert.Same(u.F.Engine, row.TargetType);
+        Assert.Same(parameter.Type, row.TargetType);
     }
 
     [Theory]
@@ -125,11 +125,24 @@ public sealed class UsesTableCallRowsTests
         Assert.Equal(holder, row.Holder);
     }
 
-    [Fact]
-    public void ABareRefusalReportsTheOwningFieldEvenWhenItsReceiverIsBorrowed()
+    [Theory]
+    [InlineData("owned", true, "MIST0509", "owned field")]
+    [InlineData("borrowed", true, "MIST0509", "owned field")]
+    [InlineData("frozen", true, "MIST0623", "the owning field 'holder.Inner' reached through a frozen lease")]
+    [InlineData("readonly ref", true, "MIST0623", "the owning field 'holder.Inner' reached through a readonly ref lease")]
+    [InlineData("frozen", false, "MIST0623", "the frozen lease 'holder'")]
+    [InlineData("readonly ref", false, "MIST0623", "the readonly ref lease 'holder'")]
+    public void AClrBareRefRefusalNamesTheFieldOrBindingAtItsHolderTier(string tier, bool field, string number, string phrase)
     {
-        var holder = u.Local("holder", u.Gauge, Holder.Borrowed);
-        var value = OwnedSlotFragments.Access(UsesFragments.Ref(holder), u.Inner);
+        var held = tier switch
+        {
+            "borrowed" => Holder.Borrowed,
+            "frozen" => Holder.Frozen,
+            "readonly ref" => Holder.ReadonlyRef,
+            _ => Holder.Owner,
+        };
+        var holder = UsesFragments.Ref(u.Local("holder", field ? u.Gauge : u.F.Engine, held));
+        Expression value = field ? OwnedSlotFragments.Access(holder, u.Inner) : holder;
         var open = new TypeParameter("T", 0, new Scope(null), null);
         var parameter = new Parameter("target", open, LendFragments.Tier("ref"));
         var pin = u.Method(null, "ClrPin", u.F.Int32, ThisTier.None, Foreign, parameter);
@@ -141,13 +154,14 @@ public sealed class UsesTableCallRowsTests
         var row = Assert.Single(u.At(call).SelectMany(made => made.Refused));
 
         Assert.Equal(RowReason.PassedByRef, row.Reason);
-        Assert.Equal(Holder.Borrowed, row.Holder);
+        Assert.Equal(held, row.Holder);
 
         var found = ReportFragments.Single(row, u.View(call));
 
-        Assert.Equal("MIST0509", found.Descriptor.Number.Value);
+        Assert.Equal(number, found.Descriptor.Number.Value);
         Assert.Same(value.Node, found.At);
-        Assert.Equal(["owned field", "holder.Inner", "target"], ReportFragments.Args(found));
+        string[] expected = number == "MIST0509" ? [phrase, "holder.Inner", "target"] : [phrase, "target"];
+        Assert.Equal(expected, ReportFragments.Args(found));
     }
 
     [Fact]

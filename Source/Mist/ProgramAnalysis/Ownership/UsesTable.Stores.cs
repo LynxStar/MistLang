@@ -43,8 +43,8 @@ internal static partial class UsesTable
             Row.For<TupleLiteralExpression>(
                 Yielded,
                 (node, _, view) => Gathering(node.Elements, index => SharedElement(node, index, view) is { } element ? (RowReason.Shared, element) : null, UseAction.Move, YieldedBy(node, view), view, "in a tuple")),
-            Row.For<ArrayLiteralExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Elements, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an array", reportTarget: _ => node.ElementType)),
-            Row.For<AnonymousObjectExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Values, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an anonymous object", reportTarget: index => node.AnonymousType.Fields[index].Type)),
+            Row.For<ArrayLiteralExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Elements, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an array")),
+            Row.For<AnonymousObjectExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Values, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an anonymous object")),
             Row.For<DefaultExpression>(Yielded, (node, _, view) => Gathering([], _ => null, UseAction.Move, YieldedBy(node, view), view)),
             Row.For<InterpolatedStringExpression>(
                 (_, _) => Stands.Copy,
@@ -87,7 +87,7 @@ internal static partial class UsesTable
             && Shares(Operand(node.Elements[index], view), node.Elements[index], tuple.ElementTypes[index], view) ? tuple.ElementTypes[index] : null;
     }
 
-    private static ImmutableArray<Call> Gathering(IReadOnlyList<Expression> values, Func<int, (RowReason Reason, object? Subject)?> refuses, UseAction action, ImmutableArray<Place> starts, BodyView view, string? destination = null, Func<int, IMistType>? reportTarget = null)
+    private static ImmutableArray<Call> Gathering(IReadOnlyList<Expression> values, Func<int, (RowReason Reason, object? Subject)?> refuses, UseAction action, ImmutableArray<Place> starts, BodyView view, string? destination = null)
     {
         var taken = new List<Stands>();
         var uses = new List<Use>();
@@ -100,7 +100,7 @@ internal static partial class UsesTable
 
             if(HandsOwned(value, from, view) && refuses(index) is { } reason)
             {
-                refused.Add(new RowRefusal(reason.Reason, from, reason.Subject, HandedType(from, view), reportTarget?.Invoke(index) ?? reason.Subject as IMistType, ReportOperand.Name(from)));
+                refused.Add(new RowRefusal(reason.Reason, from, reason.Subject, HandedType(from, view), reason.Subject as IMistType, ReportOperand.Name(from)));
                 continue;
             }
 

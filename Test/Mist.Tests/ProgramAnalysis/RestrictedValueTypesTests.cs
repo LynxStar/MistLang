@@ -43,6 +43,8 @@ public sealed class RestrictedValueTypesTests
     [InlineData("owned-parameter", true)]
     [InlineData("relevant-parameter", true)]
     [InlineData("owned-type-bound", true)]
+    [InlineData("copyable-owned-type-bound", true)]
+    [InlineData("transitive-owned-type-bound", true)]
     [InlineData("relevant-type-bound", true)]
     [InlineData("nested-field", true)]
     [InlineData("nested-argument", true)]
@@ -52,11 +54,14 @@ public sealed class RestrictedValueTypesTests
     [InlineData("list", false)]
     [InlineData("ordinary-dictionary", false)]
     [InlineData("unconstrained-parameter", false)]
+    [InlineData("ordinary-type-bound", false)]
+    [InlineData("copyable-owned-class", false)]
     [InlineData("static-field", false)]
     [InlineData("computed-property", false)]
     public void FollowsTheTypesThatCanRestrictAnAssignmentResult(string shape, bool expected)
     {
         var restricted = shapes.Of("relevant-class");
+        var copyableOwned = Class("Stamp", new MemberModifiers { IsOwned = true, IsReadonly = true });
         var type = shape switch
         {
             "mist-argument" => new ConstructedType(Class("Marker<>", default), [restricted]),
@@ -79,7 +84,11 @@ public sealed class RestrictedValueTypesTests
             "explicit-backing-field" => WithProperty(new FunctionType([], restricted), automatic: false, usesBackingField: true),
             "anonymous-field" => new AnonymousType(["Ticket"], [restricted]),
             "owned-type-bound" => BoundedBy(shapes.Engine),
+            "copyable-owned-type-bound" => BoundedBy(copyableOwned),
+            "transitive-owned-type-bound" => BoundedBy(BoundedBy(copyableOwned)),
             "relevant-type-bound" => BoundedBy(restricted),
+            "ordinary-type-bound" => BoundedBy(shapes.Counter),
+            "copyable-owned-class" => copyableOwned,
             "nested-field" => WithField(Class("Holder", default), new FunctionType([], shapes.ArrayOf(new UnionType([shapes.Void, restricted])))),
             "nested-argument" => Dictionary(shapes.Text, new NamedTupleType(Tuple(shapes.Int32, new AnonymousType(["Ticket"], [restricted])), ["n", "data"])),
             "ordinary-dictionary" => Dictionary(shapes.Text, shapes.Int32),

@@ -29,8 +29,7 @@ internal static class RestrictedValueTypes
                 LiftedType lifted => visit(lifted.Type),
                 RefinedType refined => visit(refined.BaseType),
                 SpreadType spread => visit(spread.Operand),
-                TypeParameter parameter => isRestricted(parameter) || parameter.ConstraintsList.OfType<TypeConstraint>().Any(bound =>
-                    bound.ConstraintType is TypeParameter ? visit(bound.ConstraintType) : isRestricted(bound.ConstraintType)),
+                TypeParameter parameter => isRestricted(parameter) || parameter.ConstraintsList.OfType<TypeConstraint>().Any(bound => isRestrictedBound(bound.ConstraintType)),
                 _ => expand(candidate, null),
             };
         }
@@ -44,6 +43,14 @@ internal static class RestrictedValueTypes
         bool isRestricted(IMistType candidate)
         {
             return OwnedTypes.DisciplineOf(candidate) != SubstructuralDiscipline.None || OwnedTypes.IsOwnedValue(candidate, clones);
+        }
+
+        bool isRestrictedBound(IMistType bound)
+        {
+            var type = OwnedTypes.Unwrapped(bound);
+            return type is TypeParameter
+                ? visit(type)
+                : OwnedTypes.IsOwnedType(type, clones) || OwnedTypes.DisciplineOf(type) != SubstructuralDiscipline.None;
         }
 
         bool expand(IMistType definition, ConstructedType? closing)

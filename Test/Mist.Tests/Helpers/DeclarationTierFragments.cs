@@ -1,4 +1,5 @@
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -90,6 +91,12 @@ internal sealed class DeclarationTierFragments
         var field = new Field(name, type, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = holder };
         holder.FieldsList.Add(field);
         return field;
+    }
+
+    public static DeclarationSite Site(SiteKind kind, IMistType type, Tier tier, bool isAsync = false)
+    {
+        var keyword = tier is Tier.Owned or Tier.Borrowed or Tier.SlotBorrow or Tier.Frozen or Tier.RefWithSpecifier;
+        return new DeclarationSite(kind, "x", type, new WrittenTier(tier, keyword), HandBuiltModel.Node(37), isAsync, Member: "M");
     }
 
     public static Parameter Parameter(string name, IMistType type, bool isReadonly, bool isRef, OwnershipKind ownership, bool refFirst = false)

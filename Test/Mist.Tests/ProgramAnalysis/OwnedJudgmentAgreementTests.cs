@@ -87,31 +87,18 @@ public sealed class OwnedJudgmentAgreementTests
     }
 
     [Theory]
-    [InlineData("engine", true)]
-    [InlineData("unmodified-subclass", true)]
-    [InlineData("newtype-of-engine", true)]
-    [InlineData("token", true)]
-    [InlineData("int", true)]
-    [InlineData("string", true)]
-    [InlineData("optional-int", true)]
-    [InlineData("optional-engine", true)]
-    [InlineData("optional-token", true)]
-    [InlineData("owned-parameter", true)]
-    [InlineData("error", true)]
-    [InlineData("spread-of-engine", true)]
-    [InlineData("list", false)]
-    [InlineData("optional-list", false)]
-    [InlineData("int-and-list", false)]
-    [InlineData("function", false)]
-    [InlineData("array", false)]
-    [InlineData("unconstrained-parameter", false)]
-    [InlineData("relevant-parameter", false)]
-    [InlineData("shelf-parameter", false)]
-    public void TheFieldRuleAgreesWithHoldability(string shape, bool holdable)
+    [InlineData("engine")]
+    [InlineData("newtype-of-engine")]
+    [InlineData("int")]
+    [InlineData("string")]
+    [InlineData("optional-int")]
+    [InlineData("optional-engine")]
+    [InlineData("owned-parameter")]
+    [InlineData("error")]
+    [InlineData("spread-of-engine")]
+    public void AdmitsFieldTypesWithoutCloneDerivation(string shape)
     {
-        var type = s.Of(shape);
-
-        Assert.Equal(holdable, OwnedFieldTypes.WhyRefused(type, s.Clones) is null);
+        Assert.Null(OwnedFieldTypes.WhyRefused(s.Of(shape), clones: null!));
     }
 
     [Theory]

@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -402,6 +403,11 @@ internal static partial class DropInsertion
     /// </summary>
     internal static bool DropsAtScopeExit(IMistType type)
     {
+        if(ResultTransfers.Payloads(type) is { Count: > 0 } payloads)
+        {
+            return payloads.Any(DropsAtScopeExit);
+        }
+
         return UnionMembers.Of(type) is { } members
             ? members.Any(DropsAtScopeExit)
             : OwnedTypes.Unwrapped(type) is not TypeParameter

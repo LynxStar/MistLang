@@ -25,11 +25,14 @@ internal static class LentValues
 
         for(var i = 0; i < arguments.Count && parameters is not null && i < parameters.Count; i++)
         {
-            if(parameters[i].Modifier is { IsRef: false, Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed }
-                && LocalLifetimes.IsTracked(arguments[i].Type)
-                && arguments[i] is InvocationExpression or NewExpression or CloneExpression)
+            if(parameters[i].Modifier is not { IsRef: false, Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed })
             {
-                yield return (arguments[i], parameters[i]);
+                continue;
+            }
+
+            foreach(var leaf in Fresh(arguments[i]))
+            {
+                yield return (leaf, parameters[i]);
             }
         }
     }
@@ -49,6 +52,11 @@ internal static class LentValues
             return [];
         }
 
+        return Fresh(value);
+    }
+
+    private static IEnumerable<Expression> Fresh(Expression value)
+    {
         return Operands.Selected(value).Where(leaf => LocalLifetimes.IsTracked(leaf.Type)
             && leaf is NewExpression or CloneExpression or InvocationExpression);
     }

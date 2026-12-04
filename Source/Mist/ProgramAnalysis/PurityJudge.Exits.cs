@@ -279,6 +279,14 @@ internal static partial class PurityJudge
             if(awaitable && declared is not null && TaskResult.IsTask(type))
             {
                 yield return (declared, true);
+
+                if(TaskResult.IsValueTask(type) && TaskResult.Of(type) is { } result && DropsAtScopeExit(result))
+                {
+                    foreach(var drop in Ending(result, awaitable: false))
+                    {
+                        yield return drop;
+                    }
+                }
             }
 
             yield break;

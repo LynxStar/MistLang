@@ -124,6 +124,16 @@ public sealed class ResourceTransferDecisionTests
         Assert.Empty(LentValues.Of(f.Call(f.Lend, f.New(3))));
     }
 
+    [Theory]
+    [InlineData("switch")]
+    [InlineData("coalesce")]
+    public void TheFreshArmOfASelectionPassedToAFrozenParameterIsLent(string selection)
+    {
+        var made = f.Call(f.Make);
+
+        Assert.Equal([made], LentValues.Of(f.Call(f.Peek, f.Selected(selection, Ref(f.Local("t")), made))).Select(lent => lent.Value));
+    }
+
     /// <summary>
     /// Extracting a Result keeps its active payload's cleanup obligation (specs/exceptions design), and
     /// propagation transfers ownership as the matching early return would (exceptions Requirement 3.4). So the

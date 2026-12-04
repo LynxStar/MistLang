@@ -1,10 +1,13 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -117,23 +120,60 @@ public sealed class UnionLifetimePlanTests
     }
 
     [Theory]
-    [InlineData("switch", "declaration", "Guarded")]
-    [InlineData("coalesce", "declaration", "None")]
-    [InlineData("switch", "argument", "Guarded")]
-    [InlineData("coalesce", "argument", "None")]
-    public void ASelectionThatIsHandedOnMovesOnlyTheOwnerOfTheArmThatRan(string selection, string position, string left)
+    [InlineData("switch", "declaration", true, "Guarded")]
+    [InlineData("coalesce", "declaration", true, "None")]
+    [InlineData("switch", "declaration", false, "Guarded")]
+    [InlineData("switch", "argument", true, "Guarded")]
+    [InlineData("coalesce", "argument", true, "None")]
+    [InlineData("switch", "return", true, "Guarded")]
+    [InlineData("coalesce", "return", true, "None")]
+    [InlineData("coalesce", "result", true, "None")]
+    [InlineData("switch", "assignment", true, "Guarded")]
+    [InlineData("switch", "store", true, "Guarded")]
+    [InlineData("switch", "constructor", true, "Guarded")]
+    [InlineData("coalesce", "initializer", true, "None")]
+    [InlineData("switch", "drop", false, "Guarded")]
+    [InlineData("coalesce", "deconstruction", true, "None")]
+    public void ASelectionThatIsHandedOnMovesOnlyTheOwnerOfTheArmThatRan(string selection, string position, bool optional, string left)
     {
-        var a = f.Local("a", f.Optional(f.Token), OwnershipKind.Owned);
-        var b = f.Local("b", f.Optional(f.Token), OwnershipKind.Owned);
-        var c = f.Local("c", f.Optional(f.Token));
+        IMistType type = optional ? f.Optional(f.Token) : f.Token;
+        var a = f.Local("a", type, OwnershipKind.Owned);
+        var b = f.Local("b", type, OwnershipKind.Owned);
+        var c = f.Local("c", type);
         var chosen = f.Selected(selection, Ref(a), Ref(b));
-        var take = new Method("Take", f.Void, [Owned("t", chosen.Type)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
-        Statement handed = position == "declaration" ? Declare(c, chosen) : Run(f.Call(take, chosen));
-        var plan = Plan(HandBuiltModel.Block(Declare(b, f.New(2)), Declare(a, f.New(1)), handed), LocalTiers.Declared);
+        var plan = Plan(HandBuiltModel.Block([Declare(b, f.New(2)), Declare(a, f.New(1)), .. Handed(position, chosen, c)]), LocalTiers.Declared);
 
         Assert.Equal(Enum.Parse<LifetimeRelease>(left), plan.ReleaseOf(a));
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(b));
-        Assert.Equal(position == "declaration" ? LifetimeRelease.AtExit : LifetimeRelease.None, plan.ReleaseOf(c));
+
+        if(position == "declaration")
+        {
+            Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(c));
+        }
+    }
+
+    private Statement[] Handed(string position, Expression chosen, LocalVariable c)
+    {
+        var pack = HandBuiltModel.Class("Pack");
+        var held = new Field("Held", chosen.Type, OwnershipKind.Owned, default) { DeclaringType = pack };
+        var made = new Constructor("Pack", pack, [Owned("t", chosen.Type)], default) { DeclaringType = pack };
+        var take = new Method("Take", f.Void, [Owned("t", chosen.Type)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var results = new ResultModel();
+        return position switch
+        {
+            "declaration" => [Declare(c, chosen)],
+            "argument" => [Run(f.Call(take, chosen))],
+            "return" => [Return(chosen)],
+            "result" => [Return(new ResultConstructionExpression(HandBuiltModel.Node(), chosen, results.Result(chosen.Type, results.Text), ResultCase.Success))],
+            "assignment" => [Declare(c, null), Run(Assign(c, chosen))],
+            "store" => [Run(Store(held, chosen))],
+            "constructor" => [Run(new NewExpression(HandBuiltModel.Node(), pack, [chosen], made, [], [chosen.Type]))],
+            "initializer" => [Run(new NewExpression(HandBuiltModel.Node(), pack, [], null,
+                [new ObjectInitializerAssignment(HandBuiltModel.Node(), held.Name, chosen, held.Type, member: new FieldResult(held, pack, []))], []))],
+            "drop" => [Run(DropOf(chosen))],
+            "deconstruction" => [new TupleDeconstructionStatement([c, f.Local("n", f.Int32)], f.Tuple(chosen, HandBuiltModel.Literal(f.Int32, 3)))],
+            _ => throw new ArgumentOutOfRangeException(nameof(position)),
+        };
     }
 
     [Fact]
@@ -159,6 +199,36 @@ public sealed class UnionLifetimePlanTests
         var token = f.Token.MethodsList.Single(member => member.Name == "Drop");
 
         Assert.Equal([("u", token), ("p", token)], PurityJudge.ExitDrops(method.Body!, method).Select(exit => (exit.Name, exit.Drop)));
+    }
+
+    [Theory]
+    [InlineData("untracked", "s")]
+    [InlineData("lent-argument", "lent t")]
+    [InlineData("lent-declaration", "lent v")]
+    [InlineData("value-task", "pending")]
+    public void PurityCountsTheDropOfAUnionMemberOnEveryExitPath(string path, string name)
+    {
+        var shared = f.Optional(f.Shared);
+        var optional = f.Optional(f.Token);
+        var peek = new Method("Peek", f.Void, [Owned("t", optional, OwnershipKind.Frozen)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var pending = f.ValueTaskOf(optional);
+        Statement body = path switch
+        {
+            "untracked" => Declare(f.Local("s", shared), f.Call(Maker(shared))),
+            "lent-argument" => Run(f.Call(peek, f.Call(Maker(optional)))),
+            "lent-declaration" => Declare(f.Local("v", optional, OwnershipKind.Frozen), f.Call(Maker(optional))),
+            "value-task" => Declare(f.Local("pending", pending), f.Call(Maker(pending))),
+            _ => throw new ArgumentOutOfRangeException(nameof(path)),
+        };
+        var method = f.Function("Hold", HandBuiltModel.Block(body));
+        var member = (path == "untracked" ? f.Shared : f.Token).MethodsList.Single(drop => drop.Name == "Drop");
+
+        Assert.Contains((name, member), PurityJudge.ExitDrops(method.Body!, method).Select(exit => (exit.Name, exit.Drop)));
+    }
+
+    private Method Maker(IMistType type)
+    {
+        return new Method("Make", type, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
     }
 
     private (WithBlockStatement Scope, LocalVariable Binding, LocalTiers Tiers) Fresh(IMistType type)

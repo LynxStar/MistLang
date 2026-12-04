@@ -20,7 +20,12 @@ internal sealed partial class LifetimeFragments
         return new UnionType([member, Void]);
     }
 
-    private IMistType TaskOf(string definition, SubstructuralDiscipline discipline)
+    public IMistType ValueTaskOf(IMistType result)
+    {
+        return TaskOf("ValueTask<>", SubstructuralDiscipline.Linear, result);
+    }
+
+    private IMistType TaskOf(string definition, SubstructuralDiscipline discipline, IMistType? result = null)
     {
         var type = Model.Type(definition);
         type.Modifiers = new() { Discipline = discipline, IsIntrinsic = true };
@@ -30,6 +35,6 @@ internal sealed partial class LifetimeFragments
             type.MethodsList.Add(new Method("Drop", Int32, [], new MemberModifiers { IsIntrinsic = true }) { DeclaringType = type });
         }
 
-        return Model.Interner.GetOrCreateConstructedType(type, [Int32]);
+        return Model.Interner.GetOrCreateConstructedType(type, [result ?? Int32]);
     }
 }

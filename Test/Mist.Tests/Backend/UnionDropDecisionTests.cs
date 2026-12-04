@@ -84,6 +84,7 @@ public sealed class UnionDropDecisionTests
 
         Assert.False(DropInsertion.Releases(item));
         Assert.False(DropInsertion.Releases(new UnionType([item, f.Void])));
+        Assert.False(DropInsertion.DropsAtScopeExit(new ResultModel().Result(new UnionType([item, f.Void]), Text)));
     }
 
     [Fact]

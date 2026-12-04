@@ -161,15 +161,17 @@ public sealed class OwnedValueStoreTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void ARefAliasOfOrdinaryStorageCannotBeAssignedAnOwnedValue(bool chained, bool coalescing)
+    [InlineData("qualified", false)]
+    [InlineData("qualified", true)]
+    [InlineData("chained", false)]
+    [InlineData("chained", true)]
+    [InlineData("implicit-this", false)]
+    public void ARefAliasOfOrdinaryStorageRefusesAnOwnedValueWithoutConsumingIt(string destination, bool coalescing)
     {
         var f = new Stores();
         var holder = new LocalVariable("holder", f.Holder);
-        var value = new LocalVariable("value", f.Item);
+        var value = new LocalVariable("value", f.Item) { Ownership = OwnershipKind.Owned };
+        var moved = new LocalVariable("moved", f.Item) { Ownership = OwnershipKind.Owned };
         var location = f.Field;
         if(coalescing)
         {
@@ -180,13 +182,18 @@ public sealed class OwnedValueStoreTests
         var alias = new LocalVariable("alias", location.Type) { IsRef = true };
         var second = new LocalVariable("second", location.Type) { IsRef = true };
         var read = new LocalReferenceExpression(HandBuiltModel.Node(37), value);
-        Statement[] intermediate = chained ? [new LocalDeclarationStatement(second, new LocalReferenceExpression(HandBuiltModel.Node(), alias))] : [];
+        Expression field = destination == "implicit-this"
+            ? new FieldReferenceExpression(HandBuiltModel.Node(), location)
+            : f.Access(new LocalReferenceExpression(HandBuiltModel.Node(), holder), location);
+        Statement[] receiver = destination == "implicit-this" ? [] : [new LocalDeclarationStatement(holder, Stores.Fresh(f.Holder))];
+        Statement[] intermediate = destination == "chained" ? [new LocalDeclarationStatement(second, new LocalReferenceExpression(HandBuiltModel.Node(), alias))] : [];
         var body = HandBuiltModel.Block([
-            new LocalDeclarationStatement(holder, Stores.Fresh(f.Holder)),
+            .. receiver,
             new LocalDeclarationStatement(value, Stores.Fresh(f.Item)),
-            new LocalDeclarationStatement(alias, f.Access(new LocalReferenceExpression(HandBuiltModel.Node(), holder), location)),
+            new LocalDeclarationStatement(alias, field),
             .. intermediate,
-            Stores.Write(chained ? second : alias, read, coalescing),
+            Stores.Write(destination == "chained" ? second : alias, read, coalescing),
+            new LocalDeclarationStatement(moved, new LocalReferenceExpression(HandBuiltModel.Node(73), value)),
         ]);
 
         var diagnostic = Assert.Single(f.Analyze(body));

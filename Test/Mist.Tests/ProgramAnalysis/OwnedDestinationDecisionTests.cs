@@ -1,5 +1,7 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -104,20 +106,37 @@ public sealed class OwnedDestinationDecisionTests
     }
 
     [Fact]
-    public void ATupleElementThatOwnsItsValueCannotTakeALease()
+    public void EachOwningTargetOfATupleAssignmentIsJudgedAgainstItsOwnElement()
     {
         var box = f.F.Engine;
         var ext = Parameter("ext", box, Tier("frozen"));
+        var first = new LocalVariable("first", box) { Ownership = OwnershipKind.Owned };
+        var second = new LocalVariable("second", box) { Ownership = OwnershipKind.Owned };
         var pair = new TupleType([box, box]);
-        var values = new TupleLiteralExpression(HandBuiltModel.Node(), [Fresh(box), Ref(ext, 37)], [null, null], pair);
-        var body = HandBuiltModel.Block(Declare(new LocalVariable("pair", pair), values));
+        var targets = new TupleLiteralExpression(HandBuiltModel.Node(), [Ref(first), Ref(second)], [null, null], pair);
+        var lease = Ref(ext, 37);
+        var values = new TupleLiteralExpression(HandBuiltModel.Node(), [Fresh(box), lease], [null, null], pair);
+        var assignment = new AssignmentExpression(HandBuiltModel.Node(), targets, values, pair);
+        var body = HandBuiltModel.Block(Declare(first, Fresh(box)), Declare(second, Fresh(box)), Run(assignment));
         var method = new Method("Keep", f.F.Int32, [ext.Parameter!], new MemberModifiers { IsStatic = true })
         {
             DeclaringType = f.Gauge,
             Body = body,
         };
 
-        AssertLeaseMove(Assert.Single(Analyze(method)), "in a tuple");
+        var checkedBody = new CheckedBody(method, [body], Holder.Owner) { Body = body, Parameters = [ext] };
+        var findings = BodyCheck.Check(checkedBody, Signatures.Empty, new CloneDerivation([.. f.F.Types, f.Gauge]));
+        var refusal = Assert.Single(findings.Uses);
+        var step = new FlowStep(FlowStepKind.Evaluate, assignment);
+        var replacements = UsesTable.Of(step, findings.View).SelectMany(call => call.Uses)
+            .Where(use => use.Action == UseAction.Replace).Select(use => use.Place);
+
+        Assert.Empty(findings.Rows);
+        Assert.Equal((new Place(ext), UseAction.Move, Holder.Frozen), (refusal.Refusal.Use.Place, refusal.Refusal.Use.Action, refusal.Refusal.Use.Holder));
+        Assert.Same(lease, refusal.Refusal.Use.At);
+        Assert.Multiple(
+            () => Assert.Equal(step, refusal.Step),
+            () => Assert.Equal([new Place(first), new Place(second)], replacements));
     }
 
     private IReadOnlyList<Diagnostic> Analyze(Method member)

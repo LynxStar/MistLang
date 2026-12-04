@@ -37,7 +37,7 @@ internal static class ClrCatch
 
     public static IMistType Adapt(Method method, IMistType declared, Func<IMistType, IMistType> task, TypeInterner interner)
     {
-        if(!Is(method) || ResultTypes.Of(declared) is not { } result || TaskResult.Of(result.Success) is not { } completion)
+        if(!Is(method) || ResultTypes.Of(declared) is not { } result || TaskResult.Of(Unaliased(result.Success)) is not { } completion)
         {
             return declared;
         }
@@ -47,6 +47,14 @@ internal static class ClrCatch
 
     public static ConstructedType? AdaptedStorage(Method method, IMistType effectiveReturn)
     {
-        return Is(method) ? ResultTypes.Of(TaskResult.Of(effectiveReturn))?.Type : null;
+        return Is(method) ? ResultTypes.Of(TaskResult.Of(Unaliased(effectiveReturn)))?.Type : null;
+    }
+
+    private static IMistType Unaliased(IMistType type)
+    {
+        return type is TypeAlias { AliasedType: ConstructedType aliased }
+            && (type.FullyQualifiedName == WellKnownTypes.Task.FullyQualifiedName || type.FullyQualifiedName == WellKnownTypes.ValueTask.FullyQualifiedName)
+            ? aliased
+            : type;
     }
 }

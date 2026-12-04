@@ -42,6 +42,25 @@ public sealed class PositionReceiverRebindingTests
     }
 
     [Theory]
+    [InlineData("reassigned")]
+    [InlineData("bound to ref local 's'")]
+    public void AnOwnedValuesReceiverIsReadonlyInAnExtensionPropertyToo(string action)
+    {
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = token, Receiver = new LocalVariable("self", token) { IsReceiver = true } };
+        Statement statement = action == "reassigned"
+            ? Run(Assign(Ref(block.Receiver!), New(token)))
+            : Declare(new LocalVariable("s", token) { IsRef = true }, Ref(block.Receiver!));
+        var body = HandBuiltModel.Block(statement);
+        var property = new Property("Re", f.Int32, DeclarationFragments.Public) { DeclaringBlock = block, Setter = new PropertyAccessor { Body = body } };
+        block.PropertiesList.Add(property);
+
+        var refused = Assert.Single(f.Model.Analyze(new PositionAnalyzer(), body, member: property));
+
+        Assert.Equal("MIST0207", refused.Number.Value);
+        Assert.Contains($"Readonly receiver 'self' cannot be {action}", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("an ordinary class")]
     [InlineData("a copyable owned struct")]
     public void AReceiverThatHoldsNoOwnedValueIsAssignedLikeAnyLocal(string receiver)

@@ -4,6 +4,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Storm.Runtime;
 
@@ -61,6 +62,10 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, assignment.Node, [target], new NameValue(through), new EnumValue("assigned to"));
                     break;
 
+                case AssignmentExpression { Target: var target } when HolderOf(context, target) is { } held:
+                    held.Report(context, "assigned to");
+                    break;
+
                 case CompoundAssignmentExpression compound when StorageLocations.NotAssignable(compound.Target) is { } value:
                     context.Report(ProgramAnalysisDiagnostics.NotAssignable, compound.Target.Node, [compound.Target], new NameValue(value));
                     break;
@@ -73,6 +78,10 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                 case CompoundAssignmentExpression { Target: not LocalReferenceExpression and var target } compound
                     when PositionDecision.ReadonlyReference(target) is { } through:
                     context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, compound.Node, [target], new NameValue(through), new EnumValue("assigned to"));
+                    break;
+
+                case CompoundAssignmentExpression { Target: var target } when HolderOf(context, target) is { } held:
+                    held.Report(context, "assigned to");
                     break;
 
                 case SwapExpression or ReplaceExpression:
@@ -143,6 +152,18 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         {
             context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, written.Node, [written], new NameValue(through), new EnumValue(action));
         }
+        else
+        {
+            HolderOf(context, written)?.Report(context, action);
+        }
+    }
+
+    private static ReadonlyHit? HolderOf(AnalysisContext context, Expression target)
+    {
+        return Operands.Unwrapped(target) is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
+            && OwnedTypes.IsValueHolder(receiver.Type)
+            ? ReadonlyStorage.Of(receiver, ReadonlyStorage.MemberOf(context, target), context.Model.Clones)
+            : null;
     }
 
     private static void JudgeArguments(AnalysisContext context, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters)
@@ -162,7 +183,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
     private static void JudgeLocationLend(AnalysisContext context, Expression source)
     {
-        var member = context.MemberOf(source);
+        var member = ReadonlyStorage.MemberOf(context, source);
         var clones = context.Model.Clones;
         if(Operands.Unwrapped(source) is LocalReferenceExpression { Local: var self } && ReferenceEquals(self, PositionDecision.ExtensionReceiver(member))
             && OwnedTypes.IsValue(Requirement.Unrefined(self.Type)) && OwnedTypes.IsOwnedType(self.Type, clones))
@@ -181,7 +202,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
         else if(writable)
         {
-            ReadonlyStorage.Of(source, context.MemberOf(source), context.Model.Clones)?.Report(context, position);
+            ReadonlyStorage.Of(source, ReadonlyStorage.MemberOf(context, source), context.Model.Clones)?.Report(context, position);
         }
     }
 

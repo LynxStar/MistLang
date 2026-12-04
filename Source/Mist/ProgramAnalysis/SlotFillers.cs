@@ -60,7 +60,7 @@ internal sealed class SlotFillers
     public static bool MatchesSynthesizedDrop(Method slot, TypeSubstitution substitution, TypeInterner interner)
     {
         return slot is { Name: "Drop", TypeParametersList.Count: 0 }
-            && IsSlot(slot) && !SlotSignatures.ReturnsOwned(slot) && SlotSignatures.SameReturnPassing(slot.Modifiers, default)
+            && Definition(slot) is { Modifiers.IsStatic: false, DeclaringType: AbstractType } && !SlotSignatures.ReturnsOwned(slot) && SlotSignatures.SameReturnPassing(slot.Modifiers, default)
             && OptionalUnion.IsVoid(substitution.Apply(slot.ReturnType, interner))
             && ValuePack.Expand(slot.ParametersList, substitution, interner).Count == 0;
     }

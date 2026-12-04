@@ -55,6 +55,11 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             frame = entered;
         }
 
+        if(ReadonlyStorage.Defers(node))
+        {
+            frame = frame.Deferred();
+        }
+
         if(!ReferenceEquals(node, judged))
         {
             Judge(node, frame, context, inference, promises);

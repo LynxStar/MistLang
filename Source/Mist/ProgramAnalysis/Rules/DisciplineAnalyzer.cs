@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -40,6 +41,21 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
         }
 
         ClosedContainment.Judge(context);
+
+        foreach(var node in context.Nodes)
+        {
+            var element = node switch
+            {
+                ArrayLiteralExpression literal => literal.ElementType,
+                ArrayCreationExpression creation => creation.ElementType,
+                _ => null,
+            };
+
+            if(element is not null && ArrayRefuses(element) is { } held && node is Expression array)
+            {
+                context.Report(ProgramAnalysisDiagnostics.ArrayElementDiscipline, array.Node, [array], new EnumValue(Display(held)), DiagnosticSnapshot.Type(element));
+            }
+        }
     }
 
     internal static bool StaticOwned(Field field, CloneDerivation clones)
@@ -66,6 +82,12 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
                 context.Report(ProgramAnalysisDiagnostics.StaticOwnedField, at, [], new NameValue(name), DiagnosticSnapshot.Type(declaring, declaring.Name));
             }
         }
+    }
+
+    internal static SubstructuralDiscipline? ArrayRefuses(IMistType element)
+    {
+        var held = element is TypeParameter parameter ? Constrained(parameter) : OwnedTypes.Substructural(element);
+        return held is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine && !RefStructs.Is(element) ? held : null;
     }
 
     internal static ClassType? ObligationDiffers(ClassType derived, IMistType? parent)

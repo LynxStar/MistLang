@@ -51,6 +51,13 @@ internal sealed partial class ReadonlyAnalyzer
             return this with { IsReadonly = IsReadonly || !JudgedByPurity(Modifiers), Privileged = false, InReadonlyBlock = true };
         }
 
+        public bool InNestedFunction { get; init; }
+
+        public Frame Deferred()
+        {
+            return this with { Privileged = false, InNestedFunction = true };
+        }
+
         public bool SuspendedPrivilege(Field field)
         {
             return Member is Constructor { DeclaringType: { } built } && ReferenceEquals(field.DeclaringType, built);
@@ -81,7 +88,7 @@ internal sealed partial class ReadonlyAnalyzer
 
         public bool Constructs(Field field, Expression target)
         {
-            return ReadonlyStorage.Constructs(field, target, Member);
+            return !InNestedFunction && ReadonlyStorage.Constructs(field, target, Member);
         }
 
         public bool MaySet(Property property, Expression target, PurityInference inference)

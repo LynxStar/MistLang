@@ -248,7 +248,7 @@ public sealed class SynthesizedDropConformanceTests
 
     [Theory]
     [InlineData("pure", true, null)]
-    [InlineData("pure", false, "MIST0144")]
+    [InlineData("pure", false, "MIST0144,MIST0187")]
     [InlineData("readonly", true, null)]
     [InlineData("readonly", false, "MIST0187")]
     [InlineData("local", true, null)]
@@ -269,14 +269,41 @@ public sealed class SynthesizedDropConformanceTests
 
         var findings = f.Model.Analyze(new ConformanceAnalyzer(), types: [f.Reader, holder, f.Token]);
 
-        if(expected is null)
-        {
-            Assert.Empty(findings);
-        }
-        else
-        {
-            Assert.Equal(expected, Assert.Single(findings).Number.Value);
-        }
+        Assert.Equal(expected?.Split(',') ?? [], findings.Select(finding => finding.Number.Value).Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASlotWithADefaultBodyBindsTheSynthesizedDropThatFillsItToItsPromise(bool keepsPromise)
+    {
+        var pure = DeclarationFragments.Public with { IsPure = true, IsReadonly = true };
+        f.Reader.MethodsList.Add(new Method("Drop", f.Void, [], pure) { DeclaringType = f.Reader, Body = HandBuiltModel.Block() });
+        var holder = Declared("Holder", new MemberModifiers { Discipline = SubstructuralDiscipline.Linear });
+        holder.BaseAbstractTypes.Add(f.Reader);
+        f.Token.MethodsList.Add(new Method("Drop", f.Void, [], keepsPromise ? pure : DeclarationFragments.Public) { DeclaringType = f.Token });
+        _ = Hold(holder, "Item", f.Token);
+
+        var findings = f.Model.Analyze(new ConformanceAnalyzer(), types: [f.Reader, holder, f.Token]);
+
+        Assert.Equal(keepsPromise ? [] : ["MIST0144", "MIST0187"], findings.Select(finding => finding.Number.Value).Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACallThroughASlotWithADefaultBodyReachesTheSynthesizedDropThatFillsIt(bool pureRelease)
+    {
+        var slot = new Method("Drop", f.Void, [], DeclarationFragments.Public) { DeclaringType = f.Reader, Body = HandBuiltModel.Block() };
+        f.Reader.MethodsList.Add(slot);
+        var holder = Declared("Holder", new MemberModifiers { Discipline = SubstructuralDiscipline.Linear });
+        holder.BaseAbstractTypes.Add(f.Reader);
+        f.Token.MethodsList.Add(new Method("Drop", f.Void, [], DeclarationFragments.Public with { IsPure = pureRelease }) { DeclaringType = f.Token });
+        _ = Hold(holder, "Item", f.Token);
+
+        var inference = new PurityInference(new AnalysisScope([f.Reader, holder, f.Token], [], [], []), f.Model.Interner);
+
+        Assert.Equal(pureRelease, inference.Of(slot).Pure);
     }
 
     [Theory]

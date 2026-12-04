@@ -123,7 +123,7 @@ public sealed class OwnedDeclarationAdviceTests
             : Declared("Hold", default);
         _ = Hold(hold, "T", f.Token);
 
-        Assert.Equal("declare 'Hold' 'linear'", DeclarationTiers.Declaration(hold, new CloneDerivation([hold, f.Token])));
+        Assert.Equal("Declare 'Hold' 'linear', or change the field's type.", OwnedFieldTypeAnalyzer.Remedy(hold, new CloneDerivation([hold, f.Token])));
     }
 
     [Theory]

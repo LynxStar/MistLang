@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -102,7 +103,7 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
         return RefReturnRemedy(type, method, returned, context.Model.Clones);
     }
 
-    private static string RefReturnRemedy(IMistType type, Method? method, IEnumerable<Expression> returned, CloneDerivation clones)
+    internal static string RefReturnRemedy(IMistType type, Method? method, IEnumerable<Expression> returned, CloneDerivation clones)
     {
         var union = UnionMembers.Of(type) is not null;
         var clonable = !union && (clones.Judge(type).Kind == CloneKind.Declared
@@ -122,13 +123,28 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
             : union || OwnedTypes.Unwrapped(type) is TypeParameter ? null
             : $"Make it optional, {narrowed}";
 
-        return (take, clonable) switch
+        var remedy = (take, clonable) switch
         {
             (null, true) => "Replace it with '=:', or copy it with 'Clone()'.",
             (null, false) => "Replace it with '=:'.",
             (_, true) => $"{take}, replace it with '=:', or copy it with 'Clone()'.",
             _ => $"{take}, or replace it with '=:'.",
         };
+
+        return method?.DeclaredThisTier is ThisTier.Frozen or ThisTier.ReadonlyRef && returned.Any(RootedAtThis)
+            ? $"{remedy} To exchange it, remove 'with {(method.DeclaredThisTier == ThisTier.Frozen ? "frozen" : "readonly ref")}'."
+            : remedy;
+    }
+
+    private static bool RootedAtThis(Expression value)
+    {
+        var current = Operands.Unwrapped(value);
+        while(current is MemberAccessExpression { Member: FieldResult, Receiver: var receiver })
+        {
+            current = Operands.Unwrapped(receiver);
+        }
+
+        return current is ThisExpression or FieldReferenceExpression { Field.Modifiers.IsStatic: false };
     }
 
     private static IReadOnlyList<IMistType>? Closings(AnalysisContext context, IMistType type)

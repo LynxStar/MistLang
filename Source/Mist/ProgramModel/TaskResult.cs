@@ -7,14 +7,14 @@ namespace Mist.ProgramModel;
 
 /// <summary>
 /// What a task type produces, shared by the binder and the backend. A task is EXACTLY a construction
-/// of Standard's Task or ValueTask over one argument, including the aliases projected for the
-/// non-generic CLR task types.
+/// of Standard's Task or ValueTask over one argument; anything else answers null, including a type
+/// that merely resembles one.
 /// </summary>
 internal static class TaskResult
 {
     public static IMistType? Of(IMistType type)
     {
-        return Construction(type) is { TypeArguments.Count: 1 } constructed && IsTaskDefinition(constructed)
+        return type is ConstructedType { TypeArguments.Count: 1 } constructed && IsTaskDefinition(constructed)
             ? constructed.TypeArguments[0]
             : null
             ;
@@ -32,7 +32,7 @@ internal static class TaskResult
 
     public static bool IsValueTask(IMistType type)
     {
-        return Construction(type) is { TypeArguments.Count: 1 } constructed
+        return type is ConstructedType { TypeArguments.Count: 1 } constructed
             && string.Equals(constructed.Definition.FullyQualifiedName, WellKnownTypes.ValueTaskGeneric.FullyQualifiedName, StringComparison.Ordinal);
     }
 
@@ -53,17 +53,6 @@ internal static class TaskResult
         return expression is InvocationExpression { Method: { } method, Receiver: MemberAccessExpression access } && IsDrop(method)
             ? access.Receiver
             : null;
-    }
-
-    private static ConstructedType? Construction(IMistType type)
-    {
-        return type switch
-        {
-            ConstructedType constructed => constructed,
-            TypeAlias { AliasedType: ConstructedType aliased } when type.FullyQualifiedName == WellKnownTypes.Task.FullyQualifiedName
-                || type.FullyQualifiedName == WellKnownTypes.ValueTask.FullyQualifiedName => aliased,
-            _ => null,
-        };
     }
 
     private static bool IsTaskDefinition(ConstructedType constructed)

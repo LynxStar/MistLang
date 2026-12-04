@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
@@ -6,6 +7,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis;
 
@@ -32,6 +34,34 @@ internal sealed record ReadonlyHit(MistDiagnostic Descriptor, Expression At, str
 
 internal static class ReadonlyStorage
 {
+    private static readonly ConditionalWeakTable<AnalysisContext, HashSet<object>> Deferred = new();
+
+    /// <summary>
+    /// The member whose storage rules govern <paramref name="node"/>: a lambda, local function or async block
+    /// inside a constructor can run after construction, so it is never the constructor that initializes readonly fields.
+    /// </summary>
+    public static object? MemberOf(AnalysisContext context, object node)
+    {
+        var member = context.MemberOf(node);
+        return member is Constructor && Deferred.GetValue(context, Collect).Contains(node) ? null : member;
+    }
+
+    public static bool Defers(object node)
+    {
+        return node is LambdaExpression or LocalFunctionStatement or AsyncBlockExpression;
+    }
+
+    private static HashSet<object> Collect(AnalysisContext context)
+    {
+        var nested = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        foreach(var node in context.Nodes.Where(node => Defers(node) && context.MemberOf(node) is Constructor))
+        {
+            nested.UnionWith(BodyWalker.ChildrenOf(node).SelectMany(BodyWalker.DescendantsAndSelf));
+        }
+
+        return nested;
+    }
+
     public static ReadonlyHit? Of(Expression location, object? member, CloneDerivation clones)
     {
         var current = Operands.Unwrapped(location);

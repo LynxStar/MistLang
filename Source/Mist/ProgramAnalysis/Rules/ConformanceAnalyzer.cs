@@ -85,11 +85,11 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             {
                 _ = Strengthened(context, concrete, abstractType, slot, answer!, substitution, answering.DeclarationNode ?? at);
 
-                if(SlotSignatures.ReturnsOwned(slot) && !SlotSignatures.ReturnsOwned(answering))
+                if(SlotSignatures.OwesOwnedReturn(slot, substitution, interner, context.Model.Clones) && !SlotSignatures.ReturnsOwned(answering))
                 {
                     context.Report(
                         ProgramAnalysisDiagnostics.SlotReturnNotOwned, answering.DeclarationNode ?? at, [],
-                        DiagnosticSnapshot.Type(concrete), new NameValue(SlotSignatures.Display(slot, substitution, interner)), DiagnosticSnapshot.Type(abstractType), new NameValue(answering.Name));
+                        DiagnosticSnapshot.Type(concrete), new NameValue(SlotSignatures.Display(slot, substitution, interner, owed: true)), DiagnosticSnapshot.Type(abstractType), new NameValue(answering.Name));
                 }
 
                 if(slot is { Modifiers.IsReadonly: true } && !inference.IsReadonly(answering))
@@ -102,7 +102,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            if(slot.Body is not null || NativeDefaults.Answer(slot, abstractType, reached) || mappings?.UnresolvedTargets.Contains(slot.Name) == true)
+            if(NativeDefaults.Answer(slot, abstractType, reached) || mappings?.UnresolvedTargets.Contains(slot.Name) == true)
             {
                 continue;
             }
@@ -113,13 +113,19 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 if(Promise.Declared(slot.Modifiers) != Promise.None)
                 {
                     var kept = inference.ThroughSlot(slot, concrete);
-                    if(CheckPromise(context, kept, concrete, abstractType, slot.Name, slot.Modifiers, slot.Name, at)
-                        && slot.Modifiers.IsReadonly && !kept.Readonly)
+                    if(slot.Modifiers.IsReadonly && !kept.Readonly)
                     {
                         ReportContract(context, concrete, abstractType, slot.Name, at);
                     }
+
+                    _ = CheckPromise(context, kept, concrete, abstractType, slot.Name, slot.Modifiers, slot.Name, at);
                 }
 
+                continue;
+            }
+
+            if(slot.Body is not null)
+            {
                 continue;
             }
 

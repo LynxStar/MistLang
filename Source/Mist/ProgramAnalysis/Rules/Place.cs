@@ -56,7 +56,7 @@ internal sealed class Place : IEquatable<Place>
 
     public static bool Tracked(Place place)
     {
-        return OwnershipAnalyzer.Tracked(place.Root);
+        return SelectedPlaces.Tracked(place.Root);
     }
 
     public static bool Holds(Field field)

@@ -1,5 +1,6 @@
 // The single decisions a lifetime plan stands on, each called with inputs built directly.
 
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
@@ -45,7 +46,7 @@ public sealed class ResourceTransferDecisionTests
     [MemberData(nameof(TrackingCases))]
     public void OwnershipTrackingDependsOnDisciplineAndReferenceOwnership(string shape, SubstructuralDiscipline discipline, OwnershipKind ownership, bool expected)
     {
-        Assert.Equal(expected, OwnershipAnalyzer.Tracked(f.Local("value", f.DisciplinedValue(shape, discipline), ownership)));
+        Assert.Equal(expected, SelectedPlaces.Tracked(f.Local("value", f.DisciplinedValue(shape, discipline), ownership)));
     }
 
     public static TheoryData<string, SubstructuralDiscipline> ArrayElementCases

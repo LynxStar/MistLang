@@ -13,7 +13,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// Unconstrained fields need a containment check at closing; constrained fields rely on the declaration
 /// and <see cref="ConstraintAnalyzer"/>. Follow closed fields too, since the registry has no closing for
 /// those constructions. Report each closed field once because the fault belongs to the type, not its uses.
-/// Stop at <see cref="Depth"/> constructions: polymorphic recursion produces fresh identities indefinitely.
+/// Limit each path to <see cref="Depth"/> nested constructions: polymorphic recursion produces fresh identities indefinitely.
 /// </summary>
 internal static class ClosedContainment
 {
@@ -38,7 +38,7 @@ internal static class ClosedContainment
             var violations = owner switch
             {
                 ConcreteType container => Violations(Closed(container, closing.Closing, interner), closing.Closing, interner),
-                TypeAlias { AliasedType: { } aliased } => Nested(closing.Closing.Apply(aliased, interner), interner, route: "", visited: []),
+                TypeAlias { AliasedType: { } aliased } => Nested(closing.Closing.Apply(aliased, interner), interner, route: "", depth: 1, visited: []),
                 _ => [],
             };
 
@@ -79,74 +79,73 @@ internal static class ClosedContainment
 
     internal static IEnumerable<Violation> Violations(ConstructedType closed, TypeSubstitution closing, TypeInterner? interner)
     {
-        foreach(var violation in Violations(closed, closing, interner, route: "", visited: []))
+        foreach(var violation in Violations(closed, closing, interner, route: "", depth: 0, visited: []))
         {
             yield return violation;
         }
     }
 
     private static IEnumerable<Violation> Violations(
-        ConstructedType closed, TypeSubstitution closing, TypeInterner? interner, string route, HashSet<IMistType> visited)
+        ConstructedType closed, TypeSubstitution closing, TypeInterner? interner, string route, int depth, Dictionary<ConstructedType, int> visited)
     {
-        if(closed.Definition is not ConcreteType container)
+        if(closed.Definition is not ConcreteType container || depth > Depth
+            || (visited.TryGetValue(closed, out var previousDepth) && previousDepth <= depth))
         {
             yield break;
         }
 
+        visited[closed] = depth;
         foreach(var slot in InstanceStorage.Of(container))
         {
             var openType = OwnedTypes.Unwrapped(slot.Type);
-            switch(openType)
+            var argument = closing.Apply(openType, interner);
+            if(ReferenceEquals(openType, argument))
             {
-                case TypeParameter parameter when container.TypeParametersList.Contains(parameter) && DisciplineAnalyzer.Constrained(parameter) is null:
-                case UnionType union when DisciplineAnalyzer.Reason(container.Discipline, OwnedTypes.DisciplineOf(union), OwnedTypes.UndroppedTuple(union)) is null:
-                    var argument = closing.Apply(openType, interner);
-                    var held = argument is TypeParameter forwarded
-                        ? DisciplineAnalyzer.Constrained(forwarded) ?? SubstructuralDiscipline.None
-                        : OwnedTypes.DisciplineOf(argument);
-                    var undroppedTuple = openType is UnionType && OwnedTypes.UndroppedTuple(argument);
+                continue;
+            }
 
-                    if(DisciplineAnalyzer.Reason(OwnedTypes.Substructural(closed), held, undroppedTuple) is { } reason)
-                    {
-                        yield return new Violation(closed, slot.Name, container.Discipline, held, reason + route);
-                    }
+            if(NeedsClosingCheck(openType, container.Discipline))
+            {
+                var held = OwnedTypes.DisciplineOf(argument);
+                if(DisciplineAnalyzer.Reason(OwnedTypes.Substructural(closed), held, OwnedTypes.UndroppedTuple(argument)) is { } reason)
+                {
+                    yield return new Violation(closed, slot.Name, container.Discipline, held, reason + route);
+                }
+            }
 
-                    break;
-
-                case var _ when slot.Type is ConstructedType through && Mentions(through, container.TypeParametersList):
-                    var nextRoute = $"{route}, reached from '{TypeDisplay.Mist(closed)}' through field '{slot.Name}'";
-                    foreach(var violation in Nested(closing.Apply(through, interner), interner, nextRoute, visited))
-                    {
-                        yield return violation;
-                    }
-
-                    break;
+            var nextRoute = $"{route}, reached from '{TypeDisplay.Mist(closed)}' through field '{slot.Name}'";
+            foreach(var violation in Nested(argument, interner, nextRoute, depth + 1, visited))
+            {
+                yield return violation;
             }
         }
     }
 
-    private static IEnumerable<Violation> Nested(IMistType closed, TypeInterner? interner, string route, HashSet<IMistType> visited)
+    private static bool NeedsClosingCheck(IMistType openType, SubstructuralDiscipline container)
     {
-        return closed is ConstructedType construction && visited.Count < Depth && visited.Add(construction)
-            ? Violations(construction, TypeSubstitution.ForReceiver(construction), interner, route, visited)
-            : [];
+        return openType switch
+        {
+            TypeParameter parameter => DisciplineAnalyzer.Constrained(parameter) is null,
+            UnionType or ITupleType => DisciplineAnalyzer.Reason(container, OwnedTypes.DisciplineOf(openType), OwnedTypes.UndroppedTuple(openType)) is null,
+            _ => false,
+        };
+    }
+
+    private static IEnumerable<Violation> Nested(
+        IMistType closed, TypeInterner? interner, string route, int depth, Dictionary<ConstructedType, int> visited)
+    {
+        return OwnedTypes.Unwrapped(closed) switch
+        {
+            ConstructedType construction => Violations(construction, TypeSubstitution.ForReceiver(construction), interner, route, depth, visited),
+            UnionType union => union.Constituents.SelectMany(part => Nested(part, interner, route, depth, visited)),
+            ITupleType tuple => tuple.ElementTypes.SelectMany(part => Nested(part, interner, route, depth, visited)),
+            _ => [],
+        };
     }
 
     private static ConstructedType Closed(ConcreteType container, TypeSubstitution closing, TypeInterner interner)
     {
         return interner.GetOrCreateConstructedType(container, container.TypeParametersList.ConvertAll(parameter => closing.Apply(parameter, interner)));
-    }
-
-    private static bool Mentions(IMistType type, IReadOnlyList<TypeParameter> parameters)
-    {
-        return type switch
-        {
-            TypeParameter parameter => parameters.Contains(parameter),
-            UnionType union => union.Constituents.Any(part => Mentions(part, parameters)),
-            ConstructedType constructed => constructed.TypeArguments.Any(argument => Mentions(argument, parameters))
-                || (constructed.Enclosing is { } enclosing && Mentions(enclosing, parameters)),
-            _ => false,
-        };
     }
 
     internal sealed record Violation(ConstructedType Container, string Slot, SubstructuralDiscipline Declared, SubstructuralDiscipline Held, string Reason);

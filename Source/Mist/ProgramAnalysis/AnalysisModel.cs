@@ -30,6 +30,7 @@ internal sealed class AnalysisModel
             [.. registry.OpenClosings.Where(closing => includes(closing.Node, closing.BoundIn))]);
         TypeClosings = [.. registry.TypeClosings.Where(closing => includes(closing.Node, closing.BoundIn))];
         MemberClosings = [.. registry.MemberClosings.Where(closing => includes(closing.Node, closing.BoundIn))];
+        ConstructionDependencies = [.. registry.ConstructionDependencies.Where(construction => includes(construction.Node, construction.BoundIn))];
         OptionalApplications = new ScopedOptionalApplications(
             [.. model.OptionalApplications.Applications.Where(application => includes(application.Node, application.BoundIn))]);
         CompositeApplications = [.. model.CompositeApplications.Applications.Where(application => includes(application.Node, application.BoundIn))];
@@ -46,6 +47,8 @@ internal sealed class AnalysisModel
     public IReadOnlyList<TypeClosing> TypeClosings { get; }
 
     public IReadOnlyList<MemberClosing> MemberClosings { get; }
+
+    public IReadOnlyList<ConstructionDependency> ConstructionDependencies { get; }
 
     public ScopedOptionalApplications OptionalApplications { get; }
 

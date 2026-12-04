@@ -282,12 +282,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
             return Defaultability.HasImplicitConstructor(argument);
         }
 
-        return concrete.ConstructorsList.Exists(constructor =>
-            !constructor.Modifiers.IsStatic
-            && constructor.Modifiers.Accessibility == Accessibility.Public
-            && constructor.ParametersList.Count == signature.Count
-            && constructor.ParametersList.Select((parameter, i) =>
-                ConversionRelation.IsIdentity(substitution.Apply(parameter.Type, interner), signature[i])).All(same => same));
+        return ConstructorConstraintSelection.Find(concrete, substitution, signature, interner) is not null;
     }
 
 }

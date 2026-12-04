@@ -96,9 +96,17 @@ internal static class ExchangeBinder
     private static ReplaceExpression Taken(VoidCoalescingNode sourceNode, BindingContext ctx, BuilderContext context)
     {
         var source = Operand(sourceNode, ctx, context);
-        Expression fill = OptionalUnion.ContainsVoid(source.Type)
-            ? new VoidLiteralExpression(sourceNode, VoidReading.Absence, source.Type)
-            : new DefaultExpression(sourceNode, source.Type);
+        Expression fill;
+        if(OptionalUnion.ContainsVoid(source.Type))
+        {
+            fill = new VoidLiteralExpression(sourceNode, VoidReading.Absence, source.Type);
+        }
+        else
+        {
+            context.ProgramModel.ConstructorConstraintClosures.RecordDefaultUse(Defaultability.StorageZeroType(source.Type), sourceNode, ctx.Scope);
+            fill = new DefaultExpression(sourceNode, source.Type);
+        }
+
         return new ReplaceExpression(sourceNode, source, fill, source.Type, isTake: true);
     }
 

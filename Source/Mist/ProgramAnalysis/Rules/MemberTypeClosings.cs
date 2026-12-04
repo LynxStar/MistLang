@@ -2,6 +2,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -9,7 +10,8 @@ namespace Mist.ProgramAnalysis.Rules;
 internal static class MemberTypeClosings
 {
     public static IEnumerable<ScopedTypeUse> Expand(
-        IReadOnlyList<ScopedTypeUse> types, IEnumerable<MemberClosing> memberClosings, TypeInterner interner)
+        IReadOnlyList<ScopedTypeUse> types, IEnumerable<MemberClosing> memberClosings, TypeInterner interner,
+        IReadOnlyList<ConstructionDependency> constructionDependencies)
     {
         var calls = memberClosings.ToList();
         if(calls.Count == 0)
@@ -18,28 +20,31 @@ internal static class MemberTypeClosings
         }
 
         var targets = calls.Select(call => call.Target).ToHashSet<Scope>(ReferenceEqualityComparer.Instance);
-        var usesByMember = types.ToLookup(type => Within(type.BoundIn, targets));
-        var callsByMember = calls.ToLookup(call => Within(call.BoundIn, targets));
-        var path = new List<(MemberClosing Call, TypeSubstitution Closing)>();
+        var hasConstructionDependencies = constructionDependencies.Count > 0;
+        var usesByMember = types.ToLookup(type => Within(type.BoundIn, targets, hasConstructionDependencies));
+        var callsByMember = calls.ToLookup(call => Within(call.BoundIn, targets, hasConstructionDependencies));
+        var constructionsByMember = constructionDependencies.ToLookup(construction => Within(construction.BoundIn, targets, hasConstructionDependencies));
+        var path = new List<(object Edge, Scope Target, TypeSubstitution Closing)>();
         var storage = new ContainmentStorageProjection();
 
         foreach(var call in calls)
         {
-            foreach(var type in visit(call, call.Substitution, call.Node))
+            foreach(var type in visit(call, call.Target, call.Substitution, call.Node))
             {
                 yield return type;
             }
         }
 
-        IEnumerable<ScopedTypeUse> visit(MemberClosing call, TypeSubstitution closing, SyntaxNode at)
+        IEnumerable<ScopedTypeUse> visit(object edge, Scope target, TypeSubstitution closing, SyntaxNode at)
         {
-            if(path.Exists(previous => previous.Call == call && Repeats(previous.Closing, closing, storage)))
+            if(path.Exists(previous => ReferenceEquals(previous.Edge, edge) && ReferenceEquals(previous.Target, target)
+                && Repeats(previous.Closing, closing, storage)))
             {
                 yield break;
             }
 
-            path.Add((call, closing));
-            foreach(var type in usesByMember[call.Target])
+            path.Add((edge, target, closing));
+            foreach(var type in usesByMember[target])
             {
                 var substituted = closing.Apply(type.Type, interner);
                 if(!ReferenceEquals(substituted, type.Type))
@@ -48,12 +53,30 @@ internal static class MemberTypeClosings
                 }
             }
 
-            foreach(var next in callsByMember[call.Target])
+            foreach(var next in callsByMember[target])
             {
                 var forwarded = next.Substitution.CloseArguments(closing, interner);
                 if(!ReferenceEquals(forwarded, next.Substitution))
                 {
-                    foreach(var type in visit(next, forwarded, at))
+                    foreach(var type in visit(next, next.Target, forwarded, at))
+                    {
+                        yield return type;
+                    }
+                }
+            }
+
+            foreach(var construction in constructionsByMember[target])
+            {
+                var product = closing.Apply(construction.Type, interner);
+                var receiver = TypeSubstitution.ForReceiver(product as ConstructedType);
+                if(product is ConstructedType)
+                {
+                    yield return new ScopedTypeUse(product, at, construction.BoundIn);
+                }
+
+                foreach(var dependency in construction.Targets(product, closing, receiver, interner))
+                {
+                    foreach(var type in visit(construction, dependency, receiver, at))
                     {
                         yield return type;
                     }
@@ -64,11 +87,12 @@ internal static class MemberTypeClosings
         }
     }
 
-    private static Scope? Within(Scope? scope, HashSet<Scope> targets)
+    private static Scope? Within(Scope? scope, HashSet<Scope> targets, bool includeConstructionScopes)
     {
         for(var current = scope; current is not null; current = current.Parent)
         {
-            if(targets.Contains(current))
+            if(targets.Contains(current) || (includeConstructionScopes && current.Parent is TypeScope { Type: ConcreteType owner }
+                && ConstructionScopes.Owns(owner, current)))
             {
                 return current;
             }

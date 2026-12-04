@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.OwnedSlotFragments;
 
@@ -109,12 +110,12 @@ public sealed class UsesTableTupleStoreTests
     }
 
     [Fact]
-    public void ALocalTupleUsesItsElementPlacesLikeExplicitMemberReads()
+    public void ALocalTupleTakesItsElementPlacesBeforeReplacingTargets()
     {
         var first = Ref(Local("first", f.Engine));
         var second = Ref(Local("second", f.Int32));
         var pair = Tuple(f.Engine, f.Int32);
-        var local = Local("pair", pair);
+        var local = Local("pair", new NamedTupleType(pair, ["engine", "number"]));
         var value = Ref(local);
         var assignment = Assign(Pair(first, second), value);
         var readOwned = Access(Ref(local), pair.PositionalFields[0]);
@@ -127,7 +128,11 @@ public sealed class UsesTableTupleStoreTests
         Assert.Contains((new Place(local).Field(0), Holder.Owner, UseAction.Move), plain);
         Assert.Contains((new Place(local).Field(1), Holder.Owner, UseAction.Read), plain);
         Assert.False(OwnershipTable.HolderAllows(Holder.Owner, UseAction.Move, fieldsFollowed: 1));
-        Assert.Equal(plain, Uses(view, assignment));
+
+        var takes = plain.Where(use => use.Place.Root == local);
+        var stores = plain.Where(use => use.Place.Root != local);
+
+        Assert.Equal([.. takes, .. stores], Uses(view, assignment));
     }
 
     private BodyView View(Func<LocalVariable, Holder> tier, Signatures signatures, params object[] roots)

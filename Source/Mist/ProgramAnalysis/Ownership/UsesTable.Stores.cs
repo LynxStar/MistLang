@@ -1,11 +1,7 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
-using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -137,104 +133,14 @@ internal static partial class UsesTable
 
     private static Stands AssignmentOperand(Expression node, BodyView view)
     {
-        return HoldsOwnedOrDisciplined(node.Type, view) ? Stands.Nothing : Stands.Copy;
+        return RestrictedValueTypes.Contains(node.Type, view.Clones) ? Stands.Nothing : Stands.Copy;
     }
 
     private static ImmutableArray<Call> RefuseAssignmentValue(Expression node, BodyView view)
     {
-        return ResultIsUsed(node, view) && HoldsOwnedOrDisciplined(node.Type, view)
+        return ResultIsUsed(node, view) && RestrictedValueTypes.Contains(node.Type, view.Clones)
             ? [RefusedAt(RowReason.AssignmentValueUsed, node, null)]
             : [];
-    }
-
-    private static bool HoldsOwnedOrDisciplined(IMistType type, BodyView view)
-    {
-        var path = new List<(IMistType Container, string? Slot)>();
-        return holds(type);
-
-        bool holds(IMistType candidate)
-        {
-            return OwnedTypes.Unwrapped(candidate) switch
-            {
-                ITupleType tuple => tuple.ElementTypes.Any(holds),
-                UnionType union => union.Constituents.Any(holds),
-                AnonymousType anonymous => anonymous.Fields.Any(field => holds(field.Type)),
-                var unwrapped => view.IsOwnedValue(candidate) || OwnedTypes.DisciplineOf(candidate) != SubstructuralDiscipline.None
-                    || (AssignmentSequenceElement(unwrapped) is { } element
-                        ? holds(element)
-                        : ResultTransfers.Payloads(unwrapped).Any(holds) || holdsStorage(unwrapped)),
-            };
-        }
-
-        bool holdsStorage(IMistType container)
-        {
-            var receiver = container as ConstructedType;
-            if(OwnedTypes.IsValue(container))
-            {
-                var layout = ValueStorage.Describe(container);
-                return layout.Fields.Any(field => holdsSlot(container, field.Name, field.Type))
-                    || (layout.BaseType is { } parent && holdsSlot(container, null, parent))
-                    || (!layout.IsComplete && holdsOpaqueArguments(receiver));
-            }
-
-            if(holdsOpaqueArguments(receiver))
-            {
-                return true;
-            }
-
-            if((receiver?.Definition ?? container) is not ClassType definition)
-            {
-                return false;
-            }
-
-            var closing = TypeSubstitution.ForReceiver(receiver);
-            return InstanceStorage.Of(definition).Any(slot => holdsSlot(container, slot.Name, closing.Apply(slot.Type, interner: null)))
-                || (definition.BaseType is { } inherited && holdsSlot(container, null, closing.Apply(inherited, interner: null)));
-        }
-
-        bool holdsOpaqueArguments(ConstructedType? receiver)
-        {
-            // Ambient metadata can omit private storage, so a closed argument may be stored even when no slot is visible.
-            return receiver is { Definition: DeclaredType { ClrMetadataName: not null } }
-                && (receiver.TypeArguments.Any(holds) || holdsOpaqueArguments(receiver.Enclosing));
-        }
-
-        bool holdsSlot(IMistType container, string? slot, IMistType stored)
-        {
-            if(path.Exists(entry => entry.Slot == slot && RepeatsAssignmentStorage(entry.Container, container)))
-            {
-                return false;
-            }
-
-            path.Add((container, slot));
-            var restricted = holds(stored);
-            path.RemoveAt(path.Count - 1);
-            return restricted;
-        }
-    }
-
-    private static IMistType? AssignmentSequenceElement(IMistType type)
-    {
-        return type is ConstructedType
-        {
-            Definition.FullyQualifiedName: "Standard.List<>" or "System.Collections.Generic.List<>",
-            TypeArguments: [var element],
-        } ? element : Indexability.ArrayElement(type);
-    }
-
-    private static bool RepeatsAssignmentStorage(IMistType earlier, IMistType later)
-    {
-        // A recursive field can construct ever larger type arguments, so equality alone does not end the search.
-        return ContextKeys.Same(earlier, later)
-            || (earlier is ConstructedType first && later is ConstructedType second && ReferenceEquals(first.Definition, second.Definition)
-                && first.TypeArguments.Count == second.TypeArguments.Count
-                && first.TypeArguments.Zip(second.TypeArguments).All(pair => ClosedContainment.RepeatsArgument(pair.First, pair.Second))
-                && (first.Enclosing, second.Enclosing) switch
-                {
-                    (null, null) => true,
-                    ({ } left, { } right) => RepeatsAssignmentStorage(left, right),
-                    _ => false,
-                });
     }
 
     private static ImmutableArray<Call> Storing(Expression target, Stands value, Expression from, object at, bool again, BodyView view)

@@ -43,51 +43,56 @@ internal static partial class UsesTable
         }
 
         var temporary = value.As == StandsAs.Temporary;
-        var elements = ((ITupleType)Inner(from.Type)).ElementTypes;
+        var takes = new List<Call>();
+        var stores = new List<Call>();
+        addStores(projected, from, ((ITupleType)Inner(from.Type)).ElementTypes, value with { First = [] });
 
         return
         [
             .. value.First,
             .. temporary ? Made(Takes.By(value, UseAction.Move, from, view)) : [],
-            .. StoreElements(projected, from, from, elements, value with { First = [] }, at, temporary, view),
+            .. takes,
+            .. stores,
         ];
-    }
 
-    // A tuple temporary is taken whole. Its detached elements can move independently of the tuple's storage.
-    private static IEnumerable<Call> StoreElements(
-        TupleLiteralExpression targets, Expression from, Expression syntax, IReadOnlyList<IMistType> elements, Stands tuple, AssignmentExpression at, bool temporary, BodyView view)
-    {
-        for(var index = 0; index < elements.Count; index++)
+        void addStores(TupleLiteralExpression targets, Expression syntax, IReadOnlyList<IMistType> elements, Stands tuple)
         {
-            var target = targets.Elements[index];
-            var type = elements[index];
-            var source = syntax is TupleLiteralExpression literal && index < literal.Elements.Count ? literal.Elements[index] : syntax;
-            var element = new ElementReadExpression(source.Node, type, from);
-            var value = temporary ? Yielded(element, view) : Field(from, tuple, [index], type, view);
-
-            if(Targets(target, type) is { } nested)
+            for(var index = 0; index < elements.Count; index++)
             {
-                foreach(var call in StoreElements(nested, from, source, ((ITupleType)Inner(type)).ElementTypes, value, at, temporary, view))
+                var destination = targets.Elements[index];
+                var type = elements[index];
+                var source = syntax is TupleLiteralExpression literal && index < literal.Elements.Count ? literal.Elements[index] : syntax;
+                var element = new ElementReadExpression(source.Node, type, from);
+                var projectedValue = temporary ? Yielded(element, view) : Field(from, tuple, [index], type, view);
+
+                if(Targets(destination, type) is { } nested)
                 {
-                    yield return call;
+                    addStores(nested, source, ((ITupleType)Inner(type)).ElementTypes, projectedValue);
+                    continue;
                 }
 
-                continue;
-            }
-
-            var read = value.As == StandsAs.Copy ? Made(Takes.Location(value, UseAction.Read, element, view)) : [];
-            var store = Storing(target, value, element, at, again: false, view);
-
-            foreach(var call in read.Concat(store))
-            {
-                yield return call;
-            }
-
-            if(temporary && value.As == StandsAs.Temporary)
-            {
-                foreach(var call in Dropped(value, type, at, view))
+                if(projectedValue.As == StandsAs.Copy)
                 {
-                    yield return call;
+                    takes.AddRange(Made(Takes.Location(projectedValue, UseAction.Read, element, view)));
+                }
+
+                foreach(var store in Storing(destination, projectedValue, element, at, again: false, view))
+                {
+                    // A whole tuple move detaches its elements. Only uses of named storage need to precede every store.
+                    if(temporary)
+                    {
+                        stores.Add(store);
+                    }
+                    else
+                    {
+                        takes.AddRange(Made([.. store.Uses.Where(use => ReferenceEquals(use.At, element))]));
+                        stores.Add(store with { Uses = [.. store.Uses.Where(use => !ReferenceEquals(use.At, element))] });
+                    }
+                }
+
+                if(temporary && projectedValue.As == StandsAs.Temporary)
+                {
+                    stores.AddRange(Dropped(projectedValue, type, at, view));
                 }
             }
         }

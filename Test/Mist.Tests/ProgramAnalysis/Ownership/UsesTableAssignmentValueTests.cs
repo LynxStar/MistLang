@@ -4,7 +4,6 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -90,166 +89,19 @@ public sealed class UsesTableAssignmentValueTests
 
     [Theory]
     [InlineData("plain")]
-    [InlineData("deconstructing")]
-    public void AUsedResultContainingAnArrayOfRelevantElementsIsRefused(string kind)
-    {
-        var shapes = new OwnedTypeArgumentShapes();
-        var assignment = Assignment(kind, shapes.ArrayOf(shapes.Of("relevant-class")));
-
-        var refusal = Assert.Single(Refusals(assignment, View(assignment, new ReturnStatement(assignment, assignment.Type))));
-
-        Assert.Equal(RowReason.AssignmentValueUsed, refusal.Reason);
-        Assert.Same(assignment, refusal.At);
-    }
-
-    [Fact]
-    public void AUsedResultContainingAnArrayOfOrdinaryElementsIsAdmitted()
-    {
-        var shapes = new OwnedTypeArgumentShapes();
-        var assignment = Assignment("deconstructing", shapes.ArrayOf(shapes.Int32));
-
-        Assert.Empty(Refusals(assignment, View(assignment, new ReturnStatement(assignment, assignment.Type))));
-    }
-
-    [Theory]
-    [InlineData("plain")]
     [InlineData("compound")]
     [InlineData("deconstructing")]
-    public void AUsedResultContainingARelevantArrayInAGenericFieldIsRefused(string kind)
+    public void AUsedResultWithAnUnusedDisciplinedTypeArgumentIsRefused(string kind)
     {
-        var shapes = new OwnedTypeArgumentShapes();
-        var (packet, data) = GenericStruct("Packet<>");
-        _ = Hold(packet, "Data", data);
-        var assignment = Assignment(kind, new ConstructedType(packet, [shapes.ArrayOf(shapes.Of("relevant-class"))]));
-
-        var refusal = Assert.Single(Refusals(assignment, View(assignment, new ReturnStatement(assignment, assignment.Type))));
+        var marker = Class("Marker<>", default);
+        var ticket = Class("Ticket", new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant });
+        var assignment = Assignment(kind, new ConstructedType(marker, [ticket]));
+        var taker = new ReturnStatement(assignment, assignment.Type);
+        var refusal = Assert.Single(Refusals(assignment, View(assignment, taker)));
 
         Assert.Equal(RowReason.AssignmentValueUsed, refusal.Reason);
         Assert.Same(assignment, refusal.At);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ARecursiveGenericFieldIsFollowedUntilItsStoredValuesAreKnown(bool grows)
-    {
-        var shapes = new OwnedTypeArgumentShapes();
-        var (packet, data) = GenericStruct("Packet<>");
-        var nested = new ConstructedType(packet, [grows ? shapes.ArrayOf(data) : data]);
-        _ = Hold(packet, "Next", shapes.ArrayOf(nested));
-        _ = Hold(packet, "Data", data);
-        var assignment = Assignment("plain", new ConstructedType(packet, [shapes.ArrayOf(shapes.Int32)]));
-
-        Assert.Empty(Refusals(assignment, View(assignment, new ReturnStatement(assignment, assignment.Type))));
-    }
-
-    [Fact]
-    public void ANestedClosingOfTheSameGenericTypeCanStoreARelevantValue()
-    {
-        var shapes = new OwnedTypeArgumentShapes();
-        var (packet, data) = GenericStruct("Packet<>");
-        _ = Hold(packet, "Data", data);
-        var inner = new ConstructedType(packet, [shapes.ArrayOf(shapes.Of("relevant-class"))]);
-        var assignment = Assignment("plain", new ConstructedType(packet, [inner]));
-
-        var refusal = Assert.Single(Refusals(assignment, View(assignment, new ReturnStatement(assignment, assignment.Type))));
-
-        Assert.Equal(RowReason.AssignmentValueUsed, refusal.Reason);
-        Assert.Same(assignment, refusal.At);
-    }
-
-    [Theory]
-    [InlineData("anonymous", true)]
-    [InlineData("anonymous", false)]
-    [InlineData("standard-list", true)]
-    [InlineData("standard-list", false)]
-    [InlineData("clr-list", true)]
-    [InlineData("clr-list", false)]
-    public void AUsedResultIsJudgedByItsAnonymousFieldsOrListElements(string shape, bool restricted)
-    {
-        var shapes = new OwnedTypeArgumentShapes();
-        var element = restricted ? shapes.Of("relevant-class") : shapes.Int32;
-        var type = shape switch
-        {
-            "anonymous" => new AnonymousType(["Data"], [shapes.ArrayOf(element)]),
-            "standard-list" => new ConstructedType(new ClassType("List<>", "Standard", new Scope(null), null, null), [element]),
-            "clr-list" => shapes.ListOf(element),
-            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
-        };
-        var assignment = Assignment("plain", type);
-
-        var refusals = Refusals(assignment, View(assignment, new ReturnStatement(assignment, assignment.Type)));
-
-        if(restricted)
-        {
-            var refusal = Assert.Single(refusals);
-            Assert.Equal(RowReason.AssignmentValueUsed, refusal.Reason);
-            Assert.Same(assignment, refusal.At);
-        }
-        else
-        {
-            Assert.Empty(refusals);
-        }
-    }
-
-    [Theory]
-    [InlineData("dictionary-value", "plain", true)]
-    [InlineData("dictionary-key", "plain", true)]
-    [InlineData("stack", "plain", true)]
-    [InlineData("nested", "compound", true)]
-    [InlineData("nested", "deconstructing", true)]
-    [InlineData("dictionary-value", "plain", false)]
-    [InlineData("stack", "plain", false)]
-    public void AUsedResultIsJudgedByTheTypesAnImportedCollectionCanStore(string shape, string kind, bool restricted)
-    {
-        var shapes = new OwnedTypeArgumentShapes();
-        var element = restricted ? shapes.Of("relevant-class") : shapes.Int32;
-        var type = shape switch
-        {
-            "dictionary-value" => ClrCollection("Dictionary<,>", shapes.Int32, element),
-            "dictionary-key" => ClrCollection("Dictionary<,>", element, shapes.Int32),
-            "stack" => ClrCollection("Stack<>", element),
-            "nested" => ClrCollection("Dictionary<,>", shapes.Int32, ClrCollection("Stack<>", element)),
-            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
-        };
-        var assignment = Assignment(kind, type);
-
-        var refusals = Refusals(assignment, View(assignment, new ReturnStatement(assignment, assignment.Type)));
-
-        if(restricted)
-        {
-            var refusal = Assert.Single(refusals);
-            Assert.Equal(RowReason.AssignmentValueUsed, refusal.Reason);
-            Assert.Same(assignment, refusal.At);
-        }
-        else
-        {
-            Assert.Empty(refusals);
-        }
-    }
-
-    [Fact]
-    public void ASpanWithRelevantElementsRestrictsTheResult()
-    {
-        var shapes = new OwnedTypeArgumentShapes();
-        var span = new StructType("Span<,>", "Standard", new Scope(null), null, null) { ClrMetadataName = "System.Span`1" };
-        var type = new ConstructedType(span, [shapes.Of("relevant-class"), new LiftedType(shapes.Int32, 3L)]);
-        var assignment = Assignment("plain", type);
-
-        var refusal = Assert.Single(Refusals(assignment, View(assignment, new ReturnStatement(assignment, assignment.Type))));
-
-        Assert.Equal(RowReason.AssignmentValueUsed, refusal.Reason);
-        Assert.Same(assignment, refusal.At);
-    }
-
-    [Fact]
-    public void AnUnusedGenericParameterOfAMistTypeDoesNotRestrictTheResult()
-    {
-        var shapes = new OwnedTypeArgumentShapes();
-        var (marker, _) = GenericStruct("Marker<>");
-        var assignment = Assignment("plain", new ConstructedType(marker, [shapes.Of("relevant-class")]));
-
-        Assert.Empty(Refusals(assignment, View(assignment, new ReturnStatement(assignment, assignment.Type))));
+        Assert.Empty(Refusals(assignment, View(assignment, Run(assignment))));
     }
 
     [Fact]
@@ -291,22 +143,6 @@ public sealed class UsesTableAssignmentValueTests
     {
         return new Operator(OperatorKind.Plus, type, [Parameter("left", type, OwnershipKind.Owned), Parameter("right", type, OwnershipKind.Owned)],
             new MemberModifiers { IsStatic = true });
-    }
-
-    private static (StructType Struct, TypeParameter Parameter) GenericStruct(string name)
-    {
-        var type = new StructType(name, "Probe", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public };
-        return (type, DeclarationFragments.Parameter(type, type.Scope, "T"));
-    }
-
-    private static ConstructedType ClrCollection(string name, params IMistType[] arguments)
-    {
-        const string collectionNamespace = "System.Collections.Generic";
-        var definition = new ClassType(name, collectionNamespace, new Scope(null), null, null)
-        {
-            ClrMetadataName = $"{collectionNamespace}.{name[..name.IndexOf('<')]}`{arguments.Length}",
-        };
-        return new ConstructedType(definition, arguments);
     }
 
     private BodyView View(Expression assignment, object? taker)

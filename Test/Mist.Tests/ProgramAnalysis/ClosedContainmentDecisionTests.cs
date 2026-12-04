@@ -86,14 +86,7 @@ public sealed class ClosedContainmentDecisionTests
         box.Modifiers = new MemberModifiers { Discipline = container };
         var parameter = DeclarationFragments.Parameter(box, box.Scope, "T");
         var union = new UnionType([parameter, HandBuiltModel.Struct("Void")]);
-        if(property)
-        {
-            AddProperty(box, "Stored", union, automatic: true, isStatic: false);
-        }
-        else
-        {
-            box.FieldsList.Add(new Field("Stored", union, OwnershipKind.Unrestricted, default) { DeclaringType = box });
-        }
+        AddStorage(box, "Stored", union, property);
 
         var argument = HandBuiltModel.Class("Resource");
         argument.Modifiers = new MemberModifiers { Discipline = held };
@@ -123,6 +116,115 @@ public sealed class ClosedContainmentDecisionTests
         var closed = new ConstructedType(box, [HandBuiltModel.Struct("Int32")]);
 
         Assert.Empty(ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null));
+    }
+
+    [Theory]
+    [InlineData(false, SubstructuralDiscipline.None, SubstructuralDiscipline.Relevant)]
+    [InlineData(true, SubstructuralDiscipline.None, SubstructuralDiscipline.Relevant)]
+    [InlineData(false, SubstructuralDiscipline.None, SubstructuralDiscipline.None)]
+    [InlineData(true, SubstructuralDiscipline.None, SubstructuralDiscipline.None)]
+    [InlineData(true, SubstructuralDiscipline.Relevant, SubstructuralDiscipline.Relevant)]
+    public void AClosedTupleSlotCannotStoreAMemberThatNeedsDropping(
+        bool property, SubstructuralDiscipline container, SubstructuralDiscipline held)
+    {
+        var box = HandBuiltModel.Class("Box<>");
+        box.Modifiers = new MemberModifiers { Discipline = container };
+        var parameter = DeclarationFragments.Parameter(box, box.Scope, "T");
+        AddStorage(box, "Stored", new TupleType([parameter, HandBuiltModel.Struct("Int32")]), property);
+        var argument = HandBuiltModel.Class("Resource");
+        argument.Modifiers = new MemberModifiers { Discipline = held };
+        var closed = new ConstructedType(box, [argument]);
+
+        var violations = ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null);
+
+        if(held == SubstructuralDiscipline.None)
+        {
+            Assert.Empty(violations);
+            return;
+        }
+
+        var violation = Assert.Single(violations);
+        Assert.Same(closed, violation.Container);
+        Assert.Equal("Stored", violation.Slot);
+        Assert.Equal(held, violation.Held);
+        if(container == held)
+        {
+            Assert.Contains("nothing drops a tuple by its members", violation.Reason);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false, SubstructuralDiscipline.Relevant)]
+    [InlineData(false, true, SubstructuralDiscipline.Relevant)]
+    [InlineData(false, false, SubstructuralDiscipline.None)]
+    [InlineData(false, true, SubstructuralDiscipline.None)]
+    [InlineData(true, false, SubstructuralDiscipline.Relevant)]
+    public void AGenericHolderInACompositeSlotMustAlsoMeetItsOwnDiscipline(
+        bool tuple, bool property, SubstructuralDiscipline held)
+    {
+        var cell = HandBuiltModel.Class("Cell<>");
+        var innerParameter = DeclarationFragments.Parameter(cell, cell.Scope, "T");
+        AddStorage(cell, "Value", innerParameter, property);
+        var box = HandBuiltModel.Class("Box<>");
+        var outerParameter = DeclarationFragments.Parameter(box, box.Scope, "T");
+        var openCell = new ConstructedType(cell, [outerParameter]);
+        IMistType composite = tuple ? new TupleType([openCell, HandBuiltModel.Struct("Int32")]) : new UnionType([openCell, HandBuiltModel.Struct("Void")]);
+        AddStorage(box, "Stored", composite, property: false);
+        var argument = HandBuiltModel.Class("Resource");
+        argument.Modifiers = new MemberModifiers { Discipline = held };
+        var closed = new ConstructedType(box, [argument]);
+
+        var violations = ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null);
+
+        if(held == SubstructuralDiscipline.None)
+        {
+            Assert.Empty(violations);
+            return;
+        }
+
+        var violation = Assert.Single(violations);
+        Assert.Same(cell, violation.Container.Definition);
+        Assert.Same(argument, Assert.Single(violation.Container.TypeArguments));
+        Assert.Equal("Value", violation.Slot);
+        Assert.Equal(held, violation.Held);
+        Assert.Contains("through field 'Stored'", violation.Reason);
+    }
+
+    [Fact]
+    public void EarlierUnionMembersDoNotConsumeTheNestingLimitForLaterMembers()
+    {
+        var box = HandBuiltModel.Class("Box<>");
+        var parameter = DeclarationFragments.Parameter(box, box.Scope, "T");
+        var cell = HandBuiltModel.Class("Cell<>");
+        var innerParameter = DeclarationFragments.Parameter(cell, cell.Scope, "T");
+        AddStorage(cell, "Value", innerParameter, property: false);
+        var parts = Enumerable.Range(0, 8).Select(index =>
+        {
+            var sibling = HandBuiltModel.Class($"EarlierSibling{index}<>");
+            _ = DeclarationFragments.Parameter(sibling, sibling.Scope, "T");
+            return new ConstructedType(sibling, [parameter]);
+        });
+        AddStorage(box, "Stored", new UnionType([.. parts, new ConstructedType(cell, [parameter])]), property: false);
+        var resource = HandBuiltModel.Class("Resource");
+        resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        var closed = new ConstructedType(box, [resource]);
+
+        var violation = Assert.Single(ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null));
+
+        Assert.Same(cell, violation.Container.Definition);
+        Assert.Equal("Value", violation.Slot);
+    }
+
+    private static void AddStorage(ConcreteType owner, string name, IMistType type, bool property)
+    {
+        if(property)
+        {
+            AddProperty(owner, name, type, automatic: true, isStatic: false);
+        }
+        else
+        {
+            owner.FieldsList.Add(new Field(name, type, OwnershipKind.Unrestricted, default) { DeclaringType = owner });
+        }
     }
 
     private static void AddProperty(ConcreteType owner, string name, IMistType type, bool automatic, bool isStatic)

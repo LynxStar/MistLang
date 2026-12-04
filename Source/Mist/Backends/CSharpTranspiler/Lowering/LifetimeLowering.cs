@@ -106,7 +106,7 @@ internal static class LifetimeLowering
         return lent is null ? [] : [.. LentValues.Within(root).Select(value => Hold(value, writer))];
     }
 
-    private static (string Temp, string Flag, IMistType Type) Hold(Expression value, CSharpWriter writer)
+    internal static (string Temp, string Flag, IMistType Type) Hold(Expression value, CSharpWriter writer)
     {
         used = true;
         var temp = BodyEmitter.TemporaryName();
@@ -351,6 +351,14 @@ internal static class LifetimeLowering
                 }
 
                 writer.WriteLine("return value;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static bool Bound<T>(T value, out T binding) where T : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("binding = value;");
+                writer.WriteLine("return true;");
             }
 
             writer.WriteBlankLine();

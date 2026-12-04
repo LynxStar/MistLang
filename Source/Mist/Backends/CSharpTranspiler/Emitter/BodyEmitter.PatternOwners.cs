@@ -1,0 +1,373 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Statements;
+
+namespace Mist.Backends.CSharpTranspiler.Emitter;
+
+internal static partial class BodyEmitter
+{
+    private static void EmitIfOrOwning(IfStatement branch, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var bound = LifetimeLowering.Active.Bound(branch);
+        if(bound.Count == 0)
+        {
+            EmitIf(branch, writer, diagnostics);
+            return;
+        }
+
+        var taken = branch.ElseBranch is null ? null : TemporaryName();
+        if(taken is not null)
+        {
+            writer.WriteLine($"var {taken} = false;");
+        }
+
+        using(writer.Block())
+        {
+            EmitWithPatternOwners(bound, () =>
+                GuardChain.EmitNested(GuardChain.Split(branch.Condition), BinaryOperatorKind.LogicalAnd, writer, diagnostics, () =>
+                {
+                    if(taken is not null)
+                    {
+                        writer.WriteLine($"{taken} = true;");
+                    }
+
+                    EmitBlock(branch.ThenBranch, writer, diagnostics);
+                }), writer);
+        }
+
+        if(branch.ElseBranch is { } otherwise)
+        {
+            writer.WriteLine($"if (!{taken})");
+            using(writer.Block())
+            {
+                EmitStatement(otherwise, writer, diagnostics);
+            }
+        }
+    }
+
+    private static void EmitWhileOrOwning(WhileStatement loop, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(LifetimeLowering.Active.Bound(loop).Count == 0)
+        {
+            EmitWhile(loop, writer, diagnostics);
+            return;
+        }
+
+        writer.WriteLine("while (true)");
+        using(writer.Block())
+        {
+            EmitPatternRound(loop, loop.Condition, () => EmitBlock(loop.Body, writer, diagnostics), writer, diagnostics);
+        }
+    }
+
+    internal static void EmitPatternRound(object loop, Expression condition, Action body, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        EmitWithPatternOwners(LifetimeLowering.Active.Bound(loop), () =>
+        {
+            GuardChain.EmitBreaks(GuardChain.Split(condition), writer, diagnostics);
+            body();
+        }, writer);
+    }
+
+    private static void EmitWithPatternOwners(IReadOnlyList<PatternHandoff> owners, Action body, CSharpWriter writer)
+    {
+        using var scope = EnterPatternOwners(owners, writer);
+        body();
+    }
+
+    private static PatternOwnerScope? EnterStatementPatterns(Statement statement, CSharpWriter writer)
+    {
+        return statement is ExpressionStatement or ReturnStatement or ForEachStatement
+            ? EnterPatternOwners(LifetimeLowering.Active.Bound(statement), writer)
+            : null;
+    }
+
+    private static PatternOwnerScope? EnterPatternOwners(IReadOnlyList<PatternHandoff> owners, CSharpWriter writer)
+    {
+        if(owners.Count == 0)
+        {
+            return null;
+        }
+
+        var held = new List<(string? Flag, string Release)>();
+        foreach(var handoff in owners)
+        {
+            if(handoff.Site.Test is SwitchArm)
+            {
+                continue;
+            }
+
+            if(handoff.Temporary)
+            {
+                HoldScrutinee(handoff.Site.Scrutinee, held, writer);
+            }
+
+            var binding = handoff.Site.Binding;
+            writer.WriteLine($"{TypeNameEmitter.EmitInferable(binding.Type)} {LocalNames.Of(binding)} = default!;");
+            var flag = LifetimeLowering.Flag(binding, owned: false, writer);
+            if(flag is not null)
+            {
+                held.Add((flag, $"{flag} = false; {Released(LocalNames.Of(binding), binding.Type)}"));
+            }
+        }
+
+        return held.Count == 0 ? null : new PatternOwnerScope(held, writer);
+    }
+
+    private sealed class PatternOwnerScope : IDisposable
+    {
+        private readonly List<(string? Flag, string Release)> held;
+        private readonly CSharpWriter writer;
+
+        public PatternOwnerScope(List<(string? Flag, string Release)> held, CSharpWriter writer)
+        {
+            this.held = held;
+            this.writer = writer;
+            foreach(var _ in held)
+            {
+                writer.WriteLine("try");
+                writer.WriteLine("{");
+                writer.Indent();
+            }
+        }
+
+        public void Dispose()
+        {
+            for(var i = held.Count - 1; i >= 0; i--)
+            {
+                writer.Dedent();
+                writer.WriteLine("}");
+                writer.WriteLine("finally");
+                using(writer.Block())
+                {
+                    EmitGuarded(held[i].Flag, held[i].Release, writer);
+                }
+            }
+        }
+    }
+
+    internal static void EmitPatternIterator(Expression iterator, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        EmitWithPatternOwners(LifetimeLowering.Active.Bound(iterator), () => EmitSequenced(iterator, null, writer, diagnostics), writer);
+    }
+
+    private static string? EmitPatternValue(object scope, Expression value, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(LifetimeLowering.Active.Bound(scope) is not { Count: > 0 } owners)
+        {
+            return null;
+        }
+
+        var result = TemporaryName();
+        writer.WriteLine($"{TypeNameEmitter.EmitInferable(value.Type)} {result};");
+        EmitWithPatternOwners(owners, () => EmitSequenced(value, $"{result} = ", writer, diagnostics), writer);
+        return result;
+    }
+
+    private static void EmitPatternSequenced(object scope, Expression value, string lead, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(EmitPatternValue(scope, value, writer, diagnostics) is { } prepared)
+        {
+            writer.WriteLine($"{lead}{prepared};");
+        }
+        else
+        {
+            EmitSequenced(value, lead, writer, diagnostics);
+        }
+    }
+
+    private static IDisposable? PreparePatternValue(
+        object scope, Expression value, CSharpWriter writer, DiagnosticBag diagnostics, out string? prepared)
+    {
+        prepared = EmitPatternValue(scope, value, writer, diagnostics);
+        return prepared is null ? EmitHoisted(value, writer, diagnostics) : null;
+    }
+
+    private static void EmitPreparedValue(Expression value, string? prepared, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(prepared is null)
+        {
+            EmitExpression(value, writer, diagnostics);
+        }
+        else
+        {
+            writer.Append(prepared);
+        }
+    }
+
+    private static void HoldScrutinee(Expression scrutinee, List<(string? Flag, string Release)> held, CSharpWriter writer)
+    {
+        var (temp, flag, type) = LifetimeLowering.Hold(scrutinee, writer);
+        held.Add((flag, Released(temp, type)));
+    }
+
+    private static void EmitPatternTest(IsPatternExpression test, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(LifetimeLowering.Active.Taken(test) is { } moved)
+        {
+            EmitPatternMatch(test, moved, writer, diagnostics);
+            return;
+        }
+
+        EmitIsPattern(test, test.Pattern, writer, diagnostics);
+    }
+
+    private static void EmitPatternMatch(IsPatternExpression test, PatternHandoff planned, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var (pattern, inverted) = MatchedPattern(test.Pattern, planned.Site.Pattern);
+        var binding = planned.Site.Binding;
+        var name = LocalNames.Of(binding);
+        var captured = TemporaryName();
+        var source = LifetimeLowering.FlagOf(planned.Holder);
+        LifetimeLowering.RequireRuntime();
+
+        writer.Append(inverted ? "(!(" : "(");
+        if(!planned.Temporary && source is not null)
+        {
+            writer.Append($"{source} && ");
+        }
+
+        using(LocalNames.RenamePatternBinding(binding, captured))
+        {
+            EmitIsPattern(test, pattern, writer, diagnostics);
+        }
+
+        writer.Append($" && MistOwnership.Bound({captured}, out {name})");
+        if(source is not null)
+        {
+            writer.Append($" && !({source} = false)");
+        }
+
+        if(LifetimeLowering.FlagOf(binding) is { } flag)
+        {
+            writer.Append($" && ({flag} = true)");
+        }
+
+        writer.Append(inverted ? "))" : ")");
+    }
+
+    private static (Pattern Pattern, bool Inverted) MatchedPattern(Pattern written, Pattern matched)
+    {
+        var inverted = false;
+        while(written is NegatedPattern negated && !ReferenceEquals(written, matched))
+        {
+            written = negated.Operand;
+            inverted = !inverted;
+        }
+
+        return (written, inverted);
+    }
+
+    internal static bool SwitchOwns(SwitchExpression choice)
+    {
+        return choice.Arms.Any(arm => LifetimeLowering.Active.Bound(arm).Count > 0);
+    }
+
+    internal static void EmitOwningSwitch(SwitchExpression choice, Action<SwitchArm> result, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var plan = LifetimeLowering.Active;
+        var held = new List<(string? Flag, string Release)>();
+        if(choice.Arms.SelectMany(plan.Bound).Any(handoff => handoff.Temporary && ReferenceEquals(handoff.Site.Scrutinee, choice.Scrutinee)))
+        {
+            HoldScrutinee(choice.Scrutinee, held, writer);
+        }
+
+        var done = TemporaryName();
+        EmitWrapped(held, 0, () =>
+        {
+            var scrutinee = TemporaryName();
+            writer.Write($"var {scrutinee} = ");
+            EmitScrutinee(choice.Scrutinee, 0, writer, diagnostics);
+            writer.Append(";");
+            writer.AppendLine();
+
+            var arms = PackTuplePatterns.Reached(choice.Arms).ToList();
+            // A guard can refill the source while the switch still holds the original scrutinee.
+            var available = arms.Count(arm => plan.Taken(arm) is not null) > 1 ? TemporaryName() : null;
+            if(available is not null)
+            {
+                writer.WriteLine($"var {available} = true;");
+            }
+
+            foreach(var arm in arms)
+            {
+                EmitOwningArm(arm, choice, scrutinee, available, done, result, writer, diagnostics);
+            }
+
+            writer.WriteLine("throw new System.Runtime.CompilerServices.SwitchExpressionException();");
+        }, writer);
+        writer.WriteLine($"{done}:;");
+    }
+
+    private static void EmitOwningArm(
+        SwitchArm arm, SwitchExpression choice, string scrutinee, string? available, string done,
+        Action<SwitchArm> result, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var handoff = LifetimeLowering.Active.Taken(arm);
+        var source = handoff is null ? null : LifetimeLowering.FlagOf(handoff.Holder);
+        using var live = OpenPatternGate(source, handoff is null ? null : available, writer);
+        writer.WriteLine($"switch ({scrutinee})");
+        using(writer.Block())
+        {
+            writer.Write("case ");
+            EmitArmHead(arm, NarrowedUnion(choice), writer, diagnostics, includeGuard: false);
+            writer.Append(":");
+            writer.AppendLine();
+
+            using(writer.Block())
+            {
+                var held = new List<(string? Flag, string Release)>();
+                if(handoff is not null)
+                {
+                    var binding = handoff.Site.Binding;
+                    if(available is not null)
+                    {
+                        writer.WriteLine($"{available} = false;");
+                    }
+
+                    if(source is not null)
+                    {
+                        writer.WriteLine($"{source} = false;");
+                    }
+
+                    if(LifetimeLowering.Flag(binding, owned: true, writer) is { } flag)
+                    {
+                        held.Add((flag, Released(LocalNames.Of(binding), binding.Type)));
+                    }
+                }
+
+                EmitWrapped(held, 0, () =>
+                    EmitWithPatternOwners(LifetimeLowering.Active.Bound(arm), () =>
+                    {
+                        if(arm.Guard is { } guard)
+                        {
+                            using var hoisted = EmitHoisted(guard, writer, diagnostics);
+                            writer.WriteLine($"if (!({Render(guard, diagnostics)}))");
+                            using(writer.Block())
+                            {
+                                writer.WriteLine("break;");
+                            }
+                        }
+
+                        result(arm);
+                        writer.WriteLine($"goto {done};");
+                    }, writer), writer);
+            }
+        }
+    }
+
+    private static CSharpWriter.BlockScope? OpenPatternGate(string? source, string? available, CSharpWriter writer)
+    {
+        if((source ?? available) is not { } live)
+        {
+            return null;
+        }
+
+        var condition = source is not null && available is not null ? $"{source} && {available}" : live;
+        writer.WriteLine($"if ({condition})");
+        return writer.Block();
+    }
+}

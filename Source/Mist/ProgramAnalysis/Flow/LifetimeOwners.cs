@@ -47,6 +47,8 @@ internal sealed class LifetimeOwners
 
     public IEnumerable<object> All => homes.Keys;
 
+    public List<PatternHandoff> Patterns { get; } = [];
+
     public IEnumerable<(WithBlockStatement Scope, object Owner)> Scopes => scopes.Values;
 
     public static LifetimeOwners Of(object root, Method? method, ConcreteType? holder, LocalTiers? tiers = null)
@@ -79,6 +81,11 @@ internal sealed class LifetimeOwners
 
         foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {
+            foreach(var site in PatternBindings.Sites(node))
+            {
+                owners.Bind(site);
+            }
+
             switch(node)
             {
                 case WithBlockStatement scope:
@@ -352,9 +359,42 @@ internal sealed class LifetimeOwners
         }
     }
 
+    private void Bind(MovingPatternSite site)
+    {
+        var binding = site.Binding;
+        if(binding.IsFailed || !LocalLifetimes.IsTracked(binding.Type))
+        {
+            return;
+        }
+
+        var holder = OwnerOf(site.Scrutinee);
+        var temporary = holder is null && !IsView(site.Scrutinee)
+            && Operands.Selected(site.Scrutinee).All(IsPatternTemporary);
+        if(holder is null && !temporary)
+        {
+            return;
+        }
+
+        holder ??= site.Scrutinee;
+        if(temporary)
+        {
+            _ = homes.TryAdd(holder, site.Scope);
+        }
+
+        homes[binding] = site.Scope;
+        Patterns.Add(new PatternHandoff(site, holder, temporary));
+    }
+
+    private static bool IsPatternTemporary(Expression value)
+    {
+        return value is NewExpression or CloneExpression or ReplaceExpression or ResultPropagationExpression
+            or InvocationExpression { Signature.Modifiers.IsRef: not true } or VoidLiteralExpression
+            || LentValues.IsConversionCall(value);
+    }
+
     private void Alias(Pattern pattern, object owner)
     {
-        if(pattern.Binding is { } binding && LocalLifetimes.IsTracked(binding.Type))
+        if(pattern.Binding is { } binding && !homes.ContainsKey(binding) && LocalLifetimes.IsTracked(binding.Type))
         {
             aliases[binding] = owner;
         }

@@ -19,7 +19,7 @@ internal readonly record struct LifetimeMark(object Owner, bool Owned, Invocatio
 /// A mark sits on the expression, not its statement, because a throw on either side of a hand-off made
 /// mid-expression must see who owns the value.
 /// </summary>
-internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDeclarationStatement> declarations)
+internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDeclarationStatement> declarations)
 {
     public static readonly LifetimePlan Empty = new(new Dictionary<LocalVariable, LocalDeclarationStatement>());
 

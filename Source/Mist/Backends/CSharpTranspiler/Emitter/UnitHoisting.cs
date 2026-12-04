@@ -84,7 +84,8 @@ internal static class UnitHoisting
 
     private static bool TakesUnit(Expression expression)
     {
-        return expression is ResultPropagationExpression || UnitCalls(expression).Any() || Operands(expression).Any(operand => TakesUnit(operand.Expression));
+        return expression is ResultPropagationExpression || (expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
+            || UnitCalls(expression).Any() || Operands(expression).Any(operand => TakesUnit(operand.Expression));
     }
 
     private static IEnumerable<InvocationExpression> UnitCalls(Expression expression)
@@ -283,7 +284,8 @@ internal static class UnitHoisting
 
             var hoisted = VisitAll(operands);
 
-            if(operands.Exists(operand => operand.Conditional && TakesUnit(operand.Expression)))
+            if((expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
+                || operands.Exists(operand => operand.Conditional && TakesUnit(operand.Expression)))
             {
                 return Lower(expression, operands, isValue, reading) || hoisted;
             }
@@ -359,7 +361,7 @@ internal static class UnitHoisting
 
         private string? Refusal(Expression expression)
         {
-            if(expression is SwitchExpression switchExpression
+            if(expression is SwitchExpression switchExpression && !BodyEmitter.SwitchOwns(switchExpression)
                 && switchExpression.Arms.Any(arm => arm.Guard is { } guard && TakesUnit(guard)))
             {
                 return "in a switch arm's guard, which C# evaluates in a case label that holds no statement";

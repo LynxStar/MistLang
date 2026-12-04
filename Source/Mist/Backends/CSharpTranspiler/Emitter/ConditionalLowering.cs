@@ -154,6 +154,12 @@ internal static class ConditionalLowering
             writer.WriteLine($"{TypeNameEmitter.EmitInferable(switchExpression.Type)} {result};");
         }
 
+        if(BodyEmitter.SwitchOwns(switchExpression))
+        {
+            BodyEmitter.EmitOwningSwitch(switchExpression, emitResult, writer, diagnostics);
+            return result;
+        }
+
         writer.Write("switch (");
         BodyEmitter.EmitScrutinee(switchExpression.Scrutinee, 0, writer, diagnostics);
         writer.Append(")");
@@ -170,15 +176,7 @@ internal static class ConditionalLowering
 
                 using(writer.Block())
                 {
-                    if(location)
-                    {
-                        BodyEmitter.EmitSequencedLocation(arm.Result, $"{result} = ref ", writer, diagnostics, readOnly);
-                    }
-                    else
-                    {
-                        BodyEmitter.EmitSequenced(arm.Result, Assigning(result) ?? Discarding(arm.Result), writer, diagnostics, slot: switchExpression.Type);
-                    }
-
+                    emitResult(arm);
                     writer.WriteLine("break;");
                 }
             }
@@ -190,6 +188,18 @@ internal static class ConditionalLowering
         }
 
         return result;
+
+        void emitResult(SwitchArm arm)
+        {
+            if(location)
+            {
+                BodyEmitter.EmitSequencedLocation(arm.Result, $"{result} = ref ", writer, diagnostics, readOnly);
+            }
+            else
+            {
+                BodyEmitter.EmitSequenced(arm.Result, Assigning(result) ?? Discarding(arm.Result), writer, diagnostics, slot: switchExpression.Type);
+            }
+        }
     }
 
     private static string DeclareLocation(Expression expression, CSharpWriter writer, bool readOnly)

@@ -350,6 +350,31 @@ public sealed class ClosedContainmentTraversalTests
         });
     }
 
+    [Fact]
+    public void AConstructedSlotIsRefusedOnceAtTheFirstWrittenClosing()
+    {
+        var holder = HandBuiltModel.Class("Holder<>");
+        var parameter = DeclarationFragments.Parameter(holder, holder.Scope, "T");
+        var ordinary = HandBuiltModel.Struct("Int32");
+        var result = new HandBuiltModel().Type("Result<,>");
+        AddStorage(holder, "Stored", new ConstructedType(result, [parameter, ordinary]), property: false);
+        var resource = HandBuiltModel.Class("Resource");
+        resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        var firstSite = HandBuiltModel.Node(10);
+        TypeClosing[] closings =
+        [
+            new(holder, [resource], null, HandBuiltModel.Node(20), BoundIn: null),
+            new(holder, [resource], null, firstSite, BoundIn: null),
+        ];
+
+        var (node, violation) = Assert.Single(FindViolations(closings, new TypeInterner()));
+
+        Assert.Same(firstSite, node);
+        Assert.Same(holder, violation.Container.Definition);
+        Assert.Equal("Stored", violation.Slot);
+        Assert.Equal(SubstructuralDiscipline.Relevant, violation.Held);
+    }
+
     [Theory]
     [InlineData("Other", "Probe")]
     [InlineData("Resource", "OtherNamespace")]

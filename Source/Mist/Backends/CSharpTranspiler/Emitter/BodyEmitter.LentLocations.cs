@@ -1,0 +1,145 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Model.Expressions;
+
+namespace Mist.Backends.CSharpTranspiler.Emitter;
+
+internal static partial class BodyEmitter
+{
+    internal static void EmitLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(UnitHoisting.Substitution(argument) is { } substituted)
+        {
+            writer.Append(substituted);
+            return;
+        }
+
+        if(argument is CloneExpression clone && CloneDemand.IsSkipped(clone))
+        {
+            EmitLocation(clone.Source, writer, diagnostics);
+            return;
+        }
+
+        if(argument is SwitchExpression selection)
+        {
+            EmitSwitchLocation(selection, writer, diagnostics);
+            return;
+        }
+
+        if(argument is CoalesceExpression coalesce)
+        {
+            EmitCoalescedLocation(coalesce, writer, diagnostics);
+            return;
+        }
+
+        if(argument is AssignmentExpression assignment && StorageLocations.NotALocation(assignment.Target) is null
+            && !assignment.IsCoalescing)
+        {
+            EmitAssignedLocation(assignment, writer, diagnostics);
+            return;
+        }
+
+        if(argument is CompoundAssignmentExpression compound && StorageLocations.NotALocation(compound.Target) is null)
+        {
+            EmitCompoundLocation(compound, writer, diagnostics);
+            return;
+        }
+
+        if(argument is not (AssignmentExpression or CompoundAssignmentExpression or ReplaceExpression) && !LentValues.IsAccessorResult(argument)
+            && !LentCopies.Fresh(argument, FlowGraphs.Shared.Clones))
+        {
+            EmitExpression(argument, writer, diagnostics);
+            return;
+        }
+
+        EmitTemporaryLocation(argument, writer, diagnostics);
+    }
+
+    internal static string RenderTemporaryLocation(Expression value, string rendered, DiagnosticBag diagnostics)
+    {
+        var writer = new CSharpWriter();
+        EmitTemporaryLocation(value, writer, diagnostics, rendered);
+        return writer.ToString();
+    }
+
+    private static void EmitTemporaryLocation(Expression value, CSharpWriter writer, DiagnosticBag diagnostics, string? rendered = null)
+    {
+        if(EmitHeldLocation(value, writer, diagnostics, rendered))
+        {
+            return;
+        }
+
+        LifetimeLowering.RequireRuntime();
+        writer.Append($"MistOwnership.Lent(ref (new {TypeNameEmitter.EmitInferable(value.Type)}[1])[0], ");
+        EmitLentValue(value, writer, diagnostics, rendered);
+        writer.Append(")");
+    }
+
+    private static void EmitAssignedLocation(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        LifetimeLowering.RequireRuntime();
+        writer.Append("MistOwnership.Lent(ref ");
+        writer.Append(RenderLocation(assignment.Target, diagnostics));
+        writer.Append(", ");
+        EmitEntering(assignment.Value, assignment.Target.Type, writer, diagnostics);
+
+        if(LifetimeLowering.MarksAfter(assignment) is [{ Flag: var flag, Owned: true }])
+        {
+            writer.Append($", ref {flag}");
+        }
+
+        writer.Append(")");
+    }
+
+    private static void EmitCompoundLocation(CompoundAssignmentExpression compound, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        LifetimeLowering.RequireRuntime();
+        var type = TypeNameEmitter.EmitInferable(compound.Type);
+        var slot = RenderLocation(compound.Target, diagnostics);
+        writer.Append("(");
+        if(compound.Target is not LocalReferenceExpression)
+        {
+            var carrier = IndexerLocations.Carrier(type);
+            var bound = TemporaryName();
+            writer.Append($"new {carrier}(ref {slot}) is var {bound} && ");
+            slot = $"{carrier}.Reference({bound})";
+        }
+
+        var marks = LifetimeLowering.MarksAfter(compound);
+        writer.Append("(");
+        LifetimeLowering.Open(marks, writer);
+        writer.Append(CarriedOperator.Applies(compound)
+            ? $"{slot} = {Operation(compound, slot, diagnostics)}"
+            : OperatorUpdate(compound, slot, diagnostics, updatedLocation: true));
+        LifetimeLowering.Close(marks, writer);
+        writer.Append($") is var _ ? ref {slot} : ref MistOwnership.NoMatchingLocation<{type}>())");
+    }
+
+    private static bool EmitHeldLocation(Expression value, CSharpWriter writer, DiagnosticBag diagnostics, string? rendered = null)
+    {
+        if(LifetimeLowering.LentAt(value) is not var (temp, flag))
+        {
+            return false;
+        }
+
+        LifetimeLowering.RequireRuntime();
+        writer.Append($"MistOwnership.Lent(ref {temp}, ");
+        EmitLentValue(value, writer, diagnostics, rendered);
+        writer.Append($", ref {flag})");
+        return true;
+    }
+
+    private static void EmitLentValue(Expression value, CSharpWriter writer, DiagnosticBag diagnostics, string? rendered)
+    {
+        if(rendered is null)
+        {
+            EmitMarked(value, writer, diagnostics);
+        }
+        else
+        {
+            writer.Append(rendered);
+        }
+    }
+}

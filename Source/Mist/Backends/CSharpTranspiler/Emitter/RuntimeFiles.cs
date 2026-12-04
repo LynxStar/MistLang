@@ -11,6 +11,7 @@ internal static class RuntimeFiles
     public static void Emit(string outputDir, List<string> emittedFiles)
     {
         Write(ContextLowering.Used(), "__Context.g.cs", ContextLowering.Emit, outputDir, emittedFiles);
+        Write(IndexerLocations.Used, "__IndexLocation.g.cs", IndexerLocations.EmitRuntime, outputDir, emittedFiles);
         Write(LifetimeLowering.Used(), "__Ownership.g.cs", LifetimeLowering.Emit, outputDir, emittedFiles);
         Write(ArrayLowering.Used() || ArrayEnumeration.Used(), "__Array.g.cs", EmitArrays, outputDir, emittedFiles);
         Write(TaskCombinators.Used(), "__Tasks.g.cs", TaskCombinators.Emit, outputDir, emittedFiles);

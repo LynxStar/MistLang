@@ -134,6 +134,19 @@ public sealed class ResourceTransferDecisionTests
         Assert.Equal([made], LentValues.Of(f.Call(f.Peek, f.Selected(selection, Ref(f.Local("t")), made))).Select(lent => lent.Value));
     }
 
+    [Fact]
+    public void ByLocationBorrowHoldsOnlyTheExchangeTemporaryOfTheLentSelection()
+    {
+        var type = f.DisciplinedValue("struct", SubstructuralDiscipline.Linear);
+        var node = HandBuiltModel.Node();
+        var borrow = new Method("Borrow", f.Void, [Owned("t", type, OwnershipKind.Borrowed)], new MemberModifiers { IsStatic = true });
+        var storage = new Method("Storage", type, [], new MemberModifiers { IsStatic = true, IsRef = true });
+        var exchange = new ReplaceExpression(node, Ref(new LocalVariable("slot", type)), new NewExpression(node, type, [], null, [], []), type);
+        var selection = f.Selected("switch", f.Call(storage), exchange);
+
+        Assert.Same(exchange, Assert.Single(LentValues.Of(f.Call(borrow, selection))).Value);
+    }
+
     /// <summary>
     /// Extracting a Result keeps its active payload's cleanup obligation (specs/exceptions design), and
     /// propagation transfers ownership as the matching early return would (exceptions Requirement 3.4). So the

@@ -205,12 +205,12 @@ internal sealed class UnsafeReach : IDisposable
 
             if(!assignment.IsCoalescing)
             {
-                return $"{set}({render(index.Receiver)}, {render(index.Index)}, {render(assignment.Value)})";
+                return $"{set}({render(index.Receiver)}, {BodyEmitter.RenderIndexArgument(index, reach.accessors.Diagnostics)}, {render(assignment.Value)})";
             }
 
             var get = reach.accessors.Indexer(indexer, owner, isSetter: false);
 
-            return reach.Coalesced(render(index.Receiver), render(index.Index), $"(__t, __k) => {get}(__t, __k)", $"(__t, __k, __v) => {set}(__t, __k, __v)", render(assignment.Value));
+            return reach.Coalesced(render(index.Receiver), BodyEmitter.RenderIndexArgument(index, reach.accessors.Diagnostics), $"(__t, __k) => {get}(__t, __k)", $"(__t, __k, __v) => {set}(__t, __k, __v)", render(assignment.Value));
         }
 
         var (property, receiverType, renderReceiver) = assignment.Target switch
@@ -257,7 +257,7 @@ internal sealed class UnsafeReach : IDisposable
             var get = reach.accessors.Indexer(indexer, owner, isSetter: false);
             var set = reach.accessors.Indexer(indexer, owner, isSetter: true);
 
-            return reach.Updated(render(index.Receiver), render(index.Index), $"(__t, __k) => {get}(__t, __k)", $"(__t, __k, __v) => {set}(__t, __k, __v)", operate("__o"), postfix);
+            return reach.Updated(render(index.Receiver), BodyEmitter.RenderIndexArgument(index, reach.accessors.Diagnostics), $"(__t, __k) => {get}(__t, __k)", $"(__t, __k, __v) => {set}(__t, __k, __v)", operate("__o"), postfix);
         }
 
         var (property, receiverType, renderReceiver) = compound.Target switch
@@ -314,7 +314,7 @@ internal sealed class UnsafeReach : IDisposable
 
         var getter = reach.accessors.Indexer(indexer, ClosedOwner(indexer.DeclaringType!, index.Receiver.Type, reach.result), isSetter: false);
 
-        return $"{getter}({render(index.Receiver)}, {render(index.Index)})";
+        return $"{getter}({render(index.Receiver)}, {BodyEmitter.RenderIndexArgument(index, reach.accessors.Diagnostics)})";
     }
 
     /// <summary>
@@ -373,7 +373,7 @@ internal sealed class UnsafeReach : IDisposable
     {
         var helper = accessors.Helper("Coalesced", name =>
         [
-            $"private static __T {name}<__TTarget, __TKey, __T>(__TTarget target, __TKey key, System.Func<__TTarget, __TKey, __T> get, System.Action<__TTarget, __TKey, __T> set, System.Func<__T> value)",
+            $"private static __T {name}<__TTarget, __TKey, __T>(__TTarget target, __TKey key, System.Func<__TTarget, __TKey, __T> get, System.Action<__TTarget, __TKey, __T> set, System.Func<__T> value) where __TKey : allows ref struct",
             "{",
             "    var existing = get(target, key);",
             "    if(existing is not null)",
@@ -394,7 +394,7 @@ internal sealed class UnsafeReach : IDisposable
     {
         var helper = accessors.Helper("Updated", name =>
         [
-            $"private static __T {name}<__TTarget, __TKey, __T>(__TTarget target, __TKey key, System.Func<__TTarget, __TKey, __T> get, System.Action<__TTarget, __TKey, __T> set, System.Func<__T, __T> operate, bool postfix)",
+            $"private static __T {name}<__TTarget, __TKey, __T>(__TTarget target, __TKey key, System.Func<__TTarget, __TKey, __T> get, System.Action<__TTarget, __TKey, __T> set, System.Func<__T, __T> operate, bool postfix) where __TKey : allows ref struct",
             "{",
             "    var old = get(target, key);",
             "    var updated = operate(old);",

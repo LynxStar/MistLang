@@ -1,6 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -28,7 +30,18 @@ internal static class CarriedOperator
     private static bool Applies(Operator? op)
     {
         return op is { Modifiers.IsIntrinsic: false }
-            && (op.DeclaringType is ConcreteType { IsIntrinsic: true } || op.TypeParametersList.Count > 0);
+            && (op.DeclaringType is ConcreteType { IsIntrinsic: true } || op.TypeParametersList.Count > 0 || BorrowsAtLocation(op));
+    }
+
+    public static bool BorrowsAtLocation(Operator op)
+    {
+        return op.ParametersList.Any(LendingConvention.ByLocation);
+    }
+
+    public static bool BorrowsGetter(CompoundAssignmentExpression compound)
+    {
+        return compound.Operator is { ParametersList: [var left, _] }
+            && LendingConvention.ByLocation(left) && LentValues.IsAccessorResult(compound.Target);
     }
 
     public static string Name(Operator op)
@@ -38,29 +51,51 @@ internal static class CarriedOperator
         return prefix + (ReferenceEquals(instance?.Method, op) ? UnionSpecialization.Name(op.Name, instance.Arguments) : op.Name);
     }
 
-    public static string Call(BinaryExpression binary, string left, string right)
+    public static string Call(BinaryExpression binary, DiagnosticBag diagnostics)
     {
-        return Call(binary.Operator!, binary.OperatorClosing, [left, right]);
+        var op = binary.Operator!;
+        return Call(op, binary.OperatorClosing, binary.ParameterTypes,
+            [Argument(op.ParametersList[0], binary.Left, diagnostics), Argument(op.ParametersList[1], binary.Right, diagnostics)]);
     }
 
-    public static string Call(UnaryExpression unary, string operand)
+    public static string Call(UnaryExpression unary, DiagnosticBag diagnostics)
     {
-        return Call(unary.Operator!, unary.OperatorClosing, [operand]);
+        var op = unary.Operator!;
+        return Call(op, unary.OperatorClosing, unary.ParameterTypes, [Argument(op.ParametersList[0], unary.Operand, diagnostics)]);
     }
 
-    public static string Call(CompoundAssignmentExpression compound, string target, string value)
+    public static string Call(CompoundAssignmentExpression compound, string target, DiagnosticBag diagnostics)
     {
-        return Call(compound.Operator!, compound.OperatorClosing, [target, value]);
+        var op = compound.Operator!;
+        var operand = BorrowsGetter(compound) ? BodyEmitter.RenderTemporaryLocation(compound.Target, target, diagnostics) : target;
+        var first = LendingConvention.ByLocation(op.ParametersList[0])
+            ? $"ref {operand}" : operand;
+        return Call(op, compound.OperatorClosing, compound.ParameterTypes, [first, Argument(op.ParametersList[1], compound.Value, diagnostics)]);
     }
 
-    private static string Call(Operator op, TypeSubstitution closing, IReadOnlyList<string> operands)
+    private static string Argument(Parameter parameter, Expression operand, DiagnosticBag diagnostics)
+    {
+        if(!LendingConvention.ByLocation(parameter))
+        {
+            return BodyEmitter.Render(operand, diagnostics);
+        }
+
+        var writer = new CSharpWriter();
+        writer.Append(ArgumentKeywords.For(parameter));
+        BodyEmitter.EmitLocation(operand, writer, diagnostics);
+        return writer.ToString();
+    }
+
+    private static string Call(Operator op, TypeSubstitution closing, IReadOnlyList<IMistType>? parameterTypes, IReadOnlyList<string> operands)
     {
         var arguments = op.TypeParametersList.Select(parameter => closing.Apply(parameter, null)).ToArray();
         arguments = arguments.Select(TypeNameEmitter.Closed).ToArray();
 
         var name = arguments.Length > 0 ? UnionSpecialization.Name(op.Name, arguments) : op.Name;
-        var owner = op.DeclaringType is ConcreteType { IsIntrinsic: true }
-            ? "MistIntrinsics." + op.DeclaringType.Name + "_" : TypeNameEmitter.Emit(op.DeclaringType!) + ".";
+        var declaring = op.DeclaringType!;
+        var owner = declaring is ConcreteType { IsIntrinsic: true }
+            ? "MistIntrinsics." + declaring.Name + "_"
+            : TypeNameEmitter.Emit(UnsafeReach.ClosedOwner(declaring, parameterTypes?.ToArray() ?? [])) + ".";
         return $"{owner}{name}({string.Join(", ", operands)})";
     }
 

@@ -107,7 +107,7 @@ internal static class UnitHoisting
         return expression switch
         {
             InvocationExpression caught when ClrCatch.Is(caught.Method) => [.. ClrCatchArguments.Prepare(caught).Select(input => new Operand(input.Value))],
-            InvocationExpression invocation => [.. Callee(invocation.Receiver), .. Arguments(invocation.Arguments, invocation.Parameters, invocation.Receiver is MemberAccessExpression { IsConditional: true })],
+            InvocationExpression invocation => [.. Callee(invocation), .. Arguments(invocation.Arguments, invocation.Parameters, invocation.Receiver is MemberAccessExpression { IsConditional: true })],
             NewExpression creation => [.. Arguments(creation.Arguments, creation.Constructor?.ParametersList, conditional: false), .. creation.Initializer.Select(entry => new Operand(entry.Value))],
             MemberAccessExpression access => [Receiver(access.Receiver)],
             IndexExpression index => [Receiver(index.Receiver), IndexArgument(index)],
@@ -150,13 +150,16 @@ internal static class UnitHoisting
         return [.. GuardChain.Links(chain, chain.OperatorKind).Select((link, i) => new Operand(link, Conditional: i > 0))];
     }
 
-    private static IEnumerable<Operand> Callee(Expression callee)
+    private static IEnumerable<Operand> Callee(InvocationExpression call)
     {
-        return callee switch
+        return call.Receiver switch
         {
             MethodReferenceExpression => [],
+            MemberAccessExpression { IsConditional: false } access
+                when call.Method is { } method && ExtensionCalls.Carrier(method) is not null && StructReceivers.ByLocation(method)
+                => [new Operand(access.Receiver, Reading: Reading.Location)],
             MemberAccessExpression access => [Receiver(access.Receiver)],
-            _ => [new Operand(callee)],
+            _ => [new Operand(call.Receiver)],
         };
     }
 

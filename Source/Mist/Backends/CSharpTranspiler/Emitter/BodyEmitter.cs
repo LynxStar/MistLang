@@ -86,6 +86,7 @@ internal static partial class BodyEmitter
         try
         {
             using var keys = capturesContext ? null : ContextKeyWitnesses.Entering(method);
+            using var extension = method.DeclaringBlock is { } block ? ReceiverSpelling.EnterExtension(block) : null;
             using var names = LocalNames.Enter(body, method.ParametersList.Select(parameter => parameter.Name)
                 .Concat(method.ContextBindingsList.Select(binding => binding.Identifier))
                 .Concat(additionalParameterNames ?? []));
@@ -480,7 +481,7 @@ internal static partial class BodyEmitter
     }
 
     private static void EmitWitnesses(
-        InvocationExpression invocation, CSharpWriter writer, DiagnosticBag diagnostics)
+        InvocationExpression invocation, CSharpWriter writer, DiagnosticBag diagnostics, IMistType? carrierReceiver = null)
     {
         var typeArguments = invocation.Receiver switch
         {
@@ -494,7 +495,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var receiverType = invocation.Receiver is MemberAccessExpression reached ? reached.Receiver.Type : method.DeclaringType;
+        var receiverType = carrierReceiver ?? (invocation.Receiver is MemberAccessExpression reached ? reached.Receiver.Type : method.DeclaringType);
         var witnesses = DefaultWitnesses.MethodArguments(method, typeArguments, receiverType, invocation.ContextTypes);
 
         if(witnesses.Count == 0)
@@ -530,6 +531,8 @@ internal static partial class BodyEmitter
         DiagnosticBag diagnostics,
         Method? callee = null)
     {
+        EmitLocalReceiver(callee, HasArguments(arguments, parameters), writer);
+
         // The call site is FLAT and the parameter is one tuple, which is the whole of what `params`
         // means on the value side. C# has no such convention, so the arguments the pack absorbs are
         // packed here -- the one place that knows both how many there are and where they end.
@@ -1165,6 +1168,10 @@ internal static partial class BodyEmitter
             case InvocationExpression { Method: { Modifiers.IsIntrinsic: true } unsupplied } missing
                 when !IntrinsicSupply.Supplies(unsupplied):
                 ReportMissingIntrinsic(DiagnosticSnapshot.Symbol(unsupplied, IntrinsicSupply.Describe(unsupplied)), missing.Node, writer, diagnostics);
+                break;
+
+            case InvocationExpression sibling when IsBlockSibling(sibling):
+                EmitSiblingCall(sibling, writer, diagnostics);
                 break;
 
             case InvocationExpression { Receiver: MemberAccessExpression { IsConditional: false } extended } extension
@@ -2794,7 +2801,7 @@ internal static partial class BodyEmitter
                 writer.Append(")");
             }
         }
-        else
+        else if(!EmitLentReceiver(memberAccess.Receiver, writer, diagnostics))
         {
             EmitSubExpression(memberAccess.Receiver, PostfixPrecedence, writer, diagnostics);
         }

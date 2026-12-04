@@ -21,10 +21,8 @@ internal static class ReceiverSpelling
     [ThreadStatic]
     private static bool qualifiesEveryMember;
 
-    [ThreadStatic]
-    private static ExtensionBlock? extension;
-
-    public static ExtensionBlock? Extension => extension;
+    [field: ThreadStatic]
+    public static ExtensionBlock? Extension { get; private set; }
 
     public static string This => carried is null ? "this" : Carrier;
 
@@ -42,7 +40,7 @@ internal static class ReceiverSpelling
 
     public static IDisposable Enter(IMistType type, bool qualifiesEveryMember = false)
     {
-        var scope = new Scope(carried, ReceiverSpelling.qualifiesEveryMember, extension);
+        var scope = new Scope(carried, ReceiverSpelling.qualifiesEveryMember, Extension);
         carried = type;
         ReceiverSpelling.qualifiesEveryMember = qualifiesEveryMember;
         return scope;
@@ -50,8 +48,8 @@ internal static class ReceiverSpelling
 
     public static IDisposable EnterExtension(ExtensionBlock block)
     {
-        var scope = new Scope(carried, qualifiesEveryMember, extension);
-        extension = block;
+        var scope = new Scope(carried, qualifiesEveryMember, Extension);
+        Extension = block;
         return scope;
     }
 
@@ -61,7 +59,7 @@ internal static class ReceiverSpelling
         {
             carried = outer;
             qualifiesEveryMember = outerQualifies;
-            extension = outerExtension;
+            Extension = outerExtension;
         }
     }
 }

@@ -1,19 +1,29 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal static class LentCopies
 {
-    public static bool Fresh(Expression value, CloneDerivation clones)
+    public static bool ClonesOperand(Parameter parameter, Expression operand, CloneDerivation clones, Func<CloneExpression, bool>? skipped = null)
     {
-        var leaves = Operands.Selected(value).ToList();
-        return leaves.Count != 0 && leaves.TrueForAll(leaf => FreshLeaf(leaf, clones));
+        return parameter.Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed }
+            && !LendingConvention.ByLocation(parameter) && LendingConvention.Of(operand.Type, clones) == LendForm.Clone
+            && !Fresh(operand, clones, skipped);
     }
 
-    private static bool FreshLeaf(Expression leaf, CloneDerivation clones)
+    public static bool Fresh(Expression value, CloneDerivation clones, Func<CloneExpression, bool>? skipped = null)
+    {
+        var leaves = Operands.Selected(value).ToList();
+        return leaves.Count != 0 && leaves.TrueForAll(leaf => FreshLeaf(leaf, clones, skipped ?? CloneDemand.IsSkipped));
+    }
+
+    private static bool FreshLeaf(Expression leaf, CloneDerivation clones, Func<CloneExpression, bool> skipped)
     {
         return leaf switch
         {
@@ -22,7 +32,7 @@ internal static class LentCopies
                 => ClrBoundary.OwnsResult(called, leaf.Type, clones),
             NewExpression { Constructor: var called } when ForeignMembers.Is(called) && OwnedTypes.IsOwnedValue(leaf.Type, clones)
                 => ClrBoundary.OwnsResult(called, leaf.Type, clones),
-            CloneExpression clone => !CloneDemand.IsSkipped(clone) || Fresh(clone.Source, clones),
+            CloneExpression clone => !skipped(clone) || Fresh(clone.Source, clones, skipped),
             InvocationExpression or NewExpression or DefaultExpression or TupleLiteralExpression => true,
             CastExpression or ImplicitConversionExpression when CallArguments.Of(leaf, clones) is [{ Converted: true }] => true,
             _ => TaskSources.Fresh(leaf, clones) || TaskSources.Consumed(leaf),

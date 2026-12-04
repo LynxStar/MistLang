@@ -45,7 +45,7 @@ internal static partial class BodyEmitter
 
         registeringStamps = true;
 
-        foreach(var registration in StorageStamping.Registrations(block, enclosingType))
+        foreach(var registration in StorageStamping.Registrations(block, EnclosingType))
         {
             writer.WriteLine(registration);
         }

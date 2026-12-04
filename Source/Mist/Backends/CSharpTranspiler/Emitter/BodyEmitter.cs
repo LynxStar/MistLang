@@ -41,8 +41,8 @@ internal static partial class BodyEmitter
 
     private const int NegationPrecedence = 3;
 
-    [ThreadStatic]
-    private static IMistType? enclosingType;
+    [field: ThreadStatic]
+    internal static IMistType? EnclosingType { get; private set; }
 
     public static void EmitBlock(Block block, CSharpWriter writer, DiagnosticBag diagnostics)
     {
@@ -82,8 +82,8 @@ internal static partial class BodyEmitter
         Method method, Block body, CSharpWriter writer, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null,
         MemberType? owner = null, IEnumerable<string>? additionalParameterNames = null, bool capturesContext = false)
     {
-        var previous = enclosingType;
-        enclosingType = owner ?? method.DeclaringType ?? previous;
+        var previous = EnclosingType;
+        EnclosingType = owner ?? method.DeclaringType ?? previous;
         try
         {
             using var keys = capturesContext ? null : ContextKeyWitnesses.Entering(method);
@@ -99,7 +99,7 @@ internal static partial class BodyEmitter
         }
         finally
         {
-            enclosingType = previous;
+            EnclosingType = previous;
         }
     }
 
@@ -577,6 +577,11 @@ internal static partial class BodyEmitter
         if(parameter is not null && LendingConvention.ByLocation(parameter))
         {
             EmitLocation(argument, writer, diagnostics);
+            return;
+        }
+
+        if(EmitLentCopy(argument, parameter, writer, diagnostics))
+        {
             return;
         }
 
@@ -1355,7 +1360,7 @@ internal static partial class BodyEmitter
                 // expression inside them and reach the model as nothing, so `(double)(a / b)` arrives as
                 // a cast of a division, which C# would read back bare as a division of a cast; and C#
                 // reads `(Kelvin)-a` as a subtraction unless the type is a keyword.
-                writer.Append($"(({TypeNameEmitter.Emit(cast.Type)})({CastLowering.Argument(cast, Render(cast.Operand, diagnostics))}))");
+                writer.Append($"(({TypeNameEmitter.Emit(cast.Type)})({CastLowering.Argument(cast, LentOperand(cast.Operator, cast.Operand, diagnostics))}))");
                 break;
 
             case ImplicitConversionExpression { Operator: { } called } conversion when CastLowering.ByLocation(called):
@@ -1364,7 +1369,7 @@ internal static partial class BodyEmitter
                 break;
 
             case ImplicitConversionExpression conversion:
-                writer.Append(CastLowering.Implicit(conversion, Render(conversion.Operand, diagnostics)));
+                writer.Append(CastLowering.Implicit(conversion, LentOperand(conversion.Operator, conversion.Operand, diagnostics)));
                 break;
 
             case AsExpression asExpression:
@@ -1490,7 +1495,7 @@ internal static partial class BodyEmitter
                 break;
 
             case MethodReferenceExpression methodRef:
-                if(enclosingType is { } enclosing
+                if(EnclosingType is { } enclosing
                     && (HiddenBaseCall.ReceiverType(enclosing, methodRef.Method)
                         ?? NativeDefaultCall.ReceiverType(enclosing, methodRef.Method)) is { } baseOwner)
                 {
@@ -1535,7 +1540,7 @@ internal static partial class BodyEmitter
                     EmitExpression(plainTarget, writer, diagnostics);
                     writer.Append(".");
                 }
-                else if(enclosingType is { } functionOwner
+                else if(EnclosingType is { } functionOwner
                     && NativeDefaultCall.ReceiverType(functionOwner, functionRef.Method) is { } nativeOwner)
                 {
                     writer.Append($"(({TypeNameEmitter.Emit(nativeOwner)}){ReceiverSpelling.This}).");

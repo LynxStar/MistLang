@@ -55,11 +55,9 @@ internal static class SelectedPlaces
             || OwnedStructCopies.HoldsOwnedObjects(field.Type);
     }
 
-    private static bool Tracked(LocalVariable local)
+    internal static bool Tracked(LocalVariable local)
     {
-        var owned = local.Ownership == OwnershipKind.Owned
-            && (!OwnedTypes.IsValue(local.Type) || ResultTransfers.Payloads(local.Type).Count > 0 || OwnedStructCopies.HoldsOwnedObjects(local.Type));
-
-        return owned || OwnedTypes.Substructural(local.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine;
+        return (local.Ownership == OwnershipKind.Owned && (!OwnedTypes.IsValue(local.Type) || ResultTransfers.Payloads(local.Type).Count > 0 || OwnedStructCopies.HoldsOwnedObjects(local.Type)))
+            || OwnedTypes.Substructural(local.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine;
     }
 }

@@ -212,7 +212,7 @@ internal static class OwnedDestinations
                 ProgramAnalysisDiagnostics.OwnedSourceNotOwned, value.Node, [value], new NameValue(destination),
                 new NameValue($"owned field '{field}' still holds it, and only an owned binding may take a value out of one"));
         }
-        else if(Unwrapped(value) is LocalReferenceExpression { Local: var local } && !OwnershipAnalyzer.Tracked(local) && !(local.InfersOwnership && locals.Of(local) == ThisTier.Owned) && !Origins.IsUnchangeable(local.Type))
+        else if(Unwrapped(value) is LocalReferenceExpression { Local: var local } && !SelectedPlaces.Tracked(local) && !(local.InfersOwnership && locals.Of(local) == ThisTier.Owned) && !Origins.IsUnchangeable(local.Type))
         {
             context.Report(
                 ProgramAnalysisDiagnostics.OwnedSourceNotOwned, value.Node, [value], new NameValue(destination),

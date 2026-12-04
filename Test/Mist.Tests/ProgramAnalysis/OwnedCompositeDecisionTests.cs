@@ -105,6 +105,34 @@ public sealed class OwnedCompositeDecisionTests
         Assert.Same(stringBuilder, refusal.Member);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnAliasWithNoParametersOfItsOwnIsJudgedWithItsEnclosingArguments(bool ownedArgument)
+    {
+        var outer = Owned("Outer<>");
+        var parameter = DeclarationFragments.Parameter(outer, outer.Scope, "T");
+        var alias = new TypeAlias("Choice", "Probe", new Scope(outer.Scope), outer, DeclarationFragments.At<TypeAliasDeclarationNode>())
+        {
+            AliasedType = new UnionType([parameter, stringBuilder]),
+        };
+        var enclosing = new ConstructedType(outer, [ownedArgument ? engine : int32]);
+        var closing = new TypeClosing(alias, [], enclosing, HandBuiltModel.Node(), BoundIn: null);
+
+        var refusal = OwnedFieldTypes.CompositeRefusal(closing, Clones, interner: null);
+
+        if(!ownedArgument)
+        {
+            Assert.Null(refusal);
+            return;
+        }
+
+        Assert.NotNull(refusal);
+        Assert.Equal(CompositeKind.Union, refusal.Kind);
+        Assert.Same(engine, refusal.Owned);
+        Assert.Same(stringBuilder, refusal.Member);
+    }
+
     private IMistType Other(string shape)
     {
         return shape switch

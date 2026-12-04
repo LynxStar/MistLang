@@ -42,6 +42,7 @@ internal sealed record BodyFindings(
     ImmutableArray<Found<RowRefusal>> Rows,
     ImmutableArray<(LocalVariable Local, Refusal Refused)> Untiered,
     MemberSignature Proved,
+    ImmutableArray<Expression> UnfreshReturns,
     BodyView View);
 
 /// <summary>
@@ -103,9 +104,10 @@ internal static class BodyCheck
                 tiers.Inferred,
                 body.Roots.SelectMany(Within).OfType<CloneExpression>().ToImmutableDictionary(clone => clone, clone => UsesTable.IsCloneCall(clone, view)));
 
-            var proved = Proved(body, tiers, raw.Values.SelectMany(calls => calls).SelectMany(used => used.Uses), view.Order) with { ReturnsFresh = UsesTable.ReturnsFresh(view) };
+            var (allFresh, unfresh) = UsesTable.ReturnFreshness(view);
+            var proved = Proved(body, tiers, raw.Values.SelectMany(calls => calls).SelectMany(used => used.Uses), view.Order) with { ReturnsFresh = allFresh };
 
-            return new BodyFindings(annotation, refused, rows, [.. tiers.Untiered], proved, view);
+            return new BodyFindings(annotation, refused, rows, [.. tiers.Untiered], proved, unfresh, view);
         }
     }
 

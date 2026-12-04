@@ -39,6 +39,38 @@ internal static class OwnershipReports
         return [Report(D.NoTierFits, refusal.Use, view, new NameValue(local.Name), new NameValue(Why(refusal)))];
     }
 
+    public static IEnumerable<Finding> CloneReturns(object member, IReadOnlyList<Expression> unfresh, BodyView view)
+    {
+        if(unfresh.Count == 0 || member is not Method { Modifiers.IsStatic: false } method || method is Constructor or CastOperator
+            || (method.DeclaringBlock?.ResolvedReceiverType ?? method.DeclaringType) is not { } declaring || OwnedTypes.IsOwnedType(declaring, view.Clones))
+        {
+            return [];
+        }
+
+        if(!CloneCalls.IsClone(method) && !(method.DeclaringType is ConcreteType concrete && concrete.ConformancesList
+            .SelectMany(conformance => conformance.Mappings).OfType<MethodMapping>()
+            .Any(mapping => ReferenceEquals(mapping.Source, method) && CloneCalls.IsSlot(mapping.Target))))
+        {
+            return [];
+        }
+
+        return unfresh.OrderBy(value => view.Order(value)).Select(value =>
+            Report(D.CloneReturnNotFresh, value, view, new NameValue(method.Name), DiagnosticSnapshot.Type(declaring), new NameValue(WhyNotFresh(value))));
+    }
+
+    private static string WhyNotFresh(Expression value)
+    {
+        return Operands.Unwrapped(value) switch
+        {
+            ThisExpression or LocalReferenceExpression { Local.IsReceiver: true } => "the caller still holds the receiver",
+            LocalReferenceExpression { Local: { Parameter: not null } parameter } => $"parameter '{parameter.Name}' holds a value from the caller",
+            LocalReferenceExpression { Local: var local } => $"the return reads local '{local.Name}'",
+            FieldReferenceExpression or MemberAccessExpression { Member: FieldResult } => $"the return reads field '{Value(value)}'",
+            InvocationExpression { Method: { } called } => $"'{called.Name}' is not proved to return a fresh value at every return",
+            _ => "the expression is not proved to create a fresh value",
+        };
+    }
+
     public static IEnumerable<Finding> Once(IEnumerable<Finding> findings)
     {
         var kept = new List<Finding>();

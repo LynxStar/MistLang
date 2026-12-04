@@ -38,7 +38,8 @@ internal sealed class OwnershipCheckAnalyzer : IProgramAnalyzer
             .Select(step => step.Key);
 
         return steps.SelectMany(step => OwnershipReports.Of(step, Refused(step, found), view, member))
-            .Concat(found.Untiered.SelectMany(untiered => OwnershipReports.NoTierFits(untiered.Local, untiered.Refused, view)));
+            .Concat(found.Untiered.SelectMany(untiered => OwnershipReports.NoTierFits(untiered.Local, untiered.Refused, view)))
+            .Concat(OwnershipReports.CloneReturns(member, found.UnfreshReturns, view));
     }
 
     private static StepRefusals Refused(FlowStep step, BodyFindings found)

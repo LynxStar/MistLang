@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
@@ -12,11 +13,11 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// </summary>
 internal static partial class UsesTable
 {
-    internal static bool ReturnsFresh(BodyView view)
+    internal static (bool AllFresh, ImmutableArray<Expression> Unfresh) ReturnFreshness(BodyView view)
     {
         if(view.Body is not { } body)
         {
-            return false;
+            return (false, []);
         }
 
         var returned = new List<Expression>();
@@ -40,7 +41,9 @@ internal static partial class UsesTable
             returned.Add(whole);
         }
 
-        return returned.Count > 0 && returned.TrueForAll(value => Operands.Selected(value).All(leaf => Creates(leaf, view)));
+        var unfresh = returned.Where(value => !Operands.Selected(value).All(leaf => Creates(leaf, view))).ToImmutableArray();
+
+        return (returned.Count > 0 && unfresh.IsEmpty, unfresh);
     }
 
     private static bool Creates(Expression leaf, BodyView view)

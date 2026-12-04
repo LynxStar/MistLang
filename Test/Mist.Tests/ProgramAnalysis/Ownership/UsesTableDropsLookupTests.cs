@@ -225,6 +225,112 @@ public sealed class UsesTableDropsLookupTests
         Assert.Equal(ReadsConn, Ended(holder));
     }
 
+    [Fact]
+    public void AValueTypedByAnAbstractTypeThatDeclaresDropRunsTheDropsOfTheSlotsAConformerHolds()
+    {
+        var closable = Abstract("Closable", n.Conn);
+        var socket = Conforming("Socket", closable);
+        _ = Drop(socket, null);
+        _ = OwnedSlotFragments.Hold(socket, "Held", stops);
+
+        Assert.Equal(ReadsBoth, Ended(Holding("Holder", closable), socket));
+    }
+
+    [Fact]
+    public void AConformerReachedThroughItsBaseClassIsNamedWithTheBaseClosedByItsArguments()
+    {
+        var closable = Abstract("Closable", n.Conn);
+        var stream = Conforming("Stream<>", closable);
+        var item = DeclarationFragments.Parameter(stream, stream.Scope, "T");
+        item.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+        _ = Drop(stream, null);
+        _ = OwnedSlotFragments.Hold(stream, "Item", item);
+        var file = OwnedSlotFragments.Class("File", default);
+        file.BaseType = new ConstructedType(stream, [stops]);
+
+        Assert.Equal(ReadsBoth, Ended(Holding("Holder", closable), stream, file));
+    }
+
+    [Fact]
+    public void AConformerReachedThroughAnAbstractTypeThatExtendsTheFirstIsNamed()
+    {
+        var closable = Abstract("Closable", n.Conn);
+        var socketlike = Abstract("Socketlike", reads: null, declares: false);
+        socketlike.BaseAbstractTypes.Add(closable);
+        var plug = Conforming("Plug", socketlike);
+        _ = OwnedSlotFragments.Hold(plug, "Held", stops);
+
+        Assert.Equal(ReadsBoth, Ended(Holding("Holder", closable), plug));
+    }
+
+    [Fact]
+    public void AnAbstractTypeWithNoConformerNamesItsSlotAloneAndOneThatDeclaresNoDropNamesNothing()
+    {
+        var closable = Abstract("Closable", n.Conn);
+        var loose = OwnedSlotFragments.Class("Loose", Owned);
+        _ = OwnedSlotFragments.Hold(loose, "Held", stops);
+        var plain = Abstract("Plain", reads: null, declares: false);
+        var socket = Conforming("Socket", plain);
+        _ = OwnedSlotFragments.Hold(socket, "Held", stops);
+
+        Assert.Equal(ReadsConn, Ended(Holding("Holder", closable), loose, socket));
+        Assert.Equal(HandedBack, Ended(Holding("Holder", plain), loose, socket));
+    }
+
+    [Fact]
+    public void EveryConformerOfTheProgramIsNamed()
+    {
+        var closable = Abstract("Closable", reads: null);
+        var socket = Conforming("Socket", closable);
+        _ = OwnedSlotFragments.Hold(socket, "Held", closes);
+        var pipe = Conforming("Pipe", closable);
+        _ = OwnedSlotFragments.Hold(pipe, "Held", stops);
+
+        Assert.Equal(ReadsBoth, Ended(Holding("Holder", closable), socket, pipe));
+    }
+
+    [Fact]
+    public void ConformersThatHoldTheAbstractTypeOrEachOtherAreEachExpandedOnce()
+    {
+        var closable = Abstract("Closable", reads: null);
+        var socket = Conforming("Socket", closable);
+        var pipe = Conforming("Pipe", closable);
+        _ = OwnedSlotFragments.Hold(socket, "Back", closable);
+        _ = OwnedSlotFragments.Hold(socket, "Peer", pipe);
+        _ = OwnedSlotFragments.Hold(socket, "Held", closes);
+        _ = OwnedSlotFragments.Hold(pipe, "Peer", socket);
+        _ = OwnedSlotFragments.Hold(pipe, "Held", stops);
+
+        Assert.Equal(ReadsBoth, Ended(socket, socket, pipe));
+        Assert.Equal(ReadsBoth, Ended(Holding("Holder", closable), socket, pipe));
+    }
+
+    [Fact]
+    public void AGenericConformerIsNamedAndASlotTypedByItsLinearParameterReadsNothingKnown()
+    {
+        var closable = Abstract("Closable", reads: null);
+        var bin = Conforming("Bin<>", closable);
+        var item = DeclarationFragments.Parameter(bin, bin.Scope, "T");
+        item.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
+        _ = OwnedSlotFragments.Hold(bin, "Item", item);
+        _ = OwnedSlotFragments.Hold(bin, "Held", stops);
+
+        Assert.Equal(["q:End", "x:Freeze"], Ended(Holding("Holder", closable), bin));
+    }
+
+    [Fact]
+    public void AConformanceThatAnswersDropWithAnotherMemberNamesThatMember()
+    {
+        var closable = Abstract("Closable", n.Conn);
+        var pipe = OwnedSlotFragments.Class("Pipe", Owned);
+        var close = new Method("Close", u.F.Void, [], default) { DeclaringType = pipe };
+        pipe.MethodsList.Add(n.Signed(close, NestedFragments.Reading(u.F.Engine, Holder.Frozen)));
+        var mapping = new MethodMapping(close, closable.MethodsList.Single(), closable);
+        pipe.ConformancesList.Add(new ConformanceDeclaration(pipe, closable, "Probe", [mapping], [], HandBuiltModel.Node()));
+
+        Assert.Equal(ReadsBoth, Ended(Holding("Holder", closable), pipe));
+    }
+
     private string[] Ended(IMistType type, params MistType[] program)
     {
         var scope = NestedFragments.With(UsesFragments.Ref(u.Local("p", type)), u.Local("q", type, Holder.Borrowed));
@@ -233,6 +339,25 @@ public sealed class UsesTableDropsLookupTests
         var view = n.View(outer) with { Clones = new CloneDerivation([.. u.F.Types, .. program]) };
 
         return [.. UsesFragments.Uses(UsesTable.WithExit(scope, view)).Order(StringComparer.Ordinal)];
+    }
+
+    private AbstractType Abstract(string name, IMistType? reads, bool declares = true)
+    {
+        var type = new AbstractType(name, "Probe", new Scope(null), null, null);
+
+        if(declares)
+        {
+            _ = Drop(type, reads);
+        }
+
+        return type;
+    }
+
+    private static ClassType Conforming(string name, AbstractType conformed)
+    {
+        var type = OwnedSlotFragments.Class(name, Owned);
+        type.BaseAbstractTypes.Add(conformed);
+        return type;
     }
 
     private ClassType Dropping(string name, IMistType reads)

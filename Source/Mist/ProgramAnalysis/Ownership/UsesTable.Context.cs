@@ -274,7 +274,8 @@ internal static partial class UsesTable
     // A null entry is a drop that runs and that the model names no member for. It counts all the same: only an
     // empty answer hands the value back to its holder. Every drop the emitted program may run is named, and one it
     // does not run may be: a declared Drop() still owes the slots of its type and the Drop() of its base, a value
-    // typed as a class may be any subclass of it, and a value a Drop() hands back is dropped in turn. A type is
+    // typed as a class may be any subclass of it, one typed by an abstract type that declares Drop() may be any type
+    // of the program that conforms to it, and a value a Drop() hands back is dropped in turn. A type is
     // expanded once in one lookup and told by its structure, because closing a field's type builds a new type each
     // time. Only a definition met inside its own expansion is cut: the same closing adds nothing, and another
     // answers by its arguments, or a field that closes its own type over an ever larger argument would never repeat
@@ -332,6 +333,12 @@ internal static partial class UsesTable
         foreach(var subclass in asked is [ConcreteType held, ..] ? view.Clones.SubclassesOf(held) : [])
         {
             _ = walk(subclass, TypeSubstitution.Empty, asked);
+        }
+
+        foreach(var conformer in asked is [AbstractType declared, ..] && declared.MethodsList.Exists(OwnedTypes.IsDrop) ? view.Clones.ConformersOf(declared) : [])
+        {
+            drops.AddRange(Drops(conformer, view, within, expanded));
+            drops.AddRange(conformer.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<MethodMapping>().Where(mapping => OwnedTypes.IsDrop(mapping.Target)).Select(mapping => mapping.Source));
         }
 
         return drops;

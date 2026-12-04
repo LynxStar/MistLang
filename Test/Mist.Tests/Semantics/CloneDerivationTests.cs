@@ -301,6 +301,25 @@ public sealed class CloneDerivationTests
         Assert.True(Clones().Derives(margin));
     }
 
+    [Fact]
+    public void TheConformersOfAnAbstractTypeAreTheTypesThatReachItInTheOrderTheyAreDeclared()
+    {
+        var closable = new AbstractType("Closable", "Probe", new Scope(null), null, null);
+        var socketlike = new AbstractType("Socketlike", "Probe", new Scope(null), null, null);
+        socketlike.BaseAbstractTypes.Add(closable);
+        var plug = Class("Plug");
+        plug.BaseAbstractTypes.Add(socketlike);
+        var stream = Class("Stream");
+        stream.BaseAbstractTypes.Add(closable);
+        _ = Class("Loose");
+        var file = Class("File", stream);
+        var pipe = Class("Pipe");
+        pipe.ConformancesList.Add(new ConformanceDeclaration(pipe, closable, "Probe", [], [], HandBuiltModel.Node()));
+
+        Assert.Equal<ConcreteType>([plug, stream, file, pipe], Clones().ConformersOf(closable));
+        Assert.Equal<ConcreteType>([plug], Clones().ConformersOf(socketlike));
+    }
+
     private CloneVerdict Judge(IMistType type)
     {
         return Clones().Judge(type);

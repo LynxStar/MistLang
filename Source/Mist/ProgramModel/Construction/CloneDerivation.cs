@@ -33,6 +33,7 @@ internal sealed class CloneDerivation
 {
     private readonly Dictionary<ConcreteType, List<ConcreteType>> subclasses = new(ReferenceEqualityComparer.Instance);
     private readonly List<ConcreteType> concretes = [];
+    private readonly Dictionary<AbstractType, List<ConcreteType>> conformers = new(ReferenceEqualityComparer.Instance);
 
     public CloneDerivation(IEnumerable<MistType> types)
     {
@@ -49,9 +50,27 @@ internal sealed class CloneDerivation
                 known.Add(type);
             }
         }
+
+        foreach(var type in concretes)
+        {
+            foreach(var reached in AbstractInheritance.Reached(Conformances(type), interner: null).Select(each => each.Definition).Distinct<AbstractType>(ReferenceEqualityComparer.Instance))
+            {
+                if(!conformers.TryGetValue(reached, out var known))
+                {
+                    conformers[reached] = known = [];
+                }
+
+                known.Add(type);
+            }
+        }
     }
 
     public bool IsEmpty => subclasses.Count == 0;
+
+    public IReadOnlyList<ConcreteType> ConformersOf(AbstractType definition)
+    {
+        return conformers.GetValueOrDefault(definition) ?? [];
+    }
 
     public IEnumerable<ConcreteType> SubclassesOf(ConcreteType definition)
     {
@@ -164,6 +183,19 @@ internal sealed class CloneDerivation
     private static MistType? DefinitionOf(IMistType? type)
     {
         return (type is ConstructedType constructed ? constructed.Definition : type) as MistType;
+    }
+
+    private static IEnumerable<IMistType> Conformances(ConcreteType type)
+    {
+        var visited = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
+
+        for(var current = type; current is not null && visited.Add(current); current = DefinitionOf(current.BaseType) as ConcreteType)
+        {
+            foreach(var named in current.BaseAbstractTypes.Concat(current.ConformancesList.Select(conformance => conformance.AbstractType)))
+            {
+                yield return named;
+            }
+        }
     }
 
     private static string Slot(InstanceStorage slot, ConcreteType declaring)

@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LendFragments;
@@ -137,6 +138,31 @@ public sealed class OwnedDestinationDecisionTests
         Assert.Multiple(
             () => Assert.Equal(step, refusal.Step),
             () => Assert.Equal([new Place(first), new Place(second)], replacements));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TakingATupleAssignmentResultRefusesASecondMoveFromTheSameSlot(bool deconstruct)
+    {
+        var box = f.F.Engine;
+        var slot = new LocalVariable("slot", box) { Ownership = OwnershipKind.Owned };
+        var pair = new TupleType([box, box]);
+        var targets = new TupleLiteralExpression(HandBuiltModel.Node(), [Ref(slot), Ref(slot)], [null, null], pair);
+        var values = new TupleLiteralExpression(HandBuiltModel.Node(), [Fresh(box), Fresh(box)], [null, null], pair);
+        var assignment = new AssignmentExpression(HandBuiltModel.Node(), targets, values, pair);
+        Statement take = deconstruct
+            ? new TupleDeconstructionStatement([new LocalVariable("first", box), new LocalVariable("second", box)], assignment)
+            : Declare(new LocalVariable("pair", pair) { Ownership = OwnershipKind.Owned }, assignment);
+        var body = HandBuiltModel.Block(Declare(slot, Fresh(box)), take);
+        var method = new Method("Keep", f.F.Int32, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Gauge, Body = body };
+        var findings = BodyCheck.Check(new CheckedBody(method, [body], Holder.Owner) { Body = body }, Signatures.Empty,
+            new CloneDerivation([.. f.F.Types, f.Gauge]));
+
+        Assert.Empty(findings.Rows);
+        var refusal = Assert.Single(findings.Uses);
+        Assert.Same(take, refusal.Step.Node);
+        Assert.Equal((new Place(slot), UseAction.Move), (refusal.Refusal.Use.Place, refusal.Refusal.Use.Action));
     }
 
     private IReadOnlyList<Diagnostic> Analyze(Method member)

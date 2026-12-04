@@ -31,6 +31,7 @@ internal sealed class ConstraintClosureRegistry
     private readonly List<TypeArgumentClosing> closings = [];
     private readonly List<TypeArgumentClosing> openClosings = [];
     private readonly Dictionary<SyntaxNode, (ClosingSite Site, MistType Subject)> sites = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Scope, (SyntaxNode? Target, List<SubstitutionTypeApplication> Applications)> substitutionTargets = [];
 
     public IEnumerable<ConstraintClosure> Closures => closures.Values;
 
@@ -54,8 +55,8 @@ internal sealed class ConstraintClosureRegistry
 
     /// <summary>
     /// Marks the node a declaration's implements list, a conformance or a constraint bound is written at,
-    /// before it is resolved, so the closings recorded there carry where they stand and for whom. Only the
-    /// outermost name is that node; an argument nested inside it is an ordinary use.
+    /// before it is resolved, so the closing of the named type carries the site and subject. Its
+    /// qualifiers can share the same diagnostic node but are ordinary uses, as are its nested arguments.
     /// </summary>
     public void MarkSite(SyntaxNode node, ClosingSite site, MistType subject)
     {
@@ -63,25 +64,34 @@ internal sealed class ConstraintClosureRegistry
     }
 
     public void RecordType(
-        IMistType definition, IReadOnlyList<IMistType> typeArguments, SyntaxNode node, ConstructedType? enclosing = null, Scope? boundIn = null)
+        IMistType definition, IReadOnlyList<IMistType> typeArguments, SyntaxNode node, ConstructedType? enclosing = null, Scope? boundIn = null,
+        bool isQualifier = false)
     {
+        var location = SiteAt(node, isQualifier);
+
+        if(boundIn is not null && substitutionTargets.TryGetValue(boundIn, out var capture))
+        {
+            capture.Applications.Add(new SubstitutionTypeApplication(
+                new ConstructedType(definition, typeArguments, enclosing), !isQualifier && ReferenceEquals(node, capture.Target)));
+        }
+
         if(definition is ConcreteType or TypeAlias
             && (enclosing is not null || typeArguments.Any(argument => argument is not ErrorType)))
         {
-            typeClosings.Add(new TypeClosing(definition, typeArguments, enclosing, node, boundIn));
+            typeClosings.Add(new TypeClosing(definition, typeArguments, enclosing, node, boundIn, location.Site, location.Subject));
         }
 
         if(definition is TypeAlias alias)
         {
             var aliasClosing = TypeSubstitution.ForReceiver(enclosing)
                 .Extend(TypeSubstitution.ForParameters(alias.TypeParametersList, typeArguments));
-            Record(alias.TypeParametersList, typeArguments, aliasClosing, node, boundIn);
+            Record(alias.TypeParametersList, typeArguments, aliasClosing, node, boundIn, location);
             return;
         }
 
         if(definition is Newtype newtype)
         {
-            Record(newtype.TypeParametersList, typeArguments, TypeSubstitution.ForParameters(newtype.TypeParametersList, typeArguments), node, boundIn);
+            Record(newtype.TypeParametersList, typeArguments, TypeSubstitution.ForParameters(newtype.TypeParametersList, typeArguments), node, boundIn, location);
             return;
         }
 
@@ -93,7 +103,33 @@ internal sealed class ConstraintClosureRegistry
         var closing = TypeSubstitution.ForReceiver(enclosing)
             .Extend(TypeSubstitution.ForParameters(member.TypeParametersList, typeArguments));
 
-        Record(member.TypeParametersList, typeArguments, closing, node, boundIn);
+        Record(member.TypeParametersList, typeArguments, closing, node, boundIn, location);
+    }
+
+    public IMistType BindSubstitutionTarget(DeclaredType definition, Scope scope, SyntaxNode? target, Func<IMistType> bind)
+    {
+        // Resolving a transparent alias can erase applications that still need checking when the declaration is closed.
+        var applications = new List<SubstitutionTypeApplication>();
+        substitutionTargets.Add(scope, (target, applications));
+
+        try
+        {
+            var type = bind();
+            definition.SubstitutionApplications = applications;
+            return type;
+        }
+        finally
+        {
+            _ = substitutionTargets.Remove(scope);
+        }
+    }
+
+    public void RecordSubstitutionTargetComposite(IMistType type, Scope scope)
+    {
+        if(substitutionTargets.TryGetValue(scope, out var capture))
+        {
+            capture.Applications.Add(new SubstitutionTypeApplication(type, IsTarget: false));
+        }
     }
 
     public void RecordMethod(
@@ -105,14 +141,19 @@ internal sealed class ConstraintClosureRegistry
             typeClosings.Add(new TypeClosing(adaptedStorage.Definition, adaptedStorage.TypeArguments, adaptedStorage.Enclosing, node, boundIn));
         }
 
-        Record(method.TypeParametersList, typeArguments, method.BlockClosing.Extend(closing), node, boundIn, adaptedStorage is not null);
+        Record(method.TypeParametersList, typeArguments, method.BlockClosing.Extend(closing), node, boundIn, SiteAt(node), adaptedStorage is not null);
+    }
+
+    private (ClosingSite Site, MistType? Subject) SiteAt(SyntaxNode node, bool isQualifier = false)
+    {
+        return !isQualifier && sites.TryGetValue(node, out var marked) ? marked : (ClosingSite.Written, null);
     }
 
     private void Record(
         IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> typeArguments, TypeSubstitution closing, SyntaxNode node, Scope? boundIn,
-        bool hasAdaptedStorage = false)
+        (ClosingSite Site, MistType? Subject) location, bool hasAdaptedStorage = false)
     {
-        var (site, subject) = sites.TryGetValue(node, out var marked) ? marked : (ClosingSite.Written, null);
+        var (site, subject) = location;
 
         for(var i = 0; i < parameters.Count && i < typeArguments.Count; i++)
         {
@@ -161,7 +202,8 @@ internal sealed class ConstraintClosureRegistry
 }
 
 internal sealed record TypeClosing(
-    IMistType Definition, IReadOnlyList<IMistType> Arguments, ConstructedType? Enclosing, SyntaxNode Node, Scope? BoundIn)
+    IMistType Definition, IReadOnlyList<IMistType> Arguments, ConstructedType? Enclosing, SyntaxNode Node, Scope? BoundIn,
+    ClosingSite Site = ClosingSite.Written, MistType? Subject = null)
 {
     public IMistType? Resolve(TypeInterner? interner)
     {

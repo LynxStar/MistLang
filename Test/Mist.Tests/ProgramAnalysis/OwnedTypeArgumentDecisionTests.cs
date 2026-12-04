@@ -1,3 +1,4 @@
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -380,6 +381,80 @@ public sealed class OwnedTypeArgumentDecisionTests
         closing = closing with { Closing = closing.Closing.With(s.ListParameter, s.Engine) };
 
         Assert.Equal("MIST0536", Assert.Single(OwnedTypeArguments.Expansion(alias, closing, s.Clones)).Descriptor.Number.Value);
+    }
+
+    [Theory]
+    [InlineData("ImplementsList", "engine", false, new[] { "Qualifier" })]
+    [InlineData("ImplementsList", "engine", true, new string[0])]
+    [InlineData("ImplementsList", "int", false, new string[0])]
+    [InlineData("Written", "engine", false, new[] { "Qualifier", "T" })]
+    public void OnlyTheFinalAbstractTypeOfAnAliasChainCanUseTheImplementationExemption(
+        string site, string argument, bool constrained, string[] refusedSlots)
+    {
+        var projection = s.Alias("clonable");
+        var placeholder = Assert.Single(projection.TypeParametersList);
+        var outer = new AbstractType("IOuter<>", "Probe", new Scope(null), null, null);
+        var parameter = new TypeParameter("Qualifier", 0, outer.Scope, outer);
+        outer.TypeParametersList.Add(parameter);
+        if(constrained)
+        {
+            parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+        }
+
+        projection.SubstitutionApplications = [
+            new SubstitutionTypeApplication(new ConstructedType(outer, [placeholder]), IsTarget: false),
+            new SubstitutionTypeApplication(projection.AliasedType!, IsTarget: true),
+        ];
+        var chain = s.Alias("clonable");
+        chain.AliasedType = projection.AliasedType;
+        chain.SubstitutionApplications = [
+            new SubstitutionTypeApplication(new ConstructedType(projection, [chain.TypeParametersList[0]]), IsTarget: true),
+        ];
+        var closing = Closing(chain, s.Of(argument)) with { Site = Enum.Parse<ClosingSite>(site), Subject = s.Engine };
+
+        var refusals = OwnedTypeArguments.Expansion(chain, closing, s.Clones).ToList();
+
+        Assert.All(refusals, refusal => Assert.Equal("MIST0536", refusal.Descriptor.Number.Value));
+        Assert.Equal(refusedSlots, refusals.Select(refusal => Assert.IsType<NameValue>(refusal.Args[1]).Name));
+    }
+
+    [Theory]
+    [InlineData(false, "engine", "MIST0536")]
+    [InlineData(true, "engine", "MIST0538")]
+    [InlineData(false, "int", null)]
+    [InlineData(true, "int", null)]
+    public void AnAliasChecksAnArgumentEvenWhenTheTargetDiscardsIt(bool function, string argument, string? expected)
+    {
+        var alias = s.Alias("optional");
+        var placeholder = Assert.Single(alias.TypeParametersList);
+        alias.AliasedType = s.FooParameter.DeclaringType;
+        IMistType discarded = function ? new FunctionType([placeholder], s.Void) : new ConstructedType(s.FooParameter.DeclaringType!, [placeholder]);
+        alias.SubstitutionApplications = [new SubstitutionTypeApplication(discarded, IsTarget: false)];
+        var closing = Closing(alias, s.Of(argument)) with { Site = ClosingSite.ImplementsList, Subject = s.Engine };
+
+        Assert.Equal(expected, OwnedTypeArguments.Expansion(alias, closing, s.Clones).SingleOrDefault()?.Descriptor.Number.Value);
+    }
+
+    [Theory]
+    [InlineData("list", "engine", "MIST0536")]
+    [InlineData("holder", "engine", "MIST0536")]
+    [InlineData("list", "int", null)]
+    [InlineData("holder", "int", null)]
+    public void ANewtypeChecksAliasApplicationsErasedFromItsSource(string shape, string argument, string? expected)
+    {
+        var projection = s.Alias("bag");
+        projection.AliasedType = s.List;
+        projection.SubstitutionApplications = [
+            new SubstitutionTypeApplication(s.ListOf(projection.TypeParametersList[0]), IsTarget: false),
+        ];
+        var newtype = s.Newtype(shape);
+        Assert.IsAssignableFrom<DeclaredType>(newtype).SubstitutionApplications = [
+            new SubstitutionTypeApplication(new ConstructedType(projection, [newtype.TypeParametersList[0]]), IsTarget: false),
+        ];
+        var closing = Closing(newtype, s.Of(argument));
+
+        Assert.Equal(expected, OwnedTypeArguments.Expansion(newtype, closing, s.Clones).SingleOrDefault()?.Descriptor.Number.Value);
+        Assert.Equal(expected is not null, OwnedTypeArguments.RefusesWithin(new ConstructedType((IMistType)newtype, [closing.Argument]), s.Clones));
     }
 
     private TypeArgumentRefusal? Slot(TypeParameter parameter, IMistType argument)

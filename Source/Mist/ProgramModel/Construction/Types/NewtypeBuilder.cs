@@ -27,7 +27,8 @@ internal sealed class NewtypeBuilder
         var modifiers = ModifierBuilder.Build(decl, context.Diagnostics, typeDef.DeclaringType);
 
         typeDef.Modifiers = modifiers;
-        typeDef.SourceType = scopeResolver.Resolve(decl.SourceType, typeDef.Scope);
+        typeDef.SourceType = context.ProgramModel.ConstructorConstraintClosures.BindSubstitutionTarget(
+            typeDef, typeDef.Scope, target: null, () => scopeResolver.Resolve(decl.SourceType, typeDef.Scope));
 
         if(typeDef.SourceType is ConcreteType { IsIntrinsic: true } intrinsicSource)
         {

@@ -491,6 +491,7 @@ internal static partial class PostfixBinder
                 extensionProperty.Property.Type)
             {
                 Block = extensionProperty.Block,
+                BlockClosing = extensionProperty.BlockClosing,
             };
         }
 

@@ -105,7 +105,10 @@ internal static class ExtensionLookup
                 {
                     if(property.Name == memberName && Permits(visibility, property.Modifiers.IsStatic))
                     {
-                        return new ExtensionPropertyResult(property, block);
+                        var closing = closures.TryGetValue(block, out var arguments)
+                            ? TypeSubstitution.ForParameters(block.TypeParametersList, arguments)
+                            : null;
+                        return new ExtensionPropertyResult(property, block, closing);
                     }
                 }
             }

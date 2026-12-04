@@ -161,7 +161,7 @@ internal sealed partial class PurityFragments
 
     private IReadOnlyList<Diagnostic> FrozenMethodGroupToPureFunc()
     {
-        var cold = HandBuiltModel.Class("Cold");
+        var cold = HandBuiltModel.OwnedClass("Cold");
         var held = Field(cold, "Count", integer);
         var peek = Method(cold, "Peek", integer, Pure, Returning(new FieldReferenceExpression(Node(), held)));
         peek.DeclaredThisTier = ThisTier.Frozen;

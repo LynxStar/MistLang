@@ -191,7 +191,7 @@ public sealed class ClosedContainmentDecisionTests
     }
 
     [Fact]
-    public void EarlierUnionMembersDoNotConsumeTheNestingLimitForLaterMembers()
+    public void EarlierUnionMembersDoNotPreventCheckingLaterMembers()
     {
         var box = HandBuiltModel.Class("Box<>");
         var parameter = DeclarationFragments.Parameter(box, box.Scope, "T");
@@ -213,6 +213,101 @@ public sealed class ClosedContainmentDecisionTests
 
         Assert.Same(cell, violation.Container.Definition);
         Assert.Equal("Value", violation.Slot);
+    }
+
+    [Theory]
+    [InlineData(false, SubstructuralDiscipline.Relevant)]
+    [InlineData(true, SubstructuralDiscipline.Relevant)]
+    [InlineData(false, SubstructuralDiscipline.None)]
+    [InlineData(true, SubstructuralDiscipline.None)]
+    public void AClosedGenericBaseMustMeetTheDisciplineOfItsOwnStorage(bool property, SubstructuralDiscipline discipline)
+    {
+        var cell = HandBuiltModel.Class("Cell<>");
+        var cellParameter = DeclarationFragments.Parameter(cell, cell.Scope, "Content");
+        AddStorage(cell, "Value", cellParameter, property);
+        var box = HandBuiltModel.Class("Box<>");
+        var boxParameter = DeclarationFragments.Parameter(box, box.Scope, "Item");
+        box.BaseType = new ConstructedType(cell, [boxParameter]);
+        var resource = HandBuiltModel.Class("Resource");
+        resource.Modifiers = new MemberModifiers { Discipline = discipline };
+        var closed = new ConstructedType(box, [resource]);
+
+        var violations = ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null);
+        if(discipline == SubstructuralDiscipline.None)
+        {
+            Assert.Empty(violations);
+            return;
+        }
+
+        var violation = Assert.Single(violations);
+        Assert.Same(cell, violation.Container.Definition);
+        Assert.Same(resource, Assert.Single(violation.Container.TypeArguments));
+        Assert.Equal("Value", violation.Slot);
+        Assert.Contains("through the base of 'Box<Resource>'", violation.Reason);
+    }
+
+    [Fact]
+    public void AFiniteChainOfDistinctGenericHoldersReachesTheNinthLink()
+    {
+        var terminal = HandBuiltModel.Class("Holder9<>");
+        var terminalParameter = DeclarationFragments.Parameter(terminal, terminal.Scope, "T");
+        AddStorage(terminal, "Value", terminalParameter, property: false);
+        var next = terminal;
+
+        for(var index = 8; index >= 0; index--)
+        {
+            var holder = HandBuiltModel.Class($"Holder{index}<>");
+            var parameter = DeclarationFragments.Parameter(holder, holder.Scope, "T");
+            AddStorage(holder, "Link", new ConstructedType(next, [parameter]), property: false);
+            next = holder;
+        }
+
+        var resource = HandBuiltModel.Class("Resource");
+        resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        var closed = new ConstructedType(next, [resource]);
+
+        var violation = Assert.Single(ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null));
+
+        Assert.Same(terminal, violation.Container.Definition);
+        Assert.Same(resource, Assert.Single(violation.Container.TypeArguments));
+        Assert.Equal("Value", violation.Slot);
+    }
+
+    [Fact]
+    public void AFiniteTypeArgumentCanNestTheSameGenericHolder()
+    {
+        var box = HandBuiltModel.Class("Box<>");
+        var parameter = DeclarationFragments.Parameter(box, box.Scope, "T");
+        AddStorage(box, "Value", parameter, property: false);
+        var resource = HandBuiltModel.Class("Resource");
+        resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        var terminal = new ConstructedType(box, [resource]);
+        var closed = terminal;
+        for(var index = 0; index < 12; index++)
+        {
+            closed = new ConstructedType(box, [closed]);
+        }
+
+        var violation = Assert.Single(ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null));
+
+        Assert.Same(terminal, violation.Container);
+        Assert.Equal("Value", violation.Slot);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecursiveStorageTerminatesForRepeatedAndGrowingClosings(bool grows)
+    {
+        var node = HandBuiltModel.Class("Node<>");
+        var parameter = DeclarationFragments.Parameter(node, node.Scope, "T");
+        var wrapper = HandBuiltModel.Class("Wrapper<>");
+        _ = DeclarationFragments.Parameter(wrapper, wrapper.Scope, "T");
+        IMistType argument = grows ? new ConstructedType(wrapper, [parameter]) : parameter;
+        AddStorage(node, "Next", new ConstructedType(node, [argument]), property: false);
+        var closed = new ConstructedType(node, [HandBuiltModel.Struct("Int32")]);
+
+        Assert.Empty(ClosedContainment.Violations(closed, TypeSubstitution.ForReceiver(closed), interner: null));
     }
 
     private static void AddStorage(ConcreteType owner, string name, IMistType type, bool property)

@@ -386,6 +386,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0613 | Take into part of its source | A take reads its source, leaves the source holding its type's default, and then stores the value in the receiving location. When the receiving location is reached through the source, that store would go through the default the take just left, or would make the value hold itself. Store the value in a location that is not part of it. | Error | Fixed | source: Name, receiver: Name | MIST0583 |
 | MIST0614 | By-reference alias to owned storage | A writable 'ref' local or a 'ref' or 'readonly ref' result cannot alias a location holding an owned value or a field of an owned value. Use a 'readonly ref' local to view a copyable field in scope, or pass the owned slot to a 'borrowed ref' parameter. | Error | Fixed | place: Name | None |
 | MIST0615 | Ref result may outlive field grant | A member that returns by reference may return an alias to a field it reached through its receiver or a reference argument. The field's grant ends when the call returns. Pass the field by value or call a member that returns a value. | Error | Fixed | member: Name, place: Name | None |
+| MIST0616 | Restricted assignment result used | An assignment stores its value in the destination and gives no ownership to the surrounding expression. Use the assignment as a statement, then name the destination in a separate expression. | Error | Fixed | type: Type | None |
 
 ## EFF
 

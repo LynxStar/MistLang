@@ -114,13 +114,6 @@ internal static class OwnershipReports
             throw Unreported(nameof(D.IncompatibleLend), "a context read refused by its holder");
         }
 
-        if(place.Root is SlotRead)
-        {
-            return use.Action == UseAction.Move
-                ? Escaped(use, holder, view)
-                : Report(D.NotAnOwningSlot, use, view, new EnumValue(Verb(use.Action)), new NameValue(Spell(place)), new EnumValue("an assignment result only reads its target"));
-        }
-
         if(use.Action == UseAction.Move && (place.IsField || holder == Holder.BorrowedRef))
         {
             return Report(D.MoveOutOfOwningSlot, use, view, new EnumValue(Verb(use.Action)), new NameValue(Spell(place)), new TextValue(Remedy));
@@ -169,13 +162,13 @@ internal static class OwnershipReports
         {
             Parameter parameter => ("pass", $"to parameter '{parameter.Name}'"),
             Expression target => ("store", StoreDestination(target)),
-            _ => EscapedTo(view.Taker(use.At), view, use.Place.Root is SlotRead),
+            _ => EscapedTo(view.Taker(use.At), view),
         };
 
         return Report(D.LentReferenceEscapes, use, view, new EnumValue(action), new EnumValue(Tier(holder)), new NameValue(Spell(use.Place)), new NameValue(destination));
     }
 
-    private static (string Action, string Destination) EscapedTo(object? taker, BodyView view, bool read)
+    private static (string Action, string Destination) EscapedTo(object? taker, BodyView view)
     {
         return taker switch
         {
@@ -188,8 +181,6 @@ internal static class OwnershipReports
             ObjectInitializerAssignment { MemberName: { } member } => ("store", $"in '{member}'"),
             TupleLiteralExpression => ("store", "in a tuple"),
             ResultConstructionExpression => ("store", "in a result"),
-            TupleDeconstructionStatement when read => ("store", "in a deconstruction binding"),
-            _ when read => ("move", "from the assignment result"),
             _ => throw Missing(nameof(D.LentReferenceEscapes), "the destination the Lease is moved to"),
         };
     }
@@ -223,6 +214,8 @@ internal static class OwnershipReports
         return row.Reason switch
         {
             RowReason.Shared => Shared(row, view),
+            RowReason.AssignmentValueUsed when row.At is Expression assignment
+                => Report(D.AssignmentValueUsed, assignment, view, DiagnosticSnapshot.Type(assignment.Type)),
             RowReason.Captured => Captured(row, view),
             RowReason.NotAnOwningSlot => Report(D.NotAnOwningSlot, row.At, view, new EnumValue(Verb(UseAction.SlotBorrow)), new NameValue(Value(row.At)),
                 new EnumValue(row.At is Expression slot && Operands.Unwrapped(slot) is ThisExpression ? "'this' is no location of the member" : "a temporary is held in no location")),
@@ -278,12 +271,7 @@ internal static class OwnershipReports
                 new NameValue(MemberName(setter)), DiagnosticSnapshot.Type(owned?.Type ?? value.Type));
         }
 
-        var source = row.At is ElementReadExpression { OwnershipSource: { } tuple } ? tuple : row.At;
-
-        return source is Expression expression && !UsesTable.Operand(expression, view).ReadPlaces.IsEmpty
-            ? Report(D.LentReferenceEscapes, row.At, view, new EnumValue("store"), new EnumValue(Tier(Holder.Frozen)),
-                new NameValue(Value(row.At)), new NameValue("as a shared value"))
-            : throw Unreported(nameof(D.OwnedValueInNonOwningField), "an owned value shared with a destination that is not a field");
+        throw Unreported(nameof(D.OwnedValueInNonOwningField), "an owned value shared with a destination that is not a field");
     }
 
     private static Finding Captured(RowRefusal row, BodyView view)
@@ -370,11 +358,6 @@ internal static class OwnershipReports
 
     private static string Spell(Place place)
     {
-        if(place.Root is SlotRead read)
-        {
-            return Spell(read.Source);
-        }
-
         var spelled = place.Root switch
         {
             LocalVariable local => local.Name,

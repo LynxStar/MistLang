@@ -1,7 +1,9 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -23,8 +25,8 @@ internal static partial class UsesTable
     {
         return
         [
-            Row.For<AssignmentExpression>(AssignmentResult, Assigning),
-            Row.For<CompoundAssignmentExpression>((node, view) => ReadAssignmentTarget(node.Target, node.Type, view), Compounding),
+            Row.For<AssignmentExpression>(AssignmentOperand, Assigning),
+            Row.For<CompoundAssignmentExpression>(AssignmentOperand, Compounding),
             Row.For<SwapExpression>((_, _) => Stands.Nothing, (node, _, view) => Swapping(node, view)),
             Row.For<ReplaceExpression>(Yielded, (node, _, view) => Replacing(node, view)),
             Row.For<ResultIdentityExpression>((node, view) => Operand(node.Operand, view), (_, _, _) => []),
@@ -103,11 +105,16 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Assigning(AssignmentExpression node, FlowStep step, BodyView view)
     {
-        return step.Kind == FlowStepKind.Run
-            ? Made(Takes.By(Operand(node.Target, view), UseAction.Read, node.Target, view))
-            : node.IsCoalescing
-                ? Storing(node.Target, Operand(node.Value, view), node.Value, node, again: true, view)
-                : StoreParts(node.Target, node.Value, node, view);
+        if(step.Kind == FlowStepKind.Run)
+        {
+            return Made(Takes.By(Operand(node.Target, view), UseAction.Read, node.Target, view));
+        }
+
+        var stores = node.IsCoalescing
+            ? Storing(node.Target, Operand(node.Value, view), node.Value, node, again: true, view)
+            : StoreParts(node.Target, node.Value, node, view);
+
+        return [.. stores, .. RefuseAssignmentValue(node, view)];
     }
 
     private static ImmutableArray<Call> Compounding(CompoundAssignmentExpression node, FlowStep step, BodyView view)
@@ -123,7 +130,30 @@ internal static partial class UsesTable
             : Takes.After([Operand(node.Value, view)]);
         var spent = computed.As == StandsAs.Temporary ? Dropped(computed, node.ResultType, node, view) : [];
 
-        return [.. operated, .. Storing(node.Target, computed, node, node, again: true, view), .. spent];
+        return [.. operated, .. Storing(node.Target, computed, node, node, again: true, view), .. spent, .. RefuseAssignmentValue(node, view)];
+    }
+
+    private static Stands AssignmentOperand(Expression node, BodyView view)
+    {
+        return HoldsOwnedOrDisciplined(node.Type, view) ? Stands.Nothing : Stands.Copy;
+    }
+
+    private static ImmutableArray<Call> RefuseAssignmentValue(Expression node, BodyView view)
+    {
+        return ResultIsUsed(node, view) && HoldsOwnedOrDisciplined(node.Type, view)
+            ? [RefusedAt(RowReason.AssignmentValueUsed, node, null)]
+            : [];
+    }
+
+    private static bool HoldsOwnedOrDisciplined(IMistType type, BodyView view)
+    {
+        return OwnedTypes.Unwrapped(type) switch
+        {
+            ITupleType tuple => tuple.ElementTypes.Any(element => HoldsOwnedOrDisciplined(element, view)),
+            UnionType union => union.Constituents.Any(member => HoldsOwnedOrDisciplined(member, view)),
+            var unwrapped => view.IsOwnedValue(type) || OwnedTypes.DisciplineOf(type) != SubstructuralDiscipline.None
+                || ResultTransfers.Payloads(unwrapped).Any(payload => HoldsOwnedOrDisciplined(payload, view)),
+        };
     }
 
     private static ImmutableArray<Call> Storing(Expression target, Stands value, Expression from, object at, bool again, BodyView view)

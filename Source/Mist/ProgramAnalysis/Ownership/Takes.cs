@@ -20,12 +20,7 @@ internal static class Takes
 
     public static ImmutableArray<Use> Location(Stands operand, UseAction action, object at, BodyView view, object? until = null, UseRole role = UseRole.Operand)
     {
-        return
-        [
-            .. operand.Places.Distinct().Select(place => action is UseAction.Move or UseAction.Exchange or UseAction.SlotBorrow && operand.ReadPlaces.Contains(place)
-                ? new Use(new Place(new SlotRead(place)), Holder.Frozen, action, at, until, role)
-                : new Use(place, view.HolderOf(place), action, at, until, role)),
-        ];
+        return [.. operand.Places.Distinct().Select(place => new Use(place, view.HolderOf(place), action, at, until, role))];
     }
 
     public static ImmutableArray<Call> After(IEnumerable<Stands> operands, params Call[] calls)
@@ -33,6 +28,3 @@ internal static class Takes
         return [.. operands.SelectMany(operand => operand.First), .. calls];
     }
 }
-
-// A refused transfer names the read without charging the target or treating it as a capture.
-internal sealed record SlotRead(Place Source);

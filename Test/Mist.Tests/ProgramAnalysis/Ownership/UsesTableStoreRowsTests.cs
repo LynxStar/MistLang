@@ -6,7 +6,6 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
-using static Mist.Tests.Helpers.PatternFragments;
 using static Mist.Tests.Helpers.StoreFragments;
 
 namespace Mist.Tests.ProgramAnalysis.Ownership;
@@ -40,8 +39,6 @@ public sealed class UsesTableStoreRowsTests
         Assert.Equal([["b:Move", "g.Inner:Replace"]], f.Told(field));
         Assert.Equal([["tmp:Move", "a:Replace"]], f.Told(fresh));
         Assert.Equal([["b:Move", "s:Replace"]], f.Told(Assign(UsesFragments.Ref(slot), UsesFragments.Ref(b))));
-        Assert.Equal("Places a", f.Stood(named));
-        Assert.Equal("Places g.Inner", f.Stood(field));
     }
 
     [Fact]
@@ -134,24 +131,6 @@ public sealed class UsesTableStoreRowsTests
         Assert.Equal("MIST0557", finding.Descriptor.Number.Value);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ACompoundAssignmentRefillsItsTargetAndItsResultCannotMove(bool select)
-    {
-        var plus = f.Plus(u.F.Engine, "owned", "owned");
-        var stored = Compound(UsesFragments.Ref(a), UsesFragments.Ref(b), plus);
-        var operand = select ? Switch(f.One(), stored.Type, Arm(Any(f.One().Type), stored)) : (Expression)stored;
-        var take = UsesFragments.Call(f.S.Sink(), null, operand);
-        var followed = UsesFragments.Call(f.S.Sink(), null, UsesFragments.Ref(a));
-        var body = HandBuiltModel.Block(StatementUsesFragments.Run(take), StatementUsesFragments.Run(followed));
-
-        var refusal = Assert.Single(f.Walk(body).Uses);
-
-        Assert.Equal((new Place(a), UseAction.Move, Holder.Frozen), (Assert.IsType<SlotRead>(refusal.Use.Place.Root).Source, refusal.Use.Action, refusal.Holder));
-        Assert.Same(operand, refusal.Use.At);
-    }
-
     [Fact]
     public void AStoreThatFollowsItsTargetsOwnReadLooksTheTargetUpAgainAndRunsNoneOfItsCallsTwice()
     {
@@ -235,7 +214,6 @@ public sealed class UsesTableStoreRowsTests
         Assert.Equal([["tmp:Move", "a:Replace"]], f.Told(owned));
         Assert.Empty(f.At(set, kind: FlowStepKind.Run));
         Assert.Equal([["g:Borrow"]], f.Told(set));
-        Assert.Equal("Places a", f.Stood(owned));
     }
 
     [Fact]
@@ -315,7 +293,6 @@ public sealed class UsesTableStoreRowsTests
 
         Assert.Empty(f.At(added, kind: FlowStepKind.Run));
         Assert.Equal([["a:Borrow", "b:Freeze", "+tmp"], ["tmp:Move", "a:Replace"], ["tmp:End"]], f.Told(added));
-        Assert.Equal("Places a", f.Stood(added));
     }
 
     [Fact]

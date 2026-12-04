@@ -2,7 +2,6 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.OwnedSlotFragments;
 
@@ -79,97 +78,6 @@ public sealed class UsesTableTupleStoreTests
         var stores = Uses(view, assignment);
         Assert.Equal((new Place(tuple), Holder.Owner, UseAction.Move), stores[0]);
         Assert.Equal(Uses(view, plain).Where(use => use.Action == UseAction.Replace), stores.Where(use => use.Action == UseAction.Replace));
-    }
-
-    [Fact]
-    public void AConsumedTupleAssignmentRefusesEachSharedDestination()
-    {
-        var first = Ref(Local("first", f.Engine));
-        var second = Ref(Local("second", f.Engine));
-        var value = Assign(Pair(first, second), Pair(Ref(Local("a", f.Engine)), Ref(Local("b", f.Engine))));
-        var holder = HandBuiltModel.Class("Ordinary");
-        var left = Hold(holder, "Left", holder);
-        var right = Hold(holder, "Right", holder);
-        var leftTarget = new FieldReferenceExpression(HandBuiltModel.Node(), left);
-        var rightTarget = new FieldReferenceExpression(HandBuiltModel.Node(), right);
-        var chained = Assign(Pair(leftTarget, rightTarget), value);
-        var plain = new[] { Assign(leftTarget, first), Assign(rightTarget, second) };
-        var view = View(_ => Holder.Owner, Signatures.Empty, [chained, .. plain]);
-        var refused = Calls(view, chained).SelectMany(call => call.Refused).ToArray();
-
-        Assert.Equal([(RowReason.Shared, left), (RowReason.Shared, right)], refused.Select(row => (row.Reason, row.Subject)));
-        Assert.Equal(plain.SelectMany(store => Calls(view, store)).SelectMany(call => call.Refused).Select(row => (row.Reason, row.Subject)),
-            refused.Select(row => (row.Reason, row.Subject)));
-        Assert.All(refused, row => Assert.Same(value, Assert.IsType<ElementReadExpression>(row.At).OwnershipSource));
-        Assert.Empty(Uses(view, chained));
-    }
-
-    [Fact]
-    public void AConsumedNestedTupleAssignmentRefusesTransfersFromTheCorrespondingSlots()
-    {
-        var first = Ref(Local("first", f.Engine));
-        var second = Ref(Local("second", f.Engine));
-        var spare = Ref(Local("spare", f.Int32));
-        var value = Assign(Pair(first, Pair(spare, second)), Pair(Ref(Local("a", f.Engine)), Pair(HandBuiltModel.Literal(f.Int32, 1L), Ref(Local("b", f.Engine)))));
-        var left = Ref(Local("left", f.Engine));
-        var right = Ref(Local("right", f.Engine));
-        var count = Ref(Local("count", f.Int32));
-        var chained = Assign(Pair(left, Pair(count, right)), value);
-        var view = View(_ => Holder.Owner, Signatures.Empty, chained);
-        var moves = Calls(view, chained).SelectMany(call => call.Uses).Where(use => use.Action == UseAction.Move).ToArray();
-
-        Assert.Equal([new Place(first.Local), new Place(second.Local)], moves.Select(use => Assert.IsType<SlotRead>(use.Place.Root).Source));
-        Assert.All(moves, use =>
-        {
-            Assert.Equal(Holder.Frozen, use.Holder);
-            Assert.Same(value, Assert.IsType<ElementReadExpression>(use.At).OwnershipSource);
-        });
-    }
-
-    [Fact]
-    public void ProjectingASelectedAssignmentResultUsesTheDestinationsAtThatPosition()
-    {
-        var a = Local("a", f.Engine);
-        var b = Local("b", f.Engine);
-        var c = Local("c", f.Engine);
-        var first = Ref(Local("first", f.Engine));
-        var second = Ref(Local("second", f.Engine));
-        var left = Assign(Pair(Ref(a), Ref(b)), Pair(Ref(Local("p", f.Engine)), Ref(Local("q", f.Engine))));
-        var right = Assign(Pair(Ref(c), Ref(b)), Pair(Ref(Local("r", f.Engine)), Ref(Local("s", f.Engine))));
-        var one = HandBuiltModel.Literal(f.Int32, 1L);
-        var test = new ComparisonPattern(HandBuiltModel.Node(), f.Int32, ComparisonKind.Equal, one);
-        var fallback = new CatchAllPattern(HandBuiltModel.Node(), f.Int32, null);
-        var selected = new SwitchExpression(HandBuiltModel.Node(), Ref(Local("pick", f.Int32)),
-        [
-            new SwitchArm(HandBuiltModel.Node(), test, null, left),
-            new SwitchArm(HandBuiltModel.Node(), fallback, null, right),
-        ], left.Type);
-        var assignment = Assign(Pair(first, second), selected);
-        var view = View(_ => Holder.Owner, Signatures.Empty, assignment);
-        var stores = Calls(view, assignment).SelectMany(call => call.Uses).ToArray();
-
-        Assert.Equal(
-            [(new Place(new SlotRead(new Place(a))), UseAction.Move), (new Place(new SlotRead(new Place(c))), UseAction.Move), (new Place(first.Local), UseAction.Replace),
-                (new Place(new SlotRead(new Place(b))), UseAction.Move), (new Place(second.Local), UseAction.Replace)],
-            stores.Select(use => (use.Place, use.Action)));
-    }
-
-    [Fact]
-    public void AProjectedAssignmentResultLendsFromTheCorrespondingTarget()
-    {
-        var owner = Ref(Local("owner", f.Engine));
-        var spare = Ref(Local("spare", f.Int32));
-        var pair = Tuple(f.Int32, f.Engine);
-        var targets = Literal(pair, spare, owner);
-        var value = Assign(targets, Pair(HandBuiltModel.Literal(f.Int32, 1L), Ref(Local("incoming", f.Engine))));
-        var element = Access(value, pair.PositionalFields[1]);
-        var view = View(_ => Holder.Owner, Signatures.Empty, element);
-
-        var read = UsesTable.Operand(element, view);
-
-        Assert.Equal(StandsAs.Places, read.As);
-        Assert.Equal(new Place(owner.Local), Assert.Single(read.Places));
-        Assert.Equal(new Place(owner.Local), Assert.Single(read.ReadPlaces));
     }
 
     [Theory]

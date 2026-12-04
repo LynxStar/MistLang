@@ -7,36 +7,6 @@ namespace Mist.ProgramAnalysis.Ownership;
 
 internal static partial class UsesTable
 {
-    private static Stands AssignmentResult(AssignmentExpression node, BodyView view)
-    {
-        return ReadAssignmentTarget(node.Target, node.Type, view);
-    }
-
-    private static Stands ReadAssignmentTarget(Expression target, IMistType type, BodyView view)
-    {
-        if(Targets(target, type) is { } tuple)
-        {
-            var types = ((ITupleType)Inner(type)).ElementTypes;
-            ImmutableArray<Stands> elements = [.. tuple.Elements.Select((element, index) => ReadAssignmentTarget(element, types[index], view))];
-
-            return new Stands(view.IsOwnedValue(type) ? StandsAs.Places : StandsAs.Copy, [.. elements.SelectMany(element => element.Places).Distinct()], [])
-            {
-                Elements = elements,
-                ReadPlaces = [.. elements.SelectMany(element => element.ReadPlaces).Distinct()],
-            };
-        }
-
-        if(!view.IsOwnedValue(type))
-        {
-            return Stands.Copy;
-        }
-
-        var places = Operand(target, view).Places;
-        var reads = places.IsEmpty ? [new Place(target)] : places;
-
-        return new Stands(StandsAs.Places, reads, []) { ReadPlaces = reads };
-    }
-
     private static Stands TupleResult(TupleLiteralExpression node, BodyView view)
     {
         return IsSplitTarget(node, view) ? Stands.Copy : Yielded(node, view);

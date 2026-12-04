@@ -48,6 +48,18 @@ internal static partial class UsesTable
         };
     }
 
+    private static bool ResultIsUsed(Expression full, BodyView view)
+    {
+        return view.Taker(full) switch
+        {
+            ExpressionStatement => false,
+            ForStatement loop when ReferenceEquals(full, loop.Iterator) => false,
+            null when ReferenceEquals(full, view.Body) => view.Returns is not null,
+            null => view.Initializes is not null || view.Body is not null,
+            _ => true,
+        };
+    }
+
     private static ImmutableArray<Call> Leaving(Block block, BodyView view)
     {
         var scoped = view.Taker(block);

@@ -10,16 +10,6 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// </summary>
 internal readonly record struct Stands(StandsAs As, ImmutableArray<Place> Places, ImmutableArray<Call> First)
 {
-    public ImmutableArray<Place> ReadPlaces
-    {
-        get => field.IsDefault ? [] : field;
-        init;
-    }
-
-    public ImmutableArray<Stands> Elements { get; init; }
-
-    public ImmutableArray<Stands> Alternatives { get; init; }
-
     public ImmutableArray<Place> Places
     {
         get => field.IsDefault ? [] : field;

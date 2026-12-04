@@ -37,31 +37,12 @@ internal static partial class UsesTable
 
     private static Stands Field(object node, Stands holder, IReadOnlyList<object> keys, IMistType type, BodyView view)
     {
-        if(keys is [int] && !holder.Alternatives.IsDefault)
-        {
-            var projected = Either(holder.Alternatives.Select(operand => Field(node, operand, keys, type, view)), keepCopyPlaces: true);
-            return projected with { First = holder.First };
-        }
-
-        if(keys is [int position] && !holder.Elements.IsDefault && position < holder.Elements.Length)
-        {
-            return holder.Elements[position] with { First = holder.First };
-        }
-
-        Place project(Place place)
-        {
-            return Named(node, keys.Aggregate(place, (at, key) => at.Field(key)), view);
-        }
-
         return holder.Places.IsEmpty
             ? Stands.Copy
             : new Stands(
                 view.IsOwnedValue(type) ? StandsAs.Places : StandsAs.Copy,
-                [.. holder.Places.Select(project)],
-                holder.First)
-            {
-                ReadPlaces = [.. holder.ReadPlaces.Select(project)],
-            };
+                [.. holder.Places.Select(place => Named(node, keys.Aggregate(place, (at, key) => at.Field(key)), view))],
+                holder.First);
     }
 
     private static Stands Accessed(MemberAccessExpression node, BodyView view)

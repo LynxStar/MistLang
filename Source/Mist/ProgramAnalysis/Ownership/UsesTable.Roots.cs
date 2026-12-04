@@ -48,7 +48,7 @@ internal static partial class UsesTable
 
         if(stored is null)
         {
-            return Finished(full, view, taken: view.Body is null ? default : Operand(full, view).Places);
+            return Finished(full, view, taken: ResultIsUsed(full, view) ? Operand(full, view).Places : default);
         }
 
         var value = Operand(full, view);

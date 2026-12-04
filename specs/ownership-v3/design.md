@@ -1182,8 +1182,11 @@ reading the rows now hold:
   alike: the type's own `Drop()`, or the one .NET disposes it by, or a base type's; failing those,
   the drops of its fields in turn (drop-semantics Requirement 10.1 and 10.5). A union runs the
   drop of each member it may hold and a tuple of each element (Requirement 19). A type parameter
-  constrained `owned` counts as having one that reads nothing known: a closing type may have a
-  `Drop()`, so a `with` scope that took such a value ends it and its holder stays Moved;
+  constrained `owned`, `linear`, `affine` or `relevant` runs the `Drop()` of whichever type closes
+  it. That is a call dispatched through a type parameter's constraint, which reads what any member
+  it can run reads (20.3), so the lookup names the drops of every type of the program that can be
+  supplied for the parameter. A `with` scope that took such a value ends it and its holder stays
+  Moved;
 - **a `Drop()`'s context reads are made at every End of a value of its type.** The walk keeps
   where a Place may have been moved, not where it must have been, so a member that hands the
   value on along every path is still charged those reads. This refuses more than the text asks
@@ -1348,9 +1351,9 @@ reading the rows now hold:
   walks the slots the emitter releases: fields, the backing storage of auto-properties, and for a
   struct the slots its base structs declare. Under a base that declares `Drop()`, a subclass with
   droppable slots of its own drops them and then runs the base's, so the lookup names both. A
-  slot typed by a type parameter the emitter releases (`linear`, `affine` or `relevant`) counts
-  as having a drop that reads nothing known. The answer does not depend on the order of a type's
-  fields: a definition is cut only where it re-enters its own expansion;
+  slot typed by a type parameter the emitter releases (`linear`, `affine` or `relevant`) names
+  the drops of every type that can be supplied for it (item 20). The answer does not depend on
+  the order of a type's fields: a definition is cut only where it re-enters its own expansion;
 - **the lookup may name a drop that does not run.** Which ends run a `Drop()` is
   drop-semantics' to say: a scope's exit drops a linear or a relevant value, and a `with` exit
   drops any value the scope took whose type has one. The check charges a `Drop()`'s context reads
@@ -1400,10 +1403,11 @@ reading the rows now hold:
   them, and the member a conformance maps `Drop()` to. The conformers are indexed once for a
   compiled program, beside its subclasses;
 - **a generic subclass held through its base, and a generic conformer, answer by their own
-  parameters' constraints.** A slot typed by such a parameter is `linear`, `affine` or `relevant`
-  and has a drop that reads nothing known, or it is unconstrained and Requirement 5.2 lets no
-  Owned_Value into it. Where the closing in hand does fix the parameter, as `Sink<Closes>` fixes
-  the `T` of `Bin<T> : Sink<T>`, the lookup still answers by the constraint and not by `Closes`.
+  parameters.** A slot typed by such a parameter is constrained, and then it names the drops of
+  every type of the program that can be supplied for it (item 20, Requirement 20.3), or it is
+  unconstrained and Requirement 5.2 lets no Owned_Value into it. Where the closing in hand fixes
+  the parameter, as `Sink<Closes>` fixes the `T` of `Bin<T> : Sink<T>`, the answer still covers
+  `Closes`, because `Closes` is one of the types that can be supplied.
 
 ## Where the rules live
 

@@ -13,6 +13,10 @@ internal readonly record struct Stands(StandsAs As, ImmutableArray<Place> Places
     // An assignment result can name separate destination places instead of fields of one tuple place.
     public ImmutableArray<Stands> Elements { get; init; }
 
+    public ImmutableArray<Stands> Alternatives { get; init; }
+
+    public bool HasElements => !Elements.IsDefault || !Alternatives.IsDefault;
+
     public ImmutableArray<Place> Places
     {
         get => field.IsDefault ? [] : field;

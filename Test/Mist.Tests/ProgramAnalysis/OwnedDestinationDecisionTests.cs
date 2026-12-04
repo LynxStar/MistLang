@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -163,6 +164,66 @@ public sealed class OwnedDestinationDecisionTests
         var refusal = Assert.Single(findings.Uses);
         Assert.Same(take, refusal.Step.Node);
         Assert.Equal((new Place(slot), UseAction.Move), (refusal.Refusal.Use.Place, refusal.Refusal.Use.Action));
+    }
+
+    [Theory]
+    [InlineData("owned", true)]
+    [InlineData("inferred", true)]
+    [InlineData("deconstructed", true)]
+    [InlineData("owned", false)]
+    [InlineData("inferred", false)]
+    [InlineData("deconstructed", false)]
+    public void TakingASelectedAssignmentResultChecksTheElementsOfEachArm(string binding, bool repeated)
+    {
+        var box = f.F.Engine;
+        var a = new LocalVariable("a", box) { Ownership = OwnershipKind.Owned };
+        var b = new LocalVariable("b", box) { Ownership = OwnershipKind.Owned };
+        var pair = new TupleType([box, box]);
+        var input = f.F.Int32;
+        var one = HandBuiltModel.Literal(input, 1L);
+        var test = new ComparisonPattern(HandBuiltModel.Node(), input, ComparisonKind.Equal, one);
+        var fallback = new CatchAllPattern(HandBuiltModel.Node(), input, null);
+        var pick = Parameter("pick", input, default);
+        var choice = new SwitchExpression(HandBuiltModel.Node(), Ref(pick),
+        [
+            new SwitchArm(HandBuiltModel.Node(), test, null, assign(a, b)),
+            new SwitchArm(HandBuiltModel.Node(), fallback, null, repeated ? assign(a, a) : assign(b, a)),
+        ], pair);
+        var result = new LocalVariable("pair", pair)
+        {
+            Ownership = binding == "owned" ? OwnershipKind.Owned : default,
+            InfersOwnership = binding == "inferred",
+        };
+        Statement take = binding == "deconstructed"
+            ? new TupleDeconstructionStatement([new LocalVariable("first", box), new LocalVariable("second", box)], choice)
+            : Declare(result, choice);
+        var body = HandBuiltModel.Block(Declare(a, Fresh(box)), Declare(b, Fresh(box)), take);
+        var method = new Method("Keep", f.F.Int32, [pick.Parameter!], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = f.Gauge,
+            Body = body,
+        };
+        var findings = BodyCheck.Check(new CheckedBody(method, [body], Holder.Owner) { Body = body, Parameters = [pick] }, Signatures.Empty,
+            new CloneDerivation([.. f.F.Types, f.Gauge]));
+
+        Assert.Empty(findings.Rows);
+        if(repeated)
+        {
+            var refusal = Assert.Single(findings.Uses);
+            Assert.Same(take, refusal.Step.Node);
+            Assert.Equal((new Place(a), UseAction.Move), (refusal.Refusal.Use.Place, refusal.Refusal.Use.Action));
+        }
+        else
+        {
+            Assert.Empty(findings.Uses);
+        }
+
+        AssignmentExpression assign(LocalVariable first, LocalVariable second)
+        {
+            var targets = new TupleLiteralExpression(HandBuiltModel.Node(), [Ref(first), Ref(second)], [null, null], pair);
+            var values = new TupleLiteralExpression(HandBuiltModel.Node(), [Fresh(box), Fresh(box)], [null, null], pair);
+            return new AssignmentExpression(HandBuiltModel.Node(), targets, values, pair);
+        }
     }
 
     private IReadOnlyList<Diagnostic> Analyze(Method member)

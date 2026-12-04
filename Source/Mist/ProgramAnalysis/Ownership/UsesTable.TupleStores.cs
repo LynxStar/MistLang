@@ -91,7 +91,7 @@ internal static partial class UsesTable
             return Storing(target, value, from, at, again: false, view);
         }
 
-        var temporary = value.As == StandsAs.Temporary;
+        var temporary = value.As == StandsAs.Temporary && !value.HasElements;
         var elements = ((ITupleType)Inner(from.Type)).ElementTypes;
 
         return
@@ -131,7 +131,7 @@ internal static partial class UsesTable
                 yield return call;
             }
 
-            if(value.As == StandsAs.Temporary)
+            if(temporary && value.As == StandsAs.Temporary)
             {
                 foreach(var call in Dropped(value, type, at, view))
                 {

@@ -16,7 +16,7 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// </summary>
 internal static partial class UsesTable
 {
-    private static Stands Either(IEnumerable<Stands> operands)
+    private static Stands Either(IEnumerable<Stands> operands, bool keepCopyPlaces = false)
     {
         var all = operands.ToList();
         ImmutableArray<Place> places = [.. all.Where(operand => operand.As is StandsAs.Places or StandsAs.Temporary).SelectMany(operand => operand.Places).Distinct()];
@@ -24,7 +24,15 @@ internal static partial class UsesTable
             : all.TrueForAll(operand => operand.As == StandsAs.Nothing) ? StandsAs.Nothing
             : StandsAs.Copy;
 
-        return new Stands(stands, places, [.. all.SelectMany(operand => operand.First)]);
+        if(stands == StandsAs.Copy && keepCopyPlaces)
+        {
+            places = [.. all.SelectMany(operand => operand.Places).Distinct()];
+        }
+
+        return new Stands(stands, places, [.. all.SelectMany(operand => operand.First)])
+        {
+            Alternatives = all.Exists(operand => operand.HasElements) ? [.. all] : default,
+        };
     }
 
     private static ImmutableArray<Call> Arming(SwitchArm node, BodyView view)
@@ -48,9 +56,12 @@ internal static partial class UsesTable
 
     private static Stands Chosen(SwitchArm arm, BodyView view)
     {
-        var result = Operand(arm.Result, view);
+        return ArmResult(Operand(arm.Result, view), arm, view);
+    }
 
-        if(result.As != StandsAs.Places)
+    private static Stands ArmResult(Stands result, SwitchArm arm, BodyView view)
+    {
+        if(result.As != StandsAs.Places && !result.HasElements)
         {
             return result;
         }
@@ -58,7 +69,13 @@ internal static partial class UsesTable
         ImmutableArray<Place> places = [.. result.Places.SelectMany(place => BoundTo(arm, place, view)).Distinct()];
         var owned = places.All(place => !place.IsField && BinderOf(arm, place) is not null && OwnsItsValue(place, view));
 
-        return new Stands(owned ? StandsAs.Temporary : StandsAs.Places, places, result.First);
+        return result with
+        {
+            As = result.As == StandsAs.Places && owned ? StandsAs.Temporary : result.As,
+            Places = places,
+            Elements = result.Elements.IsDefault ? default : [.. result.Elements.Select(element => ArmResult(element, arm, view))],
+            Alternatives = result.Alternatives.IsDefault ? default : [.. result.Alternatives.Select(operand => ArmResult(operand, arm, view))],
+        };
     }
 
     private static IEnumerable<Place> BoundTo(SwitchArm arm, Place place, BodyView view)

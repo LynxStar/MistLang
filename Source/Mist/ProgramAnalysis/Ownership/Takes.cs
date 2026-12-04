@@ -16,12 +16,40 @@ internal static class Takes
 {
     public static ImmutableArray<Use> By(Stands operand, UseAction action, object at, BodyView view, object? until = null, UseRole role = UseRole.Operand)
     {
-        if(action == UseAction.Move && !operand.Elements.IsDefault)
+        if(action == UseAction.Move && operand.HasElements)
         {
-            return [.. operand.Elements.SelectMany(element => By(element, action, at, view, until, role))];
+            return operand.Alternatives.IsDefault
+                ? [.. operand.Elements.SelectMany(element => By(element, action, at, view, until, role))]
+                : MovingAlternatives(operand.Alternatives, at, view, until, role);
         }
 
         return operand.As == StandsAs.Copy ? [] : Location(operand, action, at, view, until, role);
+    }
+
+    // A place needs as many moves as one result can make when chosen.
+    private static ImmutableArray<Use> MovingAlternatives(ImmutableArray<Stands> alternatives, object at, BodyView view, object? until, UseRole role)
+    {
+        var moves = new List<Use>();
+        var maximums = new Dictionary<Place, int>();
+
+        foreach(var alternative in alternatives)
+        {
+            var counts = new Dictionary<Place, int>();
+
+            foreach(var move in By(alternative, UseAction.Move, at, view, until, role))
+            {
+                var count = counts.GetValueOrDefault(move.Place) + 1;
+                counts[move.Place] = count;
+
+                if(count > maximums.GetValueOrDefault(move.Place))
+                {
+                    maximums[move.Place] = count;
+                    moves.Add(move);
+                }
+            }
+        }
+
+        return [.. moves];
     }
 
     public static ImmutableArray<Use> Location(Stands operand, UseAction action, object at, BodyView view, object? until = null, UseRole role = UseRole.Operand)

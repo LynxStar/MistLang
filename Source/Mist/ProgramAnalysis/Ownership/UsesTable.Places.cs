@@ -37,6 +37,12 @@ internal static partial class UsesTable
 
     private static Stands Field(object node, Stands holder, IReadOnlyList<object> keys, IMistType type, BodyView view)
     {
+        if(keys is [int] && !holder.Alternatives.IsDefault)
+        {
+            var projected = Either(holder.Alternatives.Select(operand => Field(node, operand, keys, type, view)), keepCopyPlaces: true);
+            return projected with { First = holder.First };
+        }
+
         if(keys is [int position] && !holder.Elements.IsDefault && position < holder.Elements.Length)
         {
             return holder.Elements[position] with { First = holder.First };

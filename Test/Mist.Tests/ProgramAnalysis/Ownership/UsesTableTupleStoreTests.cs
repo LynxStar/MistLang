@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.OwnedSlotFragments;
@@ -118,6 +119,34 @@ public sealed class UsesTableTupleStoreTests
 
         Assert.Equal(Uses(view, plain), Uses(view, chained));
         Assert.Equal([new Place(first.Local), new Place(second.Local)], Uses(view, chained).Where(use => use.Action == UseAction.Move).Select(use => use.Place));
+    }
+
+    [Fact]
+    public void ProjectingASelectedAssignmentResultUsesTheDestinationsAtThatPosition()
+    {
+        var a = Local("a", f.Engine);
+        var b = Local("b", f.Engine);
+        var c = Local("c", f.Engine);
+        var first = Ref(Local("first", f.Engine));
+        var second = Ref(Local("second", f.Engine));
+        var left = Assign(Pair(Ref(a), Ref(b)), Pair(Ref(Local("p", f.Engine)), Ref(Local("q", f.Engine))));
+        var right = Assign(Pair(Ref(c), Ref(b)), Pair(Ref(Local("r", f.Engine)), Ref(Local("s", f.Engine))));
+        var one = HandBuiltModel.Literal(f.Int32, 1L);
+        var test = new ComparisonPattern(HandBuiltModel.Node(), f.Int32, ComparisonKind.Equal, one);
+        var fallback = new CatchAllPattern(HandBuiltModel.Node(), f.Int32, null);
+        var selected = new SwitchExpression(HandBuiltModel.Node(), Ref(Local("pick", f.Int32)),
+        [
+            new SwitchArm(HandBuiltModel.Node(), test, null, left),
+            new SwitchArm(HandBuiltModel.Node(), fallback, null, right),
+        ], left.Type);
+        var assignment = Assign(Pair(first, second), selected);
+        var view = View(_ => Holder.Owner, Signatures.Empty, assignment);
+        var stores = Calls(view, assignment).SelectMany(call => call.Uses).ToArray();
+
+        Assert.Equal(
+            [(new Place(a), UseAction.Move), (new Place(c), UseAction.Move), (new Place(first.Local), UseAction.Replace),
+                (new Place(b), UseAction.Move), (new Place(second.Local), UseAction.Replace)],
+            stores.Select(use => (use.Place, use.Action)));
     }
 
     [Fact]

@@ -40,7 +40,7 @@ public sealed class ContextCallsExchangeTests
     }
 
     [Fact]
-    [Trait("Tier", "1")]
+    [Trait("Tier", "2")]
     public void PropertyAnswersReturnsBothKindsOfAccessorBearingMembers()
     {
         var f = new NativeSlotFragments();

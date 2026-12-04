@@ -12,37 +12,50 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class ContextAnalyzer
 {
+    internal readonly record struct NativeFill(SlotMember Filler, string SlotName, SlotMember? AccessorSlot = null);
+
     internal static IEnumerable<Finding> NativeFillFindings(
         ConcreteType concrete, TypeInterner interner, Lazy<Signatures> signatures, HashSet<object> judged)
     {
-        var fills = NativeSlotFills.Of(concrete, interner).Select(fill => (fill.Filler, Slot: fill.Slot.Name))
+        var fills = NativeSlotFills.Of(concrete, interner).Select(fill => new NativeFill(fill.Filler, fill.Slot.Name, fill.Slot))
             .Concat(ContextCalls.Answers(concrete, interner).Where(answer => IsDotNet(answer.Abstract))
-                .Select(answer => (Filler: new SlotMember(answer.Answer.Member), Slot: answer.Slot.Name)))
+                .Select(answer => new NativeFill(new SlotMember(answer.Answer.Member), answer.Slot.Name)))
             .Concat(ContextCalls.PropertyAnswers(concrete, interner).Where(answer => IsDotNet(answer.Abstract))
-                .Select(answer => (Filler: answer.Member, Slot: answer.Slot.Name)))
+                .Select(answer => new NativeFill(answer.Member, answer.Slot.Name, answer.Slot)))
             .Concat(ProjectedEnumeratorFills(concrete));
 
-        foreach(var (filler, slot) in fills)
+        foreach(var fill in fills)
         {
-            if(filler.DeclarationNode is not { } at || judged.Contains(filler.Member))
+            if(!judged.Contains(fill.Filler.Member) && NativeFillFinding(fill, signatures) is { } finding)
             {
-                continue;
+                _ = judged.Add(fill.Filler.Member);
+                yield return finding;
             }
-
-            var signed = signatures.Value;
-            var reads = filler.Member is Method method
-                ? signed.Of(method).Reads
-                : signed.OfGetter(filler.Member).Reads.AddRange(signed.OfSetter(filler.Member).Reads);
-
-            if(reads is not [var read, ..])
-            {
-                continue;
-            }
-
-            _ = judged.Add(filler.Member);
-            yield return new Finding(ProgramAnalysisDiagnostics.OwnedContextReadBySlotFill, at, [],
-                [new NameValue(filler.Name), new NameValue(slot), DiagnosticSnapshot.Type(read.Type), new NameValue(Through(read, filler, signed))]);
         }
+    }
+
+    internal static Finding? NativeFillFinding(NativeFill fill, Lazy<Signatures> signatures)
+    {
+        var (filler, slotName, accessorSlot) = fill;
+
+        if(filler.DeclarationNode is not { } at)
+        {
+            return null;
+        }
+
+        var signed = signatures.Value;
+        ContextRead? firstRead = filler.Member switch
+        {
+            Method method when signed.Of(method).Reads is [var call, ..] => call,
+            _ when accessorSlot?.Getter is not null && filler.Getter is not null && signed.OfGetter(filler.Member).Reads is [var getter, ..] => getter,
+            _ when accessorSlot?.Setter is not null && filler.Setter is not null && signed.OfSetter(filler.Member).Reads is [var setter, ..] => setter,
+            _ => null,
+        };
+
+        return firstRead is { } read
+            ? new Finding(ProgramAnalysisDiagnostics.OwnedContextReadBySlotFill, at, [],
+                [new NameValue(filler.Name), new NameValue(slotName), DiagnosticSnapshot.Type(read.Type), new NameValue(Through(read, filler, signed))])
+            : null;
     }
 
     private static bool IsDotNet(AbstractType abstractType)
@@ -52,7 +65,7 @@ internal sealed partial class ContextAnalyzer
             || abstractType.FullyQualifiedName == WellKnownTypes.IEnumerator.FullyQualifiedName;
     }
 
-    private static IEnumerable<(SlotMember Filler, string Slot)> ProjectedEnumeratorFills(ConcreteType concrete)
+    private static IEnumerable<NativeFill> ProjectedEnumeratorFills(ConcreteType concrete)
     {
         if(!ClrCallbacks.Implements(concrete, MistType.StripArity(WellKnownTypes.IEnumerator.FullyQualifiedName)))
         {
@@ -63,7 +76,7 @@ internal sealed partial class ContextAnalyzer
         {
             if(ClrCallbacks.Answering(concrete, name, 0) is { } member)
             {
-                yield return (new SlotMember(member), name);
+                yield return new NativeFill(new SlotMember(member), name);
             }
         }
     }

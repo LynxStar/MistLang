@@ -294,7 +294,7 @@ public static class BackendDiagnostics
         DiagnosticNumber.Mint("MIST0581"),
         Title: "Location lent in async code",
         Template: "Cannot lend '{subject}' by location here: {reason}. The C# backend cannot hold a storage location across an await.",
-        Description: "A struct lease local can name its lender's storage location. The C# backend cannot preserve that location across an await. End the local's scope before the await or declare the lease after the await. The limit is this backend's, not the language's.",
+        Description: "A struct lease local can name its lender's storage location. The C# backend cannot preserve that location across an await. End the local's scope before the await or declare the lease after the await. A read in the statement that holds the await, or anywhere in a loop that awaits, counts as a read after it. The limit is this backend's, not the language's.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

@@ -158,21 +158,36 @@ internal static class OwnershipReports
 
     private static Finding Escaped(Use use, Holder holder, BodyView view)
     {
-        var (action, destination) = use.For is Parameter parameter ? ("pass", $"to parameter '{parameter.Name}'") : view.Taker(use.At) switch
+        var (action, destination) = use.For switch
+        {
+            Parameter parameter => ("pass", $"to parameter '{parameter.Name}'"),
+            Expression target => ("store", StoreDestination(target)),
+            _ => EscapedTo(view.Taker(use.At), view),
+        };
+
+        return Report(D.LentReferenceEscapes, use, view, new EnumValue(action), new EnumValue(Tier(holder)), new NameValue(Spell(use.Place)), new NameValue(destination));
+    }
+
+    private static (string Action, string Destination) EscapedTo(object? taker, BodyView view)
+    {
+        return taker switch
         {
             ReturnStatement => ("return", "from this member"),
             null when view.Returns is not null => ("return", "from this member"),
             null when view.Initializes is { } stored => ("store", $"in '{MemberName(stored)}'"),
             LocalDeclarationStatement { Local: var local } => ("store", $"in '{local.Name}'"),
-            AssignmentExpression { Target: var target } => ("store", Named(target) is { } name ? $"in '{name}'" : "in the target of this assignment"),
+            AssignmentExpression { Target: var target } => ("store", StoreDestination(target)),
             ReplaceExpression { Slot: var slot } => ("store", Named(slot) is { } name ? $"in '{name}'" : "in the slot of this exchange"),
             ObjectInitializerAssignment { MemberName: { } member } => ("store", $"in '{member}'"),
             TupleLiteralExpression => ("store", "in a tuple"),
             ResultConstructionExpression => ("store", "in a result"),
             _ => throw Missing(nameof(D.LentReferenceEscapes), "the destination the Lease is moved to"),
         };
+    }
 
-        return Report(D.LentReferenceEscapes, use, view, new EnumValue(action), new EnumValue(Tier(holder)), new NameValue(Spell(use.Place)), new NameValue(destination));
+    private static string StoreDestination(Expression target)
+    {
+        return Named(target) is { } name ? $"in '{name}'" : "in the target of this assignment";
     }
 
     private static Finding Paired(Use later, Use earlier, BodyView view)

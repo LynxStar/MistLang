@@ -1491,7 +1491,8 @@ internal static partial class BodyEmitter
             case FunctionReferenceExpression respelledGroup when RespelledGroups.Applies(respelledGroup):
                 writer.Append(RespelledGroups.Lambda(
                     respelledGroup,
-                    respelledGroup.Receiver is { } groupReceiver && !respelledGroup.Method.Modifiers.IsStatic ? Render(groupReceiver, diagnostics) : null));
+                    respelledGroup.Receiver is { } groupReceiver && !respelledGroup.Method.Modifiers.IsStatic ? Render(groupReceiver, diagnostics) : null,
+                    diagnostics));
                 break;
 
             case FunctionReferenceExpression functionRef:

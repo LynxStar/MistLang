@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Storm.Runtime;
@@ -36,6 +37,8 @@ internal sealed class InvocationExpression(
     public Method? Signature => Method ?? InvokeMethod;
 
     public IReadOnlyList<Parameter>? Parameters => Signature?.ParametersList;
+
+    public ClrCatchAdapter? CatchAdapter { get; init; }
 
     /// <summary>
     /// The type each argument position was bound against, read through the call's own substitution:

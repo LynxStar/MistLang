@@ -10,9 +10,13 @@ internal static class ClrCatchEmitter
 {
     public static void Emit(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var function = (IFunctionType)TypeNameEmitter.Closed(DelegateShape.Of(call.Arguments[0].Type)!);
-        var completion = TaskResult.Of(call.Type) is null ? null : TaskResult.Of(function.ReturnType);
-        var result = ResultTypes.Of(completion is null ? call.Type : TaskResult.Of(call.Type))!;
+        if(call.CatchAdapter is not { } adapter || call.Arguments.Count == 0
+            || DelegateShape.Of(TypeNameEmitter.Closed(call.Arguments[0].Type)) is not { } function)
+        {
+            writer.Append(Unsupported(call, diagnostics));
+            return;
+        }
+
         var inputs = ClrCatchArguments.Prepare(call);
         var prepared = BodyEmitter.TemporaryName();
         var inputTypes = new List<IMistType> { function };
@@ -36,13 +40,11 @@ internal static class ClrCatchEmitter
         var signature = $"{preparedType}, {TypeNameEmitter.Emit(call.Type)}";
         var operation = inputTypes.Count == 1 ? prepared : $"{prepared}.Item1";
         var invocation = $"{operation}({string.Join(", ", arguments)})";
-        var returnsVoid = OptionalUnion.IsVoid(completion ?? function.ReturnType);
-        var resultName = TypeNameEmitter.Emit(result.Type);
 
         // Passing prepared values into the adapter leaves their evaluation outside its try, including for async adapters.
-        writer.Append($"((System.Func<{signature}>)({(completion is null ? "" : "async ")}({prepared}) =>");
+        writer.Append($"((System.Func<{signature}>)({(adapter.Awaits ? "async " : "")}({prepared}) =>");
         writer.AppendLine();
-        Adapter(writer, invocation, resultName, returnsVoid, completion is not null);
+        WriteAdapter(writer, invocation, adapter.Result, adapter.Awaits);
 
         writer.Append(inputs.Count == 1 ? "))(" : "))((");
         for(var i = 0; i < inputs.Count; i++)
@@ -58,14 +60,14 @@ internal static class ClrCatchEmitter
         writer.Append(inputs.Count == 1 ? ")" : "))");
     }
 
-    public static string Reference(FunctionReferenceExpression reference)
+    public static string Reference(FunctionReferenceExpression reference, DiagnosticBag diagnostics)
     {
-        var delegateType = (IFunctionType)TypeNameEmitter.Closed(reference.Type);
-        var operationType = (IFunctionType)TypeNameEmitter.Closed(delegateType.ParameterTypes[0]);
-        var completion = TaskResult.Of(delegateType.ReturnType) is null ? null : TaskResult.Of(operationType.ReturnType);
-        var result = ResultTypes.Of(completion is null ? delegateType.ReturnType : TaskResult.Of(delegateType.ReturnType)!)!;
-        var resultName = TypeNameEmitter.Emit(result.Type);
-        var returnsVoid = OptionalUnion.IsVoid(completion ?? operationType.ReturnType);
+        if(reference.CatchAdapter is not { } adapter
+            || TypeNameEmitter.Closed(reference.Type) is not IFunctionType { ParameterTypes.Count: > 0 } delegateType
+            || DelegateShape.Of(delegateType.ParameterTypes[0]) is null)
+        {
+            return Unsupported(reference, diagnostics);
+        }
 
         var operation = BodyEmitter.TemporaryName();
         var arguments = Enumerable.Range(0, delegateType.ParameterTypes.Count - 1).Select(_ => BodyEmitter.TemporaryName()).ToList();
@@ -73,16 +75,24 @@ internal static class ClrCatchEmitter
         var parameters = string.Join(", ", new[] { operation }.Concat(arguments));
 
         var writer = new CSharpWriter();
-        writer.Append($"(({TypeNameEmitter.Emit(reference.Type)})({(completion is null ? "" : "async ")}({parameters}) =>");
+        writer.Append($"(({TypeNameEmitter.Emit(reference.Type)})({(adapter.Awaits ? "async " : "")}({parameters}) =>");
         writer.AppendLine();
-        Adapter(writer, invocation, resultName, returnsVoid, completion is not null);
+        WriteAdapter(writer, invocation, adapter.Result, adapter.Awaits);
         writer.Append("))");
 
         return writer.ToString();
     }
 
-    private static void Adapter(CSharpWriter writer, string invocation, string resultName, bool returnsVoid, bool awaits)
+    private static string Unsupported(Expression expression, DiagnosticBag diagnostics)
     {
+        diagnostics.ReportAtNodeTyped(BackendDiagnostics.UnsupportedExpression, expression.Node, null);
+        return "/* unsupported: CLR Catch */";
+    }
+
+    private static void WriteAdapter(CSharpWriter writer, string invocation, ResultTypes result, bool awaits)
+    {
+        var resultName = TypeNameEmitter.Emit(result.Type);
+        var returnsVoid = OptionalUnion.IsVoid(TypeNameEmitter.Closed(result.Success));
         using(writer.Block())
         {
             writer.WriteLine("try");

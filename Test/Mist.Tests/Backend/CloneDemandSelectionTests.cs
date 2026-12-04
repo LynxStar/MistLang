@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -15,11 +16,12 @@ namespace Mist.Tests.Backend;
 public sealed class CloneDemandSelectionTests
 {
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
+    [InlineData(false, false, null)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, false)]
     public void ACloneReachesEachCoalesceAndSwitchLeafThroughCastsAndIdentity(
-        bool wrapCoalesce, bool wrapSwitch)
+        bool wrapCoalesce, bool wrapSwitch, bool? runs)
     {
         var model = new HandBuiltModel();
         var node = HandBuiltModel.Node();
@@ -58,12 +60,22 @@ public sealed class CloneDemandSelectionTests
         unit.Types.AddRange([common, left, firstArm, lastArm, unselected]);
         assembly.CompilationUnits.Add(unit);
 
-        using var demand = CloneDemand.Enter(model.Model);
+        using var demand = CloneDemand.Enter(model.Model, asked => ReferenceEquals(asked, copy) ? runs : null);
 
-        Assert.True(DerivedCloneEmitter.IsEmitted(left));
-        Assert.True(DerivedCloneEmitter.IsEmitted(firstArm));
-        Assert.True(DerivedCloneEmitter.IsEmitted(lastArm));
+        Assert.Equal(runs != false, DerivedCloneEmitter.IsEmitted(left));
+        Assert.Equal(runs != false, DerivedCloneEmitter.IsEmitted(firstArm));
+        Assert.Equal(runs != false, DerivedCloneEmitter.IsEmitted(lastArm));
         Assert.False(DerivedCloneEmitter.IsEmitted(unselected));
+        var diagnostics = new DiagnosticBag();
+        var emitted = BodyEmitter.Render(copy, diagnostics);
+        if(runs == false)
+        {
+            Assert.Equal(BodyEmitter.Render(source, diagnostics), emitted);
+        }
+        else
+        {
+            Assert.EndsWith(".Clone()", emitted, StringComparison.Ordinal);
+        }
 
         LocalReferenceExpression reference(string name, MistType type)
         {

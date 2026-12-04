@@ -73,12 +73,14 @@ internal static class StatementBinder
             context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.RefLocalNeedsInitializer, node, null, new NameValue(node.Name.Lexeme));
         }
 
+        var ownership = MemberTypeBuilder.ResolveOwnership(node.OwnershipSpecifier);
         var local = new LocalVariable(node.Name.Lexeme, resolution.Type)
         {
             IsFailed = resolution.IsFailed || isRef,
             IsRef = isRef,
             IsReadonly = IsReadonlyBinding(hasReadonlyModifier: false, node.OwnershipSpecifier),
-            WrittenOwnership = MemberTypeBuilder.ResolveOwnership(node.OwnershipSpecifier),
+            Ownership = ownership,
+            WrittenOwnership = ownership,
             DeclarationNode = node,
         };
 

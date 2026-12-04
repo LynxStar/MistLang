@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -74,6 +75,13 @@ internal sealed class AsyncPromotion
     public static bool EmitsAsync(Method method)
     {
         return method.Modifiers.IsAsync || IsPromoted(method);
+    }
+
+    public static bool TakesReceiver(Method function, IMistType? enclosing)
+    {
+        return enclosing is StructType
+            && function is { DeclaringType: null, DeclaringBlock: null, Modifiers.IsStatic: false }
+            && StructReceivers.Level(function) != ThisTier.None;
     }
 
     public static IDisposable Enter(ProgramModelClass programModel)

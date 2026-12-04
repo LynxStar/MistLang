@@ -11,7 +11,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-[Trait("Tier", "1")]
+[Trait("Tier", "2")]
 public sealed class ContextAnalyzerNativeFillTests
 {
     private readonly NativeSlotFragments f = new();
@@ -109,14 +109,56 @@ public sealed class ContextAnalyzerNativeFillTests
         Assert.Empty(ContextAnalyzer.NativeFillFindings(concrete, f.Built.Interner, signatures, judged));
     }
 
-    private Indexer Indexer(MemberType owner)
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void GetterOnlyInterfaceUsesOnlyTheFillersGetterSignature(bool indexer, bool getterReads)
+    {
+        var contract = new AbstractType("IReadable", "Probe", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        var concrete = f.Source("Readable", null);
+        concrete.BaseAbstractTypes.Add(contract);
+        var reader = f.Member(concrete, "ReadTicket", f.Void);
+        SlotMember filler;
+
+        if(indexer)
+        {
+            contract.IndexersList.Add(Indexer(contract, settable: false));
+            var implemented = Indexer(concrete);
+            concrete.IndexersList.Add(implemented);
+            filler = new SlotMember(implemented);
+        }
+        else
+        {
+            _ = f.MemberProperty(contract, "Count", f.Int, settable: false);
+            filler = new SlotMember(f.MemberProperty(concrete, "Count", f.Int, settable: true));
+        }
+
+        var getter = new Dictionary<object, MemberSignature>();
+        var setter = new Dictionary<object, MemberSignature>();
+        (getterReads ? getter : setter).Add(filler.Member, Reads(reader));
+        var signatures = new Lazy<Signatures>(() => new Signatures(new Dictionary<object, MemberSignature>(), getter, setter));
+        var findings = ContextAnalyzer.NativeFillFindings(concrete, f.Built.Interner, signatures, []).ToList();
+
+        if(getterReads)
+        {
+            AssertNames(Assert.Single(findings), filler.DeclarationNode, filler.Name, filler.Name, reader.Name);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+    }
+
+    private Indexer Indexer(MemberType owner, bool settable = true)
     {
         return new Indexer(f.Text, [new Parameter("i", f.Int)], DeclarationFragments.Public)
         {
             DeclaringType = owner,
             DeclarationNode = HandBuiltModel.Node(30),
             Getter = new PropertyAccessor(),
-            Setter = new PropertyAccessor(),
+            Setter = settable ? new PropertyAccessor() : null,
         };
     }
 

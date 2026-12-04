@@ -301,15 +301,16 @@ public sealed class ExchangeRefusalTests
     [Fact]
     public void ASwapReadsBothOperandsButATakeOnlyWritesItsReceiver()
     {
+        var optional = new UnionType([owner, Void]);
         var unassigned = new LocalVariable("u", h.Int);
-        var receiver = new LocalVariable("t", Optional);
+        var receiver = new LocalVariable("t", optional);
         var swapped = HandBuiltModel.Block(
             new LocalDeclarationStatement(unassigned, null),
             HandBuiltRefinements.Give(HandBuiltRefinements.Local(h.Int, "x"), h.Literal(1L)),
             HandBuiltRefinements.Evaluate(new SwapExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(unassigned), HandBuiltRefinements.Local(h.Int, "x"), Void)));
         var taken = HandBuiltModel.Block(
             new LocalDeclarationStatement(receiver, null),
-            Take(HandBuiltRefinements.Read(receiver), HandBuiltRefinements.Local(Optional, "source")));
+            Take(HandBuiltRefinements.Read(receiver), HandBuiltRefinements.Local(optional, "source")));
 
         Assert.Equal("MIST0220", Assert.Single(h.Built.Analyze(new DefiniteAssignmentAnalyzer(), swapped)).Number.Value);
         Assert.Empty(h.Built.Analyze(new DefiniteAssignmentAnalyzer(), taken));
@@ -329,9 +330,10 @@ public sealed class ExchangeRefusalTests
     [Fact]
     public void AReadonlyLocalIsNotTakenFrom()
     {
-        var fixedLocal = new LocalVariable("r", Optional) { IsReadonly = true };
+        var optional = new UnionType([owner, Void]);
+        var fixedLocal = new LocalVariable("r", optional) { IsReadonly = true };
 
-        var taken = Assert.Single(h.Built.Analyze(new PositionAnalyzer(), HandBuiltModel.Block(Take(HandBuiltRefinements.Local(Optional, "t"), HandBuiltRefinements.Read(fixedLocal)))));
+        var taken = Assert.Single(h.Built.Analyze(new PositionAnalyzer(), HandBuiltModel.Block(Take(HandBuiltRefinements.Local(optional, "t"), HandBuiltRefinements.Read(fixedLocal)))));
 
         Assert.Equal("MIST0207", taken.Number.Value);
         Assert.Contains("taken from", taken.Message, StringComparison.Ordinal);

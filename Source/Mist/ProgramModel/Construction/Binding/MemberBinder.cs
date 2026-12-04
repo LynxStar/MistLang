@@ -94,22 +94,30 @@ internal static class MemberBinder
 
     private static void BindInitializers(MemberType memberType, BuilderContext context)
     {
+        var instance = (memberType as ConcreteType)?.InstanceInitializers;
         if(memberType is ConcreteType concreteType)
         {
             foreach(var field in concreteType.FieldsList)
             {
+                var scope = field.Modifiers.IsStatic ? field.Scope : instance;
                 field.Initializer = AtSlot(
-                    OwnedProvenance.IsOwned(field), BodyBinder.BindInitializer(field.Initializer, field.Type, field.Scope ?? memberType.Scope, context), context);
+                    OwnedProvenance.IsOwned(field), BodyBinder.BindInitializer(field.Initializer, field.Type, scope ?? memberType.Scope, context), context);
                 context.StorageWrites.MarkComplete(field);
             }
 
             BindDefaultBlock(concreteType, context);
+
+            if(concreteType.DeclarationNode is { } node && Defaultability.StatesAZero(concreteType))
+            {
+                BodyBinder.RecordImplicitBase(concreteType, node, concreteType.DefaultInitializers, context, usesDefault: true);
+            }
         }
 
         foreach(var property in memberType.PropertiesList)
         {
+            var scope = property.Modifiers.IsStatic ? property.Scope : instance ?? property.Scope;
             property.Initializer = AtSlot(
-                OwnedProvenance.IsOwned(property), BodyBinder.BindInitializer(property.Initializer, property.Type, property.Scope ?? memberType.Scope, context), context);
+                OwnedProvenance.IsOwned(property), BodyBinder.BindInitializer(property.Initializer, property.Type, scope ?? memberType.Scope, context), context);
         }
     }
 
@@ -158,7 +166,7 @@ internal static class MemberBinder
     {
         if(declaring.FieldsList.Find(f => f.Name == entry.FieldName) is { } field)
         {
-            entry.Value = AtSlot(OwnedProvenance.IsOwned(field), BodyBinder.BindInitializer(entry.Value, field.Type, enclosing.Scope, context), context)!;
+            entry.Value = AtSlot(OwnedProvenance.IsOwned(field), BodyBinder.BindInitializer(entry.Value, field.Type, enclosing.DefaultInitializers, context), context)!;
         }
     }
 

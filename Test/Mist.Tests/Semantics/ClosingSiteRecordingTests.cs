@@ -6,9 +6,13 @@ using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Scaffolding;
 using Mist.ProgramModel.Construction.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
@@ -279,6 +283,173 @@ public sealed class ClosingSiteRecordingTests
         Assert.Same(constructor.Scope, closing.Target);
         Assert.Same(node, closing.Node);
         Assert.Same(f.Built.Type("Int32"), closing.Substitution.Bindings[parameter]);
+    }
+
+    [Theory]
+    [InlineData("implicit", false)]
+    [InlineData("explicit", false)]
+    [InlineData("default", false)]
+    [InlineData("implicit", true)]
+    [InlineData("explicit", true)]
+    [InlineData("default", true)]
+    public void AConstructionClosesTheScopeContainingItsInitializerDependencies(string construction, bool defaultBlock)
+    {
+        var f = new BindingFragments();
+        var cell = HandBuiltModel.Class("Cell<>");
+        var owner = new ClassType("Outer<>", "Probe", f.Types, null, null);
+        var parameter = DeclarationFragments.Parameter(owner, owner.Scope, "T");
+        _ = DeclarationFragments.Parameter(cell, cell.Scope, "V");
+        f.Register(cell);
+        f.Register(owner);
+        var initialization = BindingFragments.At<ObjectCreationExpressionPrimaryNode>();
+        initialization.Type = BindingFragments.Name("Cell");
+        initialization.TypeArgs = BindingFragments.TypeArguments("T");
+        var slot = f.Built.Interner.GetOrCreateConstructedType(cell, [parameter]);
+        var value = new UnresolvedExpression(BindingFragments.Expression(initialization));
+        owner.FieldsList.Add(new Field("Value", slot, OwnershipKind.Unrestricted, default)
+        {
+            DeclaringType = owner,
+            Scope = new MemberScope(owner.Scope),
+            Initializer = defaultBlock ? null : value,
+        });
+
+        if(defaultBlock)
+        {
+            owner.DefaultBlock = new DefaultBlock([new DefaultValueEntry("Value", value)], new DefaultBlockDeclarationNode());
+        }
+
+        MemberBinder.BindAll([owner], f.Builder);
+
+        if(construction == "explicit")
+        {
+            owner.ConstructorsList.Add(new Constructor("Outer", owner, [], DeclarationFragments.Public)
+            {
+                DeclaringType = owner,
+                Scope = new MethodScope(owner.Scope),
+            });
+        }
+
+        PrimaryNode node;
+        if(construction == "default")
+        {
+            var expression = BindingFragments.At<DefaultExpressionPrimaryNode>();
+            expression.Type = new TypeReferenceNode
+            {
+                First = new NamedSingleTypeRefSingleTypeRefNode { Name = BindingFragments.Name("Outer"), TypeArgs = BindingFragments.TypeArguments("Int32") },
+            };
+            _ = Assert.IsType<DefaultExpression>(f.Bind(expression));
+            node = expression;
+        }
+        else
+        {
+            var expression = BindingFragments.At<ObjectCreationExpressionPrimaryNode>();
+            expression.Type = BindingFragments.Name("Outer");
+            expression.TypeArgs = BindingFragments.TypeArguments("Int32");
+            _ = Assert.IsType<NewExpression>(f.Bind(expression));
+            node = expression;
+        }
+
+        var registry = f.Built.Model.ConstructorConstraintClosures;
+        var use = Assert.Single(registry.TypeClosings, closing => ReferenceEquals(closing.Definition, cell));
+        var scope = defaultBlock ? owner.DefaultInitializers : owner.InstanceInitializers;
+        Assert.Same(scope, use.BoundIn!.Parent);
+        Assert.Same(parameter, Assert.Single(use.Arguments));
+        var initializers = registry.MemberClosings.Where(closure => ReferenceEquals(closure.Target, scope));
+        if(defaultBlock && construction == "explicit")
+        {
+            Assert.Empty(initializers);
+            return;
+        }
+
+        var closing = Assert.Single(initializers);
+        Assert.Same(node, closing.Node);
+        Assert.Same(f.Built.Type("Int32"), closing.Substitution.Bindings[parameter]);
+    }
+
+    [Fact]
+    public void AListPatternRecordsItsCountIndexerAndSliceClosingsOnce()
+    {
+        var f = new BindingFragments();
+        f.Register(f.Built.Type("Range"));
+        var owner = HandBuiltModel.Class("Sequence<>");
+        var slot = DeclarationFragments.Parameter(owner, owner.Scope, "T");
+        var integer = f.Built.Type("Int32");
+        var receiver = f.Built.Interner.GetOrCreateConstructedType(owner, [integer]);
+        var count = new Property("Count", integer, DeclarationFragments.Public)
+        {
+            Scope = new MemberScope(owner.Scope),
+            DeclaringType = owner,
+            Getter = new PropertyAccessor { IsAuto = true },
+        };
+        var indexer = new Indexer(slot, [new Parameter("index", integer)], DeclarationFragments.Public)
+        {
+            Scope = new MemberScope(owner.Scope),
+            DeclaringType = owner,
+            Getter = new PropertyAccessor { IsAuto = true },
+        };
+        owner.PropertiesList.Add(count);
+        owner.IndexersList.Add(indexer);
+        var slice = DeclarationFragments.Method(owner, "Slice", receiver);
+        slice.ParametersList.AddRange([new Parameter("start", integer), new Parameter("length", integer)]);
+        var node = BindingFragments.At<ListPatternPrimaryPatternNode>();
+        var sliceNode = BindingFragments.At<SliceElementListPatternElementNode>();
+        sliceNode.Subpattern = Pattern(BindingFragments.At<DiscardPatternPrimaryPatternNode>());
+        node.Elements = new ListPatternElementListNode
+        {
+            ListPatternElement = new PatternElementListPatternElementNode { Pattern = Pattern(BindingFragments.At<DiscardPatternPrimaryPatternNode>()) },
+            ListPatternElements = [sliceNode],
+        };
+
+        var bound = Assert.IsType<ListPattern>(PatternBinder.Bind(Pattern(node), receiver, f.Binding, f.Builder));
+
+        Assert.False(bound.IsFailed);
+        var closings = f.Built.Model.ConstructorConstraintClosures.MemberClosings;
+        Assert.Equal(3, closings.Count);
+        Assert.Same(node, Assert.Single(closings, closing => ReferenceEquals(closing.Target, count.Scope)).Node);
+        Assert.Same(node, Assert.Single(closings, closing => ReferenceEquals(closing.Target, indexer.Scope)).Node);
+        Assert.Same(sliceNode, Assert.Single(closings, closing => ReferenceEquals(closing.Target, slice.Scope)).Node);
+        Assert.All(closings, closing => Assert.Same(integer, closing.Substitution.Bindings[slot]));
+    }
+
+    [Fact]
+    public void AnImplicitBaseChainRecordsTheSelectedConstructorsClosing()
+    {
+        var f = new BindingFragments();
+        var parent = HandBuiltModel.Class("Parent<>");
+        var slot = DeclarationFragments.Parameter(parent, parent.Scope, "T");
+        var selected = new Constructor("Parent", parent, [], DeclarationFragments.Public)
+        {
+            DeclaringType = parent,
+            Scope = new MethodScope(parent.Scope),
+        };
+        parent.ConstructorsList.Add(selected);
+        var child = HandBuiltModel.Class("Child");
+        var argument = f.Built.Type("Int32");
+        child.BaseType = f.Built.Interner.GetOrCreateConstructedType(parent, [argument]);
+        var node = BindingFragments.At<BlockNode>();
+        node.Statements = [];
+        var constructor = new Constructor("Child", child, [], DeclarationFragments.Public)
+        {
+            DeclaringType = child,
+            Scope = new MethodScope(child.Scope),
+            Body = new Block(node),
+        };
+
+        BodyBinder.BindDelegate(constructor, f.Builder);
+
+        var closing = Assert.Single(f.Built.Model.ConstructorConstraintClosures.MemberClosings);
+        Assert.Same(selected.Scope, closing.Target);
+        Assert.Same(constructor.Scope, closing.BoundIn!.Parent);
+        Assert.Same(node, closing.Node);
+        Assert.Same(argument, closing.Substitution.Bindings[slot]);
+    }
+
+    private static PatternNode Pattern(PrimaryPatternNode primary)
+    {
+        return new PatternNode
+        {
+            OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } } },
+        };
     }
 
     [Theory]

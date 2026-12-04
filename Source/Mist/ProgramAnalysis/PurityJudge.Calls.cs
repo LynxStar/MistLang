@@ -140,7 +140,7 @@ internal static partial class PurityJudge
 
         return declaring is null
             ? null
-            : ImplicitChains.CalledWithNothing(
+            : ImplicitConstructorSelection.CalledWithNothing(
                 declaring.ConstructorsList.FindAll(candidate => !candidate.Modifiers.IsStatic && !ReferenceEquals(candidate, constructor)),
                 declaring);
     }

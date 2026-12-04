@@ -20,7 +20,13 @@ internal abstract class ConcreteType : MemberType, IConcreteType
         TypeDeclarationNode? declarationNode)
         : base(name, namespaceName, parentScope, declaringType, declarationNode)
     {
+        InstanceInitializers = new InitializerScope(Scope);
+        DefaultInitializers = new InitializerScope(Scope);
     }
+
+    internal InitializerScope InstanceInitializers { get; }
+
+    internal InitializerScope DefaultInitializers { get; }
 
     public bool IsSealed => Modifiers.IsSealed;
 

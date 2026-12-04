@@ -167,6 +167,25 @@ internal sealed class ConstraintClosureRegistry
         }
     }
 
+    public void RecordDefaultConstruction(ConcreteType type, TypeSubstitution substitution, SyntaxNode node, Scope boundIn)
+    {
+        RecordInstanceInitializers(type, substitution, node, boundIn);
+
+        if(type.DefaultBlock is not null || type.BaseType is not null)
+        {
+            RecordMember(type.DefaultInitializers, substitution, node, boundIn);
+        }
+    }
+
+    public void RecordInstanceInitializers(ConcreteType type, TypeSubstitution substitution, SyntaxNode node, Scope boundIn)
+    {
+        if(type.FieldsList.Exists(field => !field.Modifiers.IsStatic && field.Initializer is not null)
+            || type.PropertiesList.Exists(property => !property.Modifiers.IsStatic && property.Initializer is not null))
+        {
+            RecordMember(type.InstanceInitializers, substitution, node, boundIn);
+        }
+    }
+
     public void RecordMember(Scope? target, TypeSubstitution substitution, SyntaxNode node, Scope? boundIn, bool hasAdaptedStorage = false)
     {
         if(target is null)

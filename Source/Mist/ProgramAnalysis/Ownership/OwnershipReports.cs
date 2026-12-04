@@ -442,7 +442,7 @@ internal static class OwnershipReports
         var kind = (row.RefOperand, row.Holder) switch
         {
             (RefOperandKind.Binding, Holder.Owner) => "owned binding",
-            (RefOperandKind.Field, Holder.Owner or Holder.Dropping) => "owned field",
+            (RefOperandKind.OwningField, _) => "owned field",
             _ => null,
         };
 

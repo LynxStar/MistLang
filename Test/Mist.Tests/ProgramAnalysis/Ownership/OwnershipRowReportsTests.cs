@@ -260,6 +260,21 @@ public sealed class OwnershipRowReportsTests
         Assert.Equal(["owned binding", "engine", "p"], Args(found));
     }
 
+    [Fact]
+    public void AnOwningFieldOfABorrowedReceiverPassedByBareRefNamesTheFieldAndParameter()
+    {
+        var holder = r.Local("holder", Holder.Borrowed);
+        var at = OwnedSlotFragments.Access(Ref(holder), r.Inner);
+        var row = new RowRefusal(RowReason.PassedByRef, at, new Parameter("target", r.Inner.Type),
+            ValueName: "holder.Inner", Holder: Holder.Borrowed, RefOperand: RefOperandKind.OwningField);
+
+        var found = Single(row, r.View());
+
+        Assert.Equal("MIST0509", found.Descriptor.Number.Value);
+        Assert.Same(at.Node, found.At);
+        Assert.Equal(["owned field", "holder.Inner", "target"], Args(found));
+    }
+
     [Theory]
     [InlineData(false, "the frozen lease 'lease'")]
     [InlineData(true, "the slot borrow 'lease'")]

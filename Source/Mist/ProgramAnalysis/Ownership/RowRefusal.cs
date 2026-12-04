@@ -51,5 +51,5 @@ internal enum RefOperandKind
 
     Receiver,
 
-    Field,
+    OwningField,
 }

@@ -126,6 +126,31 @@ public sealed class UsesTableCallRowsTests
     }
 
     [Fact]
+    public void ABareRefusalReportsTheOwningFieldEvenWhenItsReceiverIsBorrowed()
+    {
+        var holder = u.Local("holder", u.Gauge, Holder.Borrowed);
+        var value = OwnedSlotFragments.Access(UsesFragments.Ref(holder), u.Inner);
+        var open = new TypeParameter("T", 0, new Scope(null), null);
+        var parameter = new Parameter("target", open, LendFragments.Tier("ref"));
+        var pin = u.Method(null, "ClrPin", u.F.Int32, ThisTier.None, Foreign, parameter);
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), pin),
+            [value], u.F.Int32, pin, [value.Type])
+        {
+            WrittenRef = [true],
+        };
+        var row = Assert.Single(u.At(call).SelectMany(made => made.Refused));
+
+        Assert.Equal(RowReason.PassedByRef, row.Reason);
+        Assert.Equal(Holder.Borrowed, row.Holder);
+
+        var found = ReportFragments.Single(row, u.View(call));
+
+        Assert.Equal("MIST0509", found.Descriptor.Number.Value);
+        Assert.Same(value.Node, found.At);
+        Assert.Equal(["owned field", "holder.Inner", "target"], ReportFragments.Args(found));
+    }
+
+    [Fact]
     public void ASlotBorrowOfATemporaryOrOfThisNamesNoOwningSlot()
     {
         var engines = u.Static("Swap", u.F.Int32, UsesFragments.Taking("borrowed ref", u.F.Engine));

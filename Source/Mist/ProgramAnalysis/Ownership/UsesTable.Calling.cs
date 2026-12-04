@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -270,7 +271,13 @@ internal static partial class UsesTable
                 {
                     LocalReferenceExpression => RefOperandKind.Binding,
                     ThisExpression => RefOperandKind.Receiver,
-                    FieldReferenceExpression or BackingFieldReferenceExpression or MemberAccessExpression { Member: FieldResult } => RefOperandKind.Field,
+                    FieldReferenceExpression { Field: var field } when OwnedSlots.IsOwned(field.StorageSource ?? field, field.DeclaringType, view.Clones)
+                        => RefOperandKind.OwningField,
+                    MemberAccessExpression { Member: FieldResult { Field: var field } } access
+                        when OwnedSlots.IsOwned(field.StorageSource ?? field, access.BoundReceiverType ?? access.Receiver.Type, view.Clones)
+                        => RefOperandKind.OwningField,
+                    BackingFieldReferenceExpression { Property: { Modifiers.IsStatic: false, DeclaringType: var declaring } } when OwnedDeclarations.IsOwned(declaring)
+                        => RefOperandKind.OwningField,
                     _ => RefOperandKind.Other,
                 };
 

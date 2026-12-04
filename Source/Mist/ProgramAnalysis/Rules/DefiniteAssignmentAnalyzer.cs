@@ -226,6 +226,19 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                         new NameValue(field.Name), new NameValue(constructor!.Name));
                 }
             }
+
+            if(LocalFunctionReads.Entered(call) is not { Body: { } body } function)
+            {
+                return;
+            }
+
+            var unassigned = BodyWalker.DescendantsAndSelf(body).SelectMany(SlotBorrowArguments.Of)
+                .Select(site => Storage(SlotBorrowArguments.Location(site.Argument))).OfType<Field>()
+                .FirstOrDefault(field => storage.Contains(field) && !state.Contains(field));
+            if(unassigned is not null)
+            {
+                context.Report(ProgramAnalysisDiagnostics.LocalFunctionReadsUnassigned, call.Node, [call], new NameValue(function.Name), new NameValue(unassigned.Name));
+            }
         }
 
         private void JudgeExchanged(ImmutableHashSet<object> state, Expression exchanged)

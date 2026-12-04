@@ -192,12 +192,38 @@ public sealed class AssignabilitySiteTests
                 throw new ArgumentOutOfRangeException(nameof(site));
         }
 
-        var diagnostic = Assert.Single(input.Analyze(new AssignabilityAnalyzer(), root, declarations));
+        var findings = input.Analyze(new AssignabilityAnalyzer(), root, declarations);
+        var diagnostic = Assert.Single(findings, finding => finding.Number.Value == "MIST0157");
 
-        Assert.Equal("MIST0157", diagnostic.Number.Value);
+        Assert.Equal(site == "slot-borrow-argument" ? ["MIST0157", "MIST0577"] : ["MIST0157"], findings.Select(finding => finding.Number.Value).Order());
         Assert.Equal("hand-built.mist", diagnostic.Location.Path);
         Assert.Equal(1, diagnostic.Position().Start.Line);
         Assert.Equal(38, diagnostic.Position().Start.Column);
+    }
+
+    [Theory]
+    [InlineData("wider", true)]
+    [InlineData("narrower", true)]
+    [InlineData("identical", false)]
+    public void ASlotBorrowLendsOnlyALocationDeclaredWithExactlyItsParameterType(string location, bool refused)
+    {
+        var h = new HandBuiltRefinements();
+        var wide = h.Int;
+        IMistType positive = h.Refine(wide, ComparisonKind.GreaterThan, 0L, "Positive");
+        var (declared, parameterType) = location switch
+        {
+            "wider" => (wide, positive),
+            "narrower" => (positive, wide),
+            _ => (positive, positive),
+        };
+        var lent = HandBuiltRefinements.Local(declared, "count", 20);
+        var modifier = new ParameterModifier(false, true, OwnershipKind.Borrowed, ByRefDirection.Ref);
+        var lend = new Method("Lend", h.Int, [new Parameter("slot", parameterType, modifier)], new MemberModifiers { IsStatic = true });
+        var call = new InvocationExpression(HandBuiltModel.Node(), h.Literal(0L), [lent], h.Int, lend, [parameterType]) { WrittenRef = [true] };
+
+        var findings = h.Built.Analyze(new AssignabilityAnalyzer(), HandBuiltRefinements.Evaluate(call));
+
+        Assert.Equal(refused ? [("MIST0577", 21)] : [], findings.Select(finding => (finding.Number.Value, finding.Position().Start.Column)));
     }
 
     [Fact]

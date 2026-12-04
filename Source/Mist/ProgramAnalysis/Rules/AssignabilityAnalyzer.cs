@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -71,6 +72,31 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
                 Check(context, target);
             }
         }
+
+        foreach(var site in SlotBorrowArguments.All(context))
+        {
+            var location = SlotBorrowArguments.Location(site.Argument);
+            if(site.ParameterType is { } parameterType && SlotBorrowArguments.DeclaredType(location) is var declared
+                && SlotBorrowArguments.TypeDiffers(declared, parameterType))
+            {
+                context.Report(
+                    ProgramAnalysisDiagnostics.SlotBorrowTypeDiffers, site.Argument.Node, [site.Argument],
+                    new NameValue(Spelled(location) ?? "the argument"), DiagnosticSnapshot.Type(declared),
+                    new NameValue(site.Parameter.Name), DiagnosticSnapshot.Type(parameterType));
+            }
+        }
+    }
+
+    private static string? Spelled(Expression location)
+    {
+        return Operands.Unwrapped(location) switch
+        {
+            LocalReferenceExpression { Local: var local } => local.Name,
+            ThisExpression => "this",
+            FieldReferenceExpression { Field: var field } => field.Name,
+            MemberAccessExpression { Member: FieldResult { Field: var field } } access => Spelled(access.Receiver) is { } holder ? $"{holder}.{field.Name}" : field.Name,
+            _ => null,
+        };
     }
 
     private static void Check(AnalysisContext context, ValueTarget target)

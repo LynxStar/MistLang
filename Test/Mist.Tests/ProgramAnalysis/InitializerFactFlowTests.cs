@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -20,6 +21,8 @@ public sealed class InitializerFactFlowTests
     [InlineData("auto setter", false)]
     [InlineData("Add", true)]
     [InlineData("readonly Add", false)]
+    [InlineData("readonly Add by ref", true)]
+    [InlineData("abstract auto setter", true)]
     public void AnInitializerEntryForgetsOnlyFieldsItsCallMayWrite(string entryKind, bool writes)
     {
         var owner = HandBuiltModel.Class("Owner");
@@ -35,8 +38,10 @@ public sealed class InitializerFactFlowTests
         {
             "setter" => NamedEntries(box, restore, new PropertyAccessor { Body = overwrite }),
             "auto setter" => NamedEntries(box, restore, new PropertyAccessor { IsAuto = true }),
+            "abstract auto setter" => NamedEntries(box, restore, new PropertyAccessor { IsAuto = true }, new AbstractType("IBox", "Probe", new Scope(null), null, null)),
             "Add" => [AddEntry(box, restore, overwrite, DeclarationFragments.Public)],
             "readonly Add" => [AddEntry(box, restore, null, DeclarationFragments.Public with { IsReadonly = true })],
+            "readonly Add by ref" => [AddEntry(box, restore, null, DeclarationFragments.Public with { IsReadonly = true }, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref))],
             _ => throw new InvalidOperationException(entryKind),
         };
 
@@ -80,11 +85,11 @@ public sealed class InitializerFactFlowTests
         Assert.Equal(41, finding.Position().Start.Column);
     }
 
-    private IReadOnlyList<ObjectInitializerAssignment> NamedEntries(ClassType box, Expression value, PropertyAccessor accessor)
+    private IReadOnlyList<ObjectInitializerAssignment> NamedEntries(ClassType box, Expression value, PropertyAccessor accessor, MemberType? declaring = null)
     {
         var field = new Field("Item", h.Int, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = box };
         box.FieldsList.Add(field);
-        var property = new Property("ChangesCount", h.Int, DeclarationFragments.Public) { DeclaringType = box, Setter = accessor };
+        var property = new Property("ChangesCount", h.Int, DeclarationFragments.Public) { DeclaringType = declaring ?? box, Setter = accessor };
         box.PropertiesList.Add(property);
 
         return
@@ -94,9 +99,9 @@ public sealed class InitializerFactFlowTests
         ];
     }
 
-    private ObjectInitializerAssignment AddEntry(ClassType box, Expression value, Block? body, MemberModifiers modifiers)
+    private ObjectInitializerAssignment AddEntry(ClassType box, Expression value, Block? body, MemberModifiers modifiers, ParameterModifier passing = default)
     {
-        var add = new Method("Add", h.Built.Type("Void"), [new Parameter("item", h.Int)], modifiers)
+        var add = new Method("Add", h.Built.Type("Void"), [new Parameter("item", h.Int, passing)], modifiers)
         {
             DeclaringType = box,
             Body = body,

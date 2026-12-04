@@ -232,6 +232,42 @@ public sealed class ConstructorStorageAssignmentTests
         Assert.Equal(assigned ? [] : [("MIST0222", 21)], findings.Select(finding => (finding.Number.Value, finding.Position().Start.Column)));
     }
 
+    [Theory]
+    [InlineData("field", false)]
+    [InlineData("field", true)]
+    [InlineData("this-field", false)]
+    [InlineData("this-field", true)]
+    public void AConstructorMustAssignAFieldBeforeCallingALocalFunctionThatLendsItsSlot(string spelling, bool assigned)
+    {
+        var owner = HandBuiltModel.Class("Holder");
+        var need = NonDefaultable();
+        need.Modifiers = need.Modifiers with { IsOwned = true };
+        var field = new Field("Item", need, OwnershipKind.Owned, Public) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
+
+        Expression location = spelling == "field"
+            ? new FieldReferenceExpression(HandBuiltModel.Node(20), field)
+            : new MemberAccessExpression(HandBuiltModel.Node(20), new ThisExpression(HandBuiltModel.Node(), owner), field.Name, need, member: new FieldResult(field, owner, []));
+        var modifier = new ParameterModifier(false, true, OwnershipKind.Borrowed, ByRefDirection.Ref);
+        var callee = new Method("Lend", need, [new Parameter("slot", need, modifier)], Public with { IsStatic = true });
+        var lend = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), callee), [location], need, callee, [need])
+        {
+            WrittenRef = [true],
+        };
+        var voidType = model.Type("Void");
+        var peek = new Method("peek", voidType, [], default) { Body = HandBuiltModel.Block(new ExpressionStatement(lend)) };
+        var call = new ExpressionStatement(new InvocationExpression(HandBuiltModel.Node(50), new MethodReferenceExpression(HandBuiltModel.Node(), peek), [], voidType, peek, []));
+        var store = Write(new FieldReferenceExpression(HandBuiltModel.Node(), field));
+        var body = assigned
+            ? HandBuiltModel.Block(new LocalFunctionStatement(peek, []), store, call)
+            : HandBuiltModel.Block(new LocalFunctionStatement(peek, []), call, store);
+        var constructor = Declare(owner, body);
+
+        var findings = model.Analyze(new DefiniteAssignmentAnalyzer(), body, [owner], owner, constructor);
+
+        Assert.Equal(assigned ? [] : [("MIST0221", 51)], findings.Select(finding => (finding.Number.Value, finding.Position().Start.Column)));
+    }
+
     [Fact]
     public void DefaultBlockEntry_DoesNotAllowReadingTheFieldBeforeConstructorAssignment()
     {

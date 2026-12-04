@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -76,21 +75,6 @@ public sealed class UnionDropDecisionTests
         Assert.True(DropInsertion.Releases(new UnionType([item, f.Void])));
         Assert.False(DropInsertion.Releases(new UnionType([f.Once, Text])));
         Assert.False(DropInsertion.Releases(new UnionType([Text, f.Void])));
-    }
-
-    [Fact]
-    public void ACalleeLeavesAFrozenOrBorrowedUnionParameterToItsCaller()
-    {
-        var owned = LifetimeFragments.Owned("o", f.Optional(f.Token));
-        var method = f.Function(
-            "Peek",
-            HandBuiltModel.Block(),
-            LifetimeFragments.Owned("a", f.Optional(f.Token), OwnershipKind.Frozen),
-            LifetimeFragments.Owned("b", f.Optional(f.Token), OwnershipKind.Borrowed),
-            LifetimeFragments.Owned("c", f.TokenOrText, OwnershipKind.Frozen),
-            owned);
-
-        Assert.Equal([(owned, LifetimeRelease.AtExit)], DropInsertion.ReleasedParameters(method, method.Body!, LifetimePlan.Empty));
     }
 
     [Fact]

@@ -50,7 +50,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
     public static bool IsTracked(IMistType type)
     {
-        if(ResultTransfers.Payloads(type) is { Count: > 0 } payloads)
+        if(Members(type) is { Count: > 0 } payloads)
         {
             return payloads.Any(IsTracked);
         }
@@ -62,13 +62,18 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
     public static bool IsScoped(IMistType type)
     {
-        if(ResultTransfers.Payloads(type) is { Count: > 0 } payloads)
+        if(Members(type) is { Count: > 0 } payloads)
         {
             return !payloads.Any(IsTracked) && payloads.Any(IsScoped);
         }
 
         return PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Affine }
             && PurityJudge.Drops(type, awaitable: false).Any();
+    }
+
+    private static IReadOnlyList<IMistType>? Members(IMistType type)
+    {
+        return ResultTransfers.Payloads(type) is { Count: > 0 } payloads ? payloads : UnionMembers.Of(type);
     }
 
     public static LifetimePlan Plan(object root, Method? method = null, ConcreteType? holder = null, FlowGraph? graph = null, LocalTiers? tiers = null)

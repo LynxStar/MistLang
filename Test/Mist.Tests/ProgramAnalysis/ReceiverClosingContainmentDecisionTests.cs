@@ -15,6 +15,39 @@ public sealed class ReceiverClosingContainmentDecisionTests
     [Theory]
     [InlineData(SubstructuralDiscipline.Relevant)]
     [InlineData(SubstructuralDiscipline.None)]
+    public void ConstructionChecksStorageReachedThroughAnInitializerCall(SubstructuralDiscipline discipline)
+    {
+        var cell = HandBuiltModel.Class("Cell<>");
+        var stored = DeclarationFragments.Parameter(cell, cell.Scope, "T");
+        cell.FieldsList.Add(new Field("Stored", stored, OwnershipKind.Unrestricted, default) { DeclaringType = cell });
+        var outer = HandBuiltModel.Class("Outer<>");
+        var parameter = DeclarationFragments.Parameter(outer, outer.Scope, "T");
+        var make = DeclarationFragments.Method(outer, "Make", HandBuiltModel.Struct("Int32"));
+        var use = new TypeClosing(cell, [parameter], null, HandBuiltModel.Node(20), new BodyScope(make.Scope));
+        var argument = HandBuiltModel.Class("Resource");
+        argument.Modifiers = new MemberModifiers { Discipline = discipline };
+        var at = HandBuiltModel.Node(40);
+        var construction = new MemberClosing(outer.InstanceInitializers, TypeSubstitution.ForParameters([parameter], [argument]), at);
+        var call = new MemberClosing(make.Scope, TypeSubstitution.ForParameters([parameter], [parameter]), HandBuiltModel.Node(30),
+            new BodyScope(outer.InstanceInitializers));
+
+        var findings = ClosedContainment.FindViolations([use], new TypeInterner(), [construction, call]);
+
+        if(discipline == SubstructuralDiscipline.None)
+        {
+            Assert.Empty(findings);
+            return;
+        }
+
+        var (node, violation) = Assert.Single(findings);
+        Assert.Same(at, node);
+        Assert.Same(cell, violation.Container.Definition);
+        Assert.Equal("Stored", violation.Slot);
+    }
+
+    [Theory]
+    [InlineData(SubstructuralDiscipline.Relevant)]
+    [InlineData(SubstructuralDiscipline.None)]
     public void AReceiverClosingChecksTheStorageNamedByItsMember(SubstructuralDiscipline discipline)
     {
         var cell = HandBuiltModel.Class("Cell<>");

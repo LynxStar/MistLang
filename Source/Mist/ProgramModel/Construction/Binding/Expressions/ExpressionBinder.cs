@@ -134,8 +134,7 @@ internal static class ExpressionBinder
             TargetTypedNewExpressionNoArgsPrimaryNode initializerOnly => BindTargetTypedNew(
                 initializerOnly, null, initializerOnly.Initializer, ctx, context),
             FieldKeywordExpressionPrimaryNode fieldKeyword => BindFieldKeyword(fieldKeyword, ctx, context),
-            DefaultExpressionPrimaryNode named => new DefaultExpression(
-                named, context.Resolver.Resolve(named.Type, ctx.Scope)),
+            DefaultExpressionPrimaryNode named => BindDefault(named, context.Resolver.Resolve(named.Type, ctx.Scope), ctx, context),
             DefaultLiteralExpressionPrimaryNode bare => BindBareDefault(bare, ctx, context),
 
             TypeLiteralExpressionPrimaryNode typeLiteral => BindTypeLiteral(typeLiteral, ctx, context),
@@ -199,7 +198,18 @@ internal static class ExpressionBinder
             return new ErrorExpression(node);
         }
 
-        return new DefaultExpression(node, target);
+        return BindDefault(node, target, ctx, context);
+    }
+
+    private static DefaultExpression BindDefault(Storm.Runtime.SyntaxNode node, IMistType type, BindingContext ctx, BuilderContext context)
+    {
+        if(Defaultability.DeclarationOf(type) is { } definition)
+        {
+            context.ProgramModel.ConstructorConstraintClosures.RecordDefaultConstruction(
+                definition, TypeSubstitution.ForReceiver(type as ConstructedType), node, ctx.Scope);
+        }
+
+        return new DefaultExpression(node, type);
     }
 
     private static Expression BindFieldKeyword(FieldKeywordExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
@@ -433,9 +443,23 @@ internal static class ExpressionBinder
             ? arguments
             : ArgumentBinder.Settle(arguments, choice.Selected?.ParametersList, choice.Substitution, ctx, context);
 
-        if(choice is { Selected: { } constructor, FailureExpression: null })
+        if(choice.FailureExpression is null)
         {
-            context.ProgramModel.ConstructorConstraintClosures.RecordMember(constructor.Scope, choice.Substitution, node, ctx.Scope);
+            var registry = context.ProgramModel.ConstructorConstraintClosures;
+            registry.RecordMember(choice.Selected?.Scope, choice.Substitution, node, ctx.Scope);
+
+            if(node is not ThisChainConstructorChainNode && ConstructionTarget(type) is ConcreteType definition)
+            {
+                var substitution = TypeSubstitution.ForReceiver(type as ConstructedType);
+                if(choice.Selected is null)
+                {
+                    registry.RecordDefaultConstruction(definition, substitution, node, ctx.Scope);
+                }
+                else
+                {
+                    registry.RecordInstanceInitializers(definition, substitution, node, ctx.Scope);
+                }
+            }
         }
 
         return (settled, choice);

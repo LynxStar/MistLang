@@ -102,7 +102,7 @@ public sealed class UserSliceBindingTests
         var ranged = DeclareIndexer(both, f.Range, f.String);
 
         var sliced = Assert.IsType<IndexExpression>(f.Slice(both));
-        var counted = Indexability.CountedSliceOf(both, HandBuiltModel.Node(), f.Fragments.Builder);
+        var counted = Indexability.CountedSliceOf(both, Indexability.Count(both)!.Property, HandBuiltModel.Node(), f.Fragments.Scope, f.Fragments.Builder);
 
         Assert.Same(ranged, sliced.Indexer);
         Assert.Equal((f.String, new CountedSlice(length, ranged, null)), counted);

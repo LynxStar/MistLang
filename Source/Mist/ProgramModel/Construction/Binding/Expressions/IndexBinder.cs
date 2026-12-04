@@ -101,8 +101,9 @@ internal static class IndexBinder
 
         if(takesPosition && parameterTypes is [var position])
         {
-            if(Indexability.Count(receiver.Type) is { } count)
+            if(Indexability.Count(receiver.Type) is { Property: var count } found)
             {
+                Indexability.RecordCount(found, receiver.Type, node, ctx.Scope, context);
                 fromEnd = new CountedIndexer(selected, position, count);
             }
             else
@@ -129,9 +130,10 @@ internal static class IndexBinder
     private static Expression BindSlice(
         IndexSuffixPostfixSuffixNode node, Expression receiver, Expression index, BindingContext ctx, BuilderContext context)
     {
-        if(Indexability.Count(receiver.Type) is { } count
+        if(Indexability.Count(receiver.Type) is { Property: var count } found
             && Indexability.SelectSlice(receiver.Type, node, context) is { Selected: { } slice } choice)
         {
+            Indexability.RecordCount(found, receiver.Type, node, ctx.Scope, context);
             context.ProgramModel.ConstructorConstraintClosures.RecordMember(slice.Scope, choice.Substitution, node, ctx.Scope);
             context.ProgramModel.TaskDrops.RecordCall(ctx.EnclosingMethod, slice);
 

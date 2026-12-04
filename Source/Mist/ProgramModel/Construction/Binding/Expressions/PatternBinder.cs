@@ -400,7 +400,10 @@ internal static partial class PatternBinder
         BuilderContext context, bool scrutineeFailed)
     {
         var matched = OptionalLifting.NonVoidPortion(scrutineeType, context.ProgramModel.TypeInterner);
-        var elementType = Indexability.ElementType(matched, Indexability.Position(node, context), context);
+        var choice = Indexability.SelectPosition(matched, node, context);
+        var elementType = Indexability.ArrayElement(matched) ?? (choice is { Selected: { } selected }
+            ? Indexability.IndexerType(selected, choice.Substitution, context)
+            : ErrorType.Instance);
         var refused = elementType is ErrorType && matched is not ErrorType;
 
         if(refused)
@@ -411,17 +414,19 @@ internal static partial class PatternBinder
         CountedIndexer? reads = null;
         CountedSlice? slices = null;
         Indexer? indexer = null;
-        Property? count = null;
+        PropertyResult? count = null;
+        var written = Elements(node.Elements);
 
-        if(!refused
-            && Indexability.ArrayElement(matched) is null
-            && Indexability.Select(Indexability.Indexers(matched), matched, Indexability.Position(node, context), context)
-                is { Selected: { Modifiers.IsIntrinsic: false } selected } choice)
+        if(!refused && choice is { Selected: { Modifiers.IsIntrinsic: false } positionalIndexer })
         {
-            var position = choice.Substitution.Apply(selected.ParametersList[0].Type, context.ProgramModel.TypeInterner);
+            var position = choice.Substitution.Apply(positionalIndexer.ParametersList[0].Type, context.ProgramModel.TypeInterner);
 
-            indexer = selected;
+            indexer = positionalIndexer;
             count = Indexability.Count(matched);
+            if(written.Any(element => element is PatternElementListPatternElementNode))
+            {
+                context.ProgramModel.ConstructorConstraintClosures.RecordMember(indexer.Scope, choice.Substitution, node, ctx.Scope);
+            }
 
             if(count is null)
             {
@@ -429,14 +434,14 @@ internal static partial class PatternBinder
             }
             else if(!Indexability.IsIndex(position))
             {
-                reads = new CountedIndexer(selected, position, count);
+                reads = new CountedIndexer(positionalIndexer, position, count.Property);
             }
         }
 
         var elements = new List<ListPatternElement>();
         var sliceSeen = false;
 
-        foreach(var elementNode in Elements(node.Elements))
+        foreach(var elementNode in written)
         {
             if(elementNode is SliceElementListPatternElementNode slice)
             {
@@ -459,7 +464,8 @@ internal static partial class PatternBinder
 
                 if(sliceType is ErrorType && !refused && matched is not ErrorType)
                 {
-                    if(Indexability.CountedSliceOf(matched, node, context) is { } counted)
+                    count ??= Indexability.Count(matched);
+                    if(count is not null && Indexability.CountedSliceOf(matched, count.Property, slice, ctx.Scope, context) is { } counted)
                     {
                         (sliceType, slices) = counted;
                     }
@@ -496,12 +502,13 @@ internal static partial class PatternBinder
             return new ListPattern(node, elements, ErrorType.Instance) { IsFailed = true };
         }
 
+        Indexability.RecordCount(count, matched, node, ctx.Scope, context);
         return new ListPattern(node, elements, matched)
         {
             Reads = reads,
             Slice = slices,
             Indexer = indexer,
-            Count = count,
+            Count = count?.Property,
             IsFailed = scrutineeFailed || elements.Any(element => element.Subpattern?.IsFailed is true),
         };
     }

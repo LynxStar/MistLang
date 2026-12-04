@@ -37,7 +37,7 @@ internal sealed partial class ContextCalls
             switch(node)
             {
                 case WithBlockStatement scope:
-                    if(!LifetimeOwners.IsView(scope.Value))
+                    if(!LifetimeOwners.IsView(tiers, scope, root.Root))
                     {
                         Drop(scope.Value, frame);
                     }

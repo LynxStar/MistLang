@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -26,9 +27,12 @@ internal sealed partial class ContextCalls
     private readonly HashSet<object> unseen = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Method> local = new(ReferenceEqualityComparer.Instance);
     private readonly List<ContextSite> sites = [];
+    private readonly LocalTiers tiers;
 
-    public ContextCalls(AnalysisScope program, TypeInterner interner)
+    public ContextCalls(AnalysisScope program, TypeInterner interner, LocalTiers? tiers = null)
     {
+        this.tiers = tiers ?? LocalTiers.Current;
+
         foreach(var root in program.Bodies)
         {
             if(IsDefault(root))

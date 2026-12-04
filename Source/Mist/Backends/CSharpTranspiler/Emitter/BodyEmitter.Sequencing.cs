@@ -62,6 +62,15 @@ internal static partial class BodyEmitter
         writer.AppendLine();
     }
 
+    internal static void EmitSequencedLocation(Expression value, string lead, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        using var hoisted = EmitHoisted(UnitHoisting.Plan(value, location: true), writer, diagnostics);
+        writer.Write(lead);
+        EmitLocation(value, writer, diagnostics);
+        writer.Append(";");
+        writer.AppendLine();
+    }
+
     internal static bool NeedsStatements(Expression value, bool discarded)
     {
         return !UnitHoisting.Plan(value, discarded).IsEmpty;
@@ -92,9 +101,21 @@ internal static partial class BodyEmitter
                 continue;
             }
 
-            if(step.Kind is UnitHoisting.StepKind.Lower)
+            if(step.Kind == UnitHoisting.StepKind.SpillLocation)
             {
-                if(ConditionalLowering.Emit(step.Expression, step.Valued, writer, diagnostics) is { } result)
+                var location = TemporaryName();
+                writer.Write($"scoped ref {TypeNameEmitter.EmitInferable(step.Expression.Type)} {location} = ref ");
+                EmitLocation(step.Expression, writer, diagnostics);
+                writer.Append(";");
+                writer.AppendLine();
+                hoisting.Bind(step, location);
+                continue;
+            }
+
+            if(step.Kind is UnitHoisting.StepKind.Lower or UnitHoisting.StepKind.LowerLocation)
+            {
+                if(ConditionalLowering.Emit(step.Expression, step.Valued, writer, diagnostics,
+                    location: step.Kind == UnitHoisting.StepKind.LowerLocation) is { } result)
                 {
                     hoisting.Bind(step, result);
                 }

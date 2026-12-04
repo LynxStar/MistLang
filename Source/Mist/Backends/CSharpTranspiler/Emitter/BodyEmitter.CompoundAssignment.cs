@@ -1,6 +1,9 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -29,50 +32,85 @@ internal static partial class BodyEmitter
             return Carried(compound, diagnostics);
         }
 
-        var target = Target(compound, diagnostics);
+        return OperatorUpdate(compound, Target(compound, diagnostics), diagnostics);
+    }
+
+    private static string OperatorUpdate(CompoundAssignmentExpression compound, string target, DiagnosticBag diagnostics, bool updatedLocation = false)
+    {
         var symbol = MapBinaryOperator(compound.OperatorKind);
 
         return compound.IncrementForm switch
         {
-            IncrementForm.Prefix => symbol + symbol + target,
-            IncrementForm.Postfix => target + symbol + symbol,
+            IncrementForm.Postfix when !updatedLocation => target + symbol + symbol,
+            IncrementForm.Prefix or IncrementForm.Postfix => symbol + symbol + target,
             _ => $"{target} {symbol}= {CompoundValue(compound, diagnostics)}",
         };
     }
 
     private static string Carried(CompoundAssignmentExpression compound, DiagnosticBag diagnostics)
     {
+        if(ReturnsLocation(compound.Target))
+        {
+            var carrier = IndexerLocations.Carrier(TypeNameEmitter.EmitInferable(compound.Target.Type));
+            var boundTarget = TemporaryName();
+            var location = $"{carrier}.Reference({boundTarget})";
+            var source = Target(compound, diagnostics);
+            return $"(new {carrier}(ref {source}) switch {{ var {boundTarget} => {CarriedUpdate(compound, location, diagnostics)} }})";
+        }
+
         // A lone part governs the switch itself, so it binds tighter than one; a tuple element only needs to sit
         // in its parentheses.
-        var bound = BoundParts(compound.Target).ToList();
-        var precedence = bound.Count == 1 ? SwitchPrecedence + 1 : AssignmentPrecedence;
-        var parts = bound.Select(part => (Part: part, Rendered: RenderAt(part, precedence, diagnostics), Name: TemporaryName())).ToList();
+        var indexed = compound.Target as IndexExpression;
+        var bindsIndexLocation = BindsIndexLocation(indexed);
+        var receiver = ReceiverOf(compound.Target);
+        var bound = BoundParts(compound).ToList();
+        var hasLocationCarrier = bindsIndexLocation || (receiver is not null && TypeNameEmitter.IsValueKind(receiver.Type) && bound.Contains(receiver));
+        var precedence = bound.Count > 1 && !hasLocationCarrier ? AssignmentPrecedence : SwitchPrecedence + 1;
+        var parts = new List<(Expression Part, string Rendered, string Name, string Replacement)>();
+        foreach(var part in bound)
+        {
+            var carrier = ReferenceEquals(part, receiver) && TypeNameEmitter.IsValueKind(part.Type)
+                ? IndexerLocations.Carrier(TypeNameEmitter.EmitInferable(part.Type))
+                : null;
+            var indexArgument = bindsIndexLocation && ReferenceEquals(part, indexed!.Index);
+            var rendered = (indexArgument, carrier) switch
+            {
+                (true, _) => RenderIndexArgument(indexed!, diagnostics),
+                (_, null) => RenderAt(part, precedence, diagnostics),
+                (_, { } location) => $"new {location}(ref {RenderLocation(part, diagnostics)})",
+            };
+
+            var name = TemporaryName();
+            parts.Add((part, rendered, name, carrier is null ? name : $"{carrier}.Reference({name})"));
+        }
+
         var enclosing = boundParts;
         boundParts = new Dictionary<Expression, string>(enclosing ?? [], ReferenceEqualityComparer.Instance);
 
         string written;
         try
         {
-            foreach(var (part, _, name) in parts)
+            foreach(var (part, _, _, replacement) in parts)
             {
-                boundParts[part] = name;
+                boundParts[part] = replacement;
             }
 
-            var target = Target(compound, diagnostics);
-
-            if(compound.IncrementForm == IncrementForm.Postfix)
-            {
-                var old = TemporaryName();
-                written = $"({target} switch {{ var {old} => ({target} = {Operation(compound, old, diagnostics)}, {old}).Item2 }})";
-            }
-            else
-            {
-                written = $"{target} = {Operation(compound, target, diagnostics)}";
-            }
+            written = CarriedUpdate(compound, Target(compound, diagnostics), diagnostics);
         }
         finally
         {
             boundParts = enclosing;
+        }
+
+        if(hasLocationCarrier)
+        {
+            // Each location carrier is a ref struct, so it needs its own binding outside any tuple.
+            for(var i = parts.Count - 1; i >= 0; i--)
+            {
+                written = $"({parts[i].Rendered} switch {{ var {parts[i].Name} => {written} }})";
+            }
+
+            return written;
         }
 
         return parts.Count switch
@@ -83,21 +121,52 @@ internal static partial class BodyEmitter
         };
     }
 
-    private static IEnumerable<Expression> BoundParts(Expression target)
+    private static string CarriedUpdate(CompoundAssignmentExpression compound, string target, DiagnosticBag diagnostics)
     {
-        var (receiver, index) = target switch
+        if(compound.IncrementForm != IncrementForm.Postfix)
         {
-            IndexExpression indexed => (indexed.Receiver, indexed.Index),
-            MemberAccessExpression { IsConditional: false } access => (access.Receiver, null),
-            _ => (null, null),
-        };
+            return $"{target} = {Operation(compound, target, diagnostics)}";
+        }
 
-        if(receiver is not (null or ThisExpression or TypeReferenceExpression) && !TypeNameEmitter.IsValueKind(receiver.Type) && receiver.Type is not TypeParameter)
+        var old = TemporaryName();
+        var operand = LendingConvention.ByLocation(compound.Operator!.ParametersList[0]) && !CarriedOperator.BorrowsGetter(compound) ? target : old;
+        return $"({target} switch {{ var {old} => ({target} = {Operation(compound, operand, diagnostics)}, {old}).Item2 }})";
+    }
+
+    private static bool ReturnsLocation(Expression target)
+    {
+        return target is InvocationExpression { Signature.Modifiers.IsRef: true }
+            or PropertyReferenceExpression { Property.Modifiers.IsRef: true }
+            or MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: true } }
+            or IndexExpression { Indexer.Modifiers.IsRef: true };
+    }
+
+    private static bool BindsIndexLocation(IndexExpression? index)
+    {
+        return index?.Indexer?.ParametersList is [var slot] && LendingConvention.ByLocation(slot);
+    }
+
+    private static Expression? ReceiverOf(Expression target)
+    {
+        return target switch
+        {
+            IndexExpression indexed => indexed.Receiver,
+            MemberAccessExpression { IsConditional: false } access => access.Receiver,
+            _ => null,
+        };
+    }
+
+    private static IEnumerable<Expression> BoundParts(CompoundAssignmentExpression compound)
+    {
+        var receiver = ReceiverOf(compound.Target);
+        if(receiver is not (null or ThisExpression or TypeReferenceExpression) && receiver.Type is not TypeParameter
+            && (!TypeNameEmitter.IsValueKind(receiver.Type)
+                || (receiver is not LocalReferenceExpression && StorageLocations.NotALocation(receiver) is null)))
         {
             yield return receiver;
         }
 
-        if(index is not (null or LiteralExpression))
+        if(compound.Target is IndexExpression { Index: not LiteralExpression and var index })
         {
             yield return index;
         }
@@ -105,6 +174,13 @@ internal static partial class BodyEmitter
 
     private static string Target(CompoundAssignmentExpression compound, DiagnosticBag diagnostics)
     {
+        if(LifetimeLowering.LentAt(compound.Target) is not null)
+        {
+            var writer = new CSharpWriter();
+            EmitMarked(compound.Target, writer, diagnostics);
+            return writer.ToString();
+        }
+
         return compound.Target is LocalReferenceExpression local
             ? LocalNames.Of(local.Local)
             : RenderAt(compound.Target, PostfixPrecedence, diagnostics);
@@ -114,7 +190,7 @@ internal static partial class BodyEmitter
     {
         if(CarriedOperator.Applies(compound))
         {
-            return CarriedOperator.Call(compound, old, RenderAt(compound.Value, AssignmentPrecedence, diagnostics));
+            return CarriedOperator.Call(compound, old, diagnostics);
         }
 
         return $"{old} {MapBinaryOperator(compound.OperatorKind)} ({CompoundValue(compound, diagnostics)})";
@@ -135,7 +211,9 @@ internal static partial class BodyEmitter
     {
         return expression is ResultIdentityExpression
             || (expression is CompoundAssignmentExpression compound && CarriedOperator.Applies(compound)
-                && (compound.IncrementForm == IncrementForm.Postfix || BoundParts(compound.Target).Any()))
+                && (compound.IncrementForm == IncrementForm.Postfix
+                    || ReturnsLocation(compound.Target)
+                    || BoundParts(compound).Any()))
             ? "_ = " : "";
     }
 

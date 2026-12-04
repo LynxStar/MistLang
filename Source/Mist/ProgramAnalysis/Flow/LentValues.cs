@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -20,17 +21,28 @@ internal static class LentValues
         {
             InvocationExpression invocation => (invocation.Arguments, invocation.Parameters),
             NewExpression creation => (creation.Arguments, creation.Constructor?.ParametersList),
+            IndexExpression { Indexer.ParametersList: [var slot] } index => ([index.Index], [slot]),
+            UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } unary } argument => ([argument.Operand], unary.ParametersList),
+            BinaryExpression { Operator: { Modifiers.IsIntrinsic: false } binary } argument => ([argument.Left, argument.Right], binary.ParametersList),
+            CompoundAssignmentExpression { Operator: { Modifiers.IsIntrinsic: false, ParametersList: [var left, var right] } } compound
+                => IsAccessorResult(compound.Target) ? ([compound.Target, compound.Value], [left, right]) : ([compound.Value], [right]),
+            CastExpression { IsConditional: false, Operator: { Modifiers.IsIntrinsic: false, CopiesClone: false, ClonesThrough: null } cast } argument
+                => ([argument.Operand], [cast.SourceParameter]),
+            ImplicitConversionExpression { Operator: { Modifiers.IsIntrinsic: false, CopiesClone: false, ClonesThrough: null } cast } argument
+                => ([argument.Operand], [cast.SourceParameter]),
             _ => ([], null),
         };
 
         for(var i = 0; i < arguments.Count && parameters is not null && i < parameters.Count; i++)
         {
-            if(parameters[i].Modifier is not { IsRef: false, Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed })
+            var byLocation = LendingConvention.ByLocation(parameters[i]);
+            if(!byLocation && (node is not (InvocationExpression or NewExpression)
+                || parameters[i].Modifier is not { IsRef: false, Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed }))
             {
                 continue;
             }
 
-            foreach(var leaf in Fresh(arguments[i]))
+            foreach(var leaf in Fresh(arguments[i], byLocation))
             {
                 yield return (leaf, parameters[i]);
             }
@@ -55,10 +67,25 @@ internal static class LentValues
         return Fresh(value);
     }
 
-    private static IEnumerable<Expression> Fresh(Expression value)
+    private static IEnumerable<Expression> Fresh(Expression value, bool byLocation = false)
     {
         return Operands.Selected(value).Where(leaf => LocalLifetimes.IsTracked(leaf.Type)
-            && leaf is NewExpression or CloneExpression or InvocationExpression);
+            && (leaf switch
+            {
+                InvocationExpression { Signature.Modifiers.IsRef: true } => !byLocation,
+                NewExpression or CloneExpression or InvocationExpression => true,
+                ReplaceExpression => byLocation,
+                CompoundAssignmentExpression compound => byLocation && StorageLocations.NotALocation(compound.Target) is not null,
+                _ => byLocation && IsAccessorResult(leaf),
+            }));
+    }
+
+    public static bool IsAccessorResult(Expression expression)
+    {
+        return expression is PropertyReferenceExpression { Property.Modifiers.IsRef: false }
+            or MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: false } }
+            or ExtensionPropertyAccessExpression
+            or IndexExpression { Indexer.Modifiers.IsRef: false };
     }
 
     public static List<Expression> Within(Expression root)

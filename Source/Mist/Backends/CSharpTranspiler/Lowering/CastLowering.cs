@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -21,6 +22,29 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal static class CastLowering
 {
+    public static bool ByLocation(CastOperator? operation)
+    {
+        return operation is { Modifiers.IsIntrinsic: false, CopiesClone: false, ClonesThrough: null }
+            && LendingConvention.ByLocation(operation.SourceParameter);
+    }
+
+    public static string LocationName(CastOperator operation)
+    {
+        var declaring = (ConcreteType)operation.DeclaringType!;
+        return $"__mistBorrowCast{declaring.CastOperatorsList.IndexOf(operation)}";
+    }
+
+    public static string LocationCall(
+        CastOperator operation, Expression operand, IMistType? parameter, IMistType result, DiagnosticBag diagnostics)
+    {
+        var declaring = UnsafeReach.ClosedOwner(operation.DeclaringType!, parameter ?? operand.Type, result);
+        var writer = new CSharpWriter();
+        writer.Append($"{TypeNameEmitter.Emit(declaring)}.{LocationName(operation)}(ref ");
+        BodyEmitter.EmitLocation(operand, writer, diagnostics);
+        writer.Append(")");
+        return writer.ToString();
+    }
+
     public static string Argument(CastExpression cast, string operand)
     {
         if(cast.ParameterType is not { } parameter)
@@ -47,6 +71,11 @@ internal static class CastLowering
             ? Pattern(argument)
             : $"(({TypeNameEmitter.Emit(conversion.Type)})({argument}))";
 
+        return Widen(conversion, result);
+    }
+
+    public static string Widen(ImplicitConversionExpression conversion, string result)
+    {
         if(conversion.TargetType is UnionType carrier && !OptionalUnion.IsOptional(carrier) && !ConversionRelation.IsIdentity(conversion.Type, carrier))
         {
             result = UnionEntry.Factory(conversion.Type, carrier) is { } entry

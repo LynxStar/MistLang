@@ -17,15 +17,17 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class ConditionalLowering
 {
-    public static string? Emit(Expression expression, bool valued, CSharpWriter writer, DiagnosticBag diagnostics)
+    public static string? Emit(Expression expression, bool valued, CSharpWriter writer, DiagnosticBag diagnostics, bool location)
     {
         return expression switch
         {
             BinaryExpression chain => EmitLogical(chain, valued, writer, diagnostics),
-            CoalesceExpression coalesce => EmitCoalesce(coalesce, writer, diagnostics),
+            CoalesceExpression coalesce => location
+                ? EmitCoalescedLocation(coalesce, writer, diagnostics)
+                : EmitCoalesce(coalesce, writer, diagnostics),
             AssignmentExpression assignment => EmitCoalescingAssignment(assignment, valued, writer, diagnostics),
             InvocationExpression call => EmitConditionalCall(call, valued, writer, diagnostics),
-            SwitchExpression switchExpression => EmitSwitch(switchExpression, valued, writer, diagnostics),
+            SwitchExpression switchExpression => EmitSwitch(switchExpression, valued, writer, diagnostics, location),
             _ => throw new InvalidOperationException($"ICE: no lowering for a conditional {expression.GetType().Name}."),
         };
     }
@@ -74,6 +76,29 @@ internal static class ConditionalLowering
         return result;
     }
 
+    private static string EmitCoalescedLocation(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var result = DeclareLocation(coalesce, writer);
+        writer.Write("if (");
+        var present = BodyEmitter.EmitPresentLocation(coalesce, writer, diagnostics);
+        writer.Append(")");
+        writer.AppendLine();
+
+        using(writer.Block())
+        {
+            writer.WriteLine($"{result} = ref {present};");
+        }
+
+        writer.WriteLine("else");
+
+        using(writer.Block())
+        {
+            BodyEmitter.EmitSequencedLocation(coalesce.Right, $"{result} = ref ", writer, diagnostics);
+        }
+
+        return result;
+    }
+
     private static string? EmitCoalescingAssignment(
         AssignmentExpression assignment, bool valued, CSharpWriter writer, DiagnosticBag diagnostics)
     {
@@ -114,13 +139,18 @@ internal static class ConditionalLowering
     }
 
     private static string? EmitSwitch(
-        SwitchExpression switchExpression, bool valued, CSharpWriter writer, DiagnosticBag diagnostics)
+        SwitchExpression switchExpression, bool valued, CSharpWriter writer, DiagnosticBag diagnostics, bool location)
     {
-        var result = valued ? BodyEmitter.TemporaryName() : null;
         var narrowed = BodyEmitter.NarrowedUnion(switchExpression);
+        string? result = null;
 
-        if(result is not null)
+        if(location)
         {
+            result = DeclareLocation(switchExpression, writer);
+        }
+        else if(valued)
+        {
+            result = BodyEmitter.TemporaryName();
             writer.WriteLine($"{TypeNameEmitter.EmitInferable(switchExpression.Type)} {result};");
         }
 
@@ -140,7 +170,15 @@ internal static class ConditionalLowering
 
                 using(writer.Block())
                 {
-                    BodyEmitter.EmitSequenced(arm.Result, Assigning(result) ?? Discarding(arm.Result), writer, diagnostics, slot: switchExpression.Type);
+                    if(location)
+                    {
+                        BodyEmitter.EmitSequencedLocation(arm.Result, $"{result} = ref ", writer, diagnostics);
+                    }
+                    else
+                    {
+                        BodyEmitter.EmitSequenced(arm.Result, Assigning(result) ?? Discarding(arm.Result), writer, diagnostics, slot: switchExpression.Type);
+                    }
+
                     writer.WriteLine("break;");
                 }
             }
@@ -151,6 +189,14 @@ internal static class ConditionalLowering
             writer.Dedent();
         }
 
+        return result;
+    }
+
+    private static string DeclareLocation(Expression expression, CSharpWriter writer)
+    {
+        var result = BodyEmitter.TemporaryName();
+        var type = TypeNameEmitter.EmitInferable(expression.Type);
+        writer.WriteLine($"scoped ref {type} {result} = ref System.Runtime.CompilerServices.Unsafe.NullRef<{type}>();");
         return result;
     }
 

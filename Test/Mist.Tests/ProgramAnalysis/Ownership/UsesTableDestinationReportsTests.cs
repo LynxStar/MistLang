@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -25,6 +26,45 @@ public sealed class UsesTableDestinationReportsTests
             [value], u.F.Int32, method, [u.F.Engine]);
 
         SharedAt(node, value, open);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SpecializedExtensionCallsCarryTheSourceParameterType(bool initializer)
+    {
+        var value = OwnedArgument();
+        var collection = OwnedSlotFragments.Class("Collection<>", default);
+        _ = DeclarationFragments.Parameter(collection, collection.Scope, "TItem");
+        var interner = u.F.Model.Interner;
+        var block = new ExtensionBlock("receiver", "Probe", new Scope(null), null)
+        {
+            ResolvedReceiverType = interner.GetOrCreateConstructedType(collection, [open]),
+        };
+        block.TypeParametersList.Add(open);
+        var written = new Method(initializer ? "Add" : "Keep", u.F.Void, [new Parameter("item", open)], DeclarationFragments.Public) { DeclaringBlock = block };
+        var bound = new Parameter("item", u.Top);
+        var specialized = new Method(written.Name, written.ReturnType, [bound], written.Modifiers)
+        {
+            ClosedBlock = block,
+            DeclaringBlock = block,
+            SourceDeclaration = written,
+        };
+        u.Signs(written, ThisTier.ReadonlyRef);
+        var closed = interner.GetOrCreateConstructedType(collection, [u.Top]);
+
+        if(initializer)
+        {
+            var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), null, value, null, specialized) { AddParameterTypes = [u.Top] };
+            SharedAt(entry, value, open, UsesFragments.New(closed, null, [], entry), bound);
+
+            return;
+        }
+
+        var receiver = UsesFragments.Ref(u.Local("receiver", closed));
+        var call = UsesFragments.Call(specialized, receiver, value);
+
+        SharedAt(call, value, open, boundParameter: bound);
     }
 
     [Fact]
@@ -186,17 +226,22 @@ public sealed class UsesTableDestinationReportsTests
         return UsesFragments.Ref(u.Local("input", u.F.Engine));
     }
 
-    private void SharedAt(object node, Expression value, IMistType target, object? root = null)
+    private void SharedAt(object node, Expression value, IMistType target, object? root = null, Parameter? boundParameter = null)
     {
         var refusal = Assert.Single(u.At(node, root).SelectMany(call => call.Refused));
 
         Assert.Equal(RowReason.Shared, refusal.Reason);
         Assert.Same(value, refusal.At);
-        Assert.Same(target, refusal.TargetType);
+
+        if(boundParameter is not null)
+        {
+            Assert.Same(boundParameter, refusal.Subject);
+        }
 
         var report = Assert.Single(OwnershipReports.Of(new FlowStep(FlowStepKind.Evaluate, node), new StepRefusals([], [refusal]), u.View(root ?? node)));
 
         Assert.Equal("MIST0621", report.Descriptor.Number.Value);
         Assert.Equal(TypeDisplay.Mist(target), ReportFragments.Args(report)[2]);
+        Assert.Same(target, refusal.TargetType);
     }
 }

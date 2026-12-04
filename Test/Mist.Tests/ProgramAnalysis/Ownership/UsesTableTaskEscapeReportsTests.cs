@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -34,14 +35,26 @@ public sealed class UsesTableTaskEscapeReportsTests
     [InlineData("new swap", "exchange", "this task")]
     [InlineData("new replace slot", "exchange", "this task")]
     [InlineData("new method capture", "capture", "this task")]
+    [InlineData("unresolved method group", "capture", "this task")]
     [InlineData("new argument", "pass", "this task")]
     [InlineData("new constructor argument", "pass", "this task")]
+    [InlineData("new initializer argument", "pass", "this task")]
     [InlineData("new index argument", "pass", "this task")]
+    [InlineData("new binary argument", "pass", "this task")]
+    [InlineData("new conversion argument", "pass", "this task")]
+    [InlineData("new cast argument", "pass", "this task")]
     [InlineData("new receiver", "use", "this task")]
+    [InlineData("new extension property receiver", "use", "this task")]
     [InlineData("new assignment value", "store", "this task")]
     [InlineData("implicit return", "return", "this task")]
     [InlineData("chain argument", "pass", "this task")]
     [InlineData("switch return", "return", "this task")]
+    [InlineData("switch scrutinee", "store", "this task")]
+    [InlineData("switch guard", "store", "this task")]
+    [InlineData("coalesced return", "return", "this task")]
+    [InlineData("cast return", "return", "this task")]
+    [InlineData("as return", "return", "this task")]
+    [InlineData("suppressed return", "return", "this task")]
     [InlineData("lifted return", "return", "this task")]
     [InlineData("spawned return", "return", "this task")]
     public void TheEscapeRowCarriesTheActionAndTaskPhrase(string form, string action, string phrase)
@@ -104,8 +117,14 @@ public sealed class UsesTableTaskEscapeReportsTests
         var alias = new LocalVariable("alias", u.Pending) { IsRef = true };
         var inspect = n.Static("Inspect", u.F.Int32, MemberSignature.Nothing, new Parameter("task", u.Pending));
         var constructor = new Constructor(u.Gauge.Name, u.Gauge, [new Parameter("task", u.Pending)], default) { DeclaringType = u.Gauge };
-        var peek = n.Method(u.F.Model.Type("Task<>"), "Peek", u.F.Int32, MemberSignature.Nothing);
-        var arm = new SwitchArm(Node(), new CatchAllPattern(Node(), u.F.Int32, null), null, made);
+        var taskDefinition = u.F.Model.Type("Task<>");
+        var peek = n.Method(taskDefinition, "Peek", u.F.Int32, MemberSignature.Nothing);
+        var status = u.Property(taskDefinition, "Status", u.F.Int32, ThisTier.ReadonlyRef);
+        var collection = Ref(u.Local("collection", u.Gauge));
+        var taskParameter = new Parameter("task", u.Pending);
+        var optional = u.F.Model.Interner.GetOrCreateUnionType([u.Pending, u.F.Model.Type("Void")]);
+        var scrutinee = Literal(u.F.Int32, 1L);
+        var match = new CatchAllPattern(Node(), scrutinee.Type, null);
         var lifted = new AsyncExpression(Node(), made, u.Pending, isLift: true);
         var spawned = n.Spawn(new Need(lender, Holder.Frozen, AsLeaseArgument: true));
         var root = form switch
@@ -117,12 +136,37 @@ public sealed class UsesTableTaskEscapeReportsTests
             "new swap" => StoreFragments.Swap(made, spare),
             "new replace slot" => StoreFragments.Replace(made, spare),
             "new method capture" => new FunctionReferenceExpression(Node(), made, u.Drop, u.Top),
+            "unresolved method group" => new ErrorExpression(Node(), [new MethodGroupExpression(Node(), made, peek.Name, [peek], null)]),
             "new argument" => Call(inspect, null, made),
             "new constructor argument" => New(u.Gauge, constructor, [made]),
-            "new index argument" => new IndexExpression(Node(), spare, made, u.F.Int32),
+            "new initializer argument" => New(u.Gauge, null, [], new ObjectInitializerAssignment(Node(), null, made, null,
+                n.Method(u.Gauge, "Add", u.F.Model.Type("Void"), NestedFragments.Level(ThisTier.Borrowed), taskParameter))),
+            "new index argument" => new IndexExpression(Node(), collection, made, u.F.Int32)
+            {
+                Indexer = u.Indexer(u.Gauge, ThisTier.ReadonlyRef, taskParameter),
+                ParameterType = taskParameter.Type,
+            },
+            "new binary argument" => new BinaryExpression(Node(), collection, BinaryOperatorKind.Add, made, u.Gauge)
+            {
+                Operator = new Operator(OperatorKind.Plus, u.Gauge, [new Parameter("left", u.Gauge), taskParameter], new MemberModifiers { IsStatic = true })
+                {
+                    DeclaringType = u.Gauge,
+                },
+                ParameterTypes = [u.Gauge, u.Pending],
+            },
+            "new conversion argument" => new ImplicitConversionExpression(Node(), made, u.Gauge, conversion(isImplicit: true)),
+            "new cast argument" => new CastExpression(Node(), made, u.Gauge, conversion(isImplicit: false), u.Gauge),
             "new receiver" => Call(peek, made),
+            "new extension property receiver" => new ExtensionPropertyAccessExpression(Node(), made, status, "TaskExtensions", status.Type),
             "new assignment value" => StoreFragments.Assign(spare, made),
-            "switch return" => new ReturnStatement(new SwitchExpression(Node(), Literal(u.F.Int32, 1L), [arm], u.Pending), u.Pending),
+            "switch return" => new ReturnStatement(new SwitchExpression(Node(), scrutinee, [new SwitchArm(Node(), match, null, made)], u.Pending), u.Pending),
+            "switch scrutinee" => new ReturnStatement(
+                new SwitchExpression(Node(), made, [new SwitchArm(Node(), new CatchAllPattern(Node(), u.Pending, null), null, spare)], u.Pending), u.Pending),
+            "switch guard" => new ReturnStatement(new SwitchExpression(Node(), scrutinee, [new SwitchArm(Node(), match, made, spare)], u.Pending), u.Pending),
+            "coalesced return" => new ReturnStatement(new CoalesceExpression(Node(), Ref(u.Local("maybe", optional)), made, u.Pending), u.Pending),
+            "cast return" => new ReturnStatement(new CastExpression(Node(), made, u.Top, [], u.Top), u.Top),
+            "as return" => new ReturnStatement(new AsExpression(Node(), made, u.Top, AsConversionKind.Widening, null, u.Top), u.Top),
+            "suppressed return" => new ReturnStatement(new AsyncExpression(Node(), made, u.Pending, isLift: false), u.Pending),
             "lifted return" => new ReturnStatement(lifted, u.Pending),
             "spawned return" => new ReturnStatement(spawned, u.Pending),
             _ => made,
@@ -143,6 +187,13 @@ public sealed class UsesTableTaskEscapeReportsTests
         };
 
         return (Escape(new FlowStep(FlowStepKind.Evaluate, at), view), at);
+
+        ConversionFunction[] conversion(bool isImplicit)
+        {
+            var called = new CastOperator(u.Gauge, taskParameter, isImplicit, new MemberModifiers { IsStatic = true }) { DeclaringType = u.Gauge };
+
+            return [new ConversionFunction(called, u.Pending, u.Gauge)];
+        }
     }
 
     private static RowRefusal Escape(FlowStep step, BodyView view)

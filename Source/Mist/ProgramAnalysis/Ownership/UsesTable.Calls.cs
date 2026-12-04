@@ -134,8 +134,9 @@ internal static partial class UsesTable
             _ => ThisOf(method.Modifiers.IsStatic, method.DeclaringType, node, view),
         };
         var parameters = node.Parameters ?? (method is null ? node.ParameterTypes?.Select(type => new Parameter("", type)).ToList() : null);
+        var arguments = Arguments(node.Arguments, parameters, node.WrittenRef, node.ParameterTypes, declared: node.Signature?.SourceDeclaration?.ParametersList);
 
-        return CallOf(method, signature, receiver, Arguments(node.Arguments, parameters, node.WrittenRef, node.ParameterTypes), node, view, Result(node));
+        return CallOf(method, signature, receiver, arguments, node, view, Result(node));
     }
 
     private static ImmutableArray<Call> Indexing(IndexExpression node, BodyView view)
@@ -175,7 +176,8 @@ internal static partial class UsesTable
                 return [];
             }
 
-            var type = ArgumentDestination(node.Value, element, node.AddParameterTypes?.FirstOrDefault() ?? element.Type, collected: 1);
+            var declared = add.SourceDeclaration?.ParametersList[0] ?? element;
+            var type = ArgumentDestination(node.Value, declared, node.AddParameterTypes?.FirstOrDefault() ?? element.Type, collected: 1);
 
             return CallOf(add, view.Signatures.Of(add), made, [new CallArgument(node.Value, element, ReportType: type)], node, view);
         }

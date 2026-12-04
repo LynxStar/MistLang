@@ -96,9 +96,9 @@ public sealed class OwnedJudgmentAgreementTests
     [InlineData("owned-parameter")]
     [InlineData("error")]
     [InlineData("spread-of-engine")]
-    public void AdmitsFieldTypesWithoutCloneDerivation(string shape)
+    public void AdmitsHoldableFieldTypes(string shape)
     {
-        Assert.Null(OwnedFieldTypes.WhyRefused(s.Of(shape), clones: null!));
+        Assert.Null(OwnedFieldTypes.WhyRefused(s.Of(shape), s.Clones));
     }
 
     [Theory]

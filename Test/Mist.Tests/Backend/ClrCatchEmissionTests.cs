@@ -164,6 +164,21 @@ public sealed class ClrCatchEmissionTests
         Assert.Equal(1, text.Split("catch (System.Exception ").Length - 1);
         Assert.Contains(".Failure(__", text);
         Assert.Equal(task, text.Contains("await ", StringComparison.Ordinal));
+        Assert.Equal(task, text.Contains(")(async (", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void CatchTakenAsAValueWithoutBoundAdapterReportsAnUnsupportedExpression()
+    {
+        var shapes = new ResultModel();
+        var operation = new FunctionType([], shapes.Integer);
+        var delegateType = new FunctionType([operation], shapes.Result(shapes.Integer, shapes.Text));
+        var reference = new FunctionReferenceExpression(Node(), null, ClrCatchBindingTests.Catch(shapes), delegateType);
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.EmitExpression(reference, new CSharpWriter(), diagnostics);
+
+        Assert.Equal(BackendDiagnostics.UnsupportedExpression.Number, Assert.Single(diagnostics.ToImmutableArray()).Number);
     }
 
     private static InvocationExpression Call(string name, IMistType type)

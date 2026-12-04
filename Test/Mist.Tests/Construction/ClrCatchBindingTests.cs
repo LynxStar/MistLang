@@ -66,11 +66,17 @@ public sealed class ClrCatchBindingTests
             var inner = Assert.IsType<ConstructedType>(Assert.Single(Assert.IsType<ConstructedType>(adapted).TypeArguments));
             Assert.Equal([shapes.Integer, shapes.Text], inner.TypeArguments);
             Assert.Same(inner, adapter?.AdaptedStorage);
+            Assert.True(adapter!.Awaits);
+            Assert.Same(shapes.Integer, adapter.Result.Success);
         }
         else
         {
             Assert.Same(result, adapted);
-            Assert.Null(adapter?.AdaptedStorage);
+            var sync = Assert.IsType<ClrCatchAdapter>(adapter);
+            Assert.False(sync.Awaits);
+            Assert.Same(result, sync.Result.Type);
+            Assert.Same(shapes.Integer, sync.Result.Success);
+            Assert.Null(sync.AdaptedStorage);
         }
 
         var (rawReturn, rawAdapter) = ClrCatch.Adapt(new Method("Raw", result, [], default), result, taskOf, shapes.Built.Interner);
@@ -99,6 +105,9 @@ public sealed class ClrCatchBindingTests
         Assert.NotNull(storage);
         Assert.Equal([shapes.Void, shapes.Text], storage.TypeArguments);
         Assert.Same(storage, Assert.Single(Assert.IsType<ConstructedType>(adapted).TypeArguments));
+        Assert.True(adapter!.Awaits);
+        Assert.Same(shapes.Void, adapter.Result.Success);
+        Assert.Same(shapes.Text, adapter.Result.Error);
     }
 
     [Fact]

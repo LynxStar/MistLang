@@ -71,7 +71,7 @@ internal static class ExpressionBinder
                     value = NewtypeLiterals.Admit(value, valueTarget, context.ProgramModel.TypeInterner)!;
                 }
 
-                value = ImplicitConversions.At(value, valueTarget, context.ProgramModel.TypeInterner);
+                value = ImplicitConversions.At(value, valueTarget, context.ProgramModel.TypeInterner, (ctx.Scope, context));
 
                 if(!isCoalescing)
                 {
@@ -380,7 +380,7 @@ internal static class ExpressionBinder
             type,
             OwnedProvenance.AtParameters(
                 context.ProgramModel.Clones,
-                ImplicitConversions.AtParameters(settled, choice.Selected, parameterTypes, interner), choice.Selected?.ParametersList),
+                ImplicitConversions.AtParameters(settled, choice.Selected, parameterTypes, interner, (ctx.Scope, context)), choice.Selected?.ParametersList),
             choice.Selected,
             ObjectInitializerBinder.Bind(initializer, type, ctx, context),
             parameterTypes)
@@ -536,7 +536,7 @@ internal static class ExpressionBinder
 
     private static Expression SizeOf(ExpressionNode node, BindingContext ctx, BuilderContext context)
     {
-        return ImplicitConversions.DeclaredAt(BindExpression(node, ctx, context), context.Resolver.LookupWellKnown(WellKnownTypes.Int32), context.ProgramModel.TypeInterner);
+        return ImplicitConversions.DeclaredAt(BindExpression(node, ctx, context), context.Resolver.LookupWellKnown(WellKnownTypes.Int32), context.ProgramModel.TypeInterner, (ctx.Scope, context));
     }
 
     /// <summary>

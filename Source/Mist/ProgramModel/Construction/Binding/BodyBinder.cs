@@ -102,7 +102,7 @@ internal static class BodyBinder
         {
             constructor.ChainArgumentsList.AddRange(OwnedProvenance.AtParameters(
                 context.ProgramModel.Clones,
-                ImplicitConversions.AtParameters(arguments, choice.Selected, parameterTypes, interner), choice.Selected?.ParametersList));
+                ImplicitConversions.AtParameters(arguments, choice.Selected, parameterTypes, interner, (scope, context)), choice.Selected?.ParametersList));
         }
 
         constructor.ChainedConstructor = choice.Selected;
@@ -139,7 +139,7 @@ internal static class BodyBinder
             return ImplicitConversions.At(
                 NewtypeLiterals.Admit(ExpressionBinder.BindExpression(initializerNode, bindingCtx, context), memberType, interner)!,
                 memberType,
-                interner);
+                interner, (scope, context));
         }
     }
 
@@ -232,7 +232,7 @@ internal static class BodyBinder
             return ImplicitConversions.At(
                 NewtypeLiterals.Admit(ExpressionBinder.BindExpression(expressionNode, bindingCtx, context), targetType, interner)!,
                 targetType,
-                interner);
+                interner, (scope, context));
         }
     }
 

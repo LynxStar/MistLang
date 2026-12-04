@@ -55,7 +55,7 @@ internal static partial class PatternBinder
         foreach(var subpattern in Subpatterns(node.Subpatterns))
         {
             var memberName = subpattern.Name.Lexeme;
-            var lookup = MemberResolution.ResolveStorage(matched, memberName, subpattern, context);
+            var lookup = MemberResolution.ResolveStorage(matched, memberName, subpattern, ctx.Scope, context);
             var (resolved, found) = lookup;
             var memberFailed = lookup.Reported;
 

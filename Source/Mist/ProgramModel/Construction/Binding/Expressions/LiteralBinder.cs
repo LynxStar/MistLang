@@ -159,7 +159,7 @@ internal static class LiteralBinder
             using(ctx.PushTargetType(targets?[i]))
             {
                 elements.Add(ImplicitConversions.At(
-                    ExpressionBinder.BindExpression(value, ctx, context), targets?[i], context.ProgramModel.TypeInterner));
+                    ExpressionBinder.BindExpression(value, ctx, context), targets?[i], context.ProgramModel.TypeInterner, (ctx.Scope, context)));
             }
         }
 
@@ -189,11 +189,11 @@ internal static class LiteralBinder
             {
                 var interner = context.ProgramModel.TypeInterner;
 
-                elements.Add(ImplicitConversions.At(ExpressionBinder.BindExpression(list.First, ctx, context), targetElementType, interner));
+                elements.Add(ImplicitConversions.At(ExpressionBinder.BindExpression(list.First, ctx, context), targetElementType, interner, (ctx.Scope, context)));
 
                 foreach(var expression in list.Expressions)
                 {
-                    elements.Add(ImplicitConversions.At(ExpressionBinder.BindExpression(expression, ctx, context), targetElementType, interner));
+                    elements.Add(ImplicitConversions.At(ExpressionBinder.BindExpression(expression, ctx, context), targetElementType, interner, (ctx.Scope, context)));
                 }
             }
         }
@@ -213,7 +213,7 @@ internal static class LiteralBinder
                 return new ErrorExpression(node, elements);
             }
 
-            elements = elements.ConvertAll(element => ImplicitConversions.At(element, elementType, context.ProgramModel.TypeInterner));
+            elements = elements.ConvertAll(element => ImplicitConversions.At(element, elementType, context.ProgramModel.TypeInterner, (ctx.Scope, context)));
         }
 
         if(elementType is null)

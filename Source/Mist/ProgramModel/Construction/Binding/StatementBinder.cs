@@ -199,7 +199,7 @@ internal static class StatementBinder
         }
 
         var interner = context.ProgramModel.TypeInterner;
-        return ImplicitConversions.At(NewtypeLiterals.Admit(value, keyType, interner)!, keyType, interner);
+        return ImplicitConversions.At(NewtypeLiterals.Admit(value, keyType, interner)!, keyType, interner, (ctx.Scope, context));
     }
 
     private static Statement BindWithBlock(
@@ -397,7 +397,7 @@ internal static class StatementBinder
         }
 
         var conversions = elementTypes.Select((element, i) => ImplicitConversions.At(
-            new ElementReadExpression(node.Initializer, element), declaredTypes[i], interner) as ImplicitConversionExpression).ToList();
+            new ElementReadExpression(node.Initializer, element), declaredTypes[i], interner, (ctx.Scope, context)) as ImplicitConversionExpression).ToList();
 
         return new TupleDeconstructionStatement(targets, initializer, conversions);
     }
@@ -450,7 +450,7 @@ internal static class StatementBinder
             value = NewtypeLiterals.Admit(value, target, context.ProgramModel.TypeInterner)!;
         }
 
-        value = ImplicitConversions.At(value, target, context.ProgramModel.TypeInterner);
+        value = ImplicitConversions.At(value, target, context.ProgramModel.TypeInterner, (ctx.Scope, context));
 
         return new ReturnStatement(value, target, returnStatement.RefKeyword is not null) { IsExitCode = ctx.ExitCodeType is not null };
     }
@@ -509,12 +509,12 @@ internal static class StatementBinder
         var condition = ExpressionBinder.BindExpression(node, ctx, context);
         ctx.Scope = enclosing;
 
-        return AsCondition(condition, context);
+        return AsCondition(condition, scope, context);
     }
 
-    internal static Expression AsCondition(Expression condition, BuilderContext context)
+    internal static Expression AsCondition(Expression condition, Scope scope, BuilderContext context)
     {
-        return ImplicitConversions.DeclaredAt(condition, context.Resolver.LookupWellKnown(WellKnownTypes.Boolean), context.ProgramModel.TypeInterner);
+        return ImplicitConversions.DeclaredAt(condition, context.Resolver.LookupWellKnown(WellKnownTypes.Boolean), context.ProgramModel.TypeInterner, (scope, context));
     }
 
     private static ForStatement BindFor(ForStatementNode node, BindingContext ctx, BuilderContext context)
@@ -532,7 +532,7 @@ internal static class StatementBinder
         Expression? condition = null;
         if(node.Condition is not null)
         {
-            condition = AsCondition(ExpressionBinder.BindExpression(node.Condition, ctx, context), context);
+            condition = AsCondition(ExpressionBinder.BindExpression(node.Condition, ctx, context), ctx.Scope, context);
         }
 
         Expression? iterator = null;
@@ -628,10 +628,10 @@ internal static class StatementBinder
         BodyBinder.BindNestedBlock(body, new BodyScope(foreachScope), ctx, context);
 
         var conversion = EnumerableElement.Of(collection.Type) is { } element
-            ? ImplicitConversions.At(new ElementReadExpression(collection.Node, element), variableType, context.ProgramModel.TypeInterner) as ImplicitConversionExpression
+            ? ImplicitConversions.At(new ElementReadExpression(collection.Node, element), variableType, context.ProgramModel.TypeInterner, (ctx.Scope, context)) as ImplicitConversionExpression
             : null;
 
-        var members = EnumerableElement.Members(collection.Type, context.ProgramModel.TypeInterner);
+        var members = EnumerableElement.Members(collection.Type, node, ctx.Scope, context);
 
         return new ForEachStatement(variable, collection, body, conversion)
         {

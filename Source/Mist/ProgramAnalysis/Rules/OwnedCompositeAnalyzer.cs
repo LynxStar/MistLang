@@ -15,6 +15,8 @@ internal sealed class OwnedCompositeAnalyzer : IProgramAnalyzer
     {
         var clones = context.Model.Clones;
         var reported = new HashSet<SyntaxNode>(ReferenceEqualityComparer.Instance);
+        var interner = context.Model.TypeInterner;
+        var uses = new List<ScopedTypeUse>();
 
         foreach(var application in context.Model.CompositeApplications.Where(application => application.Kind is CompositeKind.Union or CompositeKind.Tuple))
         {
@@ -22,17 +24,36 @@ internal sealed class OwnedCompositeAnalyzer : IProgramAnalyzer
             {
                 Report(context, reported, refusal, application.Node, []);
             }
+
+            if(!application.ThroughAlias)
+            {
+                var type = application.Kind == CompositeKind.Union
+                    ? interner.GetOrCreateUnionType(application.Parts)
+                    : interner.GetOrCreateTupleType(application.Parts);
+                uses.Add(new ScopedTypeUse(type, application.Node, application.BoundIn));
+            }
         }
 
         var aliases = context.Types.OfType<TypeAlias>().ToHashSet(ReferenceEqualityComparer.Instance);
 
         foreach(var closing in context.Model.TypeClosings)
         {
-            if(aliases.Contains(closing.Definition)
-                && OwnedFieldTypes.CompositeRefusal(closing, clones, context.Model.TypeInterner) is { } refusal)
+            if(!aliases.Contains(closing.Definition) || closing.Resolve(interner) is not { } type)
+            {
+                continue;
+            }
+
+            if(OwnedFieldTypes.CompositeRefusal(type, clones) is { } refusal)
             {
                 Report(context, reported, refusal, closing.Node, []);
             }
+
+            uses.Add(new ScopedTypeUse(type, closing.Node, closing.BoundIn));
+        }
+
+        foreach(var (node, refusal) in OwnedFieldTypes.ClosedCompositeRefusals(uses, context.Model.MemberClosings, interner, clones))
+        {
+            Report(context, reported, refusal, node, []);
         }
 
         foreach(var node in context.Nodes)

@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Scaffolding;
@@ -237,7 +238,7 @@ public sealed class ClosingSiteRecordingTests
         owner.MethodsList.Add(selected);
         var receiver = f.Built.Interner.GetOrCreateConstructedType(owner, [integer]);
         var at = HandBuiltModel.Node();
-        var target = isStatic ? (Expression)new TypeReferenceExpression(at, receiver) : f.Local("receiver", receiver);
+        var target = isStatic ? new TypeReferenceExpression(at, receiver) : f.Local("receiver", receiver);
 
         var group = PostfixBinder.BindMemberAccess(at, target, selected.Name, f.Binding, f.Builder);
         var invocation = PostfixBinder.BindInvocation(at, group, null, null, f.Binding, f.Builder);
@@ -278,6 +279,87 @@ public sealed class ClosingSiteRecordingTests
         Assert.Same(constructor.Scope, closing.Target);
         Assert.Same(node, closing.Node);
         Assert.Same(f.Built.Type("Int32"), closing.Substitution.Bindings[parameter]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InferredAndWrittenMethodArgumentsProduceOneClosingForTheSelectedMember(bool writesArguments)
+    {
+        var f = new BindingFragments();
+        var receiverType = HandBuiltModel.Class("Host<>");
+        var receiverSlot = DeclarationFragments.Parameter(receiverType, receiverType.Scope, "T");
+        var method = DeclarationFragments.Method(receiverType, "Inspect", f.Built.Type("Void"));
+        var methodSlot = DeclarationFragments.Parameter(method, method.Scope, "U");
+        methodSlot.DeclaringMethod = method;
+        method.ParametersList.Add(new Parameter("value", methodSlot));
+        var receiverArgument = f.Built.Type("Int32");
+        var methodArgument = f.Built.Type("String");
+        var receiver = f.Built.Interner.GetOrCreateConstructedType(receiverType, [receiverArgument]);
+        _ = f.Local("receiver", receiver);
+        _ = f.Local("value", methodArgument);
+        var call = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>();
+        call.Name = BindingFragments.Token("Inspect");
+        call.TypeArgs = writesArguments ? BindingFragments.TypeArguments("String") : null;
+        call.Arguments = BindingFragments.Arguments(BindingFragments.Expression(BindingFragments.Identifier("value")));
+
+        var bound = f.Bind(BindingFragments.Identifier("receiver"), call);
+
+        Assert.Same(method, Assert.IsType<InvocationExpression>(bound).Method);
+        var registry = f.Built.Model.ConstructorConstraintClosures;
+        var closing = Assert.Single(registry.MemberClosings);
+        Assert.Same(call, closing.Node);
+        Assert.Same(method.Scope, closing.Target);
+        Assert.Equal(2, closing.Substitution.Bindings.Count);
+        Assert.Same(receiverArgument, closing.Substitution.Bindings[receiverSlot]);
+        Assert.Same(methodArgument, closing.Substitution.Bindings[methodSlot]);
+        Assert.Same(methodSlot, Assert.Single(registry.Closings).Parameter);
+    }
+
+    [Fact]
+    public void AConcreteOwnersFirstGenericAbstractBaseIsRecordedOnce()
+    {
+        var entry = BindingFragments.At<BaseTypeRefNode>();
+        entry.Name = BindingFragments.Name("Box");
+        entry.TypeArgs = BindingFragments.TypeArguments("Widget");
+        var declaration = new BodyTypeTypeDeclarationNode
+        {
+            TypeBody = new TypeBodyDeclarationNode { BaseList = new BaseListNode { First = entry, BaseTypeRefs = [] } },
+        };
+        var derived = new ClassType("Derived", "Probe", scope, null, declaration);
+
+        new BaseTypeResolver(context, resolver).Resolve(declaration, derived);
+
+        Assert.Same(box, Assert.IsType<ConstructedType>(Assert.Single(derived.BaseAbstractTypes)).Definition);
+        var closing = Assert.Single(programModel.ConstructorConstraintClosures.Closings);
+        Assert.Equal(ClosingSite.ImplementsList, closing.Site);
+        Assert.Same(derived, closing.Subject);
+        Assert.Same(entry, closing.Node);
+    }
+
+    [Fact]
+    public void AnImplicitConversionRecordsTheSelectedOperatorWithItsReceiverArguments()
+    {
+        var f = new BindingFragments();
+        var owner = HandBuiltModel.Class("Outer<>");
+        var slot = DeclarationFragments.Parameter(owner, owner.Scope, "T");
+        var integer = f.Built.Type("Int32");
+        var open = f.Built.Interner.GetOrCreateConstructedType(owner, [slot]);
+        var cast = new CastOperator(integer, new Parameter("source", open), isImplicit: true, DeclarationFragments.Public with { IsStatic = true })
+        {
+            DeclaringType = owner,
+            Scope = new MethodScope(owner.Scope),
+        };
+        owner.CastOperatorsList.Add(cast);
+        var source = f.Local("source", f.Built.Interner.GetOrCreateConstructedType(owner, [f.Built.Type("String")]));
+
+        var converted = ImplicitConversions.At(source, integer, f.Built.Interner, (f.Scope, f.Builder));
+
+        Assert.Same(cast, Assert.IsType<ImplicitConversionExpression>(converted).Operator);
+        var closing = Assert.Single(f.Built.Model.ConstructorConstraintClosures.MemberClosings);
+        Assert.Same(cast.Scope, closing.Target);
+        Assert.Same(f.Built.Type("String"), closing.Substitution.Bindings[slot]);
+        Assert.Same(source.Node, closing.Node);
     }
 
     private static NamedSingleTypeRefSingleTypeRefNode Box(string argument)

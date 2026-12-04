@@ -32,7 +32,7 @@ internal static partial class OperatorBinder
             Expression right;
             using(ctx.PushTargetType(portion))
             {
-                right = ImplicitConversions.At(BindLogicalOr(operand, ctx, context), portion, interner);
+                right = ImplicitConversions.At(BindLogicalOr(operand, ctx, context), portion, interner, (ctx.Scope, context));
             }
 
             var resultType = OptionalUnion.ContainsVoid(right.Type)
@@ -424,7 +424,7 @@ internal static partial class OperatorBinder
                     {
                         chosen.Operator.IsCalled = true;
                         context.ProgramModel.ConstructorConstraintClosures.RecordMember(chosen.Operator.Scope, chosen.Closing, node, ctx.Scope);
-                        operand = ImplicitConversions.At(operand, chosen.Parameter, context.ProgramModel.TypeInterner);
+                        operand = ImplicitConversions.At(operand, chosen.Parameter, context.ProgramModel.TypeInterner, (ctx.Scope, context));
                     }
 
                     return new CastExpression(
@@ -518,7 +518,7 @@ internal static partial class OperatorBinder
             context.ProgramModel.ConstructorConstraintClosures.RecordMethod(selected.Declaration, arguments, selected.Closing, node, ctx.Scope);
         }
 
-        var operands = ImplicitConversions.AtParameters([left, right], selected?.Declaration, selected?.ParameterTypes, interner);
+        var operands = ImplicitConversions.AtParameters([left, right], selected?.Declaration, selected?.ParameterTypes, interner, (ctx.Scope, context));
 
         return new BinaryExpression(node, operands[0], op, operands[1], choice.Type ?? ErrorType.Instance)
         {
@@ -587,7 +587,7 @@ internal static partial class OperatorBinder
 
         var interner = context.ProgramModel.TypeInterner;
         var parameters = method.ParametersList.ConvertAll(parameter => parameter.Type);
-        var arguments = operands.Select((operand, i) => ImplicitConversions.At(operand, parameters[i], interner)).ToList();
+        var arguments = operands.Select((operand, i) => ImplicitConversions.At(operand, parameters[i], interner, (ctx.Scope, context))).ToList();
         var callee = new MemberAccessExpression(
             node, new TypeReferenceExpression(node, owner), methodName, method.ReturnType, [], isConditional: false, new MethodGroupResult([method]));
 
@@ -605,7 +605,7 @@ internal static partial class OperatorBinder
             context.ProgramModel.ConstructorConstraintClosures.RecordMethod(selected.Declaration, arguments, selected.Closing, node, ctx.Scope);
         }
 
-        var converted = ImplicitConversions.AtParameters([operand], selected?.Declaration, selected?.ParameterTypes, context.ProgramModel.TypeInterner);
+        var converted = ImplicitConversions.AtParameters([operand], selected?.Declaration, selected?.ParameterTypes, context.ProgramModel.TypeInterner, (ctx.Scope, context));
 
         return new UnaryExpression(node, op, converted[0], type ?? ErrorType.Instance)
         {

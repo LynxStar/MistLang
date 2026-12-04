@@ -30,6 +30,8 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     private object? checking;
 
+    private Dictionary<object, object>? members;
+
     private int making;
 
     private ConditionalWeakTable<object, Body>? Loose { get; init; }
@@ -94,6 +96,18 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
         {
             making = 0;
         }
+    }
+
+    public object? MemberOf(object root)
+    {
+        if(Model is null)
+        {
+            return null;
+        }
+
+        members ??= SourceBodies.Of(Model).Where(body => body.Member is not null)
+            .GroupBy(body => body.Root, ReferenceEqualityComparer.Instance).ToDictionary(group => group.Key!, group => group.First().Member!, ReferenceEqualityComparer.Instance);
+        return members.GetValueOrDefault(root);
     }
 
     public void Register(object root)

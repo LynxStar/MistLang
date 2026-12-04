@@ -78,7 +78,7 @@ internal static partial class BodyEmitter
         return ReferenceEquals(left, right) || TypeNameEmitter.Emit(left) == TypeNameEmitter.Emit(right);
     }
 
-    private static Expression? SameValueConversion(Expression source)
+    internal static Expression? SameValueConversion(Expression source)
     {
         return source is ImplicitConversionExpression { Operator: null } or CastExpression { Operator: null } or AsExpression
             && Operands.Unwrapped(source) is var inner

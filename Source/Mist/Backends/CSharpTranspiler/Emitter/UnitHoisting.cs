@@ -270,6 +270,11 @@ internal static class UnitHoisting
                 return Visit(clone.Source, isValue, reading);
             }
 
+            if(IsLocationReading(reading) && BodyEmitter.SameValueConversion(expression) is { } converted)
+            {
+                return Visit(converted, isValue, reading);
+            }
+
             var operands = Operands(expression, reading);
             if(branchTaken && ReferenceEquals(expression, root))
             {

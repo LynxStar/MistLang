@@ -120,6 +120,12 @@ internal static partial class BodyEmitter
         }
 
         var nodes = following.ToList();
+        if(nodes.Exists(node => BodyWalker.DescendantsAndSelf(node)
+            .Any(found => found is AsyncBlockExpression or AsyncExpression { IsLift: true } && Reads(found, declaration.Local))))
+        {
+            return true;
+        }
+
         if(repeated)
         {
             return nodes.Exists(ContainsAwait) && nodes.Exists(node => Reads(node, declaration.Local));

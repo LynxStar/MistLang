@@ -43,6 +43,9 @@ internal static class LentCopies
             CloneExpression clone => !skipped(clone) || Fresh(clone.Source, clones, skipped),
             InvocationExpression or NewExpression or DefaultExpression or TupleLiteralExpression => true,
             CastExpression or ImplicitConversionExpression when CallArguments.Of(leaf, clones) is [{ Converted: true }] => true,
+            CastExpression { IsConditional: false } or ImplicitConversionExpression
+                when CallArguments.Callee(leaf) is CastOperator { Modifiers.IsIntrinsic: false, Modifiers.IsRef: false, CopiesClone: false, ClonesThrough: null } conversion
+                && !ForeignMembers.Is(conversion) => true,
             _ => TaskSources.Fresh(leaf, clones) || TaskSources.Consumed(leaf),
         };
     }

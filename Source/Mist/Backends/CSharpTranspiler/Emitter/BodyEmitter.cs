@@ -243,7 +243,8 @@ internal static partial class BodyEmitter
     {
         for(var i = index; i < statements.Count; i++)
         {
-            if(LifetimeLowering.Lend(statements[i], writer) is { Count: > 0 } lent)
+            var awaitFollows = statements[i] is LocalDeclarationStatement lease && AwaitPrecedesRead(lease, statements.Skip(i + 1));
+            if(LifetimeLowering.Lend(statements[i], writer, awaitFollows) is { Count: > 0 } lent)
             {
                 List<(string?, string)> held = [.. lent.Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
 
@@ -260,8 +261,7 @@ internal static partial class BodyEmitter
 
             if(statements[i] is LocalDeclarationStatement declaration)
             {
-                var awaitFollows = AwaitPrecedesRead(declaration, statements.Skip(i + 1));
-                if(LifetimeLowering.ReleaseOf(declaration, Remainder(statements, i + 1)) is not LifetimeRelease.None and var release)
+                if(LifetimeLowering.ReleaseOf(declaration, Remainder(statements, i + 1), awaitFollows) is not LifetimeRelease.None and var release)
                 {
                     var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics, awaitFollows);
                     EmitWrapped([(guard, Released(LocalNames.Of(declaration.Local), declaration.Local.Type))], 0, () => EmitStatements(statements, i + 1, writer, diagnostics), writer);

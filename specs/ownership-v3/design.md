@@ -699,13 +699,13 @@ catalogue holds for the requirement the row names.
 | 2.5, 12.3 and 20.6: a capture by a lambda or a local function; a use inside an async block that is not a Lease argument | `CapturedBinding` |
 | 6.5 and 6.6: an inserted owned-struct copy with no clone and a refused field copy | `NotClonable` |
 | 7.4: a Slot Borrow of something that is no Owning_Slot | `NotAnOwningSlot` |
-| 9.4: a bare `ref` to a location that holds an Owned_Value | `OwnedPassedByRef` |
+| 9.4: a bare `ref` to a location that holds an Owned_Value | `OwnedPassedByRef`, `ValuePassedByBareRef` |
 | 10.3 and 10.4: a moving pattern on a value its holder may not move; an owned member bound by a pattern | `MovingPatternSourceNotOwner`, `OwnedMemberBoundByPattern` |
 | 11: a .NET member on an owned receiver; an obligation passed to .NET; an owned result .NET cannot prove | `ClrMemberOnOwnedValue`, `ObligationPassedToClr`, `ClrResultUnproven` |
 | 12.5: a pending task that holds a Grant, taken by anything but an await, its own declaration or a statement; and the local such a task is bound to, assigned, passed by `ref`, aliased or captured at any point of its life | `PendingTaskEscapes` |
 | 13.2: no Tier fits | `NoTierFits` |
 | 20.1: an installed value moved, replaced or lent by slot inside its scope | `InstalledValueConsumed` |
-| 21.9: a Lease of a value nothing owns; an assignment to a Lease name | `LeaseOfUnownedValue`, `LeaseViolation` |
+| 21.9: a Lease of a value nothing owns; an assignment to a Lease name | `LeaseOfUnownedValue`, `LeaseNameReassigned` |
 
 The reports add the following descriptors. The frozen text or premise of the catalogued
 diagnostic does not describe these cases.
@@ -719,7 +719,7 @@ diagnostic does not describe these cases.
 | MIST0620 | 20.4 and 20.8, insufficient access for a context read | MIST0230 `IncompatibleLend` and MIST0229 `LeaseViolation` are the nearest holder reports | “The argument is lent with less access than the parameter's discipline requires.” “A lease of this variable is still outstanding, and the operation would conflict with the access the lease grants.” An installed holder may lack access before a grant exists, and the consumer reads from context. |
 | MIST0621 | 2.1 and 2.2, an ordinary destination beyond named fields | MIST0486 `OwnedValueInNonOwningField`, the current number for the planned `OwnedValueShared` | “A non-owning field cannot retain a value held by an owned binding.” A parameter, local, result or literal can also be the destination. Merged into MIST0486 when the switch renames it `OwnedValueShared`. |
 | MIST0622 | 21.9, assignment to a lease name | MIST0229 `LeaseViolation` | “A lease of this variable is still outstanding, and the operation would conflict with the access the lease grants.” Assignment to the lease name itself is refused even without an outstanding grant from it. |
-| MIST0623 | 9.4, passing a lease, slot borrow or field through a reading lease by bare reference | MIST0509 `OwnedPassedByRef` | “Lend it as 'borrowed' to change it in place, or pass it to an 'owned' parameter and take the replacement from an 'owned' return.” A reading lease grants neither remedy. |
+| MIST0623 | 9.4, passing anything other than a named owned binding or owned field by bare reference: a lease, a slot borrow, a field through a reading lease, an owned receiver, an unnamed owned operand | MIST0509 `OwnedPassedByRef` | “'{name}' would no longer be its sole owner” needs a name, and its kind slot names only an owned binding or an owned field. “Lend it as 'borrowed' to change it in place, or pass it to an 'owned' parameter and take the replacement from an 'owned' return.” A reading lease grants neither remedy. |
 | MIST0624 | 2.5, 12.3 and 20.6, capture of a receiver or context value | MIST0269 `CapturedBinding` | “Cannot capture {discipline} variable '{variable}'” requires a variable. A receiver selected by an expression or a value read from context can lack a variable to name. |
 
 `CapturedBinding` is reported by `EscapeAnalyzer` today, from the Tier
@@ -785,8 +785,10 @@ name and the answer is no call: `Sink(this)` moves it, as it moves an `owned` pa
 
 An operand at such a destination that the binder gave no `CloneExpression`, because its type cannot
 be cloned, is a Move. From a Lease the holder table refuses it. If the binder requests a struct
-construction that copies its owned fields, the row reports `NotClonable` at the copy node when
-there is no `Clone()` and the field-copy judgment supplies a refusal.
+construction that copies its owned fields, the row reports `NotClonable` at the copy node when that
+construction runs as a clone from a Lease (Requirement 6.6, criterion 5), the type's instantiation
+cannot be cloned, and the field-copy judgment supplies a refusal. From its owner the copy is a move
+of the source, so no clone runs and nothing is reported.
 
 ### Size, tests and what it replaces
 

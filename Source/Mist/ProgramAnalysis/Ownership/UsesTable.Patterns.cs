@@ -86,13 +86,19 @@ internal static partial class UsesTable
         return pattern is TypeTestPattern { MovesScrutinee: true } or TuplePattern { MovesScrutinee: true };
     }
 
-    private static bool AliasesInstallation(Place place, BodyView view)
+    private static bool IsInstalledValue(Place place, BodyView view)
     {
-        return place.Root is LocalVariable alias && view.DeclarationOf(alias) is Pattern pattern && !Moves(pattern)
-            && Scrutinee(pattern, view).Stands.Places.Any(source => !source.IsField
-                && (source.Root is Installed { Scope: WithBlockStatement }
-                    || (source.Root is LocalVariable local && view.DeclarationOf(local) is WithBlockStatement)
-                    || AliasesInstallation(source, view)));
+        return !place.IsField && place.Root switch
+        {
+            Installed { Scope: WithBlockStatement } => true,
+            LocalVariable local => view.DeclarationOf(local) switch
+            {
+                WithBlockStatement => true,
+                Pattern pattern => !Moves(pattern) && Scrutinee(pattern, view).Stands.Places.Any(source => IsInstalledValue(source, view)),
+                _ => false,
+            },
+            _ => false,
+        };
     }
 
     private static bool BindsMember(Pattern pattern, Matched matched, BodyView view)

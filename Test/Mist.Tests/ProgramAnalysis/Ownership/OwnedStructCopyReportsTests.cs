@@ -15,43 +15,50 @@ namespace Mist.Tests.ProgramAnalysis.Ownership;
 public sealed class OwnedStructCopyReportsTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AnInsertedStructCopyNeedsACloneOrCopyableOwnedFields(bool hasClone)
+    [InlineData("frozen", "none", true)]
+    [InlineData("frozen", "declared", false)]
+    [InlineData("frozen", "derived", true)]
+    [InlineData("owned", "none", false)]
+    public void AnInsertedStructCopyFromALeaseNeedsACloneOrCopyableOwnedFields(string tier, string clone, bool refused)
     {
         var (type, _) = StructCopyDecisionTests.Unclonable();
         var structure = Assert.IsType<StructType>(Assert.IsType<ConstructedType>(type).Definition);
         var model = new HandBuiltModel();
-        if(hasClone)
+        var method = new Method("Clone", type, [], DeclarationFragments.Public)
         {
-            structure.MethodsList.Add(new Method("Clone", type, [], DeclarationFragments.Public)
-            {
-                DeclaringType = structure,
-                ReturnOwnership = OwnershipKind.Owned,
-                DeclaredThisTier = ThisTier.ReadonlyRef,
-            });
+            DeclaringType = structure,
+            ReturnOwnership = OwnershipKind.Owned,
+            DeclaredThisTier = ThisTier.ReadonlyRef,
+            IsDerivedClone = clone == "derived",
+        };
+        if(clone == "declared")
+        {
+            structure.MethodsList.Add(method);
+        }
+        else if(clone == "derived")
+        {
+            structure.DerivedClone = method;
         }
 
-        var source = CheckFragments.Lent("source", "frozen", type);
+        var source = CheckFragments.Lent("source", tier, type);
         var input = new LocalReferenceExpression(HandBuiltModel.Node(23), source);
         var copy = new CloneExpression(HandBuiltModel.Node(37), input, copiesOwnedFields: true);
         var local = new LocalVariable("kept", type) { Ownership = OwnershipKind.Owned };
         var body = HandBuiltModel.Block(new LocalDeclarationStatement(local, copy));
-        var method = new Method("Keep", model.Type("Void"), [source.Parameter!], new MemberModifiers { IsStatic = true }) { Body = body };
+        var keep = new Method("Keep", model.Type("Void"), [source.Parameter!], new MemberModifiers { IsStatic = true }) { Body = body };
 
-        var diagnostics = model.Analyze(new OwnershipCheckAnalyzer(), body, [structure], member: method);
+        var diagnostics = model.Analyze(new OwnershipCheckAnalyzer(), body, [structure], member: keep);
 
-        if(hasClone)
+        if(!refused)
         {
             Assert.Empty(diagnostics);
+            return;
         }
-        else
-        {
-            var refused = Assert.Single(diagnostics);
 
-            Assert.Same(D.NotClonable, refused.Descriptor);
-            Assert.Equal(37, Assert.IsType<SourceRange>(refused.Location).Offset);
-            Assert.Contains("holds 'T', which cannot be cloned", refused.Message, StringComparison.Ordinal);
-        }
+        var found = Assert.Single(diagnostics);
+
+        Assert.Same(D.NotClonable, found.Descriptor);
+        Assert.Equal(37, Assert.IsType<SourceRange>(found.Location).Offset);
+        Assert.Contains("holds 'T', which cannot be cloned", found.Message, StringComparison.Ordinal);
     }
 }

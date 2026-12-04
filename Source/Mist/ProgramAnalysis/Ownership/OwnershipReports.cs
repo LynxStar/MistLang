@@ -104,7 +104,7 @@ internal static class OwnershipReports
 
         if(use.Action == UseAction.Move && !place.IsField && holder != Holder.BorrowedRef && step.Kind == FlowStepKind.Run && step.Node is TypeTestPattern { MovesScrutinee: true } or TuplePattern { MovesScrutinee: true })
         {
-            return Report(D.MovingPatternSourceNotOwner, use, view, new OptionalValue(SlotKind.Name, new NameValue(Spell(place))), new EnumValue(Kind(place, holder, view)));
+            return Report(D.MovingPatternSourceNotOwner, use, view, new OptionalValue(SlotKind.Name, new NameValue(Spell(place))), new EnumValue(Kind(use, holder)));
         }
 
         if(use.For is ReadThrough read)
@@ -118,7 +118,7 @@ internal static class OwnershipReports
             return Report(D.MoveOutOfOwningSlot, use, view, new EnumValue(Verb(use.Action)), new NameValue(Spell(place)), new TextValue(Remedy));
         }
 
-        if(!place.IsField && use.Action is UseAction.Move or UseAction.Replace or UseAction.Exchange or UseAction.End or UseAction.SlotBorrow && (use.Role == UseRole.Installed || use.InstalledAlias || IsInstalled(place, view)))
+        if(!place.IsField && use.Action is UseAction.Move or UseAction.Replace or UseAction.Exchange or UseAction.End or UseAction.SlotBorrow && (use.Role == UseRole.Installed || use.InstalledValue))
         {
             return Report(D.InstalledValueConsumed, use, view, new EnumValue(Verb(use.Action)), new NameValue(Spell(place)));
         }
@@ -141,7 +141,7 @@ internal static class OwnershipReports
             return Escaped(use, holder, view);
         }
 
-        if(ReferenceEquals(place.Root, BodyView.ThisRoot))
+        if(BodyView.IsReceiver(place.Root))
         {
             if(within is Method { DeclaredThisTier: { } written } declaring)
             {
@@ -528,14 +528,9 @@ internal static class OwnershipReports
         };
     }
 
-    private static string Kind(Place place, Holder holder, BodyView view)
+    private static string Kind(Use use, Holder holder)
     {
-        return IsInstalled(place, view) ? "an installed value" : $"a {Tier(holder)} lease";
-    }
-
-    private static bool IsInstalled(Place place, BodyView view)
-    {
-        return place.Root is Installed { Scope: WithBlockStatement } || (place.Root is LocalVariable local && view.DeclarationOf(local) is WithBlockStatement);
+        return use.InstalledValue ? "an installed value" : $"a {Tier(holder)} lease";
     }
 
     private static string Why(Refusal refusal)

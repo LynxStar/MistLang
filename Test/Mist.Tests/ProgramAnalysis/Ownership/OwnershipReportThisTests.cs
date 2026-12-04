@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -14,11 +15,15 @@ public sealed class OwnershipReportThisTests
 {
     private readonly ReportFragments r = new();
 
-    [Fact]
-    public void AUseOfThisItsWrittenLevelDoesNotAllowIsThisTierInsufficientNamingTheMemberAndTheLevelItWrites()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AUseOfThisItsWrittenLevelDoesNotAllowIsThisTierInsufficientNamingTheMemberAndTheLevelItWrites(bool extension)
     {
-        var self = new ThisExpression(HandBuiltModel.Node(9), r.Gauge);
-        var refusal = new Refusal(Use(Under(BodyView.ThisRoot, r.Inner), UseAction.Borrow, self, Holder.Frozen, made: new Parameter("p", r.Gauge)), Holder: Holder.Frozen);
+        var receiver = new LocalVariable("c", r.Gauge) { IsReceiver = true };
+        Expression self = extension ? Ref(receiver, 9) : new ThisExpression(HandBuiltModel.Node(9), r.Gauge);
+        var place = Under(extension ? receiver : BodyView.ThisRoot, r.Inner);
+        var refusal = new Refusal(Use(place, UseAction.Borrow, self, Holder.Frozen, made: new Parameter("p", r.Gauge)), Holder: Holder.Frozen);
         var tune = new Method("Tune", r.Gauge, [], default) { DeclaringType = r.Gauge, DeclaredThisTier = ThisTier.Frozen };
         var found = Assert.Single(OwnershipReports.Of(new FlowStep(FlowStepKind.Evaluate, self), new StepRefusals([refusal], []), r.View(), tune));
 
@@ -45,16 +50,20 @@ public sealed class OwnershipReportThisTests
         Assert.Equal(["readonly ref", receiver ? "'this'" : "'source'", "borrowed", "p"], Args(found));
     }
 
-    [Fact]
-    public void AUseOfThisWithoutAWrittenLevelOrParameterNamesTheEffectiveTier()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AUseOfThisWithoutAWrittenLevelOrParameterNamesTheEffectiveTier(bool extension)
     {
-        var self = new ThisExpression(HandBuiltModel.Node(9), r.Gauge);
-        var refusal = new Refusal(Use(BodyView.ThisPlace, UseAction.Borrow, self, Holder.Frozen), Holder: Holder.Frozen);
+        var receiver = new LocalVariable("c", r.Gauge) { IsReceiver = true };
+        Expression self = extension ? Ref(receiver, 9) : new ThisExpression(HandBuiltModel.Node(9), r.Gauge);
+        var place = extension ? new Place(receiver) : BodyView.ThisPlace;
+        var refusal = new Refusal(Use(place, UseAction.Borrow, self, Holder.Frozen), Holder: Holder.Frozen);
         var unwritten = new Method("Tune", r.Gauge, [], default) { DeclaringType = r.Gauge };
 
         var found = Assert.Single(OwnershipReports.Of(new FlowStep(FlowStepKind.Evaluate, self), new StepRefusals([refusal], []), r.View(), unwritten));
 
         Assert.Equal("MIST0618", found.Descriptor.Number.Value);
-        Assert.Equal(["borrow", "this", "'Tune'", "frozen", "borrowed"], Args(found));
+        Assert.Equal(["borrow", extension ? "c" : "this", "'Tune'", "frozen", "borrowed"], Args(found));
     }
 }

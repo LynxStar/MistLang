@@ -15,6 +15,11 @@ internal static partial class UsesTable
 {
     internal static ImmutableArray<Call> Chained(Constructor constructor, BodyView view)
     {
+        return Marked(Chaining(constructor, view), view);
+    }
+
+    private static ImmutableArray<Call> Chaining(Constructor constructor, BodyView view)
+    {
         var values = constructor.ChainArgumentsList;
         ImmutableArray<Call> ended =
         [

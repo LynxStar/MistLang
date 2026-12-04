@@ -31,6 +31,11 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
 
     public static Place ThisPlace => new(ThisRoot);
 
+    public static bool IsReceiver(object root)
+    {
+        return ReferenceEquals(root, ThisRoot) || root is LocalVariable { IsReceiver: true };
+    }
+
     public ImmutableArray<LocalVariable> Parameters { get; init; } = [];
 
     public object? Body { get; init; }

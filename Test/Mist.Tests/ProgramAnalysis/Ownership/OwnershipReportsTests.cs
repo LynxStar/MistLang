@@ -81,9 +81,8 @@ public sealed class OwnershipReportsTests
     public void AReceiverThatWouldConsumeAnInstalledValueReportsTheInstallation()
     {
         var c = r.Local("c", Holder.Borrowed);
-        var scope = new WithBlockStatement(Ref(g), HandBuiltModel.Block(), c);
-        r.Declares(scope, c);
-        var found = Single(new Refusal(Use(new Place(c), UseAction.Move, scope.Value, Holder.Borrowed, UseRole.Receiver, Member("Drop")), Holder: Holder.Borrowed), r.View());
+        var use = Use(new Place(c), UseAction.Move, Ref(c, 11), Holder.Borrowed, UseRole.Receiver, Member("Drop")) with { InstalledValue = true };
+        var found = Single(new Refusal(use, Holder: Holder.Borrowed), r.View());
 
         Assert.Same(D.InstalledValueConsumed, found.Descriptor);
         Assert.Equal(["move", "c"], Args(found));
@@ -199,10 +198,9 @@ public sealed class OwnershipReportsTests
     public void AConsumingUseThroughTheBindingOfAWithScopeIsInstalledValueConsumed(string action, string verb)
     {
         var c = r.Local("c", Holder.Borrowed);
-        var scope = new WithBlockStatement(Ref(g), HandBuiltModel.Block(), c);
         var at = Ref(c, 11);
-        r.Declares(scope, c);
-        var found = Single(new Refusal(Use(new Place(c), Enum.Parse<UseAction>(action), at, Holder.Borrowed), Holder: Holder.Borrowed), r.View());
+        var use = Use(new Place(c), Enum.Parse<UseAction>(action), at, Holder.Borrowed) with { InstalledValue = true };
+        var found = Single(new Refusal(use, Holder: Holder.Borrowed), r.View());
 
         Assert.Same(D.InstalledValueConsumed, found.Descriptor);
         Assert.Same(at.Node, found.At);
@@ -215,7 +213,8 @@ public sealed class OwnershipReportsTests
         var c = r.Local("c", Holder.Borrowed);
         var scope = new WithBlockStatement(Ref(g, 12), HandBuiltModel.Block(), c);
         r.Declares(scope, c);
-        var found = Single(new Refusal(Use(new Place(c), UseAction.End, Ref(c, 11), Holder.Borrowed), Holder: Holder.Borrowed), r.View());
+        var use = Use(new Place(c), UseAction.End, Ref(c, 11), Holder.Borrowed) with { InstalledValue = true };
+        var found = Single(new Refusal(use, Holder: Holder.Borrowed), r.View());
 
         Assert.Same(D.InstalledValueConsumed, found.Descriptor);
         Assert.Same(scope.Value.Node, found.At);
@@ -236,7 +235,8 @@ public sealed class OwnershipReportsTests
     public void ASlotBorrowOfAnInstalledValueIsInstalledValueConsumed()
     {
         var installed = new Installed(new WithBlockStatement(Ref(g), HandBuiltModel.Block()), Holder.Borrowed);
-        var found = Single(new Refusal(Use(new Place(installed), UseAction.SlotBorrow, gRef, Holder.Borrowed), Holder: Holder.Borrowed), r.View());
+        var use = Use(new Place(installed), UseAction.SlotBorrow, gRef, Holder.Borrowed) with { InstalledValue = true };
+        var found = Single(new Refusal(use, Holder: Holder.Borrowed), r.View());
 
         Assert.Equal(["lend the slot of", "the value this with scope installs"], Args(found));
     }
@@ -281,10 +281,9 @@ public sealed class OwnershipReportsTests
     public void AMovingPatternOnAnInstalledValueNamesItsKind()
     {
         var c = r.Local("c", Holder.Borrowed);
-        var scope = new WithBlockStatement(Ref(g), HandBuiltModel.Block(), c);
         var pattern = PatternFragments.Test(r.Gauge, r.Local("n"), moves: true);
-        r.Declares(scope, c);
-        var found = Single(new Refusal(Use(new Place(c), UseAction.Move, Ref(c, 13), Holder.Borrowed), Holder: Holder.Borrowed), r.View(), new FlowStep(FlowStepKind.Run, pattern));
+        var use = Use(new Place(c), UseAction.Move, Ref(c, 13), Holder.Borrowed) with { InstalledValue = true };
+        var found = Single(new Refusal(use, Holder: Holder.Borrowed), r.View(), new FlowStep(FlowStepKind.Run, pattern));
 
         Assert.Same(D.MovingPatternSourceNotOwner, found.Descriptor);
         Assert.Equal(["c", "an installed value"], Args(found));

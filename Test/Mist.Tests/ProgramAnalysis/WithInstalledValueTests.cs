@@ -97,12 +97,15 @@ public sealed class WithInstalledValueTests
         Assert.Equal("MIST0479", Assert.Single(Analyze(body)).Number.Value);
     }
 
-    [Fact]
-    public void ConsumingAPatternAliasOfTheInstalledValueIsRefused()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ConsumingAPatternAliasOfTheInstalledValueIsRefused(bool passed)
     {
         var r = f.Local("r");
         var viewed = f.Local("x");
-        var guard = new IfStatement(f.Is(Ref(r), viewed), HandBuiltModel.Block(Run(Drop(viewed))), null);
+        Expression consumed = passed ? f.Call(OwnedSink(f.Token), Ref(viewed)) : Drop(viewed);
+        var guard = new IfStatement(f.Is(Ref(r), viewed), HandBuiltModel.Block(Run(consumed)), null);
         var body = HandBuiltModel.Block(Declare(r, f.New(1)), With(Ref(r), HandBuiltModel.Block(guard)));
 
         Assert.Equal("MIST0479", Assert.Single(Analyze(body)).Number.Value);

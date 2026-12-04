@@ -26,12 +26,19 @@ internal static partial class UsesTable
 
     public static ImmutableArray<Call> Of(FlowStep step, BodyView view)
     {
-        return step.Kind switch
+        return Marked(step.Kind switch
         {
             FlowStepKind.Assume => [],
             FlowStepKind.End or FlowStepKind.Leave => Ends(step, view),
             _ => RowOf(step.Node).Uses(step, view),
-        };
+        }, view);
+    }
+
+    private static ImmutableArray<Call> Marked(ImmutableArray<Call> calls, BodyView view)
+    {
+        return [.. calls.Select(call => call.Uses.Any(use => IsInstalledValue(use.Place, view))
+            ? call with { Uses = [.. call.Uses.Select(use => use with { InstalledValue = IsInstalledValue(use.Place, view) })] }
+            : call)];
     }
 
     private static Row RowOf(object node)

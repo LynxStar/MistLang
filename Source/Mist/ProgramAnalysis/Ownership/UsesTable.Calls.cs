@@ -207,7 +207,7 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> CheckingCopy(CloneExpression node, BodyView view)
     {
-        return node.CopiesOwnedFields && CloneOf(node.Type) is null && OwnedStructCopies.Of(node.Type, view.Clones).Refusal is { } refusal
+        return node.CopiesOwnedFields && IsCloneCall(node, view) && !view.Clones.Judge(node.Type).IsClonable && OwnedStructCopies.Of(node.Type, view.Clones).Refusal is { } refusal
             ? [RefusedAt(RowReason.OwnedStructCopyUnavailable, node, refusal)]
             : [];
     }

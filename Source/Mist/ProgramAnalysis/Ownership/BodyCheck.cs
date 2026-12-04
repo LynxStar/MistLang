@@ -178,7 +178,7 @@ internal static class BodyCheck
 
             foreach(var (root, depth) in tiers.Origins(use.Place))
             {
-                if(ReferenceEquals(root, BodyView.ThisRoot) || root is LocalVariable { IsReceiver: true })
+                if(BodyView.IsReceiver(root))
                 {
                     var needs = LeastFirst.FirstOrDefault(tier => OwnershipTable.HolderAllows(Held(tier), asked, depth), ThisTier.ReadonlyRef);
                     level = needs > level ? needs : level;

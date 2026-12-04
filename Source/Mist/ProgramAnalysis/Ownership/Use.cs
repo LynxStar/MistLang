@@ -10,7 +10,7 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// fills, the member a receiver is called on, or the <see cref="ReadThrough"/> of a context read. It takes no
 /// part in equality, so a use the walk keeps or compares is the same use whatever its report would name.
 /// </summary>
-internal readonly record struct Use(Place Place, Holder Holder, UseAction Action, object At, object? Until = null, UseRole Role = UseRole.Operand, object? For = null, bool InstalledAlias = false)
+internal readonly record struct Use(Place Place, Holder Holder, UseAction Action, object At, object? Until = null, UseRole Role = UseRole.Operand, object? For = null, bool InstalledValue = false)
 {
     public bool Equals(Use other)
     {

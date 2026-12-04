@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -49,5 +50,11 @@ internal static class StructLeases
         }
 
         return lease;
+    }
+
+    public static bool RequiresLocation(Block body, LocalTiers tiers)
+    {
+        return PurityJudge.ScopeNodes(body).OfType<LocalDeclarationStatement>().Any(declaration =>
+            Of(declaration.Local, tiers, addressable: true, asynchronous: false) is StructLease.Location or StructLease.ReadonlyLocation);
     }
 }

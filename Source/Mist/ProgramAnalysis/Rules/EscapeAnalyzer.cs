@@ -1,6 +1,5 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 
@@ -60,9 +59,6 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
 
         return local switch
         {
-            { Ownership: OwnershipKind.Owned } => ("owned", "ownership transfer cannot be honoured by a closure"),
-            { Ownership: OwnershipKind.Borrowed } => ("borrowed", "its lease is bounded to the current scope"),
-            { Ownership: OwnershipKind.Frozen } => ("frozen", "its lease is bounded to the current scope"),
             { IsRef: true } => ("readonly ref", "a reference cannot outlive its frame"),
             _ => (null, ""),
         };

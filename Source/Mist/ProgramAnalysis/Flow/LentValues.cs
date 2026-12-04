@@ -86,11 +86,11 @@ internal static class LentValues
         return Nodes(roots).Select(node => Receiver(node)).OfType<Expression>();
     }
 
-    public static List<Expression> Once(Statement statement, LocalTiers? tiers = null, object? root = null)
+    public static List<Expression> Once(Statement statement, LocalTiers? tiers = null)
     {
         var receivers = statement is ExpressionStatement or ReturnStatement;
         return statement is LocalDeclarationStatement declaration
-            ? [.. In(Roots(statement), receivers), .. LoanedBy(declaration, tiers ?? LocalTiers.Current, root)]
+            ? [.. In(Roots(statement), receivers), .. LoanedBy(declaration, tiers ?? LocalTiers.Current)]
             : In(Roots(statement), receivers);
     }
 
@@ -99,10 +99,10 @@ internal static class LentValues
         return In([initializer], receivers: false);
     }
 
-    public static IEnumerable<Expression> LoanedBy(LocalDeclarationStatement declaration, LocalTiers tiers, object? root)
+    public static IEnumerable<Expression> LoanedBy(LocalDeclarationStatement declaration, LocalTiers tiers)
     {
         if(declaration.Initializer is not { } value
-            || !(LifetimeOwners.IsLoan(tiers, declaration.Local, root) || declaration.Local.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen))
+            || !(tiers.IsLoan(declaration.Local) || declaration.Local.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen))
         {
             return [];
         }

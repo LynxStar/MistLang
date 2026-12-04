@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -13,6 +14,22 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class ExitDropEndedValueTests
 {
     private readonly LifetimeFragments f = new();
+
+    [Theory]
+    [InlineData("Borrowed", "lent held")]
+    [InlineData("Owner", "held")]
+    public void AnInferredTierNamesTheHolderThatOwesTheExitDrop(string tier, string end)
+    {
+        var local = f.Local("held");
+        var made = f.New(1);
+        var body = HandBuiltModel.Block(Declare(local, made));
+        var tiers = new LocalTiers(asked => ReferenceEquals(asked, local) ? Enum.Parse<Holder>(tier) : null, _ => null);
+
+        var exit = Assert.Single(PurityJudge.ExitDrops(body, member: null, tiers: tiers));
+
+        Assert.Equal(end, exit.Name);
+        Assert.Same(made.Node, exit.At);
+    }
 
     [Fact]
     public void ADiscardedResultsEndIsAnExitDrop()

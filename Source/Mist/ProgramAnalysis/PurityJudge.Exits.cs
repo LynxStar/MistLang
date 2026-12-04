@@ -44,7 +44,7 @@ internal static partial class PurityJudge
         }
     }
 
-    public static IEnumerable<ExitDrop> ExitDrops(object root, object? member, IReadOnlyList<object>? nodes = null)
+    public static IEnumerable<ExitDrop> ExitDrops(object root, object? member, IReadOnlyList<object>? nodes = null, LocalTiers? tiers = null)
     {
         if(StartOf(root) is not { } start)
         {
@@ -60,7 +60,7 @@ internal static partial class PurityJudge
         };
         var holder = owning is { Name: "Drop", DeclaringType: ConcreteType declaring } && declaring.MethodsList.Contains(owning) ? declaring : null;
 
-        var tiers = LocalTiers.Current;
+        tiers ??= LocalTiers.Current;
 
         LifetimePlan planned()
         {
@@ -70,7 +70,7 @@ internal static partial class PurityJudge
         foreach(var declaration in nodes.OfType<LocalDeclarationStatement>())
         {
             var local = declaration.Local;
-            foreach(var value in LentValues.LoanedBy(declaration, tiers, start))
+            foreach(var value in LentValues.LoanedBy(declaration, tiers))
             {
                 foreach(var (drop, isAwait) in Ending(value.Type, awaitable: false))
                 {

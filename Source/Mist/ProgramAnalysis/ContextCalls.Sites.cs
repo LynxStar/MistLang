@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -37,7 +36,7 @@ internal sealed partial class ContextCalls
             switch(node)
             {
                 case WithBlockStatement scope:
-                    if(!LifetimeOwners.IsView(tiers, scope, root.Root))
+                    if(!tiers.IsView(scope))
                     {
                         Drop(scope.Value, frame);
                     }

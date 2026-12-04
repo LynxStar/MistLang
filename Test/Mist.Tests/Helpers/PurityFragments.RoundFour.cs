@@ -24,6 +24,7 @@ internal sealed partial class PurityFragments
             "frozen-local-declared-over-an-owned-binding" => FrozenLocalDeclaredOver(owned: true),
             "frozen-parameter-lent-a-field-of-an-unrestricted-input" => FrozenParameterLent(LentFrom.Field),
             "frozen-parameter-lent-a-call-result" => FrozenParameterLent(LentFrom.Call),
+            "frozen-parameter-lent-a-readonly-reference" => FrozenParameterLentAReadonlyReference(),
             "frozen-parameter-lent-an-owned-binding" => FrozenParameterLent(LentFrom.Owned),
             "with-frozen-receiver-through-a-plain-local" => WithFrozenReceiver(OwnershipKind.Unrestricted),
             "with-frozen-receiver-through-a-frozen-parameter" => WithFrozenReceiver(OwnershipKind.Frozen),
@@ -120,8 +121,25 @@ internal sealed partial class PurityFragments
         return Judge(new PurityAnalyzer(), count);
     }
 
+    private IReadOnlyList<Diagnostic> FrozenParameterLentAReadonlyReference()
+    {
+        box.Modifiers = box.Modifiers with { IsOwned = true };
+        var input = new LocalVariable("source", box)
+        {
+            IsRef = true,
+            IsReadonly = true,
+            Parameter = new Parameter("source", box, new ParameterModifier(true, true, OwnershipKind.Unrestricted)),
+        };
+        var frozen = Input("frozen", box, OwnershipKind.Frozen);
+        var size = Method(probe, "Size", integer, PureStatic, Returning(Access(Ref(frozen), n)), frozen);
+        var reader = Method(probe, "Read", integer, PureStatic, Returning(Call(size, null, 0, Ref(input, 37))), input);
+
+        return Judge(new PurityAnalyzer(), reader);
+    }
+
     private IReadOnlyList<Diagnostic> WithFrozenReceiver(OwnershipKind tier)
     {
+        box.Modifiers = box.Modifiers with { IsOwned = true };
         var get = Method(box, "Get", integer, Pure, Returning(new FieldReferenceExpression(Node(), n)));
         get.DeclaredThisTier = ThisTier.Frozen;
         var b = Input("b", box, tier);

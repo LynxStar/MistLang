@@ -9,7 +9,7 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.ProgramAnalysis.Flow;
 
-// A compile holds its bodies' graphs, their inferred ownership and what the ownership check found strongly under one weak entry
+// A compile holds its bodies' graphs and the ownership check's results strongly under one weak entry
 // for its model, ambient on the thread while analysis or emission runs so that a consumer handed only a body reaches them. A
 // weak entry per body is a handle every collection visits, so only a body outside any compile gets one. Outside a compile
 // nothing says which program a check was of, so it is made again on each ask and never kept.
@@ -57,19 +57,6 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
     public FlowGraph GraphOf(object root)
     {
         return Of(root).Graph;
-    }
-
-    public LocalOwnership OwnershipOf(object root, Func<object, LocalOwnership> infer)
-    {
-        var body = Of(root);
-        if(body.Ownership is { } known)
-        {
-            return known;
-        }
-
-        var inferred = infer(root);
-
-        return Interlocked.CompareExchange(ref body.Ownership, inferred, null) ?? inferred;
     }
 
     public OwnershipResults Checked(Func<OwnershipResults> check)
@@ -172,8 +159,6 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     private sealed class Body(FlowGraph graph)
     {
-        public LocalOwnership? Ownership;
-
         public FlowGraph Graph { get; } = graph;
     }
 

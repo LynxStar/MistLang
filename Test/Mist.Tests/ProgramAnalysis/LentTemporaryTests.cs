@@ -26,6 +26,18 @@ public sealed class LentTemporaryTests
     }
 
     [Fact]
+    public void ADeclarationHoldsItsFreshInitializerWhenTheCheckedTierLendsIt()
+    {
+        var local = f.Local("lease");
+        var made = f.New(1);
+        var declaration = Declare(local, made);
+        var tiers = new LocalTiers(asked => ReferenceEquals(asked, local) ? Holder.Borrowed : null, _ => null);
+
+        Assert.Same(made, Assert.Single(LentValues.Once(declaration, tiers)));
+        Assert.Empty(LentValues.Once(declaration, LocalTiers.Declared));
+    }
+
+    [Fact]
     public void AFreshReceiverOfItsOwnDropIsNotHeld()
     {
         var made = f.New(1);

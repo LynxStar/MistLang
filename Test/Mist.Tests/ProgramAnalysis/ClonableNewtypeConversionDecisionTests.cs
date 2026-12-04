@@ -39,9 +39,7 @@ public sealed class ClonableConversionPrograms
             public Tiger Clone()
             {
                 made = made + 1;
-                var copy = new Tiger(Name, lives);
-                copy.stripes = this.stripes;
-                return copy;
+                return new Tiger(Name, lives) { stripes = this.stripes };
             }
         }
 

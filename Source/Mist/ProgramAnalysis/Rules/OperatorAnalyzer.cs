@@ -40,6 +40,14 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
 
             switch(node)
             {
+                case InvocationExpression invocation:
+                    RequireDerivable(context, invocation);
+                    break;
+
+                case CastExpression { Operator.CopiesDerivedClone: true } cast:
+                    RequireDerivable(context, cast, context.Model.Clones.Judge(cast.Operand.Type).Kind == CloneKind.Refused ? cast.Operand.Type : cast.TargetType);
+                    break;
+
                 case BinaryExpression binary when binary.Type is ErrorType:
                     JudgeBinary(context, binary);
                     break;
@@ -94,6 +102,25 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
 
                     break;
             }
+        }
+    }
+
+    private static void RequireDerivable(AnalysisContext context, InvocationExpression invocation)
+    {
+        if((invocation.Method?.SourceDeclaration ?? invocation.Method) is { IsDerivedClone: true }
+            && invocation.Receiver is MemberAccessExpression { Receiver: { } receiver })
+        {
+            RequireDerivable(context, invocation, receiver.Type);
+        }
+    }
+
+    private static void RequireDerivable(AnalysisContext context, Expression copying, IMistType type)
+    {
+        if(context.Model.Clones.Judge(type).Refusal is { } refusal)
+        {
+            context.Report(
+                ProgramAnalysisDiagnostics.NotClonable, copying.Node, [copying],
+                DiagnosticSnapshot.Type(type), new NameValue(CloneDerivation.Describe(type, refusal)));
         }
     }
 

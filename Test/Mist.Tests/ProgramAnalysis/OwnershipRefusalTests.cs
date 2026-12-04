@@ -205,7 +205,7 @@ public sealed class OwnershipRefusalTests
         var returned = LifetimeFragments.Return(operand);
         var context = f.Model.Context(new OwnershipCheckAnalyzer(), new DiagnosticBag(), returned);
         var findings = Assert.Single(OwnershipResults.Of(context).Under(returned)).Found;
-        var place = new Mist.ProgramAnalysis.Ownership.Place(source);
+        var place = new Place(source);
         var step = new FlowStep(FlowStepKind.Run, returned);
         var walk = new OwnershipWalk(next => UsesTable.Of(next, findings.View));
         var after = walk.Transfer(OwnershipState.Empty, step);

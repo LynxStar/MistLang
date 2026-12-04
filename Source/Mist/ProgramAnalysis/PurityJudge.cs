@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -88,8 +87,6 @@ internal static partial class PurityJudge
 
     private sealed partial class Walk(ScopeKind kind, ScopeDescription scope, Origins origins, Func<object, Promise> promiseOf)
     {
-        private LocalOwnership? localOwnership;
-
         private readonly HashSet<object> written = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<object> readBack = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<object> silenced = new(ReferenceEqualityComparer.Instance);
@@ -112,7 +109,6 @@ internal static partial class PurityJudge
                 return;
             }
 
-            localOwnership = LocalOwnership.For(start);
             var nodes = ScopeNodes(start).ToList();
 
             foreach(var assignment in nodes.OfType<AssignmentExpression>())
@@ -518,14 +514,6 @@ internal static partial class PurityJudge
             }
 
             var origin = origins.Of(value);
-
-            if(slot.Owned && origin is Origin.Own && OwnershipAnalyzer.HeldByAnotherOwner(value, origins.Member as Method) is { } field)
-            {
-                Refuse(
-                    ProgramAnalysisDiagnostics.PureScopeStoresUnowned, value.Node, [value], new NameValue(Spell(value)), new NameValue(scope.Text),
-                    new NameValue($"held by the owned field '{field}', which keeps it,"));
-                return;
-            }
 
             if(origin is Origin.Own || (origin is Origin.External && kind is ScopeKind.Local && slot is { Owned: false, OfThis: true } && IsInput(value)))
             {

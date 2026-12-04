@@ -101,7 +101,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         var held = tiers ?? LocalTiers.Current;
         var owners = LifetimeOwners.Of(root, method, holder, held);
 
-        var plan = new LifetimePlan(owners.Declarations) { Tiers = held, Root = root };
+        var plan = new LifetimePlan(owners.Declarations) { Tiers = held };
 
         foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {

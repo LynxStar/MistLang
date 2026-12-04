@@ -71,9 +71,9 @@ internal static class StructLeases
     /// value it can select is held; otherwise, or when an await follows, none is held and the lease keeps
     /// and releases its own copy, so each fresh value is released exactly once.
     /// </summary>
-    public static IEnumerable<Expression> Held(LocalDeclarationStatement declaration, LocalTiers tiers, object? root, CloneDerivation clones, bool awaitFollows)
+    public static IEnumerable<Expression> Held(LocalDeclarationStatement declaration, LocalTiers tiers, CloneDerivation clones, bool awaitFollows)
     {
-        var loaned = LentValues.LoanedBy(declaration, tiers, root).ToList();
+        var loaned = LentValues.LoanedBy(declaration, tiers).ToList();
         if(loaned.Count == 0
             || declaration.Initializer is not { } value
             || Of(declaration.Local, tiers, addressable: true, asynchronous: false) is not (StructLease.Location or StructLease.ReadonlyLocation)

@@ -596,6 +596,7 @@ internal sealed partial class FlowGraphBuilder
             MemberAccessExpression member => Expression(member.Receiver, current),
             IndexExpression index => Expression(index.Index, Expression(index.Receiver, current)),
             ExtensionPropertyAccessExpression extension => Expression(extension.Receiver, current),
+            TupleLiteralExpression tuple => tuple.Elements.Aggregate(current, (block, element) => TargetParts(element, block)),
             InvocationExpression call => Expression(call, current),
             _ => current,
         };

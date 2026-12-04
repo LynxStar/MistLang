@@ -2,5 +2,5 @@ namespace Standard;
 
 public abstract IClonable<T>
 {
-    T Clone() with readonly ref;
+    T Clone();
 }

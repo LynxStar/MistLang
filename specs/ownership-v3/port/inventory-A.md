@@ -61,6 +61,7 @@ Trust the code over this list: before porting a file, compare the tip with the o
     - kind: (b). Every derived and declared Clone conformance changes. Needs ConformanceAnalyzer to accept an owned T filler (other map) and CloneSynthesis.
     - readsOldAnswer: none
     - evidence: Tip still declares 'owned T Clone();'.
+    - held: A4 declares 'T Clone();' with no level. Req 6.8's 'with readonly ref' is held until TierAnalyzer is unregistered and calls are judged from Signatures.Of(member).Level: while TierAnalyzer runs, a slot with that level makes every Clone() through IClonable<T> on an ordinary receiver fail MIST0231 (StandardClonableTests, Tier 3).
 - **Source/Mist/ProgramModel/Model/Scopes/CandidateSet.cs** [PORT] ABSENT
     - missing: A nearer derived Clone stands over an inherited derived one (hunk +5/-2).
     - kind: (b). Changes which Clone a call on a subclass binds to, and so the emitted C#.

@@ -144,8 +144,51 @@ public sealed class CloneDerivationTests
         Hold(page, "Buffer", stringBuilder, owned: true);
 
         Assert.Equal(
-            "field 'Buffer' of 'Page' is owned but holds 'StringBuilder', which cannot be cloned (it implements no 'IClonable<T>')",
-            Judge(page).Refusal?.Why);
+            "'Page' cannot be cloned: field 'Buffer' of 'Page' is owned but holds 'StringBuilder', which cannot be cloned (it implements no 'IClonable<T>')",
+            CloneDerivation.Describe(page, Judge(page).Refusal!));
+    }
+
+    [Theory]
+    [InlineData("array", false)]
+    [InlineData("dotnet-class", false)]
+    [InlineData("abstract", false)]
+    [InlineData("derived-from-dotnet", false)]
+    [InlineData("mist-class", true)]
+    public void AnUnownedSlotsRefusalOffersOwnershipOnlyWhereTheHeldTypeCanBeDeclaredOwned(string shape, bool remedied)
+    {
+        IMistType held = shape switch
+        {
+            "array" => model.Interner.GetOrCreateConstructedType(ArrayDefinition(), [int32, model.Interner.GetOrCreateUnknownValue(int32)]),
+            "dotnet-class" => stringBuilder,
+            "abstract" => new AbstractType("Shape", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()),
+            "derived-from-dotnet" => Class("Fault", new ClassType("Exception", "System", new Scope(null), null, null)),
+            _ => Style(),
+        };
+        var doc = Class("Doc");
+        Hold(doc, "Cells", held);
+
+        var refusal = Judge(doc).Refusal!;
+
+        Assert.Equal(remedied, refusal.Remedied);
+        Assert.Equal(remedied, CloneDerivation.Describe(doc, refusal).Contains("; declare the field's type owned", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ASlotHoldingAnUnconstrainedTypeParameterIsRefusedWithNoOwnershipRemedy()
+    {
+        var holder = Class("Holder");
+        Hold(holder, "Item", DeclarationFragments.Parameter(holder, holder.Scope, "T"));
+        var user = Class("User");
+        var u = DeclarationFragments.Parameter(user, user.Scope, "U");
+        var closed = model.Interner.GetOrCreateConstructedType(holder, [u]);
+
+        var refusal = Judge(closed).Refusal!;
+
+        Assert.False(refusal.Remedied);
+        Assert.EndsWith(
+            "field 'Item' of 'Holder' holds type parameter 'U', which is not constrained so that every argument can be copied",
+            CloneDerivation.Describe(closed, refusal),
+            StringComparison.Ordinal);
     }
 
     [Theory]
@@ -403,6 +446,14 @@ public sealed class CloneDerivationTests
         };
         declared.Add(type);
         return type;
+    }
+
+    private static ClassType ArrayDefinition()
+    {
+        return new ClassType("Array<,>", "Standard", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
+        {
+            Modifiers = DeclarationFragments.Public with { IsIntrinsic = true },
+        };
     }
 
     private StructType Struct(string name)

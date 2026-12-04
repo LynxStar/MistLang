@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -503,7 +504,7 @@ internal sealed class CloneDerivation
 
             return owned
                 ? new CloneRefusal($"is owned but holds '{held}', which cannot be cloned{(depth == 0 && verdict?.Refusal is { } nested ? $" ({nested.Why})" : "")}", Remedied: false)
-                : new CloneRefusal($"is not owned and holds '{held}', which can change", Remedied: true);
+                : new CloneRefusal($"is not owned and holds '{held}', which can change", Remedied: DeclarationTiers.Declarable(type));
         }
 
         private bool Assumed(TypeParameter parameter)

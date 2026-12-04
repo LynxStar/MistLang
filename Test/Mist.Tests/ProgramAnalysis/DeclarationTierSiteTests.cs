@@ -88,6 +88,36 @@ public sealed class DeclarationTierSiteTests
         Assert.Empty(f.Model.Analyze(new DeclarationTierAnalyzer(), types: types, extensions: extensions));
     }
 
+    [Theory]
+    [InlineData(false, false, "replace it with '=:'")]
+    [InlineData(true, false, "remove 'readonly' from field 'Main' and replace it with '=:'.")]
+    [InlineData(true, true, "so copy it with 'Clone()'.")]
+    public void ARefReturnOfAnOwnedValueAdvisesWhatItsReturnedStorageAllows(bool isReadonly, bool clonable, string advice)
+    {
+        var holder = Declared("Garage", new MemberModifiers { Discipline = SubstructuralDiscipline.Linear });
+        var type = clonable ? f.Engine : f.Token;
+        var field = new Field("Main", type, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsReadonly = isReadonly })
+        {
+            DeclaringType = holder,
+        };
+        holder.FieldsList.Add(field);
+
+        var returned = new FieldReferenceExpression(HandBuiltModel.Node(51), field);
+        var body = HandBuiltModel.Block(new ReturnStatement(returned, type, isRef: true));
+        var method = new Method("Get", type, [], DeclarationFragments.Public with { IsRef = true })
+        {
+            Body = body,
+            DeclaringType = holder,
+            DeclarationNode = HandBuiltModel.Node(37),
+        };
+        holder.MethodsList.Add(method);
+
+        var diagnostic = Assert.Single(f.Model.Analyze(new DeclarationTierAnalyzer(), body, [holder, type], holder, method));
+
+        Assert.Equal("MIST0585", diagnostic.Number.Value);
+        Assert.Contains(advice, diagnostic.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
     private (IReadOnlyList<MistType> Types, IReadOnlyList<ExtensionBlock> Extensions) Members(string site)
     {
         var host = Declared("Host", default);

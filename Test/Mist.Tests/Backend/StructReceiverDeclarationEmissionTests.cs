@@ -41,6 +41,50 @@ public sealed class StructReceiverDeclarationEmissionTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APromotedMemberLentALocationIsRefusedRatherThanEmittedAsync(bool receiver)
+    {
+        var built = new HandBuiltModel();
+        var type = HandBuiltModel.OwnedStruct("Gauge");
+        var block = new ExtensionBlock("self", "", new Scope(null), new ExtensionBlockDeclarationNode())
+        {
+            CarrierName = "GaugeExtensions",
+            ResolvedReceiverType = type,
+            Receiver = new LocalVariable("self", type) { IsReceiver = true },
+        };
+        var ticket = LendingConventionTests.Type("linear struct");
+        var method = receiver
+            ? new Method("Touch", built.Type("Int32"), [], default) { DeclaringBlock = block, Body = HandBuiltModel.Block() }
+            : new Method("Touch", built.Type("Int32"), [LendingConventionTests.Declared(ticket, "borrowed")], new MemberModifiers { IsStatic = true })
+            {
+                DeclaringType = HandBuiltModel.Class("Probe"),
+                Body = HandBuiltModel.Block(),
+            };
+        if(receiver)
+        {
+            block.MethodsList.Add(method);
+        }
+
+        built.Model.TaskDrops.RecordDrop(method);
+        var diagnostics = new DiagnosticBag();
+        var any = false;
+        using var signatures = StructReceivers.Enter(For(method, ThisTier.Borrowed));
+        using var promotion = AsyncPromotion.Enter(built.Model);
+
+        if(receiver)
+        {
+            ExtensionBlockEmitter.Emit(block, new CSharpWriter(), diagnostics, ref any);
+        }
+        else
+        {
+            MethodEmitter.Emit(method, emitReadonly: false, new CSharpWriter(), diagnostics);
+        }
+
+        Assert.Equal(BackendDiagnostics.EmissionFallback.Number, Assert.Single(diagnostics.ToImmutableArray()).Number);
+    }
+
+    [Theory]
     [InlineData(ThisTier.Borrowed, true, false, "ref")]
     [InlineData(ThisTier.ReadonlyRef, true, true, "in")]
     [InlineData(ThisTier.None, false, false, "ref")]

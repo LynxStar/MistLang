@@ -32,6 +32,7 @@ internal static class MethodEmitter
             + (!fills && HidesObjectToString(method) ? "new " : "")
             + (drop is not null ? DropInsertion.DropModifier(drop) : "")
             + (AsyncPromotion.EmitsAsync(method) ? "async " : "");
+        RefuseAsyncLocation(method, enclosing: null, diagnostics);
 
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
         writer.WriteLine($"{modifiers}{EmitSignature(method, diagnostics)}");
@@ -228,6 +229,14 @@ internal static class MethodEmitter
     /// <see cref="AsyncPromotion"/>. Shared with the local function path, which spells its return the
     /// same way for the same reasons.
     /// </summary>
+    internal static void RefuseAsyncLocation(Method method, IMistType? enclosing, DiagnosticBag diagnostics)
+    {
+        if(AsyncPromotion.EmitsAsync(method) && StructReceivers.TakesLocation(method, enclosing))
+        {
+            EmissionDiagnostics.Report(diagnostics, "async member lent by location", method.Name, method.DeclarationNode);
+        }
+    }
+
     internal static string EmitReturnType(Method method)
     {
         var emitted = AsyncPromotion.IsPromoted(method)

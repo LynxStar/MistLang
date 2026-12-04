@@ -29,7 +29,7 @@ internal static partial class BodyEmitter
     {
         if(UnitHoisting.Substitution(argument) is { } substituted)
         {
-            writer.Append(substituted);
+            writer.Append(argument is ResultPropagationExpression ? RenderTemporaryLocation(argument, substituted, diagnostics) : substituted);
             return;
         }
 
@@ -64,14 +64,22 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(argument is not (AssignmentExpression or CompoundAssignmentExpression or ReplaceExpression) && !LentValues.IsAccessorResult(argument)
-            && !LentCopies.Fresh(argument, FlowGraphs.Shared.Clones))
+        if(Located(argument) is { } location)
         {
-            EmitExpression(argument, writer, diagnostics);
+            EmitExpression(location, writer, diagnostics);
             return;
         }
 
         EmitTemporaryLocation(argument, writer, diagnostics);
+    }
+
+    private static Expression? Located(Expression argument)
+    {
+        var inner = Operands.Unwrapped(argument);
+        return StorageLocations.NotALocation(inner) is null
+            && TypeNameEmitter.EmitInferable(inner.Type) == TypeNameEmitter.EmitInferable(argument.Type)
+            ? inner
+            : null;
     }
 
     internal static string RenderTemporaryLocation(Expression value, string rendered, DiagnosticBag diagnostics)

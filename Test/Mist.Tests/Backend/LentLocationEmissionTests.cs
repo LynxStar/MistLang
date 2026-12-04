@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -198,16 +199,24 @@ public sealed class LentLocationEmissionTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ACarriedCompoundAssignmentBindsTheReceiverAndIndexOnce(bool structReceiver)
+    [InlineData("class", "Sink.GetCatalog()", "__e1")]
+    [InlineData("struct", "new global::MistIndexLocation<Catalog>(ref Sink.GetCatalog())", "global::MistIndexLocation<Catalog>.Reference(__e1)")]
+    [InlineData("type parameter", "Sink.GetCatalog()", "__e1")]
+    [InlineData("type parameter location", "new global::MistIndexLocation<T>(ref Sink.GetCatalog())", "global::MistIndexLocation<T>.Reference(__e1)")]
+    public void ACarriedCompoundAssignmentBindsTheReceiverAndIndexOnce(string shape, string receiver, string boundReceiver)
     {
         var f = new LifetimeFragments();
         var ticket = f.DisciplinedValue("struct", SubstructuralDiscipline.Linear);
         var offset = new StructType("Offset", "", null, null, null);
-        MemberType home = structReceiver ? new StructType("Catalog", "", null, null, null) : HandBuiltModel.Class("Catalog");
+        MemberType home = shape == "struct" ? new StructType("Catalog", "", null, null, null) : HandBuiltModel.Class("Catalog");
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new TypeConstraint(home));
         var indexer = new Indexer(offset, [Owned("index", ticket, OwnershipKind.Borrowed)], default) { DeclaringType = home };
-        var getCatalog = new Method("GetCatalog", home, [], new MemberModifiers { IsStatic = true, IsRef = structReceiver }) { DeclaringType = f.Sink };
+        var returned = shape.StartsWith("type parameter", StringComparison.Ordinal) ? parameter : (IMistType)home;
+        var getCatalog = new Method("GetCatalog", returned, [], new MemberModifiers { IsStatic = true, IsRef = shape is "struct" or "type parameter location" })
+        {
+            DeclaringType = f.Sink,
+        };
         var getIndex = new Method("GetIndex", ticket, [], new MemberModifiers { IsStatic = true, IsRef = true }) { DeclaringType = f.Sink };
         var target = new IndexExpression(HandBuiltModel.Node(), f.Call(getCatalog), f.Call(getIndex), offset)
         {
@@ -225,8 +234,7 @@ public sealed class LentLocationEmissionTests
         BodyEmitter.ResetTemporaries();
         var emitted = BodyEmitter.Render(compound, new DiagnosticBag());
 
-        var receiver = structReceiver ? "new global::MistIndexLocation<Catalog>(ref Sink.GetCatalog())" : "Sink.GetCatalog()";
-        var targetSlot = structReceiver ? "global::MistIndexLocation<Catalog>.Reference(__e1)[__e2]" : "__e1[__e2]";
+        var targetSlot = $"{boundReceiver}[__e2]";
         Assert.Equal($"({receiver} switch {{ var __e1 => (new global::MistIndexLocation<Value>(ref Sink.GetIndex()) switch {{ var __e2 => {targetSlot} = Offset.op_Addition({targetSlot}, ref step) }}) }})", emitted);
     }
 
@@ -302,6 +310,34 @@ public sealed class LentLocationEmissionTests
         BodyEmitter.EmitArguments([value], [parameter], [type], writer, new DiagnosticBag());
 
         Assert.Equal("ref MistOwnership.Lent(ref (new Ticket[1])[0], new Ticket())", writer.ToString());
+    }
+
+    [Fact]
+    public void AnIdentityCastLendsTheLocationItConverts()
+    {
+        var type = LendingConventionTests.Type("linear struct");
+        var parameter = LendingConventionTests.Declared(type, "borrowed");
+        var cast = new CastExpression(HandBuiltModel.Node(), CloneFragments.Ref(new LocalVariable("left", type)), type, [], type);
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitArguments([cast], [parameter], [type], writer, new DiagnosticBag());
+
+        Assert.Equal("ref left", writer.ToString());
+    }
+
+    [Fact]
+    public void AnUnwrappedPayloadIsLentFromAnAddressableTemporary()
+    {
+        var shapes = new ResultModel();
+        var type = LendingConventionTests.Type("linear struct");
+        var result = shapes.Result(type, shapes.Text);
+        var make = new Method("Make", result, [], new MemberModifiers { IsStatic = true });
+        var bump = new Method("Bump", shapes.Integer, [LendingConventionTests.Declared(type, "borrowed")], new MemberModifiers { IsStatic = true });
+        var payload = shapes.Propagate(CloneFragments.Call(make, null, 0), result);
+
+        var emitted = Emitted(HandBuiltModel.Block(Run(CloneFragments.Call(bump, null, 0, payload))));
+
+        Assert.Matches(@"Bump\(ref MistOwnership\.Lent\(ref \(new Ticket\[1\]\)\[0\], __e\d+\.\w+\.Item2\)\)", emitted);
     }
 
     [Fact]

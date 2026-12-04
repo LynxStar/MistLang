@@ -1196,6 +1196,7 @@ internal static partial class BodyEmitter
                 break;
 
             case InvocationExpression invocation:
+                RefuseConditionalLocation(invocation, diagnostics);
                 if(UnsafeReach.Call(invocation, receiver => RenderAt(receiver, PostfixPrecedence, diagnostics)) is { } reached)
                 {
                     writer.Append(reached.Open);

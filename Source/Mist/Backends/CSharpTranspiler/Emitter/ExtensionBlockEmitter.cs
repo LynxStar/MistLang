@@ -74,6 +74,7 @@ internal static class ExtensionBlockEmitter
 
         var returnType = MethodEmitter.EmitReturnType(method);
         var asyncModifier = AsyncPromotion.EmitsAsync(method) ? "async " : "";
+        MethodEmitter.RefuseAsyncLocation(method, enclosing: null, diagnostics);
 
         var declared = Monomorph.InScope()?.Parameters(method.TypeParametersList) ?? method.TypeParametersList;
         var typeParameters = block.TypeParametersList.Concat(declared).ToList();

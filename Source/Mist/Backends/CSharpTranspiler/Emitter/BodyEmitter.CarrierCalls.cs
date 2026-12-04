@@ -8,6 +8,15 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    private static void RefuseConditionalLocation(InvocationExpression call, DiagnosticBag diagnostics)
+    {
+        if(call is { Receiver: MemberAccessExpression { IsConditional: true }, Method: { } method }
+            && ExtensionCalls.Carrier(method) is not null && StructReceivers.ByLocation(method))
+        {
+            EmissionDiagnostics.Report(diagnostics, "conditional call lending its receiver by location", method.Name, call.Node);
+        }
+    }
+
     private static void EmitCarrierCall(
         InvocationExpression call, MemberAccessExpression callee, string carrier, CSharpWriter writer, DiagnosticBag diagnostics,
         (IReadOnlyList<IMistType>, IReadOnlyList<TypeParameter>?)? typeArguments = null)

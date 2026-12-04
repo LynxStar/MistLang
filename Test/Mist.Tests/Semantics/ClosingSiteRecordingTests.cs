@@ -488,6 +488,30 @@ public sealed class ClosingSiteRecordingTests
     }
 
     [Fact]
+    public void ATupleLiteralRecordsItsBoundElementTypesAndScope()
+    {
+        var f = new BindingFragments();
+        var owner = HandBuiltModel.Class("Owner");
+        var method = DeclarationFragments.Method(owner, "Inspect", f.Built.Type("Void"));
+        var slot = DeclarationFragments.Parameter(method, method.Scope, "T");
+        var builder = HandBuiltModel.Class("Builder");
+        _ = f.Local("value", slot);
+        _ = f.Local("builder", builder);
+        var node = BindingFragments.At<TupleLiteralExpressionPrimaryNode>();
+        node.First = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = BindingFragments.Expression(BindingFragments.Identifier("value")) };
+        node.Rest = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = BindingFragments.Expression(BindingFragments.Identifier("builder")) };
+
+        _ = Assert.IsType<TupleLiteralExpression>(f.Bind(node));
+
+        var tuple = Assert.Single(f.Built.Model.CompositeApplications.Applications);
+        Assert.Equal(CompositeKind.Tuple, tuple.Kind);
+        Assert.True(tuple.FromLiteral);
+        Assert.Same(node, tuple.Node);
+        Assert.Same(f.Scope, tuple.BoundIn);
+        Assert.Equal([slot, builder], tuple.Parts);
+    }
+
+    [Fact]
     public void AConcreteOwnersFirstGenericAbstractBaseIsRecordedOnce()
     {
         var entry = BindingFragments.At<BaseTypeRefNode>();

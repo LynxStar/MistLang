@@ -172,6 +172,33 @@ public sealed class OwnedCompositeDecisionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void AMethodClosingJudgesTheTupleInferredFromItsTypeParameter(bool owned)
+    {
+        var program = HandBuiltModel.Class("Program");
+        var method = DeclarationFragments.Method(program, "Inspect", nothing);
+        var parameter = DeclarationFragments.Parameter(method, method.Scope, "T");
+        var use = new ScopedTypeUse(new TupleType([parameter, stringBuilder]), HandBuiltModel.Node(20), new BodyScope(method.Scope));
+        var at = HandBuiltModel.Node(30);
+        var call = new MemberClosing(method.Scope, TypeSubstitution.ForMethod(method, [owned ? engine : int32]), at);
+
+        var refusals = OwnedFieldTypes.ClosedCompositeRefusals([use], [call], new TypeInterner(), Clones);
+
+        if(!owned)
+        {
+            Assert.Empty(refusals);
+            return;
+        }
+
+        var (node, refusal) = Assert.Single(refusals);
+        Assert.Same(at, node);
+        Assert.Equal(CompositeKind.Tuple, refusal.Kind);
+        Assert.Same(engine, refusal.Owned);
+        Assert.Same(stringBuilder, refusal.Member);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void APartialClosingWaitsForAnOpenMemberAndStillJudgesAChangedComposite(bool hasOrdinaryMember)
     {
         var program = HandBuiltModel.Class("Program");

@@ -6,7 +6,7 @@ using Storm.Runtime;
 namespace Mist.ProgramModel.Construction.Resolution;
 
 /// <summary>
-/// Every union, tuple and array type the source wrote, with the types it was written from. An alias
+/// Written composite types and types of bound tuple literals, with their component types. An alias
 /// resolves its right-hand side once and every use of the alias reaches the result, so a rule that
 /// judges what a composite may hold judges each written one here, once, where it was written. A generic
 /// alias closed at a use is recorded there too, but only with what its parameters were closed by -- a
@@ -18,9 +18,9 @@ internal sealed class CompositeApplicationRegistry
 
     public IReadOnlyList<CompositeApplication> Applications => applications;
 
-    public void Record(CompositeKind kind, IReadOnlyList<IMistType> parts, SyntaxNode node, Scope? boundIn = null)
+    public void Record(CompositeKind kind, IReadOnlyList<IMistType> parts, SyntaxNode node, Scope? boundIn = null, bool fromLiteral = false)
     {
-        applications.Add(new CompositeApplication(kind, parts, node, boundIn));
+        applications.Add(new CompositeApplication(kind, parts, node, boundIn, FromLiteral: fromLiteral));
     }
 
     public void RecordClosing(
@@ -104,4 +104,5 @@ internal enum CompositeKind
 }
 
 /// <param name="Parts">A function's parameters, then its result last.</param>
-internal sealed record CompositeApplication(CompositeKind Kind, IReadOnlyList<IMistType> Parts, SyntaxNode Node, Scope? BoundIn = null, bool ThroughAlias = false);
+internal sealed record CompositeApplication(
+    CompositeKind Kind, IReadOnlyList<IMistType> Parts, SyntaxNode Node, Scope? BoundIn = null, bool ThroughAlias = false, bool FromLiteral = false);

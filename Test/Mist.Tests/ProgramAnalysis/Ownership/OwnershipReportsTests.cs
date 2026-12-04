@@ -146,6 +146,24 @@ public sealed class OwnershipReportsTests
         Assert.Equal(["write to", "v.V", "'v'", "readonly ref"], Args(found));
     }
 
+    [Theory]
+    [InlineData("frozen")]
+    [InlineData("readonly ref")]
+    public void AReplacementThroughAReadingLeaseIsReportedAtTheField(string tier)
+    {
+        var holder = tier == "frozen" ? Holder.Frozen : Holder.ReadonlyRef;
+        var rack = r.Local("rack", holder);
+        var at = OwnedSlotFragments.Access(Ref(rack), r.Inner);
+        var use = Use(Under(rack, r.Inner), UseAction.Replace, at, holder);
+
+        var found = Single(new Refusal(use, Holder: holder), r.View());
+
+        Assert.Same(D.WriteThroughReadingLease, found.Descriptor);
+        Assert.Same(at.Node, found.At);
+        Assert.Same(at, Assert.Single(found.About));
+        Assert.Equal(["replace", "rack.Inner", "'rack'", tier], Args(found));
+    }
+
     [Fact]
     public void AMoveFromALeaseNameIsLentReferenceEscapesNamingWhereItWouldGo()
     {

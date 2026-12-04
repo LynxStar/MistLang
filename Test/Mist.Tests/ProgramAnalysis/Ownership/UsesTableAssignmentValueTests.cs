@@ -87,6 +87,29 @@ public sealed class UsesTableAssignmentValueTests
         Assert.Same(assignment, refusal.At);
     }
 
+    [Theory]
+    [InlineData("plain")]
+    [InlineData("deconstructing")]
+    public void AUsedResultContainingAnArrayOfRelevantElementsIsRefused(string kind)
+    {
+        var shapes = new OwnedTypeArgumentShapes();
+        var assignment = Assignment(kind, shapes.ArrayOf(shapes.Of("relevant-class")));
+
+        var refusal = Assert.Single(Refusals(assignment, View(assignment, new ReturnStatement(assignment, assignment.Type))));
+
+        Assert.Equal(RowReason.AssignmentValueUsed, refusal.Reason);
+        Assert.Same(assignment, refusal.At);
+    }
+
+    [Fact]
+    public void AUsedResultContainingAnArrayOfOrdinaryElementsIsAdmitted()
+    {
+        var shapes = new OwnedTypeArgumentShapes();
+        var assignment = Assignment("deconstructing", shapes.ArrayOf(shapes.Int32));
+
+        Assert.Empty(Refusals(assignment, View(assignment, new ReturnStatement(assignment, assignment.Type))));
+    }
+
     [Fact]
     public void AForIteratorDiscardsTheResult()
     {

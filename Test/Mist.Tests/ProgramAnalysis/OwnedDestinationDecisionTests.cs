@@ -140,6 +140,35 @@ public sealed class OwnedDestinationDecisionTests
     }
 
     [Theory]
+    [InlineData("frozen", false)]
+    [InlineData("frozen", true)]
+    [InlineData("readonly ref", false)]
+    [InlineData("readonly ref", true)]
+    public void ReplacingAnOwningFieldThroughAReadingLeaseReportsAtTheTarget(string tier, bool deconstructing)
+    {
+        var rack = Parameter("rack", f.Gauge, Tier(tier));
+        var spare = Parameter("spare", f.F.Int32, default);
+        var target = Access(Ref(rack), f.Inner, 37);
+        var fresh = Fresh(f.F.Engine);
+        var pair = new TupleType([f.F.Int32, f.Inner.Type]);
+        var assignment = deconstructing
+            ? Store(new TupleLiteralExpression(HandBuiltModel.Node(), [Ref(spare), target], [null, null], pair),
+                new TupleLiteralExpression(HandBuiltModel.Node(), [HandBuiltModel.Literal(f.F.Int32, 1L), fresh], [null, null], pair))
+            : Store(target, fresh);
+        var method = new Method("Keep", f.F.Void, [rack.Parameter!, spare.Parameter!], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = f.Gauge,
+            Body = HandBuiltModel.Block(Run(assignment)),
+        };
+
+        var diagnostic = Assert.Single(Analyze(method));
+
+        Assert.Equal("MIST0570", diagnostic.Number.Value);
+        Assert.Equal(38, diagnostic.Position().Start.Column);
+        Assert.Equal($"Cannot replace 'rack.Inner': it is reached through 'rack', and a {tier} lease lends its value only to be read.", diagnostic.Message);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void SwappingOwningLocalsTakesBothSourcesBeforeReplacingEitherSlot(bool hasDrop)

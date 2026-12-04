@@ -131,7 +131,7 @@ internal static class OwnershipReports
             return Report(D.InstalledValueConsumed, use, view, new EnumValue(Verb(use.Action)), new NameValue(Spell(place)));
         }
 
-        if(use.Action == UseAction.Write && holder is Holder.Frozen or Holder.ReadonlyRef)
+        if(use.Action is UseAction.Write or UseAction.Replace && holder is Holder.Frozen or Holder.ReadonlyRef)
         {
             return Report(D.WriteThroughReadingLease, use, view, new EnumValue(Verb(use.Action)), new NameValue(Spell(place)), new NameValue($"'{Spell(new Place(place.Root))}'"), new EnumValue(Tier(holder)));
         }

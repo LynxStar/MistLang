@@ -152,6 +152,7 @@ internal static partial class UsesTable
             ITupleType tuple => tuple.ElementTypes.Any(element => HoldsOwnedOrDisciplined(element, view)),
             UnionType union => union.Constituents.Any(member => HoldsOwnedOrDisciplined(member, view)),
             var unwrapped => view.IsOwnedValue(type) || OwnedTypes.DisciplineOf(type) != SubstructuralDiscipline.None
+                || (Indexability.ArrayElement(unwrapped) is { } element && HoldsOwnedOrDisciplined(element, view))
                 || ResultTransfers.Payloads(unwrapped).Any(payload => HoldsOwnedOrDisciplined(payload, view)),
         };
     }

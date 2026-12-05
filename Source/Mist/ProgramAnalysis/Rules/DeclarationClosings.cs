@@ -13,11 +13,11 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
 {
     public IEnumerable<ClosedTypeUse> Reach(IEnumerable<ClosingUse> seeds)
     {
-        var pending = new Stack<Visit>();
+        var pending = new Queue<Visit>();
         var identities = new ClosingIdentity();
         var visited = new Dictionary<int, bool>();
-        var storage = new ContainmentStorageProjection();
-        var expanded = new Dictionary<(object Definition, string Summary), bool>();
+        var rootLabels = new ClosingRootLabels();
+        var expanded = new Dictionary<(object Definition, string Roots), bool>();
         IReadOnlySet<TypeParameter> seedParameters = new HashSet<TypeParameter>();
 
         // Exhaust each source seed before the next one so transitive uses inherit the earliest source site.
@@ -29,7 +29,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
             expanded.Clear();
             add(seed, TypeSubstitution.Empty, seed, parent: null);
 
-            while(pending.TryPop(out var current))
+            while(pending.TryDequeue(out var current))
             {
                 if(current.Type is UnionType or ITupleType)
                 {
@@ -43,21 +43,31 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                     continue;
                 }
 
-                visited[key] = current.HoldsStorage;
                 if(current.Type is { } type)
                 {
                     yield return reached(current, type);
                 }
 
-                // Arguments with one summary give every rule the same verdicts, so a recursion stops after the finitely many
-                // summaries rather than after every path; a first, non-recursive visit always expands, so no instantiation
-                // the source names directly is merged with another.
+                if(!current.ExpandDependencies)
+                {
+                    continue;
+                }
+
+                visited[key] = current.HoldsStorage;
                 if(Recursive(current))
                 {
                     var positions = current.Type is ConstructedType held ? Positions(held) : current.Arguments;
-                    var shape = (current.Definition, string.Join(";", positions.Select(storage.Summary)));
+                    var shape = (current.Definition, string.Join(";", positions.Select(rootLabels.Root)));
                     if(expanded.TryGetValue(shape, out var expandedStorage) && (expandedStorage || !current.HoldsStorage))
                     {
+                        if(current.Scope is { } scope)
+                        {
+                            foreach(var localType in dependencies.OfCallable(scope).OfType<TypeUse>())
+                            {
+                                add(localType, current.Substitution, current.Seed, current, expandDependencies: false);
+                            }
+                        }
+
                         continue;
                     }
 
@@ -67,7 +77,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                 var uses = current.Type is ConstructedType construction
                     ? dependencies.Of(construction.Definition)
                     : dependencies.OfCallable(current.Scope);
-                foreach(var dependency in uses.Reverse())
+                foreach(var dependency in uses)
                 {
                     add(dependency, current.Substitution, current.Seed, current);
                 }
@@ -87,7 +97,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
             return new ClosedTypeUse(type, visit.Seed.Node!, visit.Seed.BoundIn, visit.Route, visit.Open, visit.HoldsStorage, earlier, visit.Parent is not null);
         }
 
-        void add(ClosingUse use, TypeSubstitution substitution, ClosingUse seed, Visit? parent)
+        void add(ClosingUse use, TypeSubstitution substitution, ClosingUse seed, Visit? parent, bool expandDependencies = true)
         {
             // A seed's open parameters can survive substitution, but cannot stand in for missing bindings in a different closing.
             if(parent is not null && !dependencies.ParametersInScope(use.BoundIn).All(substitution.Bindings.ContainsKey))
@@ -105,7 +115,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                         route += typeUse.RouteFrom(container);
                     }
 
-                    addType(substitution.Apply(typeUse.Type, interner), typeUse.Type, substitution, seed, parent, route, holdsStorage);
+                    addType(substitution.Apply(typeUse.Type, interner), typeUse.Type, substitution, seed, parent, route, holdsStorage, expandDependencies);
                     break;
 
                 case CallableUse callable:
@@ -126,7 +136,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                     if(parameters.Count > 0
                         && parameters.All(parameter => closing.Bindings.TryGetValue(parameter, out var argument) && Settled(argument, seedParameters)))
                     {
-                        pending.Push(new Visit(target, null, null, callable.Closing.Substitution, target, parameters.Select(parameter => closing.Bindings[parameter]).ToArray(),
+                        pending.Enqueue(new Visit(target, null, null, callable.Closing.Substitution, target, parameters.Select(parameter => closing.Bindings[parameter]).ToArray(),
                             closing, seed, parent, route, holdsStorage && !callable.Closing.HasAdaptedStorage));
                     }
 
@@ -134,26 +144,26 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
             }
         }
 
-        void addType(IMistType type, IMistType? open, TypeSubstitution substitution, ClosingUse seed, Visit? parent, string route, bool holdsStorage)
+        void addType(IMistType type, IMistType? open, TypeSubstitution substitution, ClosingUse seed, Visit? parent, string route, bool holdsStorage, bool expandDependencies = true)
         {
             switch(type)
             {
                 case ConstructedType construction when Settled(construction, seedParameters):
                     var written = open is ConstructedType form && ReferenceEquals(form.Definition, construction.Definition) ? TypeSubstitution.ForReceiver(form) : null;
-                    pending.Push(new Visit(construction.Definition, construction, open, written, null, [construction],
-                        TypeSubstitution.ForReceiver(construction), seed, parent, route, holdsStorage));
+                    pending.Enqueue(new Visit(construction.Definition, construction, open, written, null, [construction],
+                        TypeSubstitution.ForReceiver(construction), seed, parent, route, holdsStorage, expandDependencies));
                     break;
 
                 case UnionType or ITupleType when IsClosed(type):
                     var composite = OwnedTypes.Unwrapped(type);
-                    pending.Push(new Visit(composite.GetType(), composite, open is null ? null : OwnedTypes.Unwrapped(open), null, null, [composite],
-                        TypeSubstitution.Empty, seed, parent, route, holdsStorage));
+                    pending.Enqueue(new Visit(composite.GetType(), composite, open is null ? null : OwnedTypes.Unwrapped(open), null, null, [composite],
+                        TypeSubstitution.Empty, seed, parent, route, holdsStorage, expandDependencies));
                     break;
             }
 
-            foreach(var (part, openPart) in Parts(type).Zip(openParts(type, open, substitution)).Reverse())
+            foreach(var (part, openPart) in Parts(type).Zip(openParts(type, open, substitution)))
             {
-                addType(part, openPart, substitution, seed, parent, route, holdsStorage);
+                addType(part, openPart, substitution, seed, parent, route, holdsStorage, expandDependencies);
             }
         }
 
@@ -245,7 +255,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
     }
 
     private sealed record Visit(object Definition, IMistType? Type, IMistType? Open, TypeSubstitution? Written, Scope? Scope, IReadOnlyList<IMistType> Arguments,
-        TypeSubstitution Substitution, ClosingUse Seed, Visit? Parent, string Route, bool HoldsStorage);
+        TypeSubstitution Substitution, ClosingUse Seed, Visit? Parent, string Route, bool HoldsStorage, bool ExpandDependencies = true);
 }
 
 internal sealed record ClosedTypeUse(

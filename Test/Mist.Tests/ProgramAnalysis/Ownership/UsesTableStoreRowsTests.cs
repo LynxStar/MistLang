@@ -279,16 +279,34 @@ public sealed class UsesTableStoreRowsTests
     }
 
     [Fact]
-    public void ARefusedTupleTargetLeavesTheLocalsItNamesLiveSoLaterReadsAreNotMoved()
+    public void ARefusedTupleTargetOnlyReadsItsValueSoNoNameOnEitherSideChanges()
     {
-        var walked = f.Walk(HandBuiltModel.Block(
+        var pair = OwnedSlotFragments.Tuple(u.F.Engine, u.F.Engine);
+        var t = u.Local("t", pair);
+        var swapped = Tuple(UsesFragments.Ref(b), UsesFragments.Ref(a));
+        var literal = Assign(Tuple(UsesFragments.Ref(a), UsesFragments.Ref(b)), swapped);
+        var named = Assign(Tuple(UsesFragments.Ref(a), UsesFragments.Ref(b)), UsesFragments.Ref(t));
+        var made = Assign(Tuple(UsesFragments.Ref(a), UsesFragments.Ref(b)), UsesFragments.Call(u.Static("MakePair", pair), null));
+
+        Assert.Equal([["b:Read", "a:Read", "+tmp"]], f.Told(swapped, literal));
+        Assert.Equal([["tmp:Read"]], f.Told(literal));
+        Assert.Equal([["t:Read"]], f.Told(named));
+        Assert.True(WalkRefused(literal).IsClean);
+        Assert.True(WalkRefused(named, StatementUsesFragments.Declare(t, Tuple(UsesFragments.New(u.F.Engine, null, []), UsesFragments.New(u.F.Engine, null, [])))).IsClean);
+        Assert.True(WalkRefused(made).IsClean);
+    }
+
+    private StatementUsesFragments.Walked WalkRefused(AssignmentExpression refused, params Statement[] before)
+    {
+        return f.Walk(HandBuiltModel.Block(
+        [
             StatementUsesFragments.Declare(a, UsesFragments.New(u.F.Engine, null, [])),
             StatementUsesFragments.Declare(b, UsesFragments.New(u.F.Engine, null, [])),
-            StatementUsesFragments.Run(Assign(Tuple(UsesFragments.Ref(a), UsesFragments.Ref(b)), Tuple(UsesFragments.Ref(b), UsesFragments.Ref(a)))),
+            .. before,
+            StatementUsesFragments.Run(refused),
             StatementUsesFragments.Run(UsesFragments.Call(f.S.Sink("frozen"), null, UsesFragments.Ref(a))),
-            StatementUsesFragments.Run(UsesFragments.Call(f.S.Sink("frozen"), null, UsesFragments.Ref(b)))));
-
-        Assert.True(walked.IsClean);
+            StatementUsesFragments.Run(UsesFragments.Call(f.S.Sink("frozen"), null, UsesFragments.Ref(b))),
+        ]));
     }
 
     [Fact]

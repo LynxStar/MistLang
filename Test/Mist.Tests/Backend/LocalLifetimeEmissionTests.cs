@@ -5,6 +5,7 @@
 // observable in a Mist program, which has no way to catch.
 
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -18,6 +19,25 @@ namespace Mist.Tests.Backend;
 public sealed class LocalLifetimeEmissionTests
 {
     private readonly LifetimeFragments f = new();
+
+    [Fact]
+    public void AReadonlyArgumentToALocalInitializerEndsBeforeTheFollowingStatement()
+    {
+        var read = new Method("Read", f.Int32, [new Parameter("token", f.Token,
+            new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.In))], default);
+        var local = f.Local("n", f.Int32);
+        using var plan = LifetimeLowering.Enter(LifetimePlan.Empty);
+        var text = Emitted(HandBuiltModel.Block(Declare(local, f.Call(read, f.New(1))), Run(f.Call(f.Risky))));
+
+        var call = text.IndexOf("Read(", StringComparison.Ordinal);
+        Assert.True(call >= 0, text);
+        var cleared = text.IndexOf(" = false;", call, StringComparison.Ordinal);
+        Assert.True(cleared >= 0, text);
+        var released = text.IndexOf(".Drop();", cleared, StringComparison.Ordinal);
+        var following = text.IndexOf("Risky()", StringComparison.Ordinal);
+        Assert.True(cleared >= 0 && cleared < released && released < following, text);
+        Assert.Contains("finally", text, StringComparison.Ordinal);
+    }
 
     [Fact]
     public void ALocalTransferReleasesOnlyTheDestination()

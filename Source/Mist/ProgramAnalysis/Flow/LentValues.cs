@@ -1,6 +1,8 @@
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -16,6 +18,14 @@ namespace Mist.ProgramAnalysis.Flow;
 /// </summary>
 internal static class LentValues
 {
+    public static bool ReadonlyTemporary(Expression argument, Parameter parameter, Method? callee, CloneDerivation clones)
+    {
+        return parameter.Modifier is { IsRef: true, IsReadonly: true, Direction: ByRefDirection.In }
+            && !ForeignMembers.Is(callee) && OwnedTypes.IsOwnedValue(argument.Type, clones)
+            && Operands.Selected(argument).All(leaf => leaf is NewExpression or CloneExpression
+                or InvocationExpression { Signature.Modifiers.IsRef: not true } or ReplaceExpression || IsConversionCall(leaf));
+    }
+
     public static IEnumerable<(Expression Value, Parameter Parameter)> Of(object node)
     {
         var (arguments, parameters) = node switch
@@ -36,13 +46,14 @@ internal static class LentValues
         for(var i = 0; i < arguments.Count && parameters is not null && i < parameters.Count; i++)
         {
             var byLocation = LendingConvention.ByLocation(parameters[i]);
-            if(!byLocation && (node is not (InvocationExpression or NewExpression)
+            var readonlyTemporary = ReadonlyTemporary(arguments[i], parameters[i], CallArguments.Callee(node), FlowGraphs.Shared.Clones);
+            if(!byLocation && !readonlyTemporary && (node is not (InvocationExpression or NewExpression)
                 || parameters[i].Modifier is not { IsRef: false, Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed }))
             {
                 continue;
             }
 
-            foreach(var leaf in Fresh(arguments[i], byLocation))
+            foreach(var leaf in Fresh(arguments[i], byLocation || readonlyTemporary))
             {
                 yield return (leaf, parameters[i]);
             }
@@ -92,6 +103,13 @@ internal static class LentValues
         return statement is LocalDeclarationStatement declaration
             ? [.. In(Roots(statement), receivers), .. LoanedBy(declaration, tiers ?? LocalTiers.Current)]
             : In(Roots(statement), receivers);
+    }
+
+    public static IEnumerable<Expression> ReadonlyArgumentTemporaries(Expression initializer)
+    {
+        return Nodes([initializer]).SelectMany(Of)
+            .Where(lent => lent.Parameter.Modifier is { IsRef: true, IsReadonly: true, Direction: ByRefDirection.In })
+            .Select(lent => lent.Value);
     }
 
     public static List<Expression> Initializing(Expression initializer)

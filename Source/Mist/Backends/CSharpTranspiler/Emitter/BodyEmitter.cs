@@ -269,11 +269,16 @@ internal static partial class BodyEmitter
                 if(LifetimeLowering.ReleaseOf(declaration, Remainder(statements, i + 1), awaitFollows) is not LifetimeRelease.None and var release)
                 {
                     var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics, awaitFollows);
-                    EmitWrapped([(guard, Released(LocalNames.Of(declaration.Local), declaration.Local.Type))], 0, () => EmitStatements(statements, i + 1, writer, diagnostics), writer);
+                    EmitWrapped([(guard, Released(LocalNames.Of(declaration.Local), declaration.Local.Type))], 0, () =>
+                    {
+                        EndReadonlyArguments(declaration.Initializer, writer);
+                        EmitStatements(statements, i + 1, writer, diagnostics);
+                    }, writer);
                     return;
                 }
 
                 EmitLocalDeclaration(declaration, writer, diagnostics, awaitFollows);
+                EndReadonlyArguments(declaration.Initializer, writer);
                 continue;
             }
 
@@ -288,7 +293,11 @@ internal static partial class BodyEmitter
                     held.Add((LifetimeLowering.Flag(target, owned: true, writer), Released(LocalNames.Of(target), target.Type)));
                 }
 
-                EmitWrapped(held, 0, () => EmitStatements(statements, i + 1, writer, diagnostics), writer);
+                EmitWrapped(held, 0, () =>
+                {
+                    EndReadonlyArguments(deconstruction.Initializer, writer);
+                    EmitStatements(statements, i + 1, writer, diagnostics);
+                }, writer);
                 return;
             }
 
@@ -300,6 +309,10 @@ internal static partial class BodyEmitter
             }
 
             EmitStatement(statements[i], writer, diagnostics);
+            if(statements[i] is TupleDeconstructionStatement tuple)
+            {
+                EndReadonlyArguments(tuple.Initializer, writer);
+            }
         }
     }
 
@@ -585,7 +598,8 @@ internal static partial class BodyEmitter
         Expression argument, Parameter? parameter, IMistType? closedTarget,
         CSharpWriter writer, DiagnosticBag diagnostics, Method? callee)
     {
-        if(parameter is not null && LendingConvention.ByLocation(parameter))
+        if(parameter is not null && (LendingConvention.ByLocation(parameter)
+            || LentValues.ReadonlyTemporary(argument, parameter, callee, FlowGraphs.Shared.Clones)))
         {
             EmitLocation(argument, writer, diagnostics);
             return;

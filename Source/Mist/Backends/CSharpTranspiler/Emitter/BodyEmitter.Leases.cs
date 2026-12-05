@@ -135,6 +135,27 @@ internal static partial class BodyEmitter
         }
     }
 
+    private static void EndReadonlyArguments(Expression? initializer, CSharpWriter writer)
+    {
+        if(initializer is null)
+        {
+            return;
+        }
+
+        foreach(var value in LentValues.ReadonlyArgumentTemporaries(initializer).Reverse())
+        {
+            if(LifetimeLowering.LentAt(value) is var (temp, flag))
+            {
+                writer.WriteLine($"if ({flag})");
+                using(writer.Block())
+                {
+                    writer.WriteLine($"{flag} = false;");
+                    EmitRelease(temp, value.Type, writer);
+                }
+            }
+        }
+    }
+
     private static bool AwaitPrecedesRead(LocalDeclarationStatement declaration, IEnumerable<object> following, bool repeated = false)
     {
         if(blockingAwaits || StructLeases.Of(declaration.Local, LifetimeLowering.Active.Tiers, addressable: true, asynchronous: false)

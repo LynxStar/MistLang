@@ -320,6 +320,19 @@ public sealed class UnknownReceiverSlotFlowTests
     }
 
     [Fact]
+    public void AValueStoredByCoalescingAssignmentThroughAKnownOwnerMeetsTheOwnersClosingAsAPlainStoreDoes()
+    {
+        var made = slots.Capture(m, slots.Int);
+        var (h, member) = Holding(made.Value);
+        var kept = new Field("F", member.Type, OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = member.DeclaringType };
+        var declared = HandBuiltSlots.Declare(h, new NewExpression(HandBuiltModel.Node(), h.Type, [], null, [], []) { Captures = [made] });
+
+        Refused(Analyze(declared, Stored(h, kept, Ring(n), coalescing: true, made.Value)), "'Ring<n>' is not proven to be 'Ring<m>': 'n' and 'h.K' are not proven identical (fails when m <= n - 1)");
+        Assert.Empty(Analyze(declared, Stored(h, kept, Ring(m), coalescing: true, made.Value)));
+        Refused(Analyze(declared, Stored(h, kept, Ring(n), coalescing: false, made.Value)), "'Ring<n>' is not proven to be 'Ring<m>': 'n' and 'h.K' are not proven identical (fails when m <= n - 1)");
+    }
+
+    [Fact]
     public void ACoalescingAssignmentIntoALocalIsMetByRefinementAsAPlainAssignmentIsAndProvesNothingOfTheLocalsSlot()
     {
         var made = slots.Capture(m, slots.Int);
@@ -374,14 +387,14 @@ public sealed class UnknownReceiverSlotFlowTests
         return (h, new Field("F", member.Type, OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = member.DeclaringType });
     }
 
-    private MemberAccessExpression Reached(LocalVariable h, Field member)
+    private MemberAccessExpression Reached(LocalVariable h, Field member, IMistType? slot = null)
     {
-        return new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(h), member.Name, Lifted(slots.Closed(ring, UnknownType.Instance)), member: new FieldResult(member, member.DeclaringType!, []));
+        return new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(h), member.Name, Lifted(slots.Closed(ring, slot ?? UnknownType.Instance)), member: new FieldResult(member, member.DeclaringType!, []));
     }
 
-    private ExpressionStatement Stored(LocalVariable h, Field member, Expression value, bool coalescing)
+    private ExpressionStatement Stored(LocalVariable h, Field member, Expression value, bool coalescing, IMistType? slot = null)
     {
-        return HandBuiltRefinements.Evaluate(new AssignmentExpression(HandBuiltModel.Node(), Reached(h, member), value, slots.Closed(ring, UnknownType.Instance), coalescing));
+        return HandBuiltRefinements.Evaluate(new AssignmentExpression(HandBuiltModel.Node(), Reached(h, member, slot), value, slots.Closed(ring, slot ?? UnknownType.Instance), coalescing));
     }
 
     private ExpressionStatement Replaced(LocalVariable h, Field member, Expression value)

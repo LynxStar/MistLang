@@ -6,6 +6,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
@@ -223,6 +224,8 @@ internal sealed class SlotRoutes : IDisposable
                     reads.Add(slot);
                 }
 
+                reads.AddRange(Unspelled(node));
+
                 if(node is FunctionReferenceExpression reference)
                 {
                     inferred.AddRange(InferredByGroup(reference));
@@ -330,9 +333,50 @@ internal sealed class SlotRoutes : IDisposable
     {
         return InstanceSlotReads.Through(access) is var (closing, slot)
             && slot.Ordinal < closing.TypeArguments.Count
-            && closing.TypeArguments[slot.Ordinal] is UnknownType or UnknownValueType
+            && closing.TypeArguments.Any(HoldsUnknown)
                 ? slot
                 : null;
+    }
+
+    // A closing that holds `unknown` is `dynamic` on the carrier route, which a test, a creation and a type value cannot spell.
+    public static IEnumerable<TypeParameter> Unspelled(object node)
+    {
+        var named = node switch
+        {
+            TypeTestPattern test => test.NarrowedType,
+            AsExpression cast => cast.TargetType,
+            NewExpression creation => creation.Type,
+            TypeLiteralExpression literal => literal.ReferencedType,
+            TypeReferenceExpression reference => reference.ReferencedType,
+            _ => null,
+        };
+
+        return named is null ? [] : Holding(named);
+    }
+
+    private static IEnumerable<TypeParameter> Holding(IMistType type)
+    {
+        switch(TypeNameEmitter.Closed(type))
+        {
+            case UnionType union:
+                return union.Constituents.SelectMany(Holding);
+
+            case ConstructedType constructed:
+                var nested = constructed.TypeArguments.SelectMany(Holding);
+
+                return constructed is { Definition: ClassType or StructType, Definition: IHasTypeParameters declared } && constructed.TypeArguments.Any(HoldsUnknown)
+                    ? nested.Concat(declared.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false }))
+                    : nested;
+
+            default:
+                return [];
+        }
+    }
+
+    private static bool HoldsUnknown(IMistType argument)
+    {
+        return argument is UnknownType or UnknownValueType
+            || (TypeNameEmitter.Closed(argument) is ConstructedType constructed && constructed.TypeArguments.Any(HoldsUnknown));
     }
 
     public static HashSet<TypeParameter> Discover(

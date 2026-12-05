@@ -682,16 +682,29 @@ is value-routed when any of these holds, to a fixed point:
 - some closing in the program fills it with a capture or a refinement slot
   argument;
 - a value-routed parameter is forwarded into it;
-- its slot is read through `unknown`, or inferred from an `unknown` slot;
+- a closing of its declaration that holds `unknown`, in this slot or another,
+  is read through for a slot, tested against (`is`, a switch arm, `as`), or
+  named by a creation or a type value, since the carrier route spells that
+  closing `dynamic`, which none of these can use (decided 2026-12-05,
+  MIST-1688);
+- its slot is inferred from an `unknown` slot;
 - its domain is of the fourth kind;
 - another dependent parameter of its declaration is value-routed.
 
 Array, Span and ReadOnlySpan are value-routed already: `LengthErasure` drops
 the slot and the CLR object holds the value.
 
-Every other dependent parameter is carrier-routed and emitted exactly as
-today. No program that compiles today fills a slot with a capture, so no
-existing program's C# changes, and the `AllFeaturesV2` baseline holds.
+Every other dependent parameter is carrier-routed and emitted as stages 1 to
+4 emit it. A closing that holds `unknown` and is only passed, stored or
+returned leaves its declaration there, still spelled `dynamic`. The third
+rule changes the C# of a program that tests against, creates, names or reads
+a slot through a closing holding `unknown`: the carrier route emitted
+`x is dynamic` for the test, true of every value that is not null, and
+Roslyn refused the others. A declaration it routes meets the value route's
+shortfalls (*Where the C# backend falls short*), so a program that also
+reaches one of them is now refused where it compiled. Overloads `Name(R<3>)`
+and `Name(R<4>)` beside `o is R<unknown>` are refused with MIST0497. The
+`AllFeaturesV2` baseline holds no such closing, and its C# is unchanged.
 
 ### The value route
 
@@ -727,9 +740,9 @@ A value-routed slot leaves the C# type parameter list. What is left:
   predicate a test against the refinement type itself emits. Stages 1 to 4
   append `== n`. A switch arm takes it as a `when`. `as` already lowers to a test when a shape has
   members to check (`BodyEmitter.Conversions.cs:88-98`).
-- A closing with `unknown` in the slot is spelled as the type itself. Today it
-  is `dynamic` (`TypeNameEmitter.cs:445-448`), and member calls on it dispatch
-  dynamically.
+- A closing with `unknown` in the slot is spelled as the type itself. On the
+  carrier route it is `dynamic` (`TypeNameEmitter.cs:432-435`), and member
+  calls on it dispatch dynamically.
 
 A capture's value is consumed once, at the node that owns it, so its
 initializer is emitted in place there and needs no C# local. A capture nothing

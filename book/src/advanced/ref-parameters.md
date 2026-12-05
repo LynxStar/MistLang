@@ -129,9 +129,13 @@ You can pass a copyable field of an owned object by `ref` or
 applies if you call that member on the field itself. The returned
 reference could outlive the loan of the field.
 
-> Mist can use [`readonly ref` results from .NET](./dotnet-interop.md#clr-ref-readonly-returns).
-> The current compiler refuses `readonly ref` and `ref readonly` return
-> declarations on Mist class methods with `MIST0009`.
+Class methods can declare a `readonly ref` return (equivalently,
+`ref readonly`). The caller receives a read-only alias to the returned
+storage location, not a copy. Mist can also use
+[`readonly ref` results from .NET](./dotnet-interop.md#clr-ref-readonly-returns).
+
+> On a struct method, the combination of `readonly` and `ref` is still
+> refused with `MIST0009`: `readonly` can also describe the receiver.
 
 ## `ref` with Reference Types
 

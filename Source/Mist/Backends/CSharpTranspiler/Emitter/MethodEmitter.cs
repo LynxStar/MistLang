@@ -85,7 +85,7 @@ internal static class MethodEmitter
     internal static void ReportReadonlyRefReturn(
         Method method, Storm.Runtime.SyntaxNode? locationNode, DiagnosticBag diagnostics)
     {
-        if(method.Modifiers.IsRef && method.Modifiers.IsReadonly && locationNode is not null)
+        if(method.Modifiers is { IsRef: true, IsReadonly: true, ReturnsReadonlyRef: false } && locationNode is not null)
         {
             diagnostics.ReportAtNodeTyped(
                 BackendDiagnostics.ReadonlyRefReturn, locationNode, null, DiagnosticSnapshot.Symbol(method, method.Name));
@@ -218,17 +218,6 @@ internal static class MethodEmitter
         return string.Join(",", signature.Select(type => TypeNameEmitter.Emit(substitution.Apply(type, interner: null))));
     }
 
-    /// <summary>
-    /// A return type is where Void takes the native C# form rather than Standard.Void, and the
-    /// call-site lowering in BodyEmitter reconstructs the unit value wherever a caller
-    /// consumes it -- exact, because the type has one inhabitant. Only the bare ref, never
-    /// <c>ref readonly</c>: on a method <c>readonly</c> is ALREADY the struct modifier that
-    /// MemberModifierEmitter writes, so the pair has two readings and ReadonlyRefReturn refuses it
-    /// rather than either being picked here. A promoted method's emitted return type is a task the MODEL
-    /// never mentions: Mist declared it sync, and this is only how C# is made to wait. See
-    /// <see cref="AsyncPromotion"/>. Shared with the local function path, which spells its return the
-    /// same way for the same reasons.
-    /// </summary>
     internal static void RefuseAsyncLocation(Method method, IMistType? enclosing, DiagnosticBag diagnostics)
     {
         if(AsyncPromotion.EmitsAsync(method) && StructReceivers.TakesLocation(method, enclosing))
@@ -237,6 +226,10 @@ internal static class MethodEmitter
         }
     }
 
+    /// <summary>
+    /// Void takes the native C# form rather than Standard.Void, and a promoted method's emitted
+    /// return type is a task the model never mentions: see <see cref="AsyncPromotion"/>.
+    /// </summary>
     internal static string EmitReturnType(Method method)
     {
         var emitted = AsyncPromotion.IsPromoted(method)
@@ -246,6 +239,6 @@ internal static class MethodEmitter
 
         return OptionalUnion.IsVoid(emitted)
             ? "void"
-            : $"{RefKeywords.For(method.Modifiers.IsRef, isReadonly: false)}{TypeNameEmitter.Emit(emitted)}";
+            : $"{RefKeywords.For(method.Modifiers.IsRef, method.Modifiers.ReturnsReadonlyRef)}{TypeNameEmitter.Emit(emitted)}";
     }
 }

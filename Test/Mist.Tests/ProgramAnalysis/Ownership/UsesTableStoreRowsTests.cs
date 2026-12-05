@@ -279,6 +279,19 @@ public sealed class UsesTableStoreRowsTests
     }
 
     [Fact]
+    public void ARefusedTupleTargetLeavesTheLocalsItNamesLiveSoLaterReadsAreNotMoved()
+    {
+        var walked = f.Walk(HandBuiltModel.Block(
+            StatementUsesFragments.Declare(a, UsesFragments.New(u.F.Engine, null, [])),
+            StatementUsesFragments.Declare(b, UsesFragments.New(u.F.Engine, null, [])),
+            StatementUsesFragments.Run(Assign(Tuple(UsesFragments.Ref(a), UsesFragments.Ref(b)), Tuple(UsesFragments.Ref(b), UsesFragments.Ref(a)))),
+            StatementUsesFragments.Run(UsesFragments.Call(f.S.Sink("frozen"), null, UsesFragments.Ref(a))),
+            StatementUsesFragments.Run(UsesFragments.Call(f.S.Sink("frozen"), null, UsesFragments.Ref(b)))));
+
+        Assert.True(walked.IsClean);
+    }
+
+    [Fact]
     public void ACompoundAssignmentToACopyableTargetReadsItAtItsRunAndWritesItAtItsEvaluate()
     {
         var level = f.Property(u.Gauge, "Level", u.F.Int32, ThisTier.ReadonlyRef);

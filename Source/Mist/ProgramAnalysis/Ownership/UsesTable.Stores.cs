@@ -126,9 +126,23 @@ internal static partial class UsesTable
             return Made(Takes.By(Operand(node.Target, view), UseAction.Read, node.Target, view));
         }
 
-        var stores = Storing(node.Target, Operand(node.Value, view), node.Value, node, again: node.IsCoalescing, view);
+        var value = Operand(node.Value, view);
+        var stores = node is { Target: TupleLiteralExpression refused, IsCoalescing: false }
+            ? Takes.After([value], new Call { Uses = Takes.By(value, UseAction.Move, node.Value, view), Starts = [.. NamedTargets(refused)] })
+            : Storing(node.Target, value, node.Value, node, again: node.IsCoalescing, view);
 
         return [.. stores, .. RefuseAssignmentValue(node, view)];
+    }
+
+    // MIST0210 refuses a tuple of locations as a target; its named locals stay live so that one refusal is the only complaint.
+    private static IEnumerable<Place> NamedTargets(TupleLiteralExpression target)
+    {
+        return target.Elements.SelectMany(element => element switch
+        {
+            TupleLiteralExpression nested => NamedTargets(nested),
+            LocalReferenceExpression { Local: var local } => [new Place(local)],
+            _ => [],
+        });
     }
 
     private static ImmutableArray<Call> Compounding(CompoundAssignmentExpression node, FlowStep step, BodyView view)

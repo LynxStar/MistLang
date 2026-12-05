@@ -397,7 +397,7 @@ internal static partial class BodyEmitter
         var handoff = LifetimeLowering.Active.Taken(arm);
         var source = handoff is null ? null : LifetimeLowering.FlagOf(handoff.Holder);
         using var live = OpenPatternGate(source, handoff is null ? null : available, writer);
-        writer.WriteLine($"switch ({scrutinee})");
+        writer.WriteLine($"switch ({(arm.Pattern is CatchAllPattern { Binding: null } ? "true" : scrutinee)})");
         using(writer.Block())
         {
             writer.Write("case ");

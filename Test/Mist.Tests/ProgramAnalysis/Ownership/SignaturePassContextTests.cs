@@ -37,6 +37,20 @@ public sealed class SignaturePassContextTests
         Assert.Equal(changing, signatures.Of(s.Bump).Reads);
     }
 
+    [Fact]
+    public void OrdinaryContextDoesNotPublishAnOwnedReadOnTheMemberOrItsCaller()
+    {
+        var clause = new LocalVariable("count", u.F.Int32) { IsContextBound = true, IsClauseBound = true };
+        var reader = s.Static("Count", Block(Run(UsesFragments.Ref(clause))));
+        reader.ContextBindingsList.Add(new ContextBinding(clause.Type, clause.Name));
+        var caller = s.Static("Caller", Block(Calls(reader)));
+
+        var signatures = s.Solve().Signatures;
+
+        Assert.Empty(signatures.Of(reader).Reads);
+        Assert.Empty(signatures.Of(caller).Reads);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

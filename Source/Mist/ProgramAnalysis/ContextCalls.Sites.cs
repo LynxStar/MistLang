@@ -88,6 +88,15 @@ internal sealed partial class ContextCalls
 
                     break;
 
+                case SwapExpression or ReplaceExpression:
+                    foreach(var exchanged in Exchanges.Written(node))
+                    {
+                        _ = written.Add(exchanged);
+                        _ = readBack.Add(exchanged);
+                    }
+
+                    break;
+
                 case InvocationExpression { Method: { } callee } call:
                     Record(call.Node, call, callee, call.ContextTypes, frame);
                     break;
@@ -270,6 +279,17 @@ internal sealed partial class ContextCalls
     public static IEnumerable<(AbstractType Abstract, PropertyAccessor Slot, PropertyAccessor Answering)> AccessorAnswers(
         ConcreteType concrete, TypeInterner interner)
     {
+        foreach(var (abstractType, slot, member) in PropertyAnswers(concrete, interner))
+        {
+            foreach(var (answered, answering) in Paired(slot.Getter, slot.Setter, member.Getter, member.Setter))
+            {
+                yield return (abstractType, answered, answering);
+            }
+        }
+    }
+
+    public static IEnumerable<(AbstractType Abstract, SlotMember Slot, SlotMember Member)> PropertyAnswers(ConcreteType concrete, TypeInterner interner)
+    {
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
 
         foreach(var (abstractType, substitution, mappings, _) in Reaches(concrete, interner))
@@ -278,10 +298,7 @@ internal sealed partial class ContextCalls
             {
                 if(ConformanceAnswers.Property(slot, substitution, fillers, mappings, interner)?.Member is { } property)
                 {
-                    foreach(var (answered, answering) in Paired(slot.Getter, slot.Setter, property.Getter, property.Setter))
-                    {
-                        yield return (abstractType, answered, answering);
-                    }
+                    yield return (abstractType, new SlotMember(slot), new SlotMember(property));
                 }
             }
 
@@ -289,10 +306,7 @@ internal sealed partial class ContextCalls
             {
                 if(ConformanceAnswers.Indexer(slot, substitution, fillers, interner) is { } indexer)
                 {
-                    foreach(var (answered, answering) in Paired(slot.Getter, slot.Setter, indexer.Getter, indexer.Setter))
-                    {
-                        yield return (abstractType, answered, answering);
-                    }
+                    yield return (abstractType, new SlotMember(slot), new SlotMember(indexer));
                 }
             }
         }

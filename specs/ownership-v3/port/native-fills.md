@@ -42,6 +42,11 @@ public class Program
 }
 ```
 
+For the same reason the answers to the Standard enumeration abstracts themselves (MoveNext,
+Current and GetEnumerator of a Standard IEnumerator or IEnumerable conformer) are not judged
+either. The model declares those abstracts in Mist; only the C# backend projects them onto the
+.NET interfaces, so a Current getter that reads an owned context value stays accepted.
+
 This gap is not an exception for a declared .NET interface conformance. A program that
 explicitly conforms to System.IDisposable, for example, has a Dispose slot in its model
 and its answer is judged by the rule.

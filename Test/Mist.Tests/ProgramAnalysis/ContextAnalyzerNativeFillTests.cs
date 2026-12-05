@@ -158,11 +158,11 @@ public sealed class ContextAnalyzerNativeFillTests
     }
 
     [Theory]
-    [InlineData("MoveNext", true)]
-    [InlineData("Current getter", true)]
-    [InlineData("Current setter", false)]
-    [InlineData("GetEnumerator", true)]
-    public void AFillOfAStandardEnumerationSlotIsJudgedAsANativeFill(string shape, bool refused)
+    [InlineData("MoveNext")]
+    [InlineData("Current getter")]
+    [InlineData("Current setter")]
+    [InlineData("GetEnumerator")]
+    public void AReadingAnswerToAStandardEnumerationSlotIsNotANativeFill(string shape)
     {
         var contract = new AbstractType(shape == "GetEnumerator" ? "IEnumerable<>" : "IEnumerator<>", "Standard", new Scope(null), null, null);
         var concrete = f.Source("Sequence", null);
@@ -171,34 +171,22 @@ public sealed class ContextAnalyzerNativeFillTests
         var members = new Dictionary<object, MemberSignature>();
         var getter = new Dictionary<object, MemberSignature>();
         var setter = new Dictionary<object, MemberSignature>();
-        SlotMember filler;
 
         if(shape is "MoveNext" or "GetEnumerator")
         {
             _ = f.Member(contract, shape, f.Void);
-            var method = f.Member(concrete, shape, f.Void);
-            members[method] = Reads(reader);
-            filler = new SlotMember(method);
+            members[f.Member(concrete, shape, f.Void)] = Reads(reader);
         }
         else
         {
             _ = f.MemberProperty(contract, "Current", f.Int, settable: false);
             var property = f.MemberProperty(concrete, "Current", f.Int, settable: true);
             (shape == "Current getter" ? getter : setter)[property] = Reads(reader);
-            filler = new SlotMember(property);
         }
 
         var signatures = new Lazy<Signatures>(() => new Signatures(members, getter, setter));
-        var findings = ContextAnalyzer.NativeFillFindings(concrete, f.Built.Interner, signatures, []).ToList();
 
-        if(refused)
-        {
-            AssertNames(Assert.Single(findings), filler.DeclarationNode, filler.Name, filler.Name, reader.Name);
-        }
-        else
-        {
-            Assert.Empty(findings);
-        }
+        Assert.Empty(ContextAnalyzer.NativeFillFindings(concrete, f.Built.Interner, signatures, []));
     }
 
     [Theory]

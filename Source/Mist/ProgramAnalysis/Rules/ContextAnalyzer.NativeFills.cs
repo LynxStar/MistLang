@@ -1,6 +1,5 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Ownership;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -59,9 +58,7 @@ internal sealed partial class ContextAnalyzer
 
     private static bool IsDotNet(AbstractType abstractType)
     {
-        return abstractType.Assembly.Kind == MistAssemblyKind.Ambient
-            || abstractType.FullyQualifiedName == WellKnownTypes.IEnumerable.FullyQualifiedName
-            || abstractType.FullyQualifiedName == WellKnownTypes.IEnumerator.FullyQualifiedName;
+        return abstractType.Assembly.Kind == MistAssemblyKind.Ambient;
     }
 
     private static string Through(ContextRead read, SlotMember filler, Signatures signatures)

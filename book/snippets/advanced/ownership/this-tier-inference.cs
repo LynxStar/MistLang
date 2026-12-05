@@ -28,14 +28,18 @@ public class Account
 
 public class ThisTierInferenceDemo
 {
-    public static void Run()
+    public static void Report(Snippet.Account a)
+    {
+        System.Console.WriteLine($"frozen summary={a.Summary()}");
+    }
+
+    public static void Main()
     {
         Snippet.Account acct = new Snippet.Account("Alice", 100);
         System.Console.WriteLine($"summary={acct.Summary()}");
         acct.Deposit(50);
         System.Console.WriteLine($"after deposit={acct.Summary()}");
-        Snippet.Account shared = new Snippet.Account("Bob", 200);
-        System.Console.WriteLine($"shared summary={shared.Summary()}");
+        Report(acct);
     }
 
     public ThisTierInferenceDemo()

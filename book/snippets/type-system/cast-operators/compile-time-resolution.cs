@@ -33,3 +33,22 @@ public class Weight : Snippet.Measurement
         return new Snippet.Kelvin(w.GetValue());
     }
 }
+
+public class Program
+{
+    public static void Main()
+    {
+        Snippet.Weight w = new Snippet.Weight(72.5, "kg");
+        Snippet.Kelvin kelvin = ((Snippet.Kelvin)(w));
+        System.Console.WriteLine(kelvin.Describe());
+    }
+
+    public Program()
+    {
+    }
+
+    public static Program __CreateDefault()
+    {
+        return new Program();
+    }
+}

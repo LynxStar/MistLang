@@ -1,18 +1,22 @@
 # Ref Parameters
 
-Mist provides three ways to pass parameters by reference, each with different guarantees about what the callee can do with the value. These range from a full mutable reference to a storage location (`ref`) to ownership-aware specifiers that enforce borrowing rules at compile time (`borrowed` and `readonly ref`).
+These parameter forms let a function read or change a caller's value.
 
-| Specifier | Callee can read | Callee can mutate | Caller blocked during call | Emitted to C# |
-|-----------|:-:|:-:|:-:|----------------|
-| `readonly ref` | ✓ | ✗ | No | erased (compile-time only) |
-| `borrowed` | ✓ | ✓ | Yes — no access until return | erased (compile-time only) |
-| `ref` | ✓ | ✓ | No | C# `ref` |
+| Specifier | What the function gets |
+|---|---|
+| `readonly ref` | A read-only view. |
+| `borrowed` | An exclusive loan of an owned value. |
+| `borrowed ref` | An exclusive loan of a location that holds an owned value. |
+| `ref` | A writable alias of a location, for ordinary types and copyable values. |
 
 ## `readonly ref` Parameters
 
-The `readonly ref` specifier declares that the callee receives a live, read-only view of the caller's variable. The callee can read the value and call readonly methods on it, but cannot mutate it. The view is non-storable — it cannot be assigned to a field or returned from the function.
+A `readonly ref` parameter gives the callee a live, read-only view. On an
+owned value it is a loan for the call. On an ordinary type it is a
+read-only alias of a location and follows the rules for ref returns below.
 
-The read-only rules are enforced at compile time. The parameter emits as a C# `ref readonly` parameter, and the caller writes no annotation: the compiler passes the argument with `in`, as the emitted tab shows.
+In the C# tab, `ReadSensor` takes a `ref readonly` parameter and the call
+passes `s` with `in`. In Mist, write `ReadSensor(s)`.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -27,13 +31,17 @@ The read-only rules are enforced at compile time. The parameter emits as a C# `r
 {{#endtab }}
 {{#endtabs }}
 
-While a `readonly ref` borrow is active, the owner enters the *LentReadonly* state. In this state the owner can still read and write its own variable, but cannot move it or lend it as `borrowed` until the readonly borrow ends. After the call returns, the owner regains full access.
+`ReadSensor` has a read-only view of the owned sensor. The owner can still
+read it and update its reading while a view exists. It cannot move the
+sensor, make a mutable borrow or replace an owned field until the view ends.
 
 ## `borrowed` Parameters
 
-The `borrowed` specifier grants the callee exclusive mutable access to the caller's variable for the duration of the call. While the borrow is active, the caller cannot read, write, or lend the variable — only one mutable borrow is permitted at a time. This prevents data races and aliasing bugs at compile time.
-
-Like `readonly ref`, `borrowed` is erased in the emitted C#. The enforcement is purely compile-time.
+A `borrowed` parameter gives the function exclusive access for the call.
+For a class the caller gets the same object back, with any changes the
+function made. The parameter name cannot be reassigned. See
+[Passing Owned Values](./ownership.md#passing-owned-values) for how
+structs are passed.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -48,13 +56,48 @@ Like `readonly ref`, `borrowed` is erased in the emitted C#. The enforcement is 
 {{#endtab }}
 {{#endtabs }}
 
-A `borrowed` recipient can re-lend the value to other functions — as `readonly ref`, `frozen`, or even `borrowed` again — but only one outstanding mutable borrow exists at any point in the call chain.
+The function can lend the object again as `readonly ref`, `frozen` or
+`borrowed`. To lend the caller's location, take a slot borrow instead.
+
+## `borrowed ref` Parameters
+
+The `borrowed ref` specifier is a **slot borrow**: it lends the caller's storage location rather than the object in it. The callee may change the value in place, as with `borrowed`, or leave a different value of the location's declared type there. The caller writes `ref` before the argument, as it does for a bare `ref`.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/ref-parameters/slot-borrow.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/ref-parameters/slot-borrow.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+`Touch` changes session 7's ID to 107. The caller still has that same
+session. `Rotate` uses [`=:`](./ownership.md#moving-out-of-a-field-the-exchange-operators)
+to put a new session in the caller's slot and take ownership of the old one.
+Afterwards the slot holds session 108. `Desk.Renew` lends a field the same way.
+
+You can lend an owned local, an owned parameter, a slot borrow or a writable
+owned field you can change. A `borrowed`, `frozen` or `readonly ref` name
+holds a loan, so its own slot cannot be lent. After a slot borrow returns,
+use only what the slot's declared type guarantees. For example, test the
+type again if you had narrowed it before the call.
+
+Write `borrowed ref` in that order.
 
 ## `ref` Parameters
 
-The `ref` specifier creates a true mutable reference to a storage location, mirroring C#'s `ref` parameter semantics. Unlike `readonly ref` and `borrowed`, `ref` is not erased — it emits directly as a C# `ref` parameter. The caller must explicitly pass the argument with the `ref` keyword.
+The `ref` specifier gives the function a writable alias of the caller's
+location. Write `ref` before the argument. The C# tab uses `ref` on both the
+parameter and the argument.
 
-Use `ref` when you need to mutate a value type in place (since value types are copied on assignment) or when you need to reassign the caller's variable to a different object entirely.
+Use bare `ref` for ordinary types and copyable values such as `int`.
+Use `borrowed ref` for a slot that holds a changeable owned value. A bare
+`ref` parameter of that type is refused with `MIST0555`.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -73,7 +116,22 @@ With `ref`, the caller's storage location is directly aliased. Mutations through
 
 Because the reference aliases storage, what you pass with `ref` has to be storage: a variable, a field, an array or span element, or a result that is itself returned by `ref`. A computed value has nowhere to alias, so passing one — a call that returns a value, a property, an element of a `string` or a `List<T>` — is refused with `MIST0209`. The same holds for a `ref` local's initializer and for a `ref` return.
 
-A `ref` return also has to outlive the call. A field of a class object, a static field, an array element, an element of a span the caller passed in, and a `ref` parameter all do, so returning a reference to them — directly or through a `ref` local bound to them — is fine. A local, a parameter passed by value, a field of a struct method's own `this`, and an element of `stackalloc` memory all end when the method returns, so returning a reference to one, or to a `ref` local bound to one, is refused with `MIST0268`. A `ref` local always names its storage where it is declared: one without an initializer is refused with `MIST0374`. A field cannot hold a reference at all, so `ref` on a field is refused with `MIST0047`. An operator is applied without an argument list, so nothing could write the `ref` its argument would need: `ref` on an operator or cast-operator parameter is refused with `MIST0041`, as `ref` on an operator's result is with `MIST0040`. An operator takes its operands by value, so `readonly ref` on such a parameter is refused too, with `MIST0042`.
+A `ref` return also has to outlive the call. A field of a class object, a static field, an array element, an element of a span the caller passed in, and a `ref` parameter all do, so returning a reference to them — directly or through a `ref` local bound to them — is fine. A local, a parameter passed by value, a field of a struct method's own `this`, and an element of `stackalloc` memory all end when the method returns, so returning a reference to one, or to a `ref` local bound to one, is refused with `MIST0268`. A `ref` or `readonly ref` return that would alias a location holding a changeable owned value is refused too, as a bare `ref` parameter is. A `ref` local always names its storage where it is declared: one without an initializer is refused with `MIST0374`. A field cannot hold a reference at all, so `ref` on a field is refused with `MIST0047`. An operator is applied without an argument list, so nothing could write the `ref` its argument would need: `ref` on an operator or cast-operator parameter is refused with `MIST0041`, as `ref` on an operator's result is with `MIST0040`. An operator takes its operands by value, so `readonly ref` on such a parameter is refused too, with `MIST0042`.
+
+A `ref` or `readonly ref` return cannot give an alias of an owned
+object's field, even a copyable field. A bare `ref` local cannot alias it
+either. A `readonly ref` local can view a copyable field until the local's
+scope ends. The object cannot move or end while the view exists.
+
+You can pass a copyable field of an owned object by `ref` or
+`readonly ref` for the length of a call. If the member returns `ref` or
+`readonly ref`, Mist refuses the call with `MIST0615`. The same rule
+applies if you call that member on the field itself. The returned
+reference could outlive the loan of the field.
+
+> Mist can use [`readonly ref` results from .NET](./dotnet-interop.md#clr-ref-readonly-returns).
+> The current compiler refuses `readonly ref` and `ref readonly` return
+> declarations on Mist class methods with `MIST0009`.
 
 ## `ref` with Reference Types
 
@@ -92,10 +150,11 @@ When `ref` is applied to a reference type parameter, the callee can reassign the
 {{#endtab }}
 {{#endtabs }}
 
-## Choosing Between the Three
+`Container` is an ordinary type, so `box` is a shared reference and a bare `ref` suits it. For an owned type, `borrowed ref` gives the callee the same power over the caller's location, and keeps the one-owner guarantee.
+
+## Choosing Between the Four
 
 - Use **`readonly ref`** when a function needs to observe a value without modifying it, and you want the compiler to enforce that guarantee. The caller retains access during the call.
-- Use **`borrowed`** when a function needs exclusive mutable access and you want the compiler to prevent the caller from accessing the value concurrently. This is the strongest ownership-based guarantee.
-- Use **`ref`** when you need true pass-by-reference semantics at runtime — mutating value types in place, reassigning the caller's variable, or working with ref returns and ref locals.
-
-The ownership specifiers (`readonly ref` and `borrowed`) are part of Mist's compile-time safety system and have zero runtime cost. The `ref` specifier maps directly to C#'s `ref` and carries the same runtime semantics.
+- Use **`borrowed`** when a function needs exclusive mutable access to an owned value. For a class, the caller gets the same object back.
+- Use **`borrowed ref`** when a function given an owned value may need to leave a different one in the caller's location, for example to replace it and keep the old one.
+- Use **`ref`** to change an ordinary or copyable value in the caller's location.

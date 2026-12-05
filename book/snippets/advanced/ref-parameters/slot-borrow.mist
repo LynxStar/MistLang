@@ -1,0 +1,61 @@
+using Standard;
+
+namespace Snippet;
+
+public owned class Session
+{
+    public int Id;
+
+    public Session(int id)
+    {
+        this.Id = id;
+    }
+}
+
+public owned class Desk
+{
+    Session current;
+
+    public Desk()
+    {
+        this.current = new Session(1);
+    }
+
+    public void Renew()
+    {
+        Program.Rotate(ref this.current);
+    }
+
+    public int CurrentId()
+    {
+        return this.current.Id;
+    }
+}
+
+public class Program
+{
+    public static void Touch(borrowed Session s)
+    {
+        s.Id = s.Id + 100;
+    }
+
+    public static void Rotate(borrowed ref Session s)
+    {
+        owned Session old = s =: new Session(s.Id + 1);
+        Console.WriteLine($"retired session {old.Id}");
+    }
+
+    public static void Main()
+    {
+        owned var session = new Session(7);
+        Touch(session);
+        Console.WriteLine($"same object, changed: {session.Id}");
+
+        Rotate(ref session);
+        Console.WriteLine($"a different object now: {session.Id}");
+
+        var desk = new Desk();
+        desk.Renew();
+        Console.WriteLine($"desk holds session {desk.CurrentId()}");
+    }
+}

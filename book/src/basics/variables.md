@@ -50,9 +50,18 @@ The left-hand side of an assignment must be somewhere a value can be stored: a v
 
 Variables in Mist are scoped to the enclosing block, delimited by `{` and `}`. A variable declared inside a block is not accessible outside that block.
 
+{{#tabs }}
+{{#tab name="Mist" }}
 ```mist
 {{#include ../../snippets/basics/variables/scoping.mist}}
 ```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/basics/variables/scoping.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
 
 This applies to all block-introducing constructs: `if`/`else`, `while`, `for`, `foreach`, and plain brace-delimited blocks. Each block creates a new scope, and variables declared within it are destroyed when the block ends.
 

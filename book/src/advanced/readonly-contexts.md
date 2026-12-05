@@ -6,7 +6,11 @@ These constructs complement the ownership system introduced in the previous chap
 
 ## The `frozen` Parameter Modifier
 
-The `frozen` modifier on a parameter declares that the callee receives an immutable, non-storable view of the argument. The callee can read fields and call readonly methods on the parameter, but cannot mutate it, store it, or pass it to a function expecting a mutable reference.
+A `frozen` parameter lets the callee read an owned value with the
+guarantee that it will stay unchanged for the whole loan. The callee
+cannot keep the loan after it ends. Use a [`readonly` parameter](#readonly-parameters)
+for an ordinary type when only the callee needs to refrain from changing it.
+Other holders of that shared reference may still make changes.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -21,17 +25,15 @@ The `frozen` modifier on a parameter declares that the callee receives an immuta
 {{#endtab }}
 {{#endtabs }}
 
-In the emitted C#, the `frozen` keyword disappears entirely. The parameter becomes a plain `Pair p`. All immutability enforcement happens at compile time — if `FreezeAndRead` tried to call `p.SetX(10)` or assign to `p.X`, the Mist compiler would reject it with an error.
+`FreezeAndRead` reads the pair's sum. It cannot call `SetX` or assign to
+`p.X`. After the call, the owner can change the pair again.
 
-## The LentFrozen State
+## While a Value Is Frozen
 
-When you pass an owned variable to a `frozen` parameter, the owner transitions to the **LentFrozen** state for the duration of the call. While in this state, the owner cannot:
-
-- **Mutate** the variable (assign to its fields or call mutating methods)
-- **Move** the variable (transfer ownership elsewhere)
-- **Lend as borrowed** (pass it to a `borrowed` parameter)
-
-The owner *can* still lend the variable as `frozen` or `readonly ref` to other callees — these are compatible because they also guarantee no mutation.
+While the loan is out, the owner can still read the value or lend it as
+`frozen` or `readonly ref`. The owner cannot change it, move it or make a
+mutable borrow. For a synchronous call the loan ends when the call returns.
+For an async call it ends when the task is awaited.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -46,7 +48,8 @@ The owner *can* still lend the variable as `frozen` or `readonly ref` to other c
 {{#endtab }}
 {{#endtabs }}
 
-The LentFrozen state is the compiler's way of ensuring that while a frozen borrow is outstanding, the original owner cannot invalidate the callee's assumption of immutability. Once the call returns, the owner transitions back to the Live state and regains full access.
+In this example the reader sees 100. After the loan ends, the owner changes
+the reading to 200.
 
 ## The `readonly` Block Statement
 
@@ -150,7 +153,7 @@ The check follows the type parameter wherever it goes. A generic method that is 
 
 ## When to Use Each Construct
 
-Use `frozen` parameters when you want to accept a reference to an object and promise the caller you won't modify it. This is stronger than `readonly ref` — a frozen borrow also prevents the callee from storing the reference or passing it to something that might mutate it later.
+Use `frozen` parameters when you want to accept an owned value and rely on it not changing for as long as you hold it. This is stronger than `readonly ref` — a frozen borrow also stops the owner from changing the value while the loan is out. For an ordinary type, use a `readonly` parameter.
 
 Use `readonly` blocks when you want to create a safe region within a method where you can reason about immutability locally. This is especially valuable in methods that mix mutation and reading — you can isolate the reading portion in a `readonly` block to make the intent explicit and compiler-verified.
 

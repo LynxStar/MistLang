@@ -1,8 +1,8 @@
 using Standard;
 
+var condition = true;
 if (condition)
 {
     int x = 42;
-    Console.WriteLine(x); // OK — x is in scope
+    Console.WriteLine(x);
 }
-// x is not accessible here — it went out of scope

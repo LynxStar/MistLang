@@ -10,7 +10,8 @@ type ByUser<T> = Dictionary<UserId, T>; // partial generic alias
 linear class TicketDesk<Rows:RowCount, Depth:RowSize>
 {
     public type Seat = string `[A-Z][1-9]`; // regex refinement
-    List<Seat> bookings = new();
+    string taken = ";";
+    int count = 0;
 
     public string Reserve(UserId guest, Seat seat)
         with string eventName // structured context
@@ -21,23 +22,24 @@ linear class TicketDesk<Rows:RowCount, Depth:RowSize>
             return "Seat outside the venue";
         }
 
-        if (bookings.Count >= Rows * Depth)
+        if (count >= Rows * Depth)
         {
             return "Sold out";
         }
 
-        if (bookings.Contains(seat))
+        if (taken.Contains($";{label};"))
         {
             return "Seat already reserved";
         }
 
-        bookings.Add(seat);
+        taken = $"{taken}{label};";
+        count = count + 1;
         return $"{eventName}: guest {guest}, seat {seat}";
     }
 
     public void Drop()
     {
-        Console.WriteLine($"Desk closed with {bookings.Count} reservations");
+        Console.WriteLine($"Desk closed with {count} reservations");
         // Desk closed with 2 reservations
     }
 }

@@ -176,7 +176,7 @@ The same goes for an operand of an operator, a branch of a `switch` expression, 
 
 ## Clonable Class Sources
 
-A class that is not readonly has no copy Mist could define for it: shallow or deep, private state, owned fields are all the class's own business. So a newtype and a mutable class source convert only when the class says how it is copied, by implementing `IClonable` of itself.
+A class that is not readonly has no copy Mist could define for it: only the class knows which private state a copy should keep or duplicate. So a newtype and a mutable class source convert only when the class says how it is copied, by implementing `IClonable` of itself.
 
 When it does, both conversions are explicit, and each runs a `Clone` body with the operand as `this`:
 
@@ -198,7 +198,11 @@ Only the receiver changes. A static member the body names belongs to the type wh
 {{#endtab }}
 {{#endtabs }}
 
-The three casts into `Jaguar` count `made` to 3 in `Jaguar`'s statics, while the cast back counts 1 in `Tiger`'s. The last of them initializes an owned binding, and a cast that runs a `Clone` body already hands over a value nothing else holds -- what that `Clone` returns -- so the binding takes it as it is rather than cloning it a second time (see [Implicit Cloning](../advanced/ownership.md#implicit-cloning)). In the emitted C#, each conversion is an operator on the newtype whose parameter stands for `this`, and a member C# would refuse from the newtype -- a private field of `Tiger` -- is reached through an `UnsafeAccessor` declared beside it.
+Each cast runs one `Clone` body. `Tiger` and `Jaguar` are ordinary types,
+so `Clone` gives back a fresh object held by a shared reference. The three
+casts into `Jaguar` count up to 3 in its static field. The cast back counts
+1 in `Tiger`'s own static field. See [Clone](../advanced/ownership.md#clone).
+
 
 A class with no `IClonable` of itself, including one that only inherits `IClonable` of a base, defines no copy, and a cast either way is refused:
 

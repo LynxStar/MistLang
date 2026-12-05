@@ -41,7 +41,7 @@ public class Chain : Standard.IClonable<Snippet.Chain>
 
     public static explicit operator Snippet.Chain(Snippet.Node @this)
     {
-        return new Snippet.Chain(@this.Item, (@this.Next is { } __converted283 ? (Snippet.Chain)(__converted283) : null));
+        return new Snippet.Chain(@this.Item, (@this.Next is { } __converted277 ? (Snippet.Chain)(__converted277) : null));
     }
 }
 

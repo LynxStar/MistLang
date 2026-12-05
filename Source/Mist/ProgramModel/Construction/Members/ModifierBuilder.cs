@@ -147,7 +147,7 @@ internal static class ModifierBuilder
             {
                 diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PureAndLocal, node, null);
             }
-            else if(!modifiers.IsPure && Wrote<ReadonlyModifierModifierNode>(node.Modifiers))
+            else if(!modifiers.IsPure && !modifiers.ReturnsReadonlyRef && Wrote<ReadonlyModifierModifierNode>(node.Modifiers))
             {
                 diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ReadonlyImpliedByPure, node, null);
             }

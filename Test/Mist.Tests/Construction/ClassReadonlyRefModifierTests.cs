@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Members;
+using Mist.ProgramModel.Model.Members;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Construction;
@@ -24,6 +25,21 @@ public sealed class ClassReadonlyRefModifierTests
         Assert.True(modifiers.IsRef);
         Assert.True(modifiers.ReturnsReadonlyRef);
         Assert.False(modifiers.IsReadonly);
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void APureClassDoesNotCallTheReadonlyOfAReadonlyRefReturnImpliedByPure()
+    {
+        var node = BindingFragments.At<MethodDeclarationNode>();
+        node.Modifiers = [new ReadonlyModifierModifierNode(), new RefModifierModifierNode()];
+        var pure = HandBuiltModel.Class("Box");
+        pure.Modifiers = new MemberModifiers { IsPure = true };
+        var diagnostics = new DiagnosticBag();
+
+        var modifiers = ModifierBuilder.ForMember(node, diagnostics, pure);
+
+        Assert.True(modifiers.ReturnsReadonlyRef);
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 

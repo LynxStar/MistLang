@@ -1,11 +1,8 @@
 // Tier 2 (Functional): ownership flow over hand-built bodies proves that a with keeps the linear or
-// affine value it installs live for the scope -- refusing a drop, a move to an owned destination, an
-// owned return or any other consumption of it or an alias of it -- while admitting a non-consuming use,
-// a lease and a reassignment that gives the holder an independent fresh value. Relevant and unrestricted
-// values keep their ordinary rules.
+// affine value it installs live for the scope. Relevant and unrestricted values keep their ordinary rules.
 
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -42,7 +39,7 @@ public sealed class WithInstalledValueTests
 
     private IReadOnlyList<Diagnostic> Analyze(Block body)
     {
-        return f.Model.Analyze(new OwnershipAnalyzer(), body);
+        return f.Model.Analyze(new OwnershipCheckAnalyzer(), body, [f.Token, f.Once, f.Shared, f.Sink]);
     }
 
     [Theory]
@@ -70,7 +67,7 @@ public sealed class WithInstalledValueTests
     public void MovingTheInstalledValueIntoAFreshBindingIsRefused(SubstructuralDiscipline discipline)
     {
         var r = Held(discipline);
-        var moved = f.Local("moved", r.Type);
+        var moved = f.Local("moved", r.Type, OwnershipKind.Owned);
         var body = HandBuiltModel.Block(Declare(r, Fresh(r)), With(Ref(r), HandBuiltModel.Block(Declare(moved, Ref(r)))));
 
         Assert.Equal("MIST0479", Assert.Single(Analyze(body)).Number.Value);
@@ -84,10 +81,11 @@ public sealed class WithInstalledValueTests
         {
             DeclaringType = f.Sink,
             Body = HandBuiltModel.Block(Declare(r, f.New(1)), With(Ref(r), HandBuiltModel.Block(Return(Ref(r))))),
+            ReturnOwnership = OwnershipKind.Owned,
             DeclarationNode = HandBuiltModel.Node(),
         };
 
-        Assert.Equal("MIST0479", Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), take.Body!)).Number.Value);
+        Assert.Equal("MIST0479", Assert.Single(f.Model.Analyze(new OwnershipCheckAnalyzer(), take.Body!, [f.Token, f.Sink], f.Sink, take)).Number.Value);
     }
 
     [Fact]
@@ -99,12 +97,15 @@ public sealed class WithInstalledValueTests
         Assert.Equal("MIST0479", Assert.Single(Analyze(body)).Number.Value);
     }
 
-    [Fact]
-    public void ConsumingAPatternAliasOfTheInstalledValueIsRefused()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ConsumingAPatternAliasOfTheInstalledValueIsRefused(bool passed)
     {
         var r = f.Local("r");
         var viewed = f.Local("x");
-        var guard = new IfStatement(f.Is(Ref(r), viewed), HandBuiltModel.Block(Run(Drop(viewed))), null);
+        Expression consumed = passed ? f.Call(OwnedSink(f.Token), Ref(viewed)) : Drop(viewed);
+        var guard = new IfStatement(f.Is(Ref(r), viewed), HandBuiltModel.Block(Run(consumed)), null);
         var body = HandBuiltModel.Block(Declare(r, f.New(1)), With(Ref(r), HandBuiltModel.Block(guard)));
 
         Assert.Equal("MIST0479", Assert.Single(Analyze(body)).Number.Value);
@@ -139,17 +140,6 @@ public sealed class WithInstalledValueTests
         Assert.Empty(Analyze(body));
     }
 
-    [Theory]
-    [MemberData(nameof(Disciplines))]
-    public void PassingTheInstalledValueToAPlainParameterIsRefused(SubstructuralDiscipline discipline)
-    {
-        var r = Held(discipline);
-        var inspect = new Method("Inspect", f.Void, [new Parameter("lease", r.Type)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
-        var body = HandBuiltModel.Block(Declare(r, Fresh(r)), With(Ref(r), HandBuiltModel.Block(Run(f.Call(inspect, Ref(r))))));
-
-        Assert.Equal("MIST0479", Assert.Single(Analyze(body)).Number.Value);
-    }
-
     [Fact]
     public void LendingTheNamedBindingFrozenIsAdmitted()
     {
@@ -160,14 +150,14 @@ public sealed class WithInstalledValueTests
     }
 
     [Fact]
-    public void ReassigningTheHolderGivesAnIndependentValueThatMayBeConsumed()
+    public void ReassigningTheInstalledHolderIsRefused()
     {
         var r = f.Local("r");
         var body = HandBuiltModel.Block(
             Declare(r, f.New(1)),
-            With(Ref(r), HandBuiltModel.Block(Run(Assign(r, f.New(2))), Run(Drop(r)))));
+            With(Ref(r), HandBuiltModel.Block(Run(Assign(r, f.New(2))))));
 
-        Assert.Empty(Analyze(body));
+        Assert.Equal("MIST0479", Assert.Single(Analyze(body)).Number.Value);
     }
 
     [Fact]

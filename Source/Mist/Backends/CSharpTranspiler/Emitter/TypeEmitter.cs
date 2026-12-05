@@ -351,6 +351,30 @@ internal static class TypeEmitter
                 DefaultEmitter.EmitImplicitConstruction(concrete, writer, diagnostics, ref anyEmitted);
             }
 
+            if(concrete is not null)
+            {
+                GenericCloneEmitter.EmitUnchangeability(concrete, writer, ref anyEmitted);
+                DropEmitter.ReportUnshared(concrete, diagnostics);
+            }
+
+            if(concrete is StructType structure && CloneDemand.Constructs(structure))
+            {
+                SeparateMember(writer, ref anyEmitted);
+                StructCopyEmitter.Emit(structure, writer, diagnostics);
+            }
+
+            if(concrete is { DerivedClone: not null } && DerivedCloneEmitter.IsEmitted(concrete))
+            {
+                SeparateMember(writer, ref anyEmitted);
+                DerivedCloneEmitter.Emit(concrete, writer, diagnostics);
+            }
+
+            if(type is ClassType classType && CloneDemand.Clones is not null && CloneDemand.CopiesSlotsOf(classType) && DerivedCloneEmitter.CopyableSpecialization(classType))
+            {
+                SeparateMember(writer, ref anyEmitted);
+                DerivedCloneEmitter.EmitSlotCopier(classType, writer);
+            }
+
             if(concrete is not null && DropInsertion.SynthesizesDrop(concrete))
             {
                 DropEmitter.Emit(concrete, writer, ref anyEmitted);
@@ -494,6 +518,17 @@ internal static class TypeEmitter
 
         foreach(var abstractRef in SlotLift.Reached(type))
         {
+            if(type is ConcreteType { DerivedCloneConformance: { } derived } concrete
+                && derived.FullyQualifiedName == abstractRef.FullyQualifiedName)
+            {
+                if(DerivedCloneEmitter.IsEmitted(concrete))
+                {
+                    bases.Add($"Standard.IClonable<{DerivedCloneEmitter.SelfName(concrete)}>");
+                }
+
+                continue;
+            }
+
             bases.Add(TypeNameEmitter.Emit(SlotLift.Base(abstractRef, type) ?? abstractRef));
         }
 

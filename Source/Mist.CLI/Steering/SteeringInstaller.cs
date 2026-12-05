@@ -2,16 +2,8 @@ using Mist.Common.Diagnostics;
 
 namespace Mist.CLI.Steering;
 
-/// <summary>
-/// Result of a steering installation run.
-/// </summary>
-/// <param name="Succeeded">Whether installation completed successfully.</param>
 /// <param name="Removed">Paths of previously-installed managed files that were deleted.</param>
-/// <param name="Installed">Paths of files written during this run.</param>
-/// <param name="SkippedUserFiles">
-/// Paths of files in the reference directory that were left untouched because
-/// they are not Mist-managed (the user's own files).
-/// </param>
+/// <param name="SkippedUserFiles">Paths of unmarked files left in the reference directory.</param>
 public sealed record SteeringInstallResult(
     bool Succeeded,
     Admission? FailureDiagnostic,
@@ -25,7 +17,6 @@ public sealed record SteeringInstallResult(
 
     public string? Error => FailureDiagnostic?.Occurrence.Message;
 
-    /// <summary>Creates a failure result carrying the supplied <paramref name="error"/> message.</summary>
     public static SteeringInstallResult Failure(Admission error)
     {
         return new(false, error, Empty, Empty, Empty, [], false);
@@ -48,19 +39,19 @@ public sealed record InstructionFileUpdate(string Path, ManagedBlockOutcome Outc
 ///   run before anything is written.</item>
 ///   <item>Deletes every <c>*.md</c> in the reference directory, and in the <c>.kiro/steering/</c>
 ///   directory earlier versions installed into, that contains the marker.</item>
-///   <item>Copies the current bundled set in fresh.</item>
+///   <item>Copies the current bundled set in fresh, except a bundled file whose name an
+///   unmarked file already holds.</item>
 /// </list>
 /// <para>
-/// Files that do not contain the marker — the user's own — are never touched. Running the
-/// command repeatedly converges to exactly the bundled set plus whatever the user authored.
+/// Files that do not contain the marker — the user's own — are never touched, even when one
+/// shares a bundled file's name. Running the command repeatedly converges to exactly the bundled
+/// set plus whatever the user authored.
 /// </para>
 /// </summary>
 public static class SteeringInstaller
 {
     /// <summary>
-    /// Sentinel substring that identifies a Mist-managed reference file. Must match the
-    /// marker embedded in the distributed <c>mist-*.md</c> files. Any file containing
-    /// this substring is considered installer-owned and is eligible for deletion.
+    /// Must match the marker embedded in the distributed <c>mist-*.md</c> files.
     /// </summary>
     public const string ManagedMarker = "MIST-MANAGED-STEERING";
 
@@ -71,33 +62,11 @@ public static class SteeringInstaller
         return Path.Combine(projectFolder, ".mist", "agents");
     }
 
-    /// <summary>
-    /// Installs the bundled reference files and block into <paramref name="projectFolder"/>.
-    /// </summary>
-    /// <param name="projectFolder">The project root. The reference directory is created if absent.</param>
-    /// <returns>
-    /// A result describing what was removed, installed, merged and skipped. On failure,
-    /// <see cref="SteeringInstallResult.Succeeded"/> is <c>false</c> and
-    /// <see cref="SteeringInstallResult.Error"/> carries the reason.
-    /// </returns>
     public static SteeringInstallResult Install(string projectFolder)
     {
         return InstallFrom(projectFolder, Path.Combine(AppContext.BaseDirectory, "Steering"));
     }
 
-    /// <summary>
-    /// Installs from an explicit <paramref name="sourceRoot"/> into <paramref name="projectFolder"/>.
-    /// The production entry point <see cref="Install(string)"/> anchors the source root at
-    /// <see cref="AppContext.BaseDirectory"/>; this overload lets callers (and tests)
-    /// supply an arbitrary bundled set.
-    /// </summary>
-    /// <param name="projectFolder">The project root. The reference directory is created if absent.</param>
-    /// <param name="sourceRoot">Directory containing the bundled <c>mist-*.md</c> files and <see cref="BlockTemplateFileName"/>.</param>
-    /// <returns>
-    /// A result describing what was removed, installed, merged and skipped. On failure,
-    /// <see cref="SteeringInstallResult.Succeeded"/> is <c>false</c> and
-    /// <see cref="SteeringInstallResult.Error"/> carries the reason.
-    /// </returns>
     public static SteeringInstallResult InstallFrom(string projectFolder, string sourceRoot)
     {
         string[] bundledFiles;
@@ -193,9 +162,17 @@ public static class SteeringInstaller
         foreach(var source in bundledFiles)
         {
             var destination = Path.Combine(referenceDir, Path.GetFileName(source));
+
+            // Every marked file is gone by now, so anything still holding a bundled name is an
+            // unmarked user file, already listed in skippedUserFiles.
+            if(File.Exists(destination))
+            {
+                continue;
+            }
+
             try
             {
-                File.Copy(source, destination, overwrite: true);
+                File.Copy(source, destination, overwrite: false);
             }
             catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
             {

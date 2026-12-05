@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -23,11 +24,15 @@ internal static class ParameterEmitter
         var parts = new List<string>(parameters.Count);
         foreach(var parameter in parameters)
         {
-            parts.Add(
-                AttributeEmitter.Inline(parameter.DeclaredAttributesList, diagnostics)
-                + $"{RefKeywords.For(parameter.Modifier.IsRef, parameter.Modifier.IsReadonly)}"
-                + Collects(parameter)
-                + $"{SpelledType(parameter, NativeSlotNullability.Declares(parameter))} {spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name)}");
+            var type = SpelledType(parameter, NativeSlotNullability.Declares(parameter));
+            var passing = RefKeywords.For(parameter.Modifier.IsRef, parameter.Modifier.IsReadonly);
+            if(LendingConvention.ByLocation(parameter))
+            {
+                passing = "scoped ref ";
+            }
+
+            parts.Add(AttributeEmitter.Inline(parameter.DeclaredAttributesList, diagnostics) + passing + Collects(parameter)
+                + $"{type} {spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name)}");
         }
 
         return string.Join(", ", parts);

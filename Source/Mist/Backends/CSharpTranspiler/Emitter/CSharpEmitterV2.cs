@@ -120,12 +120,14 @@ internal sealed partial class CSharpEmitterV2
 
         ContextLowering.Reset();
         LifetimeLowering.Reset();
+        IndexerLocations.Reset();
         ArrayLowering.Reset();
         ArrayEnumeration.Reset();
         StaticHolders.Reset();
         ClosingWitnesses.Reset();
         TaskCombinators.Reset();
         InvariantCulture.Reset();
+        ExchangeLowering.Reset();
         BodyEmitter.ResetTemporaries();
         var closures = ConstraintClosureMap.Build((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var promotion = AsyncPromotion.Enter((ProgramModel.Model.ProgramModel)programModel);
@@ -136,6 +138,8 @@ internal sealed partial class CSharpEmitterV2
         using var ceiling = DelegateCeiling.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var fills = NativeSlotFills.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var nullability = NativeSlotNullability.Enter((ProgramModel.Model.ProgramModel)programModel);
+        using var stamping = StorageStamping.Enter((ProgramModel.Model.ProgramModel)programModel);
+        using var demand = CloneDemand.Enter((ProgramModel.Model.ProgramModel)programModel);
 
         (monomorphs, variadicUses) = MonomorphSet.Discover((ProgramModel.Model.ProgramModel)programModel);
 
@@ -180,7 +184,7 @@ internal sealed partial class CSharpEmitterV2
             }
         }
 
-        EmitRuntimes(outputDir, emittedFiles);
+        RuntimeFiles.Emit(outputDir, emittedFiles);
         LocaleStartup.EmitFile(options, outputDir, emittedFiles);
 
         var csprojContent = ProjectFileEmitter.Emit(options, carriesEntryPoint, startup.MainTypeName);
@@ -446,6 +450,16 @@ internal sealed partial class CSharpEmitterV2
         }
 
         var path = Path.Combine(outputDir, "__Variadics.g.cs");
+        File.WriteAllText(path, writer.ToString());
+        emittedFiles.Add(path);
+    }
+
+    private static void EmitVoidStandIn(string outputDir, List<string> emittedFiles)
+    {
+        var writer = new CSharpWriter();
+        VoidStandIn.Emit(writer);
+
+        var path = Path.Combine(outputDir, "__Void.g.cs");
         File.WriteAllText(path, writer.ToString());
         emittedFiles.Add(path);
     }

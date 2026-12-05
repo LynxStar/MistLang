@@ -31,12 +31,12 @@ internal static class IndexerEmitter
         {
             if(indexer.Getter is { } getter)
             {
-                AccessorEmitter.Emit(getter, isSetter: false, readonlyGetter, writer, diagnostics, indexer.Type);
+                AccessorEmitter.Emit(getter, indexer, isSetter: false, readonlyGetter, writer, diagnostics, indexer.Type);
             }
 
             if(indexer.Setter is { } setter)
             {
-                AccessorEmitter.Emit(setter, isSetter: true, isReadonly: false, writer, diagnostics);
+                AccessorEmitter.Emit(setter, indexer, isSetter: true, isReadonly: false, writer, diagnostics);
             }
         }
     }

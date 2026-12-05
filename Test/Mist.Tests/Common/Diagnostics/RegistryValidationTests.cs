@@ -1,3 +1,4 @@
+using System.Reflection;
 using Mist.Common.Diagnostics;
 
 namespace Mist.Tests.Common.Diagnostics;
@@ -41,6 +42,21 @@ public sealed class RegistryValidationTests
     }
 
     [Fact]
+    public void TheIndexListsEveryClassThatDeclaresADescriptor()
+    {
+        var declaring = typeof(DiagnosticRegistry).Assembly.GetTypes()
+            .Where(type => type.Namespace == typeof(DiagnosticRegistry).Namespace && type.IsClass)
+            .Where(type => type.GetFields(BindingFlags.Public | BindingFlags.Static)
+                .Any(field => field.IsInitOnly && field.FieldType == typeof(MistDiagnostic)))
+            .Select(type => type.FullName)
+            .Order(StringComparer.Ordinal);
+
+        var indexed = DiagnosticRegistry.Index.Entries.Select(entry => entry.DeclaringType.FullName).Distinct();
+
+        Assert.Equal(declaring, indexed);
+    }
+
+    [Fact]
     public void AFixtureIsNotInTheIndex()
     {
         var fixture = DiagnosticFixtures.Descriptor("FIXTURE_PROBE", "probe");
@@ -57,7 +73,6 @@ public sealed class RegistryValidationTests
     }
 
     [Theory]
-    [InlineData("duplicate")]
     [InlineData("malformed")]
     [InlineData("tombstone")]
     [InlineData("missing-title")]
@@ -72,7 +87,6 @@ public sealed class RegistryValidationTests
     [InlineData("optional-error")]
     [InlineData("ice-warning")]
     [InlineData("conditional-on-non-optional")]
-    [InlineData("related-unknown")]
     public void APlantedFaultFailsValidation(string fault)
     {
         var (entries, tombstones) = Plant(fault);
@@ -83,11 +97,68 @@ public sealed class RegistryValidationTests
     }
 
     [Fact]
+    public void DuplicateNumberIdentifiesOnlyItsDeclaringFields()
+    {
+        var (entries, tombstones) = Plant("duplicate");
+        var unrelated = Entry("Unrelated", "MIST9003", "Unrelated probe", "A separate value was probed.", "Remove the separate value.");
+
+        var problem = Assert.Single(RegistryValidator.Validate([.. entries, unrelated], tombstones));
+
+        Assert.StartsWith("MIST9001:", problem, StringComparison.Ordinal);
+        Assert.Contains("RegistryValidationTests.First", problem, StringComparison.Ordinal);
+        Assert.Contains("RegistryValidationTests.Second", problem, StringComparison.Ordinal);
+        Assert.DoesNotContain("RegistryValidationTests.Unrelated", problem, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("MIST9998")]
+    [InlineData("MIST9099")]
+    public void RelatedNumberMustIdentifyAnActiveDescriptor(string number)
+    {
+        var (entries, tombstones) = Plant("none");
+        var source = entries[1];
+        var referring = source with { Descriptor = Related(source.Descriptor, DiagnosticNumber.Mint(number)) };
+
+        var problem = Assert.Single(RegistryValidator.Validate([entries[0], referring], tombstones));
+
+        Assert.Equal($"RegistryValidationTests.Second: related number '{number}' is not in the registry", problem);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RelatedNumberResolvesInEitherDeclarationOrder(bool targetFirst)
+    {
+        var (entries, tombstones) = Plant("none");
+        var target = entries[0];
+        var source = entries[1];
+        var referring = source with { Descriptor = Related(source.Descriptor, target.Descriptor.Number) };
+        RegistryEntry[] orderedEntries = targetFirst ? [target, referring] : [referring, target];
+
+        Assert.Empty(RegistryValidator.Validate(orderedEntries, tombstones));
+    }
+
+    [Fact]
     public void ASoundPlantedRegistryPasses()
     {
         var (entries, tombstones) = Plant("none");
 
         Assert.Empty(RegistryValidator.Validate(entries, tombstones));
+    }
+
+    [Theory]
+    [InlineData("probe value", "The probe found a value. Remove it.", PolicyClass.Fixed, "sentence case")]
+    [InlineData("Probe value.", "The probe found a value. Remove it.", PolicyClass.Fixed, "ends in punctuation")]
+    [InlineData("Probe value", "The probe found a value.\n\nRemove it.", PolicyClass.Fixed, "one paragraph")]
+    [InlineData("Probe value", "The probe found a value. Remove it.", (PolicyClass)99, "policy class")]
+    public void InvalidDescriptorMetadataIsRejected(string title, string description, PolicyClass policy, string expectedProblem)
+    {
+        var entry = Entry("Probe", "MIST9001", title, "Value is probed.", description);
+        var descriptor = entry.Descriptor with { Policy = policy, DefaultSeverity = DiagnosticSeverity.Warning };
+
+        var problem = Assert.Single(RegistryValidator.Validate([entry with { Descriptor = descriptor }], []));
+
+        Assert.Contains(expectedProblem, problem, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -113,6 +184,20 @@ public sealed class RegistryValidationTests
         var entry = Entry("Probe", "MIST9001", "Probe value", template, "Remove the probed value.");
 
         Assert.Empty(RegistryValidator.Validate([entry], []));
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData(" \t", false)]
+    [InlineData(" \t", true)]
+    public void MissingTemplatesAreReportedBeforeSlotReconciliation(string template, bool declaresSlot)
+    {
+        Slot[] slots = declaresSlot ? [new Slot("value", SlotKind.Text)] : [];
+        var entry = Entry("Probe", "MIST9001", "Probe value", template, "Remove the probed value.", slots);
+
+        var problem = Assert.Single(RegistryValidator.Validate([entry], []));
+
+        Assert.Equal($"{entry.Field}: template is missing", problem);
     }
 
     [Fact]
@@ -149,7 +234,6 @@ public sealed class RegistryValidationTests
             "optional-error" => second with { Descriptor = second.Descriptor with { Policy = PolicyClass.Optional } },
             "ice-warning" => second with { Descriptor = second.Descriptor with { Category = DiagnosticCategory.Ice, DefaultSeverity = DiagnosticSeverity.Warning } },
             "conditional-on-non-optional" => second with { Descriptor = second.Descriptor with { Template = "Name{name? '{name}'}." } },
-            "related-unknown" => second with { Descriptor = Related(second.Descriptor, DiagnosticNumber.Mint("MIST9998")) },
             _ => throw new ArgumentOutOfRangeException(nameof(fault)),
         };
 

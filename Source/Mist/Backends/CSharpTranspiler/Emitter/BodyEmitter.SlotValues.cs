@@ -68,13 +68,13 @@ internal static partial class BodyEmitter
 
         public Enclosing(MemberType type)
         {
-            previous = enclosingType;
-            enclosingType = type;
+            previous = EnclosingType;
+            EnclosingType = type;
         }
 
         public void Dispose()
         {
-            enclosingType = previous;
+            EnclosingType = previous;
         }
     }
 
@@ -343,7 +343,7 @@ internal static partial class BodyEmitter
         var closing = receiver switch
         {
             TypeReferenceExpression reference => Unaliased(reference.ReferencedType) as ConstructedType,
-            null => SlotRoutes.ClosingFrom(enclosingType, owner),
+            null => SlotRoutes.ClosingFrom(EnclosingType, owner),
             _ => null,
         };
 

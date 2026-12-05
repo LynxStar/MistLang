@@ -34,6 +34,19 @@ public sealed class SnippetFilesTests : IDisposable
         _ = Assert.Throws<ArgumentException>(() => SnippetSelection.Resolve([root]));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ExplicitOrphanIsRefusedInMixedSelection(bool orphanFirst)
+    {
+        var orphan = Write("orphan.mist", "");
+        var paired = Write("example.mist", "");
+        _ = Write("example.cs", "");
+        string[] paths = orphanFirst ? [orphan, paired] : [paired, orphan];
+
+        _ = Assert.Throws<ArgumentException>(() => SnippetSelection.Resolve(paths));
+    }
+
     [Fact]
     public void CompanionTraversalIsTransitiveAndTerminatesOnCycles()
     {
@@ -42,6 +55,21 @@ public sealed class SnippetFilesTests : IDisposable
         var second = Write("second.mist", "// with: main.mist\nnamespace Demo;\n");
 
         Assert.Equal(new[] { first, second }.Order(), SnippetCompiler.Companions(main).Order());
+    }
+
+    [Fact]
+    public void CompanionDirectivesAreReadOnlyFromTheLeadingHeader()
+    {
+        var main = Write("main.mist", """
+            using Standard;
+            // with: header.mist
+            namespace Demo;
+            // with: late.mist
+            """);
+        var header = Write("header.mist", "namespace Demo;\n");
+        _ = Write("late.mist", "namespace Demo;\n");
+
+        Assert.Equal([header], SnippetCompiler.Companions(main));
     }
 
     [Fact]
@@ -79,7 +107,7 @@ public sealed class SnippetFilesTests : IDisposable
 
     private string Write(string relative, string content)
     {
-        var path = Path.Combine(root, relative);
+        var path = Path.Combine([root, .. relative.Split('/')]);
         _ = Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, content);
         return path;

@@ -106,7 +106,7 @@ public sealed class SlotProofFlowTests
 
         var refused = Assert.Single(Analyze(declared, Written(m, HandBuiltRefinements.Read(a))));
 
-        Assert.Equal("MIST0506", refused.Number.Value);
+        Assert.Equal("MIST0627", refused.Number.Value);
         Assert.Contains("'int[n]' is not proven to be 'int[m]': 'n' is not proven to lie in 'int >= 0 and <= 19' (fails when n >= 20)", refused.Message, StringComparison.Ordinal);
     }
 
@@ -120,7 +120,7 @@ public sealed class SlotProofFlowTests
 
         var refused = Assert.Single(Analyze(RingOf(n, HandBuiltRefinements.Read(some))));
 
-        Assert.Equal("MIST0506", refused.Number.Value);
+        Assert.Equal("MIST0627", refused.Number.Value);
         Assert.Contains("'Ring<unknown>' is not proven to be 'Ring<n>': 'ring.Capacity' is not proven to lie in 'int >= 0' (fails when ring.Capacity <= -1)", refused.Message, StringComparison.Ordinal);
     }
 
@@ -193,7 +193,7 @@ public sealed class SlotProofFlowTests
             HandBuiltModel.Node(), HandBuiltRefinements.Read(some), new TypeTestPattern(HandBuiltModel.Node(), same.Type, same) { Captures = [tested] }, slots.Refinements.Bool);
 
         Assert.Empty(Analyze(HandBuiltRefinements.If(test, RingOf(n, HandBuiltRefinements.Read(some), "x"), RingOf(n, HandBuiltRefinements.Read(same), "y"))));
-        Assert.Equal(["MIST0506"], Numbers(Analyze(HandBuiltRefinements.If(test), RingOf(n, HandBuiltRefinements.Read(some), "x"))));
+        Assert.Equal(["MIST0627"], Numbers(Analyze(HandBuiltRefinements.If(test), RingOf(n, HandBuiltRefinements.Read(some), "x"))));
     }
 
     [Fact]
@@ -211,7 +211,7 @@ public sealed class SlotProofFlowTests
 
         var refused = Assert.Single(AnalyzeIn(check, null, HandBuiltRefinements.If(test), new LocalDeclarationStatement(new LocalVariable("five", five), HandBuiltRefinements.Read(b))));
 
-        Assert.Equal("MIST0486", refused.Number.Value);
+        Assert.Equal("MIST0626", refused.Number.Value);
         Assert.Contains("'Buffer<N>' is not proven to be 'Buffer<5>': 'N' and '5' are not proven identical (fails when N <= 4)", refused.Message, StringComparison.Ordinal);
     }
 
@@ -239,7 +239,7 @@ public sealed class SlotProofFlowTests
 
         var refused = Assert.Single(Analyze(declaredA, declaredC, call(three)));
 
-        Assert.Equal("MIST0486", refused.Number.Value);
+        Assert.Equal("MIST0626", refused.Number.Value);
         Assert.Contains("'int[3]' is not proven to be 'int[a.Length]': '3' and 'a.Length' are not proven identical", refused.Message, StringComparison.Ordinal);
     }
 
@@ -257,7 +257,7 @@ public sealed class SlotProofFlowTests
 
         var refused = Assert.Single(Analyze(new ReturnStatement(slots.Create(longer), declared)));
 
-        Assert.Equal("MIST0486", refused.Number.Value);
+        Assert.Equal("MIST0626", refused.Number.Value);
         Assert.Contains("'int[N + 1]' is not proven to be 'int[N]': 'N + 1' and 'N' are not proven identical", refused.Message, StringComparison.Ordinal);
     }
 
@@ -275,7 +275,7 @@ public sealed class SlotProofFlowTests
 
         var refused = Assert.Single(Analyze(new LocalDeclarationStatement(x, slots.Create(longer))));
 
-        Assert.Equal("MIST0486", refused.Number.Value);
+        Assert.Equal("MIST0626", refused.Number.Value);
         Assert.Contains("'int[N + 1]' is not proven to be 'int[N]': 'N + 1' and 'N' are not proven identical", refused.Message, StringComparison.Ordinal);
     }
 
@@ -301,7 +301,7 @@ public sealed class SlotProofFlowTests
 
         var refused = Assert.Single(Analyze(shorter(other)));
 
-        Assert.Equal("MIST0506", refused.Number.Value);
+        Assert.Equal("MIST0627", refused.Number.Value);
         Assert.Contains("'other.Length' is not proven to lie in 'int >= 0 and <= 4'", refused.Message, StringComparison.Ordinal);
     }
 
@@ -322,7 +322,7 @@ public sealed class SlotProofFlowTests
 
         var refused = Assert.Single(Analyze(HandBuiltRefinements.If(tested(5), RingOf(n, fresh(4), "r"))));
 
-        Assert.Equal("MIST0506", refused.Number.Value);
+        Assert.Equal("MIST0627", refused.Number.Value);
         Assert.Contains("'Ring<4>' is not proven to be 'Ring<5>': '4' is not proven to lie in 'int == 5'", refused.Message, StringComparison.Ordinal);
     }
 
@@ -339,7 +339,7 @@ public sealed class SlotProofFlowTests
 
         var refused = Assert.Single(Analyze(HandBuiltRefinements.If(Equal(Capacity(some), HandBuiltRefinements.Read(n)), declared)));
 
-        Assert.Equal("MIST0486", refused.Number.Value);
+        Assert.Equal("MIST0626", refused.Number.Value);
         Assert.Contains("'Cell<Ring<unknown>, 7>' is not proven to be 'Cell<Ring<7>, 7>': 'unknown' and '7' are not proven identical", refused.Message, StringComparison.Ordinal);
     }
 
@@ -351,7 +351,7 @@ public sealed class SlotProofFlowTests
 
         var refused = Assert.Single(Analyze(new LocalDeclarationStatement(seven, slots.Refinements.Literal(25L)), declared, Written(m, HandBuiltRefinements.Read(a))));
 
-        Assert.Equal("MIST0506", refused.Number.Value);
+        Assert.Equal("MIST0627", refused.Number.Value);
         Assert.Contains("'int[25]' is not proven to be 'int[m]': '25' is not proven to lie in 'int >= 0 and <= 19'", refused.Message, StringComparison.Ordinal);
     }
 
@@ -407,7 +407,7 @@ public sealed class SlotProofFlowTests
         var proven = HandBuiltRefinements.If(Equal(HandBuiltRefinements.Read(n), HandBuiltRefinements.Read(m)), picked(), listed());
 
         Assert.Empty(Analyze(declaredA, declaredC, proven));
-        Assert.Equal(["MIST0506", "MIST0506"], Numbers(Analyze(declaredA, declaredC, picked(), listed())));
+        Assert.Equal(["MIST0627", "MIST0627"], Numbers(Analyze(declaredA, declaredC, picked(), listed())));
         Assert.Empty(slots.Refinements.Built.Analyze(new AssignabilityAnalyzer(), HandBuiltModel.Block(declaredA, declaredC, picked(), listed())));
     }
 }

@@ -1,0 +1,300 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+
+namespace Mist.Backends.CSharpTranspiler.Emitter;
+
+internal static partial class BodyEmitter
+{
+    private static void EmitLocalReceiver(Method? callee, bool more, CSharpWriter writer)
+    {
+        if(StructReceivers.LocalPassing(callee, EnclosingType) is { } pass)
+        {
+            writer.Append($"{pass} {ReceiverSpelling.This}{(more ? ", " : "")}");
+        }
+    }
+
+    private static bool EmitLentReceiver(Expression receiver, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        return OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && EmitHeldLocation(receiver, writer, diagnostics);
+    }
+
+    internal static void EmitLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly = false)
+    {
+        EmitLocation(argument, PlanLocation(argument), writer, diagnostics, readOnly);
+    }
+
+    private static LentLocation PlanLocation(Expression source, IMistType? target = null)
+    {
+        if(source is CloneExpression clone && CloneDemand.IsSkipped(clone))
+        {
+            return PlanLocation(clone.Source, target);
+        }
+
+        if(SameValueConversion(source) is { } converted)
+        {
+            return PlanLocation(converted, target);
+        }
+
+        var (kind, mayHoldSource) = source switch
+        {
+            SwitchExpression selection => (LocationKind.Switch, PackTuplePatterns.Reached(selection.Arms)
+                .Any(arm => PlanLocation(arm.Result, selection.Type).MayHoldSource)),
+            CoalesceExpression coalesce => (LocationKind.Coalesce, CoalesceMayHoldSource(coalesce)),
+            AssignmentExpression { IsCoalescing: false } assignment
+                when IsDirectLocation(assignment.Target) && SameLocationType(assignment.Target.Type, assignment.Type)
+                => (LocationKind.Assignment, true),
+            CompoundAssignmentExpression compound
+                when IsDirectLocation(compound.Target) && SameLocationType(compound.Target.Type, compound.Type)
+                => (LocationKind.CompoundAssignment, true),
+            _ when IsDirectLocation(source) => (LocationKind.Direct, true),
+            _ => (LocationKind.Temporary, false),
+        };
+
+        return new LentLocation(kind, mayHoldSource && (target is null || SameLocationType(source.Type, target)));
+    }
+
+    private static bool CoalesceMayHoldSource(CoalesceExpression coalesce)
+    {
+        var left = Requirement.Unrefined(TypeNameEmitter.Closed(coalesce.Left.Type));
+        var result = Requirement.Unrefined(TypeNameEmitter.Closed(coalesce.Type));
+        var present = OptionalUnion.IsOptional(result) ? left : OptionalUnion.InnerType(left);
+        return ReachedField(coalesce) is not null
+            || (present is not null && SameLocationType(present, result) && PlanLocation(coalesce.Left, left).MayHoldSource)
+            || PlanLocation(coalesce.Right, result).MayHoldSource;
+    }
+
+    private static bool SameLocationType(IMistType left, IMistType right)
+    {
+        return ReferenceEquals(left, right) || TypeNameEmitter.Emit(left) == TypeNameEmitter.Emit(right);
+    }
+
+    internal static Expression? SameValueConversion(Expression source)
+    {
+        return source is ImplicitConversionExpression { Operator: null } or CastExpression { Operator: null } or AsExpression
+            && Operands.Unwrapped(source) is var inner
+            && !ReferenceEquals(inner, source)
+            && TypeNameEmitter.EmitInferable(inner.Type) == TypeNameEmitter.EmitInferable(source.Type)
+                ? inner
+                : null;
+    }
+
+    private static bool IsHeld(Expression source)
+    {
+        return Operands.Selected(source).ToList() is { Count: > 0 } leaves
+            && leaves.TrueForAll(leaf => LifetimeLowering.LentAt(leaf) is not null);
+    }
+
+    private static bool IsDirectLocation(Expression source)
+    {
+        return source switch
+        {
+            MemberAccessExpression { IsConditional: true }
+                or InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } => false,
+            ImplicitConversionExpression { Operator: null } or CastExpression { Operator: null } or AsExpression
+                => SameValueConversion(source) is { } inner && IsDirectLocation(inner),
+            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
+                when OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) => IsDirectLocation(receiver),
+            _ => StorageLocations.NotALocation(source) is null && !LentCopies.Fresh(source, FlowGraphs.Shared.Clones),
+        };
+    }
+
+    private static void EmitLocation(Expression argument, LentLocation location, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly)
+    {
+        if(UnitHoisting.Substitution(argument) is { } substituted)
+        {
+            writer.Append(argument is ResultPropagationExpression ? RenderTemporaryLocation(argument, substituted, diagnostics) : substituted);
+            return;
+        }
+
+        if(argument is CloneExpression clone && CloneDemand.IsSkipped(clone))
+        {
+            EmitLocation(clone.Source, location, writer, diagnostics, readOnly);
+            return;
+        }
+
+        if(SameValueConversion(argument) is { } converted)
+        {
+            EmitLocation(converted, location, writer, diagnostics, readOnly);
+            return;
+        }
+
+        switch(location.Kind)
+        {
+            case LocationKind.Switch:
+                EmitSwitchLocation((SwitchExpression)argument, writer, diagnostics, readOnly);
+                break;
+            case LocationKind.Coalesce:
+                EmitCoalescedLocation((CoalesceExpression)argument, writer, diagnostics, readOnly);
+                break;
+            case LocationKind.Assignment:
+                EmitAssignedLocation((AssignmentExpression)argument, writer, diagnostics);
+                break;
+            case LocationKind.CompoundAssignment:
+                EmitCompoundLocation((CompoundAssignmentExpression)argument, writer, diagnostics);
+                break;
+            case LocationKind.Direct when ConvertsAlongPath(Operands.Unwrapped(argument)):
+                writer.Append(RenderDirectLocation(argument, diagnostics));
+                break;
+            case LocationKind.Direct:
+                EmitExpression(Operands.Unwrapped(argument), writer, diagnostics);
+                break;
+            case LocationKind.Temporary:
+                EmitTemporaryLocation(argument, writer, diagnostics);
+                break;
+        }
+    }
+
+    private static string RenderDirectLocation(Expression source, DiagnosticBag diagnostics)
+    {
+        var location = Operands.Unwrapped(source);
+        if(location is MemberAccessExpression { IsConditional: false, Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver } access
+            && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && ConvertsAlongPath(receiver))
+        {
+            var reached = UnsafeReach.Access(access, () => RenderDirectLocation(receiver, diagnostics));
+            return reached ?? $"{RenderDirectLocation(receiver, diagnostics)}.{IdentifierSpelling.Of(access.MemberName)}";
+        }
+
+        return Render(location, diagnostics);
+    }
+
+    private static bool ConvertsAlongPath(Expression location)
+    {
+        var inner = Operands.Unwrapped(location);
+        return !ReferenceEquals(inner, location)
+            || (inner is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
+                && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && ConvertsAlongPath(receiver));
+    }
+
+    private enum LocationKind
+    {
+        Temporary,
+        Direct,
+        Switch,
+        Coalesce,
+        Assignment,
+        CompoundAssignment,
+    }
+
+    private readonly record struct LentLocation(LocationKind Kind, bool MayHoldSource);
+
+    internal static string RenderTemporaryLocation(Expression value, string rendered, DiagnosticBag diagnostics)
+    {
+        var writer = new CSharpWriter();
+        EmitTemporaryLocation(value, writer, diagnostics, rendered);
+        return writer.ToString();
+    }
+
+    private static void EmitTemporaryLocation(Expression value, CSharpWriter writer, DiagnosticBag diagnostics, string? rendered = null)
+    {
+        if(EmitHeldLocation(value, writer, diagnostics, rendered))
+        {
+            return;
+        }
+
+        LifetimeLowering.RequireRuntime();
+        writer.Append($"MistOwnership.Lent(ref (new {TypeNameEmitter.EmitInferable(value.Type)}[1])[0], ");
+        EmitLentValue(value, writer, diagnostics, rendered);
+        writer.Append(")");
+    }
+
+    private static void EmitAssignedLocation(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        LifetimeLowering.RequireRuntime();
+        writer.Append("MistOwnership.Lent(ref ");
+        writer.Append(RenderLocation(assignment.Target, diagnostics));
+        writer.Append(", ");
+        EmitEntering(assignment.Value, assignment.Target.Type, writer, diagnostics);
+
+        if(LifetimeLowering.MarksAfter(assignment) is [{ Flag: var flag, Owned: true }])
+        {
+            writer.Append($", ref {flag}");
+        }
+
+        writer.Append(")");
+    }
+
+    private static void EmitCompoundLocation(CompoundAssignmentExpression compound, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        LifetimeLowering.RequireRuntime();
+        var type = TypeNameEmitter.EmitInferable(compound.Type);
+        var slot = RenderLocation(compound.Target, diagnostics);
+        writer.Append("(");
+        if(compound.Target is not LocalReferenceExpression)
+        {
+            var carrier = IndexerLocations.Carrier(type);
+            var bound = TemporaryName();
+            writer.Append($"new {carrier}(ref {slot}) is var {bound} && ");
+            slot = $"{carrier}.Reference({bound})";
+        }
+
+        var marks = LifetimeLowering.MarksAfter(compound);
+        writer.Append("(");
+        LifetimeLowering.Open(marks, writer);
+        writer.Append(CarriedOperator.Applies(compound)
+            ? $"{slot} = {Operation(compound, slot, diagnostics)}"
+            : OperatorUpdate(compound, slot, diagnostics, updatedLocation: true));
+        LifetimeLowering.Close(marks, writer);
+        writer.Append($") is var _ ? ref {slot} : ref MistOwnership.NoMatchingLocation<{type}>())");
+    }
+
+    private static bool EmitHeldLocation(Expression value, CSharpWriter writer, DiagnosticBag diagnostics, string? rendered = null)
+    {
+        if(LifetimeLowering.LentAt(value) is not var (temp, flag))
+        {
+            return false;
+        }
+
+        LifetimeLowering.RequireRuntime();
+        writer.Append($"MistOwnership.Lent(ref {temp}, ");
+        EmitLentValue(value, writer, diagnostics, rendered);
+        writer.Append($", ref {flag})");
+        return true;
+    }
+
+    private static void EmitLentValue(Expression value, CSharpWriter writer, DiagnosticBag diagnostics, string? rendered)
+    {
+        if(rendered is null)
+        {
+            EmitMarked(value, writer, diagnostics);
+        }
+        else
+        {
+            writer.Append(rendered);
+        }
+    }
+
+    private static bool EmitLentCopy(Expression argument, Parameter? parameter, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(parameter is null || !LendingConvention.LendsCopy(parameter, argument.Type) || LentCopies.Fresh(argument, FlowGraphs.Shared.Clones))
+        {
+            return false;
+        }
+
+        LifetimeLowering.RequireRuntime();
+        writer.Append("MistOwnership.LendCopy(");
+        EmitExpression(argument, writer, diagnostics);
+        writer.Append(")");
+        return true;
+    }
+
+    private static string LentOperand(CastOperator? conversion, Expression operand, DiagnosticBag diagnostics)
+    {
+        if(conversion is null || CloneDemand.Clones is not { } clones || !LentCopies.ClonesOperand(conversion.SourceParameter, operand, clones))
+        {
+            return Render(operand, diagnostics);
+        }
+
+        var counter = 0;
+        return StructCopyEmitter.Copy(RenderAt(operand, PostfixPrecedence, diagnostics), OwnedStructCopies.Of(operand.Type, clones), clones, ref counter);
+    }
+}

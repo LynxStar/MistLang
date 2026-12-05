@@ -33,7 +33,7 @@ internal static partial class BodyEmitter
 
     private const int PrefixPrecedence = 9;
 
-    private const int PostfixPrecedence = 10;
+    internal const int PostfixPrecedence = 10;
 
     private const int DisjunctionPrecedence = 1;
 
@@ -41,8 +41,8 @@ internal static partial class BodyEmitter
 
     private const int NegationPrecedence = 3;
 
-    [ThreadStatic]
-    private static IMistType? enclosingType;
+    [field: ThreadStatic]
+    internal static IMistType? EnclosingType { get; private set; }
 
     public static void EmitBlock(Block block, CSharpWriter writer, DiagnosticBag diagnostics)
     {
@@ -57,6 +57,8 @@ internal static partial class BodyEmitter
         using var lifetimes = LifetimeLowering.Enter(block);
         using var reach = UnitHoisting.Enter(block);
         using var locals = EnterCaptureLocals(block);
+        using var receivers = LocalReceiverReach.Enter(block, EnclosingType);
+        using var stamps = RegisterStamps(block, writer);
 
         foreach(var (temp, flag, type) in LifetimeLowering.Renewed(block))
         {
@@ -81,11 +83,12 @@ internal static partial class BodyEmitter
         Method method, Block body, CSharpWriter writer, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null,
         MemberType? owner = null, IEnumerable<string>? additionalParameterNames = null, bool capturesContext = false)
     {
-        var previous = enclosingType;
-        enclosingType = owner ?? method.DeclaringType ?? previous;
+        var previous = EnclosingType;
+        EnclosingType = owner ?? method.DeclaringType ?? previous;
         try
         {
             using var keys = capturesContext ? null : ContextKeyWitnesses.Entering(method);
+            using var extension = method.DeclaringBlock is { } block ? ReceiverSpelling.EnterExtension(block) : null;
             using var names = LocalNames.Enter(body, method.ParametersList.Select(parameter => parameter.Name)
                 .Concat(method.ContextBindingsList.Select(binding => binding.Identifier))
                 .Concat(additionalParameterNames ?? []));
@@ -97,7 +100,7 @@ internal static partial class BodyEmitter
         }
         finally
         {
-            enclosingType = previous;
+            EnclosingType = previous;
         }
     }
 
@@ -241,7 +244,13 @@ internal static partial class BodyEmitter
     {
         for(var i = index; i < statements.Count; i++)
         {
-            if(LifetimeLowering.Lend(statements[i], writer) is { Count: > 0 } lent)
+            var awaitFollows = statements[i] switch
+            {
+                LocalDeclarationStatement lease => AwaitPrecedesRead(lease, statements.Skip(i + 1)),
+                ForStatement { Initializer: LocalDeclarationStatement lease } loop => AwaitFollows(loop, lease),
+                _ => false,
+            };
+            if(LifetimeLowering.Lend(statements[i], writer, awaitFollows) is { Count: > 0 } lent)
             {
                 List<(string?, string)> held = [.. lent.Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
 
@@ -256,12 +265,17 @@ internal static partial class BodyEmitter
                 return;
             }
 
-            if(statements[i] is LocalDeclarationStatement declaration
-                && LifetimeLowering.ReleaseOf(declaration, Remainder(statements, i + 1)) is not LifetimeRelease.None and var release)
+            if(statements[i] is LocalDeclarationStatement declaration)
             {
-                var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics);
-                EmitWrapped([(guard, Released(LocalNames.Of(declaration.Local), declaration.Local.Type))], 0, () => EmitStatements(statements, i + 1, writer, diagnostics), writer);
-                return;
+                if(LifetimeLowering.ReleaseOf(declaration, Remainder(statements, i + 1), awaitFollows) is not LifetimeRelease.None and var release)
+                {
+                    var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics, awaitFollows);
+                    EmitWrapped([(guard, Released(LocalNames.Of(declaration.Local), declaration.Local.Type))], 0, () => EmitStatements(statements, i + 1, writer, diagnostics), writer);
+                    return;
+                }
+
+                EmitStatement(declaration, writer, diagnostics, awaitFollows);
+                continue;
             }
 
             if(statements[i] is TupleDeconstructionStatement deconstruction
@@ -305,7 +319,7 @@ internal static partial class BodyEmitter
     {
         var name = TemporaryName();
 
-        EmitSequenced(discarded.Expression, $"var {name} = ", writer, diagnostics);
+        EmitPatternSequenced(discarded, discarded.Expression, $"var {name} = ", writer, diagnostics);
         writer.WriteLine("try");
 
         using(writer.Block())
@@ -333,12 +347,7 @@ internal static partial class BodyEmitter
 
     private static string Released(string name, IMistType type)
     {
-        if(!DropInsertion.IsAwaitable(type))
-        {
-            return $"{DropInsertion.DropChain(name, type)};";
-        }
-
-        return blockingAwaits ? $"{name}.GetAwaiter().GetResult();" : $"await {name};";
+        return DropInsertion.EndChain(name, type, blockingAwaits);
     }
 
     private static IReadOnlyList<Statement> Remainder(IReadOnlyList<Statement> statements, int from)
@@ -353,10 +362,11 @@ internal static partial class BodyEmitter
         return remainder;
     }
 
-    internal static void EmitStatement(Statement statement, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static void EmitStatement(Statement statement, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows = false)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics);
         DeclareKeptLocals(statement, writer);
+        using var patterns = EnterStatementPatterns(statement, writer);
         using var evaluating = AtStatement((statement as ExpressionStatement)?.Expression, writer, diagnostics);
 
         switch(statement)
@@ -409,7 +419,7 @@ internal static partial class BodyEmitter
                 break;
 
             case LocalDeclarationStatement localDecl:
-                EmitLocalDeclaration(localDecl, writer, diagnostics);
+                EmitLocalDeclaration(localDecl, writer, diagnostics, awaitFollows);
                 break;
 
             case TupleDeconstructionStatement deconstruction:
@@ -417,11 +427,11 @@ internal static partial class BodyEmitter
                 break;
 
             case IfStatement ifStmt:
-                EmitContained(ifStmt.ConditionBinds, writer, () => EmitIf(ifStmt, writer, diagnostics));
+                EmitContained(ifStmt.ConditionBinds, writer, () => EmitIfOrOwning(ifStmt, writer, diagnostics));
                 break;
 
             case WhileStatement whileStmt:
-                EmitContained(whileStmt.ConditionBinds, writer, () => EmitWhile(whileStmt, writer, diagnostics));
+                EmitContained(whileStmt.ConditionBinds, writer, () => EmitWhileOrOwning(whileStmt, writer, diagnostics));
                 break;
 
             case ForStatement forStmt:
@@ -488,7 +498,8 @@ internal static partial class BodyEmitter
     }
 
     private static void EmitWitnesses(
-        InvocationExpression invocation, CSharpWriter writer, DiagnosticBag diagnostics, bool afterReceiver = false)
+        InvocationExpression invocation, CSharpWriter writer, DiagnosticBag diagnostics, bool afterReceiver = false,
+        IMistType? carrierReceiver = null, IReadOnlyList<Parameter>? parameters = null)
     {
         var typeArguments = invocation.Receiver switch
         {
@@ -502,7 +513,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var receiverType = invocation.Receiver is MemberAccessExpression reached ? reached.Receiver.Type : method.DeclaringType;
+        var receiverType = carrierReceiver ?? (invocation.Receiver is MemberAccessExpression reached ? reached.Receiver.Type : method.DeclaringType);
         var witnesses = DefaultWitnesses.MethodArguments(method, typeArguments, receiverType, invocation.ContextTypes);
         var slots = CallSlotArguments(invocation, diagnostics);
         var separator = afterReceiver ? ", " : "";
@@ -525,7 +536,7 @@ internal static partial class BodyEmitter
             separator = ", ";
         }
 
-        if(HasArguments(invocation.Arguments, invocation.Parameters))
+        if(HasArguments(invocation.Arguments, parameters ?? invocation.Parameters))
         {
             writer.Append(separator);
         }
@@ -545,6 +556,8 @@ internal static partial class BodyEmitter
         DiagnosticBag diagnostics,
         Method? callee = null)
     {
+        EmitLocalReceiver(callee, HasArguments(arguments, parameters), writer);
+
         // The call site is FLAT and the parameter is one tuple, which is the whole of what `params`
         // means on the value side. C# has no such convention, so the arguments the pack absorbs are
         // packed here -- the one place that knows both how many there are and where they end.
@@ -585,6 +598,17 @@ internal static partial class BodyEmitter
         Expression argument, Parameter? parameter, IMistType? closedTarget,
         CSharpWriter writer, DiagnosticBag diagnostics, Method? callee)
     {
+        if(parameter is not null && LendingConvention.ByLocation(parameter))
+        {
+            EmitLocation(argument, writer, diagnostics);
+            return;
+        }
+
+        if(EmitLentCopy(argument, parameter, writer, diagnostics))
+        {
+            return;
+        }
+
         if(parameter is not null && InvariantCulture.Writes(callee, parameter) && InvariantCulture.WritesText(argument.Type))
         {
             writer.Append(InvariantCulture.Written(RenderAt(argument, PostfixPrecedence, diagnostics), argument.Type));
@@ -623,34 +647,6 @@ internal static partial class BodyEmitter
         }
 
         EmitCoerced(argument, closedTarget ?? parameter?.Type, writer, diagnostics);
-    }
-
-    private static void EmitLocalDeclaration(LocalDeclarationStatement localDecl, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        EvaluateAhead(localDecl.Captures, writer, diagnostics);
-        using var evaluating = AtStatement(localDecl.Initializer, writer, diagnostics);
-        using var hoisted = EmitHoisted(localDecl.Initializer, writer, diagnostics);
-        var local = localDecl.Local;
-        var refKeyword = RefKeywords.For(local.IsRef, local.IsReadonly);
-
-        var typeName = $"{refKeyword}{TypeNameEmitter.EmitInferable(local.Type)}";
-
-        writer.Write($"{typeName} {LocalNames.Of(local)}");
-        if(localDecl.Initializer is not null)
-        {
-            // C# marks the alias TWICE, once on the type and once on what is aliased, and Mist writes
-            // only the first. The second is reinstated here rather than being bound as part of the
-            // initializer, since Mist has no syntax for it to have come from.
-            writer.Append(local.IsRef ? " = ref " : " = ");
-            EmitCoerced(localDecl.Initializer, local.Type, writer, diagnostics);
-        }
-
-        writer.Append(";");
-        writer.AppendLine();
-        if(local.IsDiscard)
-        {
-            writer.WriteLine($"_ = {LocalNames.Of(local)};");
-        }
     }
 
     /// <summary>
@@ -711,7 +707,7 @@ internal static partial class BodyEmitter
         var type = keyed ?? TypeNameEmitter.EmitContextKey(withBlock.KeyType);
         EvaluateAhead(withBlock.Captures, writer, diagnostics);
 
-        EmitSequenced(withBlock.Value, $"var {bound} = ", writer, diagnostics);
+        EmitPatternSequenced(withBlock, withBlock.Value, $"var {bound} = ", writer, diagnostics);
         var plan = LifetimeLowering.Active;
         var owning = binding is not null && plan.Covers(binding) ? binding : null;
         var flag = owning is null ? null : LifetimeLowering.Flag(owning, owned: true, writer);
@@ -741,7 +737,7 @@ internal static partial class BodyEmitter
                     EmitGuarded(flag, $"{DropInsertion.DropChain(bound, withBlock.Value.Type)};", writer);
                 }
             }
-            else if(!(plan.Ownership?.IsView(withBlock.Value) ?? LifetimeOwners.IsView(withBlock.Value)) && DropInsertion.ExitAction(withBlock.Value.Type) is not null)
+            else if(!plan.Tiers.IsView(withBlock) && DropInsertion.ReleasesInstalled(withBlock.Value.Type))
             {
                 writer.WriteLine($"{DropInsertion.DropChain(bound, withBlock.Value.Type)};");
             }
@@ -772,12 +768,12 @@ internal static partial class BodyEmitter
             using(writer.Block())
             {
                 writer.WriteLine($"{flag} = false;");
-                EmitRelease(name, type, writer);
+                writer.WriteLine($"{DropInsertion.DropChain(name, type)};");
             }
         }
         else if(release is not LifetimeRelease.None)
         {
-            EmitRelease(name, type, writer);
+            writer.WriteLine($"{DropInsertion.DropChain(name, type)};");
         }
     }
 
@@ -817,7 +813,7 @@ internal static partial class BodyEmitter
         TupleDeconstructionStatement deconstruction, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         EvaluateAhead(deconstruction.Captures, writer, diagnostics);
-        using var hoisted = EmitHoisted(deconstruction.Initializer, writer, diagnostics);
+        using var hoisted = PreparePatternValue(deconstruction, deconstruction.Initializer, writer, diagnostics, out var initial);
 
         if(deconstruction.ElementConversions.All(conversion => conversion is null))
         {
@@ -825,7 +821,7 @@ internal static partial class BodyEmitter
                 target => $"{TypeNameEmitter.EmitInferable(target.Type)} {LocalNames.Of(target)}");
 
             writer.Write($"({string.Join(", ", targets)}) = ");
-            EmitExpression(deconstruction.Initializer, writer, diagnostics);
+            EmitPreparedValue(deconstruction.Initializer, initial, writer, diagnostics);
             writer.Append(";");
             writer.AppendLine();
             return;
@@ -834,7 +830,7 @@ internal static partial class BodyEmitter
         var tuple = $"__tuple{deconstruction.Initializer.Node.Span.Start}";
 
         writer.Write($"{TypeNameEmitter.EmitInferable(deconstruction.Initializer.Type)} {tuple} = ");
-        EmitExpression(deconstruction.Initializer, writer, diagnostics);
+        EmitPreparedValue(deconstruction.Initializer, initial, writer, diagnostics);
         writer.Append(";");
         writer.AppendLine();
 
@@ -896,13 +892,13 @@ internal static partial class BodyEmitter
             writer.WriteLine("else");
             using(writer.Block())
             {
-                EmitIf(bindingElseIf, writer, diagnostics);
+                EmitIfOrOwning(bindingElseIf, writer, diagnostics);
             }
         }
         else if(ifStmt.ElseBranch is IfStatement elseIf)
         {
             writer.Write("else ");
-            EmitIf(elseIf, writer, diagnostics);
+            EmitIfOrOwning(elseIf, writer, diagnostics);
         }
         else if(ifStmt.ElseBranch is Block elseBlock)
         {
@@ -912,35 +908,6 @@ internal static partial class BodyEmitter
                 EmitBlock(elseBlock, writer, diagnostics);
             }
         }
-    }
-
-    private static void EmitFor(ForStatement forStmt, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        if(forStmt.Initializer is LocalDeclarationStatement held
-            && LifetimeLowering.Active.ReleaseOf(held) is not LifetimeRelease.None and var release)
-        {
-            using(writer.Block())
-            {
-                var guard = LifetimeLowering.Declare(held, release, writer, diagnostics);
-                writer.WriteLine("try");
-
-                using(writer.Block())
-                {
-                    EmitLoop(forStmt, initialized: true, writer, diagnostics);
-                }
-
-                writer.WriteLine("finally");
-
-                using(writer.Block())
-                {
-                    EmitGuarded(guard, Released(LocalNames.Of(held.Local), held.Local.Type), writer);
-                }
-            }
-
-            return;
-        }
-
-        EmitLoop(forStmt, initialized: false, writer, diagnostics);
     }
 
     private static void EmitLoop(ForStatement forStmt, bool initialized, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -1015,7 +982,7 @@ internal static partial class BodyEmitter
 
     internal static void EmitExpression(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(BoundPart(expression, writer))
+        if(BoundPart(expression, writer) || TryEmitEndingValue(expression, writer, diagnostics))
         {
             return;
         }
@@ -1163,13 +1130,8 @@ internal static partial class BodyEmitter
                 writer.Append(asyncBlock.IsValueTask ? "))" : ")");
                 break;
 
-            case CloneExpression clone when IntrinsicCalls.ClonesAsItself(clone.Source.Type):
-                EmitExpression(clone.Source, writer, diagnostics);
-                break;
-
             case CloneExpression clone:
-                EmitSubExpression(clone.Source, PrefixPrecedence, writer, diagnostics);
-                writer.Append(".Clone()");
+                EmitClone(clone, writer, diagnostics);
                 break;
 
             case InvocationExpression drop when TaskResult.Dropped(drop) is { } task:
@@ -1198,6 +1160,10 @@ internal static partial class BodyEmitter
                 ReportMissingIntrinsic(DiagnosticSnapshot.Symbol(unsupplied, IntrinsicSupply.Describe(unsupplied)), missing.Node, writer, diagnostics);
                 break;
 
+            case InvocationExpression sibling when IsBlockSibling(sibling):
+                EmitSiblingCall(sibling, writer, diagnostics);
+                break;
+
             case InvocationExpression { Receiver: MemberAccessExpression { IsConditional: false } extended } extension
                 when ExtensionCalls.Carrier(extension.Method) is { } carrier:
                 if(SlotBindings(extension) is { Count: > 0 } carried)
@@ -1220,6 +1186,7 @@ internal static partial class BodyEmitter
                 break;
 
             case InvocationExpression invocation:
+                RefuseConditionalLocation(invocation, diagnostics);
                 if(UnsafeReach.Call(invocation, receiver => RenderAt(receiver, PostfixPrecedence, diagnostics)) is { } reached)
                 {
                     writer.Append(reached.Open);
@@ -1261,7 +1228,7 @@ internal static partial class BodyEmitter
                 break;
 
             case BinaryExpression binary when CarriedOperator.Applies(binary):
-                writer.Append(CarriedOperator.Call(binary, Render(binary.Left, diagnostics), Render(binary.Right, diagnostics)));
+                writer.Append(CarriedOperator.Call(binary, diagnostics));
                 break;
 
             case BinaryExpression binary
@@ -1297,7 +1264,7 @@ internal static partial class BodyEmitter
                 break;
 
             case UnaryExpression unary when CarriedOperator.Applies(unary):
-                writer.Append(CarriedOperator.Call(unary, Render(unary.Operand, diagnostics)));
+                writer.Append(CarriedOperator.Call(unary, diagnostics));
                 break;
 
             case UnaryExpression unary when NarrowArithmetic.Promotes(unary.Type):
@@ -1311,11 +1278,15 @@ internal static partial class BodyEmitter
                 break;
 
             case IsPatternExpression isPattern:
-                EmitIsPattern(isPattern, writer, diagnostics);
+                EmitPatternTest(isPattern, writer, diagnostics);
                 break;
 
             case SwitchExpression switchExpression:
                 EmitSwitch(switchExpression, writer, diagnostics);
+                break;
+
+            case CastExpression { Operator: { } called, IsConditional: false } cast when CastLowering.ByLocation(called):
+                writer.Append(CastLowering.LocationCall(called, cast.Operand, cast.ParameterType, cast.Type, diagnostics));
                 break;
 
             // A cast TO regex constructs rather than converts: the CLR type has no operator from
@@ -1362,11 +1333,16 @@ internal static partial class BodyEmitter
                 // a cast of a division, which C# would read back bare as a division of a cast; and C#
                 // reads `(Kelvin)-a` as a subtraction unless the type is a keyword.
                 writer.Append(Evaluating([.. cast.Captures.Where(Evaluates)], cast, cast.Operand,
-                    () => $"(({TypeNameEmitter.Emit(cast.Type)})({CastLowering.Argument(cast, Render(cast.Operand, diagnostics))}))", diagnostics));
+                    () => $"(({TypeNameEmitter.Emit(cast.Type)})({CastLowering.Argument(cast, LentOperand(cast.Operator, cast.Operand, diagnostics))}))", diagnostics));
+                break;
+
+            case ImplicitConversionExpression { Operator: { } called } conversion when CastLowering.ByLocation(called):
+                writer.Append(CastLowering.Widen(conversion,
+                    CastLowering.LocationCall(called, conversion.Operand, conversion.ParameterType, conversion.Type, diagnostics)));
                 break;
 
             case ImplicitConversionExpression conversion:
-                writer.Append(CastLowering.Implicit(conversion, Render(conversion.Operand, diagnostics), diagnostics));
+                writer.Append(CastLowering.Implicit(conversion, LentOperand(conversion.Operator, conversion.Operand, diagnostics), diagnostics));
                 break;
 
             case AsExpression asExpression:
@@ -1380,6 +1356,14 @@ internal static partial class BodyEmitter
 
             case CompoundAssignmentExpression compound:
                 writer.Append(CompoundAssignment(compound, diagnostics));
+                break;
+
+            case SwapExpression swap:
+                EmitSwap(swap, writer, diagnostics);
+                break;
+
+            case ReplaceExpression replace:
+                EmitReplace(replace, writer, diagnostics);
                 break;
 
             case AssignmentExpression assignment:
@@ -1494,7 +1478,7 @@ internal static partial class BodyEmitter
                 break;
 
             case MethodReferenceExpression methodRef:
-                if(enclosingType is { } enclosing
+                if(EnclosingType is { } enclosing
                     && (HiddenBaseCall.ReceiverType(enclosing, methodRef.Method)
                         ?? NativeDefaultCall.ReceiverType(enclosing, methodRef.Method)) is { } baseOwner)
                 {
@@ -1529,7 +1513,8 @@ internal static partial class BodyEmitter
             case FunctionReferenceExpression respelledGroup when RespelledGroups.Applies(respelledGroup):
                 writer.Append(RespelledGroups.Lambda(
                     respelledGroup,
-                    respelledGroup.Receiver is { } groupReceiver && !respelledGroup.Method.Modifiers.IsStatic ? Render(groupReceiver, diagnostics) : null));
+                    respelledGroup.Receiver is { } groupReceiver && !respelledGroup.Method.Modifiers.IsStatic ? Render(groupReceiver, diagnostics) : null,
+                    diagnostics));
                 break;
 
             case FunctionReferenceExpression functionRef:
@@ -1545,7 +1530,7 @@ internal static partial class BodyEmitter
                     EmitExpression(plainTarget, writer, diagnostics);
                     writer.Append(".");
                 }
-                else if(enclosingType is { } functionOwner
+                else if(EnclosingType is { } functionOwner
                     && NativeDefaultCall.ReceiverType(functionOwner, functionRef.Method) is { } nativeOwner)
                 {
                     writer.Append($"(({TypeNameEmitter.Emit(nativeOwner)}){ReceiverSpelling.This}).");
@@ -1767,127 +1752,19 @@ internal static partial class BodyEmitter
         writer.Append(")");
     }
 
-    /// <summary>
-    /// Whether an await inside the construct being emitted has to block. False in a method body, which
-    /// <see cref="AsyncPromotion"/> makes async so the await can be real; true inside a lambda whose
-    /// delegate type is synchronous.
-    /// </summary>
-    [ThreadStatic]
-    private static bool blockingAwaits;
-
-    private static void EmitLambda(
-        LambdaExpression lambda, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        var enclosing = blockingAwaits;
-        blockingAwaits = TaskResult.Of(ResultTypeOf(lambda)) is null;
-
-        try
-        {
-            // A lambda needs a delegate type before C# can pass it through a union carrier's operator.
-            if(lambda.UnionCarrierDelegateType is { } arm)
-            {
-                writer.Append($"({TypeNameEmitter.Emit(arm)})(");
-            }
-
-            EmitLambdaBody(lambda, writer, diagnostics);
-
-            if(lambda.UnionCarrierDelegateType is not null)
-            {
-                writer.Append(")");
-            }
-        }
-        finally
-        {
-            blockingAwaits = enclosing;
-        }
-    }
-
-    /// <summary>
-    /// What the lambda's delegate says it returns, which is what decides whether an await inside it can
-    /// be a real one. Falls back to the body's own type where the position fixed no delegate.
-    /// </summary>
-    private static IMistType ResultTypeOf(LambdaExpression lambda)
-    {
-        return lambda.Type is IFunctionType function
-            ? function.ReturnType
-            : lambda.Result?.Type ?? lambda.Type
-            ;
-    }
-
-    private static bool ReturnsNothing(LambdaExpression lambda)
-    {
-        var result = ResultTypeOf(lambda);
-
-        return OptionalUnion.IsVoid(lambda.IsAsync ? TaskResult.Of(result) ?? result : result);
-    }
-
-    /// <summary>
-    /// Parameters are always spelled with their types, even where source left them implicit. The types
-    /// are the ones the MODEL resolved, so this stops C# inferring its own from the target and reaching a
-    /// different answer -- and it costs nothing, C# accepting an explicit list wherever it accepts an
-    /// implicit one.
-    /// </summary>
-    private static void EmitLambdaBody(
-        LambdaExpression lambda, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        var parameters = lambda.Parameters.Select(
-            parameter => $"{TypeNameEmitter.Emit(parameter.Type)} {LocalNames.Of(parameter)}");
-
-        writer.Append(lambda.IsAsync ? "async " : "");
-        writer.Append(lambda.IsStatic && !ReadsHiddenValues(lambda) ? "static (" : "(");
-        writer.Append($"{string.Join(", ", parameters)}) => ");
-
-        if(lambda.Result is { } result)
-        {
-            var discarded = ReturnsNothing(lambda) && !YieldsUnit(lambda);
-            var discard = discarded ? DiscardedResult.Lead(result) : null;
-
-            var slot = lambda.IsAsync ? TaskResult.Of(ResultTypeOf(lambda)) : ResultTypeOf(lambda);
-
-            var keeps = KeepsWithin(result);
-
-            if(!keeps && !NeedsStatements(result, discarded) && LentValues.Within(result).Count == 0 && discard is null)
-            {
-                EmitEntering(result, slot, writer, diagnostics);
-                return;
-            }
-
-            writer.AppendLine();
-
-            using(writer.Block())
-            {
-                DeclareKeptLocals(result, writer);
-                List<(string?, string)> held = [.. LifetimeLowering.Lend(result, writer).Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
-                EmitWrapped(held, 0, () => EmitSequenced(result, discarded ? discard : "return ", writer, diagnostics, slot: slot), writer);
-            }
-
-            return;
-        }
-
-        writer.AppendLine();
-
-        using(writer.Block())
-        {
-            if(lambda.Body is { } body)
-            {
-                EmitReturningUnit(YieldsUnit(lambda), body, writer, diagnostics);
-            }
-        }
-    }
-
     private static void EmitIsPattern(
-        IsPatternExpression isPattern, CSharpWriter writer, DiagnosticBag diagnostics)
+        IsPatternExpression isPattern, Pattern pattern, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         using var subject = Subject(isPattern.Scrutinee.Type);
         var owned = Evaluated(isPattern.Pattern);
 
         if(TypeNameEmitter.Closed(isPattern.Scrutinee.Type) is UnionType union && !OptionalUnion.IsOptional(union))
         {
-            EmitUnionNarrowing(isPattern, union, owned, writer, diagnostics);
+            EmitUnionNarrowing(isPattern, pattern, union, owned, writer, diagnostics);
             return;
         }
 
-        if(EnumVariantTested(isPattern.Pattern) is { } variant)
+        if(EnumVariantTested(pattern) is { } variant)
         {
             EmitVariantComparison(isPattern.Scrutinee, variant, writer, diagnostics);
             return;
@@ -1900,14 +1777,14 @@ internal static partial class BodyEmitter
             var bound = TemporaryName();
             writer.Append($" is var {bound}");
             using var prelude = EmitPrelude(owned, " && ", writer, diagnostics);
-            var (text, tests) = RenderPattern(isPattern.Pattern, diagnostics);
+            var (text, tests) = RenderPattern(pattern, diagnostics);
             writer.Append($" && {bound} is {text}");
             EmitHoistedTests(tests, " && ", writer, diagnostics);
             writer.Append(")");
             return;
         }
 
-        var (patternText, hoisted) = RenderPattern(isPattern.Pattern, diagnostics);
+        var (patternText, hoisted) = RenderPattern(pattern, diagnostics);
 
         // Parenthesized only when there are hoisted tests to need it, so an `is` without them keeps the
         // shape and the precedence the surrounding expression was emitted against. With them the whole
@@ -1991,18 +1868,19 @@ internal static partial class BodyEmitter
     /// introduced it, where hoisting it into the branch would put it out of reach.
     /// </summary>
     private static void EmitUnionNarrowing(
-        IsPatternExpression isPattern, UnionType union, IReadOnlyList<SlotCapture> owned, CSharpWriter writer, DiagnosticBag diagnostics)
+        IsPatternExpression isPattern, Pattern pattern, UnionType union, IReadOnlyList<SlotCapture> owned, CSharpWriter writer,
+        DiagnosticBag diagnostics)
     {
         // A catch-all discriminates nothing, so it matches the carrier as it stands.
-        if(isPattern.Pattern is CatchAllPattern)
+        if(pattern is CatchAllPattern)
         {
             EmitSubExpression(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics);
             writer.Append(" is ");
-            EmitPattern(isPattern.Pattern, 0, hoisted: null, writer, diagnostics);
+            EmitPattern(pattern, 0, hoisted: null, writer, diagnostics);
             return;
         }
 
-        if(PatternConstituent(isPattern.Pattern) is not { } constituent)
+        if(PatternConstituent(pattern) is not { } constituent)
         {
             diagnostics.ReportAtNodeTyped(
                 BackendDiagnostics.UnsupportedUnionPattern, isPattern.Node, null, DiagnosticSnapshot.Type(union, union.Name));
@@ -2019,14 +1897,14 @@ internal static partial class BodyEmitter
             var bound = TemporaryName();
             writer.Append($" is var {bound}");
             using var prelude = EmitPrelude(owned, " && ", writer, diagnostics);
-            var (narrowed, tests) = RenderPattern(isPattern.Pattern, diagnostics);
+            var (narrowed, tests) = RenderPattern(pattern, diagnostics);
             writer.Append($" && {bound}.{accessor} is {narrowed}");
             EmitHoistedTests(tests, " && ", writer, diagnostics);
             writer.Append(")");
             return;
         }
 
-        var (text, hoisted) = RenderPattern(isPattern.Pattern, diagnostics);
+        var (text, hoisted) = RenderPattern(pattern, diagnostics);
 
         if(hoisted.Count > 0)
         {
@@ -2083,7 +1961,8 @@ internal static partial class BodyEmitter
     }
 
     internal static void EmitArmHead(
-        SwitchArm arm, IMistType subject, UnionType? narrowed, CSharpWriter writer, DiagnosticBag diagnostics)
+        SwitchArm arm, IMistType subject, UnionType? narrowed, CSharpWriter writer, DiagnosticBag diagnostics,
+        string guardLead = " when ", bool includeGuard = true)
     {
         using var scrutinee = Subject(subject);
         var owned = Evaluated(arm.Pattern);
@@ -2093,7 +1972,7 @@ internal static partial class BodyEmitter
 
         if(evaluating is not null)
         {
-            writer.Append($"var {evaluating} when ");
+            writer.Append($"var {evaluating}{guardLead}");
         }
 
         using var prelude = evaluating is null ? null : EmitPrelude(owned, "", writer, diagnostics);
@@ -2122,13 +2001,13 @@ internal static partial class BodyEmitter
 
         if(hoisted.Count > 0)
         {
-            writer.Append(evaluating is null ? " when" : "");
+            writer.Append(evaluating is null ? guardLead.TrimEnd() : "");
             EmitHoistedTests(hoisted, evaluating is null ? " " : " && ", writer, diagnostics);
         }
 
-        if(arm.Guard is { } guard)
+        if(includeGuard && arm.Guard is { } guard)
         {
-            writer.Append(hoisted.Count > 0 || evaluating is not null ? " && " : " when ");
+            writer.Append(hoisted.Count > 0 || evaluating is not null ? " && " : guardLead);
             EmitSubExpression(guard, GetPrecedence(BinaryOperatorKind.LogicalAnd), writer, diagnostics);
         }
     }
@@ -2511,12 +2390,6 @@ internal static partial class BodyEmitter
             RegexLowering.IsFullMatch(bound, RegexLowering.Quote(regex.Pattern))));
     }
 
-    /// <summary>
-    /// A positional element threads <paramref name="hoisted"/> as a tuple element does, being the same
-    /// kind of binding site. A SLICE clears it: what a slice matches is a sub-sequence, so lifting an
-    /// enum variant out of one would compare a sub-sequence against a variant, and clearing sends the
-    /// variant to <see cref="EmitComparison"/> to be refused rather than emitting that.
-    /// </summary>
     private static void ReportUnreachedSlice(CountedSlice? slice, IMistType receiverType, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
     {
         if(slice is not null && UnsafeReach.Unreached(slice, receiverType) is { } member)
@@ -2527,6 +2400,12 @@ internal static partial class BodyEmitter
         }
     }
 
+    /// <summary>
+    /// Only a positional element lifts an enum variant into a hoisted test, because it binds one item;
+    /// a slice binds a sub-sequence, which the frontend already refuses to compare with a variant. A
+    /// slice still threads <paramref name="hoisted"/>, so a test from a list nested inside it reaches
+    /// the guard: with null, <see cref="EmitRegexPattern"/> would drop its test.
+    /// </summary>
     private static void EmitListPattern(
         ListPattern list, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
@@ -2749,21 +2628,15 @@ internal static partial class BodyEmitter
 
     private static void EmitStorage(string keyword, IMistType element, Expression size, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var stamp = StructStamp.Of(element, diagnostics);
-
-        if(stamp is not null)
+        if(StructStamp.Of(element, diagnostics) is not { } stamp)
         {
-            writer.Append($"{ArrayLowering.Stamp()}(");
+            EmitBareStorage(keyword, element, size, writer, diagnostics);
+            return;
         }
 
-        writer.Append($"{keyword} {TypeNameEmitter.Emit(element)}[");
+        writer.Append($"{ArrayLowering.Stamp()}({keyword} {TypeNameEmitter.Emit(element)}[");
         EmitExpression(size, writer, diagnostics);
-        writer.Append("]");
-
-        if(stamp is not null)
-        {
-            writer.Append($", {stamp})");
-        }
+        writer.Append($"], {stamp})");
     }
 
     private static void EmitNew(NewExpression newExpression, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -2985,7 +2858,7 @@ internal static partial class BodyEmitter
                 writer.Append(")");
             }
         }
-        else
+        else if(!EmitLentReceiver(memberAccess.Receiver, writer, diagnostics))
         {
             EmitSubExpression(memberAccess.Receiver, PostfixPrecedence, writer, diagnostics);
         }
@@ -3055,6 +2928,7 @@ internal static partial class BodyEmitter
         for(var i = 0; i < flattened; i++)
         {
             Separate(i, writer);
+            writer.Append(ArgumentKeywords.For(parameters[i]));
             EmitArgument(arguments[i], parameters[i], parameterTypes is not null && i < parameterTypes.Count ? parameterTypes[i] : null,
                 writer, diagnostics, callee);
         }
@@ -3068,6 +2942,7 @@ internal static partial class BodyEmitter
         {
             writer.Append(", ");
             var parameterIndex = parameters.Count - (arguments.Count - i);
+            writer.Append(ArgumentKeywords.For(parameters[parameterIndex]));
             EmitArgument(arguments[i], parameters[parameterIndex],
                 parameterTypes is not null && parameterIndex < parameterTypes.Count ? parameterTypes[parameterIndex] : null,
                 writer, diagnostics, callee);
@@ -3306,16 +3181,15 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// Emits an operand, parenthesizing it when it binds looser than the operator applying to it.
-    /// Required because binding drops the parentheses source wrote, so they have to be re-derived
-    /// here: a negated conjunction arrives as a negation OF a conjunction, and written bare it is C#
-    /// for a conjunction of a negation. A type test is ranked with C#'s relational operators, the
+    /// Binding drops the parentheses source wrote, so they have to be re-derived here: a negated
+    /// conjunction arrives as a negation OF a conjunction, and written bare it is C# for a
+    /// conjunction of a negation. A type test is ranked with C#'s relational operators, the
     /// precedence no <see cref="BinaryOperatorKind"/> names.
     /// </summary>
     private static void EmitSubExpression(
         Expression child, int operatorPrecedence, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(GetPrecedence(child) < operatorPrecedence)
+        if(GetPrecedence(child) < operatorPrecedence || (IsBareStorage(child) && boundParts?.ContainsKey(child) != true))
         {
             writer.Append("(");
             EmitExpression(child, writer, diagnostics);
@@ -3334,6 +3208,7 @@ internal static partial class BodyEmitter
             BinaryExpression binary => GetPrecedence(binary.OperatorKind),
             UnaryExpression => PrefixPrecedence,
             ResultIdentityExpression identity => GetPrecedence(identity.Operand),
+            CloneExpression clone when CloneDemand.IsSkipped(clone) => GetPrecedence(clone.Source),
             LiteralExpression negative when EmitLiteral(negative).StartsWith('-') => PrefixPrecedence,
             InvocationExpression drop when TaskResult.Dropped(drop) is not null => PrefixPrecedence,
             InvocationExpression or IndexExpression when CompletesPromoted(expression) && !blockingAwaits => PrefixPrecedence,

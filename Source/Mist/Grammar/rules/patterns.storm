@@ -68,6 +68,7 @@ rule UnaryPattern
 
 rule PrimaryPattern
     = type:TypeReference name:(IDENTIFIER | DISCARD)                         as TypePattern
+    | OWNED type:TypeReference name:(IDENTIFIER | DISCARD)?                 as MovingTypePattern
     | LEFT_PARENTHESIS first:Pattern COMMA rest:Pattern (COMMA additional:Pattern)* RIGHT_PARENTHESIS  as TuplePositionalPattern
     | LEFT_PARENTHESIS inner:Pattern RIGHT_PARENTHESIS                      as ParenthesizedPattern
     | typeName:QualifiedIdentifier? LEFT_BRACE subpatterns:PropertySubpatternList? RIGHT_BRACE name:(IDENTIFIER | DISCARD)?  as PropertyPattern

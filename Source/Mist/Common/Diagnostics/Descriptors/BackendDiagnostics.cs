@@ -2,11 +2,6 @@
 namespace Mist.Common.Diagnostics;
 #pragma warning restore IDE0130
 
-/// <summary>
-/// Diagnostic descriptors for the C# transpiler backend, compilation driver,
-/// and assembly type provider. Covers emission template errors, Roslyn compilation
-/// failures, assembly load failures, and general backend exceptions.
-/// </summary>
 public static class BackendDiagnostics
 {
     public static readonly MistDiagnostic MissingIntrinsicEmissionTemplate = new(
@@ -284,6 +279,26 @@ public static class BackendDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("subject", SlotKind.Symbol), new Slot("inputs", SlotKind.Quantity), new Slot("limit", SlotKind.Quantity)]);
+
+    public static readonly MistDiagnostic UnsharedDrop = new(
+        DiagnosticNumber.Mint("MIST0572"),
+        Title: "Drop shape differs from its base's",
+        Template: "'{type}' has a Drop of its own while it derives from '{base}', which drops too, and one of the two returns a value. A value held as '{base}' must run the Drop of its runtime type, and the C# backend dispatches a Drop on the receiver only when every Drop of a class hierarchy has one shape.",
+        Description: "Dropping a class value releases every droppable field of its runtime type, whatever the static type of the slot holding it, so the C# backend emits the Drops of a class hierarchy as one virtual member that each subclass overrides and ends with its base's. A Drop that returns a value (one that hands back what it held) cannot share a signature with a Drop that returns nothing, so a hierarchy mixing the two cannot be dispatched. Make every Drop of the hierarchy return nothing, or keep the value-returning Drop in a class no other dropping class derives from or is derived from. The limit is this backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type), new Slot("base", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic LentLocationInAsync = new(
+        DiagnosticNumber.Mint("MIST0581"),
+        Title: "Location lent in async code",
+        Template: "Cannot lend '{subject}' by location here: {reason}. The C# backend cannot hold a storage location across an await.",
+        Description: "A struct lease local can name its lender's storage location. The C# backend cannot preserve that location across an await. End the local's scope before the await or declare the lease after the await. A read in the statement that holds the await, or anywhere in a loop that awaits, counts as a read after it. The limit is this backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("subject", SlotKind.Name), new Slot("reason", SlotKind.Enum)]);
 
     public static readonly MistDiagnostic EmissionFallback = new(
         DiagnosticNumber.Mint("MIST0424"),

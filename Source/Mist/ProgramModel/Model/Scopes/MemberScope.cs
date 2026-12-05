@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Model.Scopes;
 
@@ -10,6 +11,8 @@ namespace Mist.ProgramModel.Model.Scopes;
 internal class MemberScope(Scope? parent) : Scope(parent), ITypeNameScope
 {
     private readonly Dictionary<string, IMistType> typeParameters = [];
+
+    internal IReadOnlyList<TypeParameter> TypeParameters => [.. typeParameters.Values.OfType<TypeParameter>()];
 
     protected override LookupResult LookupSelf(LookupRequest request)
     {

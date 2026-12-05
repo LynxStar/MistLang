@@ -31,6 +31,11 @@ internal static class ExpressionBinder
 
         if(assignment.Group0 is { } assignmentOp)
         {
+            if(assignmentOp.Operator.Lexeme == "=:")
+            {
+                return ExchangeBinder.BindReplace(expression, assignment.Target, assignmentOp.Value, ctx, context);
+            }
+
             var isCoalescing = assignmentOp.Operator.Lexeme == "??=";
 
             if(assignmentOp.Operator.Lexeme == "=" || isCoalescing)
@@ -66,11 +71,11 @@ internal static class ExpressionBinder
                     value = NewtypeLiterals.Admit(value, valueTarget, context.ProgramModel.TypeInterner)!;
                 }
 
-                value = ImplicitConversions.At(value, valueTarget, context.ProgramModel.TypeInterner);
+                value = ImplicitConversions.At(value, valueTarget, context.ProgramModel.TypeInterner, (ctx.Scope, context));
 
                 if(!isCoalescing)
                 {
-                    value = OwnedProvenance.At(OwnedProvenance.OwnershipOf(target), value);
+                    value = OwnedProvenance.At(context.ProgramModel.Clones, OwnedProvenance.OwnershipOf(target), value);
                 }
 
                 return new AssignmentExpression(expression, target, value, AssignmentResultType(target, value, isCoalescing), isCoalescing);
@@ -228,10 +233,10 @@ internal static class ExpressionBinder
         switch(ctx.Scope.Lookup(LookupRequest.Receiver(node)))
         {
             case ReceiverResult { Type: MemberType definition }:
-                return new ThisExpression(node, SelfConstruction.Of(definition, context.ProgramModel.TypeInterner));
+                return new ThisExpression(node, SelfConstruction.Of(definition, context.ProgramModel.TypeInterner)) { DeclaredTier = ctx.EnclosingMethod?.DeclaredThisTier };
 
             case ReceiverResult receiver:
-                return new ThisExpression(node, receiver.Type);
+                return new ThisExpression(node, receiver.Type) { DeclaredTier = ctx.EnclosingMethod?.DeclaredThisTier };
 
             case StaticReceiverResult:
                 context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ThisInStaticMember, node, null);
@@ -312,6 +317,7 @@ internal static class ExpressionBinder
             else if(ScopeResolver.Absorbs(definition))
             {
                 var typeArgs = context.Resolver.BindPack(definition, [], node);
+                context.ProgramModel.ConstructorConstraintClosures.RecordType(definition, typeArgs, node, boundIn: ctx.Scope);
                 type = context.ProgramModel.TypeInterner.GetOrCreateConstructedType(definition, typeArgs);
             }
             else
@@ -381,13 +387,15 @@ internal static class ExpressionBinder
             node,
             type,
             OwnedProvenance.AtParameters(
-                ImplicitConversions.AtParameters(settled, choice.Selected, parameterTypes, interner), choice.Selected?.ParametersList),
+                context.ProgramModel.Clones,
+                ImplicitConversions.AtParameters(settled, choice.Selected, parameterTypes, interner, (ctx.Scope, context)), choice.Selected?.ParametersList),
             choice.Selected,
             ObjectInitializerBinder.Bind(initializer, type, ctx, context),
             parameterTypes)
         {
             ContextTypes = ContextBinding.TypesOf(choice.Selected, contextType => choice.Substitution.Apply(contextType, interner)),
             Captures = captures ?? [],
+            WrittenRef = ArgumentBinder.RefFlags(argumentList),
         };
 
         return choice.FailureExpression is { } failure
@@ -543,7 +551,7 @@ internal static class ExpressionBinder
 
     private static Expression SizeOf(ExpressionNode node, BindingContext ctx, BuilderContext context)
     {
-        return ImplicitConversions.DeclaredAt(BindExpression(node, ctx, context), context.Resolver.LookupWellKnown(WellKnownTypes.Int32), context.ProgramModel.TypeInterner);
+        return ImplicitConversions.DeclaredAt(BindExpression(node, ctx, context), context.Resolver.LookupWellKnown(WellKnownTypes.Int32), context.ProgramModel.TypeInterner, (ctx.Scope, context));
     }
 
     /// <summary>

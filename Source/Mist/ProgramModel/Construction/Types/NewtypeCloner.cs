@@ -52,7 +52,8 @@ internal static class NewtypeCloner
         var interner = context.ProgramModel.TypeInterner;
         scope.Itself = clone.TypeParametersList.Count == 0 ? clone : interner.GetOrCreateConstructedType(clone, clone.TypeParametersList);
 
-        var source = context.Resolver.Resolve(clone.NewtypeDeclaration!.SourceType, scope.Declaration);
+        var source = context.ProgramModel.ConstructorConstraintClosures.BindSubstitutionTarget(
+            clone, scope.Declaration, target: null, () => context.Resolver.Resolve(clone.NewtypeDeclaration!.SourceType, scope.Declaration));
         var root = source switch
         {
             ConcreteType { CloneSource: not null } other when !ReferenceEquals(other, clone) => BindSource(other, context, roots),

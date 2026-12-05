@@ -40,6 +40,16 @@ public sealed class TupleNameRowsTests
     }
 
     [Fact]
+    public void NamedAndUnnamedRowsWithTheSameSignatureYieldNoNames()
+    {
+        const string key = "Pair";
+        (string Key, string?[]? Names) named = (key, ["Left", "Right"]);
+
+        Expect(["Left", "Right"], TupleNameRows.Matching(key, [named]));
+        Assert.Null(TupleNameRows.Matching(key, [named, (key, null)]));
+    }
+
+    [Fact]
     public void AttributeValuesDecodeEveryNameAndEveryAbsentOne()
     {
         Expect(["Key", "Value"], Decode(Value(1, ["Key", "Value"])));
@@ -58,6 +68,20 @@ public sealed class TupleNameRowsTests
             value.WriteUInt16(1);
             value.WriteInt32(3);
             value.WriteSerializedString("Only");
+        }));
+    }
+
+    [Fact]
+    public void TruncatedSecondNameDiscardsAllNames()
+    {
+        Expect(["A", "BC"], Decode(Value(1, ["A", "BC"])));
+        Assert.Null(Decode(value =>
+        {
+            value.WriteUInt16(1);
+            value.WriteInt32(2);
+            value.WriteSerializedString("A");
+            value.WriteByte(2);
+            value.WriteByte((byte)'B');
         }));
     }
 

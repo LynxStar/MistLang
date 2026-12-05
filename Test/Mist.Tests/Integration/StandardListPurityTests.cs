@@ -1,8 +1,7 @@
 // Tier 3 (Component): the REAL Standard/Experimental/List.mist carries the promises purity Requirement 9.3
 // names -- a pure constructor, local readonly readers, local mutators -- so the spec's own example programs
-// are built over the real Standard sources and judged by the rules: a pure scope owning a list it built, a
-// pure scope reading a frozen list, a constructorless type holding a list, and what they refuse. Each refusal
-// is also a PurityRefusalTests row over a hand-built list; this class proves the declaration, not the rule.
+// are built over the real Standard sources and judged by the rules. Each refusal is also a
+// PurityRefusalTests row over a hand-built list; this class proves the declaration, not the rule.
 // The samples in AllFeaturesV2 that use List<T> carry the runtime claim.
 
 using Mist.Common.Diagnostics;
@@ -15,7 +14,6 @@ namespace Mist.Tests.Integration;
 public sealed class StandardListPurityTests
 {
     private const string CallsImpure = "MIST0139";
-    private const string Writes = "MIST0137";
 
     private const string Admitted = """
         public class Holder
@@ -27,14 +25,9 @@ public sealed class StandardListPurityTests
         {
             public static pure int Seeded()
             {
-                owned var l = new List<int>();
+                var l = new List<int>();
                 l.Add(1);
                 return l.Count;
-            }
-
-            public static pure int Size(frozen List<int> xs)
-            {
-                return xs.Count;
             }
         }
         """;
@@ -49,43 +42,23 @@ public sealed class StandardListPurityTests
         }
         """;
 
-    private const string WritesAFrozenList = """
-        public class Listed
-        {
-            public static pure int Poke(frozen List<int> xs)
-            {
-                xs[0] = 1;
-                return 0;
-            }
-        }
-        """;
-
     [Fact]
-    public void APureScopeOwningOrFreezingAList_AndAConstructorlessTypeHoldingOne_IsAdmitted()
+    public void APureScopeOwningAList_AndAConstructorlessTypeHoldingOne_IsAdmitted()
     {
         Assert.Empty(Errors(
-            "owned var xs = new List<int>(); xs.Add(1); xs.Add(2); var seeded = Listed.Seeded(); var size = Listed.Size(xs); var holder = new Holder(); holder.Items.Add(3); var held = holder.Items.Count;",
+            "var xs = new List<int>(); xs.Add(1); xs.Add(2); var seeded = Listed.Seeded(); var holder = new Holder(); holder.Items.Add(3); var held = holder.Items.Count;",
             Admitted));
     }
 
     [Fact]
-    public void APureScopeReadingAnUnrestrictedListsCount_IsRefusedForWantingAnOwnedOrFrozenReceiver()
+    public void APureScopeReadingAnUnrestrictedListsCount_IsRefusedForWantingAReceiverItCreates()
     {
-        var error = Assert.Single(Errors("owned var xs = new List<int>(); var read = Listed.Bad(xs);", ReadsAnUnrestrictedList));
+        var error = Assert.Single(Errors("var xs = new List<int>(); var read = Listed.Bad(xs);", ReadsAnUnrestrictedList));
 
         Assert.Equal(CallsImpure, error.Number.Value);
         Assert.Contains("Count", error.Message, StringComparison.Ordinal);
         Assert.Contains("local readonly", error.Message, StringComparison.Ordinal);
-        Assert.Contains("owned or frozen receiver", error.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void APureScopeWritingAnElementOfAFrozenList_IsRefused()
-    {
-        var error = Assert.Single(Errors("owned var xs = new List<int>(); xs.Add(0); var poked = Listed.Poke(xs);", WritesAFrozenList));
-
-        Assert.Equal(Writes, error.Number.Value);
-        Assert.Contains("frozen", error.Message, StringComparison.Ordinal);
+        Assert.Contains("a receiver the scope creates itself", error.Message, StringComparison.Ordinal);
     }
 
     private static List<Diagnostic> Errors(string statements, string types)

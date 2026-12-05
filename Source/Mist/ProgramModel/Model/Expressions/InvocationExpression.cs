@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -38,6 +39,8 @@ internal sealed class InvocationExpression(
 
     public IReadOnlyList<Parameter>? Parameters => Signature?.ParametersList;
 
+    public ClrCatchAdapter? CatchAdapter { get; init; }
+
     /// <summary>
     /// The type each argument position was bound against, read through the call's own substitution:
     /// the selected overload's parameters with its type arguments applied, or a function value's
@@ -65,6 +68,15 @@ internal sealed class InvocationExpression(
     /// arguments are evaluated.
     /// </summary>
     public IReadOnlyList<SlotCapture> Captures { get; init; } = [];
+
+    public IReadOnlyList<bool> WrittenRef { get; init; } = [];
+
+    /// <summary>
+    /// Whether the call was bound where a task-returning call yields its task rather than being awaited at once: in an async
+    /// member, lambda or block. Ownership-v3 Requirement 12.2 ends a lease passed to an async member with the call only in a
+    /// sync context.
+    /// </summary>
+    public bool InAsyncContext { get; init; }
 
     public override IMistType Type { get; } = type;
 }

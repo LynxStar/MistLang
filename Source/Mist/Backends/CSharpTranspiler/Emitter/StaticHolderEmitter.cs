@@ -189,7 +189,7 @@ internal static class StaticHolderEmitter
                 }
                 else
                 {
-                    AccessorEmitter.Emit(getter, isSetter: false, isReadonly: false, writer, diagnostics, property.Type, narrowed);
+                    AccessorEmitter.Emit(getter, property, isSetter: false, isReadonly: false, writer, diagnostics, property.Type, narrowed);
                 }
             }
 
@@ -201,7 +201,7 @@ internal static class StaticHolderEmitter
                 }
                 else
                 {
-                    AccessorEmitter.Emit(setter, isSetter: true, isReadonly: false, writer, diagnostics, narrowed: narrowed);
+                    AccessorEmitter.Emit(setter, property, isSetter: true, isReadonly: false, writer, diagnostics, narrowed: narrowed);
                 }
             }
         }

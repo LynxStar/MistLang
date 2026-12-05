@@ -21,5 +21,7 @@ internal sealed class AsyncBlockExpression(
     /// </summary>
     public bool IsValueTask { get; } = isValueTask;
 
+    public bool IsTargetTyped { get; init; }
+
     public override IMistType Type { get; } = type;
 }

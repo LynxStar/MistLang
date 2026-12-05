@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -46,9 +47,11 @@ internal static class CastOperatorEmitter
             writer.WriteLine($"[return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(\"{source.Name}\")]");
         }
 
-        writer.WriteLine(method
-            ? $"{modifiers}{targetType} {OperatorMethods.Name(castOperator)}({string.Join(", ", hidden.Append(parameters))})"
-            : $"{modifiers}{kind} operator {targetType}({parameters})");
+        writer.WriteLine(CastLowering.ByLocation(castOperator)
+            ? $"{modifiers}{targetType} {CastLowering.LocationName(castOperator)}({parameters})"
+            : method
+                ? $"{modifiers}{targetType} {OperatorMethods.Name(castOperator)}({string.Join(", ", hidden.Append(parameters))})"
+                : $"{modifiers}{kind} operator {targetType}({parameters})");
         using(writer.Block())
         {
             if(castOperator.CopiesClone)
@@ -61,10 +64,16 @@ internal static class CastOperatorEmitter
             }
         }
 
-        if(castOperator is { CopiesClone: true, IsImplicit: true, DeclaringType: ConcreteType clone })
+        if(castOperator is { CopiesClone: true, DeclaringType: ConcreteType clone }
+            && (castOperator.IsImplicit || (castOperator.CopiesDerivedClone && ReferenceEquals(Definition(castOperator.SourceParameter.Type), clone))))
         {
             writer.WriteBlankLine();
             CloneCopyEmitter.EmitAccessors(clone, writer, diagnostics);
         }
+    }
+
+    private static IMistType Definition(IMistType type)
+    {
+        return type is ConstructedType constructed ? constructed.Definition : type;
     }
 }

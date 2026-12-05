@@ -58,14 +58,25 @@ public class Subscription
     }
 }
 
-public class PlainData
+public class Label
 {
-    private int Value;
+    private readonly string Text;
 
-    public PlainData(int v)
+    public Label(string text)
     {
-        this.Value = default(int);
-        this.Value = v;
+        this.Text = "";
+        this.Text = text;
+    }
+}
+
+public class Tally
+{
+    public int Count;
+
+    public Tally(int count)
+    {
+        this.Count = default(int);
+        this.Count = count;
     }
 }
 
@@ -73,15 +84,13 @@ public class LinearHolder
 {
     private Snippets.Resource Lin;
     private Snippets.Token Aff;
-    private Snippets.Subscription Rel;
-    private Snippets.PlainData Plain;
+    private Snippets.Label Name;
 
     public LinearHolder()
     {
         this.Lin = new Snippets.Resource(1);
         this.Aff = new Snippets.Token(2);
-        this.Rel = new Snippets.Subscription(3);
-        this.Plain = new Snippets.PlainData(4);
+        this.Name = new Snippets.Label("holder");
     }
 
     public void Drop()
@@ -90,19 +99,44 @@ public class LinearHolder
         {
             try
             {
-                try
-                {
-                    System.Console.WriteLine("LinearHolder.Drop()");
-                }
-                finally
-                {
-                    this.Lin.Drop();
-                }
+                System.Console.WriteLine("LinearHolder.Drop()");
             }
             finally
             {
-                this.Aff.Drop();
+                this.Lin.Drop();
             }
+        }
+        finally
+        {
+            this.Aff.Drop();
+        }
+    }
+}
+
+public class RelevantHolder
+{
+    private Snippets.Subscription Rel;
+    private Snippets.Tally Seen;
+    private bool Dropped;
+
+    public RelevantHolder()
+    {
+        this.Dropped = default(bool);
+        this.Rel = new Snippets.Subscription(3);
+        this.Seen = new Snippets.Tally(0);
+        this.Dropped = false;
+    }
+
+    public void Drop()
+    {
+        try
+        {
+            if (this.Dropped)
+            {
+                return;
+            }
+            this.Dropped = true;
+            System.Console.WriteLine("RelevantHolder.Drop()");
         }
         finally
         {
@@ -118,7 +152,15 @@ public class Program
         Snippets.LinearHolder holder = new Snippets.LinearHolder();
         try
         {
-            System.Console.WriteLine("Linear container holds all four disciplines:");
+            Snippets.RelevantHolder feed = new Snippets.RelevantHolder();
+            try
+            {
+                System.Console.WriteLine("Each container holds what its discipline can promise:");
+            }
+            finally
+            {
+                feed.Drop();
+            }
         }
         finally
         {

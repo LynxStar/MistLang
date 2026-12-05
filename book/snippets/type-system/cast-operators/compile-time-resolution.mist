@@ -31,3 +31,13 @@ public class Weight : Measurement
         return new Kelvin(w.GetValue());
     }
 }
+
+public class Program
+{
+    public static void Main()
+    {
+        var w = new Weight(72.5, "kg");
+        var kelvin = (Kelvin)w;
+        Console.WriteLine(kelvin.Describe());
+    }
+}

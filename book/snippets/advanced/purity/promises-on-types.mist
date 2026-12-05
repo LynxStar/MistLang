@@ -41,7 +41,7 @@ public class Program
 {
     public static pure int Counted(int a, int b)
     {
-        owned var tally = new Tally(10);
+        var tally = new Tally(10);
         tally.Add(a);
         tally.Add(b);
         return tally.Total;

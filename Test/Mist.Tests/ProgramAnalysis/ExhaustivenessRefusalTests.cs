@@ -17,6 +17,9 @@ public sealed class ExhaustivenessRefusalTests
     [InlineData("bool-missing-a-value", "false")]
     [InlineData("enum-missing-a-variant", "Blue")]
     [InlineData("int-constants-only", "0, 3")]
+    [InlineData("int-empty-conjunction", "0")]
+    [InlineData("int-empty-disjunction-in-a-conjunction", "0")]
+    [InlineData("int-negated-catch-all", "0")]
     [InlineData("negated-bool-leaves-its-value", "true")]
     [InlineData("nested-tuple-missing-a-cell", "((false, false), false)")]
     [InlineData("only-a-guarded-catch-all", "_")]
@@ -27,6 +30,7 @@ public sealed class ExhaustivenessRefusalTests
     [InlineData("tuple-of-bools-missing-a-cell", "(false, false)")]
     [InlineData("tuple-of-enums-missing-a-cell", "(Blue, Blue)")]
     [InlineData("tuple-of-ints-with-a-gap", "(0, _)")]
+    [InlineData("tuple-with-an-enum-type-test", "(Red, false), (Green, false), (Blue, false)")]
     [InlineData("tuple-with-only-guarded-arms", "(false, _), (true, _)")]
     [InlineData("union-missing-a-constituent", "string")]
     [InlineData("union-missing-a-refined-constituent", "Big")]
@@ -61,6 +65,10 @@ public sealed class ExhaustivenessRefusalTests
 
     [Theory]
     [Trait("Tier", "1")]
+    [InlineData("int-negated-symbolic-bound")]
+    [InlineData("int-symbolic-bound-in-a-conjunction")]
+    [InlineData("int-symbolic-bound-in-a-disjunction")]
+    [InlineData("int-symbolic-disjunction-in-a-conjunction")]
     [InlineData("nested-tuple-fully-covered")]
     [InlineData("optional-bool-with-a-void-arm")]
     [InlineData("optional-bool-with-void-in-a-disjunction")]
@@ -94,6 +102,37 @@ public sealed class ExhaustivenessRefusalTests
         Assert.Equal("MIST0148", finding.Number.Value);
         Assert.Equal(31, finding.Position().Start.Column);
         Assert.Contains(witness, finding.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("SByte", -128L, 127L, "-128", "127")]
+    [InlineData("Byte", 0L, 255L, "0", "255")]
+    [InlineData("Int16", -32768L, 32767L, "-32768", "32767")]
+    [InlineData("UInt16", 0L, 65535L, "0", "65535")]
+    [InlineData("Int32", -2147483648L, 2147483647L, "-2147483648", "2147483647")]
+    [InlineData("UInt32", 0L, 4294967295L, "0", "4294967295")]
+    [InlineData("Int64", long.MinValue, long.MaxValue, "-9223372036854775808", "9223372036854775807")]
+    [InlineData("Char", 0L, 65535L, "'\\u0000'", "'\\uFFFF'")]
+    public void AnIntegralScrutineeRangesOverExactlyItsTypesValues(string typeName, long min, long max, string minWitness, string maxWitness)
+    {
+        var model = new HandBuiltModel();
+        var type = model.Type(typeName);
+        var clr = Type.GetType($"System.{typeName}", throwOnError: true)!;
+
+        string witnesses(ComparisonKind kind, long bound)
+        {
+            var pattern = new ComparisonPattern(HandBuiltModel.Node(), type, kind,
+                HandBuiltModel.Literal(type, Convert.ChangeType(bound, clr, System.Globalization.CultureInfo.InvariantCulture)));
+            var arms = new[] { new SwitchArm(HandBuiltModel.Node(), pattern, null, HandBuiltModel.Literal(type, bound)) };
+            var expression = new SwitchExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(type), arms, type);
+            return ExhaustivenessAnalyzer.Missing(expression) is { } missing ? string.Join(", ", missing) : "no verdict";
+        }
+
+        Assert.Equal("", witnesses(ComparisonKind.GreaterThanOrEqual, min));
+        Assert.Equal("", witnesses(ComparisonKind.LessThanOrEqual, max));
+        Assert.Equal(minWitness, witnesses(ComparisonKind.GreaterThan, min));
+        Assert.Equal(maxWitness, witnesses(ComparisonKind.LessThan, max));
     }
 
     private static SwitchExpression Switch(string caseName)
@@ -141,6 +180,16 @@ public sealed class ExhaustivenessRefusalTests
             return new ComparisonPattern(HandBuiltModel.Node(), color, kind, new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(color), name, color));
         }
 
+        ComparisonPattern aboveFloor()
+        {
+            return new ComparisonPattern(HandBuiltModel.Node(), integer, ComparisonKind.GreaterThan, new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("floor", integer)));
+        }
+
+        SwitchArm positive()
+        {
+            return arm(compare(ComparisonKind.GreaterThan, 0));
+        }
+
         CatchAllPattern any(IMistType type, string? binding = null)
         {
             return new CatchAllPattern(HandBuiltModel.Node(), type, binding is null ? null : new LocalVariable(binding, type));
@@ -177,6 +226,34 @@ public sealed class ExhaustivenessRefusalTests
             case "int-constants-only":
                 input = integer;
                 arms = [arm(constant(integer, 1L)), arm(constant(integer, 2L))];
+                break;
+            case "int-negated-symbolic-bound":
+                input = integer;
+                arms = [positive(), arm(new NegatedPattern(HandBuiltModel.Node(), integer, aboveFloor()))];
+                break;
+            case "int-symbolic-bound-in-a-conjunction":
+                input = integer;
+                arms = [positive(), arm(new ConjunctionPattern(HandBuiltModel.Node(), integer, [compare(ComparisonKind.LessThanOrEqual, 0), aboveFloor()]))];
+                break;
+            case "int-symbolic-bound-in-a-disjunction":
+                input = integer;
+                arms = [positive(), arm(new DisjunctionPattern(HandBuiltModel.Node(), integer, [constant(integer, 0L), aboveFloor()]))];
+                break;
+            case "int-symbolic-disjunction-in-a-conjunction":
+                input = integer;
+                arms = [positive(), arm(new ConjunctionPattern(HandBuiltModel.Node(), integer, [new DisjunctionPattern(HandBuiltModel.Node(), integer, [constant(integer, 0L), aboveFloor()]), compare(ComparisonKind.LessThanOrEqual, 0)]))];
+                break;
+            case "int-empty-disjunction-in-a-conjunction":
+                input = integer;
+                arms = [positive(), arm(new ConjunctionPattern(HandBuiltModel.Node(), integer, [new DisjunctionPattern(HandBuiltModel.Node(), integer, [new NegatedPattern(HandBuiltModel.Node(), integer, any(integer)), new NegatedPattern(HandBuiltModel.Node(), integer, any(integer))]), compare(ComparisonKind.LessThanOrEqual, 0)]))];
+                break;
+            case "int-negated-catch-all":
+                input = integer;
+                arms = [positive(), arm(new NegatedPattern(HandBuiltModel.Node(), integer, any(integer)))];
+                break;
+            case "int-empty-conjunction":
+                input = integer;
+                arms = [positive(), arm(new ConjunctionPattern(HandBuiltModel.Node(), integer, [compare(ComparisonKind.GreaterThan, 10), compare(ComparisonKind.LessThan, 3)]))];
                 break;
             case "relational-partition-of-an-int":
                 input = integer;
@@ -283,6 +360,10 @@ public sealed class ExhaustivenessRefusalTests
             case "tuple-with-a-relational-enum-element":
                 input = colors;
                 arms = [arm(tuple(colors, variant("Red", ComparisonKind.GreaterThan), any(color)))];
+                break;
+            case "tuple-with-an-enum-type-test":
+                input = mixed;
+                arms = [arm(tuple(mixed, new TypeTestPattern(HandBuiltModel.Node(), color, new LocalVariable("c", color)), constant(boolean, true)))];
                 break;
             case "tuple-of-an-enum-and-a-bool":
                 input = mixed;

@@ -1,0 +1,37 @@
+using Standard;
+
+namespace Snippet;
+
+public class Animal
+{
+    public int Legs;
+
+    public Animal(int legs)
+    {
+        this.Legs = legs;
+    }
+}
+
+public class Dog : Animal
+{
+    public string Name;
+
+    public Dog(int legs, string name) : base(legs)
+    {
+        this.Name = name;
+    }
+}
+
+public class SubclassCloneDemo
+{
+    public static void Main()
+    {
+        Animal pet = new Dog(4, "Rex");
+        var kept = pet.Clone();
+
+        if (kept is Dog dog)
+        {
+            Console.WriteLine($"kept a Dog named {dog.Name}");
+        }
+    }
+}

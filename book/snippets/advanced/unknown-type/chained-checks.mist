@@ -1,14 +1,27 @@
 using Standard;
 
-if (value is int i)
+public class Program
 {
-    Console.WriteLine($"int: {i}");
-}
-if (value is string s)
-{
-    Console.WriteLine($"string: {s}");
-}
-if (value is bool b)
-{
-    Console.WriteLine($"bool: {b}");
+    public static void Describe(unknown value)
+    {
+        if (value is int i)
+        {
+            Console.WriteLine($"int: {i}");
+        }
+        if (value is string s)
+        {
+            Console.WriteLine($"string: {s}");
+        }
+        if (value is bool b)
+        {
+            Console.WriteLine($"bool: {b}");
+        }
+    }
+
+    public static void Main()
+    {
+        Describe(7);
+        Describe("ready");
+        Describe(true);
+    }
 }

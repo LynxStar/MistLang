@@ -35,20 +35,16 @@ internal sealed class BaseTypeResolver
             allEntries.Add(entry);
         }
 
-        var startIndex = 0;
-
-        if(typeDef is ConcreteType concreteTypeDef)
+        for(var i = 0; i < allEntries.Count; i++)
         {
-            var firstHandled = TryResolveConcreteBase(allEntries[0], concreteTypeDef);
-            if(firstHandled)
+            var entry = allEntries[i];
+            var resolved = ResolveBaseTypeRef(entry, typeDef);
+            if(i == 0 && typeDef is ConcreteType concrete && TryResolveConcreteBase(entry, concrete, resolved))
             {
-                startIndex = 1;
+                continue;
             }
-        }
 
-        for(var i = startIndex; i < allEntries.Count; i++)
-        {
-            ResolveAbstractBase(allEntries[i], typeDef);
+            ResolveAbstractBase(entry, typeDef, resolved);
         }
     }
 
@@ -56,9 +52,8 @@ internal sealed class BaseTypeResolver
     /// False when the entry should be treated as an abstract; true when it is consumed, including
     /// when it is refused.
     /// </summary>
-    private bool TryResolveConcreteBase(BaseTypeRefNode baseTypeRef, ConcreteType typeDef)
+    private bool TryResolveConcreteBase(BaseTypeRefNode baseTypeRef, ConcreteType typeDef, IMistType resolved)
     {
-        var resolved = ResolveBaseTypeRef(baseTypeRef, typeDef);
         if(resolved is ErrorType)
         {
             // Already reported by the scope resolver.
@@ -92,9 +87,8 @@ internal sealed class BaseTypeResolver
         return true;
     }
 
-    private void ResolveAbstractBase(BaseTypeRefNode baseTypeRef, MemberType typeDef)
+    private void ResolveAbstractBase(BaseTypeRefNode baseTypeRef, MemberType typeDef, IMistType resolved)
     {
-        var resolved = ResolveBaseTypeRef(baseTypeRef, typeDef);
         if(resolved is ErrorType)
         {
             // Already reported by the scope resolver.
@@ -120,6 +114,8 @@ internal sealed class BaseTypeResolver
 
     private IMistType ResolveBaseTypeRef(BaseTypeRefNode baseTypeRef, MemberType typeDef)
     {
+        context.ProgramModel.ConstructorConstraintClosures.MarkSite(baseTypeRef, ClosingSite.ImplementsList, typeDef);
+
         return baseTypeRef.Enclosing is { } enclosing
             ? scopeResolver.ResolveNestedGeneric(baseTypeRef.Name, enclosing.OuterArgs, enclosing.Nested, baseTypeRef.TypeArgs, typeDef.Scope, baseTypeRef)
             : scopeResolver.ResolveNamed(baseTypeRef.Name, baseTypeRef.TypeArgs, typeDef.Scope, baseTypeRef);

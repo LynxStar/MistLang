@@ -94,7 +94,7 @@ internal static partial class BodyEmitter
 
         var closing = receiver is TypeReferenceExpression reference
             ? WrittenClosing(owner, reference) as ConstructedType
-            : SlotRoutes.ClosingFrom(enclosingType ?? FieldReceiver.Emitting, owner);
+            : SlotRoutes.ClosingFrom(EnclosingType ?? FieldReceiver.Emitting, owner);
 
         if(StaticHolders.IsBuilding(owner) && (closing is null || IsOwnClosing(closing, owner)))
         {
@@ -133,7 +133,7 @@ internal static partial class BodyEmitter
 
     internal static bool ReadsHiddenValues(object body)
     {
-        return SlotRoutes.Carried(enclosingType).Count > 0
+        return SlotRoutes.Carried(EnclosingType).Count > 0
             || BodyWalker.DescendantsAndSelf(body).Any(node => node switch
             {
                 TypeReferenceExpression reference => Mentions(reference.ReferencedType),

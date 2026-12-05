@@ -221,7 +221,7 @@ public sealed class ValueRouteEmissionTests
 
         Assert.Equal("Zeroes(count)", Emit(statedCall));
         Assert.Equal("Len(a.Length, a)", Emit(Call(len, [((ConstructedType)plain.Type).TypeArguments[1]], [local], [plain.Type])));
-        Assert.Equal("(new int[n] switch { var __e1 => Len(__e1.Length, __e1) })", Emit(Call(len, [((ConstructedType)plain.Type).TypeArguments[1]], [plain], [plain.Type])));
+        Assert.Equal("((new int[n]) switch { var __e1 => Len(__e1.Length, __e1) })", Emit(Call(len, [((ConstructedType)plain.Type).TypeArguments[1]], [plain], [plain.Type])));
     }
 
     [Fact]
@@ -262,13 +262,13 @@ public sealed class ValueRouteEmissionTests
         var tag = HandBuiltRefinements.Local(slots.Int, "tag");
 
         Assert.Equal(
-            "((Pick(), Say(), new int[n]) switch { (var __e1, var __e2, var __e3) => __e1.Len(__e3.Length, __e2, __e3) })",
+            "((Pick(), Say(), (new int[n])) switch { (var __e1, var __e2, var __e3) => __e1.Len(__e3.Length, __e2, __e3) })",
             Emit(Through(Call(pick, [], [], []), len, [length], [Call(say, [], [], []), plain], [slots.Int, plain.Type])));
         Assert.Equal(
-            "((Pick(), new int[n]) switch { (var __e1, var __e2) => __e1.Len(__e2.Length, tag, __e2) })",
+            "((Pick(), (new int[n])) switch { (var __e1, var __e2) => __e1.Len(__e2.Length, tag, __e2) })",
             Emit(Through(Call(pick, [], [], []), len, [length], [tag, plain], [slots.Int, plain.Type])));
         Assert.Equal(
-            "(new int[n] switch { var __e1 => m.Len(__e1.Length, tag, __e1) })",
+            "((new int[n]) switch { var __e1 => m.Len(__e1.Length, tag, __e1) })",
             Emit(Through(HandBuiltRefinements.Local(meter, "m"), len, [length], [tag, plain], [slots.Int, plain.Type])));
     }
 
@@ -365,7 +365,7 @@ public sealed class ValueRouteEmissionTests
         var length = ((ConstructedType)plain.Type).TypeArguments[1];
 
         Assert.Equal(
-            "((Pick(), new int[n]) switch { (var __e1, var __e2) => Probe.MeterExtensions.Len(__e1, __e2.Length, __e2) })",
+            "((Pick(), (new int[n])) switch { (var __e1, var __e2) => Probe.MeterExtensions.Len(__e1, __e2.Length, __e2) })",
             Emit(Through(Call(pick, [], [], []), len, [length], [plain], [plain.Type])));
         Assert.Equal(
             "Probe.MeterExtensions.Len(m, a.Length, a)",

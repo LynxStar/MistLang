@@ -38,19 +38,16 @@ internal static class Indexability
             ;
     }
 
-    public static IMistType ElementType(IMistType receiverType, Expression index, BuilderContext context)
+    public static OverloadChoice<Indexer>? SelectPosition(IMistType receiverType, Storm.Runtime.SyntaxNode node, BuilderContext context)
     {
-        if(ArrayElement(receiverType) is { } element)
+        if(ArrayElement(receiverType) is not null || Indexers(receiverType) is not { Count: > 0 } indexers)
         {
-            return element;
+            return null;
         }
 
-        return Indexers(receiverType) is { Count: > 0 } indexers
-            && Select(indexers, receiverType, index, context) is { Selected: { } selected } choice
-            && Takes(choice, index.Type, context)
-            ? IndexerType(selected, choice.Substitution, context)
-            : ErrorType.Instance
-            ;
+        var position = Position(node, context);
+        var choice = Select(indexers, receiverType, position, context);
+        return Takes(choice, position.Type, context) ? choice : null;
     }
 
     public static IMistType SliceType(IMistType receiverType, BuilderContext context)
@@ -171,7 +168,7 @@ internal static class Indexability
         return paths.Count == 0 ? null : paths;
     }
 
-    public static Property? Count(IMistType receiverType)
+    public static PropertyResult? Count(IMistType receiverType)
     {
         if(Declaring(receiverType) is not { } declaring)
         {
@@ -180,10 +177,10 @@ internal static class Indexability
 
         foreach(var name in CountNames)
         {
-            if(TypeMemberLookup.Find(declaring, LookupRequest.Member(name, MemberVisibility.InstanceOnly, null)) is PropertyResult { Property: { Getter: not null } property }
+            if(TypeMemberLookup.Find(declaring, LookupRequest.Member(name, MemberVisibility.InstanceOnly, null)) is PropertyResult { Property: { Getter: not null } property } result
                 && IsInt(property.Type))
             {
-                return property;
+                return result;
             }
         }
 
@@ -192,25 +189,34 @@ internal static class Indexability
 
     private static readonly string[] CountNames = ["Length", "Count"];
 
-    public static (IMistType Type, CountedSlice Read)? CountedSliceOf(IMistType receiverType, Storm.Runtime.SyntaxNode node, BuilderContext context)
+    public static void RecordCount(PropertyResult? count, IMistType receiverType, Storm.Runtime.SyntaxNode node, Scope scope, BuilderContext context)
     {
-        if(Count(receiverType) is not { } count)
+        if(count is not null)
         {
-            return null;
+            var closing = TypeSubstitution.ForMember(Unwrapped(receiverType) as ConstructedType, count, context.ProgramModel.TypeInterner);
+            context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(count, closing, node, scope);
         }
+    }
 
+    public static (IMistType Type, CountedSlice Read)? CountedSliceOf(IMistType receiverType, Property count, Storm.Runtime.SyntaxNode node, Scope scope, BuilderContext context)
+    {
         var range = new DefaultExpression(node, context.Resolver.LookupWellKnown(WellKnownTypes.Range));
 
         if(Indexers(receiverType) is { Count: > 0 } indexers
             && Select(indexers, receiverType, range, context) is { Selected: { Modifiers.IsIntrinsic: false } indexer } choice
             && Takes(choice, range.Type, context))
         {
+            context.ProgramModel.ConstructorConstraintClosures.RecordMember(indexer.Scope, choice.Substitution, node, scope);
             return (IndexerType(indexer, choice.Substitution, context), new CountedSlice(count, indexer, null));
         }
 
-        return SelectSlice(receiverType, node, context) is { Selected: { } method } sliced
-            ? (SliceResult(method, sliced.Substitution, context), new CountedSlice(count, null, method))
-            : null;
+        if(SelectSlice(receiverType, node, context) is { Selected: { } method } sliced)
+        {
+            context.ProgramModel.ConstructorConstraintClosures.RecordMember(method.Scope, sliced.Substitution, node, scope);
+            return (SliceResult(method, sliced.Substitution, context), new CountedSlice(count, null, method));
+        }
+
+        return null;
     }
 
     /// <summary>

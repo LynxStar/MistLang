@@ -21,7 +21,8 @@ Both spellings declare the same parameter:
 {{#tabs }}
 {{#tab name="Mist" }}
 ```mist
-{{#include ../../snippets/type-system/variadics/declaration-syntax.mist}}
+public class Foo<params TArgs> { }
+public class Bar<Type[]:TArgs> { }
 ```
 {{#endtab }}
 {{#tab name="Emitted C# (illustration)" }}
@@ -372,7 +373,11 @@ A pack type-parameter list is permitted on every generic-capable declaration kin
 {{#tabs }}
 {{#tab name="Mist" }}
 ```mist
-{{#include ../../snippets/type-system/variadics/declaration-kinds.mist}}
+public class Bundle<params TArgs> { }
+public struct Pair<params TArgs> { }
+abstract IApplier<params TArgs, TResult> { }
+type Action<params TArgs> = Func<TArgs..., void>;
+type Row<params TArgs> = new (TArgs...);
 ```
 {{#endtab }}
 {{#tab name="Emitted C# (illustration)" }}

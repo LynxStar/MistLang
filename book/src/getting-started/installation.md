@@ -98,9 +98,18 @@ name = "Hello"
 
 Create `Program.mist`:
 
+{{#tabs }}
+{{#tab name="Mist" }}
 ```mist
 {{#include ../../snippets/getting-started/installation-verify.mist}}
 ```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/getting-started/installation-verify.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
 
 From the `hello` directory, run the compiler (use whichever approach matches your installation):
 

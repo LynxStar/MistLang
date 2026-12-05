@@ -161,11 +161,11 @@ internal sealed partial class PurityFragments
 
     private IReadOnlyList<Diagnostic> FrozenMethodGroupToPureFunc()
     {
-        var cold = HandBuiltModel.Class("Cold");
+        var cold = HandBuiltModel.OwnedClass("Cold");
         var held = Field(cold, "Count", integer);
         var peek = Method(cold, "Peek", integer, Pure, Returning(new FieldReferenceExpression(Node(), held)));
         peek.DeclaredThisTier = ThisTier.Frozen;
-        var c = new LocalVariable("c", cold) { Ownership = OwnershipKind.Owned };
+        var c = new LocalVariable("c", cold) { Ownership = OwnershipKind.Owned, WrittenOwnership = OwnershipKind.Owned };
         var f = new LocalVariable("f", Function(pure: true, integer));
         var main = Method(probe, "Main", unit, Static, HandBuiltModel.Block(
             new LocalDeclarationStatement(c, new NewExpression(Node(), cold, [], PureConstructor(cold), [], [])),

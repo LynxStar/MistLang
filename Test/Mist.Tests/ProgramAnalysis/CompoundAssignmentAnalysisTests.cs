@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
@@ -56,33 +57,31 @@ public sealed class CompoundAssignmentAnalysisTests
         var f = new LifetimeFragments();
         var type = f.DisciplinedValue(shape, SubstructuralDiscipline.Linear);
         var source = f.Local("source", type);
-        var destination = f.Local("destination", type);
+        var destination = f.Local("destination", type, OwnershipKind.Owned);
         var write = new CompoundAssignmentExpression(HandBuiltModel.Node(37), f.Count(source), BinaryOperatorKind.Add,
             HandBuiltModel.Literal(f.Int32, 2L), f.Int32, null, IncrementForm.None);
 
         var diagnostic = Assert.Single(f.AnalyzeMoves(HandBuiltModel.Block(
             LifetimeFragments.Declare(source, LifetimeFragments.Fresh(type)),
             LifetimeFragments.Declare(destination, LifetimeFragments.Ref(source)),
-            LifetimeFragments.Run(write))));
+            LifetimeFragments.Run(write)), type));
 
         Assert.Equal("MIST0227", diagnostic.Number.Value);
         Assert.Equal(38, diagnostic.Position().Start.Column);
     }
 
-    [Theory]
-    [InlineData(OwnershipKind.Owned, "MIST0264")]
-    [InlineData(OwnershipKind.Unrestricted, null)]
-    public void AnOwnedBindingRefusesASharedOperatorResultAsTheLongFormDoes(OwnershipKind ownership, string? expected)
+    [Fact]
+    public void AnOrdinaryOperatorResultIsAdmittedByEitherStoreForm()
     {
         var box = HandBuiltModel.Class("Box");
         var constructor = new Constructor(box.Name, box, [], default) { DeclaringType = box, Body = HandBuiltModel.Block() };
         box.ConstructorsList.Add(constructor);
         var plus = new Operator(OperatorKind.Plus, box, [new Parameter("left", box), new Parameter("right", Integer)], new MemberModifiers { IsStatic = true }) { DeclaringType = box };
-        var held = new LocalVariable("held", box) { Ownership = ownership };
+        var held = new LocalVariable("held", box);
 
         IReadOnlyList<string> findings(Expression write)
         {
-            return model.Analyze(new OwnershipAnalyzer(), HandBuiltModel.Block(
+            return model.Analyze(new OwnershipCheckAnalyzer(), HandBuiltModel.Block(
                 new LocalDeclarationStatement(held, new NewExpression(HandBuiltModel.Node(), box, [], constructor, [], [])),
                 Run(write))).Select(finding => finding.Number.Value).ToList();
         }
@@ -92,7 +91,7 @@ public sealed class CompoundAssignmentAnalysisTests
         var longForm = findings(new AssignmentExpression(HandBuiltModel.Node(), Ref(held),
             new BinaryExpression(HandBuiltModel.Node(37), Ref(held), BinaryOperatorKind.Add, HandBuiltModel.Literal(Integer, 1L), box) { Operator = plus }, box));
 
-        Assert.Equal(expected is null ? [] : [expected], shortForm);
+        Assert.Empty(shortForm);
         Assert.Equal(longForm, shortForm);
     }
 
@@ -158,6 +157,70 @@ public sealed class CompoundAssignmentAnalysisTests
     }
 
     [Theory]
+    [InlineData("line--")]
+    [InlineData("--line")]
+    [InlineData("++line")]
+    public void EveryIncrementFormOfTextIsRefusedNamingTheOperatorAsWritten(string written)
+    {
+        var text = model.Type("String");
+        var increment = new CompoundAssignmentExpression(HandBuiltModel.Node(37), Ref(new LocalVariable("line", text)),
+            written.Contains('-', StringComparison.Ordinal) ? BinaryOperatorKind.Subtract : BinaryOperatorKind.Add,
+            HandBuiltModel.Literal(Integer, 1L), text, null, written.StartsWith("line", StringComparison.Ordinal) ? IncrementForm.Postfix : IncrementForm.Prefix)
+        { ResultType = ErrorType.Instance };
+
+        var finding = Assert.Single(model.Analyze(new OperatorAnalyzer(), HandBuiltModel.Block(Run(increment))));
+
+        Assert.Equal("MIST0200", finding.Number.Value);
+        Assert.Equal($"Operator '{written.Replace("line", "", StringComparison.Ordinal)}' cannot be applied to operands of type 'string' and 'int'.", finding.Message);
+    }
+
+    [Fact]
+    public void SubtractingFromTextIsRefusedOnceNamingTheCompoundOperator()
+    {
+        var text = model.Type("String");
+        var compound = new CompoundAssignmentExpression(HandBuiltModel.Node(37), Ref(new LocalVariable("line", text)), BinaryOperatorKind.Subtract,
+            HandBuiltModel.Literal(text, "b"), text, null, IncrementForm.None)
+        { ResultType = ErrorType.Instance };
+
+        var finding = Assert.Single(model.Analyze(new OperatorAnalyzer(), HandBuiltModel.Block(Run(compound))));
+
+        Assert.Equal("MIST0200", finding.Number.Value);
+        Assert.Equal(38, finding.Position().Start.Column);
+        Assert.Equal("Operator '-=' cannot be applied to operands of type 'string' and 'string'.", finding.Message);
+    }
+
+    [Theory]
+    [InlineData("missing -= 1")]
+    [InlineData("missing++")]
+    public void ACompoundOverATargetTheBinderCouldNotTypeIsNotRefused(string written)
+    {
+        _ = model.Model.RegisterType(Integer);
+        var isIncrement = written.EndsWith("++", StringComparison.Ordinal);
+        var compound = new CompoundAssignmentExpression(HandBuiltModel.Node(37), HandBuiltModel.Literal(ErrorType.Instance),
+            isIncrement ? BinaryOperatorKind.Add : BinaryOperatorKind.Subtract, HandBuiltModel.Literal(Integer, 1L), ErrorType.Instance, null,
+            isIncrement ? IncrementForm.Postfix : IncrementForm.None);
+
+        Assert.Empty(model.Analyze(new OperatorAnalyzer(), HandBuiltModel.Block(Run(compound))));
+    }
+
+    [Fact]
+    public void ACompoundOverATargetAlreadyRefusedAddsNoSecondFinding()
+    {
+        var text = model.Type("String");
+        var dog = HandBuiltModel.Class("Dog");
+        dog.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        var name = new MemberAccessExpression(HandBuiltModel.Node(11), HandBuiltModel.Literal(dog), "Name", text, isConditional: true);
+        var compound = new CompoundAssignmentExpression(HandBuiltModel.Node(37), name, BinaryOperatorKind.Subtract,
+            HandBuiltModel.Literal(text, "b"), text, null, IncrementForm.None)
+        { ResultType = ErrorType.Instance };
+
+        var finding = Assert.Single(model.Analyze(new OperatorAnalyzer(), HandBuiltModel.Block(Run(compound))));
+
+        Assert.Equal("MIST0205", finding.Number.Value);
+        Assert.Equal(12, finding.Position().Start.Column);
+    }
+
+    [Theory]
     [InlineData("i++", 4L)]
     [InlineData("++i", 4L)]
     [InlineData("i += 1", 4L)]
@@ -211,7 +274,7 @@ public sealed class CompoundAssignmentAnalysisTests
     {
         var body = HandBuiltModel.Block(new LocalDeclarationStatement(local, HandBuiltModel.Literal(Integer, 3L)), Run(write));
         var solution = FlowSolution<FactState>.Solve(
-            FlowGraphBuilder.Build(body), new FactFlow(UnseenWrites.Of(body), new LiftedReturns()), FactFlow.Nothing);
+            FlowGraphBuilder.Build(body), new FactFlow(BodyHolders.Of(body), new LiftedReturns()), FactFlow.Nothing);
         var known = Knowledge.Unknown;
         solution.Replay((state, step) =>
         {
@@ -257,13 +320,53 @@ public sealed class CompoundAssignmentDecisionTests
     [Theory]
     [InlineData("Int32", true)]
     [InlineData("Int64", true)]
+    [InlineData("UInt64", true)]
     [InlineData("Double", true)]
+    [InlineData("Single", true)]
     [InlineData("Byte", true)]
+    [InlineData("SByte", true)]
+    [InlineData("Int16", true)]
+    [InlineData("UInt16", true)]
+    [InlineData("UInt32", true)]
+    [InlineData("Char", false)]
+    [InlineData("Decimal", false)]
     [InlineData("String", false)]
     [InlineData("Boolean", false)]
-    public void IncrementsAreDefinedOnTheIntegralAndRealFamiliesAlone(string type, bool admitted)
+    public void IncrementsAreDefinedOnTypesWhoseOwnAdditionReturnsTheirType(string type, bool admitted)
     {
         Assert.Equal(admitted, ProgramModel.Construction.Binding.Expressions.CompoundAssignmentBinder.Increments(model.Type(type)));
         Assert.Equal(admitted ? null : "MIST0200", OperatorDecision.Increment(model.Type(type), BinaryOperatorKind.Add, wellKnown => model.Type(wellKnown.Name))?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData("Byte", (byte)1)]
+    [InlineData("UInt32", 1u)]
+    [InlineData("Int64", 1L)]
+    public void AnIncrementAddsAOneOfTheTargetsOwnType(string type, object one)
+    {
+        var target = model.Type(type);
+
+        var literal = ProgramModel.Construction.Binding.Expressions.CompoundAssignmentBinder.OwnOne(HandBuiltModel.Node(), target);
+
+        Assert.Same(target, literal?.Type);
+        Assert.Equal(one, literal?.Value);
+    }
+
+    [Fact]
+    public void ARealTargetKeepsTheIntegerOne()
+    {
+        Assert.Null(ProgramModel.Construction.Binding.Expressions.CompoundAssignmentBinder.OwnOne(HandBuiltModel.Node(), model.Type("Double")));
+    }
+
+    [Fact]
+    public void AnIncrementOfUnknownIsRefusedAsAnOperatorOnUnknown()
+    {
+        Assert.Equal("MIST0201", OperatorDecision.Increment(UnknownType.Instance, BinaryOperatorKind.Add, wellKnown => model.Type(wellKnown.Name))?.Number.Value);
+    }
+
+    [Fact]
+    public void AnIncrementOfATargetThatAlreadyFailedIsAdmitted()
+    {
+        Assert.Null(OperatorDecision.Increment(ErrorType.Instance, BinaryOperatorKind.Subtract, wellKnown => model.Type(wellKnown.Name)));
     }
 }

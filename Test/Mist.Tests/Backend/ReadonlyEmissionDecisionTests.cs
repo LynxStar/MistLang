@@ -1,6 +1,5 @@
-// Tier 3 (Component): the emitter's oracle-less readonly inference, a collaborator from the analysis phase it
-// builds for itself, agrees with the analysis on a struct method that sets an auto property on a fresh local,
-// which is what keeps C#'s readonly on the emitted member.
+// Tier 3 (Component): the emitter builds its own oracle-less instance of the analysis phase's readonly
+// inference, and this pins that it agrees with the analysis.
 
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Model;
@@ -37,6 +36,26 @@ public sealed class ReadonlyEmissionDecisionTests
 
         Assert.True(emission.OnMethod(reading));
         Assert.True(emission.OnMethod(setting));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AStructDropThatOwesAnAutomaticPropertyIsNotReadonly(bool owes, bool isReadonly)
+    {
+        var f = new LifetimeFragments();
+        var keeper = HandBuiltModel.Struct("Keeper");
+        keeper.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        keeper.PropertiesList.Add(new Property("Note", owes ? f.Shared : f.Int32, Public)
+        {
+            DeclaringType = keeper,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        });
+        var drop = new Method("Drop", f.Void, [], Public) { DeclaringType = keeper, Body = HandBuiltModel.Block(), DeclarationNode = HandBuiltModel.Node() };
+        keeper.MethodsList.Add(drop);
+
+        Assert.Equal(isReadonly, ReadonlyEmission.For(keeper).OnMethod(drop));
     }
 
     private static Method Peek(StructType owner, string name, Property level, Field x, bool sets)

@@ -92,10 +92,6 @@ public sealed class UnknownViewFilteringTests : ProgramModelProbe
         Assert.Contains("'Forward' cannot be called on 'MyList<unknown>'", Assert.Single(Errors(transitive, Hidden)).Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// <c>Add(T)</c> is hidden and <c>Add(string)</c> is not, so the call selects the reader on its own
-    /// terms rather than refusing the name.
-    /// </summary>
     [Fact]
     public void AReaderOverloadIsSelectedWhereTheWriterIsHidden()
     {
@@ -122,6 +118,63 @@ public sealed class UnknownViewFilteringTests : ProgramModelProbe
 
         Assert.Contains("'Overwrite' cannot be called on 'MyList<unknown>'", Assert.Single(Errors(hidden, Hidden)).Message, StringComparison.Ordinal);
         Assert.Equal("unknown", TypeDisplay.Mist(look.Type));
+    }
+
+    [Fact]
+    public void AWriterReachedThroughAnInitializerIsHiddenWhetherOrNotItsTypeDeclaresAConstructor()
+    {
+        const string types = """
+            public class Cell<T>
+            {
+                public T value;
+
+                public int Overwrite(T next)
+                {
+                    this.value = next;
+                    return 0;
+                }
+            }
+
+            public class Declared<T>
+            {
+                public static T seed;
+                public int tag = new Cell<T>().Overwrite(seed);
+
+                public Declared()
+                {
+                }
+            }
+
+            public class Implicit<T>
+            {
+                public static T seed;
+                public int tag = new Cell<T>().Overwrite(seed);
+            }
+
+            public class Outer<T>
+            {
+                public int MakeDeclared()
+                {
+                    var made = new Declared<T>();
+                    return 0;
+                }
+
+                public int MakeImplicit()
+                {
+                    var made = new Implicit<T>();
+                    return 0;
+                }
+            }
+            """;
+
+        var diagnostics = BuildRun(
+            "outer.MakeDeclared();\nouter.MakeImplicit();",
+            types,
+            "Outer<int> outerInts = new Outer<int>();\nOuter<unknown> outer = outerInts;");
+
+        Assert.Equal(
+            ["'MakeDeclared' cannot be called on 'Outer<unknown>'", "'MakeImplicit' cannot be called on 'Outer<unknown>'"],
+            Errors(diagnostics, Hidden).Select(diagnostic => diagnostic.Message[..diagnostic.Message.IndexOf(':', StringComparison.Ordinal)]));
     }
 
     /// <summary>

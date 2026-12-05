@@ -2,7 +2,7 @@ using Standard;
 
 namespace Snippet;
 
-public class Node
+public owned class Node
 {
     public int Id;
 
@@ -17,9 +17,7 @@ public class Node
     }
 }
 
-// A plain, non-owned container. Even so, its fields can be updated through an
-// owned binding as long as each assignment's source is itself owned.
-public class Slot
+public owned class Slot
 {
     public Node Current;
     public int Count;
@@ -38,16 +36,16 @@ public class Slot
 
 public class FieldProvenanceDemo
 {
-    public static void Run()
+    public static void Main()
     {
         owned Slot s = new Slot(new Node(1));
 
-        // Provenance rule: the source of a field assignment on an owned binding
-        // must be owned. A constructor call qualifies.
         s.Current = new Node(2);
 
-        // A primitive source is always accepted — copying it cannot alias.
         s.Count = 2;
+
+        owned var spare = new Node(3);
+        s.Current = spare;
 
         Console.WriteLine($"provenance={s.Describe()}");
     }

@@ -1,0 +1,69 @@
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Backends.CSharpTranspiler.Lowering;
+
+internal static class StructReceivers
+{
+    [ThreadStatic]
+    private static Signatures? stipulated;
+
+    public static bool ByLocation(Method method)
+    {
+        var declaration = method.SourceDeclaration ?? method;
+        return !declaration.Modifiers.IsStatic
+            && declaration.DeclaringBlock?.Receiver is { Type: var type }
+            && OwnedTypes.IsValue(Requirement.Unrefined(type))
+            && OwnedTypes.IsOwnedType(type, FlowGraphs.Shared.Clones)
+            && Level(declaration) == ThisTier.Borrowed;
+    }
+
+    public static ThisTier Level(Method method)
+    {
+        return Signature(method).Level;
+    }
+
+    private static MemberSignature Signature(Method method)
+    {
+        return (stipulated ?? FlowGraphs.Shared.Check()?.Signatures)?.Of(method) ?? MemberSignature.Nothing;
+    }
+
+    public static string? LocalPassing(Method? function, IMistType? enclosing)
+    {
+        if(function is null || !AsyncPromotion.TakesReceiver(function, enclosing))
+        {
+            return null;
+        }
+
+        var signature = Signature(function);
+        var readonlyReceiver = signature.Level == ThisTier.None ? signature.Readonly : signature.Level < ThisTier.Borrowed;
+        return enclosing is StructType { IsReadonly: true } || readonlyReceiver ? "in" : "ref";
+    }
+
+    public static bool TakesLocation(Method method, IMistType? enclosing)
+    {
+        return method.ParametersList.Exists(LendingConvention.ByLocation) || ByLocation(method) || LocalPassing(method, enclosing) is not null;
+    }
+
+    public static IDisposable Enter(Signatures signatures)
+    {
+        var scope = new Scope(stipulated);
+        stipulated = signatures;
+        return scope;
+    }
+
+    private sealed class Scope(Signatures? outer) : IDisposable
+    {
+        public void Dispose()
+        {
+            stipulated = outer;
+        }
+    }
+}

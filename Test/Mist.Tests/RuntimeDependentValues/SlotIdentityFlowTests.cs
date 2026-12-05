@@ -81,7 +81,7 @@ public sealed class SlotIdentityFlowTests
 
         var refused = Assert.Single(Analyze(declared, Write(m, n), Typed(m, a)));
 
-        Assert.Equal("MIST0506", refused.Number.Value);
+        Assert.Equal("MIST0627", refused.Number.Value);
         Assert.Contains("'int[m]' is not proven to be 'int[m]': 'm' is not proven to lie in 'int >= 11 and <= 19' (fails when m >= 20)", refused.Message, StringComparison.Ordinal);
     }
 
@@ -98,7 +98,7 @@ public sealed class SlotIdentityFlowTests
 
         var refused = Assert.Single(Analyze(declared, write(a, m)));
 
-        Assert.Equal("MIST0506", refused.Number.Value);
+        Assert.Equal("MIST0627", refused.Number.Value);
         Assert.Contains("'m' is not proven to lie in 'int >= 11 and <= 19' (fails when m >= 20)", refused.Message, StringComparison.Ordinal);
         Assert.Empty(Analyze(declaredWide, write(wide, n)));
     }
@@ -146,6 +146,6 @@ public sealed class SlotIdentityFlowTests
 
         var refused = Analyze(declared, new WhileStatement(slots.Refinements.Binary(HandBuiltRefinements.Read(n), BinaryOperatorKind.LessThan, slots.Refinements.Literal(15L)), body));
 
-        Assert.Equal("MIST0506", Assert.Single(refused).Number.Value);
+        Assert.Equal("MIST0627", Assert.Single(refused).Number.Value);
     }
 }

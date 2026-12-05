@@ -1,0 +1,213 @@
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Statements;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.LifetimeFragments;
+
+namespace Mist.Tests.ProgramAnalysis;
+
+[Trait("Tier", "2")]
+public sealed class PatternHandoffPathTests
+{
+    private readonly LifetimeFragments f = new();
+
+    [Fact]
+    public void ALaterArmThatMovesAnAliasOfASwitchTemporaryIsMarked()
+    {
+        var scrutinee = f.Call(Maybe());
+        var moved = f.Local("moved", f.Token, OwnershipKind.Owned);
+        var aliased = f.Local("aliased", f.Token);
+        var first = new SwitchArm(HandBuiltModel.Node(), MovingPattern(moved), f.Condition(), HandBuiltModel.Literal(f.Int32, 1));
+        var argument = Ref(aliased);
+        var second = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Token, aliased), null, f.Call(f.Take, argument));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), scrutinee, [first, second], f.Int32);
+        var declaration = Declare(f.Local("n", f.Int32), choice);
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(declaration));
+
+        var handoff = Assert.Single(plan.Bound(first));
+        Assert.True(handoff.Temporary);
+        Assert.Contains(plan.MarksAfter(argument), mark => ReferenceEquals(mark.Owner, scrutinee) && !mark.Owned);
+    }
+
+    [Theory]
+    [InlineData("while")]
+    [InlineData("for-condition")]
+    [InlineData("for-step")]
+    [InlineData("foreach")]
+    [InlineData("statement")]
+    [InlineData("deconstruction")]
+    [InlineData("with")]
+    [InlineData("return")]
+    [InlineData("switch-arm")]
+    public void EveryHostOfAMovingPatternHandsItsSourceToTheBinding(string host)
+    {
+        var source = f.Local("source", f.Optional(f.Token), OwnershipKind.Owned);
+        var binding = f.Local("binding", f.Token, OwnershipKind.Owned);
+        var pattern = MovingPattern(binding);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(source), pattern, f.Boolean);
+        var arm = new SwitchArm(HandBuiltModel.Node(), pattern, null, HandBuiltModel.Literal(f.Int32, 1));
+        Statement statement = host switch
+        {
+            "while" => new WhileStatement(test, HandBuiltModel.Block()),
+            "for-condition" => new ForStatement(null, test, null, HandBuiltModel.Block()),
+            "for-step" => new ForStatement(null, f.Condition(), test, HandBuiltModel.Block()),
+            "foreach" => new ForEachStatement(f.Local("item", f.Int32), test, HandBuiltModel.Block()),
+            "statement" => Run(test),
+            "deconstruction" => new TupleDeconstructionStatement([f.Local("a", f.Boolean), f.Local("b", f.Int32)], f.Tuple(test, HandBuiltModel.Literal(f.Int32, 2))),
+            "with" => With(test, HandBuiltModel.Block()),
+            "return" => Return(test),
+            _ => Declare(f.Local("n", f.Int32), new SwitchExpression(HandBuiltModel.Node(), Ref(source), [arm], f.Int32)),
+        };
+        object scope = host switch
+        {
+            "for-step" => test,
+            "switch-arm" => arm,
+            _ => statement,
+        };
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(source, f.New(1)), statement));
+
+        var handoff = Assert.Single(plan.Bound(scope));
+        Assert.Same(source, handoff.Holder);
+        Assert.Same(handoff, plan.Taken(host == "switch-arm" ? arm : test));
+        Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(binding));
+    }
+
+    [Fact]
+    public void AMovingConditionOverTheForInitializersLocalHandsItOverEachRound()
+    {
+        var current = f.Local("current", f.Optional(f.Token), OwnershipKind.Owned);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(current), MovingPattern(f.Local("node", f.Token, OwnershipKind.Owned)), f.Boolean);
+        var loop = new ForStatement(Declare(current, f.Call(Maybe())), test, null, HandBuiltModel.Block());
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(loop));
+
+        Assert.Same(current, Assert.Single(plan.Bound(loop)).Holder);
+    }
+
+    [Fact]
+    public void AMovingOperandOfAConjunctionIsHandedOff()
+    {
+        var source = f.Local("source", f.Optional(f.Token), OwnershipKind.Owned);
+        var moving = MovingPattern(f.Local("held", f.Token, OwnershipKind.Owned));
+        var conjunction = new ConjunctionPattern(HandBuiltModel.Node(), f.Token, [new TypeTestPattern(HandBuiltModel.Node(), f.Token, null), moving]);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(source), conjunction, f.Boolean);
+        var branch = new IfStatement(test, HandBuiltModel.Block(), null);
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(source, f.New(1)), branch));
+
+        var handoff = Assert.Single(plan.Bound(branch));
+        Assert.Same(moving, handoff.Site.Pattern);
+        Assert.Same(source, handoff.Holder);
+    }
+
+    [Fact]
+    public void ASelectionOfOwnedLocalsIsHeldAndEachSelectedLocalHandsItsValueOver()
+    {
+        var maybe = f.Local("maybe", f.Optional(f.Token), OwnershipKind.Owned);
+        var fallback = f.Local("fallback", f.Token, OwnershipKind.Owned);
+        var left = Ref(maybe);
+        var right = Ref(fallback);
+        var selection = new CoalesceExpression(HandBuiltModel.Node(), left, right, f.Token);
+        var binding = f.Local("t", f.Token, OwnershipKind.Owned);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), selection, MovingPattern(binding), f.Boolean);
+        var branch = new IfStatement(test, HandBuiltModel.Block(Run(f.Call(f.Take, Ref(binding)))), null);
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(maybe, f.New(1)), Declare(fallback, f.New(2)), branch));
+
+        var handoff = Assert.Single(plan.Bound(branch));
+        Assert.True(handoff.Temporary);
+        Assert.Same(selection, handoff.Holder);
+        Assert.Contains(plan.MarksAfter(left), mark => ReferenceEquals(mark.Owner, maybe));
+        Assert.Contains(plan.MarksAfter(right), mark => ReferenceEquals(mark.Owner, fallback));
+    }
+
+    [Fact]
+    public void AnExpressionLambdasBodyIsTheScopeOfItsMovingPattern()
+    {
+        var test = new IsPatternExpression(HandBuiltModel.Node(), f.Call(Maybe()), MovingPattern(f.Local("t", f.Token, OwnershipKind.Owned)), f.Boolean);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], test, null, false, f.Model.Interner.GetOrCreateFunctionType([], f.Boolean));
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(f.Local("ok", lambda.Type), lambda)));
+
+        var handoff = Assert.Single(plan.Bound(test));
+        Assert.True(handoff.Temporary);
+        Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(handoff.Site.Binding));
+    }
+
+    [Theory]
+    [InlineData("affine")]
+    [InlineData("ref-call")]
+    public void AnUntrackedBindingOrARefResultIsNoPatternSource(string shape)
+    {
+        Expression scrutinee;
+        LocalVariable binding;
+        var statements = new List<Statement>();
+        if(shape == "affine")
+        {
+            var source = f.Local("source", f.Optional(f.Once), OwnershipKind.Owned);
+            statements.Add(Declare(source, f.New(1, f.Once)));
+            scrutinee = Ref(source);
+            binding = f.Local("k", f.Once, OwnershipKind.Owned);
+        }
+        else
+        {
+            var slot = new Method("Slot", f.Token, [], new MemberModifiers { IsStatic = true, IsRef = true }) { DeclaringType = f.Sink };
+            scrutinee = f.Call(slot);
+            binding = f.Local("k", f.Token, OwnershipKind.Owned);
+        }
+
+        var branch = new IfStatement(new IsPatternExpression(HandBuiltModel.Node(), scrutinee, MovingPattern(binding), f.Boolean), HandBuiltModel.Block(), null);
+        statements.Add(branch);
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block([.. statements]));
+
+        Assert.Empty(plan.Bound(branch));
+    }
+
+    [Theory]
+    [InlineData("replace")]
+    [InlineData("clone")]
+    public void AFreshValueOfAnOperatorIsAHeldTemporary(string shape)
+    {
+        var slot = f.Local("slot", f.Token, OwnershipKind.Owned);
+        Expression scrutinee = shape == "replace"
+            ? new ReplaceExpression(HandBuiltModel.Node(), Ref(slot), f.New(2), f.Token)
+            : new CloneExpression(HandBuiltModel.Node(), Ref(slot));
+        var branch = new IfStatement(new IsPatternExpression(HandBuiltModel.Node(), scrutinee, MovingPattern(f.Local("k", f.Token, OwnershipKind.Owned)), f.Boolean), HandBuiltModel.Block(), null);
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(slot, f.New(1)), branch));
+
+        var handoff = Assert.Single(plan.Bound(branch));
+        Assert.True(handoff.Temporary);
+        Assert.Same(scrutinee, handoff.Holder);
+    }
+
+    [Fact]
+    public void AReplacedInOwnedLocalIsMovedSoItsScopeDoesNotReleaseIt()
+    {
+        var page = f.Local("page", f.Token, OwnershipKind.Owned);
+        var declaration = Declare(page, f.New(1));
+        var field = new Field("current", f.Token, OwnershipKind.Owned, default) { DeclaringType = f.Sink };
+        var replace = new ReplaceExpression(HandBuiltModel.Node(), Ref(field), Ref(page), f.Token);
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(declaration, Run(replace)));
+
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(declaration));
+    }
+
+    private Method Maybe()
+    {
+        return new Method("Maybe", f.Optional(f.Token), [], new MemberModifiers { IsStatic = true, IsOwned = true }) { DeclaringType = f.Sink };
+    }
+
+    private static TypeTestPattern MovingPattern(LocalVariable binding)
+    {
+        return new TypeTestPattern(HandBuiltModel.Node(), binding.Type, binding) { MovesScrutinee = true };
+    }
+}

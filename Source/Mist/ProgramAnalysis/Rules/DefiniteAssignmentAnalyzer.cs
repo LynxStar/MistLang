@@ -16,9 +16,8 @@ namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
 /// A read settles only the slots it needs to avoid repeated complaints on that path. Pattern bindings
-/// become assigned only on success. Constructor fields exclude type parameters, whose defaults depend
-/// on the closing, and are read-checked only through explicit <c>this</c>: bare reads, calls on
-/// <c>this</c> and handing <c>this</c> away stay admitted. The stricter policy is MIST-120 in Carbonek.
+/// become assigned only on success. A constructor tracks storage whose lack of a default is known,
+/// including fields read through explicit <c>this</c>, exchanged or lent as a slot.
 /// </summary>
 internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 {
@@ -126,6 +125,8 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                     => state.Union(Written(assignment.Target)),
                 { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }
                     => state.Union(Written(compound.Target)),
+                { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }
+                    => state.Union(Exchanges.Written(step.Node).SelectMany(Written)),
                 { Kind: FlowStepKind.Evaluate, IsStorageReceiver: false, Node: Expression expression }
                     when LocalStoragePath.Of(expression) is { } read && slots.Tracks(read)
                     => state.Union(slots.Required(read)),
@@ -151,9 +152,26 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
         private void Judge(FlowGraph graph, ImmutableHashSet<object> state, FlowStep step)
         {
-            if(step.Kind != FlowStepKind.Evaluate || step.IsStorageReceiver)
+            if(step.IsStorageReceiver)
             {
                 return;
+            }
+
+            if(constructor is not null && step is
+            { Kind: FlowStepKind.Run, Node: NewExpression } or
+            { Kind: FlowStepKind.Evaluate, Node: InvocationExpression or NewExpression { Initializer.Count: 0 } })
+            {
+                JudgeLentFields(state, (Expression)step.Node);
+            }
+
+            if(step.Kind != FlowStepKind.Evaluate)
+            {
+                return;
+            }
+
+            foreach(var exchanged in Exchanges.Written(step.Node))
+            {
+                JudgeExchanged(state, exchanged);
             }
 
             var judged = step.Node is CompoundAssignmentExpression compound ? compound.Target : step.Node;
@@ -196,6 +214,55 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
             }
         }
 
+        private void JudgeLentFields(ImmutableHashSet<object> state, Expression call)
+        {
+            foreach(var site in SlotBorrowArguments.Of(call))
+            {
+                if(SlotBorrowArguments.Location(site.Argument) is FieldReferenceExpression { Field: var field } lent
+                    && storage.Contains(field) && !state.Contains(field))
+                {
+                    context.Report(
+                        ProgramAnalysisDiagnostics.FieldReadBeforeAssignment, lent.Node, [lent],
+                        new NameValue(field.Name), new NameValue(constructor!.Name));
+                }
+            }
+
+            if(LocalFunctionReads.Entered(call) is not { Body: { } body } function)
+            {
+                return;
+            }
+
+            var unassigned = BodyWalker.DescendantsAndSelf(body).SelectMany(SlotBorrowArguments.Of)
+                .Select(site => Storage(SlotBorrowArguments.Location(site.Argument))).OfType<Field>()
+                .FirstOrDefault(field => storage.Contains(field) && !state.Contains(field));
+            if(unassigned is not null)
+            {
+                context.Report(ProgramAnalysisDiagnostics.LocalFunctionReadsUnassigned, call.Node, [call], new NameValue(function.Name), new NameValue(unassigned.Name));
+            }
+        }
+
+        private void JudgeExchanged(ImmutableHashSet<object> state, Expression exchanged)
+        {
+            if(LocalStoragePath.Of(exchanged) is { } path && slots.Tracks(path) && !slots.Required(path).All(state.Contains))
+            {
+                context.Report(ProgramAnalysisDiagnostics.LocalReadBeforeAssignment, exchanged.Node, [exchanged], new NameValue(path.Name));
+            }
+            else if(Storage(exchanged) is { } field && storage.Contains(field) && !state.Contains(field))
+            {
+                context.Report(ProgramAnalysisDiagnostics.FieldReadBeforeAssignment, exchanged.Node, [exchanged], new NameValue(field.Name), new NameValue(constructor!.Name));
+            }
+        }
+
+        private static Field? Storage(Expression location)
+        {
+            return location switch
+            {
+                FieldReferenceExpression { Field: var field } => field,
+                MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult { Field: var field } } => field,
+                _ => null,
+            };
+        }
+
         private IEnumerable<object> Written(Expression target)
         {
             if(target is SpreadExpression spread)
@@ -206,6 +273,11 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
             if(LocalStoragePath.Of(target) is { } path)
             {
                 return slots.Written(path);
+            }
+
+            if(Operands.Unwrapped(target) is ThisExpression)
+            {
+                return storage;
             }
 
             var member = target switch

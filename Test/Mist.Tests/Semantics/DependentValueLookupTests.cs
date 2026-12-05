@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -7,13 +8,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-/// <summary>
-/// The public static property a dependent parameter projects its value through, as member lookup finds it
-/// on hand-built types: by qualification on the type or anything deriving from it, and never in place of
-/// the parameter itself inside the declaring type's own body or through an instance, which reads the
-/// parameter. An ordinary parameter projects nothing, and an intrinsic type keeps answering its parameter's
-/// name as its target does.
-/// </summary>
 [Trait("Tier", "1")]
 public sealed class DependentValueLookupTests
 {
@@ -36,6 +30,19 @@ public sealed class DependentValueLookupTests
         var (box, size) = Declare("Box");
 
         Assert.Same(size, Assert.IsType<TypeResult>(Unqualified(box, "N")).Type);
+    }
+
+    [Fact]
+    public void AnIntrinsicDeclarationProjectsNoValueEvenBeforeItsModifiersAreBuilt()
+    {
+        var declaration = new BodyTypeTypeDeclarationNode { TypeBody = new TypeBodyDeclarationNode { Modifiers = [new IntrinsicModifierModifierNode()] } };
+        var array = new ClassType("Array<>", "Standard", new Scope(null), null, declaration);
+        var length = Dependent(array, "Length");
+
+        TypeParameterDomainResolver.ProjectValues(array);
+
+        Assert.Null(length.ValueProperty);
+        Assert.IsNotType<PropertyResult>(Qualified(array, "Length", MemberVisibility.StaticOnly));
     }
 
     [Fact]

@@ -57,6 +57,11 @@ internal static class Assignability
                 : null;
     }
 
+    public static bool Identical(IMistType left, IMistType right)
+    {
+        return ReferenceEquals(left, right) || ConversionRelation.IsIdentity(left, right);
+    }
+
     public static MistDiagnostic? JudgeSelection(int implicitOperatorCount)
     {
         return implicitOperatorCount > 1 ? ProgramAnalysisDiagnostics.AmbiguousImplicitConversion : null;

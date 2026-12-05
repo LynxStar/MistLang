@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 
@@ -33,7 +34,7 @@ internal static class ArgumentKeywords
             ByRefDirection.Ref => "ref ",
             ByRefDirection.In => "in ",
             ByRefDirection.Out => "out ",
-            _ => "",
+            _ => LendingConvention.ByLocation(parameter) ? "ref " : "",
         };
     }
 }

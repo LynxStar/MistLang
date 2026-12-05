@@ -27,6 +27,7 @@ internal sealed partial class RefinementAnalyzer
                     || SlotIdentity.OwesThrough(Through(assignment.Target), Stored(assignment.Target), Declared(assignment.Target)),
                 CompoundAssignmentExpression compound => Refined(compound.Target.Type) || compound.Target is IndexExpression
                     || Operates((BinaryExpression)CompoundAssignments.LongForm(compound).Value) || SlotIdentity.OwesThrough(Through(compound.Target), Stored(compound.Target), Declared(compound.Target)),
+                SwapExpression or ReplaceExpression => Exchanges.Written(step.Node).Any(written => Refined(written.Type) || written is IndexExpression),
                 BinaryExpression { Operator.Modifiers.IsIntrinsic: false } operation => Operates(operation),
                 ReturnStatement returned => Refined(returned.TargetType) || SlotIdentity.Owes(returned.Value, returned.TargetType),
                 IndexExpression => true,
@@ -72,7 +73,7 @@ internal sealed partial class RefinementAnalyzer
                     continue;
                 }
 
-                if(parameter is { Modifier.Direction: ByRefDirection.Out })
+                if(parameter is { Modifier.Direction: ByRefDirection.Out } || (parameter is not null && SlotBorrowArguments.IsSlotBorrow(parameter)))
                 {
                     NeedClosing(state, arguments[i].Type, target, arguments[i].Node, [arguments[i]], SlotMeeting.Equal);
                     continue;

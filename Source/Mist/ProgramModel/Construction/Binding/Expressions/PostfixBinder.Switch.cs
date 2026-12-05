@@ -41,7 +41,7 @@ internal static partial class PostfixBinder
         }
 
         var converted = arms.ConvertAll(arm => new SwitchArm(
-            arm.Node, arm.Pattern, arm.Guard, ImplicitConversions.At(arm.Result, resultType, context.ProgramModel.TypeInterner)));
+            arm.Node, arm.Pattern, arm.Guard, ImplicitConversions.At(arm.Result, resultType, context.ProgramModel.TypeInterner, (ctx.Scope, context))));
 
         return new SwitchExpression(node, scrutinee, converted, resultType);
     }
@@ -75,7 +75,7 @@ internal static partial class PostfixBinder
         {
             using(ctx.PushTargetType(null))
             {
-                guard = StatementBinder.AsCondition(OperatorBinder.BindVoidCoalescing(when.Condition, ctx, context), context);
+                guard = StatementBinder.AsCondition(OperatorBinder.BindVoidCoalescing(when.Condition, ctx, context), ctx.Scope, context);
             }
         }
 

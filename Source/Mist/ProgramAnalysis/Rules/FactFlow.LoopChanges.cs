@@ -1,6 +1,6 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
-using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 
@@ -8,7 +8,7 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class FactFlow
 {
-    private sealed class LoopChanges(IReadOnlyList<Expression> nodes)
+    private sealed class LoopChanges(IReadOnlyList<object> nodes)
     {
         public static Dictionary<FlowBlock, LoopChanges> Of(FlowGraph? graph)
         {
@@ -47,43 +47,50 @@ internal sealed partial class FactFlow
                 }
 
                 var nodes = graph.Blocks.Where(region.Contains).SelectMany(block => block.Steps)
-                    .Where(step => step.Kind == FlowStepKind.Evaluate).Select(step => step.Node).OfType<Expression>().ToList();
+                    .Where(step => step is { Kind: FlowStepKind.Run, Node: NewExpression }
+                        or { Kind: FlowStepKind.Evaluate, Node: ObjectInitializerAssignment { IsTargetFailed: false } }
+                        or { Kind: FlowStepKind.Evaluate, Node: Expression and not NewExpression { Initializer.Count: > 0 } })
+                    .Select(step => step.Node).ToList();
                 result.Add(loop.Header, new LoopChanges(nodes));
             }
 
             return result;
         }
 
-        public bool Writes(object holder, FactState incoming, FactReading reading, FieldEffects effects)
+        public bool Writes(object holder, FactState incoming, FactFlow flow)
         {
-            foreach(var expression in nodes)
+            foreach(var node in nodes)
             {
-                var target = expression switch
+                var target = node switch
                 {
                     AssignmentExpression assignment => assignment.Target,
                     CompoundAssignmentExpression compound => compound.Target,
                     _ => null,
                 };
-                if(target is not null && Equals(reading.Holder(ref incoming, target), holder))
+                if(target is not null && (Ends(flow, ref incoming, target, holder) || flow.holders.Reach(target).Covers(holder)))
                 {
                     return true;
                 }
 
-                if(holder is Field field && (target is ThisExpression || (!field.Modifiers.IsReadonly && effects.MayWrite(expression))))
+                foreach(var exchanged in Exchanges.Written(node))
+                {
+                    if(Ends(flow, ref incoming, exchanged, holder) || flow.holders.Reach(exchanged).Covers(holder))
+                    {
+                        return true;
+                    }
+                }
+
+                var byRef = holder is LocalVariable { Parameter.Modifier.IsRef: true };
+                var mayWrite = byRef ? flow.effects.MayWriteUnhanded(node) : holder is Field { Modifiers.IsReadonly: false } && flow.effects.MayWrite(node);
+                if(((holder is Field || byRef) && target is ThisExpression) || mayWrite
+                    || (node is Expression expression && flow.holders.Called(expression).Covers(holder)))
                 {
                     return true;
                 }
 
-                var (arguments, parameters) = expression switch
+                foreach(var location in WrittenArguments(node))
                 {
-                    InvocationExpression call => (call.Arguments, call.Parameters),
-                    NewExpression creation => (creation.Arguments, creation.Constructor?.ParametersList),
-                    _ => (null, null),
-                };
-                for(var i = 0; arguments is not null && parameters is not null && i < arguments.Count && i < parameters.Count; i++)
-                {
-                    if(parameters[i].Modifier.Direction is ByRefDirection.Ref or ByRefDirection.Out
-                        && Equals(reading.Holder(ref incoming, arguments[i]), holder))
+                    if(Ends(flow, ref incoming, location, holder) || flow.holders.Reach(location).Covers(holder))
                     {
                         return true;
                     }
@@ -91,6 +98,25 @@ internal sealed partial class FactFlow
             }
 
             return false;
+        }
+
+        private static bool Ends(FactFlow flow, ref FactState incoming, Expression place, object holder)
+        {
+            if(BodyHolders.ReturnsRef(place))
+            {
+                foreach(var named in BodyHolders.Places(place))
+                {
+                    if(Ends(flow, ref incoming, named, holder))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            return flow.reading.Holder(ref incoming, place) is { } written
+                && (Equals(written, holder) || flow.holders.AliasesOf(written).Contains(holder));
         }
     }
 }

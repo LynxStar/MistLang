@@ -8,6 +8,19 @@ namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 
 internal static class StorageProjector
 {
+    /// <summary>
+    /// A reference assembly reduces these structs' one <c>IntPtr</c> to a private <c>int</c>, which reads as unchangeable,
+    /// yet that pointer names a GC handle-table slot whose target any copy of the struct can set.
+    /// </summary>
+    private static readonly HashSet<string> GcHandles = new(StringComparer.Ordinal)
+    {
+        "System.Runtime.InteropServices.GCHandle",
+        "System.Runtime.InteropServices.GCHandle`1",
+        "System.Runtime.InteropServices.PinnedGCHandle`1",
+        "System.Runtime.InteropServices.WeakGCHandle`1",
+        "System.Runtime.DependentHandle",
+    };
+
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = MetadataOnlyReflection.Justification)]
     public static void Project(ConcreteType concreteType, Type clrType, AmbientTypeResolver resolver)
     {
@@ -34,6 +47,12 @@ internal static class StorageProjector
                 fields.Add(new StorageField(field.Name, type, visible));
                 complete &= !field.GetCustomAttributesData().Any(attribute =>
                     attribute.AttributeType.FullName == "System.Runtime.CompilerServices.FixedBufferAttribute");
+            }
+
+            if(clrType.FullName is { } name && GcHandles.Contains(name))
+            {
+                fields.Add(new StorageField("<handle>", ErrorType.Instance));
+                complete = false;
             }
         }
         catch(Exception exception) when(GenericConstraintProjector.IsMetadataFailure(exception))

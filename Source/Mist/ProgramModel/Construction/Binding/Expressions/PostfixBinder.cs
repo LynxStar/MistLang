@@ -127,7 +127,11 @@ internal static partial class PostfixBinder
 
         var typeArgs = context.Resolver.BindPack(definition, context.Resolver.ResolveTypeArguments(node.TypeArgs, ctx.Scope, definition), node);
         var enclosing = context.Resolver.InheritedEnclosing(definition, ctx.Scope);
-        context.ProgramModel.ConstructorConstraintClosures.RecordStampableType(definition, typeArgs, node, enclosing, ctx.Scope);
+        if(definition is not TypeAlias)
+        {
+            context.ProgramModel.ConstructorConstraintClosures.RecordType(definition, typeArgs, node, enclosing, ctx.Scope);
+        }
+
         var type = definition is TypeAlias alias
             ? context.Resolver.ExpandAlias(alias, typeArgs, node, ctx.Scope)
             : context.Resolver.Construct(definition, typeArgs, ctx.Scope, enclosing);
@@ -249,13 +253,13 @@ internal static partial class PostfixBinder
 
         bound = ArgumentBinder.Settle(bound, selected.ParametersList, choice.Substitution, ctx, context);
 
-        var returnType = ClrInboundLifting.Close(
+        var declaredReturn = ClrInboundLifting.Close(
             selected.Modifiers,
             choice.Substitution.Apply(selected.ReturnType, interner),
             context.Resolver.LookupWellKnown(WellKnownTypes.Void),
             interner);
 
-        returnType = ClrCatch.Adapt(selected, returnType, context.Resolver.ConstructTask, interner);
+        var (returnType, catchAdapter) = ClrCatch.Adapt(selected, declaredReturn, context.Resolver.ConstructTask, interner);
 
         if(group.IsConditional)
         {
@@ -273,7 +277,7 @@ internal static partial class PostfixBinder
         var methodTypeArguments = selected.TypeParametersList
             .ConvertAll(parameter => choice.Substitution.Apply(parameter, interner));
 
-        context.ProgramModel.ConstructorConstraintClosures.RecordMethod(selected, methodTypeArguments, choice.Substitution, node, ctx.Scope);
+        context.ProgramModel.ConstructorConstraintClosures.RecordMethod(selected, methodTypeArguments, choice.Substitution, node, ctx.Scope, catchAdapter?.AdaptedStorage);
         context.ProgramModel.VariadicUses.Record(selected, methodTypeArguments);
         context.ProgramModel.GenericCalls.Record(selected, methodTypeArguments);
 
@@ -283,21 +287,26 @@ internal static partial class PostfixBinder
         }
 
         var parameterTypes = selected.ParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter.Type, interner));
-        var placed = OwnedProvenance.AtParameters(ImplicitConversions.AtParameters(bound, selected, parameterTypes, interner), selected.ParametersList);
+        var placed = OwnedProvenance.AtParameters(
+            context.ProgramModel.Clones, ImplicitConversions.AtParameters(bound, selected, parameterTypes, interner, (ctx.Scope, context)), selected.ParametersList);
         (returnType, var lengths) = ReturnLengths.Close(returnType, placed, selected, arguments?.GetAllExpressions() ?? [], context);
 
         var callee = group.Receiver is null
             ? new MethodReferenceExpression(node, selected, methodTypeArguments)
             : (Expression)new MemberAccessExpression(
-                node, group.Receiver, group.MemberName, returnType, methodTypeArguments, group.IsConditional);
+                node, group.Receiver, group.MemberName, returnType, methodTypeArguments, group.IsConditional)
+            { BoundReceiverType = group.BoundReceiverType };
 
         context.ProgramModel.TaskDrops.RecordCall(ctx.EnclosingMethod, selected);
 
         var invocation = new InvocationExpression(node, callee, placed, returnType, selected, parameterTypes)
         {
+            CatchAdapter = catchAdapter,
             IsImplicit = isImplicit,
             ContextTypes = ContextBinding.TypesOf(selected, type => choice.Substitution.Apply(type, interner)),
             Captures = [.. captures ?? [], .. group.StatedCapturesFor(selected), .. slots.CapturesOf(selected), .. lengths, .. ReceiverSlots.Used(group.ReceiverCaptures, [returnType, .. parameterTypes])],
+            WrittenRef = ArgumentBinder.RefFlags(arguments),
+            InAsyncContext = ctx.IsAsyncContext,
         };
 
         return TaskResult.IsDrop(selected) ? invocation : AutoDrop(invocation, ctx, context);
@@ -387,7 +396,7 @@ internal static partial class PostfixBinder
         // Invoking a func VALUE takes the same auto-drop as invoking a method: the rule is about what
         // the call produces and where it sits, and a delegate returning a task is a task-returning
         // call however it was reached.
-        var converted = ImplicitConversions.AtParameters(bound, method: null, function.ParameterTypes, context.ProgramModel.TypeInterner);
+        var converted = ImplicitConversions.AtParameters(bound, method: null, function.ParameterTypes, context.ProgramModel.TypeInterner, (ctx.Scope, context));
         var invoke = DelegateShape.InvokeOf(receiver.Type);
         var returnType = ClrInboundLifting.Close(
             invoke?.Modifiers ?? default, function.ReturnType,
@@ -428,6 +437,7 @@ internal static partial class PostfixBinder
                 node, receiver, memberName, group.Methods, constructed, isConditional: true)
             {
                 Paths = group.Paths,
+                BoundReceiverType = projected,
             };
         }
 
@@ -436,15 +446,16 @@ internal static partial class PostfixBinder
             return new MemberAccessExpression(node, receiver, memberName, ErrorType.Instance, isConditional: true, member: found, isFailed: true);
         }
 
-        var resolved = TypeSubstitution
-            .ForMember(constructed, found, interner)
-            .Apply(MemberTypeOf(found), interner);
+        var substitution = TypeSubstitution.ForMember(constructed, found, interner);
+        context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(found, substitution, node, ctx.Scope);
+        var resolved = substitution.Apply(MemberTypeOf(found), interner);
 
         var lifted = OptionalLifting.Lift(
             resolved, context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner);
 
         return new MemberAccessExpression(
-            node, receiver, memberName, lifted, isConditional: true, member: found, isFailed: reported);
+            node, receiver, memberName, lifted, isConditional: true, member: found, isFailed: reported)
+        { BoundReceiverType = projected };
     }
 
     /// <summary>
@@ -490,6 +501,10 @@ internal static partial class PostfixBinder
             return new MemberAccessExpression(node, receiver, memberName, ErrorType.Instance, member: found, isFailed: true);
         }
 
+        var interner = context.ProgramModel.TypeInterner;
+        var substitution = TypeSubstitution.ForMember(constructed, found, interner);
+        context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(found, substitution, node, ctx.Scope);
+
         if(receiver is not TypeReferenceExpression && InstanceSlotRead.Parameter(found) is { } slot)
         {
             var closing = InstanceSlotRead.Closing((TypeResult)found, constructed, context.ProgramModel.TypeInterner);
@@ -519,7 +534,11 @@ internal static partial class PostfixBinder
                 receiver,
                 extensionProperty.Property,
                 extensionProperty.Block.CarrierName,
-                extensionProperty.Property.Type);
+                extensionProperty.Property.Type)
+            {
+                Block = extensionProperty.Block,
+                BlockClosing = extensionProperty.BlockClosing,
+            };
         }
 
         // DeclaredType and not every resolved type: `Length` on an array is a type PARAMETER, and it
@@ -535,6 +554,11 @@ internal static partial class PostfixBinder
                     .Apply(nested, context.ProgramModel.TypeInterner)
                 : nested;
 
+            if(carried is ConstructedType closing)
+            {
+                context.ProgramModel.ConstructorConstraintClosures.RecordType(closing.Definition, closing.TypeArguments, node, closing.Enclosing, ctx.Scope);
+            }
+
             return new TypeReferenceExpression(node, carried);
         }
 
@@ -542,8 +566,8 @@ internal static partial class PostfixBinder
         var resolved = ClrInboundLifting.Close(
             found,
             TypeSubstitution
-                .ForMember(reaching, found, context.ProgramModel.TypeInterner)
-                .Apply(MemberTypeOf(found), context.ProgramModel.TypeInterner),
+                .ForMember(reaching, found, interner)
+                .Apply(MemberTypeOf(found), interner),
             context.Resolver.LookupWellKnown(WellKnownTypes.Void),
             context.ProgramModel.TypeInterner);
 

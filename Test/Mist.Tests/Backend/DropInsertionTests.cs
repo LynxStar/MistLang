@@ -4,6 +4,7 @@
 
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -20,10 +21,6 @@ public sealed class DropInsertionTests
 {
     private readonly LifetimeFragments f = new();
 
-    /// <summary>
-    /// Affine allows forgetting and unrestricted owes nothing, so a release there would be a call the
-    /// author declined to make; linear and relevant both owe one.
-    /// </summary>
     [Fact]
     public void OnlyLinearAndRelevantBindingsAreReleasedAtScopeExit()
     {
@@ -32,9 +29,6 @@ public sealed class DropInsertionTests
             new[] { f.Token, f.Shared, f.Once, f.Plain }.Select(type => Unplanned(f.Local("x", type))));
     }
 
-    /// <summary>
-    /// A linear local the plan covers is released as the plan says, whatever its remainder holds.
-    /// </summary>
     [Fact]
     public void ACoveredLinearLocalFollowsItsPlan()
     {
@@ -51,10 +45,29 @@ public sealed class DropInsertionTests
         Assert.Equal(LifetimeRelease.Guarded, DropInsertion.ReleaseOf(declaration, [], plan));
     }
 
-    /// <summary>
-    /// A relevant value is aliasable, so a local transfer leaves both holders releasing it; anything it
-    /// is handed to elsewhere still elides the release, which is the approximation a task's promotion reads.
-    /// </summary>
+    [Theory]
+    [InlineData(SubstructuralDiscipline.Relevant, false, "AtExit", "AtExit")]
+    [InlineData(SubstructuralDiscipline.Relevant, true, "AtExit", "AtExit")]
+    [InlineData(SubstructuralDiscipline.Linear, false, "None", "None")]
+    [InlineData(SubstructuralDiscipline.Linear, true, "None", "None")]
+    public void ABorrowedStructLeaseIsReleasedOnlyWhenItHoldsItsOwnCopy(
+        SubstructuralDiscipline discipline, bool fresh, string inBlock, string asLoopInitializer)
+    {
+        var type = HandBuiltModel.OwnedStruct("Gauge");
+        type.Modifiers = type.Modifiers with { Discipline = discipline };
+        type.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = type });
+        var lease = new LocalVariable("lease", type) { InfersOwnership = true };
+        Expression value = fresh ? new NewExpression(HandBuiltModel.Node(), type, [], null, [], []) : Ref(new LocalVariable("lender", type));
+        var declaration = Declare(lease, value);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [lease] = declaration })
+        {
+            Tiers = new LocalTiers(asked => ReferenceEquals(asked, lease) ? Holder.Borrowed : null, _ => null),
+        };
+
+        Assert.Equal(Enum.Parse<LifetimeRelease>(inBlock), DropInsertion.ReleaseOf(declaration, [], plan));
+        Assert.Equal(Enum.Parse<LifetimeRelease>(asLoopInitializer), DropInsertion.ReleaseOf(declaration, plan));
+    }
+
     [Fact]
     public void ARelevantLocalKeepsTheSubtreeApproximation()
     {
@@ -75,10 +88,6 @@ public sealed class DropInsertionTests
         Assert.Equal(LifetimeRelease.None, LifetimePlan.Empty.ReleaseOf(Declare(t, f.New(1))));
     }
 
-    /// <summary>
-    /// A mark is lowered only for a guarded local: an unconditional or absent release has no flag for
-    /// it to change.
-    /// </summary>
     [Fact]
     public void MarksAreReadOnlyForAGuardedLocal()
     {
@@ -112,19 +121,12 @@ public sealed class DropInsertionTests
         Assert.Same(assignment.Node, plan.AcquiredAt(declaration));
     }
 
-    /// <summary>
-    /// A drop that hands back what it held passes the obligation on with the value.
-    /// </summary>
     [Fact]
     public void ADropReturningADroppableValueChains()
     {
         Assert.Equal("(b.Drop()).Drop()", DropInsertion.DropChain("b", Box()));
     }
 
-    /// <summary>
-    /// A container under an obligation cannot honour it without releasing what it holds, and writing no
-    /// Drop is not declining -- there is nothing to write that the fields do not already say.
-    /// </summary>
     [Fact]
     public void AContainerWithDroppableFieldsGetsASynthesizedDropInDeclarationOrder()
     {
@@ -136,10 +138,6 @@ public sealed class DropInsertionTests
             DropInsertion.DroppableFields(pair).Select(DropInsertion.FieldDrop));
     }
 
-    /// <summary>
-    /// Writing a Drop does not discharge the obligation: what the author wrote happens IN ADDITION to
-    /// releasing what the type holds, and a field the declared drop hands back is moved instead.
-    /// </summary>
     [Fact]
     public void ADeclaredDropOwesEveryFieldItDoesNotHandBack()
     {
@@ -153,9 +151,49 @@ public sealed class DropInsertionTests
         Assert.Empty(DropInsertion.FieldsOwedBy(handing, box));
     }
 
+    [Theory]
+    [InlineData("Drop", "relevant", "never", true)]
+    [InlineData("Drop", "relevant", "always", false)]
+    [InlineData("Drop", "relevant", "on one branch", true)]
+    [InlineData("Drop", "not droppable", "never", false)]
+    [InlineData("Drop", "linear", "on one branch", true)]
+    [InlineData("Drop", "linear type parameter", "on one branch", true)]
+    [InlineData("Close", "relevant", "never", false)]
+    public void ADeclaredDropOwesEveryAutomaticPropertyItDoesNotHandOnAlongEveryPath(string method, string stored, string shape, bool owed)
+    {
+        var keeper = HandBuiltModel.Class("Keeper");
+        keeper.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        var item = new TypeParameter("T", 0, keeper.Scope, keeper);
+        item.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
+        keeper.TypeParametersList.Add(item);
+        MistType type = stored switch
+        {
+            "relevant" => f.Shared,
+            "linear" => f.Token,
+            "linear type parameter" => item,
+            _ => f.Int32,
+        };
+        var note = new Property("Note", type, default)
+        {
+            DeclaringType = keeper,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        };
+        keeper.PropertiesList.Add(note);
+        var handOn = Return(new PropertyReferenceExpression(HandBuiltModel.Node(), note));
+        var body = shape switch
+        {
+            "always" => HandBuiltModel.Block(handOn),
+            "on one branch" => HandBuiltModel.Block(f.If(HandBuiltModel.Block(handOn))),
+            _ => HandBuiltModel.Block(),
+        };
+        var drop = new Method(method, f.Void, [], default) { DeclaringType = keeper, Body = body };
+
+        Assert.Equal(owed ? ["Note"] : [], DropInsertion.PropertiesOwedBy(drop, keeper).Select(slot => slot.Name));
+    }
+
     /// <summary>
-    /// A linear parameter is released as its plan says; a relevant one keeps the whole-body reading, with
-    /// a hand-off recognised by the binding it reaches and not by a local that shares its name.
+    /// A hand-off is recognised by the binding it reaches, not by a local that shares its name.
     /// </summary>
     [Fact]
     public void AParameterIsReleasedAsItsPlanSaysOrElseAsItsBodyReads()

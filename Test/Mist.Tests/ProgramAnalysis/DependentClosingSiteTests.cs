@@ -4,8 +4,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-// Tier 2: dependent closings the registry holds -- a construction, a forwarding, an alias's and a type
-// named only for a static -- judged against their slot's domain by the analyzer, each at its own site.
 [Trait("Tier", "2")]
 public sealed class DependentClosingSiteTests
 {
@@ -57,7 +55,7 @@ public sealed class DependentClosingSiteTests
         picked.IsDependent = true;
         picked.Domain = fragment.Built.Type("Char");
         var registry = fragment.Built.Model.ConstructorConstraintClosures;
-        registry.RecordStampableType(box, [new LiftedType(fragment.Built.Type("Boolean"), true)], HandBuiltModel.Node(30));
+        registry.RecordType(box, [new LiftedType(fragment.Built.Type("Boolean"), true)], HandBuiltModel.Node(30));
         registry.RecordType(alias, [Lifted(fragment, 65L)], HandBuiltModel.Node(60));
 
         Assert.Equal([31, 61], fragment.Run(new RefinementAnalyzer()).Select(finding => finding.Position().Start.Column).Order());

@@ -1,0 +1,65 @@
+using Standard;
+
+namespace Snippet;
+
+public class Badge
+{
+    public string Font;
+    public int Size;
+
+    public Badge(string font, int size)
+    {
+        this.Font = font;
+        this.Size = size;
+    }
+}
+
+public owned class Style
+{
+    public string Font;
+    public int Size;
+
+    public Style(string font, int size)
+    {
+        this.Font = font;
+        this.Size = size;
+    }
+}
+
+public owned class Heading
+{
+    public string Text;
+    public Style Look;
+
+    public Heading(string text, int size)
+    {
+        this.Text = text;
+        this.Look = new Style("serif", size);
+    }
+
+    public void Resize(int size)
+    {
+        Look.Size = size;
+    }
+
+    public readonly string Describe()
+    {
+        return $"{Text} at {Look.Size}";
+    }
+}
+
+public class AutoCloneDemo
+{
+    public static void Main()
+    {
+        var shared = new Badge("sans", 10);
+        var mine = shared.Clone();
+        shared.Size = 11;
+        Console.WriteLine($"shared={shared.Size}, mine={mine.Size}");
+
+        owned var original = new Heading("Intro", 12);
+        owned var copy = original.Clone();
+        copy.Resize(20);
+        Console.WriteLine($"original={original.Describe()}, copy={copy.Describe()}");
+    }
+}

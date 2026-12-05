@@ -1,132 +1,177 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
+using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Rules;
 
-/// <summary>
-/// Unconstrained fields need a containment check at closing; constrained fields rely on the declaration
-/// and <see cref="ConstraintAnalyzer"/>. Follow closed fields too, since the registry has no closing for
-/// those constructions. Report each closed field once because the fault belongs to the type, not its uses.
-/// Stop at <see cref="Depth"/> constructions: polymorphic recursion produces fresh identities indefinitely.
-/// </summary>
 internal static class ClosedContainment
 {
-    private const int Depth = 8;
-
     public static void Judge(AnalysisContext context)
     {
-        var closures = context.Model.ConstructorConstraintClosures;
-        var interner = context.Model.TypeInterner;
-        var reported = new HashSet<string>(StringComparer.Ordinal);
-        var judged = new HashSet<(IMistType, TypeSubstitution)>();
-        var owners = Owners(context.Types);
-
-        foreach(var closing in closures.Closings.Concat(closures.OpenClosings))
+        foreach(var (node, violation) in FindViolations(context.Model.ClosedTypes, context.Model.TypeInterner))
         {
-            if(!context.IsInSource(closing.Node) || closing.Argument is ErrorType || !owners.TryGetValue(closing.Parameter, out var owner)
-                || !judged.Add((owner, closing.Closing)))
+            context.Report(
+                ProgramAnalysisDiagnostics.FieldDisciplineContainment, node, [],
+                new EnumValue(DisciplineAnalyzer.Display(violation.Declared)), DiagnosticSnapshot.Type(violation.Container),
+                new EnumValue(DisciplineAnalyzer.Display(violation.Held)), new NameValue(violation.Slot), new NameValue(violation.Reason));
+        }
+    }
+
+    internal static IEnumerable<(SyntaxNode Node, Violation Violation)> FindViolations(
+        IEnumerable<ClosedTypeUse> uses, TypeInterner interner)
+    {
+        var identities = new ClosingIdentity();
+        var judged = uses.Where(use => use is { Type: ConstructedType, HoldsStorage: true })
+            .Select(use => (Use: use, Violations: StorageViolations((ConstructedType)use.Type, TypeSubstitution.ForReceiver((ConstructedType)use.Type), interner, use.Route).ToList()))
+            .ToList();
+        var reported = judged.Where(item => !item.Use.Derived)
+            .SelectMany(item => item.Violations.Select(violation => (identities.Of(item.Use.Type), violation.Slot)))
+            .ToHashSet();
+        foreach(var (use, violations) in judged)
+        {
+            var identity = identities.Of(use.Type);
+            var earlier = use.Derived ? use.Forms.Select(identities.Of).Where(form => form != identity).ToList() : [];
+            foreach(var violation in violations)
+            {
+                if(!use.Derived || (!earlier.Exists(form => reported.Contains((form, violation.Slot))) && reported.Add((identity, violation.Slot))))
+                {
+                    yield return (use.Node, violation);
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<Violation> StorageViolations(
+        ConstructedType closed, TypeSubstitution closing, TypeInterner interner, string route)
+    {
+        if(closed.Definition is not ConcreteType { Modifiers.IsClrProjected: false } container)
+        {
+            yield break;
+        }
+
+        foreach(var slot in InstanceStorage.Of(container))
+        {
+            var openType = OwnedTypes.Unwrapped(slot.Type);
+            var substitutedType = closing.Apply(openType, interner);
+            if(ReferenceEquals(openType, substitutedType))
             {
                 continue;
             }
 
-            switch(owner)
+            var held = OwnedTypes.DisciplineOf(substitutedType);
+            if(DisciplineAnalyzer.Reason(OwnedTypes.Substructural(closed), held, OwnedTypes.UndroppedTuple(substitutedType)) is { } reason
+                && NeedsClosingCheck(openType, container.Discipline))
             {
-                case ConcreteType container:
-                    Judge(context, Closed(container, closing.Closing, interner), closing.Closing, closing.Node, route: "", reported, [], interner);
-                    break;
-
-                case TypeAlias { AliasedType: { } aliased }:
-                    Nested(context, closing.Closing.Apply(aliased, interner), closing.Node, route: "", reported, [], interner);
-                    break;
+                yield return new Violation(closed, slot.Name, container.Discipline, held, reason + route);
             }
         }
     }
 
-    private static Dictionary<TypeParameter, MistType> Owners(IReadOnlyList<MistType> types)
+    private static bool MatchesConstruction(ConstructedType earlier, ConstructedType later, Func<IMistType, IMistType, bool> sameType)
     {
-        var owners = new Dictionary<TypeParameter, MistType>(ReferenceEqualityComparer.Instance);
-
-        foreach(var type in types)
-        {
-            var parameters = type switch
+        return ReferenceEquals(earlier.Definition, later.Definition)
+            && earlier.TypeArguments.Count == later.TypeArguments.Count
+            && earlier.TypeArguments.Zip(later.TypeArguments).All(pair => RepeatsArgument(pair.First, pair.Second, sameType))
+            && (earlier.Enclosing, later.Enclosing) switch
             {
-                ConcreteType concrete => concrete.TypeParametersList,
-                TypeAlias alias => alias.TypeParametersList,
-                _ => [],
+                (null, null) => true,
+                ({ } first, { } second) => MatchesConstruction(first, second, sameType),
+                _ => false,
             };
-
-            foreach(var parameter in parameters)
-            {
-                owners[parameter] = type;
-            }
-        }
-
-        return owners;
     }
 
-    private static void Judge(
-        AnalysisContext context, IMistType closed, TypeSubstitution closing, Storm.Runtime.SyntaxNode node, string route,
-        HashSet<string> reported, HashSet<IMistType> visited, TypeInterner interner)
+    internal static bool RepeatsArgument(IMistType earlier, IMistType later, Func<IMistType, IMistType, bool>? sameType = null)
     {
-        if((closed as ConstructedType)?.Definition is not ConcreteType container)
-        {
-            return;
-        }
+        return Embeds(earlier, later, sameType ?? ContextKeys.Same) && Observations(earlier).ToHashSet().SetEquals(Observations(later));
+    }
 
-        foreach(var field in container.FieldsList.Where(field => !field.Modifiers.IsStatic))
+    private static IEnumerable<(string Head, SubstructuralDiscipline Discipline, bool UndroppedTuple)> Observations(IMistType type)
+    {
+        var head = type switch
         {
-            switch(field.Type)
+            ConstructedType construction => construction.Definition.FullyQualifiedName,
+            RefinedType refined => refined.Declaration.FullyQualifiedName,
+            UnionType or ITupleType or FunctionType or LiftedType { Value: TypePackValue } => type.GetType().Name,
+            _ => type.FullyQualifiedName,
+        };
+
+        yield return (head, OwnedTypes.DisciplineOf(type), OwnedTypes.UndroppedTuple(type));
+        foreach(var child in Children(type))
+        {
+            foreach(var observation in Observations(child))
             {
-                case TypeParameter parameter when container.TypeParametersList.Contains(parameter) && DisciplineAnalyzer.Constrained(parameter) is null:
-                    var argument = closing.Apply(parameter, interner);
-                    var held = argument is TypeParameter forwarded
-                        ? DisciplineAnalyzer.Constrained(forwarded) ?? SubstructuralDiscipline.None
-                        : OwnershipAnalyzer.Substructural(argument);
-
-                    if(DisciplineAnalyzer.Reason(OwnershipAnalyzer.Substructural(closed), held) is { } reason && reported.Add($"{closed.FullyQualifiedName}.{field.Name}"))
-                    {
-                        context.Report(
-                            ProgramAnalysisDiagnostics.FieldDisciplineContainment, node, [],
-                            new EnumValue(DisciplineAnalyzer.Capitalised(container.Discipline)), DiagnosticSnapshot.Type(closed), new EnumValue(DisciplineAnalyzer.Display(held)), new NameValue(field.Name), new NameValue(reason + route));
-                    }
-
-                    break;
-
-                case ConstructedType through when Mentions(through, container.TypeParametersList):
-                    Nested(context, closing.Apply(through, interner), node, $"{route}, reached from '{TypeDisplay.Mist(closed)}' through field '{field.Name}'", reported, visited, interner);
-                    break;
+                yield return observation;
             }
         }
     }
 
-    private static void Nested(
-        AnalysisContext context, IMistType closed, Storm.Runtime.SyntaxNode node, string route,
-        HashSet<string> reported, HashSet<IMistType> visited, TypeInterner interner)
+    private static bool Embeds(IMistType earlier, IMistType later, Func<IMistType, IMistType, bool> sameType)
     {
-        if(closed is ConstructedType construction && visited.Count < Depth && visited.Add(construction))
+        if(sameType(earlier, later))
         {
-            Judge(context, construction, TypeSubstitution.ForReceiver(construction), node, route, reported, visited, interner);
+            return true;
         }
+
+        var sameTop = OwnedTypes.DisciplineOf(earlier) == OwnedTypes.DisciplineOf(later)
+            && OwnedTypes.UndroppedTuple(earlier) == OwnedTypes.UndroppedTuple(later);
+        if(sameTop && earlier is UnionType firstUnion && later is UnionType secondUnion)
+        {
+            return firstUnion.Constituents.All(part => secondUnion.Constituents.Any(candidate => Embeds(part, candidate, sameType)))
+                && secondUnion.Constituents.All(part => firstUnion.Constituents.Any(candidate => Embeds(candidate, part, sameType)));
+        }
+
+        var matches = sameTop && (earlier, later) switch
+        {
+            (ConstructedType first, ConstructedType second) => MatchesConstruction(first, second, sameType),
+            (ITupleType first, ITupleType second) => EmbedsSequence(first.ElementTypes, second.ElementTypes, sameType),
+            (LiftedType { Value: TypePackValue first }, LiftedType { Value: TypePackValue second }) => EmbedsSequence(first.Elements, second.Elements, sameType),
+            (FunctionType first, FunctionType second) => first.IsPure == second.IsPure && Embeds(first.ReturnType, second.ReturnType, sameType)
+                && EmbedsSequence(first.ParameterTypes, second.ParameterTypes, sameType),
+            _ => false,
+        };
+
+        return matches || Children(later).Any(part => Embeds(earlier, part, sameType));
     }
 
-    private static IMistType Closed(ConcreteType container, TypeSubstitution closing, TypeInterner interner)
-    {
-        return interner.GetOrCreateConstructedType(container, container.TypeParametersList.ConvertAll(parameter => closing.Apply(parameter, interner)));
-    }
-
-    private static bool Mentions(IMistType type, IReadOnlyList<TypeParameter> parameters)
+    internal static IEnumerable<IMistType> Children(IMistType type)
     {
         return type switch
         {
-            TypeParameter parameter => parameters.Contains(parameter),
-            ConstructedType constructed => constructed.TypeArguments.Any(argument => Mentions(argument, parameters))
-                || (constructed.Enclosing is { } enclosing && Mentions(enclosing, parameters)),
-            _ => false,
+            ConstructedType { Enclosing: { } enclosing } constructed => constructed.TypeArguments.Append(enclosing),
+            ConstructedType constructed => constructed.TypeArguments,
+            LiftedType { Value: TypePackValue pack } => pack.Elements,
+            _ => Declarations.Parts(type),
         };
     }
+
+    private static bool EmbedsSequence(IReadOnlyList<IMistType> earlier, IReadOnlyList<IMistType> later, Func<IMistType, IMistType, bool> sameType)
+    {
+        var index = 0;
+        foreach(var part in later)
+        {
+            if(index < earlier.Count && Embeds(earlier[index], part, sameType))
+            {
+                index++;
+            }
+        }
+
+        return index == earlier.Count;
+    }
+
+    private static bool NeedsClosingCheck(IMistType openType, SubstructuralDiscipline container)
+    {
+        return openType switch
+        {
+            TypeParameter parameter => DisciplineAnalyzer.Constrained(parameter) is null,
+            _ => DisciplineAnalyzer.Reason(container, OwnedTypes.DisciplineOf(openType), OwnedTypes.UndroppedTuple(openType)) is null,
+        };
+    }
+
+    internal sealed record Violation(ConstructedType Container, string Slot, SubstructuralDiscipline Declared, SubstructuralDiscipline Held, string Reason);
 }

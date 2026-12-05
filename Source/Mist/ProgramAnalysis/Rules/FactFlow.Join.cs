@@ -22,7 +22,7 @@ internal sealed partial class FactFlow
 
         var joined = Nothing with
         {
-            Unseen = unseenWrites,
+            Unseen = holders.Unseen,
             PatternSources = left.PatternSources,
             Kept = Kept(left.Kept, right.Kept),
             StableHolders = left.StableHolders.Intersect(right.StableHolders),

@@ -4,23 +4,13 @@ using Mist.Driver.Contracts;
 
 namespace Mist.CLI.Args;
 
-/// <summary>
-/// Error produced during CLI argument parsing.
-/// </summary>
 public sealed record CliParseError(MistDiagnostic Descriptor, ImmutableArray<SlotValue> Arguments)
 {
     public string Message => DiagnosticRenderer.Render(Descriptor, Arguments);
 }
 
-/// <summary>
-/// Result of CLI argument parsing.
-/// </summary>
 public sealed record CliParseResult(CliArguments? Arguments, IReadOnlyList<CliParseError> Errors, DiagnosticControls? Diagnostics = null, string? DiagnosticError = null);
 
-/// <summary>
-/// Hand-rolled argument parser for the Mist CLI.
-/// Parses: <c>mist &lt;build|run|test|steering|inspect|restore&gt; [project-folder] [--backend &lt;id&gt;] [--output &lt;dir&gt;] [--bin &lt;dir&gt;] [--mode &lt;compile|lex&gt;] [--quiet] [--verbose]</c>
-/// </summary>
 public static class CliArgumentParser
 {
     public static CliParseResult Parse(string[] args)
@@ -58,58 +48,38 @@ public static class CliArgumentParser
 
             if(arg == "--backend")
             {
-                if(i + 1 >= args.Length)
+                if(TryConsumeRequiredValue(args, ref i, errors, out var value))
                 {
-                    errors.Add(new CliParseError(CommandDiagnostics.MissingFlagValue, [new NameValue("--backend")]));
-                }
-                else
-                {
-                    i++;
-                    backendId = args[i];
+                    backendId = value;
                 }
             }
             else if(arg == "--output")
             {
-                if(i + 1 >= args.Length)
+                if(TryConsumeRequiredValue(args, ref i, errors, out var value))
                 {
-                    errors.Add(new CliParseError(CommandDiagnostics.MissingFlagValue, [new NameValue("--output")]));
-                }
-                else
-                {
-                    i++;
-                    outputDirectory = args[i];
+                    outputDirectory = value;
                 }
             }
             else if(arg == "--bin")
             {
-                if(i + 1 >= args.Length)
+                if(TryConsumeRequiredValue(args, ref i, errors, out var value))
                 {
-                    errors.Add(new CliParseError(CommandDiagnostics.MissingFlagValue, [new NameValue("--bin")]));
-                }
-                else
-                {
-                    i++;
-                    binDirectory = args[i];
+                    binDirectory = value;
                 }
             }
             else if(arg == "--mode")
             {
-                if(i + 1 >= args.Length)
+                if(TryConsumeRequiredValue(args, ref i, errors, out var value))
                 {
-                    errors.Add(new CliParseError(CommandDiagnostics.MissingFlagValue, [new NameValue("--mode")]));
-                }
-                else
-                {
-                    i++;
-                    mode = args[i].ToLowerInvariant() switch
+                    mode = value.ToLowerInvariant() switch
                     {
                         "compile" => CompilerMode.Compile,
                         "lex" => CompilerMode.Lex,
                         _ => CompilerMode.Compile,
                     };
-                    if(args[i].ToLowerInvariant() is not ("compile" or "lex"))
+                    if(value.ToLowerInvariant() is not ("compile" or "lex"))
                     {
-                        errors.Add(new CliParseError(CommandDiagnostics.UnknownMode, [new NameValue(args[i])]));
+                        errors.Add(new CliParseError(CommandDiagnostics.UnknownMode, [new NameValue(value)]));
                     }
                 }
             }
@@ -123,30 +93,20 @@ public static class CliArgumentParser
             }
             else if(arg == "--pipeline")
             {
-                if(i + 1 >= args.Length)
+                if(TryConsumeRequiredValue(args, ref i, errors, out var value))
                 {
-                    errors.Add(new CliParseError(CommandDiagnostics.MissingFlagValue, [new NameValue("--pipeline")]));
-                }
-                else
-                {
-                    i++;
-                    pipeline = args[i].ToLowerInvariant();
+                    pipeline = value.ToLowerInvariant();
                     if(pipeline is not "standard")
                     {
-                        errors.Add(new CliParseError(CommandDiagnostics.UnknownPipeline, [new NameValue(args[i])]));
+                        errors.Add(new CliParseError(CommandDiagnostics.UnknownPipeline, [new NameValue(value)]));
                     }
                 }
             }
             else if(arg == "--platform")
             {
-                if(i + 1 >= args.Length)
+                if(TryConsumeRequiredValue(args, ref i, errors, out var value))
                 {
-                    errors.Add(new CliParseError(CommandDiagnostics.MissingFlagValue, [new NameValue("--platform")]));
-                }
-                else
-                {
-                    i++;
-                    platform = args[i].ToLowerInvariant() switch
+                    platform = value.ToLowerInvariant() switch
                     {
                         "windows" => TargetPlatform.Windows,
                         "linux" => TargetPlatform.Linux,
@@ -155,7 +115,7 @@ public static class CliArgumentParser
                     };
                     if(platform is null)
                     {
-                        errors.Add(new CliParseError(CommandDiagnostics.UnknownPlatform, [new NameValue(args[i])]));
+                        errors.Add(new CliParseError(CommandDiagnostics.UnknownPlatform, [new NameValue(value)]));
                     }
                 }
             }
@@ -181,15 +141,11 @@ public static class CliArgumentParser
             }
         }
 
-        // --verbose and --quiet are mutually exclusive
         if(verbose && quiet)
         {
             errors.Add(new CliParseError(CommandDiagnostics.ConflictingVerbosity, []));
         }
 
-        // Detect command verb from the first positional argument.
-        // If no positional arguments exist and no flags were provided,
-        // the command stays None (triggers help output).
         var command = CliCommand.None;
         string? inspectTypeName = null;
 
@@ -213,7 +169,6 @@ public static class CliArgumentParser
             command = CliCommand.Inspect;
             positionalArgs.RemoveAt(0);
 
-            // Capture the next positional argument as the type name
             if(positionalArgs.Count > 0)
             {
                 inspectTypeName = positionalArgs[0];
@@ -236,26 +191,21 @@ public static class CliArgumentParser
             positionalArgs.RemoveAt(0);
         }
 
-        // Validate run + lex mode combination
         if(command == CliCommand.Run && mode == CompilerMode.Lex)
         {
             errors.Add(new CliParseError(CommandDiagnostics.LexCommandIncompatible, [new EnumValue("run")]));
         }
 
-        // Validate test + lex mode combination
         if(command == CliCommand.Test && mode == CompilerMode.Lex)
         {
             errors.Add(new CliParseError(CommandDiagnostics.LexCommandIncompatible, [new EnumValue("test")]));
         }
 
-        // If no explicit command verb was given but there are positional args
-        // (a project folder path), treat it as an implicit `build` command.
         if(command == CliCommand.None && positionalArgs.Count > 0)
         {
             command = CliCommand.Build;
         }
 
-        // Version command needs no project folder or further validation.
         if(command == CliCommand.Version)
         {
             if(errors.Count > 0)
@@ -268,7 +218,6 @@ public static class CliArgumentParser
                 errors);
         }
 
-        // None command (bare `mist` with no args) needs no project folder.
         if(command == CliCommand.None)
         {
             if(errors.Count > 0)
@@ -281,7 +230,6 @@ public static class CliArgumentParser
                 errors);
         }
 
-        // Validate positional arguments
         string? projectFolder = null;
 
         if(positionalArgs.Count > 1)
@@ -315,7 +263,6 @@ public static class CliArgumentParser
             return new CliParseResult(null, errors);
         }
 
-        // Resolve default directories
         if(string.IsNullOrEmpty(outputDirectory))
         {
             outputDirectory = Path.Combine(projectFolder!, "out");
@@ -329,5 +276,18 @@ public static class CliArgumentParser
         return new CliParseResult(
             new CliArguments(projectFolder!, Command: command, backendId, outputDirectory, binDirectory, mode, quiet, verbose, inspectTypeName, pipeline, platform, runtimeIdentifier),
             errors);
+    }
+
+    private static bool TryConsumeRequiredValue(string[] args, ref int index, List<CliParseError> errors, out string value)
+    {
+        if(index + 1 >= args.Length)
+        {
+            errors.Add(new CliParseError(CommandDiagnostics.MissingFlagValue, [new NameValue(args[index])]));
+            value = "";
+            return false;
+        }
+
+        value = args[++index];
+        return true;
     }
 }

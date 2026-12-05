@@ -31,6 +31,13 @@ internal static class StructStamp
             : Build(closed, diagnostics);
     }
 
+    public static bool Stamps(IMistType element)
+    {
+        var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(element));
+
+        return (closed is TypeParameter parameter && ClosingWitnesses.IsWitnessed(parameter)) || Needed(closed);
+    }
+
     private static bool HoldsWitnessed(IMistType type, HashSet<IMistType> seen)
     {
         if(!seen.Add(type))

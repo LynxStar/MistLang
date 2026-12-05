@@ -1,4 +1,5 @@
-using Mist.ProgramAnalysis.Rules;
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -19,7 +20,7 @@ public sealed class InstalledConversionTests
             var cases = new TheoryData<string, string>();
             foreach(var conversion in new[] { "as", "cast", "implicit" })
             {
-                foreach(var action in new[] { "plain", "binding", "drop", "return" })
+                foreach(var action in new[] { "argument", "binding", "drop", "return" })
                 {
                     cases.Add(conversion, action);
                 }
@@ -35,17 +36,17 @@ public sealed class InstalledConversionTests
     {
         var r = f.Local("r");
         var value = Converted(Ref(r), conversion);
-        var consume = new Method("Consume", f.Void, [Owned("value", f.Token, OwnershipKind.Unrestricted)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var consume = new Method("Consume", f.Void, [Owned("value", f.Token)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
         Statement consuming = action switch
         {
-            "plain" => Run(f.Call(consume, value)),
-            "binding" => Declare(f.Local("alias"), value),
+            "argument" => Run(f.Call(consume, value)),
+            "binding" => Declare(f.Local("alias", ownership: OwnershipKind.Owned), value),
             "drop" => Run(DropOf(value)),
             _ => Return(value),
         };
         var body = HandBuiltModel.Block(Declare(r, f.New(1)), With(Ref(r), HandBuiltModel.Block(consuming)));
 
-        Assert.Equal("MIST0479", Assert.Single(f.Model.Analyze(new OwnershipAnalyzer(), body)).Number.Value);
+        Assert.Equal("MIST0479", Assert.Single(f.AnalyzeMoves(body, f.Token)).Number.Value);
     }
 
     [Theory]
@@ -56,9 +57,9 @@ public sealed class InstalledConversionTests
     {
         var r = f.Local("r");
         var body = HandBuiltModel.Block(Declare(r, f.New(1)),
-            With(Converted(Ref(r), conversion), HandBuiltModel.Block(Run(Drop(r)))), Run(Ref(r)));
+            With(Converted(Ref(r), conversion), HandBuiltModel.Block(Run(Drop(r)))), Run(Drop(r)));
 
-        var diagnostics = f.Model.Analyze(new OwnershipAnalyzer(), body);
+        var diagnostics = f.AnalyzeMoves(body, f.Token);
 
         Assert.Equal(["MIST0479", "MIST0227"], diagnostics.Select(diagnostic => diagnostic.Number.Value));
     }
@@ -72,11 +73,14 @@ public sealed class InstalledConversionTests
         var r = f.Local("r");
         var lease = f.Local("lease", ownership: OwnershipKind.Frozen);
         var inspect = new Method("Inspect", f.Void, [Owned("value", f.Token, OwnershipKind.Frozen)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
-        var body = HandBuiltModel.Block(Declare(r, f.New(1)), With(Ref(r), HandBuiltModel.Block(
-            Declare(lease, Converted(Ref(r), conversion)),
-            With(Converted(Ref(lease), conversion), HandBuiltModel.Block(Run(f.Call(inspect, Converted(Ref(lease), conversion))))))));
+        var nested = With(Converted(Ref(lease), conversion), HandBuiltModel.Block(Run(f.Call(inspect, Converted(Ref(lease), conversion)))));
+        var outer = With(Ref(r), HandBuiltModel.Block(Declare(lease, Converted(Ref(r), conversion)), nested));
+        var body = HandBuiltModel.Block(Declare(r, f.New(1)), outer);
 
-        Assert.Empty(f.Model.Analyze(new OwnershipAnalyzer(), body));
-        Assert.Empty(f.Model.Analyze(new TierAnalyzer(), body));
+        var results = OwnershipResults.Of(f.Model.Context(new OwnershipCheckAnalyzer(), new DiagnosticBag(), body, [f.Token, f.Sink]));
+
+        Assert.Equal(true, results.Takes(outer));
+        Assert.Equal(false, results.Takes(nested));
+        Assert.Empty(f.AnalyzeMoves(body, f.Token));
     }
 }

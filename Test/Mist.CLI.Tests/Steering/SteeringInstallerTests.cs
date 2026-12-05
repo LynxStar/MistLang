@@ -1,12 +1,8 @@
 using Mist.CLI.Steering;
+using Mist.Common.Diagnostics;
 
 namespace Mist.CLI.Tests.Steering;
 
-/// <summary>
-/// Tests for <see cref="SteeringInstaller"/>. Each test builds an isolated temp
-/// "source" directory (the bundled set) and an isolated temp "project" directory,
-/// then exercises <see cref="SteeringInstaller.InstallFrom"/> against them.
-/// </summary>
 [Trait("Tier", "3")]
 public sealed class SteeringInstallerTests : IDisposable
 {
@@ -40,21 +36,17 @@ public sealed class SteeringInstallerTests : IDisposable
 
     private string ClaudeMd => Path.Combine(projectFolder, "CLAUDE.md");
 
-    /// <summary>Writes a bundled (managed) steering file with the sentinel marker embedded.</summary>
     private void WriteBundled(string fileName, string body = "content")
     {
         var text = $"<!-- {SteeringInstaller.ManagedMarker} -->\n{body}\n";
         File.WriteAllText(Path.Combine(sourceRoot, fileName), text);
     }
 
-    /// <summary>Writes a file directly into the project's steering directory.</summary>
     private void WriteExisting(string fileName, string text)
     {
         _ = Directory.CreateDirectory(SteeringDir);
         File.WriteAllText(Path.Combine(SteeringDir, fileName), text);
     }
-
-    // ── Fresh install ────────────────────────────────────────────────────────
 
     [Fact]
     public void InstallFrom_FreshProject_CreatesDirectoryAndCopiesFiles()
@@ -88,8 +80,6 @@ public sealed class SteeringInstallerTests : IDisposable
         Assert.Contains("the language reference body", installed, StringComparison.Ordinal);
     }
 
-    // ── Idempotency ────────────────────────────────────────────────────────
-
     [Fact]
     public void InstallFrom_RunTwice_IsIdempotent()
     {
@@ -107,12 +97,9 @@ public sealed class SteeringInstallerTests : IDisposable
         Assert.Equal(2, second.Installed.Count);
         Assert.Empty(second.SkippedUserFiles);
 
-        // The directory contains exactly the bundled set — no duplicates, no leftovers.
         var present = Directory.GetFiles(SteeringDir, "*.md").Select(p => Path.GetFileName(p)!).OrderBy(n => n).ToArray();
         Assert.Equal(["mist-language.md", "mist-ownership.md"], present);
     }
-
-    // ── User-file safety ─────────────────────────────────────────────────────
 
     [Fact]
     public void InstallFrom_LeavesUserFilesUntouched()
@@ -144,12 +131,68 @@ public sealed class SteeringInstallerTests : IDisposable
         Assert.True(File.Exists(Path.Combine(SteeringDir, "notes.md")));
     }
 
-    // ── Cross-version cleanup ─────────────────────────────────────────────────
+    [Fact]
+    public void InstallFrom_UnmarkedUserFileWithBundledName_IsLeftUntouched()
+    {
+        const string userText = "# My own notes\nuser content, no marker\n";
+        WriteBundled("mist-example.md", body: "bundled body");
+        WriteBundled("mist-language.md");
+        WriteExisting("mist-example.md", userText);
+
+        var result = SteeringInstaller.InstallFrom(projectFolder, sourceRoot);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(userText, File.ReadAllText(Path.Combine(SteeringDir, "mist-example.md")));
+        Assert.Empty(result.Removed);
+        var skipped = Assert.Single(result.SkippedUserFiles);
+        Assert.Equal("mist-example.md", Path.GetFileName(skipped));
+        var installed = Assert.Single(result.Installed);
+        Assert.Equal("mist-language.md", Path.GetFileName(installed));
+        Assert.True(File.Exists(Path.Combine(SteeringDir, "mist-language.md")));
+    }
+
+    [Fact]
+    public void InstallFrom_UnmarkedUserFileWithBundledName_SurvivesRepeatedRuns()
+    {
+        const string userText = "my version of the example";
+        WriteBundled("mist-example.md");
+        WriteBundled("mist-language.md");
+        WriteExisting("mist-example.md", userText);
+
+        var first = SteeringInstaller.InstallFrom(projectFolder, sourceRoot);
+        var second = SteeringInstaller.InstallFrom(projectFolder, sourceRoot);
+
+        Assert.True(first.Succeeded);
+        Assert.True(second.Succeeded);
+        Assert.Equal(userText, File.ReadAllText(Path.Combine(SteeringDir, "mist-example.md")));
+        Assert.Equal("mist-language.md", Path.GetFileName(Assert.Single(second.Removed)));
+        Assert.Equal("mist-language.md", Path.GetFileName(Assert.Single(second.Installed)));
+        Assert.Equal("mist-example.md", Path.GetFileName(Assert.Single(second.SkippedUserFiles)));
+    }
+
+    [Fact]
+    public void InstallFrom_NameClash_StillRefreshesManagedFilesAndKeepsOtherUserFiles()
+    {
+        WriteExisting("mist-example.md", "user example");
+        WriteExisting("mist-language.md", $"<!-- {SteeringInstaller.ManagedMarker} -->\nstale body\n");
+        WriteExisting("my-rules.md", "user rules");
+        WriteBundled("mist-example.md", body: "bundled example");
+        WriteBundled("mist-language.md", body: "fresh body");
+
+        var result = SteeringInstaller.InstallFrom(projectFolder, sourceRoot);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal("user example", File.ReadAllText(Path.Combine(SteeringDir, "mist-example.md")));
+        Assert.Equal("user rules", File.ReadAllText(Path.Combine(SteeringDir, "my-rules.md")));
+        Assert.Equal(File.ReadAllText(Path.Combine(sourceRoot, "mist-language.md")), File.ReadAllText(Path.Combine(SteeringDir, "mist-language.md")));
+        Assert.Equal("mist-language.md", Path.GetFileName(Assert.Single(result.Removed)));
+        Assert.Equal("mist-language.md", Path.GetFileName(Assert.Single(result.Installed)));
+        Assert.Equal(["mist-example.md", "my-rules.md"], result.SkippedUserFiles.Select(p => Path.GetFileName(p)!).OrderBy(n => n, StringComparer.Ordinal).ToArray());
+    }
 
     [Fact]
     public void InstallFrom_RemovesStaleManagedFileNoLongerBundled()
     {
-        // A managed file from a previous version that the current bundle no longer ships.
         WriteExisting("mist-old-removed.md", $"<!-- {SteeringInstaller.ManagedMarker} -->\nold\n");
         WriteBundled("mist-language.md");
 
@@ -164,7 +207,6 @@ public sealed class SteeringInstallerTests : IDisposable
     [Fact]
     public void InstallFrom_OverwritesExistingManagedFileWithNewContent()
     {
-        // An out-of-date managed copy of a file that is still bundled.
         WriteExisting("mist-language.md", $"<!-- {SteeringInstaller.ManagedMarker} -->\nstale body\n");
         WriteBundled("mist-language.md", body: "fresh body");
 
@@ -192,13 +234,9 @@ public sealed class SteeringInstallerTests : IDisposable
         var present = Directory.GetFiles(SteeringDir, "*.md").Select(p => Path.GetFileName(p)!).OrderBy(n => n).ToArray();
         Assert.Equal(["mist-advanced-features.md", "mist-language.md", "my-rules.md"], present);
 
-        // User file preserved with its original content.
         Assert.Equal("user content", File.ReadAllText(Path.Combine(SteeringDir, "my-rules.md")));
-        // Stale managed file gone.
         Assert.False(File.Exists(Path.Combine(SteeringDir, "mist-old-removed.md")));
     }
-
-    // ── Failure cases ────────────────────────────────────────────────────────
 
     [Fact]
     public void InstallFrom_MissingSourceRoot_ReturnsFailure()
@@ -216,7 +254,7 @@ public sealed class SteeringInstallerTests : IDisposable
     [Fact]
     public void InstallFrom_EmptySourceRoot_ReturnsFailure()
     {
-        // _sourceRoot exists but contains no mist-*.md files.
+        // The constructor leaves sourceRoot holding only the block template, no mist-*.md file.
         var result = SteeringInstaller.InstallFrom(projectFolder, sourceRoot);
 
         Assert.False(result.Succeeded);
@@ -233,7 +271,6 @@ public sealed class SteeringInstallerTests : IDisposable
         var result = SteeringInstaller.InstallFrom(projectFolder, missing);
 
         Assert.False(result.Succeeded);
-        // The user's file must survive a failed run (failure occurs before any deletion).
         Assert.True(File.Exists(Path.Combine(SteeringDir, "my-rules.md")));
     }
 
@@ -340,5 +377,57 @@ public sealed class SteeringInstallerTests : IDisposable
         Assert.False(File.Exists(Path.Combine(kiro, "mist-language.md")));
         Assert.Equal("user content", File.ReadAllText(Path.Combine(kiro, "my-rules.md")));
         Assert.Empty(result.SkippedUserFiles);
+    }
+
+    [Fact]
+    public void InstallFrom_FileWhereReferenceDirectoryBelongs_RefusesBeforeWritingInstructions()
+    {
+        WriteBundled("mist-language.md");
+        _ = Directory.CreateDirectory(Path.Combine(projectFolder, ".mist"));
+        File.WriteAllText(SteeringDir, "not a directory");
+
+        var result = SteeringInstaller.InstallFrom(projectFolder, sourceRoot);
+
+        Assert.False(result.Succeeded);
+        var failure = result.FailureDiagnostic!.Value.Occurrence;
+        Assert.Same(CommandDiagnostics.SteeringDirectoryCreateFailed, failure.Descriptor);
+        Assert.Equal(new FileOnly(SteeringDir), failure.Location);
+        Assert.Equal(new PathValue(SteeringDir), failure.Arguments[0]);
+        Assert.Equal("not a directory", File.ReadAllText(SteeringDir));
+        Assert.False(File.Exists(AgentsMd));
+    }
+
+    [Fact]
+    public void InstallFrom_DirectoryAtBundledDestination_RefusesBeforeWritingInstructions()
+    {
+        WriteBundled("mist-language.md");
+        var destination = Path.Combine(SteeringDir, "mist-language.md");
+        _ = Directory.CreateDirectory(destination);
+
+        var result = SteeringInstaller.InstallFrom(projectFolder, sourceRoot);
+
+        Assert.False(result.Succeeded);
+        var failure = result.FailureDiagnostic!.Value.Occurrence;
+        Assert.Same(CommandDiagnostics.SteeringFileInstallFailed, failure.Descriptor);
+        Assert.Equal(new FileOnly(destination), failure.Location);
+        Assert.Equal(new NameValue("mist-language.md"), failure.Arguments[0]);
+        Assert.True(Directory.Exists(destination));
+        Assert.False(File.Exists(AgentsMd));
+    }
+
+    [Fact]
+    public void InstallFrom_DirectoryAtAgentsMd_RefusesTheInstructionWrite()
+    {
+        WriteBundled("mist-language.md");
+        _ = Directory.CreateDirectory(AgentsMd);
+
+        var result = SteeringInstaller.InstallFrom(projectFolder, sourceRoot);
+
+        Assert.False(result.Succeeded);
+        var failure = result.FailureDiagnostic!.Value.Occurrence;
+        Assert.Same(CommandDiagnostics.SteeringInstructionsWriteFailed, failure.Descriptor);
+        Assert.Equal(new FileOnly(AgentsMd), failure.Location);
+        Assert.Equal(new PathValue(AgentsMd), failure.Arguments[0]);
+        Assert.True(Directory.Exists(AgentsMd));
     }
 }

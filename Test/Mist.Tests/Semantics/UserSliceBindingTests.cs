@@ -102,7 +102,7 @@ public sealed class UserSliceBindingTests
         var ranged = DeclareIndexer(both, f.Range, f.String);
 
         var sliced = Assert.IsType<IndexExpression>(f.Slice(both));
-        var counted = Indexability.CountedSliceOf(both, HandBuiltModel.Node(), f.Fragments.Builder);
+        var counted = Indexability.CountedSliceOf(both, Indexability.Count(both)!.Property, HandBuiltModel.Node(), f.Fragments.Scope, f.Fragments.Builder);
 
         Assert.Same(ranged, sliced.Indexer);
         Assert.Equal((f.String, new CountedSlice(length, ranged, null)), counted);
@@ -182,6 +182,23 @@ public sealed class UserSliceBindingTests
         Assert.Empty(f.Errors());
         Assert.Null(bound.Slice);
         Assert.False(bound.IsFailed);
+    }
+
+    [Fact]
+    public void AListPatternSliceOfAnUncountedReceiverIsRefused_ThoughItHasASlice()
+    {
+        var f = new Fixture();
+        var rows = f.Type("Rows");
+        _ = DeclareIndexer(rows, f.Int32, f.Int32);
+        _ = DeclareSlice(rows, f.String, f.Int32, f.Int32);
+
+        var bound = f.Match(rows, Patterns.Element(Patterns.Var("first")), Patterns.Slice(Patterns.Var("rest")));
+
+        Assert.Equal(["MIST0355", NotSliceable], f.Errors().Select(diagnostic => diagnostic.Number.Value));
+        Assert.StartsWith("'Rows' cannot be sliced by a range.", f.Errors().Last().Message, StringComparison.Ordinal);
+        Assert.True(bound.IsFailed);
+        Assert.Null(bound.Slice);
+        Assert.True(f.Fragments.Scope.Locals["rest"].IsFailed);
     }
 
     [Theory]

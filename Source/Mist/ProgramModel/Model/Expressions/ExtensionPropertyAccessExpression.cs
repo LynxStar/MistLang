@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Storm.Runtime;
@@ -28,6 +29,10 @@ internal sealed class ExtensionPropertyAccessExpression(
     public Expression Receiver { get; } = receiver;
 
     public Property Property { get; } = property;
+
+    public ExtensionBlock? Block { get; init; }
+
+    public TypeSubstitution? BlockClosing { get; init; }
 
     /// <summary>
     /// The static class the block emitted as. Carried rather than derived, because the block that

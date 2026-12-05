@@ -51,7 +51,7 @@ public sealed class RefinementThroughValueFlowTests
     private static void Refused(IReadOnlyList<Diagnostic> diagnostics, string message)
     {
         var refused = Assert.Single(diagnostics);
-        Assert.Equal("MIST0486", refused.Number.Value);
+        Assert.Equal("MIST0626", refused.Number.Value);
         Assert.Contains(message, refused.Message, StringComparison.Ordinal);
     }
 
@@ -125,7 +125,7 @@ public sealed class RefinementThroughValueFlowTests
         };
 
         Assert.Empty(Analyze(declared, Load(result, slots.ArrayOf(own.Value), m)));
-        Refused(Analyze(declared, Load(result, slots.ArrayOf(own.Value), n)), "'n' and 'Ring<q.Capacity>.Capacity' are not proven identical (fails when n <= m - 1)");
+        Refused(Analyze(declared, Load(result, slots.ArrayOf(own.Value), n)), "'n' and 'q.Copy().Capacity' are not proven identical (fails when n <= m - 1)");
     }
 
     [Fact]

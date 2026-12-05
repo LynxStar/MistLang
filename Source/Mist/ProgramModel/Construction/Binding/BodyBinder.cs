@@ -35,7 +35,7 @@ internal static class BodyBinder
         foreach(var binding in method.ContextBindingsList)
         {
             bodyScope.DeclareLocal(
-                new LocalVariable(binding.Identifier, binding.ContextType) { IsContextBound = true },
+                new LocalVariable(binding.Identifier, binding.ContextType) { IsContextBound = true, IsClauseBound = true },
                 binding.Node ?? method.DeclarationNode ?? method.Body!.Node, context.Diagnostics,
                 (binding.Node as ContextWithClauseWithClauseNode)?.Name.Span);
         }
@@ -101,11 +101,13 @@ internal static class BodyBinder
         else
         {
             constructor.ChainArgumentsList.AddRange(OwnedProvenance.AtParameters(
-                ImplicitConversions.AtParameters(arguments, choice.Selected, parameterTypes, interner), choice.Selected?.ParametersList));
+                context.ProgramModel.Clones,
+                ImplicitConversions.AtParameters(arguments, choice.Selected, parameterTypes, interner, (scope, context)), choice.Selected?.ParametersList));
         }
 
         constructor.ChainedConstructor = choice.Selected;
         constructor.ChainParameterTypes = parameterTypes;
+        constructor.ChainWrittenRef = ArgumentBinder.RefFlags(argumentList);
     }
 
     /// <summary>
@@ -127,7 +129,7 @@ internal static class BodyBinder
             return parked;
         }
 
-        var scope = new BodyScope(new InitializerScope(typeScope));
+        var scope = new BodyScope(typeScope as InitializerScope ?? new InitializerScope(typeScope));
         var bindingCtx = new BindingContext(scope, returnType: null);
 
         using(bindingCtx.PushTargetType(memberType))
@@ -137,7 +139,7 @@ internal static class BodyBinder
             return ImplicitConversions.At(
                 NewtypeLiterals.Admit(ExpressionBinder.BindExpression(initializerNode, bindingCtx, context), memberType, interner)!,
                 memberType,
-                interner);
+                interner, (scope, context));
         }
     }
 
@@ -230,7 +232,7 @@ internal static class BodyBinder
             return ImplicitConversions.At(
                 NewtypeLiterals.Admit(ExpressionBinder.BindExpression(expressionNode, bindingCtx, context), targetType, interner)!,
                 targetType,
-                interner);
+                interner, (scope, context));
         }
     }
 
@@ -318,6 +320,7 @@ internal static class BodyBinder
             }
 
             statements.Add(StatementBinder.BindStatement(nodes[i], bindingCtx, context));
+            (bindingCtx.Scope as BodyScope)?.Settle();
         }
 
         return statements;

@@ -50,6 +50,14 @@ public sealed class RefStructPositionSiteTests
         Assert.Empty(model.Analyze(new RefStructPositionAnalyzer(), HandBuiltModel.Block()));
     }
 
+    [Fact]
+    public void AWrittenFunctionTypeOverARefStructIsLeftAlone()
+    {
+        model.Model.CompositeApplications.Record(CompositeKind.Function, [cursor, model.Type("String")], HandBuiltModel.Node(37));
+
+        Assert.Empty(model.Analyze(new RefStructPositionAnalyzer(), HandBuiltModel.Block()));
+    }
+
     [Theory]
     [InlineData("tuple", "MIST0249")]
     [InlineData("array", "MIST0249")]
@@ -64,6 +72,25 @@ public sealed class RefStructPositionSiteTests
     public void ALiteralTypedByItsTargetLeavesTheRefusalToTheWrittenTarget(string shape)
     {
         Assert.Empty(model.Analyze(new RefStructPositionAnalyzer(), new ExpressionStatement(Literal(shape, isTargetTyped: true))));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATupleLiteralsRecordedCompositeLeavesTheAnswerToTheLiteral(bool isTargetTyped)
+    {
+        var literal = Literal("tuple", isTargetTyped);
+        model.Model.CompositeApplications.Record(CompositeKind.Tuple, [cursor, model.Type("Int32")], literal.Node, fromLiteral: true);
+
+        var diagnostics = model.Analyze(new RefStructPositionAnalyzer(), new ExpressionStatement(literal));
+
+        if(isTargetTyped)
+        {
+            Assert.Empty(diagnostics);
+            return;
+        }
+
+        AssertSite(diagnostics, "MIST0249");
     }
 
     [Theory]

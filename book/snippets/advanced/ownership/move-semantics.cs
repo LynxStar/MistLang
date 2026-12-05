@@ -25,7 +25,7 @@ public class MoveDemo
         System.Console.WriteLine($"consumed={h.Describe()}");
     }
 
-    public static void Run()
+    public static void Main()
     {
         Snippet.Handle h1 = new Snippet.Handle(10);
         System.Console.WriteLine($"before move={h1.Describe()}");

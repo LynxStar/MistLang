@@ -105,7 +105,7 @@ public sealed class RefinementMeaningFlowTests
 
         var refused = Assert.Single(Analyze(declaredA, declaredC, blit(c)));
 
-        Assert.Equal("MIST0486", refused.Number.Value);
+        Assert.Equal("MIST0626", refused.Number.Value);
         Assert.Contains("'m' and 'a.Length' are not proven identical", refused.Message, StringComparison.Ordinal);
     }
 
@@ -118,7 +118,7 @@ public sealed class RefinementMeaningFlowTests
         var declared = new LocalDeclarationStatement(new LocalVariable("five", five), HandBuiltRefinements.Read(some));
 
         Assert.Empty(Analyze(HandBuiltRefinements.If(test, declared)));
-        Assert.Equal(["MIST0486"], Numbers(Analyze(HandBuiltRefinements.If(test), declared)));
+        Assert.Equal(["MIST0626"], Numbers(Analyze(HandBuiltRefinements.If(test), declared)));
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public sealed class RefinementMeaningFlowTests
         var isFifteen = slots.Refinements.Binary(HandBuiltRefinements.Read(n), BinaryOperatorKind.Equal, slots.Refinements.Literal(15L));
 
         Assert.Empty(Analyze(HandBuiltRefinements.If(test, RingOf(m, HandBuiltRefinements.Read(some), "other"))));
-        Assert.Equal(["MIST0486"], Numbers(Analyze(HandBuiltRefinements.If(test, HandBuiltRefinements.If(isFifteen, fifteen)))));
+        Assert.Equal(["MIST0626"], Numbers(Analyze(HandBuiltRefinements.If(test, HandBuiltRefinements.If(isFifteen, fifteen)))));
         Assert.Empty(Analyze(HandBuiltRefinements.If(isFifteen, HandBuiltRefinements.If(test, fifteen))));
     }
 
@@ -161,7 +161,7 @@ public sealed class RefinementMeaningFlowTests
 
         var refused = Assert.Single(Analyze(declared, load(n)));
 
-        Assert.Equal("MIST0486", refused.Number.Value);
+        Assert.Equal("MIST0626", refused.Number.Value);
         Assert.Contains("'n' and 'q.Capacity' are not proven identical", refused.Message, StringComparison.Ordinal);
     }
 }

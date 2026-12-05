@@ -20,7 +20,16 @@ internal abstract class ConcreteType : MemberType, IConcreteType
         TypeDeclarationNode? declarationNode)
         : base(name, namespaceName, parentScope, declaringType, declarationNode)
     {
+        InstanceInitializers = new InitializerScope(Scope);
+        StaticInitializers = new InitializerScope(Scope);
+        DefaultInitializers = new InitializerScope(Scope);
     }
+
+    internal InitializerScope InstanceInitializers { get; }
+
+    internal InitializerScope StaticInitializers { get; }
+
+    internal InitializerScope DefaultInitializers { get; }
 
     public bool IsSealed => Modifiers.IsSealed;
 
@@ -80,6 +89,14 @@ internal abstract class ConcreteType : MemberType, IConcreteType
     public IMistType? CloneSourceType { get; internal set; }
 
     public UnheldCopy? UnheldCopy { get; internal set; }
+
+    public Method? DerivedClone { get; internal set; }
+
+    public IMistType? DerivedCloneConformance { get; internal set; }
+
+    public Method? SynthesizedDrop { get; internal set; }
+
+    public bool DropsInSubclass { get; internal set; }
 
     public NewtypeDeclarationNode? NewtypeDeclaration { get; internal set; }
 

@@ -4,19 +4,23 @@ Mist provides deterministic cleanup through a unified `Drop()` method. Unlike la
 
 The three substructural modifiers are:
 
-| Modifier | Drop called... | Owned? | Can alias? | Can forget? |
+| Modifier | Cleanup guarantee | Owned? | Can use shared references? | Can forget? |
 |---|---|---|---|---|
-| `linear` | Exactly once at scope exit | Yes | No | No |
-| `relevant` | At least once at scope exit (idempotent) | No | Yes | No |
-| `affine` | At most once, only in `with` blocks | Yes | No | Yes (outside `with`) |
+| `linear` | Exactly once, by an explicit call or when its owner ends | Yes | No | No |
+| `relevant` | At least once. Each local calls `Drop()` at scope exit | No | Yes | No |
+| `affine` | At most once. Call `Drop()` explicitly or use `with` for automatic cleanup | Yes | No | Yes (outside `with`) |
 
-Types without a substructural modifier can still declare `Drop()` — it only fires inside `with` blocks (zero or more times).
+Types without a substructural modifier can still declare `Drop()`.
+Automatic cleanup for these types runs at the end of a `with` block.
 
-Linear and affine structs, including ref structs and constructed structs, follow the same single-holder moves as classes: initializing or assigning another local, passing an `owned` argument, calling a `with owned` receiver, storing into an owned field, returning, or calling `Drop()` consumes the source binding and makes later reads, writes, passes and member accesses errors; affine automatic drops remain confined to `with` blocks. Neither a linear nor an affine value can be an array element: an array has no discipline of its own and cannot promise its elements their drops.
+Linear and affine structs move just as classes do. Passing one to an
+`owned` parameter, moving it to a new local or calling its `Drop()` uses up
+the source. An array cannot hold a linear or affine value.
 
 ## Linear Types
 
-A `linear` type guarantees exactly-once cleanup. The compiler inserts a `Drop()` call at scope exit for every linear local that hasn't been moved or returned. This makes resource leaks structurally impossible.
+A `linear` type guarantees exactly-once cleanup. If a linear local still
+owns its value when the scope exits, Mist calls `Drop()`.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -31,11 +35,16 @@ A `linear` type guarantees exactly-once cleanup. The compiler inserts a `Drop()`
 {{#endtab }}
 {{#endtabs }}
 
-Linear types imply `owned` — they have single-holder move semantics. You cannot alias a linear value; assigning it to another variable is a move.
+A linear type is an [owned type](./ownership.md#owned-types). It has one
+owner. You can lend it with a parameter such as `borrowed`, or give it
+away to an `owned` parameter. A function that returns it writes `owned`
+on the result.
 
 ### Drop Elision
 
-The compiler is smart about when to insert `Drop()`. If a linear value is moved to a function parameter, into another local, or returned from the function, the caller's `Drop()` is elided — the new owner takes responsibility.
+When you give a linear value to another owner, that owner takes over its
+cleanup. In this example `Send` takes the connection, while `Upgrade`
+takes one and passes it back to the caller.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -82,13 +91,24 @@ Lease(3) released
 Lease(4) released
 ```
 
-When ownership is the same on every path, the emitted C# releases the local unconditionally in its `finally`, or not at all when the value is always handed on before anything can fail. When it differs between paths, a flag beside the local records whether it still owns its value: the flag is cleared at the exact point the value is handed on, set again once a fresh value has been assigned, and read by the `finally` before releasing. Because the release sits in a `finally`, an exception thrown while the value is owned still releases it. An exception from the initializer of a new value releases nothing, because no new value exists yet. A value passed as an argument belongs to the callee once the call starts, so a throw from inside the callee is the callee's to clean up. A throw from a later argument, or a call that never starts because its receiver is absent, leaves the value with the caller, which still releases it.
+Cleanup also runs when an exception leaves the scope. A value passed to
+a function belongs to that function once the call starts. If preparing a
+later argument throws before the call starts, the caller still owns the
+value and releases it.
 
 ### Parameters, Fields and Scopes
 
-Linear and affine method context bindings provide non-owning access: neither the binding nor its aliases may consume or return the installed instance, and reinstalling such access acquires no cleanup. A second owning installation of the same installed value is refused; use an explicit lease for a nested context. A callee taking an installed value must explicitly accept a borrowed, frozen or ref loan.
+A linear value passed to an `owned` parameter is released when the function
+exits, unless it has already been dropped or moved. A type's own `Drop()` releases the
+droppable fields it still holds, in declaration order. A `with` block
+holds the value it installs until the block ends. While installed, the
+value can be read or lent, and cannot be dropped, moved or replaced.
+See [Structured Context](./structured-context.md#method-with-clause).
 
-The same rule covers every other holder of a linear value. A parameter the caller handed over is released at the end of the function on the paths that did not drop, return or pass it on. A manual `Drop()` releases each droppable field its body did not drop or hand on, after the body and in declaration order, on exactly the paths where the field is still held. A `with` given a linear or affine local takes responsibility for the exact value it installed: it releases that value as the block ends, after the context is popped, and the local's own name does not release it again. Reinitializing the local inside the block gives it a fresh value with its own release, which the `with` leaves alone. While the value is installed it may be read and lent but not consumed — a `Drop()`, a move to an owned destination, an owned return of it, or the same through an alias of it, is refused where it is written. A `with` that declares its binding owns the value it binds the same way. A `for` initializer is released once the loop is left, by its condition, a `break` or a `return`. A pattern binding is a view of the value it matched, so passing it on passes on the matched local, and a tuple literal that is deconstructed hands each element to its target as a declaration would.
+A `for` initializer is released when its loop ends, including on a
+`break` or `return`. A pattern `x is T t` lends the matched value, and
+`x` keeps its cleanup. A pattern `x is owned T t` moves it to `t`, which
+takes over cleanup on that branch.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -139,9 +159,10 @@ After calling `Drop()`, the variable is consumed — any subsequent access is a 
 
 ## Relevant Types
 
-A relevant local keeps its lexical exit drop even after an explicit drop inside a `with` and the context's own exit drop.
-
-A `relevant` type guarantees at-least-once cleanup. Unlike linear types, relevant values are aliasable — you can have multiple references to the same object. `Drop()` fires at scope exit for every reference, so the implementation must be idempotent.
+A `relevant` type guarantees at-least-once cleanup. Multiple shared
+references can reach the same relevant object. Each relevant local calls
+`Drop()` at scope exit. An explicit call or cleanup from a `with` scope
+can call it again, so repeated calls must be safe.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -160,7 +181,9 @@ A `relevant` type guarantees at-least-once cleanup. Unlike linear types, relevan
 
 ## Affine Types
 
-An `affine` type allows at-most-once cleanup. `Drop()` only fires inside `with` blocks — outside a `with`, you can let an affine value fall out of scope without cleanup. This is useful for one-shot tokens where cleanup is optional.
+An `affine` type allows at-most-once cleanup. Calling `Drop()` uses up
+the value. A `with` block calls it automatically at exit. A local outside
+`with` can fall out of scope without cleanup.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -175,7 +198,7 @@ An `affine` type allows at-most-once cleanup. `Drop()` only fires inside `with` 
 {{#endtab }}
 {{#endtabs }}
 
-Affine types imply `owned` — like linear types, they have single-holder move semantics and cannot be aliased.
+An affine type is owned. Its value can have loans and always has just one owner.
 
 ## Synthetic Drop
 
@@ -200,13 +223,19 @@ This inference cascades transitively — if type A contains type B which contain
 
 Drop semantics build on the existing ownership system:
 
-- **Lending** (`readonly ref`, `frozen`, `borrowed`) does not transfer drop responsibility. The owner still drops at scope exit, and the lease itself is never dropped — not by a function that receives it as a `frozen` or `borrowed` parameter, nor by a `with` it is given to. A fresh value passed straight to such a parameter stays with the caller, which releases it once that statement is done.
-- **Storing into a field** transfers drop responsibility to the value that holds the field.
-- **Moving** (passing by value to a function) transfers drop responsibility to the callee.
+- **Lending** (`readonly ref`, `frozen`, `borrowed`) leaves cleanup with the owner. A loan adds no cleanup of its own, even under `with`. A new value lent directly to a call stays with the caller and follows its usual cleanup rules when the expression ends.
+- **Storing into a field** transfers drop responsibility to the value that holds the field. The value leaves that field again only through an exchange operator (`:=:`, `:=` or `=:`, see [Moving Out of a Field](./ownership.md#moving-out-of-a-field-the-exchange-operators)) or the holder's own `Drop()`, so a field is never left empty. A value that a replace (`=:`) displaces, and that nobody takes, is released at the end of its statement. In this release, overwriting a linear or relevant value with `=` or `:=` does not yet release the old value. To release it, use `=:` and let the result go (`this.Slot =: new Lease(2);`), or, for a local, call `Drop()` on it before you assign.
+- **Moving** (passing to an `owned` parameter) transfers drop responsibility to the callee. Passing a non-linear owned value to .NET also moves it. A linear value must stay in Mist because .NET will not run its `Drop()`.
 - **Moving into another local** (`var b = a;` or `b = a;`) transfers drop responsibility to the destination.
 - **Returning** transfers drop responsibility to the caller.
 
-Linear and affine types are always owned — the substructural modifier implies `owned`. You don't need to write `owned linear class` — just `linear class`.
+An optional or union follows the cleanup rules of the value it holds.
+A linear member is released exactly once. An affine member gets automatic
+cleanup under `with` and can be dropped explicitly. Nothing is released
+when the value is `void` or a `string`. Moving the union, or moving its
+payload out with `u is owned Connection c`, moves the obligation with it.
+
+Linear and affine types are always owned — the substructural modifier implies `owned`. You don't need to write `owned linear class` — just `linear class`. A `relevant` type is not owned: it is an ordinary type whose values are shared references.
 
 ## IDisposable Interop
 
@@ -256,11 +285,12 @@ This is intentional. Mist's drop semantics are more expressive than IDisposable 
 
 ## Discipline Summary
 
-| Feature | Linear | Relevant | Affine | Unrestricted |
+| Feature | Linear | Relevant | Affine | No discipline |
 |---|---|---|---|---|
-| Auto-drop at scope exit | Yes (exactly once) | Yes (every reference) | No | No |
-| Drop in `with` blocks | Yes | Yes | Yes (only mechanism) | Yes |
+| Automatic drop for a local at ordinary scope exit | If it still owns the value | Yes | No | No |
+| Automatic drop for a value installed with `with` | Yes | Yes | Yes | Yes, if droppable |
+| Explicit `Drop()` call | Consumes the value | Can be repeated | Consumes the value | If declared |
 | Can be forgotten | No | No | Yes (outside `with`) | Yes |
-| Can alias | No | Yes | No | Yes |
+| Can alias | No | Yes | No | Yes, unless the type is `owned` |
 | Implies `owned` | Yes | No | Yes | No |
 | Drop must be idempotent | No | Yes | No | N/A |

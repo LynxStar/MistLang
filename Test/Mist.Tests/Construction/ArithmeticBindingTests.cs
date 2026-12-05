@@ -46,6 +46,27 @@ public sealed class ArithmeticBindingTests
     }
 
     [Theory]
+    [InlineData(nameof(BinaryOperatorKind.LessThan), false, false, true)]
+    [InlineData(nameof(BinaryOperatorKind.GreaterThan), true, false, false)]
+    [InlineData(nameof(BinaryOperatorKind.LessThanOrEqual), false, true, true)]
+    [InlineData(nameof(BinaryOperatorKind.GreaterThanOrEqual), true, true, false)]
+    public void ADecimalGuardWithTheLocalOnTheRightNarrowsItsValues(string operation, bool below, bool equal, bool above)
+    {
+        var f = new BindingFragments();
+        var numeric = f.Built.Type("Decimal");
+        var amount = f.Local("amount", numeric);
+        var comparison = new BinaryExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(numeric, 1m),
+            Enum.Parse<BinaryOperatorKind>(operation), amount, f.Built.Type("Boolean"));
+
+        OperandFacts.Learn(f.Binding, f.Scope, comparison, holds: true);
+        var values = DecimalOperandFacts.For(f.Binding, f.Scope, amount);
+
+        Assert.Equal(below, values.Contains(new LiteralValue(0.9m, numeric.FullyQualifiedName)));
+        Assert.Equal(equal, values.Contains(new LiteralValue(1m, numeric.FullyQualifiedName)));
+        Assert.Equal(above, values.Contains(new LiteralValue(1.1m, numeric.FullyQualifiedName)));
+    }
+
+    [Theory]
     [InlineData("ref-call")]
     [InlineData("ref-alias")]
     [InlineData("inferred-ref-alias")]
@@ -107,6 +128,34 @@ public sealed class ArithmeticBindingTests
         _ = f.Local("d", 1);
         _ = StatementBinder.BindStatement(statement, f.Fragments.Binding, f.Fragments.Builder);
         Assert.NotNull(ResultTypes.Of(f.Divide().Type));
+    }
+
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(7, false)]
+    public void ANonzeroDivisorThatMayBeNegativeOneGuardsTheRemainder(long divisor, bool guarded)
+    {
+        var f = new Fixture();
+        var helpers = f.Fragments.Built.Type("ResultArithmetic");
+        var remainder = new Method("Remainder", f.Numeric, [new Parameter("a", f.Numeric), new Parameter("b", f.Numeric)],
+            DeclarationFragments.Public with { IsStatic = true })
+        { DeclaringType = helpers };
+        helpers.MethodsList.Add(remainder);
+        _ = f.Local("a", null);
+        _ = f.Local("d", divisor);
+
+        var bound = f.Binary(BindingFragments.Identifier("a"), "%", BindingFragments.Identifier("d"));
+
+        Assert.Empty(f.Fragments.Diagnostics.ToImmutableArray());
+        Assert.Same(f.Numeric, bound.Type);
+        if(guarded)
+        {
+            Assert.Same(remainder, Assert.IsType<InvocationExpression>(bound).Method);
+        }
+        else
+        {
+            Assert.Equal(BinaryOperatorKind.Modulo, Assert.IsType<BinaryExpression>(bound).OperatorKind);
+        }
     }
 
     [Fact]

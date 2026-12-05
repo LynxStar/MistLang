@@ -57,7 +57,7 @@ public sealed class SlotCaptureFlowTests
             typed.Take(4).Select(step => (step.Kind, step.Node)));
         Assert.Equal(written, typed[1].Variable);
         Assert.Equal(
-            [(FlowStepKind.Evaluate, creation.Size), (FlowStepKind.Declare, creation.Captures[0].Declaration), (FlowStepKind.Evaluate, creation)],
+            [(FlowStepKind.Evaluate, creation.Size), (FlowStepKind.Declare, creation.Captures[0].Declaration), (FlowStepKind.Evaluate, creation), (FlowStepKind.End, creation)],
             created.Select(step => (step.Kind, step.Node)));
     }
 

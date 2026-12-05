@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -23,6 +24,8 @@ internal sealed class FunctionReferenceExpression(
     public Expression? Receiver { get; } = receiver;
 
     public Method Method { get; } = method;
+
+    public ClrCatchAdapter? CatchAdapter { get; init; }
 
     public IReadOnlyList<IMistType> TypeArguments { get; init; } = [];
 

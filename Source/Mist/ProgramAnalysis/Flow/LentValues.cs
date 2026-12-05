@@ -1,7 +1,10 @@
+using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -19,52 +22,132 @@ internal static class LentValues
         {
             InvocationExpression invocation => (invocation.Arguments, invocation.Parameters),
             NewExpression creation => (creation.Arguments, creation.Constructor?.ParametersList),
+            UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } unary } argument => ([argument.Operand], unary.ParametersList),
+            BinaryExpression { Operator: { Modifiers.IsIntrinsic: false } binary } argument => ([argument.Left, argument.Right], binary.ParametersList),
+            CompoundAssignmentExpression { Operator: { Modifiers.IsIntrinsic: false, ParametersList: [_, var right] } } compound
+                => ([compound.Value], [right]),
+            CastExpression { IsConditional: false, Operator: { Modifiers.IsIntrinsic: false, CopiesClone: false, ClonesThrough: null } cast } argument
+                => ([argument.Operand], [cast.SourceParameter]),
+            ImplicitConversionExpression { Operator: { Modifiers.IsIntrinsic: false, CopiesClone: false, ClonesThrough: null } cast } argument
+                => ([argument.Operand], [cast.SourceParameter]),
             _ => ([], null),
         };
 
         for(var i = 0; i < arguments.Count && parameters is not null && i < parameters.Count; i++)
         {
-            if(parameters[i].Modifier is { IsRef: false, Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed }
-                && LocalLifetimes.IsTracked(arguments[i].Type)
-                && arguments[i] is InvocationExpression or NewExpression or CloneExpression)
+            var byLocation = LendingConvention.ByLocation(parameters[i]);
+            if(!byLocation && (node is not (InvocationExpression or NewExpression)
+                || parameters[i].Modifier is not { IsRef: false, Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed }))
             {
-                yield return (arguments[i], parameters[i]);
+                continue;
+            }
+
+            foreach(var leaf in Fresh(arguments[i], byLocation))
+            {
+                yield return (leaf, parameters[i]);
             }
         }
     }
 
-    public static List<Expression> Once(Statement statement, LocalOwnership? ownership = null)
+    public static Expression? Receiver(object node, Signatures? signatures = null)
     {
-        return statement is LocalDeclarationStatement declaration
-            ? [.. In(Roots(statement)), .. LoanedBy(declaration, ownership)]
-            : In(Roots(statement));
+        var (receiver, method) = node switch
+        {
+            InvocationExpression { Receiver: MemberAccessExpression { Receiver: var called } } call => (called, call.Method),
+            MemberAccessExpression { Member: not (null or MethodGroupResult) } access => (access.Receiver, null),
+            _ => (null, null),
+        };
+
+        return receiver is not null && EndedValues.IsTemporary(Operands.Unwrapped(receiver)) && LocalLifetimes.IsTracked(receiver.Type)
+            && !(method is not null && TakesThis(method, signatures)) ? receiver : null;
     }
 
-    public static IEnumerable<Expression> LoanedBy(LocalDeclarationStatement declaration, LocalOwnership? ownership)
+    private static bool TakesThis(Method method, Signatures? signatures)
     {
-        if(declaration.Initializer is not { } value || !(ownership?.IsLoan(declaration.Local) == true
-            || declaration.Local.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen))
+        return method.Name == "Drop" || method.DeclaredThisTier is ThisTier.Owned
+            || (signatures ?? FlowGraphs.Shared.Check()?.Signatures)?.Of(method).Level is ThisTier.Owned;
+    }
+
+    /// <summary>
+    /// A temporary used only as a receiver is held for its full expression alone, so only a root that is a whole
+    /// statement's value, a loop's condition or step, or a body's expression holds one; a declaration or an
+    /// <c>if</c> would hold it for what follows.
+    /// </summary>
+    public static IEnumerable<Expression> HeldReceivers(object scope)
+    {
+        var roots = scope switch
+        {
+            ExpressionStatement or ReturnStatement => Roots((Statement)scope),
+            WhileStatement or ForStatement => RepeatedRoots((Statement)scope),
+            Expression body => [body],
+            _ => [],
+        };
+
+        return Nodes(roots).Select(node => Receiver(node)).OfType<Expression>();
+    }
+
+    public static List<Expression> Once(Statement statement, LocalTiers? tiers = null)
+    {
+        var receivers = statement is ExpressionStatement or ReturnStatement;
+        return statement is LocalDeclarationStatement declaration
+            ? [.. In(Roots(statement), receivers), .. LoanedBy(declaration, tiers ?? LocalTiers.Current)]
+            : In(Roots(statement), receivers);
+    }
+
+    public static List<Expression> Initializing(Expression initializer)
+    {
+        return In([initializer], receivers: false);
+    }
+
+    public static IEnumerable<Expression> LoanedBy(LocalDeclarationStatement declaration, LocalTiers tiers)
+    {
+        if(declaration.Initializer is not { } value
+            || !(tiers.IsLoan(declaration.Local) || declaration.Local.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen))
         {
             return [];
         }
 
-        return Rules.OwnershipAnalyzer.Selected(value).Where(leaf => LocalLifetimes.IsTracked(leaf.Type)
-            && leaf is NewExpression or CloneExpression or InvocationExpression);
+        return Fresh(value);
+    }
+
+    private static IEnumerable<Expression> Fresh(Expression value, bool byLocation = false)
+    {
+        return Operands.Selected(value).Where(leaf => LocalLifetimes.IsTracked(leaf.Type)
+            && (leaf switch
+            {
+                InvocationExpression { Signature.Modifiers.IsRef: true } => !byLocation,
+                NewExpression or CloneExpression or InvocationExpression => true,
+                ReplaceExpression => true,
+                CompoundAssignmentExpression compound => byLocation && StorageLocations.NotALocation(compound.Target) is not null,
+                _ => IsConversionCall(leaf),
+            }));
+    }
+
+    public static bool IsConversionCall(Expression leaf)
+    {
+        return leaf is CastExpression { IsConditional: false } or ImplicitConversionExpression
+            && CallArguments.Callee(leaf) is CastOperator { Modifiers.IsIntrinsic: false, Modifiers.IsRef: false, CopiesClone: false, ClonesThrough: null } conversion
+            && !ForeignMembers.Is(conversion);
     }
 
     public static List<Expression> Within(Expression root)
     {
-        return In([root]);
+        return In([root], receivers: true);
     }
 
     public static List<Expression> Repeated(Statement statement)
     {
-        return In(statement switch
+        return In(RepeatedRoots(statement), receivers: true);
+    }
+
+    private static IReadOnlyList<Expression> RepeatedRoots(Statement statement)
+    {
+        return statement switch
         {
             WhileStatement loop => [loop.Condition],
             ForStatement loop => [.. new[] { loop.Condition, loop.Iterator }.OfType<Expression>()],
             _ => [],
-        });
+        };
     }
 
     private static IReadOnlyList<Expression> Roots(Statement statement)
@@ -101,16 +184,36 @@ internal static class LentValues
                 ? carrier : null;
     }
 
-    private static List<Expression> In(IReadOnlyList<Expression> roots)
+    private static List<Expression> In(IReadOnlyList<Expression> roots, bool receivers)
     {
         var lent = new List<Expression>();
+
+        foreach(var node in Nodes(roots))
+        {
+            lent.AddRange(Of(node).Select(found => found.Value));
+            if(receivers && Receiver(node) is { } receiver && !lent.Contains(receiver))
+            {
+                lent.Add(receiver);
+            }
+
+            if(ResultCarrierOf(node) is { } carrier && !lent.Contains(carrier))
+            {
+                lent.Add(carrier);
+            }
+        }
+
+        return lent;
+    }
+
+    private static IEnumerable<object> Nodes(IReadOnlyList<Expression> roots)
+    {
         var pending = new Stack<object>(roots.Reverse());
 
         while(pending.Count > 0)
         {
             var node = pending.Pop();
 
-            if(node is LambdaExpression or AsyncBlockExpression or Block)
+            if(node is LambdaExpression or AsyncBlockExpression or Block or AsyncExpression { IsLift: true })
             {
                 continue;
             }
@@ -120,13 +223,7 @@ internal static class LentValues
                 pending.Push(child);
             }
 
-            lent.AddRange(Of(node).Select(found => found.Value));
-            if(ResultCarrierOf(node) is { } carrier && !lent.Contains(carrier))
-            {
-                lent.Add(carrier);
-            }
+            yield return node;
         }
-
-        return lent;
     }
 }

@@ -151,9 +151,18 @@ Types within the same namespace can reference each other directly without a `usi
 
 In the example above, `Program.mist` and `AppConfig.mist` both live at the project root with no explicit namespace, so they both belong to the `Namespaces` namespace. `Program` can use `AppConfig` directly:
 
+{{#tabs }}
+{{#tab name="Mist" }}
 ```mist
 {{#include ../../snippets/basics/namespaces/same-namespace.mist}}
 ```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/basics/namespaces/same-namespace.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
 
 Similarly, `Player.mist` and `Item.mist` both live in the `Models/` directory, so they share the inferred namespace `Namespaces.Models` and can reference each other without imports.
 
@@ -173,6 +182,11 @@ With this configuration, every `.mist` file in the project can reference types f
 {{#tab name="Mist" }}
 ```mist
 {{#include ../../snippets/basics/namespaces/global-usings.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/basics/namespaces/global-usings.cs}}
 ```
 {{#endtab }}
 {{#endtabs }}

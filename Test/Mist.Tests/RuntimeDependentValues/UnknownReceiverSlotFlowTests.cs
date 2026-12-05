@@ -49,7 +49,7 @@ public sealed class UnknownReceiverSlotFlowTests
     private static void Refused(IReadOnlyList<Diagnostic> diagnostics, string message)
     {
         var refused = Assert.Single(diagnostics);
-        Assert.Equal("MIST0486", refused.Number.Value);
+        Assert.Equal("MIST0626", refused.Number.Value);
         Assert.Contains(message, refused.Message, StringComparison.Ordinal);
     }
 
@@ -318,9 +318,11 @@ public sealed class UnknownReceiverSlotFlowTests
         var made = slots.Capture(n, slots.Int);
 
         Refused(Analyze(OfM(h, owner), Keep(h, kept, Picked(Lifted(slots.Closed(ring, Unknown))))),
+            "'Pick().Capacity' and 'h.K' are not proven identical (fails when m <= Pick().Capacity - 1)");
+        Refused(Analyze(OfM(h, owner), Keep(h, kept, new ResultIdentityExpression(HandBuiltModel.Node(), Picked(Lifted(slots.Closed(ring, Unknown)))))),
             "'Ring<int>.Capacity' and 'h.K' are not proven identical (fails when m <= Ring<int>.Capacity - 1)");
         Refused(Analyze(Load(Sized(m), conditional: true, receiver: Picked(Lifted(slots.Closed(ring, made.Value)), made), slot: made.Value)),
-            "'m' and 'Ring<n>.Capacity' are not proven identical");
+            "'m' and 'Pick().Capacity' are not proven identical");
     }
 
     private static InvocationExpression Picked(IMistType type, SlotCapture? made = null)

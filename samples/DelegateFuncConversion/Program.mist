@@ -68,9 +68,10 @@ public class Program
         Console.WriteLine($"predicate(7)={predicate(7)}");
 
         // PROOF: Lambda → System.Delegate parameter (ASP.NET Core MapGet pattern)
-        // WebApplication.CreateBuilder().Build().MapGet("/", Delegate) accepts System.Delegate.
+        // The one-shot demo disables configuration reload so the host does not start a config watcher.
         // This proves that a lambda returning string is convertible to System.Delegate.
-        var builder = WebApplication.CreateBuilder();
+        string[] builderArgs = ["--hostBuilder:reloadConfigOnChange=false"];
+        var builder = WebApplication.CreateBuilder(builderArgs);
         var app = builder?.Build();
         app?.MapGet("/hello", () => "Hello from Mist!");
         Console.WriteLine($"mapGetRegistered=true");

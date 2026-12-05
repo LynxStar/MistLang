@@ -1,33 +1,25 @@
-// Feature: unified-diagnostic-formatting, Property 3: MistLexer mapping preserves structured fields
+// unified-diagnostic-formatting Property 3, Requirements 2.1, 2.2.
 using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
 using Mist.Common.Diagnostics;
+using Mist.Common.Source;
 using Mist.Lexing;
 
 namespace Mist.Tests.Lexing;
 
-/// <summary>
-/// Data record representing a Storm DiagnosticEntry for property test generation.
-/// </summary>
-public record DiagnosticEntryData(string Message, string FilePath, int Line, int Column);
+public record DiagnosticEntryData(string Message, string FilePath, int Line, int Column)
+{
+    internal static SourceText SourceAt(string path, int line, int column)
+    {
+        var padding = new string(' ', column);
+        var text = line == 1 ? padding : padding + new string('\n', line - 1) + padding;
+        return new SourceText(path, text);
+    }
+}
 
-/// <summary>
-/// Property-based tests for the MistLexer diagnostic mapping logic.
-///
-/// **Validates: Requirements 2.1, 2.2**
-///
-/// Property 3: For any Storm DiagnosticEntry with a non-empty file path and positive
-/// line and column values, the Mist Diagnostic produced by the MistLexer mapping SHALL
-/// have a Location field whose Start.Line and Start.Column match the entry's Line and
-/// Column, and a path matching the entry's FilePath.
-/// </summary>
 public class MistLexerMappingPropertyTests
 {
-    /// <summary>
-    /// Generates random DiagnosticEntry-like values with non-empty file paths
-    /// and positive line/column values.
-    /// </summary>
     public static Arbitrary<DiagnosticEntryData> ArbitraryDiagnosticEntryData()
     {
         var gen =
@@ -40,22 +32,15 @@ public class MistLexerMappingPropertyTests
         return gen.ToArbitrary();
     }
 
-    /// <summary>
-    /// Property 3: MistLexer mapping preserves structured fields.
-    ///
-    /// For any Storm DiagnosticEntry with a non-empty file path and positive line/column,
-    /// the mapping logic produces a Mist Diagnostic with Location.Start.Line == entry.Line,
-    /// Location.Start.Column == entry.Column, and a path equal to entry.FilePath.
-    /// </summary>
     [Property(MaxTest = 100, Arbitrary = new[] { typeof(MistLexerMappingPropertyTests) })]
+    [Trait("Tier", "2")]
     public bool MistLexerMapping_PreservesStructuredFields(DiagnosticEntryData entryData)
     {
-        // Create a Storm DiagnosticBag and add the entry
         var stormDiagnostics = new Storm.Runtime.DiagnosticBag();
         stormDiagnostics.Add(entryData.Message, entryData.FilePath, entryData.Line, entryData.Column);
 
         var entry = stormDiagnostics.Entries[0];
-        var source = SourceOf(entryData.FilePath, entryData.Line, entryData.Column);
+        var source = DiagnosticEntryData.SourceAt(entryData.FilePath, entryData.Line, entryData.Column);
         var bag = new DiagnosticBag();
 
         bag.ReportAt(LexerDiagnostics.LexError, StormEntryLocation.Of(source, entry.FilePath, entry.Line, entry.Column), entry.Message);
@@ -81,7 +66,6 @@ public class MistLexerMappingPropertyTests
             return false;
         }
 
-        // Verify: Message is preserved
         if(diagnostic.Message != entryData.Message)
         {
             return false;
@@ -90,42 +74,26 @@ public class MistLexerMappingPropertyTests
         return true;
     }
 
-    /// <summary>
-    /// Property 3 (supplementary): When line and column are both positive, Location is non-null.
-    ///
-    /// This verifies the guard condition in the mapping logic correctly produces
-    /// a non-null Location for all positive line/column combinations.
-    /// </summary>
     [Property(MaxTest = 100, Arbitrary = new[] { typeof(MistLexerMappingPropertyTests) })]
+    [Trait("Tier", "1")]
     public bool MistLexerMapping_PositiveLineColumn_ProducesNonNullLocation(DiagnosticEntryData entryData)
     {
-        var source = SourceOf(entryData.FilePath, entryData.Line, entryData.Column);
+        var source = DiagnosticEntryData.SourceAt(entryData.FilePath, entryData.Line, entryData.Column);
 
         return StormEntryLocation.Of(source, entryData.FilePath, entryData.Line, entryData.Column) is SourcePoint;
     }
 
-    /// <summary>
-    /// Property 3 (supplementary): the path falls back to the source path when
-    /// entry.FilePath is null.
-    ///
-    /// This verifies the fallback behavior in the mapping logic.
-    /// </summary>
     [Property(MaxTest = 100)]
+    [Trait("Tier", "1")]
     public bool MistLexerMapping_NullFilePath_FallsBackToSourcePath(PositiveInt line, PositiveInt column)
     {
         var sourcePath = "original-source.mist";
 
-        // Create a Storm DiagnosticBag with null file path
         var stormDiagnostics = new Storm.Runtime.DiagnosticBag();
         stormDiagnostics.Add("Some error", null, line.Get, column.Get);
 
         var entry = stormDiagnostics.Entries[0];
 
-        return StormEntryLocation.Of(SourceOf(sourcePath, line.Get, column.Get), entry.FilePath, entry.Line, entry.Column).Path == sourcePath;
-    }
-
-    private static Mist.Common.Source.SourceText SourceOf(string path, int lines, int width)
-    {
-        return new Mist.Common.Source.SourceText(path, string.Join("\n", Enumerable.Repeat(new string(' ', width), lines)));
+        return StormEntryLocation.Of(DiagnosticEntryData.SourceAt(sourcePath, line.Get, column.Get), entry.FilePath, entry.Line, entry.Column).Path == sourcePath;
     }
 }

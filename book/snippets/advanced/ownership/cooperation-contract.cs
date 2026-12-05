@@ -44,7 +44,7 @@ public class Envelope
 
 public class CooperationContractDemo
 {
-    public static void Run()
+    public static void Main()
     {
         Snippet.Payload body = new Snippet.Payload(256);
         Snippet.Envelope e = new Snippet.Envelope(body);

@@ -141,7 +141,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0207"),
         Title: "Readonly variable reassigned",
         Template: "Readonly {kind} '{variable}' cannot be {action}.",
-        Description: "A readonly local keeps the value it was bound to, and a method cannot change its own readonly parameter: one passed by value keeps the value the caller passed, while a 'readonly ref' one may still change through its owner but not through this method. This code assigns it, or hands it by reference to code that may. Remove the write, copy the value into a local that is not readonly, or drop 'readonly'.",
+        Description: "A readonly local keeps the value it was bound to, and a method cannot change its own readonly parameter: one passed by value keeps the value the caller passed, while a 'readonly ref' one may still change through another alias of the caller's storage, but not through this method. This code assigns it, or hands it by reference to code that may. Remove the write, copy the value into a local that is not readonly, or drop 'readonly'.",
         Category: DiagnosticCategory.Eff,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

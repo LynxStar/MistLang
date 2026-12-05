@@ -3,7 +3,10 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -37,8 +40,8 @@ public sealed class LocalLifetimeTests
     }
 
     /// <summary>
-    /// <c>b.Drop(); b = a;</c> -- the destination's first value is gone, so the second is a fresh lifetime
-    /// it owes, and the source owes nothing once it is taken, except across the throw that can come first.
+    /// The destination's first value is gone, so the second is a fresh lifetime it owes, and the source
+    /// owes nothing once it is taken, except across the throw that can come first.
     /// </summary>
     [Fact]
     public void AssigningIntoAConsumedDestinationGivesItTheSourcesObligation()
@@ -69,9 +72,6 @@ public sealed class LocalLifetimeTests
         Assert.Equal(LifetimeRelease.Guarded, plan.Release(r));
     }
 
-    /// <summary>
-    /// The first reproduction: a Drop on one branch cannot remove the release from the other.
-    /// </summary>
     [Fact]
     public void ADropOnOneBranchLeavesTheOtherBranchOwing()
     {
@@ -139,9 +139,36 @@ public sealed class LocalLifetimeTests
         Assert.Equal([new LifetimeMark(t, Owned: false)], plan.MarksAfter(passed));
     }
 
-    /// <summary>
-    /// A by-reference argument is a loan, so the caller keeps the obligation and it never varies.
-    /// </summary>
+    [Fact]
+    public void OfSeveralLaterArgumentsThatMayThrowTheLastSettlesTheHandOff()
+    {
+        var t = f.Local("t");
+        var passed = Ref(t);
+        var first = f.Call(f.Risky);
+        var last = f.Call(f.Risky);
+        var triple = new Method("Triple", f.Void, [new Parameter("t", f.Token), new Parameter("m", f.Int32), new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var plan = Plan(Declare(t, f.New(1)), Run(f.Call(triple, passed, first, last)));
+
+        Assert.Empty(plan.MarksAfter(passed));
+        Assert.Empty(plan.MarksAfter(first));
+        Assert.Equal([new LifetimeMark(t, Owned: false)], plan.MarksAfter(last));
+        Assert.Equal(LifetimeRelease.Guarded, plan.Release(t));
+    }
+
+    [Theory]
+    [InlineData("break")]
+    [InlineData("local function")]
+    public void AStatementThatRunsNothingCannotThrowBeforeTheHandOff(string shape)
+    {
+        var t = f.Local("t");
+        Statement between = shape == "break"
+            ? f.While(HandBuiltModel.Block(f.If(HandBuiltModel.Block(new BreakStatement()))))
+            : new LocalFunctionStatement(f.Function("Inner", HandBuiltModel.Block()), []);
+        var plan = Plan(Declare(t, f.New(1)), between, Run(f.Call(f.Take, Ref(t))));
+
+        Assert.Equal(LifetimeRelease.None, plan.Release(t));
+    }
+
     [Fact]
     public void LendingLeavesTheReleaseUnconditional()
     {
@@ -150,9 +177,41 @@ public sealed class LocalLifetimeTests
         Assert.Equal(LifetimeRelease.AtExit, Plan(Declare(t, f.New(1)), Run(f.Call(f.Lend, Ref(t)))).Release(t));
     }
 
-    /// <summary>
-    /// The third reproduction: consuming the first value does not end the binding's obligations.
-    /// </summary>
+    [Fact]
+    public void AnOwnedConstructorParameterTakesOverTheRelease()
+    {
+        var t = f.Local("t");
+        var h = f.Local("h", f.Holder);
+        var plan = Plan(Declare(t, f.New(1)), Declare(h, Construct(f.Holder, Owned("first", f.Token), Ref(t))));
+
+        Assert.Equal([LifetimeRelease.None, LifetimeRelease.AtExit], [plan.Release(t), plan.Release(h)]);
+    }
+
+    [Theory]
+    [InlineData(OwnershipKind.Frozen, false)]
+    [InlineData(OwnershipKind.Borrowed, false)]
+    [InlineData(OwnershipKind.Unrestricted, true)]
+    public void AConstructorParameterThatOnlyBorrowsLeavesTheReleaseWithTheCaller(OwnershipKind ownership, bool byReference)
+    {
+        var t = f.Local("t");
+        var seen = new Parameter("seen", f.Token, new ParameterModifier(IsReadonly: byReference, IsRef: byReference, ownership));
+        var plan = Plan(Declare(t, f.New(1)), Run(Construct(HandBuiltModel.Class("Viewer"), seen, Ref(t))));
+
+        Assert.Equal(LifetimeRelease.AtExit, plan.Release(t));
+    }
+
+    [Fact]
+    public void AnInitializerStoringIntoALinearFieldHandsTheValueToTheNewObject()
+    {
+        var t = f.Local("t");
+        var h = f.Local("h", f.Holder);
+        var stored = new ObjectInitializerAssignment(HandBuiltModel.Node(), f.First.Name, Ref(t), f.Token, member: new FieldResult(f.First, f.Holder, []));
+        var made = new NewExpression(HandBuiltModel.Node(), f.Holder, [HandBuiltModel.Literal(f.Int32, 2)], f.Holder.ConstructorsList[0], [stored], [f.Int32]);
+        var plan = Plan(Declare(t, f.New(1)), Declare(h, made));
+
+        Assert.Equal([LifetimeRelease.None, LifetimeRelease.AtExit], [plan.Release(t), plan.Release(h)]);
+    }
+
     [Fact]
     public void AConsumedBindingOwesTheFreshValueAssignedToIt()
     {
@@ -255,6 +314,13 @@ public sealed class LocalLifetimeTests
         Assert.False(LocalLifetimes.IsTracked(f.Once));
         Assert.False(LocalLifetimes.IsTracked(f.Plain));
         Assert.False(LocalLifetimes.IsTracked(f.Model.Interner.GetOrCreateConstructedType(task, [f.Int32])));
+    }
+
+    private static NewExpression Construct(ClassType type, Parameter parameter, Expression argument)
+    {
+        var constructor = new Constructor(type.Name, type, [parameter], default) { DeclaringType = type };
+        type.ConstructorsList.Add(constructor);
+        return new NewExpression(HandBuiltModel.Node(), type, [argument], constructor, [], [parameter.Type]);
     }
 
     private static Planned Plan(params Statement[] statements)

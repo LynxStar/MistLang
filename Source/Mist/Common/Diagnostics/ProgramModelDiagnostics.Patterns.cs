@@ -41,6 +41,15 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("name", SlotKind.Name)]);
 
+    public static readonly MistDiagnostic MovingPatternWithoutVariable = new(
+        DiagnosticNumber.Mint("MIST0512"),
+        Title: "Owned type pattern without a variable",
+        Template: "An 'owned' type pattern moves the value into the variable it declares, and this one declares none. Name the variable, as in 'x is owned T name', or remove 'owned' to test the type alone.",
+        Description: "Writing 'owned' before the type in a type pattern asks for the matched value to be moved out of the scrutinee into the pattern's variable, which then owns it. A bare type or a discard gives the value nowhere to go, so the move has no meaning. Declare a variable to receive the value, or drop 'owned' when only the type test is wanted.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error);
+
     public static readonly MistDiagnostic PatternSubpatternNotStorage = new(
         DiagnosticNumber.Mint("MIST0349"),
         Title: "Subpattern target not storage",

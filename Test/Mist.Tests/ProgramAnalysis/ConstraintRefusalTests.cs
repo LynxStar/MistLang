@@ -11,7 +11,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-// Tier 1: one closed constraint decision with directly constructed types and substitutions.
 [Trait("Tier", "1")]
 public sealed class ConstraintRefusalTests
 {
@@ -42,7 +41,7 @@ public sealed class ConstraintRefusalTests
     {
         var built = new HandBuiltModel();
         var (closing, constraint) = Build(built, name);
-        var decision = ConstraintAnalyzer.Decide(closing, constraint, built.Interner);
+        var decision = ConstraintAnalyzer.Decide(closing, constraint, built.Interner, built.Model.Clones);
         Assert.NotNull(decision);
         Assert.Equal(expected, decision.Number.Value);
     }
@@ -83,7 +82,7 @@ public sealed class ConstraintRefusalTests
         var constraint = new ConstructorConstraint([]);
         var closing = new TypeArgumentClosing(parameter, product, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, product));
 
-        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, constraint, built.Interner)?.Number.Value);
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, constraint, built.Interner, built.Model.Clones)?.Number.Value);
     }
 
     [Fact]
@@ -94,7 +93,7 @@ public sealed class ConstraintRefusalTests
         var sibling = new TypeParameter("U", 1, new Scope(null), null);
         var closing = new TypeArgumentClosing(parameter, built.Type("Int32"), HandBuiltModel.Node(),
             TypeSubstitution.Empty.With(sibling, ErrorType.Instance));
-        Assert.Null(ConstraintAnalyzer.Decide(closing, new TypeConstraint(sibling), built.Interner));
+        Assert.Null(ConstraintAnalyzer.Decide(closing, new TypeConstraint(sibling), built.Interner, built.Model.Clones));
     }
 
     [Theory]
@@ -121,7 +120,7 @@ public sealed class ConstraintRefusalTests
             closing = closing with { Argument = dog };
         }
 
-        Assert.Null(ConstraintAnalyzer.Decide(closing, constraint, built.Interner));
+        Assert.Null(ConstraintAnalyzer.Decide(closing, constraint, built.Interner, built.Model.Clones));
     }
 
     [Theory]
@@ -142,7 +141,7 @@ public sealed class ConstraintRefusalTests
         var closing = new TypeArgumentClosing(pack, argument, HandBuiltModel.Node(25), closed.With(pack, argument));
         var constraint = new TypeConstraint(built.Interner.GetOrCreateConstructedType(all, [new TupleType([new SpreadType(pack)])]));
 
-        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, constraint, built.Interner)?.Number.Value);
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, constraint, built.Interner, built.Model.Clones)?.Number.Value);
     }
 
     // A type constraint asks what the argument is (generic-constraints spec): a Dog is an Animal, and a
@@ -162,7 +161,7 @@ public sealed class ConstraintRefusalTests
         foreach(var (argument, required) in new (IMistType, IMistType)[] { (dog, animal), (cash, striped), (money, striped) })
         {
             var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(25), TypeSubstitution.Empty.With(parameter, argument));
-            Assert.Null(ConstraintAnalyzer.Decide(closing, new TypeConstraint(required), built.Interner));
+            Assert.Null(ConstraintAnalyzer.Decide(closing, new TypeConstraint(required), built.Interner, built.Model.Clones));
         }
     }
 

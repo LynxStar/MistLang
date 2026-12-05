@@ -44,7 +44,7 @@ public sealed class BodySiteClosingProofTests
     {
         var refused = Assert.Single(Analyze(Site(site)));
 
-        Assert.Contains(refused.Number.Value, new[] { "MIST0486", "MIST0506" });
+        Assert.Contains(refused.Number.Value, new[] { "MIST0626", "MIST0627" });
         Assert.Contains("is not proven to be", refused.Message, StringComparison.Ordinal);
         Assert.Empty(Analyze([HandBuiltRefinements.If(slots.Refinements.Binary(HandBuiltRefinements.Read(n), BinaryOperatorKind.Equal, HandBuiltRefinements.Read(m)), Site(site))]));
     }

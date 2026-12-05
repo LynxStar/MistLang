@@ -59,7 +59,7 @@ internal sealed record ResultTypes(ConstructedType Type, IMistType Success, IMis
             || (constant is { } value && ConstantConversion.Fits(value, from, to));
     }
 
-    public Expression? Construct(Expression value, TypeInterner interner)
+    public Expression? Construct(Expression value, TypeInterner interner, (Scope Scope, BuilderContext Context)? site)
     {
         if(Select(value.Type, interner, ConstantConversion.IntegerConstant(value)) is not { } selected)
         {
@@ -73,7 +73,7 @@ internal sealed record ResultTypes(ConstructedType Type, IMistType Success, IMis
                 member: new FieldResult(definition.FieldsList.Single(field => field.Name == "Payload"), definition, []));
         }
 
-        return new ResultConstructionExpression(value.Node, ImplicitConversions.At(payload, selected == ResultCase.Success ? Success : Error, interner), Type, selected);
+        return new ResultConstructionExpression(value.Node, ImplicitConversions.At(payload, selected == ResultCase.Success ? Success : Error, interner, site), Type, selected);
     }
 
     public UnionType Inspection(TypeInterner? interner)

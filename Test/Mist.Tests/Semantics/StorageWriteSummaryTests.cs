@@ -1,6 +1,6 @@
 // Tier 2 (Functional): the storage-write classification (unknown-type Requirement 9) over bodies built
 // by hand -- effects read off each tree, edges substituted the way each site closes its callee, and the
-// fixed point over them. No parsing and no binding: each root is the tree the binder would have left.
+// fixed point over them.
 
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.StorageWrites;
@@ -19,7 +19,7 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 namespace Mist.Tests.Semantics;
 
 [Trait("Tier", "2")]
-public sealed class StorageWriteSummaryTests
+public sealed partial class StorageWriteSummaryTests
 {
     private readonly BindingFragments fragments = new();
 
@@ -223,9 +223,8 @@ public sealed class StorageWriteSummaryTests
     }
 
     /// <summary>
-    /// A generic method of a non-generic type is classified over its own parameter, and a call closes
-    /// that parameter with the call's type argument -- so a helper that stores into a list it is handed
-    /// writes the caller's T when the caller hands it a list of T.
+    /// A helper that stores into a list it is handed writes the caller's T when the caller hands it a
+    /// list of T.
     /// </summary>
     [Fact]
     public void AGenericMethodIsClassifiedOverItsOwnParameterAndClosedAtTheCall()
@@ -253,9 +252,55 @@ public sealed class StorageWriteSummaryTests
         Assert.Empty(writes[(count, StorageAccess.Read)]);
     }
 
+    [Fact]
+    public void AnInitializerWritesForAConstructionWhetherOrNotItsTypeDeclaresAConstructor()
+    {
+        var cell = new Generic("Cell", "T");
+        var overwrite = cell.Method("Overwrite", [new Parameter("next", cell.T)], Body(Assign(cell.ValueOf(This(cell.Type)), Local("next", cell.T))));
+        var declared = new Generic("Declared", "D");
+        declared.Field("tag", Int32).Initializer = Call(Callee(New(cell, declared.T, constructor: null), overwrite), overwrite, Local("seed", declared.T));
+        var constructor = declared.Constructor([], Body());
+        var implicitly = new Generic("Implicit", "I");
+        implicitly.Field("tag", Int32).Initializer = Call(Callee(New(cell, implicitly.T, constructor: null), overwrite), overwrite, Local("seed", implicitly.T));
+        var plain = new Generic("Plain", "P");
+        plain.Field("tag", Int32).Initializer = HandBuiltModel.Literal(Int32, 0);
+        var outer = new Generic("Outer", "U");
+        var makeDeclared = outer.Method("MakeDeclared", [], Body(New(declared, outer.T, constructor)));
+        var makeImplicit = outer.Method("MakeImplicit", [], Body(New(implicitly, outer.T, constructor: null)));
+        var makePlain = outer.Method("MakePlain", [], Body(New(plain, outer.T, constructor: null)));
+
+        var writes = Gather(cell, declared, implicitly, plain, outer);
+
+        Assert.Equal(Set(outer.T), writes[(makeDeclared, StorageAccess.Read)]);
+        Assert.Equal(Set(outer.T), writes[(makeImplicit, StorageAccess.Read)]);
+        Assert.Empty(writes[(makePlain, StorageAccess.Read)]);
+    }
+
     private Dictionary<(object, StorageAccess), HashSet<TypeParameter>> Solve(IReadOnlyList<StorageWriteRoot> roots)
     {
         return StorageWriteSummaries.Solve(roots, fragments.Builder);
+    }
+
+    private Dictionary<(object, StorageAccess), HashSet<TypeParameter>> Gather(params Generic[] types)
+    {
+        var source = new MistAssembly("Probe", MistAssemblyKind.Self);
+        var complete = new HashSet<object>(ReferenceEqualityComparer.Instance);
+
+        foreach(var generic in types)
+        {
+            generic.Type.Assembly = source;
+            _ = fragments.Built.Model.RegisterType(generic.Type);
+            complete.UnionWith(generic.Type.MethodsList);
+            complete.UnionWith(generic.Type.ConstructorsList);
+            complete.UnionWith(generic.Type.FieldsList);
+        }
+
+        return Solve(StorageWriteRoots.Gather(fragments.Builder, complete));
+    }
+
+    private NewExpression New(Generic type, IMistType argument, Constructor? constructor)
+    {
+        return new NewExpression(Node(), Interner.GetOrCreateConstructedType(type.Type, [argument]), [], constructor, [], parameterTypes: null);
     }
 
     private static HashSet<TypeParameter> Set(params TypeParameter[] parameters)
@@ -323,10 +368,6 @@ public sealed class StorageWriteSummaryTests
         return HandBuiltModel.Block(expressions.Select(expression => (Statement)new ExpressionStatement(expression)).ToArray());
     }
 
-    /// <summary>
-    /// A generic class with a <c>Value</c> field of its first parameter and an int <c>Count</c>, and the
-    /// members a test adds to it, each rooted with the type's parameters in scope.
-    /// </summary>
     private sealed class Generic
     {
         public Generic(string name, params string[] parameterNames)
@@ -361,9 +402,9 @@ public sealed class StorageWriteSummaryTests
             return field;
         }
 
-        public Method Method(string name, IReadOnlyList<Parameter> parameters, Block? body)
+        public Method Method(string name, IReadOnlyList<Parameter> parameters, Block? body, IMistType? returns = null)
         {
-            var method = new Method(name, new HandBuiltModel().Type("Int32"), [.. parameters], DeclarationFragments.Public)
+            var method = new Method(name, returns ?? new HandBuiltModel().Type("Int32"), [.. parameters], DeclarationFragments.Public)
             {
                 DeclaringType = Type,
                 Scope = new MethodScope(Type.Scope),
@@ -385,7 +426,19 @@ public sealed class StorageWriteSummaryTests
             return declared;
         }
 
-        public Constructor Constructor(IReadOnlyList<Parameter> parameters, Block body)
+        public CastOperator Conversion(IMistType from, IMistType to, bool isImplicit, Block body)
+        {
+            var conversion = new CastOperator(to, new Parameter("value", from), isImplicit, DeclarationFragments.Public with { IsStatic = true })
+            {
+                DeclaringType = Type,
+                Scope = new MethodScope(Type.Scope),
+                Body = body,
+            };
+            Type.CastOperatorsList.Add(conversion);
+            return conversion;
+        }
+
+        public Constructor Constructor(IReadOnlyList<Parameter> parameters, Block? body)
         {
             var constructor = new Constructor(Type.Name, Type, [.. parameters], DeclarationFragments.Public)
             {

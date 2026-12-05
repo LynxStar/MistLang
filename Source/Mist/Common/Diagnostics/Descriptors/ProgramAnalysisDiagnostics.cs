@@ -273,6 +273,16 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("declaration", SlotKind.Name), new Slot("constantType", SlotKind.Type), new Slot("type", SlotKind.Type)]);
 
+    public static readonly MistDiagnostic RefinementAdmitsNoValue = new(
+        DiagnosticNumber.Mint("MIST0505"),
+        Title: "Refinement admits no value",
+        Template: "The refinement '{predicate}' on '{declaration}' admits no value of '{type}'.",
+        Description: "No value of the refined type satisfies the predicate, alone or together with the type's own range and the refinement it builds on, so nothing could ever be stored in it. Widen the bounds, or remove the refinement.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("predicate", SlotKind.Name), new Slot("declaration", SlotKind.Name), new Slot("type", SlotKind.Type)]);
+
     public static readonly MistDiagnostic RefinementOverMutableMember = new(
         DiagnosticNumber.Mint("MIST0175"),
         Title: "Refinement reads mutable member",
@@ -387,7 +397,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0186"),
         Title: "Slot filler not returning owned",
         Template: "'{type}' does not fill slot '{slot}' of '{abstractType}': its '{member}' does not return owned, and a call through the slot hands its caller a value nothing else holds.",
-        Description: "The abstract slot promises an owned result, and a caller through the slot takes the value as something nothing else holds, but the filling member does not return owned. Declare the member's return as owned and make its body produce an owned value.",
+        Description: "Either the abstract slot promises an owned result, or the slot is 'IClonable<T>.Clone()' filled for an owned type whose values are not copyable, so its clone must be a fully unique copy. Either way a caller takes the result as something nothing else holds, but the filling member does not return owned. Declare the member's return as owned and make its body produce an owned value.",
         Category: DiagnosticCategory.Dec,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

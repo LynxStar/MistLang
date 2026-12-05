@@ -33,7 +33,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
         foreach(var root in context.Bodies)
         {
-            new Proving(context, lifted, effects, UnseenWrites.Of(root.Root), matchLimit, budget, alternativeCap, sites).Judge(
+            new Proving(context, lifted, effects, BodyHolders.Of(root.Root), matchLimit, budget, alternativeCap, sites).Judge(
                 context.GraphOf(root), FactFlow.Nothing, root.Member switch
                 {
                     Method method => method.ParametersList,
@@ -44,19 +44,19 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
         foreach(var method in ReturningLengths(context))
         {
-            new Proving(context, lifted, effects, UnseenWrites.None, matchLimit, budget, alternativeCap).NeedReturnLength(method);
+            new Proving(context, lifted, effects, BodyHolders.None, matchLimit, budget, alternativeCap).NeedReturnLength(method);
         }
 
         foreach(var list in context.Nodes.OfType<ListPattern>())
         {
             if(list.Reads is { } reads)
             {
-                new Proving(context, lifted, effects, UnseenWrites.None, matchLimit, budget, alternativeCap).NeedElements(list, reads);
+                new Proving(context, lifted, effects, BodyHolders.None, matchLimit, budget, alternativeCap).NeedElements(list, reads);
             }
 
             if(list.Slice is { Method: { } slice } sliced)
             {
-                new Proving(context, lifted, effects, UnseenWrites.None, matchLimit, budget, alternativeCap).NeedSliceElements(list, sliced, slice);
+                new Proving(context, lifted, effects, BodyHolders.None, matchLimit, budget, alternativeCap).NeedSliceElements(list, sliced, slice);
             }
         }
 
@@ -80,7 +80,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             {
                 if(constructor is { ChainedConstructor: { } chained, DeclarationNode: { } declared } && context.IsInSource(declared))
                 {
-                    new Proving(context, lifted, effects, UnseenWrites.None, matchLimit, budget, alternativeCap).NeedArguments(
+                    new Proving(context, lifted, effects, BodyHolders.None, matchLimit, budget, alternativeCap).NeedArguments(
                         FactFlow.Nothing, constructor.ChainArgumentsList, constructor.ChainParameterTypes, chained.ParametersList, callee: chained);
                 }
             }
@@ -88,7 +88,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
     }
 
     private sealed partial class Proving(
-        AnalysisContext context, LiftedReturns lifted, FieldEffects effects, IReadOnlySet<object> unseenWrites, TimeSpan matchLimit, Budget budget, int alternativeCap,
+        AnalysisContext context, LiftedReturns lifted, FieldEffects effects, BodyHolders holders, TimeSpan matchLimit, Budget budget, int alternativeCap,
         ClosingSites? sites = null)
     {
         private readonly ClosingSites sites = sites ?? ClosingSites.None;
@@ -99,14 +99,14 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             {
                 foreach(var nested in graph.Nested.Values)
                 {
-                    new Proving(context, lifted, effects, unseenWrites, matchLimit, budget, alternativeCap, sites).Judge(nested, FactFlow.Nothing);
+                    new Proving(context, lifted, effects, holders, matchLimit, budget, alternativeCap, sites).Judge(nested, FactFlow.Nothing);
                 }
 
                 return;
             }
 
-            entry = Prepare(entry with { Unseen = unseenWrites }, graph, parameters ?? []);
-            var solution = FlowSolution<FactState>.Solve(graph, new FactFlow(unseenWrites, lifted, effects, graph, alternativeCap), entry);
+            entry = Prepare(entry with { Unseen = holders.Unseen }, graph, parameters ?? []);
+            var solution = FlowSolution<FactState>.Solve(graph, new FactFlow(holders, lifted, effects, graph, alternativeCap), entry);
             solution.Replay((state, step) => Judge(graph, state, step));
         }
 
@@ -140,11 +140,11 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
                     break;
 
-                case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { IsCoalescing: false } assignment }
+                case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }
                     when StorageLocations.NotAssignable(assignment.Target) is null:
-                    Need(state, assignment.Value, Stored(assignment.Target), assignment.Value, onConstraint: RefinementFindings.Display(assignment.Target), meeting: new SlotMeeting(SlotCapture.Of(assignment.Target), Receiver: Through(assignment.Target)) { Declared = Declared(assignment.Target) });
+                    Need(state, assignment.Value, assignment.IsCoalescing ? StorageLocations.AssignedType(assignment, context.Model.TypeInterner) : Stored(assignment.Target), assignment.Value, onConstraint: RefinementFindings.Display(assignment.Target), meeting: new SlotMeeting(SlotCapture.Of(assignment.Target), Receiver: Through(assignment.Target)) { Declared = Declared(assignment.Target) });
 
-                    if(assignment.Target is IndexExpression written)
+                    if(!assignment.IsCoalescing && assignment.Target is IndexExpression written)
                     {
                         NeedIndex(state, written);
                     }
@@ -162,6 +162,19 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     if(compound.Target is IndexExpression incremented)
                     {
                         NeedIndex(state, incremented);
+                    }
+
+                    break;
+
+                case { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression } when !context.HasFailure((Expression)step.Node):
+                    foreach(var (target, value) in Exchanges.Stores(step.Node).Where(store => StorageLocations.NotAssignable(store.Target) is null))
+                    {
+                        Need(state, value, target.Type, value, onConstraint: RefinementFindings.Display(target));
+
+                        if(target is IndexExpression exchanged)
+                        {
+                            NeedIndex(state, exchanged);
+                        }
                     }
 
                     break;
@@ -184,7 +197,8 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                         [.. call.Captures, .. (call.Receiver as MemberAccessExpression)?.Captures ?? []], ClosingSites.Stated(call));
                     break;
 
-                case { Kind: FlowStepKind.Evaluate, Node: NewExpression construction }:
+                case { Node: NewExpression construction }
+                    when step.Kind == (construction.Initializer.Count > 0 ? FlowStepKind.Run : FlowStepKind.Evaluate):
                     NeedArguments(state, construction.Arguments, construction.ParameterTypes, construction.Constructor?.ParametersList, callee: construction.Constructor, exact: construction.Captures, stated: ClosingSites.Stated(construction));
                     break;
 
@@ -205,7 +219,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: LambdaExpression or AsyncBlockExpression or LocalFunctionStatement } when graph.Nested.TryGetValue(step.Node, out var nested):
-                    new Proving(context, lifted, effects, unseenWrites, matchLimit, budget, alternativeCap, sites).Judge(nested, FactFlow.Nothing);
+                    new Proving(context, lifted, effects, holders, matchLimit, budget, alternativeCap, sites).Judge(nested, FactFlow.Nothing);
                     break;
             }
         }

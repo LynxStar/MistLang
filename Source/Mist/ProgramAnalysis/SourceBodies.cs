@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
@@ -7,7 +8,9 @@ namespace Mist.ProgramAnalysis;
 
 /// <summary>
 /// Scope follows <see cref="SourceTypes"/>. Owner is null outside type declarations; Member is
-/// null for default blocks and enum values.
+/// null for default blocks and enum values. A default-block entry's value names the field it is
+/// stored in as <see cref="SourceRoot.Initializes"/>, found on the type the binder bound the value
+/// against: the bound type for a nested entry.
 /// </summary>
 internal static class SourceBodies
 {
@@ -25,6 +28,11 @@ internal static class SourceBodies
                 foreach(var (root, member) in OfType(type))
                 {
                     yield return new SourceRoot(root, type, assembly, member);
+                }
+
+                foreach(var (value, stored) in OfDefaults((type as ConcreteType)?.DefaultBlock?.Entries ?? [], type as ConcreteType))
+                {
+                    yield return new SourceRoot(value, type, assembly, Member: null) { Initializes = stored };
                 }
             }
 
@@ -120,11 +128,6 @@ internal static class SourceBodies
                 yield return (initializer, field);
             }
         }
-
-        foreach(var root in OfDefaults(concrete.DefaultBlock?.Entries ?? []))
-        {
-            yield return (root, null);
-        }
     }
 
     private static IEnumerable<(object Root, object? Member)> OfExtension(ExtensionBlock block)
@@ -162,18 +165,18 @@ internal static class SourceBodies
         }
     }
 
-    private static IEnumerable<object> OfDefaults(IReadOnlyList<DefaultEntry> entries)
+    private static IEnumerable<(Expression Value, Field? Stored)> OfDefaults(IReadOnlyList<DefaultEntry> entries, ConcreteType? declaring)
     {
         foreach(var entry in entries)
         {
             switch(entry)
             {
                 case DefaultValueEntry valued:
-                    yield return valued.Value;
+                    yield return (valued.Value, declaring?.FieldsList.Find(field => field.Name == valued.FieldName));
                     break;
 
                 case DefaultBindingEntry binding:
-                    foreach(var root in OfDefaults(binding.NestedEntries))
+                    foreach(var root in OfDefaults(binding.NestedEntries, binding.BoundType as ConcreteType))
                     {
                         yield return root;
                     }
@@ -184,4 +187,7 @@ internal static class SourceBodies
     }
 }
 
-internal sealed record SourceRoot(object Root, MistType? Owner, MistAssembly Assembly, object? Member);
+internal sealed record SourceRoot(object Root, MistType? Owner, MistAssembly Assembly, object? Member)
+{
+    public Field? Initializes { get; init; }
+}

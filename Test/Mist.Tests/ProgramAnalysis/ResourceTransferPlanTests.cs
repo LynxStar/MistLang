@@ -1,13 +1,12 @@
-// Who releases a linear value that is not a block's own declaration -- a parameter, a Drop's field, a
-// for initializer, a with's value or binding, a pattern or deconstruction target -- and where the
-// obligation moves, over bodies built by hand. Each reference is matched by the binding it reaches, not
-// by its name.
+// Who releases a linear value that is not a block's own declaration, and where the obligation moves, over
+// bodies built by hand. Each reference is matched by the binding it reaches, not by its name.
 
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
@@ -29,6 +28,27 @@ public sealed class ResourceTransferPlanTests
 
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(t));
         Assert.Equal([new LifetimeMark(t, Owned: false)], plan.MarksAfter(dropped));
+    }
+
+    [Fact]
+    public void AConsumedParameterOwesCleanupOnlyWhenAssignedAFreshValue()
+    {
+        var parameter = Owned("t", f.Token);
+        var flag = new Parameter("replace", f.Boolean);
+        var dropped = Ref(parameter);
+        var condition = Ref(flag);
+        var replacement = Assign(dropped.Local, f.New(2));
+        var body = HandBuiltModel.Block(
+            Run(DropOf(dropped)),
+            new IfStatement(condition, HandBuiltModel.Block(Run(replacement)), null));
+        var method = f.Function("ReplaceIf", body, parameter, flag);
+
+        var plan = LocalLifetimes.Plan(body, method);
+
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(parameter));
+        Assert.Equal([new LifetimeMark(parameter, Owned: false)], plan.MarksAfter(dropped));
+        Assert.Empty(plan.MarksAfter(condition));
+        Assert.Equal([new LifetimeMark(parameter, Owned: true)], plan.MarksAfter(replacement));
     }
 
     [Fact]
@@ -57,10 +77,6 @@ public sealed class ResourceTransferPlanTests
         Assert.Equal([LifetimeRelease.None, LifetimeRelease.AtExit], [movedPlan.ReleaseOf(moving), movedPlan.ReleaseOf(destination)]);
     }
 
-    /// <summary>
-    /// The inner local shares the parameter's name and nothing else, so dropping it neither releases nor
-    /// moves the parameter.
-    /// </summary>
     [Fact]
     public void ALocalShadowingAParameterLeavesTheParameterReleasedAtExit()
     {
@@ -193,9 +209,66 @@ public sealed class ResourceTransferPlanTests
         Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(t));
     }
 
+    [Fact]
+    public void AnAffineWithBindingLeftOnlyByAReturnIsReleasedByItsScope()
+    {
+        var x = Bound("x");
+        var scope = With(f.New(1, f.Once), HandBuiltModel.Block(new ReturnStatement(null, null)), x);
+
+        Assert.Equal(Released(x), Plan(scope).ReleaseAt(scope));
+    }
+
     /// <summary>
-    /// A pattern binding views the value its scrutinee holds, so handing it on hands on the holder.
+    /// The loop never ends, so a throw from the call is the only way out of the scope and the only step
+    /// that can say the scope still owes its release.
     /// </summary>
+    [Fact]
+    public void AnAffineWithBindingLeftOnlyByAThrowIsReleasedByItsScope()
+    {
+        var x = Bound("x");
+        var scope = With(f.New(1, f.Once), HandBuiltModel.Block(Forever(Run(f.Call(f.Risky)))), x);
+
+        Assert.Equal(Released(x), Plan(scope).ReleaseAt(scope));
+    }
+
+    [Fact]
+    public void NestedAffineWithBindingsAreEachReleasedByTheirOwnScope()
+    {
+        var x = Bound("x");
+        var y = Bound("y");
+        var inner = With(f.New(2, f.Once), HandBuiltModel.Block(), y);
+        var outer = With(f.New(1, f.Once), HandBuiltModel.Block(inner), x);
+        var plan = Plan(outer);
+
+        Assert.Equal([Released(x), Released(y)], [plan.ReleaseAt(outer), plan.ReleaseAt(inner)]);
+    }
+
+    [Fact]
+    public void AThrowInsideNestedWithsLeavesEachScopeReleasingItsOwnBinding()
+    {
+        var x = Bound("x");
+        var y = Bound("y");
+        var inner = With(f.New(2, f.Once), HandBuiltModel.Block(Forever(Run(f.Call(f.Risky)))), y);
+        var outer = With(f.New(1, f.Once), HandBuiltModel.Block(inner), x);
+        var plan = Plan(outer);
+
+        Assert.Equal([Released(x), Released(y)], [plan.ReleaseAt(outer), plan.ReleaseAt(inner)]);
+    }
+
+    [Fact]
+    public void APropagatedResultTakenFromAPropagatedResultTakesOverItsCarriersRelease()
+    {
+        var shapes = new ResultModel();
+        var inner = shapes.Result(f.Token, shapes.Text);
+        var made = new InvocationExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(f.Int32), [], shapes.Result(inner, shapes.Text), null, null);
+        var unwrapped = shapes.Propagate(made, inner);
+        var taken = f.Local("taken");
+        var plan = Plan(Declare(taken, shapes.Propagate(unwrapped, inner)));
+
+        Assert.Contains(plan.MarksAfter(unwrapped), mark => ReferenceEquals(mark.Owner, made) && !mark.Owned);
+        Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(taken));
+    }
+
     [Fact]
     public void HandingOnAPatternBindingHandsOnTheHolderItViews()
     {
@@ -207,6 +280,67 @@ public sealed class ResourceTransferPlanTests
         Assert.False(plan.Covers(t));
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(k));
         Assert.Equal([new LifetimeMark(k, Owned: false)], plan.MarksAfter(passed));
+    }
+
+    [Fact]
+    public void HandingOnASwitchArmBindingHandsOnTheHolderItViews()
+    {
+        var k = f.Local("k");
+        var t = f.Local("t");
+        var passed = Ref(t);
+        var arms = new[]
+        {
+            new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Token, t), null, f.Call(f.Take, passed)),
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, null), null, f.Call(f.Risky)),
+        };
+        var plan = Plan(Declare(k, f.New(1)), Run(new SwitchExpression(HandBuiltModel.Node(), Ref(k), arms, f.Void)));
+
+        Assert.False(plan.Covers(t));
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(k));
+        Assert.Equal([new LifetimeMark(k, Owned: false)], plan.MarksAfter(passed));
+    }
+
+    [Theory]
+    [InlineData("refinement")]
+    [InlineData("and")]
+    [InlineData("or")]
+    [InlineData("not")]
+    public void HandingOnABindingNestedInACompoundPatternHandsOnTheHolderItViews(string shape)
+    {
+        var k = f.Local("k");
+        var t = f.Local("t");
+        var passed = Ref(t);
+        var bound = new TypeTestPattern(HandBuiltModel.Node(), f.Token, t);
+        var other = new CatchAllPattern(HandBuiltModel.Node(), f.Token, null);
+        Pattern pattern = shape switch
+        {
+            "refinement" => new TypeTestPattern(HandBuiltModel.Node(), f.Token, null, refinement: bound),
+            "and" => new ConjunctionPattern(HandBuiltModel.Node(), f.Token, [bound, other]),
+            "or" => new DisjunctionPattern(HandBuiltModel.Node(), f.Token, [bound, other]),
+            _ => new NegatedPattern(HandBuiltModel.Node(), f.Token, bound),
+        };
+        var handOn = HandBuiltModel.Block(Run(f.Call(f.Take, passed)));
+        var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(k), pattern, f.Boolean);
+        var plan = Plan(Declare(k, f.New(1)), shape == "not" ? new IfStatement(test, HandBuiltModel.Block(), handOn) : new IfStatement(test, handOn, null));
+
+        Assert.False(plan.Covers(t));
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(k));
+        Assert.Equal([new LifetimeMark(k, Owned: false)], plan.MarksAfter(passed));
+    }
+
+    [Theory]
+    [InlineData(OwnershipKind.Owned, true)]
+    [InlineData(OwnershipKind.Frozen, false)]
+    [InlineData(OwnershipKind.Borrowed, false)]
+    public void ALocalFunctionReleasesOnlyAnOwnedParameterWhereItsOwnBodyEnds(OwnershipKind ownership, bool owns)
+    {
+        var parameter = Owned("t", f.Token, ownership);
+        var local = new LocalVariable(parameter.Name, parameter.Type) { Parameter = parameter, Ownership = ownership };
+        var inner = f.Function("Inner", HandBuiltModel.Block(), parameter);
+        var plan = Plan(new LocalFunctionStatement(inner, [local]), Run(f.Call(f.Risky)));
+
+        Assert.Equal(owns, plan.Covers(parameter));
+        Assert.Equal(owns ? LifetimeRelease.AtExit : LifetimeRelease.None, plan.ReleaseOf(parameter));
     }
 
     [Fact]
@@ -252,6 +386,20 @@ public sealed class ResourceTransferPlanTests
         Assert.Equal([new LifetimeMark(t, Owned: false)], plan.MarksAfter(passed));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACallThatMayNotBeEnteredLeavesTheArmOfASelectionItWasHandedOwnedUntilItRuns(bool conditional)
+    {
+        var t = f.Local("t");
+        var named = Ref(t);
+        var call = f.CallOn(Ref(new LocalVariable("b", f.Box)), conditional, f.Selected("coalesce", named, f.New(2)));
+        var plan = Plan(Declare(t, f.New(1)), Run(call));
+
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(t));
+        Assert.Equal([new LifetimeMark(t, Owned: false, conditional ? null : call)], plan.MarksAfter(named));
+    }
+
     [Fact]
     public void ACallThroughAReferenceHandsOnOnlyOnceItIsEntered()
     {
@@ -266,12 +414,50 @@ public sealed class ResourceTransferPlanTests
     }
 
     [Fact]
+    public void OnlyTheInvocationPassingAResourceGetsATransferGate()
+    {
+        var box = new LocalVariable("box", f.Box);
+        var token = f.Local("token");
+        var optional = f.Model.Interner.GetOrCreateUnionType([f.Token, f.Void]);
+        var use = new Method("UseOptional", f.Void, [new Parameter("value", optional)], default) { DeclaringType = f.Box };
+        var absent = new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, optional);
+        var withoutTransfer = createCall(absent);
+        var withTransfer = createCall(Ref(token));
+
+        var plan = Plan(Declare(token, f.New(1)), Run(withoutTransfer), Run(withTransfer));
+
+        Assert.True(plan.Gates(withTransfer));
+        Assert.False(plan.Gates(withoutTransfer));
+
+        InvocationExpression createCall(Expression argument)
+        {
+            var member = new MemberAccessExpression(HandBuiltModel.Node(), Ref(box), use.Name, f.Void);
+            return new InvocationExpression(HandBuiltModel.Node(), member, [argument], f.Void, use, [optional]);
+        }
+    }
+
+    [Fact]
     public void ACallOnThisIsAlwaysEntered()
     {
         var t = f.Local("t");
         var call = f.CallOn(new ThisExpression(HandBuiltModel.Node(), f.Box), conditional: false, Ref(t));
 
         Assert.Equal(LifetimeRelease.None, Plan(Declare(t, f.New(1)), Run(call)).ReleaseOf(t));
+    }
+
+    private LocalVariable Bound(string name)
+    {
+        return new LocalVariable(name, f.Once) { IsContextBound = true };
+    }
+
+    private WhileStatement Forever(params Statement[] body)
+    {
+        return new WhileStatement(HandBuiltModel.Literal(f.Boolean, true), HandBuiltModel.Block(body));
+    }
+
+    private static (object Owner, LifetimeRelease Release)? Released(LocalVariable binding)
+    {
+        return (binding, LifetimeRelease.AtExit);
     }
 
     private LifetimeRelease Release(Parameter parameter, Block body)

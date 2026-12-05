@@ -51,7 +51,7 @@ public sealed class OperatorAndCastFlowTests
     private static void Refused(IReadOnlyList<Diagnostic> diagnostics, string message)
     {
         var refused = Assert.Single(diagnostics);
-        Assert.Equal("MIST0486", refused.Number.Value);
+        Assert.Equal("MIST0626", refused.Number.Value);
         Assert.Contains(message, refused.Message, StringComparison.Ordinal);
     }
 
@@ -122,7 +122,7 @@ public sealed class OperatorAndCastFlowTests
         }
 
         Assert.Empty(Analyze(declared, load(m)));
-        Refused(Analyze(declared, load(n)), "'n' and 'Ring<n>.Capacity' are not proven identical (fails when n <= m - 1)");
+        Refused(Analyze(declared, load(n)), "'n' and '(Ring<n>)q.Capacity' are not proven identical (fails when n <= m - 1)");
     }
 
     [Fact]

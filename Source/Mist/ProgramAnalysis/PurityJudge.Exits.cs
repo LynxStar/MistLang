@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -43,7 +44,7 @@ internal static partial class PurityJudge
         }
     }
 
-    public static IEnumerable<ExitDrop> ExitDrops(object root, object? member, IReadOnlyList<object>? nodes = null)
+    public static IEnumerable<ExitDrop> ExitDrops(object root, object? member, IReadOnlyList<object>? nodes = null, LocalTiers? tiers = null)
     {
         if(StartOf(root) is not { } start)
         {
@@ -59,17 +60,19 @@ internal static partial class PurityJudge
         };
         var holder = owning is { Name: "Drop", DeclaringType: ConcreteType declaring } && declaring.MethodsList.Contains(owning) ? declaring : null;
 
+        tiers ??= LocalTiers.Current;
+
         LifetimePlan planned()
         {
-            return lifetimes ??= LocalLifetimes.Plan(start, owning, holder);
+            return lifetimes ??= LocalLifetimes.Plan(start, owning, holder, tiers: tiers, member: member);
         }
 
         foreach(var declaration in nodes.OfType<LocalDeclarationStatement>())
         {
             var local = declaration.Local;
-            foreach(var value in LentValues.LoanedBy(declaration, LocalOwnership.For(start)))
+            foreach(var value in LentValues.LoanedBy(declaration, tiers))
             {
-                foreach(var (drop, isAwait) in Drops(value.Type, awaitable: false, []))
+                foreach(var (drop, isAwait) in Ending(value.Type, awaitable: false))
                 {
                     yield return new ExitDrop($"lent {local.Name}", drop, value.Node, isAwait);
                 }
@@ -84,7 +87,7 @@ internal static partial class PurityJudge
             {
                 if(planned().ReleaseOf(declaration) != LifetimeRelease.None && planned().AcquiredAt(declaration) is { } acquired)
                 {
-                    foreach(var (drop, isAwait) in Drops(local.Type, awaitable: true, []))
+                    foreach(var (drop, isAwait) in Ending(local.Type, awaitable: true))
                     {
                         yield return new ExitDrop(local.Name, drop, acquired, isAwait, declaration);
                     }
@@ -96,7 +99,7 @@ internal static partial class PurityJudge
             if(declaration.Initializer is { } initializer
                 && !Moved(nodes, moved => moved is LocalReferenceExpression reference && ReferenceEquals(reference.Local, local)))
             {
-                foreach(var (drop, isAwait) in Drops(local.Type, awaitable: true, []))
+                foreach(var (drop, isAwait) in Ending(local.Type, awaitable: true))
                 {
                     yield return new ExitDrop(local.Name, drop, initializer.Node, isAwait, declaration);
                 }
@@ -107,9 +110,57 @@ internal static partial class PurityJudge
         {
             foreach(var (value, parameter) in LentValues.Of(node))
             {
-                foreach(var (drop, isAwait) in Drops(value.Type, awaitable: false, []))
+                foreach(var (drop, isAwait) in Ending(value.Type, awaitable: false))
                 {
                     yield return new ExitDrop($"lent {parameter.Name}", drop, value.Node, isAwait);
+                }
+            }
+        }
+
+        var expressed = start as Expression;
+        var heldBody = expressed is not null && (root is LambdaExpression || AccessorBody(member, expressed));
+        foreach(var receiver in nodes.Where(node => node is Statement || (heldBody && ReferenceEquals(node, start))).SelectMany(LentValues.HeldReceivers))
+        {
+            foreach(var (drop, isAwait) in Ending(receiver.Type, awaitable: false))
+            {
+                yield return new ExitDrop("lent receiver", drop, receiver.Node, isAwait);
+            }
+        }
+
+        var lambdaResult = root is LambdaExpression lambda ? EndedValues.DiscardedBy(lambda) : null;
+        if(lambdaResult is not null || (expressed is not null && EndedValues.DiscardedRoot(member, expressed) is not null)
+            || nodes.Any(node => EndedValues.DiscardedBy(node) is not null || node is IsPatternExpression or SwitchArm))
+        {
+            var scoped = nodes.ToHashSet(ReferenceEqualityComparer.Instance);
+            var ended = planned().Discarded.Where(scoped.Contains)
+                .Concat(lambdaResult is null ? [] : EndedValues.Ending(lambdaResult, scopeless: true));
+            foreach(var value in ended)
+            {
+                foreach(var (drop, isAwait) in Ending(value.Type, awaitable: false))
+                {
+                    yield return new ExitDrop("discarded result", drop, value.Node, isAwait);
+                }
+            }
+
+            foreach(var handoff in planned().Handoffs.Where(handoff => scoped.Contains(handoff.Site.Test)))
+            {
+                var released = new List<(string Name, IMistType Type)>();
+                if(planned().ReleaseOf(handoff.Site.Binding) != LifetimeRelease.None)
+                {
+                    released.Add((handoff.Site.Binding.Name, handoff.Site.Binding.Type));
+                }
+
+                if(handoff.Temporary && planned().ReleaseOf(handoff.Holder) != LifetimeRelease.None)
+                {
+                    released.Add(("matched temporary", handoff.Site.Scrutinee.Type));
+                }
+
+                foreach(var (name, type) in released)
+                {
+                    foreach(var (drop, isAwait) in Ending(type, awaitable: false))
+                    {
+                        yield return new ExitDrop(name, drop, handoff.Site.Pattern.Node, isAwait);
+                    }
                 }
             }
         }
@@ -154,12 +205,25 @@ internal static partial class PurityJudge
 
             if(released)
             {
-                foreach(var (drop, isAwait) in Drops(type, awaitable: false, []))
+                foreach(var (drop, isAwait) in Ending(type, awaitable: false))
                 {
                     yield return new ExitDrop(name, drop, at, isAwait);
                 }
             }
         }
+    }
+
+    private static bool AccessorBody(object? member, Expression body)
+    {
+        var (getter, setter) = member switch
+        {
+            Property property => (property.Getter, property.Setter),
+            Indexer indexer => (indexer.Getter, indexer.Setter),
+            PropertyAccessor accessor => (accessor, null),
+            _ => (null, null),
+        };
+
+        return ReferenceEquals(getter?.ExpressionBody, body) || ReferenceEquals(setter?.ExpressionBody, body);
     }
 
     private static object? StartOf(object root)
@@ -235,7 +299,16 @@ internal static partial class PurityJudge
 
     private static bool DropsAtScopeExit(IMistType type)
     {
-        return DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant };
+        return UnionMembers.Of(type) is { } members
+            ? members.Any(DropsAtScopeExit)
+            : DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant };
+    }
+
+    private static IEnumerable<(Method Drop, bool IsAwait)> Ending(IMistType type, bool awaitable)
+    {
+        return UnionMembers.Of(type) is { } members
+            ? members.Where(DropsAtScopeExit).SelectMany(member => Ending(member, awaitable))
+            : Drops(type, awaitable, []);
     }
 
     public static IEnumerable<(Method Drop, bool IsAwait)> Drops(IMistType type, bool awaitable)
@@ -260,13 +333,21 @@ internal static partial class PurityJudge
             yield break;
         }
 
-        var declared = Parameterless(concrete, "Drop");
+        var declared = OwnedTypes.DeclaredDrop(concrete);
 
         if(concrete.IsIntrinsic)
         {
             if(awaitable && declared is not null && TaskResult.IsTask(type))
             {
                 yield return (declared, true);
+
+                if(TaskResult.IsValueTask(type) && TaskResult.Of(type) is { } result && DropsAtScopeExit(result))
+                {
+                    foreach(var drop in Ending(result, awaitable: false))
+                    {
+                        yield return drop;
+                    }
+                }
             }
 
             yield break;
@@ -338,7 +419,7 @@ internal static partial class PurityJudge
 
     public static Method? CloneOf(IMistType type)
     {
-        return DefinitionOf(type) is MemberType member ? Parameterless(member, "Clone") : null;
+        return DefinitionOf(type) is MemberType member ? Parameterless(member, "Clone") ?? (member as ConcreteType)?.DerivedClone : null;
     }
 
     public static IMistType DefinitionOf(IMistType type)

@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -37,7 +36,7 @@ internal sealed partial class ContextCalls
             switch(node)
             {
                 case WithBlockStatement scope:
-                    if(!LifetimeOwners.IsView(scope.Value))
+                    if(!tiers.IsView(scope))
                     {
                         Drop(scope.Value, frame);
                     }
@@ -268,7 +267,7 @@ internal sealed partial class ContextCalls
         }
     }
 
-    private static IEnumerable<(AbstractType Abstract, PropertyAccessor Slot, PropertyAccessor Answering)> AccessorAnswers(
+    public static IEnumerable<(AbstractType Abstract, PropertyAccessor Slot, PropertyAccessor Answering)> AccessorAnswers(
         ConcreteType concrete, TypeInterner interner)
     {
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();

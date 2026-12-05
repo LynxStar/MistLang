@@ -1410,7 +1410,7 @@ backend sees none of them:
   `Ring<n>.Node.Twice()`, and an enum member, `Ring<n>.Mode.On`, are MIST0487.
   The static member works through a literal or a dependent parameter.
 - A conversion from a closing of the same declaration into a runtime closing,
-  `(Ring<n>)one` with `one` a `Ring<1>`, is MIST0486. The binder judges it as
+  `(Ring<n>)one` with `one` a `Ring<1>`, is MIST0626. The binder judges it as
   a conversion between closings, which needs a proof. With a literal target it
   works.
 - A cast, or an implicit conversion, into a nullable target `Ring<n>?` is
@@ -1591,7 +1591,8 @@ Three things this leaves:
 
 ## Diagnostics
 
-New, numbered from MIST0486 in the order they land:
+New, numbered from MIST0486 in the order they land. Main had also issued MIST0486,
+so merging it re-minted `ClosingNotProven` as MIST0626:
 
 - `ClosingNotProven`, Stage 5: "'{source}' is not proven to be '{target}':
   '{left}' and '{right}' are not proven identical{case}."
@@ -1614,7 +1615,7 @@ New, numbered from MIST0486 in the order they land:
   MIST0501, and one more for *A closing as a type argument*.
 
 Stage 8 adds, numbered from the next free one when each lands (MIST0505 is
-main's):
+main's, and so was MIST0506, which merging main re-minted as MIST0627):
 
 - `ClosingNotProven` gains its refinement form: "'{source}' is not proven to be
   '{target}': '{left}' is not proven to lie in '{refinement}'{case}." The

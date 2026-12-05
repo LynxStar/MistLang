@@ -2,9 +2,6 @@
 namespace Mist.Common.Diagnostics;
 #pragma warning restore IDE0130
 
-/// <summary>
-/// Diagnostic descriptors for the parser stage.
-/// </summary>
 public static class ParserDiagnostics
 {
     public static readonly MistDiagnostic ParseStub = new(
@@ -29,12 +26,12 @@ public static class ParserDiagnostics
     public static readonly MistDiagnostic ParseIncomplete = new(
         DiagnosticNumber.Mint("MIST0123"),
         Title: "Parser stopped before end of file",
-        Template: "Parser did not consume all input. Unparseable content begins at line {line}.",
-        Description: "Parsing succeeded for a prefix of the file, but tokens remain from the stated line onward that no grammar rule accepts. Look at that line for an unbalanced brace or a stray token, since it usually marks the real mistake.",
+        Template: "Unexpected {token} at line {line}. No grammar rule accepts it here, so the parser stopped before the end of the file.",
+        Description: "No grammar rule accepts the named token where it appears, so parsing stopped short of the end of the file. The location is the deepest point any rule reached, which usually marks the real mistake; check that token and the code just before it.",
         Category: DiagnosticCategory.Syn,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("line", SlotKind.Quantity)]);
+        Slots: [new Slot("token", SlotKind.Text), new Slot("line", SlotKind.Quantity)]);
 
     public static readonly MistDiagnostic StackallocSize = new(
         DiagnosticNumber.Mint("MIST0124"),

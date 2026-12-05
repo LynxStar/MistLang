@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Model.Members;
@@ -14,6 +15,8 @@ internal sealed class Indexer(
     public List<Parameter> ParametersList { get; } = parameters;
 
     public MemberModifiers Modifiers { get; } = modifiers;
+
+    public Scope? Scope { get; init; }
 
     public MemberType? DeclaringType { get; init; }
 

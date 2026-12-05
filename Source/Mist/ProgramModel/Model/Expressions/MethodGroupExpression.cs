@@ -72,6 +72,8 @@ internal sealed class MethodGroupExpression : Expression
     /// </summary>
     public bool IsConditional { get; }
 
+    public IMistType? BoundReceiverType { get; init; }
+
     public IReadOnlyList<IMistType>? StatedTypeArguments { get; init; }
 
     /// <summary>

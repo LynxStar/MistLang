@@ -1,6 +1,6 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 
@@ -35,6 +35,8 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
     private static void JudgeCaptures(
         AnalysisContext context, string closure, HashSet<LocalVariable> own, IReadOnlyList<object> inside)
     {
+        var isOwnedValue = classifyOwnedValue;
+
         foreach(var reference in inside.OfType<LocalReferenceExpression>())
         {
             if(own.Contains(reference.Local))
@@ -42,29 +44,31 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            var (kind, reason) = Why(reference.Local);
+            var (kind, reason) = Why(reference.Local, isOwnedValue);
 
             if(kind is not null)
             {
                 context.Report(ProgramAnalysisDiagnostics.CapturedBinding, reference.Node, [reference], new EnumValue(kind), new NameValue(reference.Local.Name), new EnumValue(closure), new NameValue(reason));
             }
         }
+
+        bool classifyOwnedValue(IMistType type)
+        {
+            return OwnedTypes.IsOwnedValue(type, context.Model.Clones);
+        }
     }
 
-    private static (string? Kind, string Reason) Why(LocalVariable local)
+    internal static (string? Kind, string Reason) Why(LocalVariable local, Func<IMistType, bool> isOwnedValue)
     {
-        if(RefStructs.Is(local.Type))
+        var refStruct = RefStructs.Is(local.Type);
+
+        if((refStruct || local.IsRef) && !isOwnedValue(local.Type))
         {
-            return ("ref struct", "a ref struct cannot live on the heap");
+            return refStruct
+                ? ("ref struct", "a ref struct cannot live on the heap")
+                : ("readonly ref", "a reference cannot outlive its frame");
         }
 
-        return local switch
-        {
-            { Ownership: OwnershipKind.Owned } => ("owned", "ownership transfer cannot be honoured by a closure"),
-            { Ownership: OwnershipKind.Borrowed } => ("borrowed", "its lease is bounded to the current scope"),
-            { Ownership: OwnershipKind.Frozen } => ("frozen", "its lease is bounded to the current scope"),
-            { IsRef: true } => ("readonly ref", "a reference cannot outlive its frame"),
-            _ => (null, ""),
-        };
+        return (null, "");
     }
 }

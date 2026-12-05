@@ -3,6 +3,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramModel.Model;
 
@@ -23,12 +24,22 @@ internal class LocalVariable(string name, IMistType type)
 
     public bool IsRef { get; init; }
 
+    public bool IsReceiver { get; init; }
+
     /// <summary>
     /// The tier the binding was declared at. Every tier erases at emission, but <c>owned</c> is read
     /// before that: it is what obliges an incoming value to be independent, and so decides whether a
     /// clone is inserted. See <see cref="Construction.Binding.OwnedProvenance"/>.
     /// </summary>
     public OwnershipKind Ownership { get; init; }
+
+    /// <summary>
+    /// The tier the declaration spelled, before the binder promotes a Result local to <see cref="Ownership"/>
+    /// owned.
+    /// </summary>
+    public OwnershipKind WrittenOwnership { get; init; }
+
+    public SyntaxNode? DeclarationNode { get; init; }
 
     /// <summary>
     /// The <c>readonly</c> modifier as written. The backend reads it only PAIRED with
@@ -48,6 +59,8 @@ internal class LocalVariable(string name, IMistType type)
 
     public Expression? FailureSource { get; init; }
 
+    public Expression? Referent { get; init; }
+
     public Parameter? Parameter { get; init; }
 
     /// <summary>
@@ -57,6 +70,8 @@ internal class LocalVariable(string name, IMistType type)
     /// be the one a callee reads.
     /// </summary>
     public bool IsContextBound { get; init; }
+
+    public bool IsClauseBound { get; init; }
 
     /// <summary>
     /// The pack a <c>TArgs is Type[N] fixed</c> guard proved the size of, for the binding that guard

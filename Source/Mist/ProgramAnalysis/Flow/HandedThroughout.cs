@@ -1,0 +1,60 @@
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Statements;
+
+namespace Mist.ProgramAnalysis.Flow;
+
+/// <summary>
+/// Whether a body hands a value on along every path to its end: in a statement every path runs, with no choice inside it,
+/// before any statement that can leave early. A relevant value's drop may run more than once, so a drop that cannot show
+/// this releases the value again at its end, which costs a second release on a path that handed it on and never a missing
+/// one.
+/// </summary>
+internal static class HandedThroughout
+{
+    public static bool Holds(Block body, Func<Statement, bool> moves)
+    {
+        foreach(var statement in body.Statements)
+        {
+            var nodes = Unnested(statement).ToList();
+            if(statement is ExpressionStatement or LocalDeclarationStatement or ReturnStatement && !nodes.Exists(Chooses) && moves(statement))
+            {
+                return true;
+            }
+
+            if(nodes.Exists(node => node is ReturnStatement or BreakStatement))
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool Chooses(object node)
+    {
+        return node is SwitchExpression or CoalesceExpression or BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr }
+            or MemberAccessExpression { IsConditional: true } or AssignmentExpression { IsCoalescing: true };
+    }
+
+    private static IEnumerable<object> Unnested(object root)
+    {
+        var pending = new Stack<object>();
+        pending.Push(root);
+
+        while(pending.Count > 0)
+        {
+            var node = pending.Pop();
+            yield return node;
+
+            if(node is LambdaExpression or LocalFunctionStatement or AsyncBlockExpression)
+            {
+                continue;
+            }
+
+            foreach(var child in BodyWalker.ChildrenOf(node))
+            {
+                pending.Push(child);
+            }
+        }
+    }
+}

@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -20,7 +21,7 @@ internal static class StorageLocations
         {
             LocalReferenceExpression or FieldReferenceExpression or BackingFieldReferenceExpression or ThisExpression
                 or ElementReadExpression or ErrorExpression or UnresolvedExpression or UnboundLambdaExpression or UnboundContextualExpression => null,
-            MemberAccessExpression { Member: FieldResult found } access => found.Field.Modifiers.IsStatic || !ThisTiers.IsValue(Requirement.Unrefined(access.Receiver.Type))
+            MemberAccessExpression { Member: FieldResult found } access => found.Field.Modifiers.IsStatic || !OwnedTypes.IsValueHolder(access.Receiver.Type)
                 ? null
                 : NotALocation(access.Receiver) is { } holder ? $"a field of {holder}" : null,
             InvocationExpression { Signature.Modifiers.IsRef: true } => null,
@@ -39,7 +40,17 @@ internal static class StorageLocations
     }
 
     /// <summary>
-    /// What an assignment cannot write through, by the same reckoning: a property or indexer is written by its
+    /// What an assignment's value is judged against: the target, or for a coalescing assignment, which fills
+    /// only the target's absence, its non-void portion. Every Stage 5 rule that judges an assignment's value
+    /// asks here.
+    /// </summary>
+    public static IMistType AssignedType(AssignmentExpression assignment, TypeInterner interner)
+    {
+        return assignment.IsCoalescing ? OptionalLifting.NonVoidPortion(assignment.Target.Type, interner) : assignment.Target.Type;
+    }
+
+    /// <summary>
+    /// What an assignment cannot write through: a property or indexer is written by its
     /// setter, which <see cref="Rules.AccessorAnalyzer"/> judges, unless it is reached through a struct that
     /// is itself a value, whose copy the write would be lost on.
     /// </summary>
@@ -56,7 +67,7 @@ internal static class StorageLocations
             TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true } dependent } => $"dependent parameter '{dependent.Name}'",
             TypeReferenceExpression type => $"the type '{TypeDisplay.Mist(type.ReferencedType)}'",
             TypeLiteralExpression type => $"the type '{TypeDisplay.Mist(type.ReferencedType)}'",
-            ThisExpression self when !ThisTiers.IsValue(Requirement.Unrefined(self.Type)) => "'this'",
+            ThisExpression self when !OwnedTypes.IsValue(Requirement.Unrefined(self.Type)) => "'this'",
             TupleLiteralExpression => "a tuple literal",
             _ => NotALocation(target),
         };
@@ -69,10 +80,10 @@ internal static class StorageLocations
 
     private static string? CopiedHolder(bool isStatic, Expression receiver)
     {
-        return !isStatic && ThisTiers.IsValue(Requirement.Unrefined(receiver.Type)) ? NotALocation(receiver) : null;
+        return !isStatic && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) ? NotALocation(receiver) : null;
     }
 
-    private static bool HoldsElements(IMistType receiver)
+    public static bool HoldsElements(IMistType receiver)
     {
         return Requirement.Unrefined(receiver) is ConstructedType { Definition.FullyQualifiedName: var name }
             && (name == WellKnownTypes.Array.FullyQualifiedName

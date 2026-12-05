@@ -4,21 +4,11 @@ using Mist.Lexing.Contracts;
 
 namespace Mist.Tests.Lexing;
 
-/// <summary>
-/// Unit tests for lexer token kinds.
-/// Validates that the lexer produces the correct token kinds for keywords,
-/// operators, literals, and hidden tokens.
-///
-/// Requirements: 1.2, 1.3, 1.4, 1.6, 1.7, 1.8, 1.9, 1.10, 1.11
-/// </summary>
+[Trait("Tier", "1")]
 public class LexerTokenKindTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
 
-    /// <summary>
-    /// Helper: lex a source string and return the default-channel tokens
-    /// (excluding hidden tokens like whitespace/comments), also excluding EOF.
-    /// </summary>
     private static IReadOnlyList<Storm.Runtime.Token> LexDefaultTokens(string source)
     {
         var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
@@ -29,10 +19,6 @@ public class LexerTokenKindTests
             .ToList();
     }
 
-    /// <summary>
-    /// Helper: lex a source string and return ALL tokens (including hidden),
-    /// excluding EOF.
-    /// </summary>
     private static IReadOnlyList<Storm.Runtime.Token> LexAllTokens(string source)
     {
         var sourceText = new Mist.Common.Source.SourceText("test.mist", source);
@@ -42,9 +28,6 @@ public class LexerTokenKindTests
             .Where(t => t.Kind != (int)TokenKind.EndOfFile)
             .ToList();
     }
-
-    // ─── Keyword Token Tests ─────────────────────────────────────────────────
-    // Each keyword should produce its specific token kind, NOT IDENTIFIER.
 
     [Theory]
     [InlineData("namespace", TokenKind.NAMESPACE)]
@@ -72,13 +55,6 @@ public class LexerTokenKindTests
     {
         var tokens = LexDefaultTokens(keyword);
 
-        // Skeletal lexer returns no tokens; skip assertion if so.
-        if(tokens.Count == 0)
-        {
-            // When the full lexer is implemented, this will produce a token.
-            return;
-        }
-
         _ = Assert.Single(tokens);
         Assert.Equal((int)expectedKind, tokens[0].Kind);
         Assert.NotEqual((int)TokenKind.IDENTIFIER, tokens[0].Kind);
@@ -103,21 +79,10 @@ public class LexerTokenKindTests
     {
         var tokens = LexDefaultTokens(keyword);
 
-        if(tokens.Count == 0)
-        {
-            return; // Skeletal lexer
-        }
-
         _ = Assert.Single(tokens);
         Assert.Equal((int)expectedKind, tokens[0].Kind);
         Assert.NotEqual((int)TokenKind.IDENTIFIER, tokens[0].Kind);
     }
-
-    // ─── Reserved Keyword Tests — intrinsic and operator ─────────────────────
-    // Requirements: 5.14 (`intrinsic` is defined in exactly one place —
-    // `keywords.storm` — and is reserved, never usable as an identifier),
-    // 4.1 (grammar accepts `operator` in operator declarations — it must
-    // tokenize as its own keyword so the parser can recognize it).
 
     [Theory]
     [InlineData("intrinsic", TokenKind.INTRINSIC)]
@@ -127,15 +92,8 @@ public class LexerTokenKindTests
     {
         var tokens = LexDefaultTokens(keyword);
 
-        if(tokens.Count == 0)
-        {
-            return; // Skeletal lexer
-        }
-
         _ = Assert.Single(tokens);
         Assert.Equal((int)expectedKind, tokens[0].Kind);
-        // Both keywords are reserved (not contextual); they must never lex
-        // as IDENTIFIER regardless of context.
         Assert.NotEqual((int)TokenKind.IDENTIFIER, tokens[0].Kind);
         Assert.Equal(keyword, tokens[0].Lexeme);
     }
@@ -146,19 +104,9 @@ public class LexerTokenKindTests
     public void ReservedKeyword_IntrinsicAndOperator_RejectedAsIdentifierInDeclaration(
         string keyword, TokenKind expectedKind)
     {
-        // Use the keyword in a position where an identifier would normally be
-        // expected (a variable name). The lexer must still tokenize it as the
-        // reserved keyword, not as an IDENTIFIER — confirming the keyword is
-        // truly reserved, not contextual.
         var source = $"int {keyword} = 0;";
         var tokens = LexDefaultTokens(source);
 
-        if(tokens.Count == 0)
-        {
-            return; // Skeletal lexer
-        }
-
-        // tokens[0] is INT; tokens[1] must be the reserved keyword — NOT IDENTIFIER.
         Assert.True(tokens.Count >= 2,
             $"Expected at least 2 tokens for source '{source}', got {tokens.Count}");
         Assert.Equal((int)expectedKind, tokens[1].Kind);
@@ -175,24 +123,13 @@ public class LexerTokenKindTests
     [InlineData("operatorCount")]
     public void ReservedKeyword_IntrinsicAndOperator_DoNotMatchPrefixOrSuffix(string identifier)
     {
-        // Strings that merely contain "intrinsic" or "operator" as a substring
-        // (or have them as a prefix/suffix with additional characters) must
-        // still lex as IDENTIFIER — keyword matching requires a whole-word
-        // boundary. Maximal-munch must pick the longer identifier over the
-        // keyword prefix.
+        // Keyword matching needs a whole-word boundary: maximal munch takes the longer identifier.
         var tokens = LexDefaultTokens(identifier);
-
-        if(tokens.Count == 0)
-        {
-            return; // Skeletal lexer
-        }
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)TokenKind.IDENTIFIER, tokens[0].Kind);
         Assert.Equal(identifier, tokens[0].Lexeme);
     }
-
-    // ─── Multi-Character Operator Tests ──────────────────────────────────────
 
     [Theory]
     [InlineData("&&", TokenKind.LOGICAL_AND)]
@@ -205,11 +142,6 @@ public class LexerTokenKindTests
     {
         var tokens = LexDefaultTokens(op);
 
-        if(tokens.Count == 0)
-        {
-            return; // Skeletal lexer
-        }
-
         _ = Assert.Single(tokens);
         Assert.Equal((int)expectedKind, tokens[0].Kind);
     }
@@ -217,19 +149,11 @@ public class LexerTokenKindTests
     [Fact]
     public void MultiCharOperator_NotSplitIntoSingleCharTokens()
     {
-        // "&&" should be one LOGICAL_AND token, not two separate tokens
         var tokens = LexDefaultTokens("&&");
-
-        if(tokens.Count == 0)
-        {
-            return; // Skeletal lexer
-        }
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)TokenKind.LOGICAL_AND, tokens[0].Kind);
     }
-
-    // ─── Literal Token Tests ─────────────────────────────────────────────────
 
     [Theory]
     [InlineData("42", TokenKind.INTEGER_LITERAL)]
@@ -241,11 +165,6 @@ public class LexerTokenKindTests
     public void IntegerLiteral_ProducesCorrectTokenKind(string literal, TokenKind expectedKind)
     {
         var tokens = LexDefaultTokens(literal);
-
-        if(tokens.Count == 0)
-        {
-            return; // Skeletal lexer
-        }
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)expectedKind, tokens[0].Kind);
@@ -259,11 +178,6 @@ public class LexerTokenKindTests
     public void HexLiteral_ProducesCorrectTokenKind(string literal, TokenKind expectedKind)
     {
         var tokens = LexDefaultTokens(literal);
-
-        if(tokens.Count == 0)
-        {
-            return; // Skeletal lexer
-        }
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)expectedKind, tokens[0].Kind);
@@ -279,11 +193,6 @@ public class LexerTokenKindTests
     {
         var tokens = LexDefaultTokens(literal);
 
-        if(tokens.Count == 0)
-        {
-            return; // Skeletal lexer
-        }
-
         _ = Assert.Single(tokens);
         Assert.Equal((int)expectedKind, tokens[0].Kind);
         Assert.Equal(literal, tokens[0].Lexeme);
@@ -296,11 +205,6 @@ public class LexerTokenKindTests
     public void StringLiteral_ProducesCorrectTokenKind(string literal, TokenKind expectedKind)
     {
         var tokens = LexDefaultTokens(literal);
-
-        if(tokens.Count == 0)
-        {
-            return; // Skeletal lexer
-        }
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)expectedKind, tokens[0].Kind);
@@ -315,28 +219,15 @@ public class LexerTokenKindTests
     {
         var tokens = LexDefaultTokens(literal);
 
-        if(tokens.Count == 0)
-        {
-            return; // Skeletal lexer
-        }
-
         _ = Assert.Single(tokens);
         Assert.Equal((int)expectedKind, tokens[0].Kind);
     }
-
-    // ─── Hidden Token Tests ──────────────────────────────────────────────────
 
     [Fact]
     public void Whitespace_IsHiddenToken()
     {
         var allTokens = LexAllTokens("   ");
 
-        if(allTokens.Count == 0)
-        {
-            return; // Skeletal lexer
-        }
-
-        // Whitespace should appear in AllTokens but not in DefaultChannelTokens
         var defaultTokens = LexDefaultTokens("   ");
 
         Assert.NotEmpty(allTokens);
@@ -349,14 +240,8 @@ public class LexerTokenKindTests
     {
         var allTokens = LexAllTokens("// this is a comment");
 
-        if(allTokens.Count == 0)
-        {
-            return; // Skeletal lexer
-        }
-
         var defaultTokens = LexDefaultTokens("// this is a comment");
 
-        // The comment should be in AllTokens but not in DefaultChannelTokens
         var commentTokens = allTokens.Where(t => t.Kind == (int)TokenKind.LINE_COMMENT).ToList();
         Assert.NotEmpty(commentTokens);
         Assert.Empty(defaultTokens);
@@ -365,38 +250,21 @@ public class LexerTokenKindTests
     [Fact]
     public void HiddenTokens_FilteredFromDefaultChannel()
     {
-        // "x // comment\n y" should have IDENTIFIER tokens on default channel
-        // and WHITESPACE + LINE_COMMENT on hidden channel
         var source = "x // comment\n y";
         var allTokens = LexAllTokens(source);
         var defaultTokens = LexDefaultTokens(source);
 
-        if(allTokens.Count == 0)
-        {
-            return; // Skeletal lexer
-        }
-
-        // All tokens should include hidden tokens
         Assert.True(allTokens.Count > defaultTokens.Count,
             "AllTokens should contain more tokens than DefaultChannelTokens due to hidden tokens");
 
-        // Default channel should only have identifiers
         Assert.All(defaultTokens, t =>
             Assert.Equal((int)TokenKind.IDENTIFIER, t.Kind));
     }
 
-    // ─── Identifier vs Keyword Priority Tests ────────────────────────────────
-
     [Fact]
     public void Identifier_NotConfusedWithKeyword()
     {
-        // "className" should be IDENTIFIER, not CLASS
         var tokens = LexDefaultTokens("className");
-
-        if(tokens.Count == 0)
-        {
-            return; // Skeletal lexer
-        }
 
         _ = Assert.Single(tokens);
         Assert.Equal((int)TokenKind.IDENTIFIER, tokens[0].Kind);
@@ -408,28 +276,15 @@ public class LexerTokenKindTests
     {
         var tokens = LexDefaultTokens("_myVar");
 
-        if(tokens.Count == 0)
-        {
-            return; // Skeletal lexer
-        }
-
         _ = Assert.Single(tokens);
         Assert.Equal((int)TokenKind.IDENTIFIER, tokens[0].Kind);
         Assert.Equal("_myVar", tokens[0].Lexeme);
     }
 
-    // ─── Interpolated String Token Tests ─────────────────────────────────────
-
     [Fact]
     public void InterpolatedStringStart_ProducesCorrectTokenKind()
     {
-        // The interpolated string start token is "$\""
         var tokens = LexDefaultTokens("$\"");
-
-        if(tokens.Count == 0)
-        {
-            return; // Skeletal lexer
-        }
 
         Assert.Contains(tokens, t => t.Kind == (int)TokenKind.INTERPOLATED_STRING_START);
     }

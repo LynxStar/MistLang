@@ -45,6 +45,7 @@ public sealed class ClrCatchAutoAwaitTests
         var result = ResultTypes.Of(TaskResult.Of(call.Type));
         Assert.NotNull(result);
         Assert.Same(f.Built.Type("Int32"), result.Success);
+        Assert.Same(result.Type, call.CatchAdapter?.AdaptedStorage);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         if(!asyncContext && !wantsTask)
         {
@@ -71,8 +72,7 @@ public sealed class ClrCatchAutoAwaitTests
         var group = new MethodGroupExpression(Node(), null, "Catch", [method], null);
 
         // The value form carries the task-adapted Task<Result<T, E>> the direct call produces, not the
-        // declared Result<Task<T>, E> that covers only task creation: the adapted target converts and the
-        // unadapted one is refused rather than silently accepted.
+        // declared Result<Task<T>, E>, which covers only task creation.
         var converted = MethodGroupConversion.Convert(group, new FunctionType([operation], adapted), f.Builder, out _);
         var reference = Assert.IsType<FunctionReferenceExpression>(converted);
         Assert.Same(method, reference.Method);
@@ -80,6 +80,9 @@ public sealed class ClrCatchAutoAwaitTests
         var intercepted = ResultTypes.Of(TaskResult.Of(delegateReturn));
         Assert.NotNull(intercepted);
         Assert.Same(f.Built.Type("Int32"), intercepted.Success);
+        var storage = reference.CatchAdapter?.AdaptedStorage;
+        Assert.NotNull(storage);
+        Assert.True(ConversionRelation.IsIdentity(intercepted.Type, storage));
 
         var declared = new FunctionType([operation], shapes.Result(foreignReturn, shapes.Text));
         Assert.Null(MethodGroupConversion.Convert(group, declared, f.Builder, out _));

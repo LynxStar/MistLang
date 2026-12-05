@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -46,15 +47,28 @@ internal static class ResultTransfers
         var payloads = Payloads(type);
         if(payloads.Count > 0)
         {
-            var disciplines = payloads.Select(Discipline).ToList();
-            return disciplines.Contains(SubstructuralDiscipline.Linear) ? SubstructuralDiscipline.Linear
-                : disciplines.Contains(SubstructuralDiscipline.Affine) ? SubstructuralDiscipline.Affine
-                : disciplines.Contains(SubstructuralDiscipline.Relevant) ? SubstructuralDiscipline.Relevant : SubstructuralDiscipline.None;
+            return UnionMembers.Strictest(payloads.Select(Discipline));
+        }
+
+        if(UnionMembers.Of(type) is { } members)
+        {
+            return UnionMembers.Strictest(members.Select(member => member is TypeParameter parameter ? Constrained(parameter) : Discipline(member)));
         }
 
         return (type is ConstructedType constructed ? constructed.Definition : type) is ConcreteType concrete
             ? concrete.Discipline
             : SubstructuralDiscipline.None;
+    }
+
+    private static SubstructuralDiscipline Constrained(TypeParameter parameter)
+    {
+        return parameter.ConstraintsList.OfType<KeywordConstraint>().Select(constraint => constraint.Kind switch
+        {
+            TypeParameterConstraintKind.Linear => SubstructuralDiscipline.Linear,
+            TypeParameterConstraintKind.Affine => SubstructuralDiscipline.Affine,
+            TypeParameterConstraintKind.Relevant => SubstructuralDiscipline.Relevant,
+            _ => SubstructuralDiscipline.None,
+        }).FirstOrDefault(discipline => discipline != SubstructuralDiscipline.None);
     }
 
     public static bool IsOwned(Expression expression)

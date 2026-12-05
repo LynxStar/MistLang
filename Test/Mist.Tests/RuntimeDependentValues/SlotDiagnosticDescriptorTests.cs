@@ -10,7 +10,7 @@ public sealed class SlotDiagnosticDescriptorTests
     {
         MistDiagnostic[] minted =
         [
-            ProgramAnalysisDiagnostics.ClosingNotProven, ProgramModelDiagnostics.SlotValueOutsideBody, null!,
+            ProgramModelDiagnostics.SlotValueOutsideBody, null!,
             ProgramModelDiagnostics.SlotReadThroughUnknown, ProgramModelDiagnostics.SlotNotInferable,
             null!, BackendDiagnostics.TypeValueOfValueRoutedClosing,
             BackendDiagnostics.ValueRoutedAbstractAtTwoValues, null!,
@@ -30,6 +30,18 @@ public sealed class SlotDiagnosticDescriptorTests
         Assert.Equal(
             Enumerable.Range(1, minted.Length).Select(offset => $"MIST{issued + offset:D4}"),
             minted.Select((descriptor, i) => descriptor?.Number.Value ?? retired.Single(number => number == $"MIST{issued + i + 1:D4}")));
+    }
+
+    [Fact]
+    public void TheClosingDiagnosticsWereReMintedAboveEveryNumberIssuedOnEitherSide()
+    {
+        MistDiagnostic[] reminted = [ProgramAnalysisDiagnostics.ClosingNotProven, ProgramAnalysisDiagnostics.ClosingRefinementNotProven];
+        var issued = DiagnosticRegistry.Index.Descriptors.Select(descriptor => descriptor.Number.Value)
+            .Concat(DiagnosticRegistry.Index.Tombstones.Select(tombstone => tombstone.Number.Value))
+            .Except(reminted.Select(descriptor => descriptor.Number.Value))
+            .Max(number => int.Parse(number[4..], System.Globalization.CultureInfo.InvariantCulture));
+
+        Assert.Equal([$"MIST{issued + 1:D4}", $"MIST{issued + 2:D4}"], reminted.Select(descriptor => descriptor.Number.Value));
     }
 
     [Fact]

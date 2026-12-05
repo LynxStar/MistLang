@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -49,13 +50,19 @@ internal static class UnitHoisting
         return new Body();
     }
 
-    public static Hoisting Plan(Expression? root, bool discarded = false, bool branchTaken = false)
+    public static Hoisting Plan(Expression? root, bool discarded = false, bool branchTaken = false, bool location = false, bool readOnly = false)
     {
         var planner = new Planner(root, branchTaken);
 
         if(root is not null)
         {
-            _ = planner.Visit(root, isValue: !discarded);
+            var reading = (location, readOnly) switch
+            {
+                (true, true) => Reading.ReadonlyLocation,
+                (true, false) => Reading.Location,
+                _ => Reading.Value,
+            };
+            _ = planner.Visit(root, isValue: !discarded, reading);
         }
 
         return new Hoisting(planner.Steps, planner.Unplaced);
@@ -77,7 +84,8 @@ internal static class UnitHoisting
 
     private static bool TakesUnit(Expression expression)
     {
-        return expression is ResultPropagationExpression || UnitCalls(expression).Any() || Operands(expression).Any(operand => TakesUnit(operand.Expression));
+        return expression is ResultPropagationExpression || (expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
+            || LifetimeLowering.Active.EndsAtStatement(expression) || UnitCalls(expression).Any() || Operands(expression).Any(operand => TakesUnit(operand.Expression));
     }
 
     private static IEnumerable<InvocationExpression> UnitCalls(Expression expression)
@@ -101,25 +109,29 @@ internal static class UnitHoisting
         }
     }
 
-    private static List<Operand> Operands(Expression expression)
+    private static List<Operand> Operands(Expression expression, Reading reading = Reading.Value)
     {
         return expression switch
         {
             InvocationExpression caught when ClrCatch.Is(caught.Method) => [.. ClrCatchArguments.Prepare(caught).Select(input => new Operand(input.Value))],
-            InvocationExpression invocation => [.. Callee(invocation.Receiver), .. Arguments(invocation.Arguments, invocation.Parameters, invocation.Receiver is MemberAccessExpression { IsConditional: true })],
+            InvocationExpression invocation => [.. Callee(invocation), .. Arguments(invocation.Arguments, invocation.Parameters, invocation.Receiver is MemberAccessExpression { IsConditional: true })],
             NewExpression creation => [.. Arguments(creation.Arguments, creation.Constructor?.ParametersList, conditional: false), .. creation.Initializer.Select(entry => new Operand(entry.Value))],
             MemberAccessExpression access => [Receiver(access.Receiver)],
-            IndexExpression index => [Receiver(index.Receiver), new Operand(index.Index)],
+            IndexExpression index => [Receiver(index.Receiver), IndexArgument(index)],
             ExtensionPropertyAccessExpression extension => [Receiver(extension.Receiver)],
             FunctionReferenceExpression { Receiver: { } bound } => [Receiver(bound)],
             BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr } chain => Links(chain),
-            BinaryExpression binary => [new Operand(binary.Left), new Operand(binary.Right)],
-            CoalesceExpression coalesce => [new Operand(coalesce.Left), new Operand(coalesce.Right, Conditional: true)],
+            BinaryExpression binary => [.. Arguments([binary.Left, binary.Right], binary.Operator?.ParametersList, conditional: false)],
+            CoalesceExpression coalesce =>
+                [new Operand(coalesce.Left, Reading: IsLocationReading(reading) ? reading : Reading.Value), new Operand(coalesce.Right, Conditional: true)],
             AssignmentExpression assignment => [.. Target(assignment.Target), new Operand(assignment.Value, Conditional: assignment.IsCoalescing)],
-            CompoundAssignmentExpression compound => [.. Target(compound.Target), new Operand(compound.Value)],
-            UnaryExpression unary => [new Operand(unary.Operand)],
-            CastExpression cast => [new Operand(cast.Operand)],
-            ImplicitConversionExpression conversion => [new Operand(conversion.Operand)],
+            CompoundAssignmentExpression compound => [.. Target(compound.Target),
+                new Operand(compound.Value, Reading: ArgumentReading(compound.Operator?.ParametersList, 1))],
+            ReplaceExpression replace => [new Operand(replace.Value), .. Target(replace.Slot)],
+            SwapExpression swap => [.. Target(swap.Left), .. Target(swap.Right)],
+            UnaryExpression unary => [new Operand(unary.Operand, Reading: ArgumentReading(unary.Operator?.ParametersList, 0))],
+            CastExpression cast => [new Operand(cast.Operand, Reading: CastReading(cast.Operator))],
+            ImplicitConversionExpression conversion => [new Operand(conversion.Operand, Reading: CastReading(conversion.Operator))],
             ResultIdentityExpression identity => [new Operand(identity.Operand)],
             ResultConstructionExpression construction => [new Operand(construction.Payload)],
             ResultPropagationExpression propagation => [new Operand(propagation.Operand)],
@@ -145,22 +157,48 @@ internal static class UnitHoisting
         return [.. GuardChain.Links(chain, chain.OperatorKind).Select((link, i) => new Operand(link, Conditional: i > 0))];
     }
 
-    private static IEnumerable<Operand> Callee(Expression callee)
+    private static IEnumerable<Operand> Callee(InvocationExpression call)
     {
-        return callee switch
+        return call.Receiver switch
         {
             MethodReferenceExpression => [],
+            MemberAccessExpression { IsConditional: false } access
+                when call.Method is { } method && ExtensionCalls.Carrier(method) is not null && StructReceivers.ByLocation(method)
+                => [new Operand(access.Receiver, Reading: Reading.Location)],
             MemberAccessExpression access => [Receiver(access.Receiver)],
-            _ => [new Operand(callee)],
+            _ => [new Operand(call.Receiver)],
         };
     }
 
     private static IEnumerable<Operand> Arguments(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, bool conditional)
     {
-        return arguments.Select((argument, i) => new Operand(
-            argument,
-            conditional,
-            parameters is null || i >= parameters.Count || ArgumentKeywords.For(parameters[i]).Length == 0 ? Reading.Value : Reading.Reference));
+        return arguments.Select((argument, i) => new Operand(argument, conditional, ArgumentReading(parameters, i)));
+    }
+
+    private static Reading CastReading(CastOperator? conversion)
+    {
+        return CastLowering.ByLocation(conversion) ? Reading.Location : Reading.Value;
+    }
+
+    private static Reading ArgumentReading(IReadOnlyList<Parameter>? parameters, int index)
+    {
+        if(parameters is null || index >= parameters.Count)
+        {
+            return Reading.Value;
+        }
+
+        var parameter = parameters[index];
+        if(LendingConvention.ByLocation(parameter))
+        {
+            return Reading.Location;
+        }
+
+        return ArgumentKeywords.For(parameter).Length == 0 ? Reading.Value : Reading.Reference;
+    }
+
+    private static Operand IndexArgument(IndexExpression index)
+    {
+        return new Operand(index.Index, Reading: ArgumentReading(index.Indexer?.ParametersList, 0));
     }
 
     private static IEnumerable<Operand> Target(Expression target)
@@ -168,7 +206,7 @@ internal static class UnitHoisting
         return target switch
         {
             MemberAccessExpression access => [Receiver(access.Receiver)],
-            IndexExpression index => [Receiver(index.Receiver), new Operand(index.Index)],
+            IndexExpression index => [Receiver(index.Receiver), IndexArgument(index)],
             _ => [],
         };
     }
@@ -208,6 +246,11 @@ internal static class UnitHoisting
         return expression is not (FieldReferenceExpression or InvocationExpression { Signature.Modifiers.IsRef: true });
     }
 
+    private static bool IsLocationReading(Reading reading)
+    {
+        return reading is Reading.Location or Reading.ReadonlyLocation;
+    }
+
     private sealed class Planner(Expression? root, bool branchTaken)
     {
         private readonly HashSet<Expression> spilled = new(ReferenceEqualityComparer.Instance);
@@ -216,23 +259,36 @@ internal static class UnitHoisting
 
         public List<Unplaced> Unplaced { get; } = [];
 
-        public bool Visit(Expression expression, bool isValue)
+        public bool Visit(Expression expression, bool isValue, Reading reading)
         {
             if(Substitution(expression) is not null)
             {
                 return false;
             }
 
-            var operands = branchTaken && ReferenceEquals(expression, root)
-                ? [.. Operands(expression).Select(operand => operand with { Conditional = false })]
-                : Operands(expression)
-                ;
+            if(IsLocationReading(reading) && expression is CloneExpression clone && CloneDemand.IsSkipped(clone))
+            {
+                return Visit(clone.Source, isValue, reading);
+            }
+
+            if(IsLocationReading(reading) && BodyEmitter.SameValueConversion(expression) is { } converted)
+            {
+                return Visit(converted, isValue, reading);
+            }
+
+            var operands = Operands(expression, reading);
+            if(branchTaken && ReferenceEquals(expression, root))
+            {
+                operands = [.. operands.Select(operand => operand with { Conditional = false })];
+            }
 
             var hoisted = VisitAll(operands);
 
-            if(operands.Exists(operand => operand.Conditional && TakesUnit(operand.Expression)))
+            if((expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
+                || (!isValue && ReferenceEquals(expression, root) && expression is SwitchExpression or CoalesceExpression)
+                || operands.Exists(operand => operand.Conditional && TakesUnit(operand.Expression)))
             {
-                return Lower(expression, operands, isValue) || hoisted;
+                return Lower(expression, operands, isValue, reading) || hoisted;
             }
 
             if(expression is ResultPropagationExpression)
@@ -260,7 +316,7 @@ internal static class UnitHoisting
             {
                 starts[i] = Steps.Count;
 
-                if(!operands[i].Conditional && Visit(operands[i].Expression, isValue: true))
+                if(!operands[i].Conditional && Visit(operands[i].Expression, isValue: true, operands[i].Reading))
                 {
                     last = i;
                     hoisted = true;
@@ -277,7 +333,7 @@ internal static class UnitHoisting
             return hoisted;
         }
 
-        private bool Lower(Expression expression, List<Operand> operands, bool isValue)
+        private bool Lower(Expression expression, List<Operand> operands, bool isValue, Reading reading)
         {
             if(Refusal(expression) is { } reason)
             {
@@ -297,13 +353,16 @@ internal static class UnitHoisting
                 }
             }
 
-            Steps.Add(new Step(expression, StepKind.Lower, isValue));
+            var kind = IsLocationReading(reading) && expression is SwitchExpression or CoalesceExpression
+                ? StepKind.LowerLocation
+                : StepKind.Lower;
+            Steps.Add(new Step(expression, kind, isValue, ReadOnly: reading == Reading.ReadonlyLocation));
             return true;
         }
 
         private string? Refusal(Expression expression)
         {
-            if(expression is SwitchExpression switchExpression
+            if(expression is SwitchExpression switchExpression && !BodyEmitter.SwitchOwns(switchExpression)
                 && switchExpression.Arms.Any(arm => arm.Guard is { } guard && TakesUnit(guard)))
             {
                 return "in a switch arm's guard, which C# evaluates in a case label that holds no statement";
@@ -348,6 +407,12 @@ internal static class UnitHoisting
                 return [];
             }
 
+            if(IsLocationReading(operand.Reading))
+            {
+                _ = spilled.Add(expression);
+                return [new Step(expression, StepKind.SpillLocation, ReadOnly: operand.Reading == Reading.ReadonlyLocation)];
+            }
+
             if(operand.Reading is Reading.Receiver or Reading.Reference && IsLocation(expression))
             {
                 return [.. Operands(expression).SelectMany(operand => Spills(operand, captureLocal))];
@@ -369,6 +434,8 @@ internal static class UnitHoisting
         Propagate,
         Hoist,
         Lower,
+        LowerLocation,
+        SpillLocation,
     }
 
     private enum Reading
@@ -376,10 +443,12 @@ internal static class UnitHoisting
         Value,
         Receiver,
         Reference,
+        Location,
+        ReadonlyLocation,
         Fixed,
     }
 
-    internal sealed record Step(Expression Expression, StepKind Kind, bool Valued = true);
+    internal sealed record Step(Expression Expression, StepKind Kind, bool Valued = true, bool ReadOnly = false);
 
     internal sealed record Unplaced(InvocationExpression Call, string Reason);
 

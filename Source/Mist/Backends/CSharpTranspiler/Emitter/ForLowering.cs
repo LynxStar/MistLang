@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Statements;
 
@@ -20,7 +21,10 @@ internal static class ForLowering
             _ => UnitHoisting.Plan(null),
         };
 
-        return !initializer.IsEmpty
+        return LifetimeLowering.Active.Bound(loop).Count > 0
+            || (!initialized && loop.Initializer is { } start && LifetimeLowering.Active.Bound(start).Count > 0)
+            || (loop.Iterator is { } step && LifetimeLowering.Active.Bound(step).Count > 0)
+            || !initializer.IsEmpty
             || !UnitHoisting.Plan(loop.Condition).IsEmpty
             || !UnitHoisting.Plan(loop.Iterator, discarded: true).IsEmpty
             || BodyEmitter.EvaluatesCaptures(loop.Iterator)
@@ -41,20 +45,31 @@ internal static class ForLowering
 
             using(writer.Block())
             {
+                if(loop.Condition is { } owned && LifetimeLowering.Active.Bound(loop).Count > 0)
+                {
+                    BodyEmitter.EmitPatternRound(loop, owned, emitBody, writer, diagnostics);
+                    return;
+                }
+
                 if(loop.Condition is { } condition)
                 {
                     GuardChain.EmitBreaks(GuardChain.Split(condition), writer, diagnostics);
                 }
 
-                using(writer.Block())
-                {
-                    BodyEmitter.EmitBlock(loop.Body, writer, diagnostics);
-                }
+                emitBody();
+            }
+        }
 
-                if(loop.Iterator is { } iterator)
-                {
-                    BodyEmitter.EmitSequenced(iterator, null, writer, diagnostics);
-                }
+        void emitBody()
+        {
+            using(writer.Block())
+            {
+                BodyEmitter.EmitBlock(loop.Body, writer, diagnostics);
+            }
+
+            if(loop.Iterator is { } iterator)
+            {
+                BodyEmitter.EmitPatternIterator(iterator, writer, diagnostics);
             }
         }
     }

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 
@@ -28,6 +29,14 @@ internal static class UnionCarrierEmitter
             }
 
             ResultDropEmitter.Emit(union, writer);
+            UnionDropEmitter.Emit(union, writer);
+
+            if(CloneDemand.CopiesGenericSlots && CloneDemand.Clones is { } clones && DerivedCloneEmitter.CanCopy(union, clones))
+            {
+                var counter = 0;
+                writer.WriteBlankLine();
+                writer.WriteLine($"public {name} Clone() => {DerivedCloneEmitter.Copy("this", union, clones, ref counter) ?? "this"};");
+            }
 
             for(var i = 0; i < union.Constituents.Count; i++)
             {
@@ -76,9 +85,18 @@ internal static class UnionCarrierEmitter
             $"    : throw new System.InvalidOperationException(\"Union does not hold {constituentName}\");");
         writer.WriteBlankLine();
         writer.WriteLine(
-            $"public {TypeNameEmitter.EmitOptional(constituent)} "
+            $"public {Optional(constituent, typeName)} "
             + $"{UnionCarrierNames.NarrowingAccessor(constituent, union)} "
             + $"=> _tag == {tag} ? ({typeName})_value : null;");
+    }
+
+    /// <summary>
+    /// Standard declares ValueTask a class so it can carry a discipline, but the CLR type is a struct, so its absence is
+    /// spelled as a nullable value even where reference annotations are off.
+    /// </summary>
+    private static string Optional(IMistType constituent, string typeName)
+    {
+        return TaskResult.IsValueTask(TypeNameEmitter.Closed(constituent)) ? $"{typeName}?" : TypeNameEmitter.EmitOptional(constituent);
     }
 
     private static void EmitEntry(string name, UnionType union, IMistType constituent, int tag, CSharpWriter writer)

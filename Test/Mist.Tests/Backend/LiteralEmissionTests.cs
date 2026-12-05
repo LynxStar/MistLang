@@ -1,3 +1,4 @@
+using System.Globalization;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -6,17 +7,10 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// Tier 1 unit tests for <see cref="BodyEmitter.EmitLiteral"/>.
-/// Constructs <see cref="LiteralExpression"/> instances directly with the appropriate
-/// CLR value and resolved type, then asserts on the emitted C# string.
-/// No lexer, parser, ProgramModel builder, or Roslyn compilation involved.
+/// Tier 1 tests for <see cref="BodyEmitter.EmitLiteral"/>.
 /// </summary>
 public sealed class LiteralEmissionTests
 {
-    // ═══════════════════════════════════════════════════════════════════════
-    // Integer literals — suffix requirements
-    // ═══════════════════════════════════════════════════════════════════════
-
     [Theory]
     [InlineData(0L, "0")]
     [InlineData(42L, "42")]
@@ -59,10 +53,6 @@ public sealed class LiteralEmissionTests
         Assert.Equal(expected, BodyEmitter.EmitLiteral(literal));
     }
 
-    // ═══════════════════════════════════════════════════════════════════════
-    // Floating point literals — suffix requirements
-    // ═══════════════════════════════════════════════════════════════════════
-
     [Theory]
     [InlineData(2.5f, "2.5f")]
     [InlineData(0f, "0f")]
@@ -85,6 +75,30 @@ public sealed class LiteralEmissionTests
     }
 
     [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(1E+20)]
+    [InlineData(1E-07)]
+    [InlineData(double.Epsilon)]
+    [InlineData(double.MaxValue)]
+    public void DoubleLiteral_WhoseShortestFormHasAnExponent_IsAnUnsuffixedDoubleOfTheSameValue(double value)
+    {
+        var emitted = BodyEmitter.EmitLiteral(MakeLiteral(value, "Double"));
+
+        Assert.Matches($"^{CSharpDoubleLiteral}$", emitted);
+        Assert.Equal(BitConverter.DoubleToInt64Bits(value), BitConverter.DoubleToInt64Bits(ReadBack(emitted)));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void DoubleLiteral_NegativeZero_KeepsItsSign()
+    {
+        var emitted = BodyEmitter.EmitLiteral(MakeLiteral(-0.0, "Double"));
+
+        Assert.Matches($"^-{CSharpDoubleLiteral}$", emitted);
+        Assert.Equal(BitConverter.DoubleToInt64Bits(-0.0), BitConverter.DoubleToInt64Bits(ReadBack(emitted)));
+    }
+
+    [Theory]
     [InlineData("99.99", "99.99m")]
     [InlineData("0", "0m")]
     [InlineData("123.456", "123.456m")]
@@ -94,10 +108,6 @@ public sealed class LiteralEmissionTests
         var literal = MakeLiteral(value, "Decimal");
         Assert.Equal(expected, BodyEmitter.EmitLiteral(literal));
     }
-
-    // ═══════════════════════════════════════════════════════════════════════
-    // Other literal types
-    // ═══════════════════════════════════════════════════════════════════════
 
     [Fact]
     public void BoolTrue_EmitsTrue()
@@ -144,14 +154,9 @@ public sealed class LiteralEmissionTests
         Assert.Equal("null", BodyEmitter.EmitLiteral(literal));
     }
 
-    // ═══════════════════════════════════════════════════════════════════════
-    // Edge cases: values that would fail C# compilation without suffix
-    // ═══════════════════════════════════════════════════════════════════════
-
     [Fact]
     public void UInt32_ExceedingIntMax_RequiresSuffix()
     {
-        // 3000000000 > int.MaxValue (2147483647). Without U, C# rejects it.
         var literal = MakeLiteral(3000000000L, "UInt32");
         Assert.Equal("3000000000U", BodyEmitter.EmitLiteral(literal));
     }
@@ -159,7 +164,6 @@ public sealed class LiteralEmissionTests
     [Fact]
     public void Int64_ExceedingIntMax_RequiresSuffix()
     {
-        // 5000000000 > int.MaxValue. Without L, C# interprets as int and rejects.
         var literal = MakeLiteral(5000000000L, "Int64");
         Assert.Equal("5000000000L", BodyEmitter.EmitLiteral(literal));
     }
@@ -167,14 +171,18 @@ public sealed class LiteralEmissionTests
     [Fact]
     public void UInt64_ExceedingIntMax_RequiresSuffix()
     {
-        // Without UL, C# can't determine the type.
         var literal = MakeLiteral(5000000000L, "UInt64");
         Assert.Equal("5000000000UL", BodyEmitter.EmitLiteral(literal));
     }
 
-    // ═══════════════════════════════════════════════════════════════════════
-    // Helpers
-    // ═══════════════════════════════════════════════════════════════════════
+    // The C# real_literal spellings with no f or m suffix, which C# types as double; a minus in front is unary
+    // negation, which C# defines to turn 0.0 into -0.0.
+    private const string CSharpDoubleLiteral = @"(?:[0-9]*\.[0-9]+(?:[eE][+-]?[0-9]+)?[dD]?|[0-9]+[eE][+-]?[0-9]+[dD]?|[0-9]+[dD])";
+
+    private static double ReadBack(string emitted)
+    {
+        return double.Parse(emitted, NumberStyles.Float, CultureInfo.InvariantCulture);
+    }
 
     private static LiteralExpression MakeLiteral(object? value, string typeName)
     {

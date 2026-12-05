@@ -56,15 +56,26 @@ Purity is judged against the reference a scope holds, not against the object beh
 | A struct, by value | the scope's own copy | yes | yes (the copy) |
 | A reference-typed field inside that struct | outside: the copy still points at another object | stable fields only | no |
 | A struct by `ref` or `in` | outside: the caller's storage | stable fields only | no |
-| A class, unrestricted or `readonly ref` | outside, and may change between reads | stable fields only | no |
-| A class, `frozen` | outside, but fixed for its lifetime | yes | no |
-| A class, `owned` | moved in, so the scope's own | yes | yes |
+| A class of an ordinary type (a shared reference), or any class by `readonly ref` or `borrowed` | outside, and may change between reads | stable fields only | no |
+| A value of an owned type, `frozen` | outside, but fixed for its lifetime | yes | no |
+| A value of an owned type, `owned` | moved in, so the scope's own | yes | yes |
 
 A **stable field** is one that cannot change once its object is constructed: a `readonly` field, the storage of a property with no setter or an `init`-only one, a field of a readonly type, or a `readonly` static.
 
-A scope owns a local or parameter declared `owned` (see [Ownership](./ownership.md)), a value it has just allocated, the result of a call that returns `owned`, and a local whose every assignment is one of those and which is never passed by `ref`. An allocation is not the scope's when its constructor lets `this` escape, since something else may then hold the new object.
+A pure scope can change a value it created with `new` or received from a
+`Clone()` that Mist derives for the type. The rule also covers a `Clone()`
+you write yourself, once the compiler verifies that it returns a fresh
+value. The current compiler does not yet do that check, so in a pure scope
+it treats the result of a written `Clone()` as external: changing it is
+refused with `MIST0137`, and reading its changing fields with `MIST0138`.
+A pure scope can also change an owned value it takes from the caller or
+receives from an `owned` return. A constructor that gives `this` away can
+leave someone else with a reference to the new object.
 
-A `frozen` reference is a value for its lifetime. While a caller lends an object as `frozen`, nothing can change it (see [The LentFrozen State](./readonly-contexts.md#the-lentfrozen-state)), so every read through the reference gives the same answer for as long as the reference exists. The object may change once the loan ends, but the next call receives a new loan, and that is a different input. A pure member that reads a frozen input therefore still gives the same result for the same inputs. An unrestricted reference has no such guarantee: other code holding the same object can change it between two reads, even within a single call.
+A caller can lend an owned value as `frozen`. Every read during that loan
+sees the same value. A new loan can see changes made since the old one
+ended. A shared reference, a mutable borrow and a `readonly ref` view may
+see changes during the call.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -79,25 +90,24 @@ A `frozen` reference is a value for its lifetime. While a caller lends an object
 {{#endtab }}
 {{#endtabs }}
 
-`Seeded` holds its list in an owned binding, so it may call `Add`, which is `local`, and `Count`, which is `local readonly`: everything they touch is inside `Seeded`. `Size` reads `Count` on a list it holds frozen. Between the two calls to `Size`, `Main` adds to the list; the second loan is a different input and gives a different answer, which determinism allows. `Shifted` writes `p.X`, but `p` is its own copy of the caller's struct, so the caller's `p.X` is still 1 afterwards. The program prints:
+`Seeded` creates its list and can add items and read the count.
+`Doubled` reads the gauge under a frozen loan. `Main` changes the gauge
+between calls, so the second call sees a different input. `Spent` takes
+the gauge and can change it itself. `Shifted` changes its own copy of the
+point. The program prints the following.
 
 ```text
 Seeded()=3
-Size(xs)=2
-Size(xs) after Add=3
+Doubled(gauge)=8
+Doubled(gauge) after Raise=10
+Spent(gauge)=6
 Shifted(p)=13 p.X=1
 ```
 
-Take the `frozen` away and the same body is refused:
-
-```mist
-public static pure int Size(List<int> xs)
-{
-    return xs.Count;
-}
-```
-
-The compiler reports `MIST0139` at `xs.Count`: `Count` is local readonly, and calling it needs an owned or frozen receiver. Reading a mutable field of an unrestricted input is refused too, as `MIST0138`, and writing one is `MIST0137`. A pure scope also may not store a frozen input inside something it owns, since that may outlive the loan (`MIST0141`).
+A list passed to a pure function is a shared reference. The function cannot
+read its changing count or freeze the list. The example's `Seeded` can read
+its list because it created it. A pure scope cannot keep a frozen input
+past its loan by storing the input in something it owns.
 
 ## What a Pure Scope May Call
 
@@ -156,9 +166,9 @@ You can write `local`, `local readonly` or `pure` on a class, a struct or an [ab
 {{#endtab }}
 {{#endtabs }}
 
-`Tally` is local, so `Add` is local and `Total`, which also says `readonly`, is local readonly. `local` does not reach the constructor, which states its own `pure`, so the compiler checks that promise; had it stated nothing, inference would have found the same one, as it does for `Vec` [below](#inference), and a pure scope could still call `new Tally(10)`. `Counted` owns its tally through an owned binding, so it may call both, and returns 17. `Money` is a pure type: `Combined` reads `a` and `b` through ordinary references it neither owns nor holds frozen, which the stable fields of a pure type allow, and returns 270.
+`Tally` is local, so `Add` is local and `Total`, which also says `readonly`, is local readonly. `local` does not reach the constructor, which states its own `pure`, so the compiler checks that promise; had it stated nothing, inference would have found the same one, as it does for `Vec` [below](#inference), and a pure scope could still call `new Tally(10)`. `Counted` created its tally, so it owns it and may call both, and returns 17. `Money` is a pure type: `Combined` reads `a` and `b` through shared references it neither owns nor holds frozen, which the stable fields of a pure type allow, and returns 270.
 
-A member of a local type may call a `local` or stronger member on a field the instance owns (see [Owned Fields](./ownership.md#owned-fields)), and only a pure member on a field it does not own, whose object other references may share.
+A member of a local type may call a `local` or stronger member on a field the instance owns, which every field of an owned type is (see [Fields of an Owned Type](./ownership.md#fields-of-an-owned-type)), and only a pure member on a field it does not own, whose object other references may share.
 
 ## Promises on Accessors
 
@@ -276,7 +286,9 @@ Standard declares the promise of each member it supplies that keeps one:
 
 "Every member" means every member the type declares. `ToString` and `GetHashCode` come to every value from Standard's universal extension instead, which states no promise, so a pure scope may not call `n.ToString()` even on an `int`. To turn a value into text in a pure scope, interpolate it or concatenate it, as [Mist Is Culture-Invariant](#mist-is-culture-invariant) describes.
 
-Standard declares `List<T>` as an intrinsic over `System.Collections.Generic.List<T>`. It is never an `owned` class. `owned` on a class is the [cooperation contract](./ownership.md#the-cooperation-contract): every field assignment inside the type must come from an owned source. A container stores whatever its callers hand it, so it cannot promise to own its elements. A pure scope that changes a list owns the list itself, through an owned binding or by creating it, as `Seeded` and `Spread` do. The pure constructor is what lets a constructorless type hold a list in a field initializer.
+`List<T>` is an ordinary type. A pure scope can change a list it created,
+as `Seeded` and `Spread` do. The pure constructor also lets a type
+initialize a list field without writing a constructor.
 
 ## Where Mist Requires Purity
 

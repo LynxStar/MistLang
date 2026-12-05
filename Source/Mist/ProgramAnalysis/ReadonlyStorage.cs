@@ -1,0 +1,128 @@
+using System.Runtime.CompilerServices;
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+
+namespace Mist.ProgramAnalysis;
+
+internal sealed record ReadonlyHit(MistDiagnostic Descriptor, Expression At, string Name, string? Kind, Field? Field = null)
+{
+    public void Report(AnalysisContext context, string action)
+    {
+        if(Field is { } field)
+        {
+            context.Report(
+                Descriptor, At.Node, [At],
+                new NameValue(field.Name), field.DeclaringType is { } declaring ? DiagnosticSnapshot.Type(declaring, declaring.Name) : new TypeValue("unavailable", "?"));
+        }
+        else if(Kind is { } kind)
+        {
+            context.Report(Descriptor, At.Node, [At], new EnumValue(kind), new NameValue(Name), new EnumValue(action));
+        }
+        else
+        {
+            context.Report(Descriptor, At.Node, [At], new NameValue(Name), new EnumValue(action));
+        }
+    }
+}
+
+internal static class ReadonlyStorage
+{
+    private static readonly ConditionalWeakTable<AnalysisContext, HashSet<object>> Deferred = new();
+
+    /// <summary>
+    /// The member whose storage rules govern <paramref name="node"/>: a lambda, local function or async block
+    /// inside a constructor can run after construction, so it is never the constructor that initializes readonly fields.
+    /// </summary>
+    public static object? MemberOf(AnalysisContext context, object node)
+    {
+        var member = context.MemberOf(node);
+        return member is Constructor && Deferred.GetValue(context, Collect).Contains(node) ? null : member;
+    }
+
+    public static bool Defers(object node)
+    {
+        return node is LambdaExpression or LocalFunctionStatement or AsyncBlockExpression;
+    }
+
+    private static HashSet<object> Collect(AnalysisContext context)
+    {
+        var nested = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        foreach(var node in context.Nodes.Where(node => Defers(node) && context.MemberOf(node) is Constructor))
+        {
+            nested.UnionWith(BodyWalker.ChildrenOf(node).SelectMany(BodyWalker.DescendantsAndSelf));
+        }
+
+        return nested;
+    }
+
+    public static ReadonlyHit? Of(Expression location, object? member, CloneDerivation clones, Func<Method, ThisTier>? level = null, bool holdsPart = false)
+    {
+        var current = Operands.Unwrapped(location);
+        var whole = !holdsPart;
+
+        while(true)
+        {
+            if(Hit(current, member, clones, whole ? null : level) is { } hit)
+            {
+                return hit;
+            }
+
+            if(current is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
+                && OwnedTypes.IsValueHolder(receiver.Type))
+            {
+                current = Operands.Unwrapped(receiver);
+                whole = false;
+                continue;
+            }
+
+            return null;
+        }
+    }
+
+    private static bool ChangesReceiver(LocalVariable local, object? member, Func<Method, ThisTier> level)
+    {
+        return member is Method method && ReferenceEquals(local, PositionDecision.ExtensionReceiver(method)) && level(method) == ThisTier.Borrowed;
+    }
+
+    private static ReadonlyHit? Hit(Expression current, object? member, CloneDerivation clones, Func<Method, ThisTier>? partLevel)
+    {
+        if(PositionDecision.ReadonlyReference(current) is { } through)
+        {
+            return new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, current, through, null);
+        }
+
+        return current switch
+        {
+            LocalReferenceExpression { Local: { IsRef: false } local } when PositionDecision.ReadonlyKind(local, member, clones) is { } kind
+                && (partLevel is null || !ChangesReceiver(local, member, partLevel))
+                => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyVariableReassigned, current, local.Name, kind),
+            ThisExpression when !OwnedTypes.IsValue(Requirement.Unrefined(current.Type))
+                => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyVariableReassigned, current, "this", "receiver"),
+            FieldReferenceExpression { Field: { Modifiers.IsReadonly: true } field } when !Constructs(field, current, member)
+                => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, current, field.Name, null, field),
+            MemberAccessExpression { Member: FieldResult { Field: { Modifiers.IsReadonly: true } field } } when !Constructs(field, current, member)
+                => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, current, field.Name, null, field),
+            _ => null,
+        };
+    }
+
+    public static bool Constructs(Field field, Expression target, object? member)
+    {
+        if(member is not Constructor { DeclaringType: { } built } constructor || !ReferenceEquals(field.DeclaringType, built))
+        {
+            return false;
+        }
+
+        return field.Modifiers.IsStatic
+            ? constructor.Modifiers.IsStatic
+            : !constructor.Modifiers.IsStatic && target is FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression };
+    }
+}

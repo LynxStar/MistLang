@@ -14,6 +14,8 @@ internal sealed record Call
 
     public ImmutableArray<Use> Uses { get; init; } = [];
 
+    public ImmutableArray<Use> PossibleMoves { get; init; } = [];
+
     public ImmutableArray<Place> Starts { get; init; } = [];
 
     public ImmutableArray<RowRefusal> Refused { get; init; } = [];

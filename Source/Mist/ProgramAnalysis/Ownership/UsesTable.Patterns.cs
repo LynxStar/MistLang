@@ -54,7 +54,9 @@ internal static partial class UsesTable
     {
         var matched = Scrutinee(pattern, view);
 
-        return BindsMember(pattern, matched, view) ? [] : Made(Takes.By(matched.Stands, UseAction.Move, matched.At, view));
+        var at = view.Taker(pattern) is SwitchArm { Guard: not null } arm ? arm : matched.At;
+
+        return BindsMember(pattern, matched, view) ? [] : Made(Takes.By(matched.Stands, UseAction.Move, at, view));
     }
 
     private static ImmutableArray<Call> Binding(Pattern pattern, LocalVariable name, BodyView view)

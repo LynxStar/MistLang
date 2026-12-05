@@ -20,7 +20,14 @@ internal sealed class OwnershipCheckAnalyzer : IProgramAnalyzer
             {
                 foreach(var finding in OwnershipReports.Once(Reported(member, found)))
                 {
-                    context.Report(finding.Descriptor, finding.At, finding.About, finding.Args);
+                    if(finding.Related.IsEmpty)
+                    {
+                        context.Report(finding.Descriptor, finding.At, finding.About, finding.Args);
+                    }
+                    else
+                    {
+                        context.ReportRelated(finding.Descriptor, finding.At, finding.About, finding.Related, finding.Args);
+                    }
                 }
             }
         }

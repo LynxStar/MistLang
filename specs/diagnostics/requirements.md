@@ -177,7 +177,7 @@ The twelfth question the review raised, how work enters the backlog, is not part
 5. WHEN a producer supplies an invalid span, THE Factory SHALL admit the Occurrence with `Absent(OutOfBounds)` and SHALL admit one `ICE` Occurrence naming the producer; no Location SHALL ever be fabricated.
 6. THE `<unknown>` path and the default span SHALL not exist in the model; the text formatter alone SHALL render the file-only and location-free line shapes of Requirement 10.
 7. THE origin chain of a synthetic node SHALL be kept on the Occurrence as a bounded list of Frames flagged when truncated or cyclic, and SHALL not be appended to the message by default.
-8. A Related_Location SHALL carry one role from: `PreviousDeclaration`, `Import`, `Constraint`, `CloneDefinition`, `Instantiation`, `GeneratedOutput`, `DependencyDeclaration`.
+8. A Related_Location SHALL carry one role from: `PreviousDeclaration`, `Import`, `Constraint`, `CloneDefinition`, `Instantiation`, `GeneratedOutput`, `DependencyDeclaration`, `Move`.
 9. A Frame SHALL be a lowering or synthesis reason, or an operation context naming the project, the reference chain or the package.
 10. EVERY containment, replay or merge comparison between Locations SHALL compare file identity together with the range, never line and column alone.
 11. THE parser SHALL attach origins before it reports any node-based finding.

@@ -134,7 +134,7 @@ public sealed record Absent(AbsenceReason Reason) : Location;
 public enum AbsenceReason { NotYetAttached, TestOrigin, SyntheticWithoutRoot, OutOfBounds, Unavailable }
 
 public readonly record struct RelatedLocation(RelatedRole Role, Location Location);
-public enum RelatedRole { PreviousDeclaration, Import, Constraint, CloneDefinition, Instantiation, GeneratedOutput, DependencyDeclaration }
+public enum RelatedRole { PreviousDeclaration, Import, Constraint, CloneDefinition, Instantiation, GeneratedOutput, DependencyDeclaration, Move }
 
 public abstract record Frame;
 public sealed record LoweringFrame(string Reason) : Frame;             // "await insertion"

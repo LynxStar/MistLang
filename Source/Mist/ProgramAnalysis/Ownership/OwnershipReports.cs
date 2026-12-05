@@ -90,11 +90,36 @@ internal static class OwnershipReports
 
         return refusal switch
         {
-            { Moved: { } moved } => Report(D.UseAfterMove, use, view, ReportedPlace(nameof(D.UseAfterMove), moved, use.For as ReadThrough?), new EnumValue("moved")),
+            { Moved: { } moved } => Moved(step, refusal, moved, view),
             { Lent: { } grant } => Report(D.LeaseViolation, use, view, ReportedPlace(nameof(D.LeaseViolation), use.Place, use.For as ReadThrough? ?? grant.Through), new EnumValue(Verb(use.Action)), new EnumValue(Tier(grant.Tier))),
             { Holder: { } holder } => Held(step, use, holder, view, within),
             { Beside: { } earlier } => Paired(use, earlier, view),
             _ => throw new ArgumentException("ICE: a refusal of the ownership walk names no reason.", nameof(refusal)),
+        };
+    }
+
+    private static Finding Moved(FlowStep step, Refusal refusal, Place moved, BodyView view)
+    {
+        var use = refusal.Use;
+        var name = ReportedPlace(nameof(D.UseAfterMove), moved, use.For as ReadThrough?);
+
+        if(refusal.MovedAt is not SwitchArm { Guard: not null } origin)
+        {
+            return Report(D.UseAfterMove, use, view, name, new EnumValue("moved"));
+        }
+
+        var state = origin.Pattern.Binding is { } binding
+            ? $"possibly moved by the guarded switch arm binding '{binding.Name}'"
+            : "possibly moved by a guarded switch arm";
+        var finding = Report(D.UseAfterMove, use, view, name, new EnumValue(state));
+        var arm = step.Node as SwitchArm ?? (step.Node is Pattern pattern ? view.Taker(pattern) as SwitchArm : null);
+        var at = arm is not null && view.Taker(arm) is SwitchExpression choice
+            && (ReferenceEquals(use.At, choice.Scrutinee) || ReferenceEquals(use.At, arm)) ? arm.Pattern.Node : finding.At;
+
+        return finding with
+        {
+            At = at,
+            Related = [new RelatedLocation(RelatedRole.Move, DiagnosticHelper.ResolveLocation(origin.Node).Location)],
         };
     }
 
@@ -306,7 +331,14 @@ internal static class OwnershipReports
     {
         var made = use.Action == UseAction.End && use.Place.Root is LocalVariable local ? Declaration(local, view) : null;
 
-        return new Finding(descriptor, made ?? SyntaxOf(use.At, view), use.At is Expression operand ? [operand] : [], args);
+        var operand = use.At switch
+        {
+            Expression expression => expression,
+            SwitchArm arm when view.Taker(arm) is SwitchExpression choice => choice.Scrutinee,
+            _ => null,
+        };
+
+        return new Finding(descriptor, made ?? SyntaxOf(operand ?? use.At, view), operand is not null ? [operand] : [], args);
     }
 
     private static Finding Report(MistDiagnostic descriptor, object at, BodyView view, params SlotValue[] args)

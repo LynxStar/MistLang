@@ -89,18 +89,14 @@ error MIST0240: Affine type 'MyContainer' cannot contain linear field 'Handle':
 
 ## Generic Substructural Constraints
 
-Without generics, the matrix is straightforward — you can see the field's discipline directly in the type. But what about `linear class Box<T> { T Value; }`? The compiler doesn't know what `T` is at definition time.
+Give a generic field a constraint that fits its container.
+A linear box can use `where T : linear` for a field that needs exactly
+one drop. It can also use `where T : owned` for a field that holds an
+owned type without a linear or affine discipline. A linear box with an
+unconstrained `T` field is refused with `MIST0241`.
 
-The solution is **substructural constraints**: `where T : linear`, `where T : affine`, or `where T : relevant`. These tell the compiler what discipline the type argument must have, allowing it to verify the matrix at the definition site.
-
-Without a constraint, the compiler rejects the field:
-
-```
-error MIST0241: Linear type 'Box<>' contains field 'Value' of unconstrained
-    type parameter 'T'. Add a substructural constraint, such as 'where T : linear'.
-```
-
-With the constraint, the compiler treats `T` as having that discipline for the matrix check:
+Here `LinearBox<FileHandle>` holds a linear handle and `OwnedBox<Gauge>`
+holds an owned gauge. Each constructor takes ownership of its argument.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -119,14 +115,15 @@ Substructural constraints can be combined with other constraints — `where T : 
 
 ## Constraint Satisfaction Subtyping
 
-When instantiating a generic type, the type argument must satisfy the constraint. The satisfaction rules follow the discipline lattice:
+The constraint decides which types you can give the box.
 
-| Type argument discipline | Satisfies `linear`? | Satisfies `affine`? | Satisfies `relevant`? |
-|---|---|---|---|
-| `linear` | ✓ | ✓ | ✗ |
-| `affine` | ✗ | ✓ | ✗ |
-| `relevant` | ✗ | ✗ | ✓ |
-| no discipline | ✗ | ✗ | ✗ |
+| Type argument | `linear` | `affine` | `relevant` | `owned` |
+|---|---|---|---|---|
+| `linear` | ✓ | ✓ | ✗ | ✗ |
+| `affine` | ✗ | ✓ | ✗ | ✗ |
+| `relevant` | ✗ | ✗ | ✓ | ✗ |
+| Owned with no drop discipline | ✗ | ✗ | ✗ | ✓ |
+| Ordinary with no drop discipline | ✗ | ✗ | ✗ | ✗ |
 
 A `linear` type satisfies an `affine` constraint, because exactly-once (linear) is a stronger guarantee that implies at-most-once (affine). Exactly-once implies at-least-once too, yet a `linear` type does not satisfy a `relevant` constraint: a `linear` type is owned, and a type parameter constrained `relevant` is ordinary, so the generic code would treat its values as shared references. That instantiation is refused with `MIST0536`.
 
@@ -145,4 +142,6 @@ So you can pass a `linear` type to a generic that only requires `affine`, while 
 {{#endtab }}
 {{#endtabs }}
 
-An `affine` type only satisfies `affine` (not `linear` or `relevant`). A `relevant` type only satisfies `relevant` (not `linear` or `affine`). A type with no discipline satisfies no substructural constraint at all. A value of a type parameter constrained `linear` or `affine` is owned, so it is moved into its container through an `owned` parameter, as `AffineHolder` and `LinearBox` take theirs.
+A value of a type parameter constrained `owned`, `linear` or `affine`
+can move into its container through an `owned` parameter, as the
+constructors in these examples show.

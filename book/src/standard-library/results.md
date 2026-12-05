@@ -102,8 +102,9 @@ not cause an implicit return from it.
 
 ## Returning an Owned Value or an Error
 
-A `Result` cannot hold a changeable owned value. Use a union when the
-success case gives the caller ownership. Here `Reserve` gives the caller
+A `Result` cannot hold an owned value unless it is copyable: its type
+cannot change, is neither `linear` nor `affine`, and has no `Drop()`. Use a
+union when the success case gives the caller ownership. Here `Reserve` gives the caller
 either a linear ticket or an error string. The `is owned` pattern moves
 the ticket to its own local. That local releases the seat exactly once.
 

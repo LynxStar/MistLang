@@ -224,7 +224,7 @@ This inference cascades transitively — if type A contains type B which contain
 Drop semantics build on the existing ownership system:
 
 - **Lending** (`readonly ref`, `frozen`, `borrowed`) leaves cleanup with the owner. A loan adds no cleanup of its own, even under `with`. A new value lent directly to a call stays with the caller and follows its usual cleanup rules when the expression ends.
-- **Storing into a field** transfers drop responsibility to the value that holds the field. The value leaves that field again only through an exchange operator (`:=:`, `:=` or `=:`, see [Moving Out of a Field](./ownership.md#moving-out-of-a-field-the-exchange-operators)) or the holder's own `Drop()`, so a field is never left empty. A value an exchange or an assignment replaces is released at that point, as it would be at the end of its scope.
+- **Storing into a field** transfers drop responsibility to the value that holds the field. The value leaves that field again only through an exchange operator (`:=:`, `:=` or `=:`, see [Moving Out of a Field](./ownership.md#moving-out-of-a-field-the-exchange-operators)) or the holder's own `Drop()`, so a field is never left empty. A value that a replace (`=:`) displaces, and that nobody takes, is released at the end of its statement. In this release, overwriting a linear or relevant value with `=` or `:=` does not yet release the old value. To release it, use `=:` and let the result go (`this.Slot =: new Lease(2);`), or, for a local, call `Drop()` on it before you assign.
 - **Moving** (passing to an `owned` parameter) transfers drop responsibility to the callee. Passing a non-linear owned value to .NET also moves it. A linear value must stay in Mist because .NET will not run its `Drop()`.
 - **Moving into another local** (`var b = a;` or `b = a;`) transfers drop responsibility to the destination.
 - **Returning** transfers drop responsibility to the caller.
@@ -291,6 +291,6 @@ This is intentional. Mist's drop semantics are more expressive than IDisposable 
 | Automatic drop for a value installed with `with` | Yes | Yes | Yes | Yes, if droppable |
 | Explicit `Drop()` call | Consumes the value | Can be repeated | Consumes the value | If declared |
 | Can be forgotten | No | No | Yes (outside `with`) | Yes |
-| Can alias | No | Yes | No | Yes |
+| Can alias | No | Yes | No | Yes, unless the type is `owned` |
 | Implies `owned` | Yes | No | Yes | No |
 | Drop must be idempotent | No | Yes | No | N/A |

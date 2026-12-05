@@ -63,9 +63,14 @@ Purity is judged against the reference a scope holds, not against the object beh
 A **stable field** is one that cannot change once its object is constructed: a `readonly` field, the storage of a property with no setter or an `init`-only one, a field of a readonly type, or a `readonly` static.
 
 A pure scope can change a value it created with `new` or received from a
-verified `Clone()`. It can also change an owned value it takes from the
-caller or receives from an `owned` return. A constructor that gives `this`
-away can leave someone else with a reference to the new object.
+`Clone()` that Mist derives for the type. The rule also covers a `Clone()`
+you write yourself, once the compiler verifies that it returns a fresh
+value. The current compiler does not yet do that check, so in a pure scope
+it treats the result of a written `Clone()` as external: changing it is
+refused with `MIST0137`, and reading its changing fields with `MIST0138`.
+A pure scope can also change an owned value it takes from the caller or
+receives from an `owned` return. A constructor that gives `this` away can
+leave someone else with a reference to the new object.
 
 A caller can lend an owned value as `frozen`. Every read during that loan
 sees the same value. A new loan can see changes made since the old one

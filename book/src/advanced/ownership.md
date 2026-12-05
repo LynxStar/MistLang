@@ -214,6 +214,8 @@ cannot be reached through the source.
 
 If a take overwrites a value or nobody takes a replace result, that old value
 ends there and follows its usual [drop rules](./drop-semantics.md).
+In this release a take does not yet release the value it overwrites; use
+`=:` instead when the old value must be released.
 Inside a type's own `Drop()`, the whole object is ending, so its fields can
 be moved out directly. To await a task in an owned field, make the field
 optional, take the task first, then await the local.

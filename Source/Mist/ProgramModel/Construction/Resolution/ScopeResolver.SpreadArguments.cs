@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Scopes;
@@ -51,14 +52,19 @@ internal sealed partial class ScopeResolver
 
         for(var i = 0; i < nodes.Count; i++)
         {
-            if(parameters is not null && SlotAt(parameters, nodes.Count, i) is { IsDependent: true, IsPack: false } slot
-                && SlotValue(nodes[i], slot, scope) is { } value)
+            var slot = parameters is null ? null : SlotAt(parameters, nodes.Count, i);
+
+            if(slot is { IsDependent: true, IsPack: false } && SlotValue(nodes[i], slot, scope) is { } value)
             {
                 arguments.Add(value);
+                continue;
             }
-            else
+
+            ResolveTypeArgument(nodes[i], scope, arguments);
+
+            if(slot is not null && RefinementClosings.Argument(arguments[^1], slot, context.ProgramModel.TypeInterner) is { } refinement)
             {
-                ResolveTypeArgument(nodes[i], scope, arguments);
+                arguments[^1] = refinement;
             }
         }
 

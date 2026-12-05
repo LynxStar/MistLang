@@ -36,6 +36,8 @@ internal static class Stampability
             Newtype => "it is a newtype, neither a primitive nor a struct",
             EnumType => "it is an enum, whose zero need not be a variant",
             ITupleType tuple => tuple.ElementTypes.Select(element => WhyNot(element, visiting)).FirstOrDefault(reason => reason is not null),
+            ConstructedType constructed when RefinementClosings.Slot(constructed) is var (parameter, argument)
+                => $"its slot '{parameter.Name}' is the refinement '{argument.Name}', which names no single value",
             ConstructedType { Definition: StructType definition } constructed => StructWhyNot(definition, constructed, visiting),
             ConstructedType { Definition: TypeAlias alias } constructed => AliasWhyNot(alias, constructed, visiting),
             ConstructedType constructed => WhyNot(constructed.Definition, visiting),

@@ -110,7 +110,7 @@ internal static partial class BodyEmitter
                 : null;
     }
 
-    internal static List<string> SlotValues(IMistType? closing, DiagnosticBag? diagnostics, string? receiver = null)
+    internal static List<string> SlotValues(IMistType? closing, DiagnosticBag? diagnostics, string? receiver = null, string? unnamed = null)
     {
         var values = new List<string>();
 
@@ -128,6 +128,7 @@ internal static partial class BodyEmitter
                 null => EmissionDiagnostics.Fallback("slot value", slot.Name, "default"),
                 _ when receiver is not null && TypeNameEmitter.Closed(argument) is TypeParameter carried && SlotRoutes.IsValueRouted(carried)
                     => $"{receiver}.{SlotRoutes.Hidden(carried)}",
+                RefinementArgument when unnamed is not null => unnamed,
                 _ => SlotValue(argument, diagnostics) ?? EmissionDiagnostics.Fallback("slot value", $"{TypeDisplay.Mist(constructed)}.{slot.Name}", "default"),
             });
         }
@@ -347,7 +348,7 @@ internal static partial class BodyEmitter
             _ => null,
         };
 
-        hidden.AddRange(closing is null ? HiddenReads(owner) : SlotValues(closing, diagnostics));
+        hidden.AddRange(closing is null ? HiddenReads(owner) : SlotValues(closing, diagnostics, unnamed: "default"));
 
         return hidden;
     }

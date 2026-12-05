@@ -101,7 +101,7 @@ internal static partial class BodyEmitter
             return "this";
         }
 
-        var values = closing is null ? HiddenReads(owner) : SlotValues(closing, diagnostics);
+        var values = closing is null ? HiddenReads(owner) : SlotValues(closing, diagnostics, unnamed: "default");
         var factories = StaticHolders.Factories(owner);
         values = factories.Count == 0 ? values
             : values.Concat(closing is null ? ConstructorWitnesses.Names(factories) : ConstructorWitnesses.Arguments(factories, closing));

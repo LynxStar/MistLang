@@ -1,0 +1,93 @@
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+/// <summary>
+/// A type whose dependent slot is written with a refinement of the slot's domain names no single value of the
+/// slot, so nothing creates, defaults or stamps it, and no storage of one value is reached through it
+/// (runtime-dependent-values Requirements 5.3 and 10.4).
+/// </summary>
+internal static class RefinementClosings
+{
+    public static RefinementArgument? Argument(IMistType written, TypeParameter slot, TypeInterner interner)
+    {
+        if(slot is not { IsDependent: true, IsPack: false, DeclaringMethod: null, Domain: { } domain }
+            || Requirement.Refined(written) is null
+            || !DependentDomains.Forwards(written, domain)
+            || InstanceSlotRead.Contract(slot) is not { } contract)
+        {
+            return null;
+        }
+
+        return interner.GetOrCreateRefinement(ConversionRelation.Unrefined(domain), written, contract);
+    }
+
+    public static bool LiesInDomain(RefinementArgument argument, IMistType domain)
+    {
+        return Requirement.Refined(argument.Refinement) is null
+            || (Requirement.ValuesOf(argument.Refinement) is { } values && values.IsSubsetOf(Requirement.ValuesOf(domain) ?? Admitted.Everything));
+    }
+
+    public static (TypeParameter Parameter, RefinementArgument Argument)? Slot(IMistType? type)
+    {
+        for(var current = type is null ? null : Ancestry.Unwrap(type) as ConstructedType; current is not null; current = current.Enclosing)
+        {
+            if(current.Definition is not IHasTypeParameters definition)
+            {
+                continue;
+            }
+
+            foreach(var parameter in definition.TypeParametersList)
+            {
+                if(parameter is { IsDependent: true, IsPack: false } && parameter.Ordinal < current.TypeArguments.Count
+                    && current.TypeArguments[parameter.Ordinal] is RefinementArgument argument)
+                {
+                    return (parameter, argument);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    public static TypeParameter? NoValue(IMistType type, LookupResult? member = null)
+    {
+        return member is null || HoldsStorage(member) ? Slot(type)?.Parameter : null;
+    }
+
+    public static bool Refuse(IMistType type, LookupResult? member, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
+    {
+        if(NoValue(type, member) is not { } parameter)
+        {
+            return false;
+        }
+
+        var name = member switch
+        {
+            FieldResult field => field.Field.Name,
+            PropertyResult property => property.Property.Name,
+            _ => null,
+        };
+
+        diagnostics.ReportAtNodeTyped(
+            ProgramModelDiagnostics.ClosingHasNoValue, node, null,
+            DiagnosticSnapshot.Type(type), new NameValue(parameter.Name), new OptionalValue(SlotKind.Name, name is null ? null : new NameValue($" '{name}'")));
+        return true;
+    }
+
+    public static bool HoldsStorage(LookupResult found)
+    {
+        return found switch
+        {
+            FieldResult { Field.Modifiers.IsStatic: true } => true,
+            PropertyResult { Property: { Modifiers.IsStatic: true, HasBackingStorage: true } } => true,
+            _ => false,
+        };
+    }
+}

@@ -184,11 +184,14 @@ internal static class ExpressionBinder
             node, referenced, context.Resolver.LookupWellKnown(WellKnownTypes.Type));
     }
 
-    private static DefaultExpression BindDefault(DefaultExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
+    private static Expression BindDefault(DefaultExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
     {
         var values = new SlotValueBinder(ctx, context);
+        var type = context.Resolver.Resolve(node.Type, ctx.Scope, values);
 
-        return new DefaultExpression(node, context.Resolver.Resolve(node.Type, ctx.Scope, values)) { Captures = values.Captures };
+        return RefinementClosings.Refuse(type, null, node, context.Diagnostics)
+            ? new ErrorExpression(node)
+            : new DefaultExpression(node, type) { Captures = values.Captures };
     }
 
     private static Expression BindBareDefault(
@@ -205,7 +208,7 @@ internal static class ExpressionBinder
             return new ErrorExpression(node);
         }
 
-        return new DefaultExpression(node, target);
+        return RefinementClosings.Refuse(target, null, node, context.Diagnostics) ? new ErrorExpression(node) : new DefaultExpression(node, target);
     }
 
     private static Expression BindFieldKeyword(FieldKeywordExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
@@ -332,6 +335,11 @@ internal static class ExpressionBinder
             return new ErrorExpression(node);
         }
 
+        if(RefinementClosings.Refuse(type, null, node, context.Diagnostics))
+        {
+            return new ErrorExpression(node);
+        }
+
         return BindConstruction(node, type, argumentList, initializer, ctx, context, values.Captures);
     }
 
@@ -357,6 +365,11 @@ internal static class ExpressionBinder
         {
             context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.TargetTypeNotConstructible, node, null, DiagnosticSnapshot.Type(target, MistType.StripArity(target.Name)));
 
+            return new ErrorExpression(node);
+        }
+
+        if(RefinementClosings.Refuse(target, null, node, context.Diagnostics))
+        {
             return new ErrorExpression(node);
         }
 

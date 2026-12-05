@@ -208,7 +208,8 @@ internal static class Defaultability
     {
         return type switch
         {
-            ConstructedType constructed => DeclarationOf(constructed) is { } declaration
+            ConstructedType constructed => RefinementClosings.Slot(constructed) is null
+                && DeclarationOf(constructed) is { } declaration
                 && IsDefaultable(declaration, TypeSubstitution.ForReceiver(constructed), assumed),
             ConcreteType concrete => IsDefaultable(concrete, TypeSubstitution.Empty, assumed),
             _ => false,

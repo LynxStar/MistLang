@@ -178,6 +178,7 @@ internal sealed partial class RefinementAnalyzer
 
         return argument switch
         {
+            RefinementArgument refinement => RefinementClosings.LiesInDomain(refinement, domain) ? null : ProgramAnalysisDiagnostics.DependentArgumentNotAssignable,
             ErrorType or UnknownType or UnknownValueType => null,
             CapturedValue captured => DependentDomains.Forwards(OperatorAdmissibility.Underlying(captured.Capture.Initializer.Type), domain)
                 ? null : ProgramAnalysisDiagnostics.DependentArgumentNotAssignable,

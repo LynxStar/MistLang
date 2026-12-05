@@ -496,7 +496,8 @@ internal static partial class PostfixBinder
             return new MethodGroupExpression(node, receiver, memberName, group.Methods, owned) { Paths = group.Paths, ReceiverCaptures = slots };
         }
 
-        if(HiddenOn(constructed, found, ctx.AccessAt(node), node, context))
+        if(HiddenOn(constructed, found, ctx.AccessAt(node), node, context)
+            || (receiver is TypeReferenceExpression reference && RefinementClosings.Refuse(reference.ReferencedType, found, node, context.Diagnostics)))
         {
             return new MemberAccessExpression(node, receiver, memberName, ErrorType.Instance, member: found, isFailed: true);
         }

@@ -211,4 +211,14 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type), new Slot("left", SlotKind.Name), new Slot("refinement", SlotKind.Name), new Slot("case", SlotKind.Optional, SlotKind.Name)]);
+
+    public static readonly MistDiagnostic StaticThroughRefinement = new(
+        DiagnosticNumber.Mint("MIST0630"),
+        Title: "Static through refinement",
+        Template: "'{member}' is reached through '{type}', which names no single value of '{parameter}', and {uses} '{what}'{through}.",
+        Description: "A static method or computed property reached through a closing whose dependent slot is written with a refinement type runs with no value for that slot. It is admitted only when nothing it runs depends on the value: its signature names none of the declaration's dependent parameters, and neither its body nor any body it calls within the declaration reads one or reads or writes the declaration's static storage, of which each value has its own. The declaration's static constructor, and for a computed property its static initializers, run once for each value as well, so a member that would run them is refused too. Name a value in the slot instead.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("member", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("parameter", SlotKind.Name), new Slot("uses", SlotKind.Enum), new Slot("what", SlotKind.Name), new Slot("through", SlotKind.Optional, SlotKind.Name)]);
 }

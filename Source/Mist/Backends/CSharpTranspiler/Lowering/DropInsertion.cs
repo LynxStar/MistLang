@@ -82,6 +82,13 @@ internal static partial class DropInsertion
         return null;
     }
 
+    public static string EndParameter(Parameter parameter, string name, bool blocking)
+    {
+        return parameter.Modifier.Ownership == OwnershipKind.Borrowed && LendingConvention.IndirectCopyDrop(parameter.Type)
+            ? $"{LifetimeLowering.Release(name)};"
+            : EndChain(name, parameter.Type, blocking);
+    }
+
     public static string EndChain(string value, IMistType type, bool blocking)
     {
         return TaskResult.Awaits(type) ? TaskReleases.Completion(value, type, blocking) : $"{ScopeExitChain(value, type)};";
@@ -393,7 +400,10 @@ internal static partial class DropInsertion
 
         foreach(var parameter in method.ParametersList)
         {
-            var release = LocalLifetimes.IsTracked(parameter.Type)
+            var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
+            var release = method is not Operator && LendingConvention.BorrowsStructCopy(parameter, parameter.Type, clones) && ExitAction(parameter.Type) is not null
+                ? LifetimeRelease.AtExit
+                : LocalLifetimes.IsTracked(parameter.Type)
                 ? lifetimes.ReleaseOf(parameter)
                 : parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }
                     && DropsAtScopeExit(parameter.Type) && ExitAction(parameter.Type) is not null

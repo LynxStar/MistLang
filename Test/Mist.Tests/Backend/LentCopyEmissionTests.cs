@@ -5,6 +5,7 @@ using Mist.Generated;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -41,6 +42,141 @@ public sealed class LentCopyEmissionTests
 
         Assert.Equal(!fresh, CloneDemand.Constructs((StructType)type));
         Assert.Equal(!fresh, BodyEmitter.Render(cast, new DiagnosticBag()).Contains("value.__CopyOwned()", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("borrowed", "mixed", false, true)]
+    [InlineData("borrowed", "mixed", true, false)]
+    [InlineData("borrowed", "plain", false, false)]
+    [InlineData("frozen", "mixed", false, false)]
+    [InlineData("borrowed ref", "mixed", false, false)]
+    [InlineData("readonly ref", "mixed", false, false)]
+    public void ACallClonesOnlyAStoredStructBorrowedByValue(string tier, string shape, bool fresh, bool cloned)
+    {
+        var (type, clones) = StructCopyDecisionTests.Mixed(shape);
+        var model = new HandBuiltModel();
+        model.Model.Clones = clones;
+        var structure = (StructType)type;
+        structure.DerivedClone = new Method("Clone", type, [], CloneFragments.Public) { DeclaringType = structure, IsDerivedClone = true };
+        var callee = new Method("Change", model.Type("Void"), [LendingConventionTests.Declared(type, tier)], default);
+        var argument = fresh ? (Expression)new NewExpression(HandBuiltModel.Node(), type, [], null, [], []) : CloneFragments.Ref(new LocalVariable("value", type));
+        var call = CloneFragments.Call(callee, null, 0, argument);
+        Root(model, call);
+        using var demand = CloneDemand.Enter(model.Model);
+
+        Assert.Equal(cloned, CloneDemand.Emits(structure));
+        Assert.Equal(cloned, BodyEmitter.Render(call, new DiagnosticBag()).Contains("value.Clone()", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ADeclaredCloneSuppliesTheBorrowedCopy()
+    {
+        var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
+        var model = new HandBuiltModel();
+        model.Model.Clones = clones;
+        var structure = (StructType)type;
+        structure.MethodsList.Add(new Method("Clone", type, [], CloneFragments.Public) { DeclaringType = structure, Body = HandBuiltModel.Block() });
+        var callee = new Method("Change", model.Type("Void"), [LendingConventionTests.Declared(type, "borrowed")], default);
+        var call = CloneFragments.Call(callee, null, 0, CloneFragments.Ref(new LocalVariable("value", type)));
+        Root(model, call);
+        using var demand = CloneDemand.Enter(model.Model);
+
+        Assert.False(CloneDemand.Emits(structure));
+        Assert.Equal("Change(value.Clone())", BodyEmitter.Render(call, new DiagnosticBag()));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnInaccessibleCloneDoesNotMakeAnExistingCallUncompilable(bool field)
+    {
+        var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
+        var model = new HandBuiltModel();
+        model.Model.Clones = clones;
+        var structure = (StructType)type;
+        var declaring = field ? (ConcreteType)structure.FieldsList.Single(slot => slot.Name == "Own").Type : structure;
+        declaring.MethodsList.Add(new Method("Clone", declaring, [], CloneFragments.Public with { Accessibility = Accessibility.Private }) { DeclaringType = declaring });
+        var callee = new Method("Change", model.Type("Void"), [LendingConventionTests.Declared(type, "borrowed")], default);
+        var call = CloneFragments.Call(callee, null, 0, CloneFragments.Ref(new LocalVariable("value", type)));
+        Root(model, call);
+        using var demand = CloneDemand.Enter(model.Model);
+
+        Assert.False(CloneDemand.Emits(structure));
+        Assert.Equal("Change(value)", BodyEmitter.Render(call, new DiagnosticBag()));
+    }
+
+    [Theory]
+    [InlineData("borrowed", "owned struct", true)]
+    [InlineData("borrowed", "linear struct", false)]
+    [InlineData("borrowed", "affine struct", false)]
+    [InlineData("borrowed", "owned class", false)]
+    [InlineData("frozen", "owned struct", false)]
+    [InlineData("borrowed ref", "owned struct", false)]
+    public void OnlyTheCalleeHoldingAStructCopyReleasesIt(string tier, string shape, bool released)
+    {
+        var model = new HandBuiltModel();
+        var type = (ConcreteType)LendingConventionTests.Type(shape);
+        if(shape == "owned struct")
+        {
+            var (structure, clones) = StructCopyDecisionTests.Mixed("mixed");
+            type = (ConcreteType)structure;
+            model.Model.Clones = clones;
+            var field = (ConcreteType)type.FieldsList.Single(slot => slot.Name == "Own").Type;
+            field.MethodsList.Add(new Method("Drop", model.Type("Void"), [], CloneFragments.Public) { DeclaringType = field, Body = HandBuiltModel.Block() });
+        }
+        else
+        {
+            type.MethodsList.Add(new Method("Drop", model.Type("Void"), [], CloneFragments.Public) { DeclaringType = type, Body = HandBuiltModel.Block() });
+        }
+
+        var callee = new Method("Change", model.Type("Void"), [LendingConventionTests.Declared(type, tier)], default)
+        {
+            Body = HandBuiltModel.Block(),
+        };
+
+        using var demand = CloneDemand.Enter(model.Model);
+        var writer = new CSharpWriter();
+        BodyEmitter.EmitMethodBody(callee, callee.Body, writer, new DiagnosticBag());
+
+        var emitted = writer.ToString();
+        Assert.Equal(released ? 1 : 0, emitted.Split("p.Drop();", StringSplitOptions.None).Length - 1);
+        Assert.Equal(released, emitted.Contains("finally", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AnOperatorWithoutCallSiteCloningDoesNotReleaseTheLender()
+    {
+        var model = new HandBuiltModel();
+        var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
+        model.Model.Clones = clones;
+        var structure = (StructType)type;
+        structure.MethodsList.Add(new Method("Drop", model.Type("Void"), [], CloneFragments.Public) { DeclaringType = structure, Body = HandBuiltModel.Block() });
+        var op = new Operator(OperatorKind.Plus, type, [LendingConventionTests.Declared(type, "borrowed")], default) { Body = HandBuiltModel.Block() };
+
+        using var demand = CloneDemand.Enter(model.Model);
+        var writer = new CSharpWriter();
+        BodyEmitter.EmitMethodBody(op, op.Body, writer, new DiagnosticBag());
+
+        Assert.DoesNotContain("p.Drop();", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void APrivateVoidDropCanReleaseTheCopyWithoutAnInaccessibleCall()
+    {
+        var model = new HandBuiltModel();
+        var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
+        model.Model.Clones = clones;
+        var structure = (StructType)type;
+        var returns = new StructType("Void", "Standard", new Scope(null), null, null);
+        structure.MethodsList.Add(new Method("Drop", returns, [], CloneFragments.Public with { Accessibility = Accessibility.Private }) { DeclaringType = structure, Body = HandBuiltModel.Block() });
+        var callee = new Method("Change", returns, [LendingConventionTests.Declared(type, "borrowed")], default) { Body = HandBuiltModel.Block() };
+
+        using var demand = CloneDemand.Enter(model.Model);
+        var writer = new CSharpWriter();
+        BodyEmitter.EmitMethodBody(callee, callee.Body, writer, new DiagnosticBag());
+
+        Assert.Contains("MistOwnership.Released(p);", writer.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("p.Drop();", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

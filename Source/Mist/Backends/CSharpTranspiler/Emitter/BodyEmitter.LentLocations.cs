@@ -275,7 +275,15 @@ internal static partial class BodyEmitter
 
     private static bool EmitLentCopy(Expression argument, Parameter? parameter, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(parameter is null || !LendingConvention.LendsCopy(parameter, argument.Type) || LentCopies.Fresh(argument, FlowGraphs.Shared.Clones))
+        var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
+        if(parameter is not null && LentCopies.ClonesArgument(parameter, argument, clones))
+        {
+            writer.Append(RenderAt(argument, PostfixPrecedence, diagnostics));
+            writer.Append(".Clone()");
+            return true;
+        }
+
+        if(parameter is null || !LendingConvention.LendsCopy(parameter, argument.Type) || LentCopies.Fresh(argument, clones))
         {
             return false;
         }

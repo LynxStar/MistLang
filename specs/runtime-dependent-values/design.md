@@ -1527,6 +1527,15 @@ cannot be answered:
 - A value-routed parameter written as a type, MIST0500: `x is N`, `List<N>`.
 - A union that holds two closings of one value-routed type, MIST0501.
 
+Merging main's ownership v3 (MIST-2239) added one more, MIST0628, a stand-in
+until the two calls are composed:
+
+- A conversion of a value-routed type that borrows a `linear` or `affine`
+  struct by location, where no operand carries the slot. Ownership v3 calls it
+  with the operand's location alone, and the value route passes the slot's
+  values as hidden arguments. Without the refusal the C# reads an instance
+  field from a static method and Roslyn rejects it (MIST0003).
+
 ### A closing as a type argument
 
 A generic declaration's C# body is shared by every closing of its type
@@ -1612,7 +1621,7 @@ so merging it re-minted `ClosingNotProven` as MIST0626:
   "'{parameter}' is named in the return type, so it must be declared as a
   readonly value parameter."
 - The backend refusals of *Where the C# backend falls short*, MIST0491 to
-  MIST0501, and one more for *A closing as a type argument*.
+  MIST0501 and MIST0628, and one more for *A closing as a type argument*.
 
 Stage 8 adds, numbered from the next free one when each lands (MIST0505 is
 main's, and so was MIST0506, which merging main re-minted as MIST0627):

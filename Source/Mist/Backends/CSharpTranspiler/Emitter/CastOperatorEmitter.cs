@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -41,6 +42,14 @@ internal static class CastOperatorEmitter
                 + $"{TypeNameEmitter.EmitOptional(source.Type)} {IdentifierSpelling.Of(source.Name)}"
             : ParameterEmitter.Emit(castOperator.ParametersList, diagnostics);
         var hidden = method ? SlotRoutes.HiddenParameters(SlotRoutes.ValueRouted(castOperator.DeclaringType)).ToList() : [];
+
+        if(hidden.Count > 0 && CastLowering.ByLocation(castOperator) && castOperator.DeclarationNode is { } declared)
+        {
+            var slot = SlotRoutes.ValueRouted(castOperator.DeclaringType)[0];
+            diagnostics.ReportAtNodeTyped(
+                BackendDiagnostics.ValueRoutedConversionByLocation, declared, null,
+                DiagnosticSnapshot.Type(source.Type), DiagnosticSnapshot.Type(castOperator.TargetType), new NameValue(SlotReach.Owner(slot)), new NameValue(slot.Name));
+        }
 
         if(nullableCopy)
         {

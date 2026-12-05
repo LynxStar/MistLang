@@ -11,6 +11,7 @@ using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using Mist.Tests.ProgramAnalysis;
 using static Mist.Tests.Backend.ValueRouteProbes;
 
 namespace Mist.Tests.Backend;
@@ -185,6 +186,34 @@ public sealed class ValueRouteConversionEmissionTests
         }
 
         Assert.Equal("__Implicit", OperatorMethods.Name(into));
+    }
+
+    [Fact]
+    public void AConversionThatBorrowsALinearStructByLocationAndTakesTheSlotAsAHiddenValueIsRefused()
+    {
+        var closing = slots.Closed(ring, capacity);
+        var borrowing = new CastOperator(closing, LendingConventionTests.Declared(LendingConventionTests.Type("linear struct"), "borrowed"), isImplicit: false, Public())
+        {
+            DeclaringType = ring,
+            DeclarationNode = HandBuiltModel.Node(),
+            Body = HandBuiltModel.Block(new ReturnStatement(new NewExpression(HandBuiltModel.Node(), closing, [], null, [], null), closing)),
+        };
+        ring.CastOperatorsList.Add(borrowing);
+        var diagnostics = new DiagnosticBag();
+
+        using(SlotRoutes.Enter([capacity]))
+        {
+            CastOperatorEmitter.Emit(borrowing, new CSharpWriter(), diagnostics);
+        }
+
+        using(SlotRoutes.Enter([]))
+        {
+            Assert.Contains("public static Probe.Ring<TCapacity> __mistBorrowCast1(scoped ref Ticket p)", Emitted(borrowing));
+        }
+
+        var refusal = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0628", refusal.Number.Value);
+        Assert.Contains("from 'Ticket' to 'Ring<Capacity>' cannot borrow its operand by location: 'Ring' passes its dependent parameter 'Capacity'", refusal.Message, StringComparison.Ordinal);
     }
 
     private CastOperator OutOfOne(IMistType one, IMistType target)

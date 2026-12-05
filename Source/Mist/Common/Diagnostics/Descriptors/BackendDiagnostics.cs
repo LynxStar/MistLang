@@ -399,4 +399,14 @@ public static class BackendDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("argument", SlotKind.Type), new Slot("parameter", SlotKind.Name), new Slot("declaration", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("slot", SlotKind.Name), new Slot("reason", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic ValueRoutedConversionByLocation = new(
+        DiagnosticNumber.Mint("MIST0628"),
+        Title: "Value-routed conversion borrows by location",
+        Template: "The conversion from '{source}' to '{target}' cannot borrow its operand by location: '{owner}' passes its dependent parameter '{slot}' to the conversion as a hidden value, and the C# backend passes no such value to a conversion it calls by location.",
+        Description: "A conversion whose operand is a linear or affine struct taken as 'borrowed' is emitted as a static method that takes the operand's storage location, and each use passes that location alone. A conversion of a type whose dependent parameter is closed somewhere with a value known only when the program runs, and that no operand carries, is emitted as a static method that takes the slot's values as hidden leading parameters, which each use passes from the closing it converts to. The backend does not yet combine the two, so it refuses a conversion that needs both rather than emit one that reads a value nothing passed. Take the operand as 'frozen', declare the conversion where an operand carries the slot, or close the type only with literals everywhere; the limit is the backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type), new Slot("owner", SlotKind.Name), new Slot("slot", SlotKind.Name)]);
 }

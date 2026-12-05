@@ -147,17 +147,33 @@ This also applies to `Task<T>` variables that are assigned but never explicitly 
 
 ## The Structured Concurrency Guarantee
 
-Mist enforces a strict rule: **no task can be orphaned**. Every task must either be:
+Mist makes sure each task has somewhere to complete. A task can be:
 
 1. Explicitly awaited with `await`
 2. Implicitly awaited at scope exit (discarded task handling)
-3. Returned from the method (transferring ownership to the caller's scope)
+3. Returned to the calling scope
+4. Held in a relevant field for cleanup
 
-This means `Task<T>` cannot be stored in fields, properties, or collections — doing so would allow a task to escape its structured scope. The compiler reports an error if you attempt this.
+Here `GetTask()` hands the task back to `Main()`. The explicit `Task<int>`
+local keeps the task so `Main()` can choose when to await it.
 
+{{#tabs }}
+{{#tab name="Mist" }}
 ```mist
 {{#include ../../snippets/advanced/structured-concurrency/no-orphans.mist}}
 ```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/structured-concurrency/no-orphans.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+A [`relevant` type](./drop-semantics.md#relevant-types) can hold an ordinary
+task in a field. A task that holds an ownership loan must stay inside the
+lender's scope. Await the call directly or give its task a new local of its
+own. Pending tasks finish before the lender leaves scope.
 
 A `Task<T>` can be passed as a method argument because the callee's scope is nested within the caller's scope — the task remains governed by the caller's structured concurrency guarantee.
 
@@ -199,7 +215,7 @@ A `Task<T>` can be awaited multiple times. Each `await` on a completed task retu
 {{#endtab }}
 {{#endtabs }}
 
-The computation runs once. Both `first` and `second` receive the same value. This makes `Task<T>` a safe, shareable promise — you can pass it to multiple consumers without worrying about duplicate execution.
+The computation runs once. Both `first` and `second` receive the same value. An async method cannot return a changeable owned value. Two awaits would hand out the same value twice.
 
 
 ## Foreign task failures

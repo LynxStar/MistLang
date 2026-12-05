@@ -83,8 +83,8 @@ method that hands ownership back declares an `owned` return.
 | `readonly ref` | A live view. The callee can read it, and the owner may still make some changes. |
 
 A `borrowed` owned struct is cloned, so changes to its owned fields do not
-change the original. A linear or
-affine struct is lent in place so there is still only one copy. A method on
+change the original. The clone ends when the call returns and, like a local
+of its type, gets no automatic `Drop()`. A linear or affine struct is lent in place so there is still only one copy. A method on
 an owned struct works on its receiver in place. The numbers in `Vec2` below
 are copyable, so all four calls leave the original vector available.
 

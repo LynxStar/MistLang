@@ -82,13 +82,6 @@ internal static partial class DropInsertion
         return null;
     }
 
-    public static string EndParameter(Parameter parameter, string name, bool blocking)
-    {
-        return parameter.Modifier.Ownership == OwnershipKind.Borrowed && LendingConvention.IndirectCopyDrop(parameter.Type)
-            ? $"{LifetimeLowering.Release(name)};"
-            : EndChain(name, parameter.Type, blocking);
-    }
-
     public static string EndChain(string value, IMistType type, bool blocking)
     {
         return TaskResult.Awaits(type) ? TaskReleases.Completion(value, type, blocking) : $"{ScopeExitChain(value, type)};";
@@ -388,14 +381,6 @@ internal static partial class DropInsertion
         }
     }
 
-    public static string? CopyExitAction(Method method, Parameter parameter)
-    {
-        var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
-        return method is not Operator && LendingConvention.BorrowsStructCopy(parameter, parameter.Type, clones)
-            ? ExitAction(parameter.Type)
-            : null;
-    }
-
     /// <summary>
     /// The parameters a body drops on its way out: an owned droppable value the caller handed over and
     /// the body did not pass on. A by-reference, frozen or borrowed linear parameter is a loan and is
@@ -408,7 +393,7 @@ internal static partial class DropInsertion
 
         foreach(var parameter in method.ParametersList)
         {
-            var release = CopyExitAction(method, parameter) is not null || LocalLifetimes.IsTracked(parameter.Type)
+            var release = LocalLifetimes.IsTracked(parameter.Type)
                 ? lifetimes.ReleaseOf(parameter)
                 : parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }
                     && DropsAtScopeExit(parameter.Type) && ExitAction(parameter.Type) is not null

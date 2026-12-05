@@ -104,11 +104,10 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
     }
 
     public static LifetimePlan Plan(
-        object root, Method? method = null, ConcreteType? holder = null, FlowGraph? graph = null, LocalTiers? tiers = null, object? member = null,
-        Func<Method, Parameter, string?>? copyRelease = null)
+        object root, Method? method = null, ConcreteType? holder = null, FlowGraph? graph = null, LocalTiers? tiers = null, object? member = null)
     {
         var held = tiers ?? LocalTiers.Current;
-        var owners = LifetimeOwners.Of(root, method, holder, held, copyRelease);
+        var owners = LifetimeOwners.Of(root, method, holder, held);
 
         var plan = new LifetimePlan(owners.Declarations) { Tiers = held };
 
@@ -227,7 +226,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
     {
         foreach(var owner in owners.All)
         {
-            plan.Cover(owner, !owners.IsConstructionField(owner) && owners.AutomaticallyDrops(owner));
+            plan.Cover(owner, !owners.IsConstructionField(owner) && LifetimeOwners.AutomaticallyDrops(owner));
         }
 
         Settle(graph, plan, entry);
@@ -418,12 +417,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                     yield return passed;
                 }
 
-                if(owners.ReleasedCopy(invocation) is { } copy && state.ContainsKey(copy)
-                    && invocation.Receiver is MemberAccessExpression { Receiver: var copyReceiver })
-                {
-                    yield return (copy, false, copyReceiver);
-                }
-                else if(invocation is { Method.Name: "Drop", Receiver: MemberAccessExpression { Receiver: var receiver } }
+                if(invocation is { Method.Name: "Drop", Receiver: MemberAccessExpression { Receiver: var receiver } }
                     && Source(receiver, state) is { } dropped)
                 {
                     yield return (dropped, false, receiver);

@@ -50,19 +50,13 @@ internal static class LendingConvention
             && Requirement.Unrefined(argument) is TypeParameter open && open.ConstraintsList.OfType<KeywordConstraint>().Any(constraint => constraint.Kind == TypeParameterConstraintKind.Owned);
     }
 
-    // Only an independently held copy can be released at the callee's scope exit.
-    public static bool BorrowsStructCopy(Parameter parameter, IMistType type, CloneDerivation clones)
+    public static bool ClonesStructCopy(Parameter parameter, IMistType type, CloneDerivation clones)
     {
         return parameter.Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed }
             && OwnedTypes.IsValue(Requirement.Unrefined(parameter.Type))
-            && !ByLocation(parameter) && OwnedTypes.IsValue(Requirement.Unrefined(type)) && !Located(type)
-            && OwnedTypes.IsOwnedType(type, clones) && CanEndCopy(type)
-            && (!OwnedStructCopies.Of(type, clones).Required || CallableClone(type, clones, new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance)));
-    }
-
-    public static bool ClonesStructCopy(Parameter parameter, IMistType type, CloneDerivation clones)
-    {
-        return BorrowsStructCopy(parameter, type, clones) && Of(type, clones) == LendForm.Clone;
+            && !ByLocation(parameter) && OwnedTypes.IsValue(Requirement.Unrefined(type))
+            && OwnedTypes.IsOwnedType(type, clones) && Of(type, clones) == LendForm.Clone
+            && CallableClone(type, clones, new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance));
     }
 
     public static LendForm Of(IMistType closed, CloneDerivation clones)
@@ -79,37 +73,6 @@ internal static class LendingConvention
         }
 
         return OwnedStructCopies.Of(type, clones).Required ? LendForm.Clone : LendForm.Copy;
-    }
-
-    public static bool IndirectCopyDrop(IMistType type)
-    {
-        return StructDefinition(type) is { IsRef: false } structure
-            && DirectDrop(structure) is { Modifiers.Accessibility: Accessibility.Private or Accessibility.Protected } drop
-            && OptionalUnion.IsVoid(drop.ReturnType);
-    }
-
-    private static bool CanEndCopy(IMistType type)
-    {
-        var structure = StructDefinition(type);
-        if(structure is null || DirectDrop(structure) is not { } drop)
-        {
-            return true;
-        }
-
-        return drop.Modifiers is { IsStatic: false, IsAsync: false, IsRef: false }
-            && drop.TypeParametersList.Count == 0 && drop.ContextBindingsList.Count == 0
-            && (drop.Modifiers.Accessibility is Accessibility.Public or Accessibility.Internal || IndirectCopyDrop(type));
-    }
-
-    private static StructType? StructDefinition(IMistType type)
-    {
-        var unrefined = Requirement.Unrefined(type);
-        return ((unrefined as ConstructedType)?.Definition ?? unrefined) as StructType;
-    }
-
-    private static Method? DirectDrop(StructType type)
-    {
-        return type.MethodsList.Find(method => method is { Name: "Drop", ParametersList.Count: 0 });
     }
 
     private static bool CallableClone(IMistType type, CloneDerivation clones, HashSet<ConcreteType> visiting)

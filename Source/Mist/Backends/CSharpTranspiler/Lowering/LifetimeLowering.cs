@@ -3,7 +3,6 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -61,7 +60,7 @@ internal static class LifetimeLowering
             return null;
         }
 
-        return Enter(LocalLifetimes.Plan(body, method, holder, tiers: tiers, copyRelease: DropInsertion.CopyExitAction));
+        return Enter(LocalLifetimes.Plan(body, method, holder, tiers: tiers));
     }
 
     public static Body? Enter(Expression body, object member)
@@ -212,17 +211,6 @@ internal static class LifetimeLowering
         return marks;
     }
 
-    public static string? ReleasedCopyFlag(Expression expression)
-    {
-        if(expression is LocalReferenceExpression { Local.Parameter: { Modifier.Ownership: OwnershipKind.Borrowed } parameter }
-            && Active.MarksAfter(expression).Any(mark => ReferenceEquals(mark.Owner, parameter) && !mark.Owned))
-        {
-            return FlagOf(parameter);
-        }
-
-        return null;
-    }
-
     public static void Capture(InvocationExpression call)
     {
         if(receivers is not null && call.Receiver is MemberAccessExpression access && Active.Gates(call))
@@ -281,14 +269,6 @@ internal static class LifetimeLowering
             {
                 writer.WriteLine("owned = false;");
                 writer.WriteLine("return value;");
-            }
-
-            writer.WriteBlankLine();
-            writer.WriteLine("public static ref T HandedLocation<T>(ref T value, scoped ref bool owned) where T : allows ref struct");
-            using(writer.Block())
-            {
-                writer.WriteLine("owned = false;");
-                writer.WriteLine("return ref value;");
             }
 
             writer.WriteBlankLine();

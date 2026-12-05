@@ -106,13 +106,13 @@ public sealed class LentCopyEmissionTests
     }
 
     [Theory]
-    [InlineData("borrowed", "owned struct", true)]
-    [InlineData("borrowed", "linear struct", false)]
-    [InlineData("borrowed", "affine struct", false)]
-    [InlineData("borrowed", "owned class", false)]
-    [InlineData("frozen", "owned struct", false)]
-    [InlineData("borrowed ref", "owned struct", false)]
-    public void OnlyTheCalleeHoldingAStructCopyReleasesIt(string tier, string shape, bool released)
+    [InlineData("borrowed", "owned struct")]
+    [InlineData("borrowed", "linear struct")]
+    [InlineData("borrowed", "affine struct")]
+    [InlineData("borrowed", "owned class")]
+    [InlineData("frozen", "owned struct")]
+    [InlineData("borrowed ref", "owned struct")]
+    public void ACalleeDoesNotReleaseWhatItBorrows(string tier, string shape)
     {
         var model = new HandBuiltModel();
         var type = (ConcreteType)LendingConventionTests.Type(shape);
@@ -139,14 +139,14 @@ public sealed class LentCopyEmissionTests
         BodyEmitter.EmitMethodBody(callee, callee.Body, writer, new DiagnosticBag());
 
         var emitted = writer.ToString();
-        Assert.Equal(released ? 1 : 0, emitted.Split("p.Drop();", StringSplitOptions.None).Length - 1);
-        Assert.Equal(released, emitted.Contains("finally", StringComparison.Ordinal));
+        Assert.DoesNotContain("p.Drop();", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("finally", emitted, StringComparison.Ordinal);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AnExplicitDropDischargesTheBorrowedCopyOnThePathsThatReachIt(bool conditional)
+    public void AnExplicitDropIsTheOnlyReleaseOfABorrowedCopy(bool conditional)
     {
         var fragments = new LifetimeFragments();
         var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
@@ -161,22 +161,13 @@ public sealed class LentCopyEmissionTests
         using var demand = CloneDemand.Enter(fragments.Model.Model);
         var emitted = LifetimeFragments.EmittedMethod(method);
 
-        if(conditional)
-        {
-            Assert.Contains("var __e1 = true;", emitted, StringComparison.Ordinal);
-            Assert.Contains("MistOwnership.HandedLocation(ref p, ref __e1).Drop();", emitted, StringComparison.Ordinal);
-            Assert.Contains("finally", emitted, StringComparison.Ordinal);
-            Assert.Contains("if (__e1)", emitted, StringComparison.Ordinal);
-            Assert.Contains("p.Drop();", emitted, StringComparison.Ordinal);
-        }
-        else
-        {
-            Assert.Equal("p.Drop();", emitted);
-        }
+        Assert.Equal(1, emitted.Split("p.Drop();", StringSplitOptions.None).Length - 1);
+        Assert.DoesNotContain("finally", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("MistOwnership", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void PassingTheLeaseOnDoesNotDischargeTheBorrowedCopy()
+    public void PassingABorrowedCopyOnReleasesNothing()
     {
         var fragments = new LifetimeFragments();
         var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
@@ -191,9 +182,8 @@ public sealed class LentCopyEmissionTests
         using var demand = CloneDemand.Enter(fragments.Model.Model);
         var emitted = LifetimeFragments.EmittedMethod(method);
 
-        Assert.Contains("finally", emitted, StringComparison.Ordinal);
-        Assert.Contains("p.Drop();", emitted, StringComparison.Ordinal);
-        Assert.DoesNotContain("Handed", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("finally", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("p.Drop();", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -214,22 +204,25 @@ public sealed class LentCopyEmissionTests
     }
 
     [Fact]
-    public void APrivateVoidDropCanReleaseTheCopyWithoutAnInaccessibleCall()
+    public void AStructWithAnInaccessibleDropIsStillLentAsAClone()
     {
-        var model = new HandBuiltModel();
         var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
+        var model = new HandBuiltModel();
         model.Model.Clones = clones;
         var structure = (StructType)type;
-        var returns = new StructType("Void", "Standard", new Scope(null), null, null);
-        structure.MethodsList.Add(new Method("Drop", returns, [], CloneFragments.Public with { Accessibility = Accessibility.Private }) { DeclaringType = structure, Body = HandBuiltModel.Block() });
-        var callee = new Method("Change", returns, [LendingConventionTests.Declared(type, "borrowed")], default) { Body = HandBuiltModel.Block() };
+        structure.DerivedClone = new Method("Clone", type, [], CloneFragments.Public) { DeclaringType = structure, IsDerivedClone = true };
+        structure.MethodsList.Add(new Method("Drop", model.Type("Int32"), [], CloneFragments.Public with { Accessibility = Accessibility.Private }) { DeclaringType = structure, Body = HandBuiltModel.Block() });
+        var callee = new Method("Change", model.Type("Void"), [LendingConventionTests.Declared(type, "borrowed")], default) { Body = HandBuiltModel.Block() };
+        var call = CloneFragments.Call(callee, null, 0, CloneFragments.Ref(new LocalVariable("value", type)));
+        Root(model, call);
 
         using var demand = CloneDemand.Enter(model.Model);
         var writer = new CSharpWriter();
         BodyEmitter.EmitMethodBody(callee, callee.Body, writer, new DiagnosticBag());
 
-        Assert.Contains("MistOwnership.Released(p);", writer.ToString(), StringComparison.Ordinal);
-        Assert.DoesNotContain("p.Drop();", writer.ToString(), StringComparison.Ordinal);
+        Assert.Equal("Change(value.Clone())", BodyEmitter.Render(call, new DiagnosticBag()));
+        Assert.DoesNotContain("Released(p)", writer.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("p.Drop()", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

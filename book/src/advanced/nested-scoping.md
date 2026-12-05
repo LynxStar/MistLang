@@ -59,9 +59,9 @@ Shadowing works at any nesting depth. Each block can shadow variables from any e
 
 ## Ownership and Nested Scopes
 
-Ownership annotations interact with scoping in a predictable way: when a scope exits, any owned variables declared in that scope are dropped. Borrows created within a scope are released when the scope ends, returning the original owner to its prior state.
+Ownership interacts with scoping in a predictable way: when a scope exits, any owned variable declared in that scope that still holds its value ends there, and a [droppable](./drop-semantics.md) one is dropped. A lease declared within a scope (a local written `borrowed`, `frozen` or `readonly ref`, or one the compiler [infers](./ownership.md#the-tier-of-a-local) as a lease) lasts until the scope ends, and then the original owner returns to its prior state.
 
-This means you can use nested blocks to limit the lifetime of a borrow:
+This means you can use nested blocks to limit the lifetime of a lease. While `view` is outstanding, `res` cannot be changed; once the block ends, it can:
 
 {{#tabs }}
 {{#tab name="Mist" }}

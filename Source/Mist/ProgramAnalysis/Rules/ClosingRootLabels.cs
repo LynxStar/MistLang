@@ -9,7 +9,10 @@ internal sealed class ClosingRootLabels
 
     public string Root(IMistType type)
     {
-        return Label(type);
+        var label = Label(type);
+        return type is LiftedType { Value: TypePackValue pack }
+            ? $"{label}[{string.Join(",", pack.Elements.Select(Label).Distinct().Order(StringComparer.Ordinal))}]"
+            : label;
     }
 
     private string Label(IMistType type)
@@ -18,11 +21,10 @@ internal sealed class ClosingRootLabels
         {
             ConstructedType construction => construction.Definition,
             RefinedType refined => refined.Declaration,
-            UnionType or ITupleType or FunctionType or LiftedType { Value: TypePackValue } => type.GetType(),
-            _ => type,
+            LiftedType { Value: TypePackValue } => typeof(TypePackValue),
+            _ => type.GetType(),
         };
-        var label = $"{Head(head)}/{OwnedTypes.DisciplineOf(type)}/{OwnedTypes.Substructural(type)}/{OwnedTypes.UndroppedTuple(type)}";
-        return type is LiftedType { Value: TypePackValue pack } ? $"{label}[{string.Join(",", pack.Elements.Select(Label))}]" : label;
+        return $"{Head(head)}/{OwnedTypes.DisciplineOf(type)}/{OwnedTypes.Substructural(type)}/{OwnedTypes.UndroppedTuple(type)}";
     }
 
     private int Head(object head)

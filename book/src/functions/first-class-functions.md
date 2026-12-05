@@ -291,7 +291,9 @@ Mist's ownership system restricts what types can be captured to prevent safety v
 | Changeable owned values | ❌ No | The closure cannot take ownership or keep a loan |
 | `ref` aliases and ownership loans | ❌ No | The closure may outlive the location or loan |
 
-A function value is a shared reference. It cannot carry an ownership keyword or an owned value as a type argument.
+A function value is a shared reference. You can use `readonly ref` to
+read a function variable through an alias. The alias grants no ownership.
+A function type cannot take a changeable owned value as a type argument.
 
 ## Type Aliases for Function Types
 

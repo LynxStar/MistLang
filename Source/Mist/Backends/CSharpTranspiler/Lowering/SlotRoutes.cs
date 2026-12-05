@@ -356,7 +356,7 @@ internal sealed class SlotRoutes : IDisposable
         {
             for(var i = 0; i < arguments.Count; i++)
             {
-                if(arguments[i] is CapturedValue)
+                if(arguments[i] is CapturedValue or RefinementArgument)
                 {
                     _ = route(definition, i);
                 }

@@ -633,6 +633,16 @@ bodies, so it is proven at Tier 2. `new` and `default` written with a
 refinement slot argument are refused by the binder for the same reason
 (*The refinement meaning*).
 
+The owner ruled on 2026-12-05, for step 8b, that two more uses are refused
+the same way, because the backend reaches the per-value holder for them and
+no value selects it: any static member whose declaration has a static
+constructor, which runs once for each value, and a computed static property
+whose declaration has a static field or static auto-property initializer,
+since the property lives on the holder and building it runs the
+initializers. A computed static property on a declaration whose static
+storage has no initializer is admitted; it builds a holder with default
+storage and runs no code.
+
 ## Abstracts (Requirement 11)
 
 A value held as an abstract holds exactly one of the object's closings of that
@@ -1630,11 +1640,16 @@ main's, and so was MIST0506, which merging main re-minted as MIST0627):
   '{target}': '{left}' is not proven to lie in '{refinement}'{case}." The
   identity form stays for a declaration's dependent parameter and for
   Requirement 8.4.
-- `ClosingHasNoValue`, Stage 4: "'{type}' names no single value of
+- `ClosingHasNoValue` (MIST0629), Stage 4: "'{type}' names no single value of
   '{parameter}', so it cannot be created, defaulted or have its static field or
-  auto-property '{member}' reached. Name a value instead." (Requirements 1, 10.4).
-- `StaticThroughRefinement`, Stage 5: "'{member}' is reached through '{type}',
-  which names no single value of '{parameter}', and it {uses} '{what}'."
+  auto-property{member} reached. Name a value instead." (Requirements 1, 10.4),
+  where `{member}` is the static member's name in quotes and is absent for
+  `new` and `default`.
+- `StaticThroughRefinement` (MIST0630), Stage 5: "'{member}' is reached through '{type}',
+  which names no single value of '{parameter}', and {uses} '{what}'{through}.",
+  where `{uses}` is "it reads", "it writes", "its signature names", "it runs
+  the static constructor of" or "it runs the initializer of", and `{through}`
+  names the called member the use sits in.
 - `AbstractClosingAmbiguous`, Stage 4: "'{source}' converts to '{target}'
   through more than one of its closings: {closings}." (Requirement 11.3).
 - `AbstractClosingNeedsExactClass`, Stage 4: "'{source}' may be a subclass with

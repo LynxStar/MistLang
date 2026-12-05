@@ -5,6 +5,8 @@ and the compiler at that revision determine what the examples show. The
 first 24 chapter commits end at `fff25cc012d6e076b5b2c08111bbb92375822434`.
 The review corrections span seven chapter commits from `79a27f221`
 through `2f9d4a2dbd93a9ba48918cf5ef9fa49c94ee7c2b`.
+The latest review corrections are `b92ee49f165aa1c9a220f3143c926594fb07ce07`
+and `ab27c6b3d10bd532b6bc72b35e574282527f01ee`.
 
 ## Chapter changes
 
@@ -15,9 +17,9 @@ through `2f9d4a2dbd93a9ba48918cf5ef9fa49c94ee7c2b`.
 | Nested Scoping | Rewrote `ownership-scopes` with an owned resource and a frozen local. | Explains when the loan ends and when the resource can change again. Clarifies which locals get automatic cleanup at ordinary scope exit. |
 | Purity | Rewrote `owned-and-frozen`, `accessor-promises` and `promises-on-types`. | Explains why a pure function may change an ordinary object it made, and how it can read a changing owned type through a frozen loan. |
 | Readonly Contexts | Rewrote `frozen-parameter` and `lent-frozen` to use owned classes. | Explains what the frozen loan guarantees for its duration and when the owner regains access. |
-| Ref Parameters | Rewrote `borrowed` and `readonly-ref` to use owned classes. Added `slot-borrow`. | Explains object and slot borrows, the C# `ref readonly` and `in` shown in the tab, and bare `ref` for ordinary types and copyable values, including eligible fields. |
+| Ref Parameters | Rewrote `borrowed` and `readonly-ref` to use owned classes. Added `slot-borrow`. | Explains object and slot borrows, the C# `ref readonly` and `in` shown in the tab, and bare `ref` for ordinary types and copyable values. Covers the restriction on copyable fields in calls that return by reference under Requirement 9.4, and the current limit on declaring a readonly ref return in Mist. |
 | Structured Context | Added `owned-context`, completed `type-keyed` and removed `compile-time-verification`, a fragment with a missing context. | Replaces the old permissions to replace a value during installation. Explains loans to readers, restoration and cleanup, and describes the missing-context error in prose. |
-| Structured Concurrency | Completed `no-orphans` as a task-return example. | Covers relevant fields in the opening summary and explicitly typed task capture in the sync comparison. Explains ownership loans that last until an await and why a task cannot produce an owned result for multiple awaits. |
+| Structured Concurrency | Completed `no-orphans` as a task-return example. Added `await-value-task` with its generated C# tab. | Covers relevant fields in the opening summary and explicitly typed task capture in the sync comparison. Explains ownership loans that last until an await. The opening summary, await section and multi-await discussion now cover the linear `ValueTask<T>`, which is consumed by the await and can carry an owned result under Requirements 5.4 and 9.5. |
 | Substructural Field Discipline | Rewrote `compatibility-matrix`, `constraint-satisfaction`, `drop-guarantee-reasoning` and `generic-constraints`. Added a linear box using `where T : owned` to `generic-constraints` and regenerated its C# tab. | Puts the rules for owned fields alongside the drop rules and compares the types each generic constraint accepts. |
 | Introduction | Rewrote `ticket-desk` to track seats with a string and a count. | Explains what a linear desk can keep in its fields. |
 | Results | Added `owned-payload`. | Replaces ownership claims about Result payloads with an owned union example that releases a linear ticket. |
@@ -56,9 +58,10 @@ exception.
 
 ## Where the compiler and the requirements disagree
 
-Both programs below compile and exit successfully on the switched compiler.
-Their stdout differs from the requirements. The corresponding Ownership
-sections state the expected behavior and point out the current limitation.
+The first two programs compile and exit successfully on the switched
+compiler. Their stdout differs from the requirements. The corresponding
+Ownership sections state the expected behavior and note the limitations.
+The third program is refused. Ref Parameters notes that limitation.
 
 ### Borrowing an owned struct shares its owned field
 
@@ -129,9 +132,41 @@ The rework session reproduced these cases with the Mist CLI. The projects
 and logs are in `TestResults/book-rework/probes/borrowed-composite` and
 `TestResults/book-rework/probes/temporary-pattern-drop`.
 
+### Mist class methods cannot declare a readonly ref return
+
+[Ref Parameters Requirement 4.2](../../ref-parameters/requirements.md)
+requires either spelling to be recognized as “a ref-readonly return modifier.”
+Requirement 4.4 permits a storage location that outlives the call, such as
+the static field below. The program should print `42`. Both spellings
+are refused with `MIST0009`, which describes an ambiguity on struct
+methods even though `Program` is a class.
+
+```mist
+using Standard;
+
+public class Program
+{
+    public static int Shared = 42;
+
+    public static readonly ref int View() { return ref Shared; }
+
+    public static void Main()
+    {
+        readonly ref int view = View();
+        Console.WriteLine(view);
+    }
+}
+```
+
+Both variants and their CLI logs are under
+`TestResults/book-final-rework/probes/mist-readonly-ref-static-field` and
+`TestResults/book-final-rework/probes/mist-ref-readonly-static-field`.
+The bare `ref` control printed `42`. The book's .NET `readonly ref`
+example printed `first=10, copied=1`.
+
 ## Verification
 
-The starting revision and all book checkpoints passed the same filtered
+The starting revision and the recorded book checkpoints passed the same filtered
 test run. This covers 44 SnippetEmitter cases, five catalog cases and two
 text-freeze cases. The existing tests use Tier 1 for decisions, Tier 2 for
 output-kind inference and Tier 3 for file and tool behavior. All builds
@@ -146,6 +181,8 @@ reported zero warnings and zero errors.
 - Book checkpoint ledger. `TestResults/ledger/20261204-193311`. 51 passed, none failed.
 - Rework starting ledger at `79a27f221`. `TestResults/ledger/20261204-194414`. 51 passed, none failed.
 - Rework final ledger at `2f9d4a2db`. `TestResults/ledger/20261204-194729`. 51 passed, none failed.
+- Latest rework starting ledger at `7c62caa3`. `TestResults/ledger/20261204-195854`. 51 passed, none failed.
+- Latest rework final ledger at `ab27c6b3d`. `TestResults/ledger/20261204-200329`. 51 passed, none failed.
 
 ### Regeneration by chapter
 
@@ -252,6 +289,21 @@ across 19 folders with no differences. The review's per-folder counts
 are in `TestResults/book-review/sweep.tsv` in session
 `259c362c-9b17-40fa-a8f8-d93ea19de878`.
 
+The latest rework ran the same SnippetEmitter command for these folders.
+Each invocation used `--jobs 1` and a 180-second process-group limit.
+
+| Chapter under `book/snippets` | Updated / unchanged / failed | Log under `TestResults/book-final-rework` |
+| --- | --- | --- |
+| `advanced/structured-concurrency` | 1 / 10 / 0 | `concurrency-generate.log` |
+| `advanced/structured-concurrency` | 0 / 11 / 0 | `concurrency-compare.log` |
+| `advanced/ref-parameters` | 0 / 5 / 0 | `ref-parameters.log` |
+
+All 438 pairs are covered. The latest runs cover 16 pairs. The other 422
+reuse passing runs for identical snippet, compiler and tool inputs. The
+independent review at `7c62caa3` accounts for 137 pairs. The starting
+sweep at `c4909b835` accounts for 285. The exact prior logs by folder
+are listed in `TestResults/book-final-rework/reused-sweep.tsv`.
+
 ### Starting snippet failures
 
 - `advanced/drop-semantics` — `drop-elision.mist`, `path-sensitive-drop.mist`.
@@ -312,6 +364,21 @@ in that order. The other two probes are documented above. See the command
 and output in each `runtime.log` under `TestResults/book-rework/probes/`.
 The rework include audit resolved all 863 targets again. Its output is
 in `TestResults/book-rework/book-check.log`.
+
+The latest rework ran each Mist CLI probe separately under the same
+120-second process-group limit. The new example and the variant that
+returns an owned value each printed `42`. A second await of the
+linear task was refused with `MIST0227`. A call that changes a copyable
+field through `ref` printed `42`. Ref-returning calls with that field
+as a `ref` argument, a `readonly ref` argument or the receiver were
+refused with `MIST0615`. The two Ownership runtime disagreements again
+printed `2` and `1`, respectively. The probe projects and logs are in
+`TestResults/book-final-rework/probes`.
+
+The latest include audit resolved 865 targets and found five support files
+with parent snippets. See `TestResults/book-final-rework/include-audit.log`.
+The host had neither `mdbook` nor `mdbook-tabs`, so site rendering was
+outside this check.
 
 ```sh
 git grep -niE 'partial[ -]mov|binding-level ownership|jagged ownership|cooperation contract|non[- ]owned types appear readonly|MIST_OWN_THIS_TIER_INSUFFICIENT|unrestricted' -- book/src ':!book/src/reference/diagnostics.md'

@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -45,43 +44,6 @@ internal static partial class UsesTable
         var tested = Scrutinee(node.Pattern, view);
 
         return [.. first, .. Made(Takes.By(tested.Stands, UseAction.Read, tested.At, view))];
-    }
-
-    private static ImmutableArray<Call> CheckingGuardedMoves(FlowStep step, ImmutableArray<Call> calls, BodyView view)
-    {
-        var moves = ImmutableArray<Use>.Empty;
-        foreach(var arm in CheckedArms(step, view))
-        {
-            if(view.Taker(arm) is SwitchExpression switched && switched.Arms.TakeWhile(earlier => !ReferenceEquals(earlier, arm))
-                .FirstOrDefault(earlier => earlier.Guard is not null && MovesWhole(earlier, switched, view)) is { } origin)
-            {
-                moves = moves.AddRange(Takes.By(Operand(switched.Scrutinee, view), UseAction.Move, origin, view));
-            }
-        }
-
-        // The written guard rule checks the alternative move even when the graph folds away guard failure; it does not change the state carried out of the arm.
-        return moves.IsEmpty ? calls : [.. calls.Select(call => call with { PossibleMoves = moves })];
-    }
-
-    private static bool MovesWhole(SwitchArm arm, SwitchExpression switched, BodyView view)
-    {
-        return Within(arm.Pattern).OfType<Pattern>().Any(pattern => Moves(pattern) && ReferenceEquals(Scrutinee(pattern, view).At, switched.Scrutinee));
-    }
-
-    private static IEnumerable<SwitchArm> CheckedArms(FlowStep step, BodyView view)
-    {
-        if(step is { Kind: FlowStepKind.Run, Node: SwitchArm tested })
-        {
-            yield return tested;
-        }
-
-        for(var child = step.Node; view.Taker(child) is { } parent; child = parent)
-        {
-            if(parent is SwitchArm arm && (ReferenceEquals(child, arm.Guard) || ReferenceEquals(child, arm.Pattern)))
-            {
-                yield return arm;
-            }
-        }
     }
 
     private static Stands Chosen(SwitchArm arm, BodyView view)

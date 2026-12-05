@@ -27,14 +27,15 @@ public sealed class GuardedOwningSwitchTests
     }
 
     [Theory]
-    [InlineData("local", "dynamic")]
-    [InlineData("parameter", "dynamic")]
-    [InlineData("temporary", "dynamic")]
-    [InlineData("local", "true")]
-    [InlineData("parameter", "true")]
-    [InlineData("temporary", "true")]
-    [InlineData("local", "compound true")]
-    public void EachLaterArmsTestOrBindingReportsTheGuardedArmAsTheMove(string source, string guard)
+    [InlineData("local", "dynamic", true)]
+    [InlineData("parameter", "dynamic", true)]
+    [InlineData("temporary", "dynamic", true)]
+    [InlineData("local", "false", true)]
+    [InlineData("local", "true", false)]
+    [InlineData("parameter", "true", false)]
+    [InlineData("temporary", "true", false)]
+    [InlineData("local", "compound true", false)]
+    public void EachLaterArmsTestOrBindingFollowsGuardFailureReachability(string source, string guard, bool canFail)
     {
         var value = Value(source);
         var first = First(owned: true, guarded: true, guard);
@@ -47,11 +48,11 @@ public sealed class GuardedOwningSwitchTests
             OwnershipReports.Of(group.Key, new StepRefusals([.. group.Select(use => use.Refusal)], []), found.View))).ToList();
 
         Assert.Empty(found.Rows);
-        Assert.Equal([second.Pattern.Node, third.Pattern.Node], reports.Select(report => report.At));
+        Assert.Equal(canFail ? [second.Pattern.Node, third.Pattern.Node] : [], reports.Select(report => report.At));
         Assert.All(reports, report =>
         {
             Assert.Same(ProgramAnalysisDiagnostics.UseAfterMove, report.Descriptor);
-            Assert.Equal(new EnumValue("possibly moved by the guarded switch arm binding 'held'"), report.Args[1]);
+            Assert.Equal(new EnumValue("moved"), report.Args[1]);
             var origin = Assert.Single(report.Related);
             Assert.Equal(RelatedRole.Move, origin.Role);
             Assert.Equal(DiagnosticHelper.ResolveLocation(first.Node).Location, origin.Location);
@@ -61,9 +62,10 @@ public sealed class GuardedOwningSwitchTests
     }
 
     [Theory]
-    [InlineData("dynamic")]
-    [InlineData("true")]
-    public void AnOwningTestInsideAGuardedConjunctionTaintsEachLaterArm(string guard)
+    [InlineData("dynamic", true)]
+    [InlineData("false", true)]
+    [InlineData("true", false)]
+    public void AnOwningTestInsideAGuardedConjunctionFollowsGuardFailureReachability(string guard, bool canFail)
     {
         var value = Value("local");
         var guarded = First(owned: true, guarded: true, guard);
@@ -78,7 +80,7 @@ public sealed class GuardedOwningSwitchTests
             OwnershipReports.Of(group.Key, new StepRefusals([.. group.Select(use => use.Refusal)], []), found.View))).ToList();
 
         Assert.Empty(found.Rows);
-        Assert.Equal([second.Pattern.Node, third.Pattern.Node], reports.Select(report => report.At));
+        Assert.Equal(canFail ? [second.Pattern.Node, third.Pattern.Node] : [], reports.Select(report => report.At));
         Assert.All(reports, report => Assert.Equal(DiagnosticHelper.ResolveLocation(first.Node).Location, Assert.Single(report.Related).Location));
         Assert.All(found.Uses, refusal => Assert.Same(first, refusal.Refusal.MovedAt));
     }
@@ -143,23 +145,40 @@ public sealed class GuardedOwningSwitchTests
     }
 
     [Theory]
-    [InlineData("dynamic")]
-    [InlineData("true")]
-    public void ADiscardArmDoesNotPermitItsGuardToReadTheMovedScrutinee(string guard)
+    [InlineData("dynamic", true, true)]
+    [InlineData("false", true, true)]
+    [InlineData("true", true, false)]
+    [InlineData("dynamic", false, true)]
+    [InlineData("false", false, true)]
+    [InlineData("true", false, false)]
+    public void ADiscardArmsGuardOrResultReadFollowsGuardFailureReachability(string guard, bool inGuard, bool canFail)
     {
         var value = (LocalReferenceExpression)Value("local");
         var first = First(owned: true, guarded: true, guard);
         var read = new LocalReferenceExpression(HandBuiltModel.Node(25), value.Local);
-        var switched = Switch(value, u.F.Int32, first, Arm(Any(union), Number(), p.Is(read, Test(u.Gauge))), Arm(Any(union), Number()));
+        var later = inGuard
+            ? Arm(Any(union), Number(), p.Is(read, Test(u.Gauge)))
+            : Arm(Any(union), UsesFragments.Call(u.Static("Size", u.F.Int32, UsesFragments.Taking("frozen", union)), null, read));
+        var switched = Switch(value, u.F.Int32, first, later, Arm(Any(union), Number()));
 
         var found = Check(switched, "local");
+        Assert.Empty(found.Rows);
+        if(!canFail)
+        {
+            Assert.Empty(found.Uses);
+            return;
+        }
+
         var refused = Assert.Single(found.Uses);
         var reported = Assert.Single(OwnershipReports.Of(refused.Step, new StepRefusals([refused.Refusal], []), found.View));
 
         Assert.Same(read, refused.Refusal.Use.At);
         Assert.Same(first, refused.Refusal.MovedAt);
         Assert.Same(read.Node, reported.At);
-        Assert.Equal(RelatedRole.Move, Assert.Single(reported.Related).Role);
+        Assert.Same(ProgramAnalysisDiagnostics.UseAfterMove, reported.Descriptor);
+        var origin = Assert.Single(reported.Related);
+        Assert.Equal(RelatedRole.Move, origin.Role);
+        Assert.Equal(DiagnosticHelper.ResolveLocation(first.Node).Location, origin.Location);
     }
 
     [Theory]
@@ -224,6 +243,7 @@ public sealed class GuardedOwningSwitchTests
         var condition = guard switch
         {
             "true" => HandBuiltModel.Literal(p.Boolean, true),
+            "false" => HandBuiltModel.Literal(p.Boolean, false),
             "compound true" => p.Or(HandBuiltModel.Literal(p.Boolean, true), Guard()),
             _ => Guard(),
         };

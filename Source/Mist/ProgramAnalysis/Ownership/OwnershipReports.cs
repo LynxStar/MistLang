@@ -103,15 +103,13 @@ internal static class OwnershipReports
         var use = refusal.Use;
         var name = ReportedPlace(nameof(D.UseAfterMove), moved, use.For as ReadThrough?);
 
+        var finding = Report(D.UseAfterMove, use, view, name, new EnumValue("moved"));
+
         if(refusal.MovedAt is not SwitchArm { Guard: not null } origin)
         {
-            return Report(D.UseAfterMove, use, view, name, new EnumValue("moved"));
+            return finding;
         }
 
-        var state = origin.Pattern.Binding is { } binding
-            ? $"possibly moved by the guarded switch arm binding '{binding.Name}'"
-            : "possibly moved by a guarded switch arm";
-        var finding = Report(D.UseAfterMove, use, view, name, new EnumValue(state));
         var arm = step.Node as SwitchArm ?? (step.Node is Pattern pattern ? view.Taker(pattern) as SwitchArm : null);
         var at = arm is not null && view.Taker(arm) is SwitchExpression choice
             && (ReferenceEquals(use.At, choice.Scrutinee) || ReferenceEquals(use.At, arm)) ? arm.Pattern.Node : finding.At;

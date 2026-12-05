@@ -35,12 +35,6 @@ internal sealed partial class RefinementAnalyzer
         };
     }
 
-    public static bool Admits(ParameterValue held, TypeParameter length)
-    {
-        return length.Domain is not { } domain || DependentDomains.Primitive(domain) is null
-            || DependentDomains.Forwards(OperatorAdmissibility.Underlying(held.Parameter.Type), domain);
-    }
-
     private sealed partial class Proving
     {
         public void NeedReturnLength(Method method)
@@ -51,7 +45,7 @@ internal sealed partial class RefinementAnalyzer
                 return;
             }
 
-            if(!Admits(held, length))
+            if(DomainFinding(length, held) is not null)
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.DependentArgumentNotAssignable, held.Written, [],

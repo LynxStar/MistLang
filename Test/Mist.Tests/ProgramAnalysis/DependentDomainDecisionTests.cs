@@ -4,6 +4,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -87,6 +88,18 @@ public sealed class DependentDomainDecisionTests
     public void ABoolOrACharFillsASlotOfItsOwnKind(string domain, object value)
     {
         Assert.Null(RefinementAnalyzer.DomainFinding(Dependent(domain), Lifted(value)));
+    }
+
+    [Theory]
+    [InlineData("Int32", null)]
+    [InlineData("Int16", null)]
+    [InlineData("String", NotAssignable)]
+    [InlineData("Int64", NotAssignable)]
+    public void AParameterThatSizesALengthFillsTheSlotByItsOwnType(string type, string? expected)
+    {
+        var held = new ParameterValue(new Parameter("n", built.Type(type)), built.Type("Int32"), HandBuiltModel.Node());
+
+        Assert.Equal(expected, RefinementAnalyzer.DomainFinding(Dependent("Int32"), held)?.Number.Value);
     }
 
     [Fact]

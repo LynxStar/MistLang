@@ -182,6 +182,8 @@ internal sealed partial class RefinementAnalyzer
             ErrorType or UnknownType or UnknownValueType => null,
             CapturedValue captured => DependentDomains.Forwards(OperatorAdmissibility.Underlying(captured.Capture.Initializer.Type), domain)
                 ? null : ProgramAnalysisDiagnostics.DependentArgumentNotAssignable,
+            ParameterValue held => DependentDomains.Forwards(OperatorAdmissibility.Underlying(held.Parameter.Type), domain)
+                ? null : ProgramAnalysisDiagnostics.DependentArgumentNotAssignable,
             LiftedType lifted => DependentDomains.Holds(domain, lifted.Value) ? null : ProgramAnalysisDiagnostics.DependentArgumentNotAssignable,
             TypeParameter { IsDependent: true, IsPack: false, Domain: null } => null,
             TypeParameter { IsDependent: true, IsPack: false, Domain: { } from }

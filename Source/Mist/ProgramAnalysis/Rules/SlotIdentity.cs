@@ -372,10 +372,10 @@ internal static class SlotIdentity
         };
     }
 
-    // A length closed with a parameter of another type is refused once, at its method's signature.
+    // A slot argument its parameter refuses is reported once, where its closing is written, and owes no fit.
     private static bool Refused(IMistType closing, TypeParameter parameter)
     {
-        return closing is ParameterValue held && !RefinementAnalyzer.Admits(held, parameter);
+        return RefinementAnalyzer.DependentFinding(parameter, closing) is not null;
     }
 
     private sealed record Pair(IMistType Argument, IMistType Slot, TypeParameter Parameter, TypeParameter? Read, bool Nested = false);

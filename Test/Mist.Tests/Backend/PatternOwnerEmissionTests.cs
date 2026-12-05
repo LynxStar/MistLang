@@ -106,6 +106,28 @@ public sealed class PatternOwnerEmissionTests
         InOrder(emitted, "case Token first:", $"if ({owned.Groups["flag"].Value})", "first.Drop();");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADiscardAfterAGuardedOwningArmDoesNotReadTheScrutinee(bool temporary)
+    {
+        var source = f.Local("source", f.Optional(f.Token), OwnershipKind.Owned);
+        var first = f.Local("first", f.Token, OwnershipKind.Owned);
+        Expression receiver = temporary ? f.New(1) : Ref(source);
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), f.Token, first) { MovesScrutinee = true };
+        var arm = new SwitchArm(HandBuiltModel.Node(), pattern, f.Condition(), HandBuiltModel.Literal(f.Int32, 1));
+        var fallback = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), source.Type, null), null, HandBuiltModel.Literal(f.Int32, 0));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), receiver, [arm, fallback], f.Int32);
+        var declaration = Declare(source, f.New(1));
+        var plan = Plan(declaration, new PatternHandoff(new MovingPatternSite(pattern, first, receiver, arm, arm), temporary ? receiver : source, temporary));
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(temporary ? HandBuiltModel.Block(Return(choice)) : HandBuiltModel.Block(declaration, Return(choice)));
+
+        InOrder(emitted, "case Token first:", "break;", "finally", "first.Drop();", "switch (true)", "case var _:");
+        _ = Assert.Single(Regex.Matches(emitted, @"switch \(__e\d+\)"));
+    }
+
     [Fact]
     public void AnElseRunsOnlyOnTheFailedPathAndEndsTheBindingTheConditionFilled()
     {

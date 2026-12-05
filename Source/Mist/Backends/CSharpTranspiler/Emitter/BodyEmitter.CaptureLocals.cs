@@ -21,7 +21,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// body, and a method group's delegate reads its value through a binding made each time the reference is
 /// evaluated, so a call made later never reads another evaluation's value. A capture nothing consumes is a discarded read where its initializer runs code,
 /// and what C# evaluates before the type is bound ahead of it so source order survives. A value-type receiver,
-/// an assignment's target and an argument passed by reference are locations, which a binding would copy: what
+/// an assignment's target, an exchange's operand and an argument passed by reference are locations, which a binding would copy: what
 /// is bound is what locates them, as <see cref="UnitHoisting"/> stores them, the owner stays where it is
 /// written, and the expression or statement holding it evaluates its capture. A call returning by reference
 /// cannot be bound either way, so it runs in place and a capture written after it rides the zero offset of
@@ -304,7 +304,7 @@ internal static partial class BodyEmitter
         if(sequenced?.Contains(expression) == true
             || UnitHoisting.Substitution(expression) is not null
             || expression is not (InvocationExpression or NewExpression or DefaultExpression or ArrayCreationExpression or StackallocExpression
-                or MemberAccessExpression or AssignmentExpression or CompoundAssignmentExpression))
+                or MemberAccessExpression or AssignmentExpression or CompoundAssignmentExpression or ReplaceExpression or SwapExpression))
         {
             return false;
         }

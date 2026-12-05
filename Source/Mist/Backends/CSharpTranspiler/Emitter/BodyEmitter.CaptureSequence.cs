@@ -106,6 +106,16 @@ internal static partial class BodyEmitter
             case CompoundAssignmentExpression compound:
                 Place(compound.Target, Reading.Target, sequence);
                 break;
+
+            case ReplaceExpression replace:
+                Place(replace.Value, Reading.Value, sequence);
+                Place(replace.Slot, Reading.Target, sequence);
+                break;
+
+            case SwapExpression swap:
+                Place(swap.Left, Reading.Target, sequence);
+                Place(swap.Right, Reading.Target, sequence);
+                break;
         }
     }
 

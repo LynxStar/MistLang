@@ -1,15 +1,15 @@
 # Structured Concurrency
 
 Mist gives each task a place to finish. You can await it yourself, let
-Mist await it when the scope exits, return it to the caller, or store it
-in a field of a `relevant` type for cleanup. Both sync and async methods
-can start tasks.
+Mist await it when the scope exits, or return it to the caller. You can
+also store a `Task<T>` in a field of a `relevant` type for cleanup.
+Both sync and async methods can start tasks.
 
 The entire program executes within a task scheduler. Concurrency is expressed through a small set of composable primitives:
 
 - **`async` modifier** — declares a method whose return type is implicitly wrapped in `Task<T>`
 - **`async` functor** — lifts any method invocation into a scheduled task
-- **`await` functor** — unwraps a `Task<T>` to its inner value `T`
+- **`await` functor** gives you the result of a `Task<T>` or a `ValueTask<T>`
 
 ## Sync vs Async Contexts
 
@@ -66,7 +66,8 @@ On an explicitly async target, the functor preserves the task and suppresses aut
 
 ## The `await` Functor
 
-The `await` keyword is a prefix functor that unwraps a `Task<T>` to its inner value `T`. It suspends the current task until the awaited task completes.
+Write `await` before a `Task<T>` or a `ValueTask<T>` to wait for it and
+get its result. You can do this in both sync and async methods.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -81,7 +82,22 @@ The `await` keyword is a prefix functor that unwraps a `Task<T>` to its inner va
 {{#endtab }}
 {{#endtabs }}
 
-`await` is valid in both sync and async contexts. Applying `await` to an expression that is not of type `Task<T>` is a compile-time error.
+An `async valuetask` block gives you a linear `ValueTask<T>`. Here
+`await task` returns `42`. Awaiting consumes the task, so you can await
+it only once.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/structured-concurrency/await-value-task.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/structured-concurrency/await-value-task.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
 
 ## Auto-Unwrap in Sync Contexts
 
@@ -155,7 +171,7 @@ Mist makes sure each task has somewhere to complete. A task can be:
 1. Explicitly awaited with `await`
 2. Implicitly awaited at scope exit (discarded task handling)
 3. Returned to the calling scope
-4. Held in a relevant field for cleanup
+4. Held in a field for cleanup
 
 Here `GetTask()` hands the task back to `Main()`. The explicit `Task<int>`
 local keeps the task so `Main()` can choose when to await it.
@@ -218,7 +234,10 @@ A `Task<T>` can be awaited multiple times. Each `await` on a completed task retu
 {{#endtab }}
 {{#endtabs }}
 
-The computation runs once. Both `first` and `second` receive the same value. An async method cannot return a changeable owned value. Two awaits would hand out the same value twice.
+The computation runs once. Both `first` and `second` receive the same
+value. A `Task<T>` cannot carry a changeable owned result because two
+awaits would hand out the same value twice. A linear `ValueTask<T>` can
+carry an owned result because awaiting it consumes the task.
 
 
 ## Foreign task failures

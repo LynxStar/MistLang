@@ -82,9 +82,10 @@ method that hands ownership back declares an `owned` return.
 | `frozen` | A view that stays unchanged for the whole loan. |
 | `readonly ref` | A live view. The callee can read it, and the owner may still make some changes. |
 
-A `borrowed` owned struct is passed as a clone. A linear or affine struct
-is lent in place so there is still only one copy. A method called on an
-owned struct works on its receiver in place. The numbers in `Vec2` below
+A `borrowed` owned struct is meant to be cloned. The current compiler
+can share an owned field between the copy and the original. A linear or
+affine struct is lent in place so there is still only one copy. A method on
+an owned struct works on its receiver in place. The numbers in `Vec2` below
 are copyable, so all four calls leave the original vector available.
 
 {{#tabs }}
@@ -140,9 +141,9 @@ containers such as `List<T>` cannot hold those values either.
 {{#endtabs }}
 
 A constructor can give a field a new value or move a value in through an
-`owned` parameter. Later assignments follow the same rule. Here `Slot`
-owns the new node after the assignment, and `Count` receives a copy of the
-number.
+`owned` parameter. Later assignments follow the same rule. Here
+`s.Current` takes ownership first of the new node, then of `spare`.
+`s.Count` receives a copy of the number.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -333,9 +334,11 @@ string.
 
 A moving pattern takes from a local, a parameter or a temporary. To move the
 contents of a field, take it out first. A pattern on a temporary, such as a
-call result, gets ownership because there is no other holder. To lend a member,
-match the field itself. To split a tuple you own, deconstruct it and give each
-element its own name.
+call result, gets ownership because there is no other holder. A linear value
+held by that name should be released when the branch ends. The current
+compiler can skip that release for a temporary union. To lend a member,
+match the field itself. To split a tuple you own, deconstruct it and give
+each element its own name.
 
 ## Clone
 

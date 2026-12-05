@@ -54,9 +54,19 @@ internal static partial class UsesTable
     {
         var matched = Scrutinee(pattern, view);
 
-        var at = view.Taker(pattern) is SwitchArm { Guard: not null } arm ? arm : matched.At;
+        var at = ArmOf(pattern, view) is { Guard: not null } arm ? arm : matched.At;
 
         return BindsMember(pattern, matched, view) ? [] : Made(Takes.By(matched.Stands, UseAction.Move, at, view));
+    }
+
+    private static SwitchArm? ArmOf(Pattern pattern, BodyView view)
+    {
+        return view.Taker(pattern) switch
+        {
+            SwitchArm arm => arm,
+            Pattern outer when outer is ConjunctionPattern or DisjunctionPattern or NegatedPattern => ArmOf(outer, view),
+            _ => null,
+        };
     }
 
     private static ImmutableArray<Call> Binding(Pattern pattern, LocalVariable name, BodyView view)

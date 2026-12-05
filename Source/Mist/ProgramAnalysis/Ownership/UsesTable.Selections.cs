@@ -53,7 +53,7 @@ internal static partial class UsesTable
         foreach(var arm in CheckedArms(step, view))
         {
             if(view.Taker(arm) is SwitchExpression switched && switched.Arms.TakeWhile(earlier => !ReferenceEquals(earlier, arm))
-                .FirstOrDefault(earlier => earlier.Guard is not null && Moves(earlier.Pattern)) is { } origin)
+                .FirstOrDefault(earlier => earlier.Guard is not null && MovesWhole(earlier, switched, view)) is { } origin)
             {
                 moves = moves.AddRange(Takes.By(Operand(switched.Scrutinee, view), UseAction.Move, origin, view));
             }
@@ -61,6 +61,11 @@ internal static partial class UsesTable
 
         // The written guard rule checks the alternative move even when the graph folds away guard failure; it does not change the state carried out of the arm.
         return moves.IsEmpty ? calls : [.. calls.Select(call => call with { PossibleMoves = moves })];
+    }
+
+    private static bool MovesWhole(SwitchArm arm, SwitchExpression switched, BodyView view)
+    {
+        return Within(arm.Pattern).OfType<Pattern>().Any(pattern => Moves(pattern) && ReferenceEquals(Scrutinee(pattern, view).At, switched.Scrutinee));
     }
 
     private static IEnumerable<SwitchArm> CheckedArms(FlowStep step, BodyView view)

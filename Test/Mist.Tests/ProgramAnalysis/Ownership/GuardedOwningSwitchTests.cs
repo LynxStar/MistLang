@@ -60,6 +60,29 @@ public sealed class GuardedOwningSwitchTests
         Assert.All(found.Uses, refusal => Assert.Same(first, refusal.Refusal.MovedAt));
     }
 
+    [Theory]
+    [InlineData("dynamic")]
+    [InlineData("true")]
+    public void AnOwningTestInsideAGuardedConjunctionTaintsEachLaterArm(string guard)
+    {
+        var value = Value("local");
+        var guarded = First(owned: true, guarded: true, guard);
+        var conjunction = new ConjunctionPattern(HandBuiltModel.Node(12), u.Gauge, [Test(u.Gauge), guarded.Pattern]);
+        var first = new SwitchArm(guarded.Node, conjunction, guarded.Guard, guarded.Result);
+        var second = Later(u.Gauge, 20);
+        var third = Later(u.F.Int32, 30);
+        var switched = Switch(value, u.F.Int32, first, second, third, Arm(Any(union), Number()));
+
+        var found = Check(switched, "local");
+        var reports = OwnershipReports.Once(found.Uses.GroupBy(use => use.Step).SelectMany(group =>
+            OwnershipReports.Of(group.Key, new StepRefusals([.. group.Select(use => use.Refusal)], []), found.View))).ToList();
+
+        Assert.Empty(found.Rows);
+        Assert.Equal([second.Pattern.Node, third.Pattern.Node], reports.Select(report => report.At));
+        Assert.All(reports, report => Assert.Equal(DiagnosticHelper.ResolveLocation(first.Node).Location, Assert.Single(report.Related).Location));
+        Assert.All(found.Uses, refusal => Assert.Same(first, refusal.Refusal.MovedAt));
+    }
+
     [Fact]
     public void ATypeOnlyTestAndACatchAllBindingBothUseTheMovedScrutinee()
     {

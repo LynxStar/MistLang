@@ -49,8 +49,6 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal sealed class UnionSpecialization
 {
-    private const int MaximumInstancesPerDeclaration = 256;
-
     [ThreadStatic]
     private static UnionSpecialization? active;
 
@@ -340,7 +338,7 @@ internal sealed class UnionSpecialization
         var methods = requiredMethods.ToDictionary(method => method, _ => new List<IReadOnlyList<IMistType>>());
         var seenByDeclaration = new Dictionary<object, HashSet<string>>();
         var units = new Queue<(TypeSubstitution Substitution, IReadOnlyList<TypeParameter> Own)>();
-        var unbounded = new Dictionary<string, SymbolValue>(StringComparer.Ordinal);
+        var growth = new SpecializationGrowth(model, diagnostics);
 
         HashSet<string> seen(object declaration)
         {
@@ -353,23 +351,11 @@ internal sealed class UnionSpecialization
             return names;
         }
 
-        bool room<T>(List<T> list, SymbolValue declaration)
-        {
-            if(list.Count < MaximumInstancesPerDeclaration)
-            {
-                return true;
-            }
-
-            _ = unbounded.TryAdd(declaration.Identity, declaration);
-            return false;
-        }
-
         void admitType(ConstructedType candidate)
         {
             if(candidate.Definition is not MemberType definition
                 || !types.TryGetValue(definition, out var list)
                 || TypeParameterReach.Collect(candidate).Count > 0
-                || !room(list, BackendFacts.Symbol(definition, "", MistType.StripArity(definition.Name)))
                 || !seen(definition).Add(Name(candidate)))
             {
                 return;
@@ -395,7 +381,6 @@ internal sealed class UnionSpecialization
         {
             if(!methods.TryGetValue(method, out var list)
                 || !IsClosed(arguments)
-                || !room(list, DiagnosticSnapshot.Symbol(method, method.Name))
                 || !seen(method).Add(Name(method.Name, arguments)))
             {
                 return;
@@ -430,7 +415,7 @@ internal sealed class UnionSpecialization
             admitMethod(method, arguments);
         }
 
-        while(units.Count > 0)
+        while(units.Count > 0 && !growth.Unbounded)
         {
             var (substitution, own) = units.Dequeue();
 
@@ -446,15 +431,33 @@ internal sealed class UnionSpecialization
             {
                 if(Mentions(constructed, own) && substitution.Apply(constructed, interner) is ConstructedType closed)
                 {
+                    if(closed.Definition is MemberType definition && types.ContainsKey(definition)
+                        && IsClosed([closed]) && growth.Reaches(definition, constructed.TypeArguments, own))
+                    {
+                        break;
+                    }
+
                     admitType(closed);
                 }
+            }
+
+            if(growth.Unbounded)
+            {
+                break;
             }
 
             foreach(var (method, arguments) in calls)
             {
                 if(methods.ContainsKey(method) && arguments.Any(argument => Mentions(argument, own)))
                 {
-                    admitMethod(method, [.. arguments.Select(argument => substitution.Apply(argument, interner))]);
+                    var closed = arguments.Select(argument => substitution.Apply(argument, interner)).ToList();
+
+                    if(IsClosed(closed) && growth.Reaches(method, arguments, own))
+                    {
+                        break;
+                    }
+
+                    admitMethod(method, closed);
                 }
             }
         }
@@ -477,13 +480,6 @@ internal sealed class UnionSpecialization
                     BackendDiagnostics.UnionOverPackElement, new ExternalLocation(type.Assembly.Name, type.FullyQualifiedName),
                     DiagnosticSnapshot.Type(type, written), new NameValue(element.Name), new NameValue(element.Pack.Name));
             }
-        }
-
-        foreach(var declaration in unbounded.Values)
-        {
-            diagnostics.ReportTyped(
-                BackendDiagnostics.UnboundedSpecialization, new Absent(AbsenceReason.SyntheticWithoutRoot), declaration,
-                new QuantityValue(MaximumInstancesPerDeclaration));
         }
 
         return new UnionSpecialization(types, methods, interner);

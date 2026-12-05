@@ -16,7 +16,21 @@ internal static class ReplacementLifetimes
     {
         return !assignment.IsCoalescing && Ends(assignment.Target.Type)
             && assignment.Target is LocalReferenceExpression or FieldReferenceExpression
-                or MemberAccessExpression { Member: FieldResult };
+                or MemberAccessExpression { Member: FieldResult }
+            && !UnconstructedStatic(assignment.Target);
+    }
+
+    // A static value slot without an initializer may still hold the default nobody constructed, and no run-time test tells it apart.
+    private static bool UnconstructedStatic(Expression target)
+    {
+        var field = target switch
+        {
+            FieldReferenceExpression reference => reference.Field,
+            MemberAccessExpression { Member: FieldResult found } => found.Field,
+            _ => null,
+        };
+
+        return field is { Modifiers.IsStatic: true, Initializer: null } && OwnedTypes.IsValueHolder(target.Type);
     }
 }
 

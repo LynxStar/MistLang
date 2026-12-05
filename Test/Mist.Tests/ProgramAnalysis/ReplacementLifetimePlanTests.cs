@@ -4,6 +4,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -102,6 +103,34 @@ public sealed class ReplacementLifetimePlanTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void AStoreToAStaticStructFieldWithoutAnInitializerEndsNothing(bool constructor)
+    {
+        var (type, field) = StaticStruct(initialized: false);
+        var first = StoreInto(field, type);
+        var next = StoreInto(field, type);
+        var plan = PlanOf(HandBuiltModel.Block(Run(first), Run(next)), constructor);
+
+        Assert.False(plan.Replaces(first, out _));
+        Assert.False(plan.Replaces(next, out _));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStoreToAStaticStructFieldWithAnInitializerEndsItsOldValueOnce(bool constructor)
+    {
+        var (type, field) = StaticStruct(initialized: true);
+        var store = StoreInto(field, type);
+        var plan = PlanOf(HandBuiltModel.Block(Run(store)), constructor);
+
+        Assert.True(plan.Replaces(store, out var owner));
+        Assert.Same(constructor ? field : null, owner);
+        Assert.False(owner is not null && plan.NeedsFlag(owner));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void ALocalTakeEndsTheOldReceiverNotTheValueTakenFromTheSource(bool relevant)
     {
         var type = relevant ? f.Shared : f.Token;
@@ -179,5 +208,33 @@ public sealed class ReplacementLifetimePlanTests
         var branch = new IfStatement(test, HandBuiltModel.Block(), null);
 
         Assert.Same(source, Assert.Single(LentValues.Once(branch)));
+    }
+
+    private (StructType Type, Field Field) StaticStruct(bool initialized)
+    {
+        var type = HandBuiltModel.Struct("Counted");
+        type.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        type.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = type });
+        var field = new Field("Held", type, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = f.Holder };
+        if(initialized)
+        {
+            field.Initializer = new NewExpression(HandBuiltModel.Node(), type, [], null, [], []);
+        }
+
+        f.Holder.FieldsList.Add(field);
+        return (type, field);
+    }
+
+    private static AssignmentExpression StoreInto(Field field, StructType type)
+    {
+        return new AssignmentExpression(HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), field),
+            new NewExpression(HandBuiltModel.Node(), type, [], null, [], []), type);
+    }
+
+    private LifetimePlan PlanOf(Block body, bool constructor)
+    {
+        return constructor
+            ? LocalLifetimes.Plan(body, new Constructor("Holder", f.Holder, [], new MemberModifiers { IsStatic = true }) { Body = body }, f.Holder)
+            : LocalLifetimes.Plan(body);
     }
 }

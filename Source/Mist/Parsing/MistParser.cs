@@ -62,9 +62,11 @@ public sealed class MistParser : IParser
 
             if(lastPos < contentTokenCount)
             {
-                var unconsumedToken = defaultTokens[lastPos];
+                var unconsumedToken = defaultTokens[Math.Min(Generated.MistParser.FarthestPosition, defaultTokens.Length - 1)];
 
-                diagnostics.ReportTyped(ParserDiagnostics.ParseIncomplete, TokenLocation(tokens.Source, unconsumedToken, point: true), new QuantityValue(unconsumedToken.Start.Line));
+                var described = unconsumedToken.Kind == (int)Generated.TokenKind.EndOfFile ? "end of file" : $"'{unconsumedToken.Lexeme}'";
+
+                diagnostics.ReportTyped(ParserDiagnostics.ParseIncomplete, TokenLocation(tokens.Source, unconsumedToken, point: true), new TextValue(described), new QuantityValue(unconsumedToken.Start.Line));
             }
         }
 

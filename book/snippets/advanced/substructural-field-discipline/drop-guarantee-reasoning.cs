@@ -18,11 +18,11 @@ public class AffineToken
     }
 }
 
-public class PlainData
+public class Counter
 {
     private int Value;
 
-    public PlainData(int v)
+    public Counter(int v)
     {
         this.Value = default(int);
         this.Value = v;
@@ -32,12 +32,15 @@ public class PlainData
 public class AffineContainer
 {
     private Snippets.AffineToken Inner;
-    private Snippets.PlainData Data;
+    private Snippets.Counter Uses;
+    private int Id;
 
     public AffineContainer(int id)
     {
+        this.Id = default(int);
         this.Inner = new Snippets.AffineToken(id);
-        this.Data = new Snippets.PlainData(id);
+        this.Uses = new Snippets.Counter(0);
+        this.Id = id;
     }
 
     public void Drop()

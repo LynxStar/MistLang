@@ -17,12 +17,12 @@ public linear class LinearBox<T> where T : linear
 {
     T Value;
 
-    public LinearBox(T value)
+    public LinearBox(owned T value)
     {
         this.Value = value;
     }
 
-    public T Drop()
+    public owned T Drop()
     {
         Console.WriteLine("LinearBox<T>.Drop()");
         return Value;

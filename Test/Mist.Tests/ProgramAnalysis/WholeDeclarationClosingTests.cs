@@ -77,6 +77,42 @@ public sealed class WholeDeclarationClosingTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATypeClosingInsideAGenericMethodDoesNotCloseThatMethod(bool calledOnResource)
+    {
+        var interner = new TypeInterner();
+        var pair = HandBuiltModel.Class("Pair<,>");
+        var first = DeclarationFragments.Parameter(pair, pair.Scope, "A");
+        _ = DeclarationFragments.Parameter(pair, pair.Scope, "B");
+        ClosingFragments.AddStorage(pair, "First", first, property: false);
+        var owner = HandBuiltModel.Class("Owner<>");
+        var t = DeclarationFragments.Parameter(owner, owner.Scope, "T");
+        var method = DeclarationFragments.Method(owner, "M", HandBuiltModel.Struct("Int32"));
+        var v = DeclarationFragments.Parameter(method, method.Scope, "V");
+        var relevant = HandBuiltModel.Class("Resource");
+        relevant.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        var other = new TypeUse(new ConstructedType(owner, [relevant]), HandBuiltModel.Node(10), method.Scope);
+        var pairUse = new TypeUse(new ConstructedType(pair, [t, v]), HandBuiltModel.Node(20), method.Scope);
+        var at = HandBuiltModel.Node(30);
+        var receiver = new ConstructedType(owner, [calledOnResource ? relevant : HandBuiltModel.Struct("Int32")]);
+        var substitution = TypeSubstitution.ForReceiver(receiver).Extend(TypeSubstitution.ForMethod(method, [HandBuiltModel.Class("Text")]));
+        var call = new CallableUse(new MemberClosing(method.Scope, substitution, at));
+        ClosingUse[] uses = [other, pairUse, call];
+
+        var findings = ClosedContainment.FindViolations(new DeclarationClosings(new ClosingDependencies(uses), interner).Reach(uses), interner);
+
+        if(calledOnResource)
+        {
+            Assert.Same(at, Assert.Single(findings).Node);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+    }
+
     [Fact]
     public void AGenericLocalFunctionsClosingReachesTheUsesInItsOwnBody()
     {

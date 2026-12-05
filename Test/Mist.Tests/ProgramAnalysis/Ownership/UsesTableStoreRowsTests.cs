@@ -106,18 +106,13 @@ public sealed class UsesTableStoreRowsTests
         Assert.Equal([["l:LiveView", "+tmp"], ["g:Borrow", "!Shared"]], f.Told(cloned));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ASetterRefusesAnOwnedArgumentAtItsOperand(bool deconstruct)
+    [Fact]
+    public void ASetterRefusesAnOwnedArgumentAtItsOperand()
     {
         var motor = f.Property(u.Gauge, "Motor", u.F.Engine, ThisTier.ReadonlyRef);
         var target = UsesFragments.Get(UsesFragments.Ref(g), motor);
         var source = UsesFragments.New(u.F.Engine, null, []);
-        var pair = OwnedSlotFragments.Tuple(u.F.Engine, u.F.Int32);
-        var stored = deconstruct
-            ? Assign(OwnedSlotFragments.Literal(pair, target, UsesFragments.Ref(u.Local("n", u.F.Int32))), OwnedSlotFragments.Literal(pair, source, f.One()))
-            : Assign(target, source);
+        var stored = Assign(target, source);
         var step = new FlowStep(FlowStepKind.Evaluate, stored);
         var view = f.View(stored);
         var walk = new OwnershipWalk(at => UsesTable.Of(at, view));
@@ -126,7 +121,7 @@ public sealed class UsesTableStoreRowsTests
         var row = Assert.Single(refused.Rows);
         var finding = Assert.Single(OwnershipReports.Of(step, refused, view));
 
-        Assert.Same(stored.Value, deconstruct ? Assert.IsType<ElementReadExpression>(row.At).OwnershipSource : row.At);
+        Assert.Same(stored.Value, row.At);
         Assert.Same(source.Node, finding.At);
         Assert.Equal("MIST0621", finding.Descriptor.Number.Value);
     }

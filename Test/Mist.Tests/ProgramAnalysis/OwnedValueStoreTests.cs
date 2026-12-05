@@ -207,34 +207,6 @@ public sealed class OwnedValueStoreTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ATupleStoreReportsTheOwnedElementRefusedByAnOrdinaryRefAlias(bool call)
-    {
-        var f = new Stores();
-        var alias = new LocalVariable("alias", f.Field.Type) { IsRef = true };
-        var owner = new LocalVariable("owner", f.Item) { Ownership = OwnershipKind.Owned };
-        var holder = new LocalVariable("holder", f.Holder);
-        var sourceType = OwnedSlotFragments.Tuple(f.Item, f.Item);
-        var targetType = OwnedSlotFragments.Tuple(alias.Type, owner.Type);
-        var targets = OwnedSlotFragments.Literal(targetType, OwnedSlotFragments.Ref(alias), OwnedSlotFragments.Ref(owner));
-        var make = OwnedSlotFragments.Static("Make", sourceType);
-        var source = HandBuiltModel.Node(37);
-        Expression values = call
-            ? new InvocationExpression(source, new MethodReferenceExpression(source, make), [], sourceType, make, [])
-            : OwnedSlotFragments.Literal(sourceType, new NewExpression(source, f.Item, [], null, [], []), Stores.Fresh(f.Item));
-        var assignment = new AssignmentExpression(HandBuiltModel.Node(), targets, values, targetType);
-        var body = HandBuiltModel.Block(new LocalDeclarationStatement(holder, Stores.Fresh(f.Holder)),
-            new LocalDeclarationStatement(alias, f.Access(OwnedSlotFragments.Ref(holder), f.Field)),
-            new LocalDeclarationStatement(owner, Stores.Fresh(f.Item)), new ExpressionStatement(assignment));
-
-        var diagnostic = Assert.Single(f.Analyze(body));
-
-        Assert.Equal("MIST0486", diagnostic.Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
     public void AWriteToAnOwningLocalIsAdmitted(bool coalescing)
     {
         var f = new Stores(owning: true);

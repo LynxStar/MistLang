@@ -453,29 +453,29 @@ public sealed class UsesTableContextRowsTests
     }
 
     [Fact]
-    public void AnUntakenCallResultElementEndsWithItsDropsReadOfTheEnclosingContext()
+    public void AnUntakenTupleCallResultEndsWithItsDropsReadOfTheEnclosingContext()
     {
         var reader = Dropping("Reader", Holder.Frozen);
         var make = n.Static("MakePair", OwnedSlotFragments.Tuple(reader, u.F.Int32), MemberSignature.Nothing);
         var value = OwnedSlotFragments.Call(make);
-        var ordinary = OwnedSlotFragments.Hold(HandBuiltModel.Class("Ordinary"), "Shared", u.Top);
+        var ordinary = OwnedSlotFragments.Hold(HandBuiltModel.Class("Ordinary"), "Shared", OwnedSlotFragments.Tuple(u.Top, u.F.Int32));
         var shared = new FieldReferenceExpression(HandBuiltModel.Node(), ordinary);
-        var spare = UsesFragments.Ref(u.Local("spare", u.F.Int32));
-        var targets = OwnedSlotFragments.Literal(OwnedSlotFragments.Tuple(shared.Type, spare.Type), shared, spare);
-        var assignment = OwnedSlotFragments.Assign(targets, value);
-        var scope = NestedFragments.With(UsesFragments.Ref(h), c, NestedFragments.Run(assignment));
+        var assignment = OwnedSlotFragments.Assign(shared, value);
+        var statement = NestedFragments.Run(assignment);
+        var scope = NestedFragments.With(UsesFragments.Ref(h), c, statement);
         var view = n.View(scope);
         var graph = FlowGraphBuilder.Build(scope);
-        var evaluations = graph.Blocks.SelectMany(block => block.Steps).Where(step => step.Kind == FlowStepKind.Evaluate).ToArray();
-        var produced = Assert.Single(evaluations, step => ReferenceEquals(step.Node, value));
-        var calls = UsesTable.Of(Assert.Single(evaluations, step => ReferenceEquals(step.Node, assignment)), view);
+        var steps = graph.Blocks.SelectMany(block => block.Steps).ToArray();
+        var produced = Assert.Single(steps, step => step.Kind == FlowStepKind.Evaluate && ReferenceEquals(step.Node, value));
+        var calls = UsesTable.Of(Assert.Single(steps, step => step.Kind == FlowStepKind.Evaluate && ReferenceEquals(step.Node, assignment)), view);
         var refusal = Assert.Single(calls.SelectMany(call => call.Refused));
-        var ended = Assert.Single(calls, call => call.Uses.Any(use => use.Action == UseAction.End));
+        var ending = Assert.Single(steps, step => step.Kind == FlowStepKind.End && ReferenceEquals(step.Node, statement));
+        var ended = Assert.Single(UsesTable.Of(ending, view), call => call.Uses.Any(use => use.Action == UseAction.End));
 
         Assert.Equal(new Place(value), Assert.Single(UsesTable.Of(produced, view).SelectMany(call => call.Starts)));
-        Assert.Equal(new Place(value), Assert.Single(calls.SelectMany(call => call.Uses), use => use.Action == UseAction.Move).Place);
+        Assert.Empty(calls.SelectMany(call => call.Uses));
         Assert.Equal(RowReason.Shared, refusal.Reason);
-        Assert.Equal(new Place(refusal.At), ended.Uses[0].Place);
+        Assert.Equal(new Place(value), ended.Uses[0].Place);
         Assert.Equal(["tmp:End", "c:Freeze"], UsesFragments.Uses(ended));
     }
 

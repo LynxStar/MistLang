@@ -40,7 +40,7 @@ internal static partial class UsesTable
                 (node, _, view) => Testing(view, node.Left)),
             Row.For<SwitchExpression>((node, view) => Either(node.Arms.Select(arm => Chosen(arm, view))), (_, _, _) => []),
             Row.For<SwitchArm>(Surviving, (node, step, view) => step.Kind == FlowStepKind.Run ? Arming(node, view) : []),
-            Row.For<TupleLiteralExpression>(TupleResult, GatheringTuple),
+            Row.For<TupleLiteralExpression>(Yielded, GatheringTuple),
             Row.For<ArrayLiteralExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Elements, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an array")),
             Row.For<AnonymousObjectExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Values, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an anonymous object")),
             Row.For<DefaultExpression>(Yielded, (node, _, view) => Gathering([], _ => null, UseAction.Move, YieldedBy(node, view), view)),
@@ -77,6 +77,11 @@ internal static partial class UsesTable
     private static bool Shares(Stands value, Expression from, IMistType? destination, BodyView view)
     {
         return HandsOwned(value, from, view) && destination is not (null or ErrorType) && !OwnedTypes.IsOwnedType(destination, view.Clones);
+    }
+
+    private static ImmutableArray<Call> GatheringTuple(TupleLiteralExpression node, FlowStep _, BodyView view)
+    {
+        return Gathering(node.Elements, index => SharedElement(node, index, view) is { } element ? (RowReason.Shared, element) : null, UseAction.Move, YieldedBy(node, view), view, "in a tuple");
     }
 
     private static IMistType? SharedElement(TupleLiteralExpression node, int index, BodyView view)
@@ -121,9 +126,7 @@ internal static partial class UsesTable
             return Made(Takes.By(Operand(node.Target, view), UseAction.Read, node.Target, view));
         }
 
-        var stores = node.IsCoalescing
-            ? Storing(node.Target, Operand(node.Value, view), node.Value, node, again: true, view)
-            : StoreParts(node.Target, node.Value, node, view);
+        var stores = Storing(node.Target, Operand(node.Value, view), node.Value, node, again: node.IsCoalescing, view);
 
         return [.. stores, .. RefuseAssignmentValue(node, view)];
     }

@@ -15,7 +15,8 @@ A `readonly ref` parameter gives the callee a live, read-only view. On an
 owned value it is a loan for the call. On an ordinary type it is a
 read-only alias of a location and follows the rules for ref returns below.
 
-The read-only rules are enforced at compile time. The parameter emits as a C# `ref readonly` parameter, and the caller writes no annotation: the compiler passes the argument with `in`, as the emitted tab shows.
+In the C# tab, `ReadSensor` takes a `ref readonly` parameter and the call
+passes `s` with `in`. In Mist, write `ReadSensor(s)`.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -38,8 +39,9 @@ sensor, make a mutable borrow or replace an owned field until the view ends.
 
 A `borrowed` parameter gives the function exclusive access for the call.
 For a class the caller gets the same object back, with any changes the
-function made. The parameter name cannot be reassigned. An owned struct is
-passed as a clone. A linear or affine struct is lent in place.
+function made. The parameter name cannot be reassigned. See
+[Passing Owned Values](./ownership.md#passing-owned-values) for how
+structs are passed.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -89,9 +91,15 @@ Write `borrowed ref` in that order.
 
 ## `ref` Parameters
 
-The `ref` specifier creates a true mutable reference to a storage location, mirroring C#'s `ref` parameter semantics. Unlike `readonly ref` and `borrowed`, `ref` is not erased — it emits directly as a C# `ref` parameter. The caller must explicitly pass the argument with the `ref` keyword.
+The `ref` specifier gives the function a writable alias of the caller's
+location. Write `ref` before the argument. The C# tab uses `ref` on both the
+parameter and the argument.
 
-Use `ref` when you need to mutate a value type in place (since value types are copied on assignment) or when you need to reassign the caller's variable to a different object entirely. A bare `ref` carries no ownership, so it is for ordinary types: for a value of an owned type, write `borrowed ref`. A bare `ref` parameter of a changeable owned type is refused with `MIST0555`, which names the tiers to write instead.
+Use bare `ref` for ordinary types and copyable values such as `int`.
+For example, you can lend a writable `int` field of an owned object for
+the length of a call. Use `borrowed ref` for a slot that holds a
+changeable owned value. A bare `ref` parameter of that type is refused
+with `MIST0555`.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -142,4 +150,4 @@ When `ref` is applied to a reference type parameter, the callee can reassign the
 - Use **`readonly ref`** when a function needs to observe a value without modifying it, and you want the compiler to enforce that guarantee. The caller retains access during the call.
 - Use **`borrowed`** when a function needs exclusive mutable access to an owned value. For a class, the caller gets the same object back.
 - Use **`borrowed ref`** when a function given an owned value may need to leave a different one in the caller's location, for example to replace it and keep the old one.
-- Use **`ref`** for an ordinary type when you need true pass-by-reference semantics at runtime — mutating value types in place, reassigning the caller's variable, or working with ref returns and ref locals.
+- Use **`ref`** to change an ordinary or copyable value in the caller's location.

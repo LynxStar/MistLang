@@ -132,9 +132,25 @@ under the owner's direction; item 2 was ruled "Yes, facts narrow".
    parameters, its initializer entries and the static members with exactly the
    value it closes the object or the storage with (Requirement 1.1), and not
    with the refinement. Only the type of its result stands for the refinement.
+7. The forms [ownership-v3](../ownership-v3/requirements.md) adds SHALL meet
+   the same way.
+   - A `borrowed ref` argument (ownership-v3 Requirement 7) SHALL meet its
+     parameter as a `ref` argument does under item 5. The callee may leave
+     another value of the parameter's type in the caller's location, so a
+     `Cell<15>` location passed to a `borrowed ref Cell<Range>` parameter could
+     come back holding a `Cell<20>`.
+   - A swap `a :=: b` (ownership-v3 Requirement 8.3) SHALL be accepted only
+     where each location's closing fits the other under item 5, since each
+     location receives the other's value.
+   - A take `a := b` and a replace `slot =: value` (ownership-v3 Requirements
+     8.4 and 8.5) SHALL be held to item 3 as the assignments they make: the
+     value read from `b` is assigned to `a`, and `value` is assigned to
+     `slot`. The value a replace yields has the slot's type.
 
 Items 5 and 6 were added on 2026-11-22 for soundness, when a review of the
-design showed each hole with a program.
+design showed each hole with a program. Item 7 was added on 2026-12-04, when
+ownership-v3 landed on main with the slot borrow and the exchange operators. It
+applies items 3 and 5 to them and decides nothing new.
 
 Example.
 
@@ -384,7 +400,7 @@ apply what the owner ruled and decide nothing new.
    (readonly-contexts Requirement 14.8), so in the body it is the value the
    caller passed, and each `return` is proven against the return type under
    item 6. A `readonly ref` parameter does not qualify: its value can change
-   through its owner while the method runs.
+   through another alias of the caller's storage while the method runs.
 9. The parameter's type and the method's `where` clause SHALL prove the
    slot's contract under Requirement 4. `int[n] Zeroes(readonly int n)` is
    refused: it fails when `n <= -1`.

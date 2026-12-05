@@ -526,7 +526,7 @@ public static partial class ProgramModelDiagnostics
         DiagnosticNumber.Mint("MIST0504"),
         Title: "Return length not readonly",
         Template: "'{parameter}' is named in the return type, so it must be declared as a readonly value parameter.",
-        Description: "The length of an array a method returns may name one of the method's parameters, which must then be declared 'readonly' and passed by value, so that in the body it is the value the caller passed. A plain parameter can be written, and a 'readonly ref' one can change through its owner while the method runs. Declare the parameter 'readonly', or state the length as a dependent parameter between angle brackets.",
+        Description: "The length of an array a method returns may name one of the method's parameters, which must then be declared 'readonly' and passed by value, so that in the body it is the value the caller passed. A plain parameter can be written, and a 'readonly ref' one can change through another alias of the caller's storage while the method runs. Declare the parameter 'readonly', or state the length as a dependent parameter between angle brackets.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

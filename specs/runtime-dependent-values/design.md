@@ -1731,8 +1731,9 @@ Each stage leaves `AllFeaturesV2` passing. Stages 3 and 4 may run side by side.
 5. Requirement 6: the fourth kind of domain.
 6. `samples/RuntimeDependentValues`, the book chapter, and the sentences the
    requirements revise in dependent-types, adhoc-refinement-constraints,
-   stack-only-types, deep-ownership-types and
-   flow-sensitive-refinement-inference.
+   stack-only-types and flow-sensitive-refinement-inference.
+   deep-ownership-types was revised on main at a71e84051, together with the
+   ownership-v3 notes on the same passages.
 7. Requirement 8 items 7 to 10, revised on 2026-11-19: a name in the
    grammar's sized rank, the return type's length slot naming a `readonly`
    parameter, its refusals, the slot-contract site and the call's capture.

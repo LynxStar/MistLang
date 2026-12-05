@@ -63,9 +63,9 @@ internal static class PatternBindings
         return loop.Iterator is { } step ? condition.Concat(Within(step, step)) : condition;
     }
 
-    private static IEnumerable<MovingPatternSite> OfArm(SwitchArm arm, Expression scrutinee, object holderScope)
+    private static IEnumerable<MovingPatternSite> OfArm(SwitchArm arm, Expression scrutinee, object holderScope, bool implicitOwners)
     {
-        if(Moving(arm.Pattern) is { Binding: { } binding } pattern)
+        if((implicitOwners ? Owning(arm.Pattern, scrutinee) : Moving(arm.Pattern)) is { Binding: { } binding } pattern)
         {
             yield return new MovingPatternSite(pattern, binding, scrutinee, arm, arm) { HolderScope = holderScope };
         }
@@ -102,16 +102,43 @@ internal static class PatternBindings
 
         if(node is SwitchExpression choice)
         {
-            foreach(var site in choice.Arms.SelectMany(arm => OfArm(arm, choice.Scrutinee, scope)))
+            foreach(var site in choice.Arms.SelectMany(arm => OfArm(arm, choice.Scrutinee, scope, !choice.Arms.Any(candidate => Moving(candidate.Pattern) is not null))))
             {
                 yield return site;
             }
         }
 
-        if(node is IsPatternExpression test && Moving(test.Pattern) is { Binding: { } binding } pattern)
+        if(node is IsPatternExpression test && Owning(test.Pattern, test.Scrutinee) is { Binding: { } binding } pattern)
         {
             yield return new MovingPatternSite(pattern, binding, test.Scrutinee, test, scope);
         }
+    }
+
+    internal static bool Temporary(Expression scrutinee)
+    {
+        return LocalLifetimes.IsTracked(scrutinee.Type)
+            && EndedValues.IsTemporary(Operands.Unwrapped(scrutinee));
+    }
+
+    internal static bool HasOwner(Pattern pattern, Expression scrutinee)
+    {
+        return Owning(pattern, scrutinee)?.Binding is { } binding && LocalLifetimes.IsTracked(binding.Type);
+    }
+
+    private static Pattern? Owning(Pattern pattern, Expression scrutinee)
+    {
+        return Moving(pattern) ?? (Temporary(scrutinee) ? Binding(pattern) : null);
+    }
+
+    private static Pattern? Binding(Pattern pattern)
+    {
+        return pattern switch
+        {
+            TypeTestPattern { Binding: not null } => pattern,
+            NegatedPattern negated => Binding(negated.Operand),
+            ConjunctionPattern conjunction => conjunction.Operands.Select(Binding).FirstOrDefault(found => found is not null),
+            _ => null,
+        };
     }
 
     private static Pattern? Moving(Pattern pattern)

@@ -1,0 +1,141 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.LifetimeFragments;
+
+namespace Mist.Tests.Backend;
+
+public sealed class ReplacementLifetimeEmissionTests
+{
+    private readonly LifetimeFragments f = new();
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AReplacementOfALiveLocalUsesItsGuardAndAReleaseCallback(bool take)
+    {
+        var a = f.Local("a", f.Optional(f.Token), OwnershipKind.Owned);
+        var b = f.Local("b", a.Type, OwnershipKind.Owned);
+        Expression value = take ? new ReplaceExpression(HandBuiltModel.Node(), Ref(b),
+            new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, b.Type), b.Type, isTake: true) : f.New(2);
+        var declaration = Declare(a, f.New(1));
+        var source = Declare(b, f.New(3));
+        var assignment = Assign(a, value);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [a] = declaration, [b] = source });
+        plan.Cover(a);
+        plan.Replace(assignment, a, Holding.Owned | Holding.Unowned);
+        plan.Mark(assignment, a, owned: true);
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(HandBuiltModel.Block(declaration, source, Run(assignment)));
+
+        Assert.Contains(take ? "MistExchange.TakeInto<Token?>(MistExchange.Replace<Token?>(null, ref b), ref a, static"
+            : "MistExchange.Assign<Token?>(ref a, new Token(2), static", emitted, StringComparison.Ordinal);
+        Assert.Contains("?.Drop(); }", emitted, StringComparison.Ordinal);
+        Assert.Contains("}, ref __e1)", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void TheGuardIsClearedBeforeReleasingAndResetAfterTheStore()
+    {
+        var writer = new CSharpWriter();
+        ExchangeLowering.Emit(writer);
+        var emitted = writer.ToString();
+        var guarded = emitted[emitted.IndexOf("End<T> end, ref bool held", StringComparison.Ordinal)..];
+        var clear = guarded.IndexOf("held = false;", StringComparison.Ordinal);
+        var release = guarded.IndexOf("end(slot);", StringComparison.Ordinal);
+        var store = guarded.IndexOf("slot = value;", StringComparison.Ordinal);
+        var reset = guarded.IndexOf("held = true;", StringComparison.Ordinal);
+
+        Assert.True(clear >= 0 && clear < release && release < store && store < reset, emitted);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AFieldReplacementUsesTheSameReleaseCallbackWithoutALocalGuard()
+    {
+        var assignment = new AssignmentExpression(HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), f.First), f.New(2), f.Token);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Replace(assignment, null, Holding.Owned);
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(HandBuiltModel.Block(Run(assignment)));
+
+        Assert.Contains("MistExchange.Assign<Token>(ref ", emitted, StringComparison.Ordinal);
+        Assert.Contains("First, new Token(2), static", emitted, StringComparison.Ordinal);
+        Assert.Contains(".Drop(); });", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AConditionalFieldReplacementEvaluatesTheValueOnlyForAPresentReceiver()
+    {
+        var receiver = f.Local("holder", f.Optional(f.Holder));
+        var slot = new MemberAccessExpression(HandBuiltModel.Node(), Ref(receiver), f.First.Name, f.Optional(f.Token),
+            isConditional: true, member: new FieldResult(f.First, f.Holder, []))
+        { BoundReceiverType = f.Holder };
+        var assignment = new AssignmentExpression(HandBuiltModel.Node(), slot, f.New(2), slot.Type);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Replace(assignment, null, Holding.Owned);
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(HandBuiltModel.Block(Run(assignment)));
+
+        Assert.Contains("MistExchange.Conditional<Token?>(holder is { } __e1 ? MistExchange.Assign<Token>(ref __e1.First, new Token(2), static", emitted, StringComparison.Ordinal);
+        Assert.Contains(".Drop(); }) : default!)", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ATemporarySwitchWithNoOwnerReleasesItsCarrierAtTheEndOfTheSwitch()
+    {
+        var source = f.New(1);
+        var arm = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), source.Type, null), null, HandBuiltModel.Literal(f.Int32, 0));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), source, [arm], f.Int32);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.HoldSwitch(choice);
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(HandBuiltModel.Block(Return(choice)));
+
+        Assert.Contains("finally", emitted, StringComparison.Ordinal);
+        _ = Assert.Single(emitted.Split('\n'), line => line.Contains(".Drop();", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATemporaryPatternProtectsBothTheUnmatchedCarrierAndTheMatchedBinding(bool switched)
+    {
+        var source = f.New(1);
+        var binding = f.Local("bound");
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), f.Token, binding);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), source, pattern, f.Boolean);
+        var branch = new IfStatement(test, HandBuiltModel.Block(Run(f.Call(f.Risky))), null);
+        var arm = new SwitchArm(HandBuiltModel.Node(), pattern, null, f.Call(f.Risky));
+        var root = switched ? HandBuiltModel.Block(Return(new SwitchExpression(HandBuiltModel.Node(), source, [arm], f.Int32))) : HandBuiltModel.Block(branch);
+        var site = new MovingPatternSite(pattern, binding, source, switched ? arm : test, switched ? arm : branch);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Cover(binding);
+        plan.Owe(binding);
+        plan.Bind(new PatternHandoff(site, source, Temporary: true));
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(root);
+
+        Assert.Contains("= false", emitted, StringComparison.Ordinal);
+        Assert.Contains("bound.Drop();", emitted, StringComparison.Ordinal);
+        Assert.Equal(2, emitted.Split(".Drop();", StringSplitOptions.None).Length - 1);
+        Assert.Contains("finally", emitted, StringComparison.Ordinal);
+    }
+}

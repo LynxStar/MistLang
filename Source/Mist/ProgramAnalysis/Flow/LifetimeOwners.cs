@@ -40,6 +40,13 @@ internal sealed class LifetimeOwners
 
     public List<object> Entered { get; } = [];
 
+    public List<Field> ConstructionFields { get; } = [];
+
+    public bool IsConstructionField(object owner)
+    {
+        return owner is Field field && ConstructionFields.Contains(field);
+    }
+
     public int Count => homes.Count;
 
     public IEnumerable<object> All => homes.Keys;
@@ -59,6 +66,15 @@ internal sealed class LifetimeOwners
             foreach(var parameter in method.ParametersList.Where(parameter => Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership)))
             {
                 owners.Enter(parameter, root);
+            }
+
+            if(method is Constructor constructor && holder is not null)
+            {
+                foreach(var field in holder.FieldsList.Where(field => field.Modifiers.IsStatic == constructor.Modifiers.IsStatic && ReplacementLifetimes.Ends(field.Type)))
+                {
+                    owners.ConstructionFields.Add(field);
+                    owners.homes[field] = root;
+                }
             }
 
             if(method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false } && holder is not null)
@@ -213,10 +229,20 @@ internal sealed class LifetimeOwners
     {
         return owner switch
         {
-            LocalVariable local => LocalLifetimes.IsTracked(local.Type),
+            LocalVariable local => LocalLifetimes.IsTracked(local.Type) || LocalLifetimes.IsRelevant(local.Type),
             Parameter parameter => LocalLifetimes.IsTracked(parameter.Type),
             Field field => LocalLifetimes.IsTracked(field.Type),
             Expression expression => LocalLifetimes.IsTracked(expression.Type),
+            _ => false,
+        };
+    }
+
+    internal static bool RelevantOwner(object owner)
+    {
+        return owner switch
+        {
+            LocalVariable local => LocalLifetimes.IsRelevant(local.Type),
+            Field field => LocalLifetimes.IsRelevant(field.Type),
             _ => false,
         };
     }
@@ -246,6 +272,7 @@ internal sealed class LifetimeOwners
         {
             FieldReferenceExpression reference => reference.Field,
             MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => found.Field,
+            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: true } found } => found.Field,
             _ => null,
         };
 
@@ -288,7 +315,8 @@ internal sealed class LifetimeOwners
 
     private void Declare(LocalDeclarationStatement declaration, object home)
     {
-        if(!LocalLifetimes.IsTracked(declaration.Local.Type) && !LocalLifetimes.IsScoped(declaration.Local.Type) && !locals.IsLoan(declaration.Local))
+        var relevant = LocalLifetimes.IsRelevant(declaration.Local.Type) && !declaration.Local.IsRef;
+        if(!LocalLifetimes.IsTracked(declaration.Local.Type) && !LocalLifetimes.IsScoped(declaration.Local.Type) && !relevant && !locals.IsLoan(declaration.Local))
         {
             return;
         }
@@ -300,7 +328,7 @@ internal sealed class LifetimeOwners
             references[declaration.Local] = storage;
         }
 
-        if(Owns(declaration.Local))
+        if(Owns(declaration.Local) || relevant)
         {
             homes[declaration.Local] = home;
         }
@@ -313,7 +341,7 @@ internal sealed class LifetimeOwners
             return;
         }
 
-        if(OwnerOf(scope.Value) is { } held)
+        if(OwnerOf(scope.Value) is { } held && !RelevantOwner(held))
         {
             installs[scope.Value] = held;
             if(scope.Binding is { } named)
@@ -325,7 +353,7 @@ internal sealed class LifetimeOwners
         {
             foreach(var leaf in Operands.Selected(scope.Value))
             {
-                if(OwnerOf(leaf) is { } owner)
+                if(OwnerOf(leaf) is { } owner && !RelevantOwner(owner))
                 {
                     installs[leaf] = owner;
                 }

@@ -214,8 +214,6 @@ cannot be reached through the source.
 
 If a take overwrites a value or nobody takes a replace result, that old value
 ends there and follows its usual [drop rules](./drop-semantics.md).
-In this release a take does not yet release the value it overwrites; use
-`=:` instead when the old value must be released.
 Inside a type's own `Drop()`, the whole object is ending, so its fields can
 be moved out directly. To await a task in an owned field, make the field
 optional, take the task first, then await the local.
@@ -337,8 +335,9 @@ string.
 A moving pattern takes from a local, a parameter or a temporary. To move the
 contents of a field, take it out first. A pattern on a temporary, such as a
 call result, gets ownership because there is no other holder. A linear value
-held by that name should be released when the branch ends. The current
-compiler can skip that release for a temporary union. To lend a member,
+held by that name is released when the branch ends unless it has been
+moved or dropped there. If a condition does not match a temporary, the
+temporary is released when that conditional statement ends. To lend a member,
 match the field itself. To split a tuple you own, deconstruct it and give
 each element its own name.
 

@@ -37,6 +37,19 @@ internal static class ExchangeLowering
         return slotType is null ? $"MistExchange.Replace({value}, ref {slot})" : $"MistExchange.Replace<{slotType}>({value}, ref {slot})";
     }
 
+    public static string Assign(string slot, string value, string type, string old, string release, string? flag, bool take)
+    {
+        used = true;
+        var args = take ? $"{value}, ref {slot}" : $"ref {slot}, {value}";
+        var held = flag is null ? "" : $", ref {flag}";
+        return $"MistExchange.{(take ? "TakeInto" : "Assign")}<{type}>({args}, static {old} => {{ {release} }}{held})";
+    }
+
+    public static string Conditional(string test, string store, string type)
+    {
+        return $"MistExchange.Conditional<{type}>({test} ? {store} : default!)";
+    }
+
     public static void Emit(CSharpWriter writer)
     {
         writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
@@ -60,6 +73,71 @@ internal static class ExchangeLowering
                 writer.WriteLine("slot = value;");
                 writer.WriteLine("return old;");
             }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static T Conditional<T>(T value) where T : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("return value;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public delegate void End<T>(T value) where T : allows ref struct;");
+            writer.WriteLine("public static T Assign<T>(ref T slot, T value, End<T> end) where T : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("try");
+                using(writer.Block())
+                {
+                    writer.WriteLine("end(slot);");
+                }
+
+                writer.WriteLine("finally");
+                using(writer.Block())
+                {
+                    writer.WriteLine("slot = value;");
+                }
+
+                writer.WriteLine("return value;");
+            }
+
+            writer.WriteLine("public static T Assign<T>(ref T slot, T value, End<T> end, ref bool held) where T : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("try");
+                using(writer.Block())
+                {
+                    writer.WriteLine("if (held)");
+                    using(writer.Block())
+                    {
+                        writer.WriteLine("held = false;");
+                        writer.WriteLine("end(slot);");
+                    }
+                }
+
+                writer.WriteLine("finally");
+                using(writer.Block())
+                {
+                    writer.WriteLine("slot = value;");
+                    writer.WriteLine("held = true;");
+                }
+
+                writer.WriteLine("return value;");
+            }
+
+            writer.WriteLine("public static T TakeInto<T>(T value, ref T slot, End<T> end) where T : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("return Assign(ref slot, value, end);");
+            }
+
+            writer.WriteLine("public static T TakeInto<T>(T value, ref T slot, End<T> end, ref bool held) where T : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("return Assign(ref slot, value, end, ref held);");
+            }
+
+            writer.WriteBlankLine();
         }
     }
 }

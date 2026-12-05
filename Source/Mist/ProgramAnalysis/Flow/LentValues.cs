@@ -196,6 +196,12 @@ internal static class LentValues
                 lent.Add(receiver);
             }
 
+            if(node is IsPatternExpression test && PatternBindings.Temporary(test.Scrutinee)
+                && !PatternBindings.HasOwner(test.Pattern, test.Scrutinee) && !lent.Contains(test.Scrutinee))
+            {
+                lent.Add(test.Scrutinee);
+            }
+
             if(ResultCarrierOf(node) is { } carrier && !lent.Contains(carrier))
             {
                 lent.Add(carrier);

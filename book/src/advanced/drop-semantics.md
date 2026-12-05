@@ -4,11 +4,11 @@ Mist provides deterministic cleanup through a unified `Drop()` method. Unlike la
 
 The three substructural modifiers are:
 
-| Modifier | Drop called... | Owned? | Can use shared references? | Can forget? |
+| Modifier | Cleanup guarantee | Owned? | Can use shared references? | Can forget? |
 |---|---|---|---|---|
-| `linear` | Exactly once at scope exit | Yes | No | No |
-| `relevant` | At least once at scope exit (idempotent) | No | Yes | No |
-| `affine` | At most once, only in `with` blocks | Yes | No | Yes (outside `with`) |
+| `linear` | Exactly once, by an explicit call or when its owner ends | Yes | No | No |
+| `relevant` | At least once. Each local calls `Drop()` at scope exit | No | Yes | No |
+| `affine` | At most once. Call `Drop()` explicitly or use `with` for automatic cleanup | Yes | No | Yes (outside `with`) |
 
 Types without a substructural modifier can still declare `Drop()`.
 Automatic cleanup for these types runs at the end of a `with` block.
@@ -19,7 +19,8 @@ the source. An array cannot hold a linear or affine value.
 
 ## Linear Types
 
-A `linear` type guarantees exactly-once cleanup. The compiler inserts a `Drop()` call at scope exit for every linear local that hasn't been moved or returned. This makes resource leaks structurally impossible.
+A `linear` type guarantees exactly-once cleanup. If a linear local still
+owns its value when the scope exits, Mist calls `Drop()`.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -158,11 +159,10 @@ After calling `Drop()`, the variable is consumed — any subsequent access is a 
 
 ## Relevant Types
 
-A relevant local keeps its lexical exit drop even after an explicit drop inside a `with` and the context's own exit drop.
-
 A `relevant` type guarantees at-least-once cleanup. Multiple shared
-references can reach the same relevant object. `Drop()` fires at scope exit
-for every reference, so repeated calls must be safe.
+references can reach the same relevant object. Each relevant local calls
+`Drop()` at scope exit. An explicit call or cleanup from a `with` scope
+can call it again, so repeated calls must be safe.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -223,13 +223,17 @@ This inference cascades transitively — if type A contains type B which contain
 
 Drop semantics build on the existing ownership system:
 
-- **Lending** (`readonly ref`, `frozen`, `borrowed`) does not transfer drop responsibility. The owner still drops at scope exit, and the lease itself is never dropped — not by a function that receives it as a `frozen` or `borrowed` parameter, nor by a `with` it is given to. A fresh value passed straight to such a parameter stays with the caller, which releases it once that statement is done.
+- **Lending** (`readonly ref`, `frozen`, `borrowed`) leaves cleanup with the owner. A loan adds no cleanup of its own, even under `with`. A new value lent directly to a call stays with the caller and follows its usual cleanup rules when the expression ends.
 - **Storing into a field** transfers drop responsibility to the value that holds the field. The value leaves that field again only through an exchange operator (`:=:`, `:=` or `=:`, see [Moving Out of a Field](./ownership.md#moving-out-of-a-field-the-exchange-operators)) or the holder's own `Drop()`, so a field is never left empty. A value an exchange or an assignment replaces is released at that point, as it would be at the end of its scope.
 - **Moving** (passing to an `owned` parameter) transfers drop responsibility to the callee. Passing a non-linear owned value to .NET also moves it. A linear value must stay in Mist because .NET will not run its `Drop()`.
 - **Moving into another local** (`var b = a;` or `b = a;`) transfers drop responsibility to the destination.
 - **Returning** transfers drop responsibility to the caller.
 
-An optional or a union holding a linear or affine value is treated as the value it holds: `Connection?` and `Connection | string` are released as the member they hold would be: exactly once at the end of its scope for a linear member, and only at the end of a `with` block for an affine one. Nothing is released when they hold `void` or a `string`. Moving the union, or moving its payload out with `u is owned Connection c`, moves the obligation with it.
+An optional or union follows the cleanup rules of the value it holds.
+A linear member is released exactly once. An affine member gets automatic
+cleanup under `with` and can be dropped explicitly. Nothing is released
+when the value is `void` or a `string`. Moving the union, or moving its
+payload out with `u is owned Connection c`, moves the obligation with it.
 
 Linear and affine types are always owned — the substructural modifier implies `owned`. You don't need to write `owned linear class` — just `linear class`. A `relevant` type is not owned: it is an ordinary type whose values are shared references.
 
@@ -283,8 +287,9 @@ This is intentional. Mist's drop semantics are more expressive than IDisposable 
 
 | Feature | Linear | Relevant | Affine | No discipline |
 |---|---|---|---|---|
-| Auto-drop at scope exit | Yes (exactly once) | Yes (every reference) | No | No |
-| Drop in `with` blocks | Yes | Yes | Yes (only mechanism) | Yes |
+| Automatic drop for a local at ordinary scope exit | If it still owns the value | Yes | No | No |
+| Automatic drop for a value installed with `with` | Yes | Yes | Yes | Yes, if droppable |
+| Explicit `Drop()` call | Consumes the value | Can be repeated | Consumes the value | If declared |
 | Can be forgotten | No | No | Yes (outside `with`) | Yes |
 | Can alias | No | Yes | No | Yes |
 | Implies `owned` | Yes | No | Yes | No |

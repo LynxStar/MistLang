@@ -1,6 +1,9 @@
 # Structured Concurrency
 
-Mist's concurrency model is built on a simple guarantee: no task can outlive its parent scope. Every concurrent computation is either explicitly awaited, implicitly awaited at scope exit, or returned to a caller where the same rules apply. There is no function coloring — all methods participate in the same scheduler, and the distinction between sync and async contexts determines only *when* tasks are awaited, not *whether* they can be created.
+Mist gives each task a place to finish. You can await it yourself, let
+Mist await it when the scope exits, return it to the caller, or store it
+in a field of a `relevant` type for cleanup. Both sync and async methods
+can start tasks.
 
 The entire program executes within a task scheduler. Concurrency is expressed through a small set of composable primitives:
 
@@ -14,7 +17,7 @@ The behavior of async method calls depends on the context they appear in. A meth
 
 | Context | Async method call behavior | `Task<T>` obtainable via |
 |---|---|---|
-| Sync Context | Auto-unwrap to `T` (implicit await) | `async` functor only |
+| Sync Context | Auto-unwrap to `T` by default (implicit await) | Explicit `Task<T>` destination or `async` functor |
 | Async Context | Returns `Task<T>` (explicit control) | Direct call or `async` functor |
 
 This distinction gives you sequential-by-default behavior in sync code while providing full concurrency control in async code — without requiring different function signatures or call-site annotations.

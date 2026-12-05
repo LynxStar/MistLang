@@ -143,6 +143,59 @@ public sealed class LentCopyEmissionTests
         Assert.Equal(released, emitted.Contains("finally", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnExplicitDropDischargesTheBorrowedCopyOnThePathsThatReachIt(bool conditional)
+    {
+        var fragments = new LifetimeFragments();
+        var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
+        fragments.Model.Model.Clones = clones;
+        var structure = (StructType)type;
+        structure.MethodsList.Add(new Method("Drop", fragments.Void, [], CloneFragments.Public) { DeclaringType = structure, Body = HandBuiltModel.Block() });
+        var parameter = LendingConventionTests.Declared(type, "borrowed");
+        var drop = LifetimeFragments.Run(LifetimeFragments.DropOf(LifetimeFragments.Ref(parameter)));
+        var body = HandBuiltModel.Block(conditional ? fragments.If(HandBuiltModel.Block(drop)) : drop);
+        var method = fragments.Function("Take", body, parameter);
+
+        using var demand = CloneDemand.Enter(fragments.Model.Model);
+        var emitted = LifetimeFragments.EmittedMethod(method);
+
+        if(conditional)
+        {
+            Assert.Contains("var __e1 = true;", emitted, StringComparison.Ordinal);
+            Assert.Contains("MistOwnership.HandedLocation(ref p, ref __e1).Drop();", emitted, StringComparison.Ordinal);
+            Assert.Contains("finally", emitted, StringComparison.Ordinal);
+            Assert.Contains("if (__e1)", emitted, StringComparison.Ordinal);
+            Assert.Contains("p.Drop();", emitted, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Equal("p.Drop();", emitted);
+        }
+    }
+
+    [Fact]
+    public void PassingTheLeaseOnDoesNotDischargeTheBorrowedCopy()
+    {
+        var fragments = new LifetimeFragments();
+        var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
+        fragments.Model.Model.Clones = clones;
+        var structure = (StructType)type;
+        structure.MethodsList.Add(new Method("Drop", fragments.Void, [], CloneFragments.Public) { DeclaringType = structure, Body = HandBuiltModel.Block() });
+        var parameter = LendingConventionTests.Declared(type, "borrowed");
+        var forwarding = fragments.Function("Forward", HandBuiltModel.Block(), LendingConventionTests.Declared(type, "borrowed"));
+        var call = fragments.Call(forwarding, LifetimeFragments.Ref(parameter));
+        var method = fragments.Function("Take", HandBuiltModel.Block(LifetimeFragments.Run(call)), parameter);
+
+        using var demand = CloneDemand.Enter(fragments.Model.Model);
+        var emitted = LifetimeFragments.EmittedMethod(method);
+
+        Assert.Contains("finally", emitted, StringComparison.Ordinal);
+        Assert.Contains("p.Drop();", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("Handed", emitted, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AnOperatorWithoutCallSiteCloningDoesNotReleaseTheLender()
     {

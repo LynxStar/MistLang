@@ -987,6 +987,14 @@ internal static partial class BodyEmitter
 
     private static void EmitMarked(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(LifetimeLowering.ReleasedCopyFlag(expression) is { } copyFlag)
+        {
+            writer.Append("MistOwnership.HandedLocation(ref ");
+            EmitUnmarked(expression, writer, diagnostics);
+            writer.Append($", ref {copyFlag})");
+            return;
+        }
+
         if(LifetimeLowering.MarksAfter(expression) is { Count: > 0 } marks)
         {
             LifetimeLowering.Open(marks, writer);

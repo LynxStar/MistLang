@@ -78,6 +78,11 @@ internal sealed class FactReading(LiftedReturns lifted)
             return Held(ref state, expression, holder);
         }
 
+        if(expression is MemberAccessExpression && state.Results.TryGetValue(expression, out var evaluated))
+        {
+            return evaluated;
+        }
+
         var fresh = Fresh(ref state, expression.Type, RefinementFindings.Display(expression), expression.Node, Declares(expression));
         if(fresh.IsReal && expression is LiteralExpression literal && RealNumbers.Of(literal.Value) is { } exact)
         {
@@ -126,6 +131,11 @@ internal sealed class FactReading(LiftedReturns lifted)
         if(stable && state.Bindings.Get(holder) is { } existing)
         {
             return new Term(existing);
+        }
+
+        if(!stable && state.Results.TryGetValue(expression, out var evaluated))
+        {
+            return evaluated;
         }
 
         var parameter = (expression as LocalReferenceExpression)?.Local.Parameter;

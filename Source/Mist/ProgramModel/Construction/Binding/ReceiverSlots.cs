@@ -38,7 +38,7 @@ internal static class ReceiverSlots
 
             var read = new MemberAccessExpression(receiver.Node, receiver, parameter.Name, contract, member: new TypeResult(parameter));
 
-            if(SlotValueBinder.Capture(read, parameter, $"{SlotValueBinder.Written(receiver.Node, "receiver")}.{parameter.Name}", interner, converted: true) is { } capture)
+            if(SlotValueBinder.Capture(read, parameter, $"{Named(receiver)}.{parameter.Name}", interner, converted: true) is { } capture)
             {
                 arguments[parameter.Ordinal] = capture.Value;
                 captures.Add(capture);
@@ -58,6 +58,13 @@ internal static class ReceiverSlots
         var mentioned = types.ToList();
 
         return [.. captures.Where(capture => mentioned.Exists(type => CaptureScope.Mentions(type, capture)))];
+    }
+
+    private static string Named(Expression receiver)
+    {
+        return receiver is MemberAccessExpression { Receiver: not ThisExpression } access
+            ? $"{Named(access.Receiver)}.{access.MemberName}"
+            : SlotValueBinder.Written(receiver.Node, "receiver");
     }
 
     private static bool Readable(Expression receiver)

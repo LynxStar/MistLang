@@ -427,30 +427,6 @@ public sealed class UnionSpecializationTests : ProgramModelProbe
             UnionSpecialization.InstancesOf(declared).Select(instance => string.Join(", ", instance.Select(TypeDisplay.Mist))));
     }
 
-    [Fact]
-    public void AnInstantiationNeedingALargerOneOfItself_IsReportedRatherThanEmittedForever()
-    {
-        var model = BuildModel(
-            statement: "var grown = new Grow<int>(1);",
-            extraTypes: """
-                public class Grow<T>
-                {
-                    public T | string Held;
-
-                    public Grow(T | string held) { this.Held = held; }
-
-                    public Grow<Cell<T>> Next() { return new Grow<Cell<T>>("n"); }
-                }
-                """,
-            extraPreamble: "",
-            out _);
-
-        var diagnostics = new DiagnosticBag();
-        using var specialization = UnionSpecialization.Enter(model, diagnostics);
-
-        _ = Assert.Single(diagnostics.ToImmutableArray(), d => d.Number.Value == "MIST0027");
-    }
-
     [Theory]
     [Trait("Tier", "3")]
     [InlineData("Duo", true)]

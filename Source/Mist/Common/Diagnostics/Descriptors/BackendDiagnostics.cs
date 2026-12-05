@@ -263,12 +263,12 @@ public static class BackendDiagnostics
     public static readonly MistDiagnostic UnboundedSpecialization = new(
         DiagnosticNumber.Mint("MIST0027"),
         Title: "Unbounded union specialization",
-        Template: "'{declaration}' writes a union over its own type parameters, so it is emitted once per instantiation, and its instantiations keep producing new ones past {limit}: an instantiation that needs a larger one of itself never finishes.",
-        Description: "A declaration whose union ranges over its own type parameters is specialized per instantiation, and each instantiation demanded a larger instantiation of itself, so the chain never closes and the emitter stopped at its ceiling. Restructure the type so the union does not grow with each instantiation, for example by introducing a non-generic base case; the limit is the backend's, not the language's.",
+        Template: "The use '{use}' reaches an endlessly growing family of instantiations of '{declaration}'. The C# backend emits a union once per instantiation and this family has no end.",
+        Description: "A specialization cycle nests a type argument inside a larger type at the same parameter position, producing an endless family of union instantiations. The C# backend emits unions per instantiation and cannot list that family. Break the cycle of growing type arguments; the limit is the backend's, not the language's.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("declaration", SlotKind.Symbol), new Slot("limit", SlotKind.Quantity)]);
+        Slots: [new Slot("declaration", SlotKind.Symbol), new Slot("use", SlotKind.Name)]);
 
     public static readonly MistDiagnostic DelegateCeilingExceeded = new(
         DiagnosticNumber.Mint("MIST0028"),

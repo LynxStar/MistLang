@@ -25,7 +25,7 @@ public class Accumulator
 
 public class OwnedTypeFullAccessDemo
 {
-    public static void Run()
+    public static void Main()
     {
         Snippet.Accumulator a = new Snippet.Accumulator(100);
         a.Add(5);

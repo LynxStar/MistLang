@@ -24,16 +24,21 @@ public class Resource
     {
         this.Priority = this.Priority + 1;
     }
+
+    public int Retire()
+    {
+        return this.Priority;
+    }
 }
 
 public class WithAnnotationDemo
 {
-    public static void Run()
+    public static void Main()
     {
         Snippet.Resource res = new Snippet.Resource(42, 1);
         System.Console.WriteLine(System.FormattableString.Invariant($"peek={res.PeekId()}"));
         res.Upgrade();
-        System.Console.WriteLine(System.FormattableString.Invariant($"after upgrade={res.PeekId()}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"retired at priority {res.Retire()}"));
     }
 
     public WithAnnotationDemo()

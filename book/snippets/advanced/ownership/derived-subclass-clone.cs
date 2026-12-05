@@ -38,7 +38,7 @@ public class Dog : Snippet.Animal, Standard.IClonable<Snippet.Dog>
 
 public class SubclassCloneDemo
 {
-    public static void Run()
+    public static void Main()
     {
         Snippet.Animal pet = new Snippet.Dog(4, "Rex");
         Snippet.Animal kept = pet.Clone();

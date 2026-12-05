@@ -8,14 +8,14 @@ public class Counter
     public string Describe() { return $"Counter({Value})"; }
 }
 
-public class UnrestrictedDemo
+public class SharedReferenceDemo
 {
-    public static void Run()
+    public static void Main()
     {
         var c1 = new Counter(10);
         var c2 = c1;  // Both c1 and c2 reference the same object
         c2.Increment();
-        // Mutation through c2 is visible through c1
+
         Console.WriteLine($"c1={c1.Describe()}, c2={c2.Describe()}");
     }
 }

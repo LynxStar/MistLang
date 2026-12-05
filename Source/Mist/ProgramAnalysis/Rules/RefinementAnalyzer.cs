@@ -169,7 +169,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                 case { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression } when !context.HasFailure((Expression)step.Node):
                     foreach(var (target, value) in Exchanges.Stores(step.Node).Where(store => StorageLocations.NotAssignable(store.Target) is null))
                     {
-                        Need(state, value, target.Type, value, onConstraint: RefinementFindings.Display(target));
+                        Need(state, value, target.Type, value, onConstraint: RefinementFindings.Display(target), meeting: Exchanged(step.Node, target));
 
                         if(target is IndexExpression exchanged)
                         {

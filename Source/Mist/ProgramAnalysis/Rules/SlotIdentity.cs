@@ -48,7 +48,7 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
 
     public bool OneValue(IMistType argument)
     {
-        return SlotReads.StandsForOneValue(argument) || (argument is CapturedValue captured && Values.Contains(captured.Capture));
+        return SlotReads.StandsForOneValue(argument) || (argument is CapturedValue captured && (Values.Contains(captured.Capture) || Reached.ContainsKey(captured.Capture)));
     }
 
     public static IReadOnlyCollection<SlotCapture> Inside(IReadOnlyCollection<SlotCapture> exact, IEnumerable<IMistType>? stated)
@@ -192,15 +192,14 @@ internal static class SlotIdentity
     // A value reached through a member is given its receiver's own slots only where the site meets one, so every other site reads it as before.
     private static (IMistType Source, IMistType Target, SlotMeeting Meeting) Own(IMistType source, IMistType target, Expression? through, SlotMeeting meeting)
     {
-        if(meeting is { Declared: null } or { Receiver: null })
+        var owned = new Dictionary<SlotCapture, TypeParameter>(ReferenceEqualityComparer.Instance);
+
+        if(meeting is { Declared: { } written, Receiver: { } holder })
         {
-            return (source, target, meeting);
+            target = OwnSlots.Mark(holder, written, target, owned);
         }
 
-        var owned = new Dictionary<SlotCapture, TypeParameter>(ReferenceEqualityComparer.Instance);
-        target = OwnSlots.Mark(meeting.Receiver, meeting.Declared, target, owned);
-
-        if(owned.Count == 0)
+        if(owned.Count == 0 && !meeting.Alike)
         {
             return (source, target, meeting);
         }
@@ -212,7 +211,7 @@ internal static class SlotIdentity
             source = OwnSlots.Mark(receiver, declared, source, reached);
         }
 
-        return (source, target, meeting with { Owned = owned, Reached = reached });
+        return owned.Count == 0 && reached.Count == 0 ? (source, target, meeting) : (source, target, meeting with { Owned = owned, Reached = reached });
     }
 
     private static bool Reaches(SlotMeeting meeting, IMistType type)
@@ -318,8 +317,12 @@ internal static class SlotIdentity
 
     private static Proof? Alike(ref FactState state, Pair pair, FactReading reading, Budget? budget, SlotMeeting meeting)
     {
-        var argument = meeting.OneValue(pair.Argument) && pair.Argument is not LiftedType ? SlotReads.Value(ref state, reading, pair.Argument, null, pair.Read ?? pair.Parameter) : null;
-        var slot = meeting.OneValue(pair.Slot) && pair.Slot is not LiftedType ? SlotReads.Value(ref state, reading, pair.Slot, null, pair.Parameter) : null;
+        var argument = pair.Argument is CapturedValue { Capture.Initializer: MemberAccessExpression { Receiver: var from } } reached && meeting.Reached.TryGetValue(reached.Capture, out var reaching)
+            ? reading.Own(ref state, from, reaching)
+            : meeting.OneValue(pair.Argument) && pair.Argument is not LiftedType ? SlotReads.Value(ref state, reading, pair.Argument, null, pair.Read ?? pair.Parameter) : null;
+        var slot = meeting.ReceiverSlot(pair.Slot) is { } own
+            ? reading.Own(ref state, meeting.Receiver!, own)
+            : meeting.OneValue(pair.Slot) && pair.Slot is not LiftedType ? SlotReads.Value(ref state, reading, pair.Slot, null, pair.Parameter) : null;
 
         return (argument, slot) switch
         {
@@ -390,9 +393,13 @@ internal static class SlotIdentity
                 continue;
             }
 
-            if(own || ConversionClassifier.OwesProof(argument, slot, target.Definition, i))
+            var whole = slot is UnknownType or (UnknownValueType and not RefinementArgument);
+
+            if(own || ConversionClassifier.OwesProof(argument, slot, target.Definition, i)
+                || (meeting is { Alike: true } && whole && target.Definition is IHasTypeParameters { TypeParametersList: var declared }
+                    && declared.Exists(parameter => parameter is { IsDependent: true, IsPack: false } && parameter.Ordinal == i)))
             {
-                if(slot is not (UnknownType or UnknownValueType) or RefinementArgument)
+                if(meeting is { Alike: true } || !whole)
                 {
                     var ordinal = i;
                     yield return new Pair(

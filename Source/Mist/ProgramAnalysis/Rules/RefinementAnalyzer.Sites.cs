@@ -22,18 +22,20 @@ internal sealed partial class RefinementAnalyzer
             {
                 ForEachStatement loop => loop.ElementConversion is null && SlotIdentity.Owes(EnumerableElement.Of(loop.Collection.Type), loop.Variable.Type),
                 TupleDeconstructionStatement deconstruction => Deconstructed(deconstruction).Any(pair => SlotIdentity.Owes(pair.Element, pair.Target.Type)),
-                LocalDeclarationStatement declaration => Refined(declaration.Local.Type) || SlotIdentity.Owes(declaration.Initializer, declaration.Local.Type),
+                LocalDeclarationStatement declaration => Refined(declaration.Local.Type) || SlotIdentity.Owes(declaration.Initializer, declaration.Local.Type)
+                    || (declaration.Local.IsRef && SlotReads.HasSlots(declaration.Local.Type)),
                 AssignmentExpression assignment => Refined(assignment.Target.Type) || assignment.Target is IndexExpression || SlotIdentity.Owes(assignment.Value, assignment.Target.Type)
                     || SlotIdentity.OwesThrough(Through(assignment.Target), Stored(assignment.Target), Declared(assignment.Target)),
                 CompoundAssignmentExpression compound => Refined(compound.Target.Type) || compound.Target is IndexExpression
                     || Operates((BinaryExpression)CompoundAssignments.LongForm(compound).Value) || SlotIdentity.OwesThrough(Through(compound.Target), Stored(compound.Target), Declared(compound.Target)),
-                SwapExpression or ReplaceExpression => Exchanges.Written(step.Node).Any(written => Refined(written.Type) || written is IndexExpression),
+                SwapExpression or ReplaceExpression => Exchanges.Written(step.Node).Any(written => Refined(written.Type) || written is IndexExpression)
+                    || Exchanges.Stores(step.Node).Any(store => SlotIdentity.Owes(store.Value, store.Target.Type) || SlotIdentity.OwesThrough(Through(store.Target), store.Target.Type, Declared(store.Target))),
                 BinaryExpression { Operator.Modifiers.IsIntrinsic: false } operation => Operates(operation),
                 ReturnStatement returned => Refined(returned.TargetType) || SlotIdentity.Owes(returned.Value, returned.TargetType),
                 IndexExpression => true,
-                InvocationExpression call => Targets(call.ParameterTypes) || Owed(call.Arguments, call.ParameterTypes)
+                InvocationExpression call => Targets(call.ParameterTypes) || Owed(call.Arguments, call.ParameterTypes) || Lent(call.Parameters)
                     || call.ParameterTypes?.Where((type, i) => SlotIdentity.OwesThrough((call.Receiver as MemberAccessExpression)?.Receiver, type, SlotIdentity.Declared(call.Signature, i))).Any() == true,
-                NewExpression creation => Targets(creation.ParameterTypes) || Owed(creation.Arguments, creation.ParameterTypes),
+                NewExpression creation => Targets(creation.ParameterTypes) || Owed(creation.Arguments, creation.ParameterTypes) || Lent(creation.Constructor?.ParametersList),
                 ObjectInitializerAssignment entry => Refined(entry.TargetType) || Targets(entry.AddParameterTypes)
                     || SlotIdentity.Owes(entry.Value, entry.TargetType) || Owed([entry.Value], entry.AddParameterTypes),
                 CastExpression cast => Refined(cast.ParameterType ?? cast.TargetType) || SlotIdentity.Owes(cast.Operand, cast.ParameterType ?? cast.TargetType),
@@ -127,6 +129,11 @@ internal sealed partial class RefinementAnalyzer
             };
         }
 
+        private static SlotMeeting Exchanged(object exchange, Expression target)
+        {
+            return new SlotMeeting(SlotCapture.Of(target), Alike: exchange is SwapExpression, Receiver: Through(target)) { Declared = Declared(target) };
+        }
+
         private static IMistType Stored(Expression target)
         {
             return target is MemberAccessExpression { IsConditional: true } && OptionalUnion.InnerType(target.Type) is { } stored
@@ -142,6 +149,11 @@ internal sealed partial class RefinementAnalyzer
                 IndexExpression { Indexer: { } indexer } => indexer.Type,
                 _ => null,
             };
+        }
+
+        private static bool Lent(IReadOnlyList<Parameter>? parameters)
+        {
+            return parameters?.Any(parameter => parameter.Modifier.Direction is ByRefDirection.Ref or ByRefDirection.Out && SlotReads.HasSlots(parameter.Type)) == true;
         }
 
         private static bool Owed(IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? types)

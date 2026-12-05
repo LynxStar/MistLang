@@ -76,6 +76,11 @@ internal static class OwnSlots
                 : new UnionType(optional.Constituents.Select(constituent => ReferenceEquals(constituent, within) ? marked : constituent).ToList());
         }
 
+        if(closed is not UnionType && OptionalUnion.InnerType(SlotReads.Plain(declared)) is { } held)
+        {
+            return Marked(receiver, held, closed, closing, owned);
+        }
+
         if(closed is not ConstructedType shut || SlotReads.Plain(declared) is not ConstructedType open
             || !ReferenceEquals(open.Definition, shut.Definition) || open.TypeArguments.Count != shut.TypeArguments.Count)
         {

@@ -310,6 +310,104 @@ public sealed class UnknownReceiverSlotFlowTests
     }
 
     [Fact]
+    public void AValueStoredByCoalescingAssignmentThroughAnUnknownOwnerMeetsTheOwnersSlotAsAPlainStoreDoes()
+    {
+        var (h, kept) = Kept();
+        var owner = kept.DeclaringType!;
+
+        Refused(Analyze(OfM(h, owner), Stored(h, kept, Ring(n), coalescing: true)), "'n' and 'h.K' are not proven identical (fails when m <= n - 1)");
+        Assert.Empty(Analyze(OfM(h, owner), Stored(h, kept, Ring(m), coalescing: true)));
+    }
+
+    [Fact]
+    public void ACoalescingAssignmentIntoALocalIsMetByRefinementAsAPlainAssignmentIsAndProvesNothingOfTheLocalsSlot()
+    {
+        var made = slots.Capture(m, slots.Int);
+        var a = new LocalVariable("a", Lifted(slots.Closed(ring, made.Value)));
+        var absent = new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, a.Type);
+        var coalesced = HandBuiltRefinements.Evaluate(new AssignmentExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(a), Ring(n), slots.Closed(ring, made.Value), isCoalescing: true));
+
+        Assert.Empty(Analyze(HandBuiltSlots.Declare(a, absent, made), coalesced));
+        Assert.Empty(Analyze(HandBuiltSlots.Declare(a, absent, made), HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(HandBuiltRefinements.Read(a), Ring(n)))));
+        Refused(Analyze(HandBuiltSlots.Declare(a, absent, made), coalesced, LoadOwn(a, m)), "'m' and 'a.Capacity' are not proven identical");
+    }
+
+    [Fact]
+    public void AValueReplacingAMemberThroughAnUnknownOwnerMeetsTheOwnersSlot()
+    {
+        var (h, kept) = Kept();
+        var owner = kept.DeclaringType!;
+
+        Refused(Analyze(OfM(h, owner), Replaced(h, kept, Ring(n))), "'n' and 'h.K' are not proven identical (fails when m <= n - 1)");
+        Assert.Empty(Analyze(OfM(h, owner), Replaced(h, kept, Ring(m))));
+    }
+
+    [Fact]
+    public void ASwapThroughAnUnknownOwnerMeetsTheOwnersSlotBothWaysAndTwoMembersOfOneOwnerAreAlike()
+    {
+        var (h, kept) = Kept();
+        var owner = kept.DeclaringType!;
+        var other = new Field("G", kept.Type, OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = owner };
+        var x = new LocalVariable("x", Lifted(slots.Closed(ring, UnknownType.Instance)));
+        var swapped = HandBuiltRefinements.Evaluate(new SwapExpression(HandBuiltModel.Node(), Reached(h, kept), HandBuiltRefinements.Read(x), Void));
+
+        Assert.Collection(Analyze(OfM(h, owner), HandBuiltSlots.Declare(x, Ring(m)), swapped).Select(refused => (refused.Number.Value, refused.Message)),
+            refused => Assert.Equal(("MIST0626", "'Ring<unknown>' is not proven to be 'Ring<h.K>': 'x.Capacity' and 'h.K' are not proven identical."), refused),
+            refused => Assert.Equal(("MIST0626", "'Ring<h.K>' is not proven to be 'Ring<unknown>': 'h.K' and 'unknown' are not proven identical."), refused));
+        Assert.Empty(Analyze(OfM(h, owner), HandBuiltRefinements.Evaluate(new SwapExpression(HandBuiltModel.Node(), Reached(h, kept), Reached(h, other), Void))));
+    }
+
+    [Fact]
+    public void AMemberLentByRefThroughAnUnknownOwnerToAParameterOfAnyLengthIsRefusedAndALocalOfAnyLengthIsNot()
+    {
+        var (h, kept) = Kept();
+        var owner = kept.DeclaringType!;
+        var x = new LocalVariable("x", Lifted(slots.Closed(ring, UnknownType.Instance)));
+
+        Refused(Analyze(OfM(h, owner), Wiped(Reached(h, kept))), "'h.K' and 'unknown' are not proven identical");
+        Assert.Empty(Analyze(HandBuiltSlots.Declare(x, Ring(m)), Wiped(HandBuiltRefinements.Read(x))));
+    }
+
+    private (LocalVariable Holder, Field Member) Kept()
+    {
+        var (h, member) = Holding(UnknownType.Instance);
+        return (h, new Field("F", member.Type, OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = member.DeclaringType });
+    }
+
+    private MemberAccessExpression Reached(LocalVariable h, Field member)
+    {
+        return new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(h), member.Name, Lifted(slots.Closed(ring, UnknownType.Instance)), member: new FieldResult(member, member.DeclaringType!, []));
+    }
+
+    private ExpressionStatement Stored(LocalVariable h, Field member, Expression value, bool coalescing)
+    {
+        return HandBuiltRefinements.Evaluate(new AssignmentExpression(HandBuiltModel.Node(), Reached(h, member), value, slots.Closed(ring, UnknownType.Instance), coalescing));
+    }
+
+    private ExpressionStatement Replaced(LocalVariable h, Field member, Expression value)
+    {
+        var target = Reached(h, member);
+        return HandBuiltRefinements.Evaluate(new ReplaceExpression(HandBuiltModel.Node(), target, value, target.Type));
+    }
+
+    private ExpressionStatement Wiped(Expression location)
+    {
+        var modifier = new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref);
+        var lifted = Lifted(slots.Closed(ring, UnknownType.Instance));
+        var wipe = new Method("Wipe", Void, [new Parameter("x", lifted, modifier)], new MemberModifiers { IsStatic = true }) { DeclaringType = HandBuiltModel.Class("U") };
+        return HandBuiltRefinements.Evaluate(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), wipe), [location], Void, wipe, [lifted]) { WrittenRef = [true] });
+    }
+
+    private ExpressionStatement LoadOwn(LocalVariable a, LocalVariable length)
+    {
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(a), capacity.Name, slots.Int, member: new TypeResult(capacity));
+        var own = new SlotCapture("a.Capacity", slots.ZeroOrPositive, slots.Int, read, 3);
+        var reached = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(a), "Load", Void, isConditional: true) { Captures = [own] };
+        var method = new Method("Load", Void, [new Parameter("items", slots.ArrayOf(capacity))], new MemberModifiers()) { DeclaringType = ring };
+        return HandBuiltRefinements.Evaluate(new InvocationExpression(HandBuiltModel.Node(), reached, [Sized(length)], Void, method, [slots.ArrayOf(own.Value)]));
+    }
+
+    [Fact]
     public void AnOptionalValueWithoutANameIsSpelledByTheValueItHolds()
     {
         var (h, member) = Holding(UnknownType.Instance);

@@ -96,10 +96,8 @@ location. Write `ref` before the argument. The C# tab uses `ref` on both the
 parameter and the argument.
 
 Use bare `ref` for ordinary types and copyable values such as `int`.
-For example, you can lend a writable `int` field of an owned object for
-the length of a call. Use `borrowed ref` for a slot that holds a
-changeable owned value. A bare `ref` parameter of that type is refused
-with `MIST0555`.
+Use `borrowed ref` for a slot that holds a changeable owned value. A bare
+`ref` parameter of that type is refused with `MIST0555`.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -122,9 +120,18 @@ A `ref` return also has to outlive the call. A field of a class object, a static
 
 A `ref` or `readonly ref` return cannot give an alias of an owned
 object's field, even a copyable field. A bare `ref` local cannot alias it
-either. You can pass a copyable field by `ref` for the length of a call.
-A `readonly ref` local can view a copyable field until the local's scope
-ends. The object cannot move or end while the view exists.
+either. A `readonly ref` local can view a copyable field until the local's
+scope ends. The object cannot move or end while the view exists.
+
+You can pass a copyable field of an owned object by `ref` or
+`readonly ref` for the length of a call. If the member returns `ref` or
+`readonly ref`, Mist refuses the call with `MIST0615`. The same rule
+applies if you call that member on the field itself. The returned
+reference could outlive the loan of the field.
+
+> Mist can use [`readonly ref` results from .NET](./dotnet-interop.md#clr-ref-readonly-returns).
+> The current compiler refuses `readonly ref` and `ref readonly` return
+> declarations on Mist class methods with `MIST0009`.
 
 ## `ref` with Reference Types
 

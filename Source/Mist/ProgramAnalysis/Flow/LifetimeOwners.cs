@@ -26,6 +26,7 @@ internal sealed class LifetimeOwners
     private readonly Dictionary<LocalVariable, Expression> elements = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, (WithBlockStatement Scope, object Owner)> scopes = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, object> installs = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Parameter, string> copyReleases = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> selections = new(ReferenceEqualityComparer.Instance);
     private HashSet<object>? homeNodes;
 
@@ -57,13 +58,14 @@ internal sealed class LifetimeOwners
 
     public IEnumerable<Expression> Selections => selections;
 
-    public static LifetimeOwners Of(object root, Method? method, ConcreteType? holder, LocalTiers? tiers = null)
+    public static LifetimeOwners Of(object root, Method? method, ConcreteType? holder, LocalTiers? tiers = null,
+        Func<Method, Parameter, string?>? copyRelease = null)
     {
         var owners = new LifetimeOwners(tiers ?? LocalTiers.Current);
 
         if(method is not null && ReferenceEquals(method.Body, root))
         {
-            foreach(var parameter in method.ParametersList.Where(parameter => Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership)))
+            foreach(var parameter in owners.Parameters(method, copyRelease))
             {
                 owners.Enter(parameter, root);
             }
@@ -133,7 +135,7 @@ internal sealed class LifetimeOwners
                     break;
 
                 case LocalFunctionStatement function:
-                    foreach(var parameter in function.Function.ParametersList.Where(parameter => Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership)))
+                    foreach(var parameter in owners.Parameters(function.Function, copyRelease))
                     {
                         owners.homes[parameter] = function.Body;
                     }
@@ -147,6 +149,38 @@ internal sealed class LifetimeOwners
         }
 
         return owners;
+    }
+
+    private IEnumerable<Parameter> Parameters(Method method, Func<Method, Parameter, string?>? copyRelease)
+    {
+        foreach(var parameter in method.ParametersList)
+        {
+            if(copyRelease?.Invoke(method, parameter) is { } action)
+            {
+                copyReleases[parameter] = action;
+                yield return parameter;
+            }
+            else if(Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership))
+            {
+                yield return parameter;
+            }
+        }
+    }
+
+    // A borrowed copy owes its own release but passing its lease on does not transfer that obligation.
+    public Parameter? ReleasedCopy(InvocationExpression invocation)
+    {
+        return invocation is
+        {
+            Method: { Modifiers.IsStatic: false, ParametersList.Count: 0 } method,
+            Receiver: MemberAccessExpression { Receiver: LocalReferenceExpression { Local.Parameter: { } parameter } }
+        }
+            && copyReleases.GetValueOrDefault(parameter) == method.Name ? parameter : null;
+    }
+
+    private bool OwnsParameter(Parameter parameter)
+    {
+        return homes.ContainsKey(parameter) && !copyReleases.ContainsKey(parameter);
     }
 
     public bool Owns(object owner)
@@ -196,7 +230,7 @@ internal sealed class LifetimeOwners
         {
             LocalReferenceExpression { Local: var local } when homes.ContainsKey(local) => local,
             LocalReferenceExpression { Local: var local } when aliases.TryGetValue(local, out var viewed) => viewed,
-            LocalReferenceExpression { Local.Parameter: { } parameter } when homes.ContainsKey(parameter) => parameter,
+            LocalReferenceExpression { Local.Parameter: { } parameter } when OwnsParameter(parameter) => parameter,
             _ => FieldOf(expression),
         };
     }
@@ -214,7 +248,7 @@ internal sealed class LifetimeOwners
         {
             LocalReferenceExpression { Local: var local } when references.TryGetValue(local, out var storage) => TargetOf(storage),
             LocalReferenceExpression { Local: var local } when homes.ContainsKey(local) => local,
-            LocalReferenceExpression { Local.Parameter: { } parameter } when homes.ContainsKey(parameter) => parameter,
+            LocalReferenceExpression { Local.Parameter: { } parameter } when OwnsParameter(parameter) => parameter,
             _ => FieldOf(target),
         };
     }
@@ -225,12 +259,12 @@ internal sealed class LifetimeOwners
             && !isRef && ownership is not (OwnershipKind.Frozen or OwnershipKind.Borrowed);
     }
 
-    public static bool AutomaticallyDrops(object owner)
+    public bool AutomaticallyDrops(object owner)
     {
         return owner switch
         {
             LocalVariable local => LocalLifetimes.IsTracked(local.Type) || LocalLifetimes.IsRelevant(local.Type),
-            Parameter parameter => LocalLifetimes.IsTracked(parameter.Type),
+            Parameter parameter => copyReleases.ContainsKey(parameter) || LocalLifetimes.IsTracked(parameter.Type),
             Field field => LocalLifetimes.IsTracked(field.Type),
             Expression expression => LocalLifetimes.IsTracked(expression.Type),
             _ => false,

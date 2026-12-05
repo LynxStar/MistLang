@@ -183,7 +183,7 @@ internal static partial class BodyEmitter
         foreach(var (parameter, release) in DropInsertion.ReleasedParameters(method, body, LifetimeLowering.Active))
         {
             var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.Flag(parameter, owned: true, writer) : null;
-            held.Add((flag, Released(spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name), parameter.Type)));
+            held.Add((flag, DropInsertion.EndParameter(parameter, spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name), blockingAwaits)));
         }
 
         if(owner is not null)
@@ -1011,6 +1011,14 @@ internal static partial class BodyEmitter
 
     private static void EmitMarked(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(LifetimeLowering.ReleasedCopyFlag(expression) is { } copyFlag)
+        {
+            writer.Append("MistOwnership.HandedLocation(ref ");
+            EmitUnmarked(expression, writer, diagnostics);
+            writer.Append($", ref {copyFlag})");
+            return;
+        }
+
         if(LifetimeLowering.MarksAfter(expression) is { Count: > 0 } marks)
         {
             LifetimeLowering.Open(marks, writer);

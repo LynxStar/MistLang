@@ -44,6 +44,21 @@ public sealed class ClassReadonlyRefModifierTests
     }
 
     [Fact]
+    public void APureClassStillCallsAPlainReadonlyMemberImpliedByPure()
+    {
+        var node = BindingFragments.At<MethodDeclarationNode>();
+        node.Modifiers = [new ReadonlyModifierModifierNode()];
+        var pure = HandBuiltModel.Class("Box");
+        pure.Modifiers = new MemberModifiers { IsPure = true };
+        var diagnostics = new DiagnosticBag();
+
+        var modifiers = ModifierBuilder.ForMember(node, diagnostics, pure);
+
+        Assert.False(modifiers.ReturnsReadonlyRef);
+        Assert.Equal("MIST0319", Assert.Single(diagnostics.ToImmutableArray()).Number.Value);
+    }
+
+    [Fact]
     public void TheStructSpellingRemainsAmbiguous()
     {
         var node = BindingFragments.At<MethodDeclarationNode>();

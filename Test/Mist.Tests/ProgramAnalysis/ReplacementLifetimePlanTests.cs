@@ -3,6 +3,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -101,13 +102,15 @@ public sealed class ReplacementLifetimePlanTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AStoreToAStaticStructFieldWithoutAnInitializerEndsNothing(bool constructor)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void AStoreToAStaticStructFieldWithoutAnInitializerEndsNothing(bool constructor, bool qualified)
     {
         var (type, field) = StaticStruct(initialized: false);
-        var first = StoreInto(field, type);
-        var next = StoreInto(field, type);
+        var first = StoreInto(field, type, qualified);
+        var next = StoreInto(field, type, qualified);
         var plan = PlanOf(HandBuiltModel.Block(Run(first), Run(next)), constructor);
 
         Assert.False(plan.Replaces(first, out _));
@@ -115,12 +118,14 @@ public sealed class ReplacementLifetimePlanTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AStoreToAStaticStructFieldWithAnInitializerEndsItsOldValueOnce(bool constructor)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void AStoreToAStaticStructFieldWithAnInitializerEndsItsOldValueOnce(bool constructor, bool qualified)
     {
         var (type, field) = StaticStruct(initialized: true);
-        var store = StoreInto(field, type);
+        var store = StoreInto(field, type, qualified);
         var plan = PlanOf(HandBuiltModel.Block(Run(store)), constructor);
 
         Assert.True(plan.Replaces(store, out var owner));
@@ -225,10 +230,13 @@ public sealed class ReplacementLifetimePlanTests
         return (type, field);
     }
 
-    private static AssignmentExpression StoreInto(Field field, StructType type)
+    private AssignmentExpression StoreInto(Field field, StructType type, bool qualified)
     {
-        return new AssignmentExpression(HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), field),
-            new NewExpression(HandBuiltModel.Node(), type, [], null, [], []), type);
+        Expression target = qualified
+            ? new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), f.Holder), field.Name, type, member: new FieldResult(field, f.Holder, []))
+            : new FieldReferenceExpression(HandBuiltModel.Node(), field);
+
+        return new AssignmentExpression(HandBuiltModel.Node(), target, new NewExpression(HandBuiltModel.Node(), type, [], null, [], []), type);
     }
 
     private LifetimePlan PlanOf(Block body, bool constructor)

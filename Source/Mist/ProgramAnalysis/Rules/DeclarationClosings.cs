@@ -18,6 +18,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
         var visited = new Dictionary<int, bool>();
         var rootLabels = new ClosingRootLabels();
         var expanded = new Dictionary<(object Definition, string Roots), bool>();
+        var grown = new Dictionary<(object Definition, int Position, string Root), bool>();
         IReadOnlySet<TypeParameter> seedParameters = new HashSet<TypeParameter>();
 
         // Exhaust each source seed before the next one so transitive uses inherit the earliest source site.
@@ -27,6 +28,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
         {
             seedParameters = dependencies.ParametersInScope(seed.BoundIn);
             expanded.Clear();
+            grown.Clear();
             add(seed, TypeSubstitution.Empty, seed, parent: null);
 
             while(pending.TryDequeue(out var current))
@@ -56,9 +58,11 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                 visited[key] = current.HoldsStorage;
                 if(Recursive(current))
                 {
-                    var positions = current.Type is ConstructedType held ? Positions(held) : current.Arguments;
-                    var shape = (current.Definition, string.Join(";", positions.Select(rootLabels.Root)));
-                    if(expanded.TryGetValue(shape, out var expandedStorage) && (expandedStorage || !current.HoldsStorage))
+                    var positions = PositionsOf(current);
+                    var fresh = Growing(current, positions, identities)
+                        ? Claim(grown, positions.Select((argument, index) => (current.Definition, index, rootLabels.Root(argument))), current.HoldsStorage)
+                        : Claim(expanded, [(current.Definition, string.Join(";", positions.Select(rootLabels.Root)))], current.HoldsStorage);
+                    if(!fresh)
                     {
                         if(current.Scope is { } scope)
                         {
@@ -70,8 +74,6 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
 
                         continue;
                     }
-
-                    expanded[shape] = current.HoldsStorage;
                 }
 
                 var uses = current.Type is ConstructedType construction
@@ -239,6 +241,49 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
     private static IEnumerable<IMistType> Positions(ConstructedType type)
     {
         return type.Enclosing is { } enclosing ? type.TypeArguments.Concat(Positions(enclosing)) : type.TypeArguments;
+    }
+
+    private static IReadOnlyList<IMistType> PositionsOf(Visit visit)
+    {
+        return visit.Type is ConstructedType held ? [.. Positions(held)] : visit.Arguments;
+    }
+
+    // A growing visit claims one entry per position, so expansions stay within positions times root labels instead of every
+    // combination of them; a recursion that does not grow keeps its whole tuple, so a finite family is never merged.
+    private static bool Growing(Visit current, IReadOnlyList<IMistType> positions, ClosingIdentity identities)
+    {
+        for(var earlier = current.Parent; earlier is not null; earlier = earlier.Parent)
+        {
+            if(ReferenceEquals(earlier.Definition, current.Definition)
+                && positions.Zip(PositionsOf(earlier)).Any(pair => Within(pair.Second, pair.First, identities)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool Within(IMistType part, IMistType whole, ClosingIdentity identities)
+    {
+        return Parts(whole).Any(inner => identities.Same(inner, part) || Within(part, inner, identities));
+    }
+
+    private static bool Claim<TKey>(Dictionary<TKey, bool> seen, IEnumerable<TKey> keys, bool holdsStorage)
+        where TKey : notnull
+    {
+        var entries = keys.ToList();
+        if(entries.All(key => seen.TryGetValue(key, out var judgedStorage) && (judgedStorage || !holdsStorage)))
+        {
+            return false;
+        }
+
+        foreach(var key in entries)
+        {
+            seen[key] = holdsStorage || seen.GetValueOrDefault(key);
+        }
+
+        return true;
     }
 
     private static bool Recursive(Visit current)

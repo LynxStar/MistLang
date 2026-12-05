@@ -1,5 +1,9 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -11,7 +15,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-[Trait("Tier", "2")]
 public sealed class CloneResultPurityTests
 {
     private const string Writes = "MIST0137";
@@ -31,18 +34,40 @@ public sealed class CloneResultPurityTests
     [InlineData(Copy.Call)]
     [InlineData(Copy.Clone)]
     [InlineData(Copy.Conversion)]
+    [Trait("Tier", "2")]
     public void ADerivedCloneThatIsNotOwnedGivesTheScopeItsOwnObject_SoAPureBodyMayChangeIt(Copy form)
     {
-        Assert.DoesNotContain(Bump(derived: true, form), finding => finding.Number.Value == Writes);
+        Assert.DoesNotContain(Bump(Returns.Derived, form, published: false), finding => finding.Number.Value == Writes);
     }
 
     [Theory]
     [InlineData(Copy.Call)]
     [InlineData(Copy.Clone)]
     [InlineData(Copy.Conversion)]
-    public void AWrittenCloneOfAnOrdinaryTypeIsNotVerifiedFresh_SoChangingItsResultIsAWrite(Copy form)
+    [Trait("Tier", "2")]
+    public void AWrittenCloneWhoseSignatureNoCheckHasPublishedIsNotCounted_SoChangingItsResultIsAWrite(Copy form)
     {
-        Assert.Contains(Bump(derived: false, form), finding => finding.Number.Value == Writes);
+        Assert.Contains(Bump(Returns.Construction, form, published: false), finding => finding.Number.Value == Writes);
+    }
+
+    [Theory]
+    [InlineData(Copy.Call)]
+    [InlineData(Copy.Clone)]
+    [InlineData(Copy.Conversion)]
+    [Trait("Tier", "3")]
+    public void AWrittenCloneTheCheckProvedFreshGivesTheScopeItsOwnObject_SoAPureBodyMayChangeIt(Copy form)
+    {
+        Assert.DoesNotContain(Bump(Returns.Construction, form, published: true), finding => finding.Number.Value == Writes);
+    }
+
+    [Theory]
+    [InlineData(Copy.Call)]
+    [InlineData(Copy.Clone)]
+    [InlineData(Copy.Conversion)]
+    [Trait("Tier", "3")]
+    public void AWrittenCloneThatHandsBackItsReceiverIsNotCounted_SoChangingItsResultIsAWrite(Copy form)
+    {
+        Assert.Contains(Bump(Returns.Receiver, form, published: true), finding => finding.Number.Value == Writes);
     }
 
     public enum Copy
@@ -52,9 +77,16 @@ public sealed class CloneResultPurityTests
         Conversion,
     }
 
+    public enum Returns
+    {
+        Derived,
+        Construction,
+        Receiver,
+    }
+
     // pure int Bump(Point p) { var c = p.Clone(); c.X = c.X + 1; return c.X; }, with the copy made by a call of
     // Clone(), by an inserted clone, or by a conversion that clones through Clone().
-    private IReadOnlyList<Diagnostic> Bump(bool derived, Copy form)
+    private IReadOnlyList<Diagnostic> Bump(Returns returns, Copy form, bool published)
     {
         var x = new Field("X", integer, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = point };
         point.FieldsList.Add(x);
@@ -67,8 +99,10 @@ public sealed class CloneResultPurityTests
         var clone = new Method("Clone", point, [], new MemberModifiers { Accessibility = Accessibility.Public, IsPure = true })
         {
             DeclaringType = point,
-            IsDerivedClone = derived,
-            Body = HandBuiltModel.Block(new ReturnStatement(new NewExpression(HandBuiltModel.Node(), point, [], made, [], []), point)),
+            IsDerivedClone = returns == Returns.Derived,
+            Body = HandBuiltModel.Block(new ReturnStatement(
+                returns == Returns.Receiver ? new ThisExpression(HandBuiltModel.Node(), point) : new NewExpression(HandBuiltModel.Node(), point, [], made, [], []),
+                point)),
         };
         point.MethodsList.Add(clone);
 
@@ -96,7 +130,18 @@ public sealed class CloneResultPurityTests
         };
         probe.MethodsList.Add(bump);
 
-        return model.Analyze(new PurityAnalyzer(), bump.Body, [point, probe], probe, bump);
+        if(!published)
+        {
+            return model.Analyze(new PurityAnalyzer(), bump.Body, [point, probe], probe, bump);
+        }
+
+        using(FlowGraphs.Enter(model.Model))
+        {
+            SourceRoot[] roots = [new(made.Body, point, MistAssembly.Synthetic, made), new(clone.Body, point, MistAssembly.Synthetic, clone), new(bump.Body, probe, MistAssembly.Synthetic, bump)];
+            _ = OwnershipResults.Of(new AnalysisScope([point, probe], roots, [], []), model.Interner, new CloneDerivation([point, probe]), _ => Promise.None);
+
+            return model.Analyze(new PurityAnalyzer(), bump.Body, [point, probe], probe, bump);
+        }
     }
 
     private MemberAccessExpression Read(LocalVariable local, Field field)

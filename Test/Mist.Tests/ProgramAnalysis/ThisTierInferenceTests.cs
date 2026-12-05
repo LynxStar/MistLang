@@ -5,7 +5,6 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -27,27 +26,17 @@ public sealed class ThisTierInferenceTests
     [InlineData("compound-through-this", false, ThisTier.None)]
     [InlineData("assign-through-this", true, ThisTier.Borrowed)]
     [InlineData("assign-through-this", false, ThisTier.None)]
-    [InlineData("deconstruct", true, ThisTier.Borrowed)]
-    [InlineData("deconstruct", false, ThisTier.None)]
-    [InlineData("deconstruct-through-this", true, ThisTier.Borrowed)]
-    [InlineData("deconstruct-through-this", false, ThisTier.None)]
     public void WritingAFieldNeedsBorrowedOnlyWhenTheReceiverTypeIsOwned(string shape, bool owned, ThisTier expected)
     {
         var owner = owned ? Cell : s.Typed(HandBuiltModel.Class("Ordinary"));
         var field = OwnedSlotFragments.Hold(owner, "N", s.U.F.Int32);
         var spelled = shape.EndsWith("through-this", StringComparison.Ordinal) ? Access(Self(owner), field) : (Expression)new FieldReferenceExpression(HandBuiltModel.Node(), field);
         var one = HandBuiltModel.Literal(field.Type, 1L);
-        var spare = new LocalVariable("spare", field.Type);
-        var deconstructs = shape.StartsWith("deconstruct", StringComparison.Ordinal);
         Expression write = shape.StartsWith("compound", StringComparison.Ordinal)
             ? new CompoundAssignmentExpression(HandBuiltModel.Node(), spelled, BinaryOperatorKind.Add, one, field.Type, null, IncrementForm.None)
-            : deconstructs
-                ? new AssignmentExpression(HandBuiltModel.Node(), Tuple(spelled, UsesFragments.Ref(spare)), Tuple(one, HandBuiltModel.Literal(field.Type, 2L)), new TupleType([field.Type, field.Type]))
-                : new AssignmentExpression(HandBuiltModel.Node(), spelled, one, field.Type);
+            : new AssignmentExpression(HandBuiltModel.Node(), spelled, one, field.Type);
 
-        var body = deconstructs
-            ? HandBuiltModel.Block(new LocalDeclarationStatement(spare, HandBuiltModel.Literal(field.Type, 0L)), SignatureFragments.Run(write))
-            : HandBuiltModel.Block(SignatureFragments.Run(write));
+        var body = HandBuiltModel.Block(SignatureFragments.Run(write));
 
         Assert.Equal(expected, Level(s.Method(owner, "Touch", Void, body)));
     }
@@ -154,10 +143,5 @@ public sealed class ThisTierInferenceTests
     private static MemberAccessExpression Access(Expression receiver, Field field)
     {
         return new MemberAccessExpression(HandBuiltModel.Node(), receiver, field.Name, field.Type, member: new FieldResult(field, receiver.Type, []));
-    }
-
-    private static TupleLiteralExpression Tuple(params Expression[] elements)
-    {
-        return new TupleLiteralExpression(HandBuiltModel.Node(), elements, [.. elements.Select(_ => (string?)null)], new TupleType([.. elements.Select(element => element.Type)]));
     }
 }

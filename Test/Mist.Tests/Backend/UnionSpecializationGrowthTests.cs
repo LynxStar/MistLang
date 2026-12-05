@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -58,6 +59,47 @@ public sealed class UnionSpecializationGrowthTests
         using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
 
         Assert.Equal(BackendDiagnostics.UnboundedSpecialization.Number, Assert.Single(diagnostics.Admitted).Number);
+    }
+
+    [Fact]
+    public void AnInstantiationWhosePackElementNeedsALargerOneOfItself_IsReportedAtItsSite()
+    {
+        var (grow, pack) = PackClass("Grow<>", 1);
+        var growing = Pack(Wrap(pack.ElementAt(0)));
+        _ = built.Interner.GetOrCreateConstructedType(grow, [Pack(built.Type("Int32"))]);
+        _ = built.Interner.GetOrCreateConstructedType(grow, [growing]);
+        built.Model.ConstructorConstraintClosures.RecordType(grow, [growing], HandBuiltModel.Node(23));
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        var error = Assert.Single(diagnostics.Admitted);
+        Assert.Equal(BackendDiagnostics.UnboundedSpecialization.Number, error.Number);
+        Assert.Equal(23, Assert.IsType<SourceRange>(error.Location).Offset);
+    }
+
+    [Fact]
+    public void APackThatLengthensWithItsOwnSpread_IsReported()
+    {
+        var (grow, pack) = PackClass("Grow<>", null);
+        _ = built.Interner.GetOrCreateConstructedType(grow, [Pack(built.Type("Int32"))]);
+        _ = built.Interner.GetOrCreateConstructedType(grow, [Pack(new SpreadType(pack), built.Type("String"))]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Equal(BackendDiagnostics.UnboundedSpecialization.Number, Assert.Single(diagnostics.Admitted).Number);
+    }
+
+    [Fact]
+    public void GrowthBetweenPackElementsThatAreReset_Closes()
+    {
+        var (grow, pack) = PackClass("Grow<>", 2);
+        _ = built.Interner.GetOrCreateConstructedType(grow, [Pack(built.Type("Int32"), built.Type("Boolean"))]);
+        _ = built.Interner.GetOrCreateConstructedType(grow, [Pack(Wrap(pack.ElementAt(1)), built.Type("String"))]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Empty(diagnostics.Admitted);
+        Assert.Equal(3, UnionSpecialization.InstancesOf(grow).Count);
     }
 
     [Fact]
@@ -180,6 +222,21 @@ public sealed class UnionSpecializationGrowthTests
         }
 
         return method;
+    }
+
+    private (ClassType Type, TypeParameter Pack) PackClass(string name, int? length)
+    {
+        var type = HandBuiltModel.Class(name);
+        var pack = new TypeParameter("Ts", 0, type.Scope, type) { PackKind = TypePackKind.Bracketed, PackLength = length, IsDependent = true };
+        type.TypeParametersList.Add(pack);
+        _ = built.Model.RegisterType(type);
+        _ = Union(pack.ElementAt(0), built.Type("String"));
+        return (type, pack);
+    }
+
+    private IMistType Pack(params IMistType[] elements)
+    {
+        return built.Interner.LiftPack(built.Type("Type"), new TypePackValue(elements));
     }
 
     private IMistType Wrap(IMistType type)

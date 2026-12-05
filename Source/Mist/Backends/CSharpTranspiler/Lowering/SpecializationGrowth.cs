@@ -20,35 +20,38 @@ internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBa
     {
         var changed = false;
 
-        foreach(var (target, argument) in declaration.TypeParametersList.Zip(arguments))
+        foreach(var (parameter, argument) in declaration.TypeParametersList.Zip(arguments))
         {
-            if(target.IsPack || target.IsDependent)
+            if(IsValue(parameter))
             {
                 continue;
             }
 
-            foreach(var (source, strict) in Occurrences(argument, strict: false))
+            foreach(var (target, part) in Positions(parameter, argument))
             {
-                if(source.IsPack || source.IsDependent || !own.Contains(source) || !seen.Add((source, target, strict)))
+                foreach(var (source, strict) in Occurrences(part, strict: Lengthens(argument)))
                 {
-                    continue;
+                    if(IsValue(source) || !own.Contains(PackOf(source)) || !seen.Add((source, target, strict)))
+                    {
+                        continue;
+                    }
+
+                    var edge = new Edge(source, target, declaration, arguments, argument);
+                    if(!outgoing.TryGetValue(source, out var edges))
+                    {
+                        edges = [];
+                        outgoing[source] = edges;
+                    }
+
+                    edges.Add(edge);
+
+                    if(strict)
+                    {
+                        growing.Add(edge);
+                    }
+
+                    changed = true;
                 }
-
-                var edge = new Edge(source, target, declaration, arguments, argument);
-                if(!outgoing.TryGetValue(source, out var edges))
-                {
-                    edges = [];
-                    outgoing[source] = edges;
-                }
-
-                edges.Add(edge);
-
-                if(strict)
-                {
-                    growing.Add(edge);
-                }
-
-                changed = true;
             }
         }
 
@@ -61,6 +64,39 @@ internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBa
         return Unbounded;
     }
 
+    private static bool IsValue(TypeParameter parameter)
+    {
+        return parameter.IsDependent && !parameter.IsPack;
+    }
+
+    private static TypeParameter PackOf(TypeParameter parameter)
+    {
+        return parameter is PackElementType element ? element.Pack : parameter;
+    }
+
+    private static bool Lengthens(IMistType argument)
+    {
+        return argument is LiftedType { Value: TypePackValue { Elements: { Length: > 1 } elements } } && elements.Any(element => element is SpreadType);
+    }
+
+    // A pack position is its own parameter until a spread before it hides its index; then it is the whole pack.
+    private static IEnumerable<(TypeParameter Target, IMistType Part)> Positions(TypeParameter parameter, IMistType argument)
+    {
+        if(!parameter.IsPack || argument is not LiftedType { Value: TypePackValue pack })
+        {
+            yield return (parameter, argument);
+            yield break;
+        }
+
+        var indexed = true;
+
+        for(var index = 0; index < pack.Elements.Length; index++)
+        {
+            indexed &= pack.Elements[index] is not SpreadType;
+            yield return (indexed ? parameter.ElementAt(index) : parameter, pack.Elements[index]);
+        }
+    }
+
     private bool ReturnsToSource(Edge growth)
     {
         var pending = new Stack<TypeParameter>();
@@ -69,21 +105,35 @@ internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBa
 
         while(pending.TryPop(out var parameter))
         {
-            if(ReferenceEquals(parameter, growth.From))
+            if(Overlaps(parameter, growth.From))
             {
                 return true;
             }
 
-            if(visited.Add(parameter) && outgoing.TryGetValue(parameter, out var edges))
+            if(!visited.Add(parameter))
             {
-                foreach(var edge in edges)
+                continue;
+            }
+
+            foreach(var (from, edges) in outgoing)
+            {
+                if(Overlaps(from, parameter))
                 {
-                    pending.Push(edge.To);
+                    foreach(var edge in edges)
+                    {
+                        pending.Push(edge.To);
+                    }
                 }
             }
         }
 
         return false;
+    }
+
+    private static bool Overlaps(TypeParameter left, TypeParameter right)
+    {
+        return ReferenceEquals(left, right)
+            || ((left is not PackElementType || right is not PackElementType) && ReferenceEquals(PackOf(left), PackOf(right)));
     }
 
     // Union normalization flattens and deduplicates, so only a constructor that survives normalization adds depth.
@@ -109,7 +159,7 @@ internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBa
             _ => [],
         };
 
-        var nested = strict || argument is ConstructedType or TupleType or NamedTupleType or FunctionType;
+        var nested = strict || argument is ConstructedType or TupleType or NamedTupleType or FunctionType || Lengthens(argument);
 
         foreach(var child in children)
         {
@@ -129,7 +179,7 @@ internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBa
             _ => throw new InvalidOperationException(),
         };
         var node = model.ConstructorConstraintClosures.Closings
-            .FirstOrDefault(closing => ReferenceEquals(closing.Parameter, edge.To) && ReferenceEquals(closing.Argument, edge.Argument))?.Node
+            .FirstOrDefault(closing => ReferenceEquals(closing.Parameter, PackOf(edge.To)) && ReferenceEquals(closing.Argument, edge.Argument))?.Node
             ?? fallback;
         var use = new NameValue($"{name}<{string.Join(", ", edge.Arguments.Select(TypeDisplay.Mist))}>");
 

@@ -24,7 +24,7 @@ internal static partial class BodyEmitter
                 {
                     if(release == LifetimeRelease.None)
                     {
-                        EmitLocalDeclaration(declaration, writer, diagnostics, awaitFollows);
+                        EmitStatement(declaration, writer, diagnostics, awaitFollows);
                         EmitLoop(loop, initialized: true, writer, diagnostics);
                     }
                     else

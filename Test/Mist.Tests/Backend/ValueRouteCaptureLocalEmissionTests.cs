@@ -1,7 +1,9 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -107,6 +109,49 @@ public sealed class ValueRouteCaptureLocalEmissionTests
                 "}",
             ],
             Statements(loop));
+    }
+
+    [Fact]
+    public void ALeasedForInitializerDeclaresItsKeptLocalBeforeTheLoop()
+    {
+        var box = HandBuiltModel.OwnedStruct("Box<>");
+        box.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public, IsOwned = true };
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
+        var boxed = slots.Closed(box, rings);
+        var cell = new LocalVariable("c", boxed);
+        var lender = new LocalVariable("lender", boxed);
+        var n = slots.Dependent("N");
+        var len = Inferring("Len", slots.Int, n, new Parameter("cell", slots.Closed(box, slots.Closed(list, slots.Closed(ring, n)))));
+        using var routes = SlotRoutes.Enter([capacity, n]);
+        var call = Call(len, [capture.Value], [HandBuiltRefinements.Read(cell)], [boxed]);
+        var loop = new ForStatement(
+            new LocalDeclarationStatement(cell, HandBuiltRefinements.Read(lender)) { Captures = [capture] },
+            HandBuiltModel.Literal(slots.Refinements.Bool, false),
+            null,
+            HandBuiltModel.Block(Reassign(), HandBuiltRefinements.Evaluate(call)));
+        var body = HandBuiltModel.Block(loop);
+        using var lifetime = LifetimeLowering.Enter(body, tiers: new LocalTiers(asked => ReferenceEquals(asked, cell) ? Holder.Borrowed : null, _ => null));
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.ResetTemporaries();
+
+        BodyEmitter.EmitBlock(body, writer, diagnostics);
+
+        Assert.False(diagnostics.HasErrors, string.Join("\n", diagnostics.ToImmutableArray().Select(diagnostic => diagnostic.Message)));
+        Assert.Equal(
+            [
+                "{",
+                "int __c1;",
+                "__c1 = n;",
+                "Probe.Box<Probe.List<Probe.Ring>> c = lender;",
+                "for (; false; )",
+                "{",
+                "n = 9;",
+                "Len(__c1, c);",
+                "}",
+                "}",
+            ],
+            writer.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Trim()));
     }
 
     [Fact]

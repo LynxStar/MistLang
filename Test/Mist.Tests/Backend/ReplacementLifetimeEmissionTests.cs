@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
@@ -72,7 +73,37 @@ public sealed class ReplacementLifetimeEmissionTests
 
         Assert.Contains("MistExchange.Assign<Token>(ref ", emitted, StringComparison.Ordinal);
         Assert.Contains("First, new Token(2), static", emitted, StringComparison.Ordinal);
-        Assert.Contains(".Drop(); });", emitted, StringComparison.Ordinal);
+        Assert.Contains("static __e1 => { if (__e1 is not null) { __e1.Drop(); } });", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AStaticRelevantFieldReleasesOnlyAPresentDisplacedValue()
+    {
+        var slot = new Field("Slot", f.Shared, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = f.Box };
+        var assignment = Store(slot, f.New(2, f.Shared));
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Replace(assignment, null, Holding.Owned);
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(HandBuiltModel.Block(Run(assignment)));
+
+        Assert.Contains("MistExchange.Assign<Shared>(ref Box.Slot, new Shared(2), static __e1 => { if (__e1 is not null) { __e1.Drop(); } });", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ARefStructFieldReplacementRetainsTheUnconditionalRelease()
+    {
+        var slot = new Field("Slot", f.Lease, OwnershipKind.Unrestricted, default) { DeclaringType = f.Holder };
+        var assignment = Store(slot, Ref(f.Local("next", f.Lease)));
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Replace(assignment, null, Holding.Owned);
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(HandBuiltModel.Block(Run(assignment)));
+
+        Assert.Contains("MistExchange.Assign<Lease>(ref this.Slot, next, static __e1 => { __e1.Drop(); });", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -91,7 +122,7 @@ public sealed class ReplacementLifetimeEmissionTests
         var emitted = Emitted(HandBuiltModel.Block(Run(assignment)));
 
         Assert.Contains("MistExchange.Conditional<Token?>(holder is { } __e1 ? MistExchange.Assign<Token>(ref __e1.First, new Token(2), static", emitted, StringComparison.Ordinal);
-        Assert.Contains(".Drop(); }) : default!)", emitted, StringComparison.Ordinal);
+        Assert.Contains("static __e2 => { if (__e2 is not null) { __e2.Drop(); } }) : default!)", emitted, StringComparison.Ordinal);
     }
 
     [Fact]

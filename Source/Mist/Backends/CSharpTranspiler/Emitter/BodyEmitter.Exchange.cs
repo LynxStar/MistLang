@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -51,6 +52,13 @@ internal static partial class BodyEmitter
         EmitEntering(assignment.Value, target.Type, value, diagnostics);
         var old = TemporaryName();
         var release = DropInsertion.EndChain(old, target.Type, blocking: true);
+        var slotType = TypeNameEmitter.Closed(target.Type);
+        if(TypeNameEmitter.IsReferenceKind(slotType) && !TaskResult.IsValueTask(slotType))
+        {
+            // Even a non-optional reference slot can initially hold CLR null before its first store.
+            release = $"if ({old} is not null) {{ {release} }}";
+        }
+
         var flag = owner is null ? null : LifetimeLowering.FlagOf(owner);
         var take = Operands.Unwrapped(assignment.Value) is ReplaceExpression { IsTake: true };
         var store = ExchangeLowering.Assign(slot, value.ToString(), TypeNameEmitter.Emit(target.Type), old, release, flag, take);

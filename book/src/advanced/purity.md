@@ -64,10 +64,10 @@ A **stable field** is one that cannot change once its object is constructed: a `
 
 A pure scope can change a value it created with `new` or received from a
 `Clone()` that Mist derives for the type. The rule also covers a `Clone()`
-you write yourself, once the compiler verifies that it returns a fresh
-value. The current compiler does not yet do that check, so in a pure scope
-it treats the result of a written `Clone()` as external: changing it is
-refused with `MIST0137`, and reading its changing fields with `MIST0138`.
+you write yourself for a type that is not owned. The compiler checks that
+every `return` in such a `Clone()` gives a value the body creates, such as a
+construction, and refuses any other with `MIST0543`. Once that check passes,
+a pure scope owns the result just as it owns the result of `new`.
 A pure scope can also change an owned value it takes from the caller or
 receives from an `owned` return. A constructor that gives `this` away can
 leave someone else with a reference to the new object.

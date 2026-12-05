@@ -27,13 +27,17 @@ public sealed class GuardedOwningSwitchTests
     }
 
     [Theory]
-    [InlineData("local")]
-    [InlineData("parameter")]
-    [InlineData("temporary")]
-    public void EachLaterArmsTestOrBindingReportsTheGuardedArmAsTheMove(string source)
+    [InlineData("local", "dynamic")]
+    [InlineData("parameter", "dynamic")]
+    [InlineData("temporary", "dynamic")]
+    [InlineData("local", "true")]
+    [InlineData("parameter", "true")]
+    [InlineData("temporary", "true")]
+    [InlineData("local", "compound true")]
+    public void EachLaterArmsTestOrBindingReportsTheGuardedArmAsTheMove(string source, string guard)
     {
         var value = Value(source);
-        var first = First(owned: true, guarded: true);
+        var first = First(owned: true, guarded: true, guard);
         var second = Later(u.Gauge, 20);
         var third = Later(u.F.Int32, 30);
         var switched = Switch(value, u.F.Int32, first, second, third, Arm(Any(union), Number()));
@@ -73,11 +77,12 @@ public sealed class GuardedOwningSwitchTests
     }
 
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public void AnUnguardedMoveOrAGuardedLoanDoesNotTaintLaterArms(bool owned, bool guarded)
+    [InlineData(true, false, "dynamic")]
+    [InlineData(false, true, "dynamic")]
+    [InlineData(false, true, "true")]
+    public void AnUnguardedMoveOrAGuardedLoanDoesNotTaintLaterArms(bool owned, bool guarded, string guard)
     {
-        var switched = Switch(Value("local"), u.F.Int32, First(owned, guarded), Later(u.Gauge, 20), Later(u.F.Int32, 30), Arm(Any(union), Number()));
+        var switched = Switch(Value("local"), u.F.Int32, First(owned, guarded, guard), Later(u.Gauge, 20), Later(u.F.Int32, 30), Arm(Any(union), Number()));
 
         var found = Check(switched, "local");
 
@@ -86,12 +91,14 @@ public sealed class GuardedOwningSwitchTests
     }
 
     [Theory]
-    [InlineData("local")]
-    [InlineData("parameter")]
-    [InlineData("temporary")]
-    public void ADiscardAfterAGuardedMoveDoesNotUseTheScrutinee(string source)
+    [InlineData("local", "dynamic")]
+    [InlineData("parameter", "dynamic")]
+    [InlineData("temporary", "dynamic")]
+    [InlineData("local", "true")]
+    [InlineData("temporary", "true")]
+    public void ADiscardAfterAGuardedMoveDoesNotUseTheScrutinee(string source, string guard)
     {
-        var switched = Switch(Value(source), u.F.Int32, First(owned: true, guarded: true), Arm(Any(union), Number()));
+        var switched = Switch(Value(source), u.F.Int32, First(owned: true, guarded: true, guard), Arm(Any(union), Number()));
 
         var found = Check(switched, source);
 
@@ -99,10 +106,12 @@ public sealed class GuardedOwningSwitchTests
         Assert.Empty(found.Rows);
     }
 
-    [Fact]
-    public void TheLastArmMayBeTheGuardedOwningArm()
+    [Theory]
+    [InlineData("dynamic")]
+    [InlineData("true")]
+    public void TheLastArmMayBeTheGuardedOwningArm(string guard)
     {
-        var switched = Switch(Value("local"), u.F.Int32, Later(u.F.Int32, 5), First(owned: true, guarded: true));
+        var switched = Switch(Value("local"), u.F.Int32, Later(u.F.Int32, 5), First(owned: true, guarded: true, guard));
 
         var found = Check(switched, "local");
 
@@ -110,11 +119,13 @@ public sealed class GuardedOwningSwitchTests
         Assert.Empty(found.Rows);
     }
 
-    [Fact]
-    public void ADiscardArmDoesNotPermitItsGuardToReadTheMovedScrutinee()
+    [Theory]
+    [InlineData("dynamic")]
+    [InlineData("true")]
+    public void ADiscardArmDoesNotPermitItsGuardToReadTheMovedScrutinee(string guard)
     {
         var value = (LocalReferenceExpression)Value("local");
-        var first = First(owned: true, guarded: true);
+        var first = First(owned: true, guarded: true, guard);
         var read = new LocalReferenceExpression(HandBuiltModel.Node(25), value.Local);
         var switched = Switch(value, u.F.Int32, first, Arm(Any(union), Number(), p.Is(read, Test(u.Gauge))), Arm(Any(union), Number()));
 
@@ -182,12 +193,19 @@ public sealed class GuardedOwningSwitchTests
         return UsesFragments.Ref(new LocalVariable("guard", p.Boolean));
     }
 
-    private SwitchArm First(bool owned, bool guarded)
+    private SwitchArm First(bool owned, bool guarded, string guard = "dynamic")
     {
         var name = new LocalVariable("held", u.Gauge) { Ownership = owned ? OwnershipKind.Owned : OwnershipKind.Borrowed };
         var pattern = new TypeTestPattern(HandBuiltModel.Node(11), u.Gauge, name) { MovesScrutinee = owned };
 
-        return new SwitchArm(HandBuiltModel.Node(10), pattern, guarded ? Guard() : null, Number());
+        var condition = guard switch
+        {
+            "true" => HandBuiltModel.Literal(p.Boolean, true),
+            "compound true" => p.Or(HandBuiltModel.Literal(p.Boolean, true), Guard()),
+            _ => Guard(),
+        };
+
+        return new SwitchArm(HandBuiltModel.Node(10), pattern, guarded ? condition : null, Number());
     }
 
     private SwitchArm Later(IMistType type, int offset)

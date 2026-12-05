@@ -78,6 +78,12 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
     {
         var after = entering;
         var allowed = new List<Use>();
+        var checkedState = entering;
+
+        foreach(var move in call.PossibleMoves)
+        {
+            checkedState = checkedState.Join(entering.After(move));
+        }
 
         foreach(var use in call.Uses)
         {
@@ -91,7 +97,7 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
                 dropRead?.Invoke(use);
             }
 
-            var refusal = Judge(entering, use, order) ?? Beside(entering, allowed, use);
+            var refusal = Judge(checkedState, use, order) ?? Beside(entering, allowed, use);
 
             if(refusal is null)
             {

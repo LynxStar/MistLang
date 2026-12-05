@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
@@ -96,7 +95,7 @@ internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBa
             yield break;
         }
 
-        IReadOnlyList<IMistType> children = argument switch
+        var children = argument switch
         {
             UnionType union => union.Constituents,
             ConstructedType constructed => constructed.Enclosing is { } enclosing

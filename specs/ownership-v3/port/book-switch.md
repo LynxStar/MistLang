@@ -2,26 +2,28 @@
 
 MIST-2234 starts from `c4909b835`. The [ownership requirements](../requirements.md)
 and the compiler at that revision determine what the examples show. The
-24 chapter commits end at `fff25cc012d6e076b5b2c08111bbb92375822434`.
+first 24 chapter commits end at `fff25cc012d6e076b5b2c08111bbb92375822434`.
+The review corrections span seven chapter commits from `79a27f221`
+through `2f9d4a2dbd93a9ba48918cf5ef9fa49c94ee7c2b`.
 
 ## Chapter changes
 
 | Chapter | Mist examples | Prose |
 | --- | --- | --- |
-| Ownership | Rewrote `auto-derived-clone`, `cooperation-contract`, `derived-subclass-clone`, `field-provenance`, `field-type-restriction`, `iclonable`, `move-semantics`, `owned-binding`, `owned-type-full-access`, `owned`, `ownership-inference`, `this-tier-inference`, `value-types` and `with-annotation`. The change to the `Pair` declaration in `owned` also fixes the `borrowed`, `frozen` and `readonly-ref` examples that compile with it. Added `exchange-operators` and `type-patterns`. Replaced `unrestricted` with `shared-references`. Removed seven files listed below. | Introduces owned types and ordinary shared references, parameter loans, field assignment, exchange, moving and lending patterns, method access, local ownership, and cloning. Describes the restrictions at the .NET and async boundaries. |
-| Drop Semantics | Rewrote `drop-elision` and `path-sensitive-drop` with explicit owned parameters and returns. | Explains who releases an owned value after a move, an exchange, a pattern or a context installation. |
-| Nested Scoping | Rewrote `ownership-scopes` with an owned resource and a frozen local. | Explains when the loan ends and when the resource can change again. |
+| Ownership | Rewrote `auto-derived-clone`, `cooperation-contract`, `derived-subclass-clone`, `field-provenance`, `field-type-restriction`, `iclonable`, `move-semantics`, `owned-binding`, `owned-type-full-access`, `owned`, `ownership-inference`, `this-tier-inference`, `value-types` and `with-annotation`. The change to the `Pair` declaration in `owned` also fixes the `borrowed`, `frozen` and `readonly-ref` examples that compile with it. Added `exchange-operators` and `type-patterns`. Replaced `unrestricted` with `shared-references`. Removed seven files listed below. | Introduces owned types and shared references, loans, exchange, type patterns, method access, local ownership, and cloning. Names `s.Current` in the field assignment example and notes the limits of struct borrows and temporary patterns. Describes the restrictions at the .NET and async boundaries. |
+| Drop Semantics | Rewrote `drop-elision` and `path-sensitive-drop` with explicit owned parameters and returns. | Explains who releases an owned value after a move, an exchange, a pattern or a context installation. Distinguishes explicit drops, ordinary scope cleanup and cleanup under `with`, including for union members. |
+| Nested Scoping | Rewrote `ownership-scopes` with an owned resource and a frozen local. | Explains when the loan ends and when the resource can change again. Clarifies which locals get automatic cleanup at ordinary scope exit. |
 | Purity | Rewrote `owned-and-frozen`, `accessor-promises` and `promises-on-types`. | Explains why a pure function may change an ordinary object it made, and how it can read a changing owned type through a frozen loan. |
 | Readonly Contexts | Rewrote `frozen-parameter` and `lent-frozen` to use owned classes. | Explains what the frozen loan guarantees for its duration and when the owner regains access. |
-| Ref Parameters | Rewrote `borrowed` and `readonly-ref` to use owned classes. Added `slot-borrow`. | Explains object borrows, slot borrows, ordinary ref aliases and the rules for borrowing a copyable field. |
+| Ref Parameters | Rewrote `borrowed` and `readonly-ref` to use owned classes. Added `slot-borrow`. | Explains object and slot borrows, the C# `ref readonly` and `in` shown in the tab, and bare `ref` for ordinary types and copyable values, including eligible fields. |
 | Structured Context | Added `owned-context`, completed `type-keyed` and removed `compile-time-verification`, a fragment with a missing context. | Replaces the old permissions to replace a value during installation. Explains loans to readers, restoration and cleanup, and describes the missing-context error in prose. |
-| Structured Concurrency | Completed `no-orphans` as a task-return example. | Explains task fields in relevant types, ownership loans that last until an await, and why a task cannot produce an owned result for multiple awaits. |
-| Substructural Field Discipline | Rewrote `compatibility-matrix`, `constraint-satisfaction`, `drop-guarantee-reasoning` and `generic-constraints`. | Puts the rules for owned fields alongside the drop rules. Shows why a linear argument can fill an affine constraint and cannot fill a relevant constraint. |
+| Structured Concurrency | Completed `no-orphans` as a task-return example. | Covers relevant fields in the opening summary and explicitly typed task capture in the sync comparison. Explains ownership loans that last until an await and why a task cannot produce an owned result for multiple awaits. |
+| Substructural Field Discipline | Rewrote `compatibility-matrix`, `constraint-satisfaction`, `drop-guarantee-reasoning` and `generic-constraints`. Added a linear box using `where T : owned` to `generic-constraints` and regenerated its C# tab. | Puts the rules for owned fields alongside the drop rules and compares the types each generic constraint accepts. |
 | Introduction | Rewrote `ticket-desk` to track seats with a string and a count. | Explains what a linear desk can keep in its fields. |
 | Results | Added `owned-payload`. | Replaces ownership claims about Result payloads with an owned union example that releases a linear ticket. |
 | Newtypes | Rewrote `clonable-classes` and `self-typed-field` with fresh ordinary clone results. | Explains what each ordinary cast copies. |
 | Readonly | The existing readonly examples introduce no new snippet files. | Clarifies the required owned type for `readonly owned` and the difference between a fixed shared reference and frozen data. |
-| First-Class Functions | The existing capture example still applies. | Updates the capture rules for shared references, ownership loans and owned values. |
+| First-Class Functions | The existing capture example still applies. | Updates the capture rules for shared references, ownership loans and owned values. Explains that a `readonly ref` alias of a function variable grants no ownership. |
 | Namespaces | Completed `global-usings` and `same-namespace` with project sidecars and support sources. | Shows the emitted tab beside each example. |
 | Variables | Completed `scoping` with a declared condition. | Shows the emitted tab beside the scoping example. |
 | Unknown Type | Completed `chained-checks` with a callable example. | Shows the emitted tab for the chained type tests. |
@@ -54,18 +56,85 @@ exception.
 
 ## Where the compiler and the requirements disagree
 
-No disagreement was found in the chapter examples and runtime probes checked here.
-The first draft of the task return example hit `MIST0297` because a synchronous
-`var` initializer gets the already awaited result. Giving the local its
-explicit `Task<int>` type makes it hold the task as described in the same
-chapter.
+Both programs below compile and exit successfully on the switched compiler.
+Their stdout differs from the requirements. The corresponding Ownership
+sections state the expected behavior and point out the current limitation.
+
+### Borrowing an owned struct shares its owned field
+
+Ownership v3 Requirement 7.1 says of a borrowed struct that “it passes a
+copy, which is a clone.” The copy should own a separate `Part`, so the
+program should print `1`. It prints `2`. The generated C# passes a struct
+copy into `Change`, with the same `Part` in both copies.
+
+```mist
+using Standard;
+
+public owned class Part
+{
+    public int Value;
+    public Part(int value) { this.Value = value; }
+}
+
+public owned struct Kit
+{
+    public Part Inner;
+    public Kit(owned Part inner) { this.Inner = inner; }
+}
+
+public class Program
+{
+    public static void Change(borrowed Kit kit) { kit.Inner.Value = 2; }
+
+    public static void Main()
+    {
+        var original = new Kit(new Part(1));
+        Change(original);
+        Console.WriteLine(original.Inner.Value);
+    }
+}
+```
+
+### A temporary linear union loses its drop after a type match
+
+Ownership v3 Requirement 10.2 says that for a temporary owned value “the
+pattern variable SHALL be its owner.” Requirement 21.8 says that when a
+scope exits, “what it declared ends in reverse order of declaration.”
+Requirement 19.1 includes “the end of a scope, for a linear or relevant
+member” in the drop rules for unions. The match below should print `1`
+followed by `released` when `t` goes out of scope. It prints only `1`.
+
+```mist
+using Standard;
+
+public linear class Ticket
+{
+    public int Seat;
+    public Ticket(int seat) { this.Seat = seat; }
+    public void Drop() { Console.WriteLine("released"); }
+}
+
+public class Program
+{
+    public static owned Ticket | string Get() { return new Ticket(1); }
+
+    public static void Main()
+    {
+        if (Get() is Ticket t) { Console.WriteLine(t.Seat); }
+    }
+}
+```
+
+The rework session reproduced these cases with the Mist CLI. The projects
+and logs are in `TestResults/book-rework/probes/borrowed-composite` and
+`TestResults/book-rework/probes/temporary-pattern-drop`.
 
 ## Verification
 
-The starting revision and the book checkpoint both passed the same filtered
+The starting revision and all book checkpoints passed the same filtered
 test run. This covers 44 SnippetEmitter cases, five catalog cases and two
 text-freeze cases. The existing tests use Tier 1 for decisions, Tier 2 for
-output-kind inference and Tier 3 for file and tool behavior. Both builds
+output-kind inference and Tier 3 for file and tool behavior. All builds
 reported zero warnings and zero errors.
 
 ```sh
@@ -75,6 +144,8 @@ reported zero warnings and zero errors.
 
 - Starting ledger. `TestResults/ledger/20261204-190509`. 51 passed, none failed.
 - Book checkpoint ledger. `TestResults/ledger/20261204-193311`. 51 passed, none failed.
+- Rework starting ledger at `79a27f221`. `TestResults/ledger/20261204-194414`. 51 passed, none failed.
+- Rework final ledger at `2f9d4a2db`. `TestResults/ledger/20261204-194729`. 51 passed, none failed.
 
 ### Regeneration by chapter
 
@@ -166,6 +237,21 @@ compiled 437 examples in those folders with zero failures.
 A tab marked updated was generated by the recorded command and committed
 from that output.
 
+The rework changed only `generic-constraints.mist` and its tab under
+`book/snippets/`. Running the command above for
+`book/snippets/advanced/substructural-field-discipline` produced
+**1 updated / 3 unchanged / 0 failed**. A second pass produced
+**0 updated / 4 unchanged / 0 failed**. The logs are
+`TestResults/book-rework/substructural-field-discipline.log` and
+`TestResults/book-rework/substructural-field-discipline-match.log`.
+
+The other 433 pairs in 58 folders reuse passing results in the table.
+The snippet inputs and the compiler and tool trees match `79a27f221`
+for that scope. Review also independently regenerated 148 of those pairs
+across 19 folders with no differences. The review's per-folder counts
+are in `TestResults/book-review/sweep.tsv` in session
+`259c362c-9b17-40fa-a8f8-d93ea19de878`.
+
 ### Starting snippet failures
 
 - `advanced/drop-semantics` — `drop-elision.mist`, `path-sensitive-drop.mist`.
@@ -215,6 +301,17 @@ for line. The static check resolved 863 include targets and counted
 437 standalone examples with nonempty tabs and five support files compiled
 with their parents. See `TestResults/book-switch/output-check.txt` and
 `TestResults/book-switch/book-check.txt`.
+
+In rework, seven CLI probes exited 0 under a 120-second process-group
+limit. The affine probe printed one `released` from the explicit drop.
+The typed task capture and the copyable field passed by `ref` each
+printed `42`. The function variable's `readonly ref` alias printed `2`.
+The revised generic example printed `Boxed resource created`,
+`OwnedBox<T>.Drop()`, `LinearBox<T>.Drop()` and `FileHandle(42).Drop()`
+in that order. The other two probes are documented above. See the command
+and output in each `runtime.log` under `TestResults/book-rework/probes/`.
+The rework include audit resolved all 863 targets again. Its output is
+in `TestResults/book-rework/book-check.log`.
 
 ```sh
 git grep -niE 'partial[ -]mov|binding-level ownership|jagged ownership|cooperation contract|non[- ]owned types appear readonly|MIST_OWN_THIS_TIER_INSUFFICIENT|unrestricted' -- book/src ':!book/src/reference/diagnostics.md'

@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -11,7 +12,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// <see cref="ContextCalls"/> supplies call obligations and <see cref="ContextKeys"/> defines key identity.
 /// An unnameable type cannot key a clause; the binder reports other untyped expressions.
 /// </summary>
-internal sealed class ContextAnalyzer : IProgramAnalyzer
+internal sealed partial class ContextAnalyzer : IProgramAnalyzer
 {
     public string Id => "structured-context-checking";
 
@@ -44,6 +45,9 @@ internal sealed class ContextAnalyzer : IProgramAnalyzer
 
     private static void JudgeDeclarations(AnalysisContext context)
     {
+        var signatures = new Lazy<Signatures>(() => OwnershipResults.Of(context).Signatures);
+        var judgedFills = new HashSet<object>(ReferenceEqualityComparer.Instance);
+
         foreach(var type in context.Types.OfType<MemberType>())
         {
             foreach(var method in type.EnumerateDelegates())
@@ -54,6 +58,11 @@ internal sealed class ContextAnalyzer : IProgramAnalyzer
             if(type is ConcreteType concrete)
             {
                 JudgeContract(context, concrete);
+
+                foreach(var finding in NativeFillFindings(concrete, context.Model.TypeInterner, signatures, judgedFills))
+                {
+                    context.Report(finding.Descriptor, finding.At, finding.About, finding.Args);
+                }
             }
         }
 
@@ -107,6 +116,14 @@ internal sealed class ContextAnalyzer : IProgramAnalyzer
 
             case CompoundAssignmentExpression { Target: LocalReferenceExpression { Local.IsContextBound: true } target } compound:
                 context.Report(ProgramAnalysisDiagnostics.ContextVariableNotReassignable, compound.Node, [target], new NameValue(target.Local.Name), new NameValue(""));
+                break;
+
+            case SwapExpression or ReplaceExpression:
+                foreach(var bound in Exchanges.Written(node).OfType<LocalReferenceExpression>().Where(written => written.Local.IsContextBound))
+                {
+                    context.Report(ProgramAnalysisDiagnostics.ContextVariableNotReassignable, bound.Node, [bound], new NameValue(bound.Local.Name), new NameValue(""));
+                }
+
                 break;
 
             case LocalDeclarationStatement { Local: { IsRef: true, IsReadonly: false } alias, Initializer: LocalReferenceExpression { Local.IsContextBound: true } aliased }:

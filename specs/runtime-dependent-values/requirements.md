@@ -495,6 +495,16 @@ Revised on 2026-11-21 to follow Requirement 1 under the owner's direction; ruled
 6. A cast is not a test. `(Ring<n>)value` reaches only a type the value is
    proven to be under Requirement 2, as a cast does today, and nothing is
    checked when the program runs.
+7. A slot in a test MAY hold `unknown`, which admits every value the slot
+   holds. `thing is Ring<unknown>` SHALL pass for an object of any closing of
+   `Ring`, and `thing is P<unknown, 3>` for one whose second slot carries 3. A
+   value with no nominal relation to the declaration, such as a string, SHALL
+   fail it, whether the declaration is a class, a struct or an abstract.
+   Neither the test nor a read through the binding it introduces SHALL be
+   refused because of what else the program declares, such as overloads that
+   differ only in a slot. Ruled
+   2026-12-05: "`o is R<unknown>` should be a valid question. It's not a
+   comptime error but it should return false", of an `o` holding a string.
 
 Example.
 

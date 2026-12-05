@@ -693,10 +693,9 @@ is value-routed when any of these holds, to a fixed point:
   argument;
 - a value-routed parameter is forwarded into it;
 - a closing of its declaration that holds `unknown`, in this slot or another,
-  is read through for a slot, tested against (`is`, a switch arm, `as`), or
-  named by a creation or a type value, since the carrier route spells that
-  closing `dynamic`, which none of these can use (decided 2026-12-05,
-  MIST-1688);
+  is named by a creation or a type value, since the carrier route spells that
+  closing `dynamic`, which neither can use (decided 2026-12-05, MIST-1688; a
+  test and a read no longer route, below);
 - its slot is inferred from an `unknown` slot;
 - its domain is of the fourth kind;
 - another dependent parameter of its declaration is value-routed.
@@ -706,15 +705,25 @@ the slot and the CLR object holds the value.
 
 Every other dependent parameter is carrier-routed and emitted as stages 1 to
 4 emit it. A closing that holds `unknown` and is only passed, stored or
-returned leaves its declaration there, still spelled `dynamic`. The third
-rule changes the C# of a program that tests against, creates, names or reads
-a slot through a closing holding `unknown`: the carrier route emitted
-`x is dynamic` for the test, true of every value that is not null, and
-Roslyn refused the others. A declaration it routes meets the value route's
-shortfalls (*Where the C# backend falls short*), so a program that also
-reaches one of them is now refused where it compiled. Overloads `Name(R<3>)`
-and `Name(R<4>)` beside `o is R<unknown>` are refused with MIST0497. The
-`AllFeaturesV2` baseline holds no such closing, and its C# is unchanged.
+returned leaves its declaration there, still spelled `dynamic`.
+
+**A test against a closing holding `unknown`** (`is`, a switch arm, `as`),
+and a read through one, route nothing (Requirement 9.7, ruled 2026-12-05).
+The carrier route emitted `x is dynamic` for the test, true of every value
+that is not null; routing the declaration by value answered it but met the
+value route's shortfalls, so overloads `Name(R<3>)` and `Name(R<4>)` beside
+`o is R<unknown>` were refused with MIST0497. Instead every carrier type of
+the declaration shares a nominal base, the first piece of *A type for every
+literal closing*'s `Ring__Any`: an abstract class for a class, an interface
+for a struct, which has no base class, and for an abstract, which is one
+already. The base answers a getter for each dependent parameter. The test is
+a test against the base, and the slots that hold a literal or a refinement
+are checked through the getters, so `o is P<unknown, 3>` is
+`o is P__Any p && p.__B == 3`. The binding it introduces, and any place typed
+with the closing, read slots through the getters and reach members through
+the base. A value with no nominal relation to the declaration fails the test.
+A declaration value-routed for another reason already has one C# type, which
+the test uses. The `AllFeaturesV2` baseline holds no such closing.
 
 ### The value route
 

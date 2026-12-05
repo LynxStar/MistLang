@@ -547,7 +547,7 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic AssignmentValueUsed = new(
         DiagnosticNumber.Mint("MIST0625"),
         Title: "Restricted assignment result used",
-        Template: "Cannot use the result of this assignment of type '{type}': it is or contains an owned, linear, affine or relevant value.",
+        Template: "Cannot use the result of this assignment of type '{type}': it is or contains an owned, linear or affine value.",
         Description: "An assignment stores its value in the destination and gives no ownership to the surrounding expression. Use the assignment as a statement, then name the destination in a separate expression.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,

@@ -20,7 +20,7 @@ public sealed class RestrictedValueTypesTests
     [InlineData("engine", true)]
     [InlineData("token", true)]
     [InlineData("affine", true)]
-    [InlineData("relevant-class", true)]
+    [InlineData("relevant-class", false)]
     [InlineData("mist-argument", true)]
     [InlineData("mist-struct-argument", true)]
     [InlineData("standard-argument", true)]
@@ -41,11 +41,12 @@ public sealed class RestrictedValueTypesTests
     [InlineData("explicit-backing-field", true)]
     [InlineData("anonymous-field", true)]
     [InlineData("owned-parameter", true)]
-    [InlineData("relevant-parameter", true)]
+    [InlineData("linear-parameter", true)]
+    [InlineData("relevant-parameter", false)]
     [InlineData("owned-type-bound", true)]
     [InlineData("copyable-owned-type-bound", true)]
     [InlineData("transitive-owned-type-bound", true)]
-    [InlineData("relevant-type-bound", true)]
+    [InlineData("relevant-type-bound", false)]
     [InlineData("nested-field", true)]
     [InlineData("nested-argument", true)]
     [InlineData("int", false)]
@@ -58,9 +59,13 @@ public sealed class RestrictedValueTypesTests
     [InlineData("copyable-owned-class", false)]
     [InlineData("static-field", false)]
     [InlineData("computed-property", false)]
+    [InlineData("task", false)]
+    [InlineData("task-list-field", false)]
+    [InlineData("task-function", false)]
     public void FollowsTheTypesThatCanRestrictAnAssignmentResult(string shape, bool expected)
     {
-        var restricted = shapes.Of("relevant-class");
+        var restricted = shapes.Token;
+        var task = new ConstructedType(new ClassType("Task<>", "Standard", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public with { Discipline = SubstructuralDiscipline.Relevant } }, [shapes.Int32]);
         var copyableOwned = Class("Stamp", new MemberModifiers { IsOwned = true, IsReadonly = true });
         var type = shape switch
         {
@@ -86,7 +91,7 @@ public sealed class RestrictedValueTypesTests
             "owned-type-bound" => BoundedBy(shapes.Engine),
             "copyable-owned-type-bound" => BoundedBy(copyableOwned),
             "transitive-owned-type-bound" => BoundedBy(BoundedBy(copyableOwned)),
-            "relevant-type-bound" => BoundedBy(restricted),
+            "relevant-type-bound" => BoundedBy(shapes.Of("relevant-class")),
             "ordinary-type-bound" => BoundedBy(shapes.Counter),
             "copyable-owned-class" => copyableOwned,
             "nested-field" => WithField(Class("Holder", default), new FunctionType([], shapes.ArrayOf(new UnionType([shapes.Void, restricted])))),
@@ -94,6 +99,9 @@ public sealed class RestrictedValueTypesTests
             "ordinary-dictionary" => Dictionary(shapes.Text, shapes.Int32),
             "static-field" => WithField(Class("Holder", default), restricted, isStatic: true),
             "computed-property" => WithProperty(restricted, automatic: false),
+            "task" => task,
+            "task-function" => new FunctionType([], task),
+            "task-list-field" => WithField(Class("Batch", default), shapes.ListOf(task)),
             _ => shapes.Of(shape),
         };
 
@@ -111,7 +119,7 @@ public sealed class RestrictedValueTypesTests
         var data = DeclarationFragments.Parameter(packet, packet.Scope, "T");
         var nested = new ConstructedType(packet, [grows ? shapes.ArrayOf(data) : data]);
         _ = WithField(packet, nested, name: "Next");
-        _ = WithField(packet, hasRestrictedField ? shapes.Of("relevant-class") : data);
+        _ = WithField(packet, hasRestrictedField ? shapes.Token : data);
         var closed = new ConstructedType(packet, [shapes.ArrayOf(shapes.Int32)]);
 
         Assert.Equal(hasRestrictedField, RestrictedValueTypes.Contains(closed, shapes.Clones));

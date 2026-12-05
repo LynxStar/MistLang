@@ -75,7 +75,6 @@ public sealed class UsesTableAssignmentValueTests
     [Theory]
     [InlineData(SubstructuralDiscipline.Linear)]
     [InlineData(SubstructuralDiscipline.Affine)]
-    [InlineData(SubstructuralDiscipline.Relevant)]
     public void AUsedResultContainingADisciplinedElementIsRefused(SubstructuralDiscipline discipline)
     {
         var element = Class("Token", new MemberModifiers { Discipline = discipline });
@@ -91,10 +90,22 @@ public sealed class UsesTableAssignmentValueTests
     [InlineData("plain")]
     [InlineData("compound")]
     [InlineData("deconstructing")]
+    public void AUsedRelevantResultIsAdmitted(string kind)
+    {
+        var task = Class("Task<>", new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant });
+        var assignment = Assignment(kind, new ConstructedType(task, [f.Int32]));
+
+        Assert.Empty(Refusals(assignment, View(assignment, new ReturnStatement(assignment, assignment.Type))));
+    }
+
+    [Theory]
+    [InlineData("plain")]
+    [InlineData("compound")]
+    [InlineData("deconstructing")]
     public void AUsedResultWithAnUnusedDisciplinedTypeArgumentIsRefused(string kind)
     {
         var marker = Class("Marker<>", default);
-        var ticket = Class("Ticket", new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant });
+        var ticket = Class("Ticket", new MemberModifiers { Discipline = SubstructuralDiscipline.Linear });
         var assignment = Assignment(kind, new ConstructedType(marker, [ticket]));
         var taker = new ReturnStatement(assignment, assignment.Type);
         var refusal = Assert.Single(Refusals(assignment, View(assignment, taker)));

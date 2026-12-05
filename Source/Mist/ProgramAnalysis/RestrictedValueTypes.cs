@@ -42,7 +42,7 @@ internal static class RestrictedValueTypes
 
         bool isRestricted(IMistType candidate)
         {
-            return OwnedTypes.DisciplineOf(candidate) != SubstructuralDiscipline.None || OwnedTypes.IsOwnedValue(candidate, clones);
+            return OwnedTypes.DisciplineOf(candidate) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine || OwnedTypes.IsOwnedValue(candidate, clones);
         }
 
         bool isRestrictedBound(IMistType bound)
@@ -50,7 +50,7 @@ internal static class RestrictedValueTypes
             var type = OwnedTypes.Unwrapped(bound);
             return type is TypeParameter
                 ? visit(type)
-                : OwnedTypes.IsOwnedType(type, clones) || OwnedTypes.DisciplineOf(type) != SubstructuralDiscipline.None;
+                : OwnedTypes.IsOwnedType(type, clones) || OwnedTypes.DisciplineOf(type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine;
         }
 
         bool expand(IMistType definition, ConstructedType? closing)

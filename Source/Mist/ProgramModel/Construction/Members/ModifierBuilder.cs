@@ -135,6 +135,12 @@ internal static class ModifierBuilder
             return modifiers;
         }
 
+        if(type is ClassType && node is MethodDeclarationNode && modifiers.IsRef
+            && Wrote<ReadonlyModifierModifierNode>(node.Modifiers))
+        {
+            modifiers = modifiers with { IsReadonly = false, ReturnsReadonlyRef = true };
+        }
+
         if(type.Modifiers.IsPure && node is not FieldDeclarationNode)
         {
             if(modifiers.IsLocal && !modifiers.IsPure)

@@ -351,14 +351,14 @@ internal static partial class BodyEmitter
 
     internal static bool SwitchOwns(SwitchExpression choice)
     {
-        return choice.Arms.Any(arm => LifetimeLowering.Active.Bound(arm).Count > 0);
+        return LifetimeLowering.Active.HoldsScrutinee(choice) || choice.Arms.Any(arm => LifetimeLowering.Active.Bound(arm).Count > 0);
     }
 
     internal static void EmitOwningSwitch(SwitchExpression choice, Action<SwitchArm> result, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var plan = LifetimeLowering.Active;
         var held = new List<(string? Flag, string Release)>();
-        if(choice.Arms.SelectMany(plan.Bound).Any(handoff => handoff.Temporary && ReferenceEquals(handoff.Site.Scrutinee, choice.Scrutinee)))
+        if(plan.HoldsScrutinee(choice) || choice.Arms.SelectMany(plan.Bound).Any(handoff => handoff.Temporary && ReferenceEquals(handoff.Site.Scrutinee, choice.Scrutinee)))
         {
             HoldScrutinee(choice.Scrutinee, held, writer);
         }

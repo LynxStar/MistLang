@@ -85,7 +85,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
 
     public bool NeedsFlag(object owner)
     {
-        return ReleaseOf(owner) is LifetimeRelease.Guarded
+        return replacementFlags.Contains(owner) || ReleaseOf(owner) is LifetimeRelease.Guarded
             || scoped.Values.Any(scope => ReferenceEquals(scope.Owner, owner)
                 && (scope.Holding == (Holding.Owned | Holding.Unowned) || (changing.Contains(owner) && owed.Contains(owner))));
     }

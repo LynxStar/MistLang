@@ -6,6 +6,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -91,10 +92,19 @@ internal static partial class BodyEmitter
             using var names = LocalNames.Enter(body, method.ParametersList.Select(parameter => parameter.Name)
                 .Concat(method.ContextBindingsList.Select(binding => binding.Identifier))
                 .Concat(additionalParameterNames ?? []));
-            var holder = owner is ConcreteType concrete && concrete.MethodsList.Contains(method) ? concrete : null;
+            var holder = owner is ConcreteType concrete && (concrete.MethodsList.Contains(method)
+                || (method is Constructor constructorMember && concrete.ConstructorsList.Contains(constructorMember))) ? concrete : null;
             using var lifetimes = LifetimeLowering.Enter(body, method, holder);
             using var reach = UnitHoisting.Enter(body);
             EmitContextBindings(method, writer);
+            if(method is Constructor constructor)
+            {
+                foreach(var field in LifetimeLowering.Active.ReplacementFields)
+                {
+                    _ = LifetimeLowering.Flag(field, field.Initializer is not null || constructor.ChainKind == ConstructorChainKind.This, writer);
+                }
+            }
+
             EmitWrapped(Held(method, body, spell, holder, writer), 0, () => EmitBlock(body, writer, diagnostics), writer);
         }
         finally
@@ -1362,6 +1372,10 @@ internal static partial class BodyEmitter
 
             case ReplaceExpression replace:
                 EmitReplace(replace, writer, diagnostics);
+                break;
+
+            case AssignmentExpression assignment when LifetimeLowering.Active.Replaces(assignment, out var oldOwner):
+                EmitReplacingAssignment(assignment, oldOwner, writer, diagnostics);
                 break;
 
             case AssignmentExpression assignment:

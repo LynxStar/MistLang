@@ -18,14 +18,14 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
         var visited = new Dictionary<int, bool>();
         var storage = new ContainmentStorageProjection();
         var expanded = new Dictionary<(object Definition, string Summary), bool>();
-        IReadOnlySet<TypeParameter> inScope = new HashSet<TypeParameter>();
+        IReadOnlySet<TypeParameter> seedParameters = new HashSet<TypeParameter>();
 
         // Exhaust each source seed before the next one so transitive uses inherit the earliest source site.
         foreach(var seed in seeds.Where(use => use.Node is not null)
             .OrderBy(use => DiagnosticHelper.ResolveLocation(use.Node!).Location.Path, StringComparer.Ordinal)
             .ThenBy(use => use.Node!.Span.Start))
         {
-            inScope = ClosingDependencies.ParametersInScope(seed.BoundIn);
+            seedParameters = dependencies.ParametersInScope(seed.BoundIn);
             expanded.Clear();
             add(seed, TypeSubstitution.Empty, seed, parent: null);
 
@@ -89,6 +89,12 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
 
         void add(ClosingUse use, TypeSubstitution substitution, ClosingUse seed, Visit? parent)
         {
+            // A seed's open parameters can survive substitution, but cannot stand in for missing bindings in a different closing.
+            if(parent is not null && !dependencies.ParametersInScope(use.BoundIn).All(substitution.Bindings.ContainsKey))
+            {
+                return;
+            }
+
             var holdsStorage = parent?.HoldsStorage ?? true;
             var route = parent?.Route ?? "";
             switch(use)
@@ -118,7 +124,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                     var target = callable.Closing.Target;
                     var parameters = dependencies.CallableParameters(target);
                     if(parameters.Count > 0
-                        && parameters.All(parameter => closing.Bindings.TryGetValue(parameter, out var argument) && Settled(argument, inScope)))
+                        && parameters.All(parameter => closing.Bindings.TryGetValue(parameter, out var argument) && Settled(argument, seedParameters)))
                     {
                         pending.Push(new Visit(target, null, null, callable.Closing.Substitution, target, parameters.Select(parameter => closing.Bindings[parameter]).ToArray(),
                             closing, seed, parent, route, holdsStorage && !callable.Closing.HasAdaptedStorage));
@@ -132,7 +138,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
         {
             switch(type)
             {
-                case ConstructedType construction when Settled(construction, inScope):
+                case ConstructedType construction when Settled(construction, seedParameters):
                     var written = open is ConstructedType form && ReferenceEquals(form.Definition, construction.Definition) ? TypeSubstitution.ForReceiver(form) : null;
                     pending.Push(new Visit(construction.Definition, construction, open, written, null, [construction],
                         TypeSubstitution.ForReceiver(construction), seed, parent, route, holdsStorage));

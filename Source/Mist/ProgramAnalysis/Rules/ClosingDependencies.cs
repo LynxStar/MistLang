@@ -19,6 +19,7 @@ internal sealed class ClosingDependencies
     private readonly Dictionary<IMistType, IReadOnlyList<ClosingUse>> declarations = new(ReferenceEqualityComparer.Instance);
 
     private readonly Dictionary<Scope, IReadOnlyList<ClosingUse>> declarationsByMethod = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Scope, IReadOnlySet<TypeParameter>> scopeParameters = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Scope, IReadOnlyList<TypeParameter>> callableParameters = new(ReferenceEqualityComparer.Instance);
 
     public ClosingDependencies(IEnumerable<ClosingUse> uses)
@@ -122,9 +123,20 @@ internal sealed class ClosingDependencies
         return parameters;
     }
 
-    public static IReadOnlySet<TypeParameter> ParametersInScope(Scope? scope)
+    public IReadOnlySet<TypeParameter> ParametersInScope(Scope? scope)
     {
-        return ParametersIn(scope).ToHashSet();
+        if(scope is null)
+        {
+            return new HashSet<TypeParameter>();
+        }
+
+        if(!scopeParameters.TryGetValue(scope, out var parameters))
+        {
+            parameters = ParametersIn(scope).ToHashSet();
+            scopeParameters.Add(scope, parameters);
+        }
+
+        return parameters;
     }
 
     private static IEnumerable<TypeParameter> ParametersIn(Scope? scope)
@@ -214,11 +226,18 @@ internal sealed class ClosingDependencies
         {
             var signatures = members.BaseAbstractTypes.Cast<IMistType>()
                 .Concat(members.PropertiesList.Select(property => property.Type))
-                .Concat(members.IndexersList.SelectMany(indexer => indexer.ParametersList.Select(parameter => parameter.Type).Prepend(indexer.Type)))
-                .Concat(members.EnumerateDelegates().SelectMany(MethodTypes));
+                .Concat(members.IndexersList.SelectMany(indexer => indexer.ParametersList.Select(parameter => parameter.Type).Prepend(indexer.Type)));
             foreach(var signature in signatures)
             {
                 yield return new TypeUse(signature, at, type.Scope);
+            }
+
+            foreach(var method in members.EnumerateDelegates())
+            {
+                foreach(var signature in MethodTypes(method))
+                {
+                    yield return new TypeUse(signature, at, method.Scope);
+                }
             }
         }
 

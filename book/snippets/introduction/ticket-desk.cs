@@ -146,7 +146,8 @@ namespace Snippet
         where TRows : IConstIntegral
         where TDepth : IConstIntegral
     {
-        private System.Collections.Generic.List<string> bookings = new System.Collections.Generic.List<string>();
+        private string taken = ";";
+        private int count = 0;
         public static int Rows => ((int)TRows.Value);
         public static int Depth => ((int)TDepth.Value);
 
@@ -158,21 +159,22 @@ namespace Snippet
             {
                 return "Seat outside the venue";
             }
-            if (this.bookings.Count >= ((int)TRows.Value) * ((int)TDepth.Value))
+            if (this.count >= ((int)TRows.Value) * ((int)TDepth.Value))
             {
                 return "Sold out";
             }
-            if (this.bookings.Contains(seat))
+            if (this.taken.Contains($";{label};"))
             {
                 return "Seat already reserved";
             }
-            this.bookings.Add(seat);
+            this.taken = $"{this.taken}{label};";
+            this.count = this.count + 1;
             return $"{eventName}: guest {guest}, seat {seat}";
         }
 
         public void Drop()
         {
-            System.Console.WriteLine(System.FormattableString.Invariant($"Desk closed with {this.bookings.Count} reservations"));
+            System.Console.WriteLine(System.FormattableString.Invariant($"Desk closed with {this.count} reservations"));
         }
 
         public TicketDesk()

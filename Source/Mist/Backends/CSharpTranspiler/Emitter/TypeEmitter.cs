@@ -217,7 +217,7 @@ internal static class TypeEmitter
                 }
             }
 
-            SlotBaseEmitter.EmitAnswers(type, writer, ref anyEmitted);
+            SlotBaseEmitter.EmitAnswers(type, writer, diagnostics, ref anyEmitted);
 
             // Named before any constructor is emitted, because a constructor's chain call has to
             // name an initializer that is only emitted further down.
@@ -432,7 +432,7 @@ internal static class TypeEmitter
             AccessorHolder.WritePending(home: null, writer);
         }
 
-        SlotBaseEmitter.EmitDeclaration(type, accessibility, writer);
+        SlotBaseEmitter.EmitDeclaration(type, accessibility, writer, diagnostics);
     }
 
     public static IDisposable? Substituting(IReadOnlyList<ConstructedType>? path)

@@ -14,8 +14,8 @@ namespace Mist.Tests.Backend;
 /// <summary>
 /// Which closings <see cref="SlotBases"/> answers through a declaration's nominal base, when the base needs its
 /// getters, when a test counts an abstract's fitting closings and which types answer that count, whose
-/// binding is a copy, and which fields the base answers by reference (runtime-dependent-values design, <em>Two routes</em>, Requirements 9.7 and 11.6), over
-/// hand-built declarations.
+/// binding is a copy or held as an object, and how a member reached through the base is routed and named
+/// (runtime-dependent-values design, <em>Two routes</em>, Requirements 9.7 and 11.6), over hand-built declarations.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class SlotBaseDecisionTests
@@ -160,56 +160,114 @@ public sealed class SlotBaseDecisionTests
     }
 
     [Fact]
-    public void OnlyAnOwnWritableInstanceFieldWhoseTypeNamesNoDependentSlotIsLentThroughTheBase()
+    public void AMemberTheDeclarationOwnsIsForwardedAndOneInheritedFromATypeTheClosingFixesIsReachedThere()
+    {
+        var parent = HandBuiltModel.Class("Parent");
+        var generic = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Gen<>"), "M", slots.Int);
+        var unknown = slots.Closed(tag, UnknownType.Instance);
+        var own = Field("Id", slots.Int, tag);
+        var inherited = Field("Count", slots.Int, parent);
+        var throughSlot = Field("Kept", slots.Int, generic);
+
+        Assert.Null(BaseMembers.Owner(new Reach(own, unknown, [])));
+        Assert.Equal(parent.FullyQualifiedName, BaseMembers.Owner(new Reach(inherited, unknown, [new ConstructedType(parent, [])]))?.FullyQualifiedName);
+        Assert.Same(parent, BaseMembers.Owner(new Reach(inherited, unknown, null)));
+        Assert.Null(BaseMembers.Owner(new Reach(throughSlot, unknown, [slots.Closed(generic, tag.TypeParametersList[0])])));
+        Assert.NotNull(BaseMembers.Owner(new Reach(throughSlot, unknown, [slots.Closed(generic, slots.Literal(2))])));
+        Assert.Null(BaseMembers.Owner(new Reach(throughSlot, unknown, null)));
+    }
+
+    [Fact]
+    public void AFieldWhoseTypeNamesADependentSlotIsSlottedAndAReadonlyOneIsNotWritable()
     {
         var readonlyTag = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Fixed<>"), "N", slots.Int);
         readonlyTag.Modifiers = new MemberModifiers { IsReadonly = true };
+        var slot = tag.TypeParametersList[0];
 
-        Assert.True(SlotBases.Lendable(tag, Field("Id", slots.Int, tag)));
-        Assert.True(SlotBases.Lendable(pair, Field("Id", slots.Int, pair)));
-        Assert.False(SlotBases.Lendable(tag, Field("Shared", slots.Int, tag, new MemberModifiers { IsStatic = true })));
-        Assert.False(SlotBases.Lendable(tag, Field("Kept", slots.Int, tag, new MemberModifiers { IsReadonly = true })));
-        Assert.False(SlotBases.Lendable(tag, Field("Slot", tag.TypeParametersList[0], tag)));
-        Assert.False(SlotBases.Lendable(tag, Field("Elsewhere", slots.Int, pair)));
-        Assert.False(SlotBases.Lendable(readonlyTag, Field("Id", slots.Int, readonlyTag)));
+        Assert.False(BaseMembers.IsSlotted(tag, slots.Int, []));
+        Assert.True(BaseMembers.IsSlotted(tag, slots.Closed(tag, slot), []));
+        Assert.False(BaseMembers.IsSlotted(ring, ring.TypeParametersList[0], []));
+        Assert.True(BaseMembers.IsWritable(Field("Id", slots.Int, tag)));
+        Assert.False(BaseMembers.IsWritable(Field("Kept", slots.Int, tag, new MemberModifiers { IsReadonly = true })));
+        Assert.False(BaseMembers.IsWritable(Field("Id", slots.Int, readonlyTag)));
     }
 
     [Fact]
-    public void AFieldIsLentThroughTheBaseOnlyWhereItWasReachedAndItsReceiversClosingIsAnswered()
+    public void EachForwardedMemberIsNamedForItsKindAndAnOverloadForItsPlace()
     {
         var id = Field("Id", slots.Int, tag);
-        var other = Field("Other", slots.Int, tag);
-        tag.FieldsList.AddRange([id, other]);
-        var unknown = slots.Closed(tag, UnknownType.Instance);
-        using(SlotBases.Enter([tag], [], located: [id]))
+        var held = Field("Held", slots.Closed(tag, tag.TypeParametersList[0]), tag);
+        var count = new Property("Count", slots.Int, new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = tag };
+        var get = Method("Get");
+        var putInt = Method("Put", new Parameter("x", slots.Int));
+        var putText = Method("Put", new Parameter("x", slots.Refinements.Bool));
+        var forwarded = new Dictionary<MemberType, IReadOnlyList<Forwarded>>(ReferenceEqualityComparer.Instance)
         {
-            Assert.Same(id, SlotBases.Locates(Reached(unknown, id)));
-            Assert.Null(SlotBases.Locates(Reached(unknown, other)));
-            Assert.Null(SlotBases.Locates(Reached(slots.Closed(tag, slots.Literal(3)), id)));
-            Assert.Equal([id], SlotBases.Located(tag));
+            [tag] = [new Forwarded(id, null), new Forwarded(held, null), new Forwarded(count, null), new Forwarded(get, null), new Forwarded(putInt, null), new Forwarded(putText, null)],
+        };
+
+        using(SlotBases.Enter([tag], [], forwarded: forwarded))
+        {
+            Assert.Equal(6, SlotBases.Forwards(tag).Count);
+            Assert.Equal("__Ref_Id", SlotBases.Forwarder(tag, id));
+            Assert.Equal("__Field_Held", SlotBases.Forwarder(tag, held));
+            Assert.Equal("__Prop_Count", SlotBases.Forwarder(tag, count));
+            Assert.Equal("__Call_Get", SlotBases.Forwarder(tag, get));
+            Assert.Equal("__Call_Put_4", SlotBases.Forwarder(tag, putInt));
+            Assert.Equal("__Call_Put_5", SlotBases.Forwarder(tag, putText));
         }
 
-        using(SlotBases.Enter([], [], located: [id]))
+        using(SlotBases.Enter([], [], forwarded: forwarded))
         {
-            Assert.Null(SlotBases.Locates(Reached(unknown, id)));
-            Assert.Empty(SlotBases.Located(tag));
+            Assert.Empty(SlotBases.Forwards(tag));
         }
     }
 
     [Fact]
-    public void EveryTestBindingIsBoundAndACopiedOneIsToo()
+    public void ACallAFieldAPropertyAMethodGroupAndAnIndexReachedThroughAClosingOfUnknownNameTheirMember()
+    {
+        var unknown = slots.Closed(tag, UnknownType.Instance);
+        var id = Field("Id", slots.Int, tag);
+        var get = Method("Get");
+        var count = new Property("Count", slots.Int, new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = tag };
+        var indexer = new Indexer(slots.Int, [new Parameter("i", slots.Int)], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = tag };
+        var t = HandBuiltRefinements.Local(unknown, "t");
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), t, "Get", slots.Int), [], slots.Int, get, []);
+        var property = new MemberAccessExpression(HandBuiltModel.Node(), t, "Count", slots.Int, member: new PropertyResult(count, tag, []));
+        var group = new FunctionReferenceExpression(HandBuiltModel.Node(), t, get, new FunctionType([], slots.Int));
+        var index = new IndexExpression(HandBuiltModel.Node(), t, HandBuiltModel.Literal(slots.Int, 1), slots.Int) { Indexer = indexer };
+
+        Assert.Same(get, BaseMembers.Of(call)!.Member);
+        Assert.Same(id, BaseMembers.Of(Reached(unknown, id))!.Member);
+        Assert.Same(count, BaseMembers.Of(property)!.Member);
+        Assert.Same(get, BaseMembers.Of(group)!.Member);
+        Assert.Same(indexer, BaseMembers.Of(index)!.Member);
+        Assert.Equal(unknown.FullyQualifiedName, BaseMembers.Of(call)!.Closing.FullyQualifiedName);
+        Assert.Null(BaseMembers.Of(Reached(slots.Closed(tag, slots.Literal(3)), id)));
+        Assert.Null(BaseMembers.Of(Reached(unknown, Field("Shared", slots.Int, tag, new MemberModifiers { IsStatic = true }))));
+    }
+
+    [Fact]
+    public void EveryTestBindingIsBoundAndOneLentWholeIsHeldAsAnObject()
     {
         var r = new LocalVariable("r", slots.Closed(pair, UnknownType.Instance, UnknownType.Instance));
         var t = new LocalVariable("t", slots.Closed(tag, UnknownType.Instance));
         var declared = new LocalVariable("d", slots.Closed(tag, UnknownType.Instance));
 
-        using(SlotBases.Enter([pair, tag], [], copied: [t], bound: [r]))
+        using(SlotBases.Enter([pair, tag], [], copied: [t], bound: [r], held: [t]))
         {
             Assert.True(SlotBases.Binds(r));
             Assert.True(SlotBases.Binds(t));
             Assert.False(SlotBases.Binds(declared));
             Assert.False(SlotBases.Copies(r));
+            Assert.True(SlotBases.Holds(t));
+            Assert.False(SlotBases.Holds(r));
         }
+    }
+
+    private Method Method(string name, params Parameter[] parameters)
+    {
+        return new Method(name, slots.Int, [.. parameters], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = tag };
     }
 
     private MemberAccessExpression Reached(IMistType receiver, Field field)

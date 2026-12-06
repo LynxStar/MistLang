@@ -1,0 +1,160 @@
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Backends.CSharpTranspiler.Lowering;
+
+/// <summary>
+/// How a member reached through a closing that holds <c>unknown</c> is reached statically through the nominal base
+/// <see cref="SlotBases"/> gives its declaration (runtime-dependent-values design, <em>Two routes</em>). A member
+/// the declaration inherits from a type whose closing the receiver fixes is reached on that type, as on any value
+/// of it; any other member is answered through the base by a forwarder each carrier type implements, its types
+/// read with the declaration's dependent parameters unknown. A field is forwarded as the reference to it, so it
+/// is read, written and lent by location as a field is, unless its type names a dependent parameter, which no
+/// reference the base declares can spell; that field is forwarded as a value.
+/// </summary>
+internal static class BaseMembers
+{
+    public static Reach? Of(object node)
+    {
+        return node switch
+        {
+            InvocationExpression { Receiver: MemberAccessExpression { Receiver: not TypeReferenceExpression } callee, Method: { Modifiers.IsStatic: false, DeclaringBlock: null } method }
+                when SlotBases.Asked(Present(callee)) is { } closing
+                => new Reach(Canonical(method), closing, callee.Member is MethodGroupResult { Paths: { } paths } && paths.TryGetValue(method, out var path) ? path : null),
+
+            FunctionReferenceExpression { Receiver: { } receiver and not TypeReferenceExpression, Method: { Modifiers.IsStatic: false, DeclaringBlock: null } method }
+                when SlotBases.Asked(receiver.Type) is { } closing
+                => new Reach(Canonical(method), closing, null),
+
+            MemberAccessExpression { Receiver: not TypeReferenceExpression, Member: FieldResult { Field.Modifiers.IsStatic: false } found } access
+                when SlotBases.Asked(Present(access)) is { } closing
+                => new Reach(Canonical(found.Field), closing, found.BaseConstructions),
+
+            MemberAccessExpression { Receiver: not TypeReferenceExpression, Member: PropertyResult { Property.Modifiers.IsStatic: false } found } access
+                when InstanceSlotReads.Through(access) is null && SlotBases.Asked(Present(access)) is { } closing
+                => new Reach(Canonical(found.Property), closing, found.BaseConstructions),
+
+            IndexExpression { Indexer: { Modifiers.IsStatic: false } indexer, Slice: null, FromEnd: null } index
+                when SlotBases.Asked(index.Receiver.Type) is { } closing
+                => new Reach(indexer, closing, null),
+
+            _ => null,
+        };
+    }
+
+    /// <summary>The type the member is reached on, or null where the base forwards it.</summary>
+    public static IMistType? Owner(Reach reach)
+    {
+        var definition = (MemberType)reach.Closing.Definition;
+
+        if(DeclaringType(reach.Member) is not { } owner || ReferenceEquals(owner, definition))
+        {
+            return null;
+        }
+
+        IMistType closing;
+
+        if(reach.Path is { Count: > 0 } path)
+        {
+            closing = TypeSubstitution.ForPath(reach.Closing, [.. path.Take(path.Count - 1)], interner: null).Apply(path[^1], interner: null);
+        }
+        else if(owner.TypeParametersList.Count == 0)
+        {
+            closing = owner;
+        }
+        else
+        {
+            return null;
+        }
+
+        return HoldsUnknown(closing) ? null : closing;
+    }
+
+    /// <summary>The owner as a carrier type of the declaration sees it, where its members are answered.</summary>
+    public static IMistType Carried(MemberType definition, object member, IReadOnlyList<ConstructedType>? path)
+    {
+        var owner = DeclaringType(member) ?? definition;
+
+        if(path is not { Count: > 0 })
+        {
+            return ReferenceEquals(owner, definition) ? new ConstructedType(definition, definition.TypeParametersList) : owner;
+        }
+
+        return TypeSubstitution.ForPath(Self(definition), [.. path.Take(path.Count - 1)], interner: null).Apply(path[^1], interner: null);
+    }
+
+    /// <summary>The member's own types as a carrier type of the declaration reads them.</summary>
+    public static TypeSubstitution Inner(MemberType definition, IReadOnlyList<ConstructedType>? path)
+    {
+        return TypeSubstitution.ForPath(Self(definition), path, interner: null);
+    }
+
+    /// <summary>The declaration's dependent parameters unknown, which is how the base reads every type.</summary>
+    public static TypeSubstitution Unknown(MemberType definition)
+    {
+        var dependent = SlotBases.Getters(definition).ToList();
+        return TypeSubstitution.ForParameters(dependent, [.. dependent.Select(_ => (IMistType?)UnknownType.Instance)]);
+    }
+
+    public static bool IsSlotted(MemberType definition, IMistType type, IReadOnlyList<ConstructedType>? path)
+    {
+        var dependent = SlotBases.Getters(definition).ToHashSet(ReferenceEqualityComparer.Instance);
+        return TypeParameterOccurrences.In(Inner(definition, path).Apply(type, interner: null)).Any(dependent.Contains);
+    }
+
+    public static bool IsWritable(Field field)
+    {
+        return field is { Modifiers.IsReadonly: false } && field.DeclaringType is not { IsReadonly: true };
+    }
+
+    public static MemberType? DeclaringType(object member)
+    {
+        return member switch
+        {
+            Field field => field.DeclaringType,
+            Property property => property.DeclaringType,
+            Method method => method.DeclaringType,
+            Indexer indexer => indexer.DeclaringType,
+            _ => null,
+        };
+    }
+
+    public static object Canonical(object member)
+    {
+        return member switch
+        {
+            Method method => method.SourceDeclaration ?? method,
+            Field field when field.DeclaringType is ConcreteType owner => owner.FieldsList.Find(declared => declared.Name == field.Name) ?? field,
+            Property property when property.DeclaringType is { } owner => owner.PropertiesList.Find(declared => declared.Name == property.Name) ?? property,
+            _ => member,
+        };
+    }
+
+    public static IMistType? Present(MemberAccessExpression access)
+    {
+        var type = access.Receiver.Type;
+        return access.IsConditional && OptionalUnion.InnerType(type) is { } inner ? inner : type;
+    }
+
+    private static ConstructedType Self(MemberType definition)
+    {
+        return new ConstructedType(definition, definition.TypeParametersList);
+    }
+
+    private static bool HoldsUnknown(IMistType type)
+    {
+        return type switch
+        {
+            UnknownType or UnknownValueType => true,
+            ConstructedType constructed => constructed.TypeArguments.Any(HoldsUnknown),
+            _ => false,
+        };
+    }
+}
+
+internal sealed record Reach(object Member, ConstructedType Closing, IReadOnlyList<ConstructedType>? Path);

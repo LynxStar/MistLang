@@ -178,7 +178,7 @@ internal static class MethodEmitter
     /// answer without one (a struct promise entails <c>new()</c>); then the declared arguments. An answer
     /// requiring less than its slot leaves the surplus unforwarded, which is the whole point of bridging.
     /// </summary>
-    internal static string ForwardingArguments(Method slot, Method? answer = null, TypeSubstitution? closing = null)
+    internal static string ForwardingArguments(Method slot, Method? answer = null, TypeSubstitution? closing = null, Func<Parameter, string?>? spell = null)
     {
         var declared = Declared(slot);
         var answering = answer is null ? declared : Declared(answer);
@@ -217,7 +217,7 @@ internal static class MethodEmitter
             }
         }
 
-        arguments.AddRange(slot.ParametersList.Select(parameter => $"{ArgumentKeywords.For(parameter)}{IdentifierSpelling.Of(parameter.Name)}"));
+        arguments.AddRange(slot.ParametersList.Select(parameter => spell?.Invoke(parameter) ?? $"{ArgumentKeywords.For(parameter)}{IdentifierSpelling.Of(parameter.Name)}"));
         return string.Join(", ", arguments);
     }
 

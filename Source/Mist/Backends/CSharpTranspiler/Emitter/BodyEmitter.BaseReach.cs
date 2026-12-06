@@ -1,72 +1,112 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// A member reached through a closing <see cref="SlotBases"/> answers is dispatched on the object, whose
-/// carrier type the program cannot name. The call's result and a read are cast back to the type Mist gave
-/// them, as when the receiver had a type, so nothing downstream is dispatched on the object too; a written
-/// location and a discarded call stay bare, as C# requires. A lambda or method group passed into a call
-/// dispatched on the object takes the delegate type its parameter names, which is the one form C# lets such
-/// a call take. A value entering a place of another type, such as an abstract its class implements, is cast
-/// there through object, since C# converts the base to nothing else. A struct binding is read as a copy
-/// everywhere but as the receiver of its own members, which is how a struct local behaves. Lent by location, a
-/// field reached through the base is the reference the base answers for it, and the binding itself is its own
-/// variable seen as the object the parameter's place holds, so a write through either lands where it did on a
-/// carrier type.
+/// A member reached through a closing <see cref="SlotBases"/> answers is reached statically: on the base, by the
+/// forwarder <see cref="BaseMembers"/> gives it, or on the type the declaration inherits it from. The receiver is
+/// cast there through object, so a struct the receiver holds boxed is reached in its own box rather than a copy. A
+/// value entering a place of another type, such as an abstract its class implements, is cast there through object
+/// too, since C# converts the base to nothing else. A struct binding is read as a copy everywhere but as the
+/// receiver of its own members and where it is lent by location, which is how a struct local behaves.
 /// </summary>
 internal static partial class BodyEmitter
 {
     [ThreadStatic]
-    private static Expression? bare;
-
-    [ThreadStatic]
     private static HashSet<Expression>? located;
+
+    private static Reach? Based(object node)
+    {
+        return BaseMembers.Of(node) is { } reach && SlotBases.Has((MemberType)reach.Closing.Definition) ? reach : null;
+    }
+
+    private static void EmitReachedCallee(InvocationExpression invocation, MemberAccessExpression callee, Reach reach, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(invocation.Method, callee.TypeArguments);
+        EmitReachReceiver(callee.Receiver, reach, writer, diagnostics);
+        writer.Append(callee.IsConditional ? "?." : ".");
+        writer.Append(BaseMembers.Owner(reach) is null
+            ? SlotBases.Forwarder((MemberType)reach.Closing.Definition, reach.Member)
+            : CalleeName(invocation.Method!.Name, arguments, parameters));
+        writer.Append(EmitTypeArguments(arguments, parameters));
+    }
+
+    private static void EmitReachedMember(
+        MemberAccessExpression access, Reach reach, (IReadOnlyList<IMistType> Arguments, IReadOnlyList<TypeParameter>? Parameters) typeArguments,
+        string? memberName, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        EmitReachReceiver(access.Receiver, reach, writer, diagnostics);
+        writer.Append(access.IsConditional ? "?." : ".");
+
+        if(BaseMembers.Owner(reach) is not null)
+        {
+            writer.Append(CalleeName(memberName ?? access.MemberName, typeArguments.Arguments, typeArguments.Parameters));
+            writer.Append(EmitTypeArguments(typeArguments.Arguments, typeArguments.Parameters));
+            return;
+        }
+
+        var forwarder = SlotBases.Forwarder((MemberType)reach.Closing.Definition, reach.Member);
+        writer.Append(forwarder.StartsWith("__Ref_", StringComparison.Ordinal) ? $"{forwarder}()" : forwarder);
+    }
+
+    private static void EmitReachReceiver(Expression receiver, Reach reach, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var owner = BaseMembers.Owner(reach);
+
+        if(owner is null && receiver is LocalReferenceExpression { Local: var local } && SlotBases.Binds(local) && !SlotBases.Holds(local))
+        {
+            writer.Append(LocalNames.Of(local));
+            return;
+        }
+
+        writer.Append($"(({(owner is null ? SlotBases.Spelled(reach.Closing) : TypeNameEmitter.Emit(owner))})(object)");
+        EmitBaseReceiver(receiver, writer, diagnostics);
+        writer.Append(")");
+    }
+
+    private static void EmitBaseReceiver(Expression receiver, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(receiver is LocalReferenceExpression local && SlotBases.Copies(local.Local))
+        {
+            writer.Append(LocalNames.Of(local.Local));
+            return;
+        }
+
+        EmitSubExpression(receiver, PrefixPrecedence, writer, diagnostics);
+    }
+
+    private static string Copied(LocalReferenceExpression reference)
+    {
+        var name = LocalNames.Of(reference.Local);
+        return SlotBases.Holds(reference.Local) && SlotBases.Answered(reference.Local.Type) is { } based
+            ? $"(({SlotBases.Spelled(based)}){name}).{SlotBases.Copy}"
+            : $"{name}.{SlotBases.Copy}";
+    }
+
+    /// <summary>The binding a test bound, as its comparisons read it.</summary>
+    private static string BoundRead(TypeTestPattern typeTest, string bound)
+    {
+        return typeTest.Binding is { } binding && SlotBases.Holds(binding) && SlotBases.Answered(typeTest.NarrowedType) is { } based
+            ? $"(({SlotBases.Spelled(based)}){bound})"
+            : bound;
+    }
 
     private static IDisposable? LocatingThroughBase(Expression argument)
     {
-        var path = LocatedPath(argument);
-
-        if(path is null)
+        if(Unlocated(argument) is not LocalReferenceExpression { Local: var local } top || !SlotBases.Copies(local))
         {
             return null;
         }
 
         located ??= new HashSet<Expression>(ReferenceEqualityComparer.Instance);
-        return located.Add(path) ? new LocatedScope(path) : null;
-    }
-
-    private static Expression? LocatedPath(Expression argument)
-    {
-        var top = Unlocated(argument);
-
-        if(top is LocalReferenceExpression { Local: var local } && SlotBases.Binds(local))
-        {
-            return top;
-        }
-
-        for(var step = top; step is MemberAccessExpression { Member: FieldResult } access; step = Unlocated(access.Receiver))
-        {
-            if(SlotBases.Locates(access) is not null)
-            {
-                return access;
-            }
-
-            if(!OwnedTypes.IsValue(Requirement.Unrefined(access.Receiver.Type)))
-            {
-                return null;
-            }
-        }
-
-        return null;
+        return located.Add(top) ? new LocatedScope(top) : null;
     }
 
     private static Expression Unlocated(Expression expression)
@@ -101,102 +141,17 @@ internal static partial class BodyEmitter
         return located?.Contains(expression) == true;
     }
 
-    private static void EmitLocatedThroughBase(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        if(expression is LocalReferenceExpression { Local: var local } && SlotBases.Answered(local.Type) is { } bound)
-        {
-            writer.Append($"System.Runtime.CompilerServices.Unsafe.As<{SlotBases.Spelled(bound)}, object>(ref {LocalNames.Of(local)})");
-            return;
-        }
-
-        var access = (MemberAccessExpression)expression;
-        writer.Append($"(({SlotBases.Spelled(SlotBases.Answered(access.Receiver.Type)!)})(object)");
-        EmitBaseReceiver(access.Receiver, writer, diagnostics);
-        writer.Append($").{SlotBases.Reference(SlotBases.Locates(access)!)}()");
-    }
-
-    private static IDisposable Bare(Expression expression)
-    {
-        return new BareScope(expression);
-    }
-
-    private sealed class BareScope : IDisposable
-    {
-        private readonly Expression? previous;
-
-        public BareScope(Expression expression)
-        {
-            previous = bare;
-            bare = expression;
-        }
-
-        public void Dispose()
-        {
-            bare = previous;
-        }
-    }
-
-    private static bool ReachedThroughBase(MemberAccessExpression access)
-    {
-        return access.Receiver is not TypeReferenceExpression && SlotBases.Answered(access.Receiver.Type) is not null;
-    }
-
-    private static void EmitBaseReceiver(Expression receiver, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        if(receiver is LocalReferenceExpression local && SlotBases.Copies(local.Local))
-        {
-            writer.Append(LocalNames.Of(local.Local));
-            return;
-        }
-
-        EmitSubExpression(receiver, PrefixPrecedence, writer, diagnostics);
-    }
-
-    private static bool DispatchesOnObject(InvocationExpression invocation)
-    {
-        return invocation.Receiver is MemberAccessExpression { Receiver: not TypeReferenceExpression } callee
-            && (ReachedThroughBase(callee)
-                || (Unaliased(TypeNameEmitter.Closed(callee.Receiver.Type)) is ConstructedType closing
-                    && TypeNameEmitter.ContainsUnknown(closing)
-                    && TypeNameEmitter.Emit(closing) == "dynamic"));
-    }
-
-    private static bool PassesDelegate(Expression argument)
-    {
-        return argument is LambdaExpression or FunctionReferenceExpression or MethodReferenceExpression;
-    }
-
-    private static string? CallResultCast(InvocationExpression invocation)
-    {
-        return !ReferenceEquals(bare, invocation) && invocation.Receiver is MemberAccessExpression callee && ReachedThroughBase(callee)
-            ? ResultCast(invocation.Type)
-            : null;
-    }
-
-    private static string? ReadCast(MemberAccessExpression access)
-    {
-        return !ReferenceEquals(bare, access) && access.Member is FieldResult or PropertyResult && ReachedThroughBase(access)
-            && InstanceSlotReads.Through(access) is null
-                ? ResultCast(access.Type)
-                : null;
-    }
-
-    private static string? IndexedThroughBase(IndexExpression access)
-    {
-        return ReferenceEquals(bare, access) ? null : ResultCast(access.Type);
-    }
-
     private static string? BaseEntering(Expression value, IMistType? slot)
     {
         return slot is not null && SlotBases.Answered(value.Type) is not null && SlotBases.Answered(slot) is null
-            && ResultCast(slot) is { } spelled && spelled != "object"
+            && Entered(slot) is { } spelled && spelled != "object"
                 ? spelled
                 : null;
     }
 
-    private static string? ResultCast(IMistType? type)
+    private static string? Entered(IMistType type)
     {
-        if(type is null || TypeNameEmitter.ContainsUnknown(TypeNameEmitter.Closed(type)))
+        if(TypeNameEmitter.ContainsUnknown(TypeNameEmitter.Closed(type)))
         {
             return null;
         }

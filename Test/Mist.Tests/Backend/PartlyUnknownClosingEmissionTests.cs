@@ -20,8 +20,9 @@ namespace Mist.Tests.Backend;
 /// design, <em>Two routes</em>, Requirements 9.7 and 11.6): a test against it names the declaration's nominal
 /// base and checks a literal slot through the base's getter, a test against an abstract's closing counts the
 /// object's fitting closings, a read through it is that getter, the class and the abstract declare and answer
-/// the base, a member reached through it keeps the types Mist gave its argument and its result, a struct's
-/// binding is a copy, a field reached through it and the binding itself are lent by location, and a closing that is only passed leaves the declaration on the carrier route.
+/// the base, a member reached through it is reached statically on the base or on the type it is inherited from, a
+/// struct's binding is a copy, a field reached through it and the binding itself are lent by location, and a closing
+/// that is only passed leaves the declaration on the carrier route.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class PartlyUnknownClosingEmissionTests
@@ -179,7 +180,7 @@ public sealed class PartlyUnknownClosingEmissionTests
     }
 
     [Fact]
-    public void AStructBindingIsACopyOfTheTestedValueAndIsReadAsOneEverywhereButAsItsOwnReceiver()
+    public void AStructBindingIsACopyOfTheTestedValueAndItsFieldIsReachedInItsOwnBox()
     {
         var unknown = slots.Closed(tag, UnknownType.Instance);
         var t = new LocalVariable("t", unknown);
@@ -188,20 +189,23 @@ public sealed class PartlyUnknownClosingEmissionTests
         var read = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Id", slots.Int, member: new FieldResult(id, tag, []));
         var write = new AssignmentExpression(HandBuiltModel.Node(), read, HandBuiltModel.Literal(slots.Int, 5), slots.Int);
         using var routes = Routed([], []);
-        using var bases = SlotBases.Enter([tag], [], copied: [t]);
+        using var bases = SlotBases.Enter([tag], [], copied: [t], forwarded: Forwarding(tag, id));
 
         Assert.Equal(
             "x is object and Probe.Tag__Any and Probe.Tag__Any { __Copy: var t }",
             PropertyPatternEmissionTests.Emit(new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "x"), test, slots.Refinements.Bool)));
         Assert.Equal("t.__Copy", PropertyPatternEmissionTests.Emit(new LocalReferenceExpression(HandBuiltModel.Node(), t)));
-        Assert.Equal("((int)((dynamic)t).Id)", PropertyPatternEmissionTests.Emit(read));
-        Assert.Equal("((dynamic)t).Id = 5", PropertyPatternEmissionTests.Emit(write));
-        Assert.Contains("Tag__Any Tag__Any.__Copy => this;", TypeBody(tag));
-        Assert.Contains("Tag__Any __Copy { get; }", TypeBody(tag));
+        Assert.Equal("t.__Ref_Id()", PropertyPatternEmissionTests.Emit(read));
+        Assert.Equal("t.__Ref_Id() = 5", PropertyPatternEmissionTests.Emit(write));
+        var body = TypeBody(tag);
+        Assert.Contains("Tag__Any Tag__Any.__Copy => this;", body);
+        Assert.Contains("Tag__Any __Copy { get; }", body);
+        Assert.Contains("ref int Tag__Any.__Ref_Id() => ref System.Runtime.CompilerServices.Unsafe.AsRef(in Id);", body);
+        Assert.Contains("ref int __Ref_Id();", body);
     }
 
     [Fact]
-    public void ACallReachedThroughTheBaseTakesALambdaAsItsParametersDelegateAndGivesItsResultItsMistType()
+    public void ACallReachedThroughTheBaseIsItsForwarderWhichTheCarrierAnswersWithTheMethodItself()
     {
         var function = new FunctionType([slots.Int], slots.Int);
         var apply = new Method("Apply", slots.Int, [new Parameter("f", function)], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = ring };
@@ -210,64 +214,119 @@ public sealed class PartlyUnknownClosingEmissionTests
         var lambda = new LambdaExpression(HandBuiltModel.Node(), [new LocalVariable("n", slots.Int)], HandBuiltModel.Literal(slots.Int, 1), null, false, function);
         var call = new InvocationExpression(HandBuiltModel.Node(), access, [lambda], slots.Int, apply, [function]);
         using var routes = Routed([], []);
-        using var bases = SlotBases.Enter([ring], []);
+        using var bases = SlotBases.Enter([ring], [], forwarded: Forwarding(ring, apply));
 
-        Assert.Equal("((int)((dynamic)r).Apply(((System.Func<int, int>)((int n) => 1))))", PropertyPatternEmissionTests.Emit(call));
+        Assert.Equal("((Probe.R__Any)(object)r).__Call_Apply((int n) => 1)", PropertyPatternEmissionTests.Emit(call));
+        var body = TypeBody(ring);
+        Assert.Contains("int R__Any.__Call_Apply(System.Func<int, int> f) => this.Apply(f);", body);
+        Assert.Contains("int __Call_Apply(System.Func<int, int> f);", body);
     }
 
     [Fact]
-    public void AValueOfTheBaseEntersAPlaceOfAnotherTypeThroughObjectAndAnIndexerIsReachedOnTheObject()
+    public void AMemberWhoseTypeNamesADependentSlotIsReadThroughTheBaseWithThatSlotUnknown()
     {
-        var foo = new AbstractType("IFoo", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
+        var self = slots.Closed(ring, ring.TypeParametersList[0]);
+        var same = new Method("Same", self, [new Parameter("other", self)], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = ring };
+        var held = new Field("Held", self, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = ring };
+        ring.FieldsList.Add(held);
         var unknown = slots.Closed(ring, UnknownType.Instance);
-        var r = HandBuiltRefinements.Local(unknown, "r");
-        var index = new IndexExpression(HandBuiltModel.Node(), r, HandBuiltModel.Literal(slots.Int, 2), slots.Int);
-        var written = new AssignmentExpression(HandBuiltModel.Node(), index, HandBuiltModel.Literal(slots.Int, 4), slots.Int);
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(unknown, "r"), "Held", unknown, member: new FieldResult(held, ring, []));
+        using var routes = Routed([], []);
+        using var bases = SlotBases.Enter([ring], [], forwarded: Forwarding(ring, same, held));
+
+        Assert.Equal("((Probe.R__Any)(object)r).__Field_Held", PropertyPatternEmissionTests.Emit(read));
+        var body = TypeBody(ring);
+        Assert.Contains("Probe.R__Any R__Any.__Call_Same(Probe.R__Any other) => this.Same((Probe.R<TCapacity>)other);", body);
+        Assert.Contains("Probe.R__Any __Call_Same(Probe.R__Any other);", body);
+        Assert.Contains("Probe.R__Any R__Any.__Field_Held { get => this.Held; set => this.Held = (Probe.R<TCapacity>)value; }", body);
+        Assert.Contains("Probe.R__Any __Field_Held { get; set; }", body);
+    }
+
+    [Fact]
+    public void AMemberInheritedFromATypeTheClosingFixesIsReachedOnThatType()
+    {
+        var parent = HandBuiltModel.Class("Parent");
+        parent.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        var count = new Field("Count", slots.Int, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = parent };
+        parent.FieldsList.Add(count);
+        var access = new MemberAccessExpression(
+            HandBuiltModel.Node(), HandBuiltRefinements.Local(slots.Closed(ring, UnknownType.Instance), "r"), "Count", slots.Int, member: new FieldResult(count, ring, [new ConstructedType(parent, [])]));
         using var routes = Routed([], []);
         using var bases = SlotBases.Enter([ring], []);
+
+        Assert.Equal("ref ((Probe.Parent)(object)r).Count", Lent(access, ByRefDirection.Ref));
+        Assert.Equal("((Probe.Parent)(object)r).Count", Lent(access, ByRefDirection.None));
+    }
+
+    [Fact]
+    public void AValueOfTheBaseEntersAPlaceOfAnotherTypeThroughObjectAndAnIndexerIsReachedOnTheBase()
+    {
+        var foo = new AbstractType("IFoo", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
+        var indexer = new Indexer(slots.Int, [new Parameter("i", slots.Int)], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = ring,
+            Getter = new PropertyAccessor(),
+            Setter = new PropertyAccessor(),
+        };
+        var unknown = slots.Closed(ring, UnknownType.Instance);
+        var r = HandBuiltRefinements.Local(unknown, "r");
+        var index = new IndexExpression(HandBuiltModel.Node(), r, HandBuiltModel.Literal(slots.Int, 2), slots.Int) { Indexer = indexer };
+        var written = new AssignmentExpression(HandBuiltModel.Node(), index, HandBuiltModel.Literal(slots.Int, 4), slots.Int);
+        using var routes = Routed([], []);
+        using var bases = SlotBases.Enter([ring], [], forwarded: Forwarding(ring, indexer));
 
         var writer = new CSharpWriter();
         BodyEmitter.EmitEntering(r, foo, writer, new DiagnosticBag());
 
         Assert.Equal("((IFoo)(object)r)", writer.ToString());
-        Assert.Equal("((int)((dynamic)r)[2])", PropertyPatternEmissionTests.Emit(index));
-        Assert.Equal("((dynamic)r)[2] = 4", PropertyPatternEmissionTests.Emit(written));
+        Assert.Equal("((Probe.R__Any)(object)r)[2]", PropertyPatternEmissionTests.Emit(index));
+        Assert.Equal("((Probe.R__Any)(object)r)[2] = 4", PropertyPatternEmissionTests.Emit(written));
+        var body = TypeBody(ring);
+        Assert.Contains("int R__Any.this[int i] { get => this[i]; set => this[i] = value; }", body);
+        Assert.Contains("int this[int i] { get; set; }", body);
     }
 
     [Fact]
-    public void AFieldReachedThroughTheBaseIsLentByTheReferenceTheBaseAnswersAndPassedByValueAsARead()
+    public void AFieldReachedThroughTheBaseIsTheReferenceTheBaseAnswersWhetherLentOrRead()
     {
         var count = new Field("Count", slots.Int, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = ring };
-        ring.FieldsList.Add(count);
+        var kept = new Field("Kept", slots.Int, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public, IsReadonly = true }) { DeclaringType = ring };
+        ring.FieldsList.AddRange([count, kept]);
         var access = new MemberAccessExpression(
             HandBuiltModel.Node(), HandBuiltRefinements.Local(slots.Closed(ring, UnknownType.Instance), "r"), "Count", slots.Int, member: new FieldResult(count, ring, []));
         using var routes = Routed([], []);
-        using var bases = SlotBases.Enter([ring], [], located: [count]);
+        using var bases = SlotBases.Enter([ring], [], forwarded: Forwarding(ring, count, kept));
 
         Assert.Equal("ref ((Probe.R__Any)(object)r).__Ref_Count()", Lent(access, ByRefDirection.Ref));
         Assert.Equal("in ((Probe.R__Any)(object)r).__Ref_Count()", Lent(access, ByRefDirection.In));
-        Assert.Equal("((int)((dynamic)r).Count)", Lent(access, ByRefDirection.None));
+        Assert.Equal("((Probe.R__Any)(object)r).__Ref_Count()", Lent(access, ByRefDirection.None));
         var body = TypeBody(ring);
-        Assert.Contains("ref int R__Any.__Ref_Count() => ref Count;", body);
+        Assert.Contains("ref int R__Any.__Ref_Count() => ref this.Count;", body);
         Assert.Contains("ref int __Ref_Count();", body);
+        Assert.Contains("ref readonly int R__Any.__Ref_Kept() => ref this.Kept;", body);
+        Assert.Contains("ref readonly int __Ref_Kept();", body);
     }
 
     [Fact]
-    public void AStructBindingLendsItsFieldFromItsOwnBoxAndItselfAsTheObjectItsParametersPlaceHolds()
+    public void AStructBindingLentWholeIsDeclaredAsTheObjectItsParametersPlaceHolds()
     {
         var unknown = slots.Closed(tag, UnknownType.Instance);
         var t = new LocalVariable("t", unknown);
         var binding = new LocalReferenceExpression(HandBuiltModel.Node(), t);
-        var field = new MemberAccessExpression(HandBuiltModel.Node(), binding, "Id", slots.Int, member: new FieldResult(id, tag, []));
+        var test = new TypeTestPattern(HandBuiltModel.Node(), unknown, t);
         using var routes = Routed([], []);
-        using var bases = SlotBases.Enter([tag], [], copied: [t], located: [id]);
+        using var bases = SlotBases.Enter([tag], [], copied: [t], held: [t]);
 
-        Assert.Equal("ref ((Probe.Tag__Any)(object)t).__Ref_Id()", Lent(field, ByRefDirection.Ref));
-        Assert.Equal("ref System.Runtime.CompilerServices.Unsafe.As<Probe.Tag__Any, object>(ref t)", Lent(binding, ByRefDirection.Ref));
-        Assert.Equal("t.__Copy", Lent(binding, ByRefDirection.None));
-        var body = TypeBody(tag);
-        Assert.Contains("ref int Tag__Any.__Ref_Id() => ref System.Runtime.CompilerServices.Unsafe.AsRef(in Id);", body);
-        Assert.Contains("ref int __Ref_Id();", body);
+        Assert.Equal(
+            "x is object and Probe.Tag__Any and Probe.Tag__Any { __Copy: object t }",
+            PropertyPatternEmissionTests.Emit(new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "x"), test, slots.Refinements.Bool)));
+        Assert.Equal("ref t", Lent(binding, ByRefDirection.Ref));
+        Assert.Equal("((Probe.Tag__Any)t).__Copy", Lent(binding, ByRefDirection.None));
+    }
+
+    private static Dictionary<MemberType, IReadOnlyList<Forwarded>> Forwarding(MemberType type, params object[] members)
+    {
+        return new Dictionary<MemberType, IReadOnlyList<Forwarded>>(ReferenceEqualityComparer.Instance) { [type] = [.. members.Select(member => new Forwarded(member, null))] };
     }
 
     private static string Lent(Expression argument, ByRefDirection direction)

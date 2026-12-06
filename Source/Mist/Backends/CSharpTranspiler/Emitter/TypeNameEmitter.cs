@@ -20,6 +20,9 @@ internal static class TypeNameEmitter
     [ThreadStatic]
     private static bool oblivious;
 
+    [ThreadStatic]
+    private static bool readingBase;
+
     /// <summary>
     /// Spells every type parameter bound by <paramref name="substitution"/> as its argument for the
     /// scope's duration: how a member inherited from a generic base is written inside the struct that
@@ -30,6 +33,17 @@ internal static class TypeNameEmitter
         var enclosing = substituting;
         substituting = new Frame(substitution, enclosing);
         return new SubstitutionScope(enclosing);
+    }
+
+    /// <summary>
+    /// Spells types as the nominal base <see cref="SlotBases"/> gives a declaration reads them: a closing the base
+    /// answers is the base, and any other closing holding an unknown dependent argument is <c>dynamic</c>.
+    /// </summary>
+    public static IDisposable ReadingBase()
+    {
+        var outer = readingBase;
+        readingBase = true;
+        return new ReadingBaseScope(outer);
     }
 
     public static IDisposable Oblivious()
@@ -435,6 +449,11 @@ internal static class TypeNameEmitter
         // conversion allowed and dispatches members against the runtime type instead -- which is why
         // the member filtering that makes this sound is a COMPILE-TIME guarantee with nothing
         // enforcing it downstream. A BARE unknown is unaffected and stays `object`.
+        if(readingBase && SlotBases.Answered(constructed) is { } based)
+        {
+            return SlotBases.Spelled(based);
+        }
+
         if(ContainsUnknown(constructed))
         {
             return "dynamic";
@@ -552,6 +571,7 @@ internal static class TypeNameEmitter
         return type switch
         {
             UnknownType => true,
+            UnknownValueType => readingBase,
             ConstructedType constructed => constructed.TypeArguments.Where((_, ordinal) => !IsValueRouted(constructed.Definition, ordinal)).Any(ContainsUnknown),
             UnionType union => union.Constituents.Any(ContainsUnknown),
             ITupleType tuple => tuple.ElementTypes.Any(ContainsUnknown),
@@ -623,6 +643,14 @@ internal static class TypeNameEmitter
         public void Dispose()
         {
             substituting = enclosing;
+        }
+    }
+
+    private sealed class ReadingBaseScope(bool outer) : IDisposable
+    {
+        public void Dispose()
+        {
+            readingBase = outer;
         }
     }
 

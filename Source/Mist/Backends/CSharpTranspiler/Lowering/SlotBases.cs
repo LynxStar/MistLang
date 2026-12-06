@@ -8,7 +8,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
@@ -23,8 +22,10 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// nominal relation to the declaration fails the test. An object may implement an abstract at several closings, so
 /// a test against an abstract's closing counts the object's closings that fit and passes on exactly one
 /// (Requirement 11.6): the base answers the count, and a type reaching the abstract at more than one closing
-/// answers it for all of them. A struct's binding is a copy of the tested value, as a struct is. A field reached
-/// through the base is answered by reference too, so it can be lent by location as it was through a carrier type. A declaration
+/// answers it for all of them. A struct's binding is a copy of the tested value, as a struct is, and a binding lent
+/// whole by location is held as the object its parameter's place holds. A member reached through the base is
+/// reached statically, by the forwarder <see cref="BaseMembers"/> gives it, and a closing holding <c>unknown</c> that
+/// such a member yields has its declaration based too, so what is reached through it is static as well. A declaration
 /// value-routed for another reason has one C# type already, and the test uses it. Only a closing written at the
 /// top of the test gets the base, and only of a declaration whose shape the base can answer; any other closing
 /// holding <c>unknown</c> keeps the route <see cref="SlotRoutes"/> gives it.
@@ -39,7 +40,8 @@ internal sealed class SlotBases : IDisposable
     private readonly IReadOnlyDictionary<MemberType, IReadOnlyList<Aggregate>> aggregates;
     private readonly HashSet<LocalVariable> copied;
     private readonly HashSet<LocalVariable> bound;
-    private readonly HashSet<Field> located;
+    private readonly HashSet<LocalVariable> held;
+    private readonly IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> forwarded;
 
     private SlotBases(
         HashSet<MemberType> based,
@@ -47,20 +49,22 @@ internal sealed class SlotBases : IDisposable
         IReadOnlyDictionary<MemberType, IReadOnlyList<Aggregate>> aggregates,
         HashSet<LocalVariable> copied,
         HashSet<LocalVariable> bound,
-        HashSet<Field> located)
+        HashSet<LocalVariable> held,
+        IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> forwarded)
     {
         this.based = based;
         this.answering = answering;
         this.aggregates = aggregates;
         this.copied = copied;
         this.bound = bound;
-        this.located = located;
+        this.held = held;
+        this.forwarded = forwarded;
     }
 
     public static IDisposable Enter(ProgramModelClass model)
     {
         var discovered = Discover(model);
-        return Enter(discovered.Based, discovered.Answering, discovered.Aggregates, discovered.Copied, discovered.Bound, discovered.Located);
+        return Enter(discovered.Based, discovered.Answering, discovered.Aggregates, discovered.Copied, discovered.Bound, discovered.Held, discovered.Forwarded);
     }
 
     public static IDisposable Enter(
@@ -69,15 +73,17 @@ internal sealed class SlotBases : IDisposable
         IReadOnlyDictionary<MemberType, IReadOnlyList<Aggregate>>? aggregates = null,
         IEnumerable<LocalVariable>? copied = null,
         IEnumerable<LocalVariable>? bound = null,
-        IEnumerable<Field>? located = null)
+        IEnumerable<LocalVariable>? held = null,
+        IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>>? forwarded = null)
     {
         current = new SlotBases(
             new HashSet<MemberType>(based, ReferenceEqualityComparer.Instance),
             new HashSet<MemberType>(answering, ReferenceEqualityComparer.Instance),
             aggregates ?? new Dictionary<MemberType, IReadOnlyList<Aggregate>>(ReferenceEqualityComparer.Instance),
             new HashSet<LocalVariable>(copied ?? [], ReferenceEqualityComparer.Instance),
-            new HashSet<LocalVariable>([.. bound ?? [], .. copied ?? []], ReferenceEqualityComparer.Instance),
-            new HashSet<Field>(located ?? [], ReferenceEqualityComparer.Instance));
+            new HashSet<LocalVariable>([.. bound ?? [], .. copied ?? [], .. held ?? []], ReferenceEqualityComparer.Instance),
+            new HashSet<LocalVariable>(held ?? [], ReferenceEqualityComparer.Instance),
+            forwarded ?? new Dictionary<MemberType, IReadOnlyList<Forwarded>>(ReferenceEqualityComparer.Instance));
         return current;
     }
 
@@ -111,33 +117,30 @@ internal sealed class SlotBases : IDisposable
         return current?.bound.Contains(local) == true;
     }
 
-    public static IEnumerable<Field> Located(MemberType type)
+    public static bool Holds(LocalVariable local)
     {
-        return Has(type) && type is ConcreteType concrete ? concrete.FieldsList.Where(field => current!.located.Contains(field)) : [];
+        return current?.held.Contains(local) == true;
     }
 
-    public static Field? Locates(MemberAccessExpression access)
+    public static IReadOnlyList<Forwarded> Forwards(MemberType type)
     {
-        return access is { IsConditional: false, Member: FieldResult { Field: var field }, Receiver: not TypeReferenceExpression }
-            && Answered(access.Receiver.Type) is { Definition: ConcreteType definition }
-            && definition.FieldsList.Find(declared => declared.Name == field.Name) is { } declared
-            && current!.located.Contains(declared)
-                ? declared
-                : null;
+        return Has(type) && current!.forwarded.TryGetValue(type, out var found) ? found : [];
     }
 
-    public static string Reference(Field field)
+    public static string Forwarder(MemberType type, object member)
     {
-        return $"__Ref_{field.Name}";
-    }
+        var forwards = Forwards(type);
+        var index = forwards.ToList().FindIndex(each => ReferenceEquals(each.Member, member));
 
-    public static bool Lendable(MemberType definition, Field field)
-    {
-        var dependent = definition.TypeParametersList.Where(parameter => parameter.IsDependent).ToHashSet(ReferenceEqualityComparer.Instance);
-        return definition is ConcreteType { IsReadonly: false }
-            && field is { Modifiers.IsStatic: false, Modifiers.IsReadonly: false, Modifiers.IsRef: false }
-            && ReferenceEquals(field.DeclaringType, definition)
-            && !TypeParameterOccurrences.In(field.Type).Any(dependent.Contains);
+        return member switch
+        {
+            Field field when index >= 0 && BaseMembers.IsSlotted(type, field.Type, forwards[index].Path) => $"__Field_{field.Name}",
+            Field field => $"__Ref_{field.Name}",
+            Property property => $"__Prop_{property.Name}",
+            Method method when forwards.Count(each => each.Member is Method other && other.Name == method.Name) > 1 => $"__Call_{method.Name}_{index}",
+            Method method => $"__Call_{method.Name}",
+            _ => "this",
+        };
     }
 
     public static bool IsCopied(ConstructedType based)
@@ -232,19 +235,19 @@ internal sealed class SlotBases : IDisposable
         var asked = new HashSet<MemberType>(ReferenceEqualityComparer.Instance);
         var answering = new HashSet<MemberType>(ReferenceEqualityComparer.Instance);
         var bindings = new List<(LocalVariable Local, MemberType Definition, bool Copied)>();
-        var reached = new List<(Field Field, MemberType Definition)>();
+        var reaches = new List<(Reach Reach, IMistType? Type)>();
+        var lent = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
 
         foreach(var root in SourceBodies.Of(model))
         {
             foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
             {
-                if(node is MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver and not TypeReferenceExpression }
-                    && Asked(receiver.Type) is { Definition: ConcreteType owner }
-                    && owner.FieldsList.Find(declared => declared.Name == field.Name) is { } declared
-                    && Lendable(owner, declared))
+                if(BaseMembers.Of(node) is { } reach)
                 {
-                    reached.Add((declared, owner));
+                    reaches.Add((reach, (node as Expression)?.Type));
                 }
+
+                lent.UnionWith(LentWhole(node));
 
                 foreach(var named in Named(node))
                 {
@@ -266,6 +269,13 @@ internal sealed class SlotBases : IDisposable
                     }
                 }
             }
+        }
+
+        while(reaches.Any(each => asked.Contains(each.Reach.Closing.Definition)
+            && Asked(each.Type) is { Definition: MemberType next }
+            && !next.TypeParametersList.Exists(SlotRoutes.IsValueRouted)
+            && asked.Add(next)))
+        {
         }
 
         var aggregates = new Dictionary<MemberType, IReadOnlyList<Aggregate>>(ReferenceEqualityComparer.Instance);
@@ -290,13 +300,67 @@ internal sealed class SlotBases : IDisposable
             }
         }
 
+        var forwarded = new Dictionary<MemberType, IReadOnlyList<Forwarded>>(ReferenceEqualityComparer.Instance);
+
+        foreach(var (reach, _) in reaches.Where(each => asked.Contains(each.Reach.Closing.Definition) && BaseMembers.Owner(each.Reach) is null))
+        {
+            var definition = (MemberType)reach.Closing.Definition;
+            var forwards = forwarded.TryGetValue(definition, out var found) ? found : [];
+
+            if(!forwards.Any(each => ReferenceEquals(each.Member, reach.Member)))
+            {
+                forwarded[definition] = [.. forwards, new Forwarded(reach.Member, reach.Path)];
+            }
+        }
+
+        var based = bindings.Where(binding => asked.Contains(binding.Definition)).ToList();
+
         return new Discovered(
             asked,
             answering,
             aggregates.Where(entry => entry.Value.Count > 0).ToDictionary(entry => entry.Key, entry => entry.Value, (IEqualityComparer<MemberType>)ReferenceEqualityComparer.Instance),
-            [.. bindings.Where(binding => binding.Copied && asked.Contains(binding.Definition)).Select(binding => binding.Local)],
-            [.. bindings.Where(binding => asked.Contains(binding.Definition)).Select(binding => binding.Local)],
-            [.. reached.Where(each => asked.Contains(each.Definition)).Select(each => each.Field).Distinct()]);
+            [.. based.Where(binding => binding.Copied).Select(binding => binding.Local)],
+            [.. based.Select(binding => binding.Local)],
+            [.. based.Where(binding => lent.Contains(binding.Local)).Select(binding => binding.Local)],
+            forwarded);
+    }
+
+    // A binding lent whole by location is declared as the object its parameter's place holds.
+    private static IEnumerable<LocalVariable> LentWhole(object node)
+    {
+        if(node is not InvocationExpression { Parameters: { } parameters } invocation)
+        {
+            yield break;
+        }
+
+        for(var i = 0; i < invocation.Arguments.Count && i < parameters.Count; i++)
+        {
+            if((parameters[i].Modifier.Direction is not ByRefDirection.None || LendingConvention.ByLocation(parameters[i]))
+                && Peeled(invocation.Arguments[i]) is LocalReferenceExpression { Local: var local })
+            {
+                yield return local;
+            }
+        }
+    }
+
+    private static Expression Peeled(Expression argument)
+    {
+        while(true)
+        {
+            var next = argument switch
+            {
+                CloneExpression clone => clone.Source,
+                ImplicitConversionExpression { Operator: null } or CastExpression { Operator: null } => Operands.Unwrapped(argument),
+                _ => argument,
+            };
+
+            if(ReferenceEquals(next, argument))
+            {
+                return argument;
+            }
+
+            argument = next;
+        }
     }
 
     public static bool NeedsGetters(object node, ConstructedType closing)
@@ -378,4 +442,7 @@ internal sealed record Discovered(
     IReadOnlyDictionary<MemberType, IReadOnlyList<Aggregate>> Aggregates,
     IReadOnlyList<LocalVariable> Copied,
     IReadOnlyList<LocalVariable> Bound,
-    IReadOnlyList<Field> Located);
+    IReadOnlyList<LocalVariable> Held,
+    IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> Forwarded);
+
+internal sealed record Forwarded(object Member, IReadOnlyList<ConstructedType>? Path);

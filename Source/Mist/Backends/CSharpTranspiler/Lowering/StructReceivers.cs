@@ -21,6 +21,7 @@ internal static class StructReceivers
         return !declaration.Modifiers.IsStatic
             && declaration.DeclaringBlock?.Receiver is { Type: var type }
             && OwnedTypes.IsValue(Requirement.Unrefined(type))
+            && SlotBases.Answered(type) is null
             && OwnedTypes.IsOwnedType(type, FlowGraphs.Shared.Clones)
             && Level(declaration) == ThisTier.Borrowed;
     }

@@ -1,5 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -9,8 +12,10 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// and each carrier type's answer to its members. An answer is an explicit implementation, so it neither hides
 /// nor collides with a base class's own answer, and in an abstract it is the default every implementing type
 /// inherits; a type reaching the abstract at more than one closing answers the count for all of them, which also
-/// keeps C# from finding two equally specific defaults. A field lent through the base is answered by reference, and
-/// a struct answers it from the box the interface reaches, since a struct cannot otherwise return its own field.
+/// keeps C# from finding two equally specific defaults, and forwards each member through the first of them. A member
+/// <see cref="BaseMembers"/> forwards is declared with the declaration's dependent parameters unknown and answered by
+/// the member itself; a field is answered by reference, and a struct answers it from the box the interface reaches,
+/// since a struct cannot otherwise return its own field.
 /// </summary>
 internal static class SlotBaseEmitter
 {
@@ -19,7 +24,7 @@ internal static class SlotBaseEmitter
         return Emits(type) ? SlotBases.Declared(type) : null;
     }
 
-    public static void EmitAnswers(MemberType type, CSharpWriter writer, ref bool anyEmitted)
+    public static void EmitAnswers(MemberType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
     {
         if(Specializing())
         {
@@ -31,6 +36,7 @@ internal static class SlotBaseEmitter
             var slots = SlotBases.Getters(aggregate.Abstract).ToList();
             var counted = string.Join(" + ", aggregate.Closings.Select(closing => Fit(slots, closing)));
             writer.WriteLine($"int {SlotBases.Spelled(aggregate.Closings[0])}.{SlotBases.Fits}({Parameters(slots)}) => {counted};");
+            EmitForwarders(aggregate.Abstract, SlotBases.Spelled(aggregate.Closings[0]), $"(({TypeNameEmitter.Emit(aggregate.Closings[0])})this)", writer, diagnostics);
             anyEmitted = true;
         }
 
@@ -43,6 +49,7 @@ internal static class SlotBaseEmitter
         {
             var slots = SlotBases.Getters(type).ToList();
             writer.WriteLine($"int {SlotBases.Declared(type)}.{SlotBases.Fits}({Parameters(slots)}) => {Fit(slots, new ConstructedType(type, type.TypeParametersList))};");
+            EmitForwarders(type, SlotBases.Declared(type), receiver: null, writer, diagnostics);
             anyEmitted = true;
             return;
         }
@@ -53,12 +60,9 @@ internal static class SlotBaseEmitter
             anyEmitted = true;
         }
 
-        foreach(var field in SlotBases.Located(type))
+        if(SlotBases.Forwards(type).Count > 0)
         {
-            var reached = type is StructType
-                ? $"System.Runtime.CompilerServices.Unsafe.AsRef(in {IdentifierSpelling.Of(field.Name)})"
-                : IdentifierSpelling.Of(field.Name);
-            writer.WriteLine($"ref {TypeNameEmitter.Emit(field.Type)} {SlotBases.Declared(type)}.{SlotBases.Reference(field)}() => ref {reached};");
+            EmitForwarders(type, SlotBases.Declared(type), receiver: null, writer, diagnostics);
             anyEmitted = true;
         }
 
@@ -74,7 +78,7 @@ internal static class SlotBaseEmitter
         }
     }
 
-    public static void EmitDeclaration(MemberType type, string accessibility, CSharpWriter writer)
+    public static void EmitDeclaration(MemberType type, string accessibility, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(!Emits(type))
         {
@@ -96,9 +100,12 @@ internal static class SlotBaseEmitter
                 writer.WriteLine($"{SlotBases.Declared(type)} {SlotBases.Copy} {{ get; }}");
             }
 
-            foreach(var field in SlotBases.Located(type))
+            foreach(var forward in SlotBases.Forwards(type))
             {
-                writer.WriteLine($"ref {TypeNameEmitter.Emit(field.Type)} {SlotBases.Reference(field)}();");
+                using(Reading(type, forward.Path))
+                {
+                    writer.WriteLine(Declared(type, forward, diagnostics));
+                }
             }
 
             foreach(var parameter in type is not AbstractType && SlotBases.AnswersGetters(type) ? SlotBases.Getters(type) : [])
@@ -113,6 +120,123 @@ internal static class SlotBaseEmitter
         var arguments = SlotBases.Getters((MemberType)tested.Definition)
             .Select(slot => tested.TypeArguments[slot.Ordinal] is UnknownType or UnknownValueType ? "null" : value(tested.TypeArguments[slot.Ordinal]) ?? "null");
         return $"{bound}.{SlotBases.Fits}({string.Join(", ", arguments)}) == 1";
+    }
+
+    private static string Declared(MemberType type, Forwarded forward, DiagnosticBag diagnostics)
+    {
+        var name = SlotBases.Forwarder(type, forward.Member);
+
+        return forward.Member switch
+        {
+            Field field when name.StartsWith("__Field_", StringComparison.Ordinal) =>
+                $"{TypeNameEmitter.Emit(field.Type)} {name} {{ get;{(BaseMembers.IsWritable(field) ? " set;" : "")} }}",
+            Field field => $"ref {(BaseMembers.IsWritable(field) ? "" : "readonly ")}{TypeNameEmitter.Emit(field.Type)} {name}();",
+            Property property => $"{TypeNameEmitter.Emit(property.Type)} {name} {{{(property.Getter is null ? "" : " get;")}{(property.Setter is null ? "" : " set;")} }}",
+            Method method => $"{string.Join(" ", [MethodEmitter.EmitSignature(method, diagnostics, name), .. MethodEmitter.ConstraintLines(method)])};",
+            Indexer indexer => $"{TypeNameEmitter.Emit(indexer.Type)} this[{ParameterEmitter.Emit(indexer.ParametersList, diagnostics)}] {{{(indexer.Getter is null ? "" : " get;")}{(indexer.Setter is null ? "" : " set;")} }}",
+            _ => "",
+        };
+    }
+
+    private static void EmitForwarders(MemberType type, string implemented, string? receiver, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        foreach(var forward in SlotBases.Forwards(type))
+        {
+            var owner = BaseMembers.DeclaringType(forward.Member);
+            var reached = receiver ?? (owner is AbstractType && !ReferenceEquals(owner, type)
+                ? $"(({TypeNameEmitter.Emit(BaseMembers.Carried(type, forward.Member, forward.Path))})this)"
+                : "this");
+            writer.WriteLine(Answered(type, forward, implemented, reached, diagnostics));
+        }
+    }
+
+    private static string Answered(MemberType type, Forwarded forward, string implemented, string reached, DiagnosticBag diagnostics)
+    {
+        var name = $"{implemented}.{SlotBases.Forwarder(type, forward.Member)}";
+
+        switch(forward.Member)
+        {
+            case Field field when name.EndsWith($".__Field_{field.Name}", StringComparison.Ordinal):
+                var stored = $"{reached}.{IdentifierSpelling.Of(field.Name)}";
+                var written = BaseMembers.IsWritable(field) ? $" set => {stored} = {Cast(type, forward, field.Type)}value;" : "";
+                return $"{Read(type, forward, field.Type)} {name} {{ get => {stored};{written} }}";
+
+            case Field field:
+                var location = type is StructType && reached == "this"
+                    ? $"System.Runtime.CompilerServices.Unsafe.AsRef(in {IdentifierSpelling.Of(field.Name)})"
+                    : $"{reached}.{IdentifierSpelling.Of(field.Name)}";
+                return $"ref {(BaseMembers.IsWritable(field) ? "" : "readonly ")}{Read(type, forward, field.Type)} {name}() => ref {location};";
+
+            case Property property:
+                var held = $"{reached}.{IdentifierSpelling.Of(property.Name)}";
+                var getter = property.Getter is null ? "" : $" get => {held};";
+                var setter = property.Setter is null ? "" : $" set => {held} = {Cast(type, forward, property.Type)}value;";
+                return $"{Read(type, forward, property.Type)} {name} {{{getter}{setter} }}";
+
+            case Method method:
+                string signature;
+
+                using(Reading(type, forward.Path))
+                {
+                    signature = MethodEmitter.EmitSignature(method, diagnostics, name);
+                }
+
+                var arguments = MethodEmitter.ForwardingArguments(method, spell: parameter => parameter.Modifier.IsRef || LendingConvention.ByLocation(parameter)
+                    ? null
+                    : $"{Cast(type, forward, parameter.Type)}{IdentifierSpelling.Of(parameter.Name)}");
+                var call = $"{reached}.{IdentifierSpelling.Of(method.Name)}{MethodEmitter.ForwardingTypeArguments(method)}({arguments})";
+                return $"{signature} => {(method.Modifiers.IsRef ? "ref " : "")}{call};";
+
+            case Indexer indexer:
+                string parameters;
+
+                using(Reading(type, forward.Path))
+                {
+                    parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics);
+                }
+
+                var index = string.Join(", ", indexer.ParametersList.Select(parameter => $"{Cast(type, forward, parameter.Type)}{IdentifierSpelling.Of(parameter.Name)}"));
+                var get = indexer.Getter is null ? "" : $" get => {reached}[{index}];";
+                var set = indexer.Setter is null ? "" : $" set => {reached}[{index}] = {Cast(type, forward, indexer.Type)}value;";
+                return $"{Read(type, forward, indexer.Type)} {implemented}.this[{parameters}] {{{get}{set} }}";
+
+            default:
+                return "";
+        }
+    }
+
+    private static string Read(MemberType type, Forwarded forward, IMistType declared)
+    {
+        using(Reading(type, forward.Path))
+        {
+            return TypeNameEmitter.Emit(declared);
+        }
+    }
+
+    private static string Cast(MemberType type, Forwarded forward, IMistType declared)
+    {
+        var read = Read(type, forward, declared);
+
+        using(TypeNameEmitter.Substituting(BaseMembers.Inner(type, forward.Path)))
+        {
+            var carried = TypeNameEmitter.Emit(declared);
+            return carried == read ? "" : $"({carried})";
+        }
+    }
+
+    private static Reads Reading(MemberType type, IReadOnlyList<ConstructedType>? path)
+    {
+        return new Reads(TypeNameEmitter.ReadingBase(), TypeNameEmitter.Substituting(BaseMembers.Unknown(type)), TypeNameEmitter.Substituting(BaseMembers.Inner(type, path)));
+    }
+
+    private sealed class Reads(IDisposable reading, IDisposable unknown, IDisposable inner) : IDisposable
+    {
+        public void Dispose()
+        {
+            inner.Dispose();
+            unknown.Dispose();
+            reading.Dispose();
+        }
     }
 
     private static string Parameters(IReadOnlyList<TypeParameter> slots)

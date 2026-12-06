@@ -31,6 +31,12 @@ internal static partial class BodyEmitter
                 writer.Append("ref ");
                 EmitLocation(callee.Receiver, writer, diagnostics);
             }
+            else if(BaseEntering(callee.Receiver, (call.Method.SourceDeclaration ?? call.Method).DeclaringBlock?.ResolvedReceiverType) is { } entering)
+            {
+                writer.Append($"(({entering})(object)");
+                EmitSubExpression(callee.Receiver, PrefixPrecedence, writer, diagnostics);
+                writer.Append(")");
+            }
             else
             {
                 EmitExpression(callee.Receiver, writer, diagnostics);

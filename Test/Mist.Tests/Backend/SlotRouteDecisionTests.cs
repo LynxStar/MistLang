@@ -116,17 +116,22 @@ public sealed class SlotRouteDecisionTests
     }
 
     [Fact]
-    public void AStructsClosingHoldingAnUnknownValueNestedInAnExpressionsTypeRoutesTheStructAndOneStandingAloneDoesNot()
+    public void AClosingHoldingAnUnknownValueNestedInAnExpressionsTypeRoutesItsDeclarationAndOneStandingAloneDoesNot()
     {
         var cell = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Cell<>"), "N", slots.Int);
+        var box = HandBuiltModel.Class("Box<>");
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
         var unknownValue = slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int);
         var alone = slots.Closed(cell, unknownValue);
 
-        Assert.Equal(cell.TypeParametersList, SlotRoutes.Unboxable(HandBuiltRefinements.Local(slots.Closed(slots.Array, alone, unknownValue), "cells")));
-        Assert.Equal(cell.TypeParametersList, SlotRoutes.Unboxable(HandBuiltRefinements.Local(new FunctionType([alone], slots.Int), "read")));
-        Assert.Empty(SlotRoutes.Unboxable(HandBuiltRefinements.Local(alone, "cell")));
-        Assert.Empty(SlotRoutes.Unboxable(HandBuiltRefinements.Local(slots.Closed(slots.Array, slots.Closed(ring, unknownValue), unknownValue), "rings")));
-        Assert.Empty(SlotRoutes.Unboxable(HandBuiltRefinements.Local(slots.Closed(slots.Array, slots.Closed(cell, slots.Literal(3)), unknownValue), "known")));
+        Assert.Equal(cell.TypeParametersList, SlotRoutes.Nested(HandBuiltRefinements.Local(slots.Closed(slots.Array, alone, unknownValue), "cells")));
+        Assert.Equal(cell.TypeParametersList, SlotRoutes.Nested(HandBuiltRefinements.Local(new FunctionType([alone], slots.Int), "read")));
+        Assert.Equal(ring.TypeParametersList, SlotRoutes.Nested(HandBuiltRefinements.Local(slots.Closed(slots.Array, slots.Closed(ring, unknownValue), unknownValue), "rings")));
+        Assert.Equal(ring.TypeParametersList, SlotRoutes.Nested(HandBuiltRefinements.Local(slots.Closed(box, slots.Closed(ring, unknownValue)), "boxed")));
+        Assert.Empty(SlotRoutes.Nested(HandBuiltRefinements.Local(alone, "cell")));
+        Assert.Empty(SlotRoutes.Nested(HandBuiltRefinements.Local(slots.Closed(ring, unknownValue), "ring")));
+        Assert.Empty(SlotRoutes.Nested(HandBuiltRefinements.Local(slots.Closed(slots.Array, slots.Closed(cell, slots.Literal(3)), unknownValue), "known")));
+        Assert.Empty(SlotRoutes.Nested(HandBuiltRefinements.Local(slots.Closed(box, slots.Closed(ring, UnknownType.Instance)), "written")));
     }
 
     [Fact]

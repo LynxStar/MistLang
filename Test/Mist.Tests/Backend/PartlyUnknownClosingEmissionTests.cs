@@ -348,6 +348,27 @@ public sealed class PartlyUnknownClosingEmissionTests
     }
 
     [Fact]
+    public void AClosingReachedNestedInAnArrayOrATypeArgumentRoutesItsDeclarationSoTheOuterTypeIsSpelledStatically()
+    {
+        var unknownValue = slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int);
+        var box = HandBuiltModel.Class("Box<>");
+        box.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
+        var boxed = slots.Closed(box, slots.Closed(ring, unknownValue));
+        var tags = slots.Closed(slots.Array, slots.Closed(tag, unknownValue), unknownValue);
+        var reads = SlotRoutes.Nested(HandBuiltRefinements.Local(boxed, "w")).Concat(SlotRoutes.Nested(HandBuiltRefinements.Local(tags, "ts"))).ToList();
+        using var routes = Routed([(ring, [slots.Literal(3)]), (tag, [slots.Literal(3)])], reads);
+
+        using(SlotBases.Enter([ring, tag], []))
+        {
+            Assert.True(SlotRoutes.IsValueRouted(ring.TypeParametersList[0]));
+            Assert.True(SlotRoutes.IsValueRouted(tag.TypeParametersList[0]));
+            Assert.Equal("Probe.Box<Probe.R>", TypeNameEmitter.Emit(boxed));
+            Assert.Equal("Probe.Tag[]", TypeNameEmitter.Emit(tags));
+        }
+    }
+
+    [Fact]
     public void ALocalTypedWithAStructsAnsweredClosingIsReadAsACopyAndReachedInItsOwnBox()
     {
         var unknownValue = slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int);

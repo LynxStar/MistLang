@@ -217,6 +217,8 @@ internal static class TypeEmitter
                 }
             }
 
+            SlotBaseEmitter.EmitGetters(type, writer, ref anyEmitted);
+
             // Named before any constructor is emitted, because a constructor's chain call has to
             // name an initializer that is only emitted further down.
             var initNames = flattened is not null
@@ -429,6 +431,8 @@ internal static class TypeEmitter
         {
             AccessorHolder.WritePending(home: null, writer);
         }
+
+        SlotBaseEmitter.EmitDeclaration(type, accessibility, writer);
     }
 
     public static IDisposable? Substituting(IReadOnlyList<ConstructedType>? path)
@@ -535,6 +539,11 @@ internal static class TypeEmitter
         foreach(var witness in closedConstraints)
         {
             bases.Add(ConstructorConstraintInterfaces.Closed(witness.Signature, witness.Factory, EmitTypeName(type)));
+        }
+
+        if(SlotBaseEmitter.Base(type) is { } slotBase)
+        {
+            bases.Add(slotBase);
         }
 
         return bases.Count > 0 ? $" : {string.Join(", ", bases)}" : "";

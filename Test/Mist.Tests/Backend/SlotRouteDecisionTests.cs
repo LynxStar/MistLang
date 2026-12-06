@@ -78,37 +78,39 @@ public sealed class SlotRouteDecisionTests
     }
 
     [Fact]
-    public void AReadThroughUnknownIsRecognisedAndAReadThroughALiteralIsNot()
+    public void AReadThroughUnknownRoutesNothingWhereTheDeclarationsBaseAnswersIt()
     {
         var slot = buffer.TypeParametersList[0];
-        var throughUnknown = Read(slots.Closed(buffer, UnknownType.Instance), slot);
-        var throughLiteral = Read(slots.Closed(buffer, slots.Literal(4)), slot);
-
-        Assert.Same(slot, SlotRoutes.ReadThroughUnknown(throughUnknown));
-        Assert.Null(SlotRoutes.ReadThroughUnknown(throughLiteral));
-    }
-
-    [Fact]
-    public void AReadThroughAClosingHoldingUnknownInAnotherSlotIsRecognised()
-    {
         var cols = matrix.TypeParametersList[1];
 
-        Assert.Same(cols, SlotRoutes.ReadThroughUnknown(Read(slots.Closed(matrix, UnknownType.Instance, slots.Literal(2)), cols)));
-        Assert.Null(SlotRoutes.ReadThroughUnknown(Read(slots.Closed(matrix, slots.Literal(3), slots.Literal(2)), cols)));
+        Assert.Null(SlotRoutes.ReadThroughUnknown(Read(slots.Closed(buffer, UnknownType.Instance), slot)));
+        Assert.Null(SlotRoutes.ReadThroughUnknown(Read(slots.Closed(matrix, UnknownType.Instance, slots.Literal(2)), cols)));
+        Assert.Null(SlotRoutes.ReadThroughUnknown(Read(slots.Closed(buffer, slots.Literal(4)), slot)));
     }
 
     [Fact]
-    public void ATestACastACreationAndATypeValueNamingAClosingThatHoldsUnknownNeedItsDeclarationsSlots()
+    public void AReadThroughUnknownOfADeclarationNoBaseAnswersIsRouted()
+    {
+        var stack = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Stack<>"), "N", slots.Int);
+        stack.Modifiers = new MemberModifiers { IsRef = true };
+        var slot = stack.TypeParametersList[0];
+
+        Assert.Same(slot, SlotRoutes.ReadThroughUnknown(Read(slots.Closed(stack, UnknownType.Instance), slot)));
+    }
+
+    [Fact]
+    public void ACreationAndATypeValueNamingAClosingThatHoldsUnknownNeedItsDeclarationsSlotsAndATestOrCastDoesNot()
     {
         var partly = slots.Closed(matrix, UnknownType.Instance, slots.Literal(2));
         var known = slots.Closed(matrix, slots.Literal(3), slots.Literal(2));
         var scrutinee = HandBuiltRefinements.Local(slots.Int, "o");
         var optional = slots.Refinements.Built.Interner.GetOrCreateUnionType([slots.Closed(ring, UnknownType.Instance), slots.Refinements.Built.Type("Void")]);
 
-        Assert.Equal(matrix.TypeParametersList, SlotRoutes.Unspelled(new TypeTestPattern(HandBuiltModel.Node(), partly, null)));
-        Assert.Equal(matrix.TypeParametersList, SlotRoutes.Unspelled(new AsExpression(HandBuiltModel.Node(), scrutinee, partly, AsConversionKind.Narrowing, null, partly)));
+        Assert.Empty(SlotRoutes.Unspelled(new TypeTestPattern(HandBuiltModel.Node(), partly, null)));
+        Assert.Empty(SlotRoutes.Unspelled(new AsExpression(HandBuiltModel.Node(), scrutinee, partly, AsConversionKind.Narrowing, null, partly)));
         Assert.Equal(matrix.TypeParametersList, SlotRoutes.Unspelled(new NewExpression(HandBuiltModel.Node(), partly, [], null, [], [])));
         Assert.Equal(ring.TypeParametersList, SlotRoutes.Unspelled(new TypeLiteralExpression(HandBuiltModel.Node(), optional, slots.Int)));
+        Assert.Equal(ring.TypeParametersList, SlotRoutes.Unspelled(new TypeTestPattern(HandBuiltModel.Node(), optional, null)));
         Assert.Empty(SlotRoutes.Unspelled(new TypeTestPattern(HandBuiltModel.Node(), known, null)));
         Assert.Empty(SlotRoutes.Unspelled(HandBuiltRefinements.Local(partly, "p")));
     }

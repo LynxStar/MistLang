@@ -192,6 +192,11 @@ internal static class TypeNameEmitter
     {
         type = Closed(type);
 
+        if(SlotBases.Answered(type) is { } based)
+        {
+            return SlotBases.Spelled(based);
+        }
+
         if(type is TypeAlias { AliasedType: { } aliased })
         {
             return EmitAsPatternType(aliased);

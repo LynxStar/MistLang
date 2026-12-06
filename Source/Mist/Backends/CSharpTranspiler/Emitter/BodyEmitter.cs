@@ -2858,6 +2858,12 @@ internal static partial class BodyEmitter
                 writer.Append(")");
             }
         }
+        else if(memberAccess.Receiver is not TypeReferenceExpression && SlotBases.Answered(memberAccess.Receiver.Type) is not null)
+        {
+            writer.Append("((dynamic)");
+            EmitSubExpression(memberAccess.Receiver, PrefixPrecedence, writer, diagnostics);
+            writer.Append(")");
+        }
         else if(!EmitLentReceiver(memberAccess.Receiver, writer, diagnostics))
         {
             EmitSubExpression(memberAccess.Receiver, PostfixPrecedence, writer, diagnostics);
@@ -2876,6 +2882,14 @@ internal static partial class BodyEmitter
             EmitSubExpression(memberAccess.Receiver, PostfixPrecedence, writer, diagnostics);
             writer.Append(memberAccess.IsConditional ? "?." : ".");
             writer.Append(SlotRoutes.Hidden(slot));
+            return;
+        }
+
+        if(SlotBases.Answered(closing) is { } based)
+        {
+            writer.Append($"(({SlotBases.Spelled(based)})");
+            EmitSubExpression(memberAccess.Receiver, PrefixPrecedence, writer, diagnostics);
+            writer.Append($"){(memberAccess.IsConditional ? "?." : ".")}{SlotBases.Getter(slot)}");
             return;
         }
 

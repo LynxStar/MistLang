@@ -46,7 +46,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var target = TypeNameEmitter.EmitUnannotated(asExpression.TargetType);
+        var target = SlotBases.Answered(asExpression.TargetType) is { } based ? SlotBases.Spelled(based) : TypeNameEmitter.EmitUnannotated(asExpression.TargetType);
 
         if(asExpression.Kind is AsConversionKind.Widening && UnionEntry.Factory(asExpression.Operand.Type, asExpression.TargetType) is { } entry)
         {

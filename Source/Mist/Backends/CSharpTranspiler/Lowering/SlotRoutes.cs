@@ -16,7 +16,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// Which dependent parameters leave the C# type parameter list and carry their value in the instance or
 /// the call, decided once over the whole program (runtime-dependent-values design, <em>Two routes</em>). A
 /// parameter is value-routed when, to a fixed point, some closing fills it with a capture, a value-routed
-/// parameter is forwarded into it, its slot is read through <c>unknown</c>, or another dependent
+/// parameter is forwarded into it, its slot is read through <c>unknown</c> where <see cref="SlotBases"/>
+/// cannot answer the read, or another dependent
 /// parameter of its declaration is value-routed. Whole-program rather than per declaration because a
 /// declaration's route is fixed by its uses, and a closing written in one file carries a value a type
 /// declared in another must hold. An abstract's method and each method answering it take one route,
@@ -334,17 +335,18 @@ internal sealed class SlotRoutes : IDisposable
         return InstanceSlotReads.Through(access) is var (closing, slot)
             && slot.Ordinal < closing.TypeArguments.Count
             && closing.TypeArguments.Any(HoldsUnknown)
+            && SlotBases.Asked(closing) is null
                 ? slot
                 : null;
     }
 
-    // A closing that holds `unknown` is `dynamic` on the carrier route, which a test, a creation and a type value cannot spell.
+    // A closing that holds `unknown` is `dynamic` on the carrier route, which a creation and a type value cannot spell, nor a test SlotBases cannot answer.
     public static IEnumerable<TypeParameter> Unspelled(object node)
     {
         var named = node switch
         {
-            TypeTestPattern test => test.NarrowedType,
-            AsExpression cast => cast.TargetType,
+            TypeTestPattern test when SlotBases.Asked(test.NarrowedType) is null => test.NarrowedType,
+            AsExpression cast when SlotBases.Asked(cast.TargetType) is null => cast.TargetType,
             NewExpression creation => creation.Type,
             TypeLiteralExpression literal => literal.ReferencedType,
             TypeReferenceExpression reference => reference.ReferencedType,

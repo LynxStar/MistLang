@@ -24,6 +24,11 @@ internal static class ErasedShape
     {
         switch(Unwrapped(type))
         {
+            case ConstructedType constructed when SlotBases.Answered(constructed) is not null:
+                return [.. SlotBases.Getters((MemberType)constructed.Definition)
+                    .Where(slot => constructed.TypeArguments[slot.Ordinal] is LiftedType)
+                    .Select(slot => $"{SlotBases.Getter(slot)}: {DependentCarrierNames.Literal(((LiftedType)constructed.TypeArguments[slot.Ordinal]).Value)}")];
+
             case ConstructedType constructed when LengthErasure.ErasedLength(constructed) is { } length:
                 return [$"Length: {length.ToString(CultureInfo.InvariantCulture)}"];
 

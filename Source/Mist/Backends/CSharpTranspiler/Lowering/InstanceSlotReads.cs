@@ -1,3 +1,4 @@
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -21,7 +22,8 @@ internal static class InstanceSlotReads
         }
 
         var unaliased = access.Receiver.Type is TypeAlias { AliasedType: { } aliased } ? aliased : access.Receiver.Type;
-        var receiver = (unaliased is RefinedType refined ? refined.BaseType : unaliased) as ConstructedType;
+        var present = access.IsConditional && OptionalUnion.InnerType(unaliased) is { } inner ? inner : unaliased;
+        var receiver = (present is RefinedType refined ? refined.BaseType : present) as ConstructedType;
 
         return InstanceSlotRead.Closing(found, receiver, interner: null) is { Definition: MemberType { Modifiers.IsIntrinsic: false } } closing
             && !LengthErasure.IsLengthIndexed(closing)

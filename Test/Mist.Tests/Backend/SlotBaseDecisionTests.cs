@@ -1,0 +1,98 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend;
+
+/// <summary>
+/// Which closings <see cref="SlotBases"/> answers through a declaration's nominal base, and when the base needs
+/// its getters (runtime-dependent-values design, <em>Two routes</em>, Requirement 9.7), over hand-built
+/// declarations.
+/// </summary>
+[Trait("Tier", "1")]
+public sealed class SlotBaseDecisionTests
+{
+    private readonly HandBuiltSlots slots = new();
+    private readonly ClassType pair;
+    private readonly StructType tag;
+    private readonly AbstractType sized;
+    private readonly ClassType ring;
+
+    public SlotBaseDecisionTests()
+    {
+        pair = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("P<,>"), "A", slots.Int);
+        pair.TypeParametersList.Add(new TypeParameter("B", 1, pair.Scope, pair) { IsDependent = true, Domain = (MistType)slots.Int });
+        tag = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Tag<>"), "N", slots.Int);
+        sized = (AbstractType)HandBuiltSlots.Generic(new AbstractType("ISized<>", "Probe", new Scope(null), null, null), "N", slots.Int);
+        ring = HandBuiltModel.Class("Ring<,>");
+        ring.TypeParametersList.Add(new TypeParameter("T", 0, ring.Scope, ring));
+        ring.TypeParametersList.Add(new TypeParameter("N", 1, ring.Scope, ring) { IsDependent = true, Domain = (MistType)slots.Int });
+    }
+
+    [Fact]
+    public void AClosingHoldingUnknownInADependentSlotIsAskedOfAClassAStructAndAnAbstract()
+    {
+        Assert.NotNull(SlotBases.Asked(slots.Closed(pair, UnknownType.Instance, slots.Literal(3))));
+        Assert.NotNull(SlotBases.Asked(slots.Closed(tag, UnknownType.Instance)));
+        Assert.NotNull(SlotBases.Asked(slots.Closed(sized, UnknownType.Instance)));
+        Assert.NotNull(SlotBases.Asked(slots.Closed(ring, slots.Refinements.String, UnknownType.Instance)));
+    }
+
+    [Fact]
+    public void AClosingTheBaseCannotSpellIsNotAsked()
+    {
+        var stack = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Stack<>"), "N", slots.Int);
+        stack.Modifiers = new MemberModifiers { IsRef = true };
+
+        Assert.Null(SlotBases.Asked(slots.Closed(pair, slots.Literal(1), slots.Literal(3))));
+        Assert.Null(SlotBases.Asked(slots.Closed(ring, UnknownType.Instance, UnknownType.Instance)));
+        Assert.Null(SlotBases.Asked(slots.Closed(stack, UnknownType.Instance)));
+    }
+
+    [Fact]
+    public void AnAskedClosingIsAnsweredOnlyWhereItsDeclarationHasTheBase()
+    {
+        var closing = slots.Closed(pair, UnknownType.Instance, UnknownType.Instance);
+
+        using(SlotBases.Enter([pair], []))
+        {
+            Assert.Same(closing, SlotBases.Answered(closing));
+        }
+
+        using(SlotBases.Enter([], []))
+        {
+            Assert.Null(SlotBases.Answered(closing));
+        }
+    }
+
+    [Fact]
+    public void AReadOrATestOfALiteralSlotNeedsTheGettersAndATestOfUnknownsDoesNot()
+    {
+        var unknowns = slots.Closed(pair, UnknownType.Instance, UnknownType.Instance);
+        var three = slots.Closed(pair, UnknownType.Instance, slots.Literal(3));
+        var b = pair.TypeParametersList[1];
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(unknowns, "p"), b.Name, slots.Int, member: new TypeResult(b));
+
+        Assert.False(SlotBases.NeedsGetters(new TypeTestPattern(HandBuiltModel.Node(), unknowns, null), unknowns));
+        Assert.True(SlotBases.NeedsGetters(new TypeTestPattern(HandBuiltModel.Node(), three, null), three));
+        Assert.True(SlotBases.NeedsGetters(read, unknowns));
+    }
+
+    [Fact]
+    public void ATestACastAndAReadNameTheirClosing()
+    {
+        var closing = slots.Closed(pair, UnknownType.Instance, slots.Literal(3));
+        var b = pair.TypeParametersList[1];
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(closing, "p"), b.Name, slots.Int, member: new TypeResult(b));
+        var cast = new AsExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "o"), closing, AsConversionKind.Narrowing, null, closing);
+
+        Assert.Equal([closing], SlotBases.Named(new TypeTestPattern(HandBuiltModel.Node(), closing, null)));
+        Assert.Equal([closing], SlotBases.Named(cast));
+        Assert.Equal(closing.FullyQualifiedName, Assert.Single(SlotBases.Named(read)).FullyQualifiedName);
+        Assert.Empty(SlotBases.Named(new NewExpression(HandBuiltModel.Node(), closing, [], null, [], [])));
+    }
+}

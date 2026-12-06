@@ -166,6 +166,14 @@ internal static partial class BodyEmitter
     {
         var slots = new List<(TypeParameter, IMistType)>();
 
+        if(SlotBases.Answered(tested) is { } based)
+        {
+            slots.AddRange(SlotBases.Getters((MemberType)based.Definition)
+                .Where(slot => TypeNameEmitter.Closed(based.TypeArguments[slot.Ordinal]) is TypeParameter)
+                .Select(slot => (slot, based.TypeArguments[slot.Ordinal])));
+            return slots;
+        }
+
         if(SlotRoutes.Closing(Unaliased(TypeNameEmitter.Closed(tested))) is not { } constructed)
         {
             return slots;

@@ -111,7 +111,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        writer.Append($"{narrowed} is {tested} {bound}{string.Concat(compared.Select(test => $" && {test}"))} ? {bound} : default({TypeNameEmitter.EmitOptional(asExpression.TargetType)}))");
+        var answer = SlotBases.Answered(asExpression.TargetType) is { } copiedBase && SlotBases.IsCopied(copiedBase) ? $"{bound}.{SlotBases.Copy}" : bound;
+        writer.Append($"{narrowed} is {tested} {bound}{string.Concat(compared.Select(test => $" && {test}"))} ? {answer} : default({TypeNameEmitter.EmitOptional(asExpression.TargetType)}))");
     }
 
     private static string? Accessor(AsExpression asExpression)
@@ -185,6 +186,14 @@ internal static partial class BodyEmitter
             writer.Append("(");
             EmitSubExpression(value, RelationalPrecedence, writer, diagnostics);
             writer.Append($" is var {bound} ? {UnionEntry.Decomposed(value.Type, slot, bound)} : default)");
+            return;
+        }
+
+        if(BaseEntering(value, slot) is { } entering)
+        {
+            writer.Append($"(({entering})(object)");
+            EmitSubExpression(value, PrefixPrecedence, writer, diagnostics);
+            writer.Append(")");
             return;
         }
 

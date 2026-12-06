@@ -184,9 +184,13 @@ internal static partial class BodyEmitter
             return writer.ToString();
         }
 
-        return compound.Target is LocalReferenceExpression local
-            ? LocalNames.Of(local.Local)
-            : RenderAt(compound.Target, PostfixPrecedence, diagnostics);
+        if(compound.Target is LocalReferenceExpression local)
+        {
+            return LocalNames.Of(local.Local);
+        }
+
+        using var written = Bare(compound.Target);
+        return RenderAt(compound.Target, PostfixPrecedence, diagnostics);
     }
 
     private static string Operation(CompoundAssignmentExpression compound, string old, DiagnosticBag diagnostics)

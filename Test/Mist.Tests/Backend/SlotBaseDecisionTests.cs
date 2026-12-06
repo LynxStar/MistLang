@@ -9,9 +9,10 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// Which closings <see cref="SlotBases"/> answers through a declaration's nominal base, and when the base needs
-/// its getters (runtime-dependent-values design, <em>Two routes</em>, Requirement 9.7), over hand-built
-/// declarations.
+/// Which closings <see cref="SlotBases"/> answers through a declaration's nominal base, when the base needs its
+/// getters, when a test counts an abstract's fitting closings and which types answer that count, and whose
+/// binding is a copy (runtime-dependent-values design, <em>Two routes</em>, Requirements 9.7 and 11.6), over
+/// hand-built declarations.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class SlotBaseDecisionTests
@@ -80,6 +81,86 @@ public sealed class SlotBaseDecisionTests
         Assert.False(SlotBases.NeedsGetters(new TypeTestPattern(HandBuiltModel.Node(), unknowns, null), unknowns));
         Assert.True(SlotBases.NeedsGetters(new TypeTestPattern(HandBuiltModel.Node(), three, null), three));
         Assert.True(SlotBases.NeedsGetters(read, unknowns));
+    }
+
+    [Fact]
+    public void AnAbstractsClosingNeverNeedsTheGettersSinceItsSlotIsNotReadThroughUnknown()
+    {
+        var three = slots.Closed(Pair(), UnknownType.Instance, slots.Literal(3));
+
+        Assert.False(SlotBases.NeedsGetters(new TypeTestPattern(HandBuiltModel.Node(), three, null), three));
+    }
+
+    [Fact]
+    public void ATestAgainstAnAbstractCountsWhereASlotIsCheckedOrSomeTypeReachesItTwice()
+    {
+        var abstractPair = Pair();
+        var two = HandBuiltModel.Class("Two");
+        var aggregate = new Dictionary<MemberType, IReadOnlyList<Aggregate>>(ReferenceEqualityComparer.Instance)
+        {
+            [two] = [new Aggregate(abstractPair, [slots.Closed(abstractPair, slots.Literal(1), slots.Literal(3)), slots.Closed(abstractPair, slots.Literal(2), slots.Literal(4))])],
+        };
+
+        using(SlotBases.Enter([abstractPair, pair], []))
+        {
+            Assert.True(SlotBases.Counts(slots.Closed(abstractPair, UnknownType.Instance, slots.Literal(3))));
+            Assert.False(SlotBases.Counts(slots.Closed(abstractPair, UnknownType.Instance, UnknownType.Instance)));
+            Assert.False(SlotBases.Counts(slots.Closed(pair, UnknownType.Instance, slots.Literal(3))));
+        }
+
+        using(SlotBases.Enter([abstractPair], [], aggregate))
+        {
+            Assert.True(SlotBases.Counts(slots.Closed(abstractPair, UnknownType.Instance, UnknownType.Instance)));
+        }
+    }
+
+    [Fact]
+    public void ATypeAnswersTheCountForAnAbstractItsOwnBaseListReachesAtMoreThanOneClosing()
+    {
+        var one = slots.Closed(sized, slots.Literal(1));
+        var two = slots.Closed(sized, slots.Literal(2));
+        var both = HandBuiltModel.Class("Both");
+        both.BaseAbstractTypes.AddRange([one, two]);
+        var single = HandBuiltModel.Class("Single");
+        single.BaseAbstractTypes.Add(one);
+        var asked = new HashSet<MemberType>([sized], ReferenceEqualityComparer.Instance);
+
+        var aggregate = Assert.Single(SlotBases.AnsweredTwice(both, asked, null));
+        Assert.Same(sized, aggregate.Abstract);
+        Assert.Equal([one.FullyQualifiedName, two.FullyQualifiedName], aggregate.Closings.Select(closing => closing.FullyQualifiedName));
+        Assert.Empty(SlotBases.AnsweredTwice(single, asked, null));
+        Assert.Empty(SlotBases.AnsweredTwice(both, new HashSet<MemberType>(ReferenceEqualityComparer.Instance), null));
+    }
+
+    [Fact]
+    public void AClassAddingAClosingToItsBaseClassesAnswersForBothAndOneAddingNoneInheritsTheAnswer()
+    {
+        var one = slots.Closed(sized, slots.Literal(1));
+        var two = slots.Closed(sized, slots.Literal(2));
+        var baseClass = HandBuiltModel.Class("Base");
+        baseClass.BaseAbstractTypes.Add(one);
+        var adding = HandBuiltModel.Class("Adding", baseClass);
+        adding.BaseAbstractTypes.Add(two);
+        var inheriting = HandBuiltModel.Class("Inheriting", baseClass);
+        var asked = new HashSet<MemberType>([sized], ReferenceEqualityComparer.Instance);
+
+        Assert.Equal(2, Assert.Single(SlotBases.AnsweredTwice(adding, asked, null)).Closings.Count);
+        Assert.Empty(SlotBases.AnsweredTwice(inheriting, asked, null));
+    }
+
+    [Fact]
+    public void OnlyAStructsBindingIsACopy()
+    {
+        Assert.True(SlotBases.IsCopied(slots.Closed(tag, UnknownType.Instance)));
+        Assert.False(SlotBases.IsCopied(slots.Closed(pair, UnknownType.Instance, UnknownType.Instance)));
+        Assert.False(SlotBases.IsCopied(slots.Closed(sized, UnknownType.Instance)));
+    }
+
+    private AbstractType Pair()
+    {
+        var abstractPair = (AbstractType)HandBuiltSlots.Generic(new AbstractType("IP<,>", "Probe", new Scope(null), null, null), "A", slots.Int);
+        abstractPair.TypeParametersList.Add(new TypeParameter("B", 1, abstractPair.Scope, abstractPair) { IsDependent = true, Domain = (MistType)slots.Int });
+        return abstractPair;
     }
 
     [Fact]

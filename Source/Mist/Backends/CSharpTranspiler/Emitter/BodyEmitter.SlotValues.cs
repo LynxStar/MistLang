@@ -54,7 +54,8 @@ internal static partial class BodyEmitter
 
     internal static bool Compared(IMistType tested)
     {
-        return (RuntimeSlots(tested).Count > 0 || WitnessAsked(tested)) && !SlotSensitivity.AdmitsOnly(patternSubject, tested);
+        return (RuntimeSlots(tested).Count > 0 || WitnessAsked(tested) || (SlotBases.Answered(tested) is { } based && SlotBases.Counts(based)))
+            && !SlotSensitivity.AdmitsOnly(patternSubject, tested);
     }
 
     internal static IDisposable? Within(MemberType type)
@@ -168,6 +169,11 @@ internal static partial class BodyEmitter
 
         if(SlotBases.Answered(tested) is { } based)
         {
+            if(based.Definition is AbstractType)
+            {
+                return slots;
+            }
+
             slots.AddRange(SlotBases.Getters((MemberType)based.Definition)
                 .Where(slot => TypeNameEmitter.Closed(based.TypeArguments[slot.Ordinal]) is TypeParameter)
                 .Select(slot => (slot, based.TypeArguments[slot.Ordinal])));
@@ -205,6 +211,12 @@ internal static partial class BodyEmitter
         var comparisons = RuntimeSlots(tested).ConvertAll(runtime =>
             $"{bound}.{SlotRoutes.Hidden(runtime.Slot)} == {SlotValue(runtime.Argument, diagnostics)}");
         comparisons.AddRange(WitnessComparisons(tested, bound, diagnostics));
+
+        if(SlotBases.Answered(tested) is { } based && SlotBases.Counts(based))
+        {
+            comparisons.Add(SlotBaseEmitter.Counted(based, bound, argument => SlotValue(argument, diagnostics)));
+        }
+
         return comparisons;
     }
 

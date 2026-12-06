@@ -406,6 +406,7 @@ internal static partial class BodyEmitter
                     }
                     else
                     {
+                        using var discarded = Bare(exprStmt.Expression);
                         EmitExpression(exprStmt.Expression, writer, diagnostics);
                     }
 
@@ -554,7 +555,8 @@ internal static partial class BodyEmitter
         IReadOnlyList<IMistType>? parameterTypes,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        Method? callee = null)
+        Method? callee = null,
+        bool onObject = false)
     {
         EmitLocalReceiver(callee, HasArguments(arguments, parameters), writer);
 
@@ -590,17 +592,25 @@ internal static partial class BodyEmitter
             EmitArgument(arguments[i],
                 parameters is not null && i < parameters.Count ? parameters[i] : null,
                 parameterTypes is not null && i < parameterTypes.Count ? parameterTypes[i] : null,
-                writer, diagnostics, callee);
+                writer, diagnostics, callee, onObject);
         }
     }
 
     internal static void EmitArgument(
         Expression argument, Parameter? parameter, IMistType? closedTarget,
-        CSharpWriter writer, DiagnosticBag diagnostics, Method? callee)
+        CSharpWriter writer, DiagnosticBag diagnostics, Method? callee, bool onObject = false)
     {
         if(parameter is not null && LendingConvention.ByLocation(parameter))
         {
             EmitLocation(argument, writer, diagnostics);
+            return;
+        }
+
+        if(onObject && parameter is not null && PassesDelegate(argument))
+        {
+            writer.Append($"(({TypeNameEmitter.Emit(closedTarget ?? parameter.Type)})(");
+            EmitArgument(argument, parameter, closedTarget, writer, diagnostics, callee);
+            writer.Append("))");
             return;
         }
 
@@ -1204,6 +1214,12 @@ internal static partial class BodyEmitter
                 EmitCall(invocation, writer, diagnostics);
                 break;
 
+            case MemberAccessExpression memberAccess when ReadCast(memberAccess) is { } read:
+                writer.Append($"(({read})");
+                EmitMemberAccess(memberAccess, (memberAccess.TypeArguments, null), writer, diagnostics);
+                writer.Append(")");
+                break;
+
             case MemberAccessExpression memberAccess:
                 EmitMemberAccess(memberAccess, (memberAccess.TypeArguments, null), writer, diagnostics);
                 break;
@@ -1373,7 +1389,10 @@ internal static partial class BodyEmitter
                 }
                 else
                 {
-                    EmitExpression(assignment.Target, writer, diagnostics);
+                    using(Bare(assignment.Target))
+                    {
+                        EmitExpression(assignment.Target, writer, diagnostics);
+                    }
                 }
 
                 writer.Append(assignment.IsCoalescing ? " ??= " : " = ");
@@ -1383,6 +1402,15 @@ internal static partial class BodyEmitter
             case IndexExpression elementAccess
                 when UnsafeReach.Index(elementAccess, operand => RenderAt(operand, PostfixPrecedence, diagnostics)) is { } reachedIndex:
                 writer.Append(reachedIndex);
+                break;
+
+            case IndexExpression elementAccess when SlotBases.Answered(elementAccess.Receiver.Type) is not null:
+                var indexedCast = IndexedThroughBase(elementAccess);
+                writer.Append(indexedCast is null ? "((dynamic)" : $"(({indexedCast})((dynamic)");
+                EmitBaseReceiver(elementAccess.Receiver, writer, diagnostics);
+                writer.Append(")[");
+                EmitExpression(elementAccess.Index, writer, diagnostics);
+                writer.Append(indexedCast is null ? "]" : "])");
                 break;
 
             case IndexExpression elementAccess:
@@ -1552,6 +1580,11 @@ internal static partial class BodyEmitter
             case LocalReferenceExpression localRef:
                 writer.Append(LocalNames.Of(localRef.Local));
 
+                if(SlotBases.Copies(localRef.Local))
+                {
+                    writer.Append($".{SlotBases.Copy}");
+                }
+
                 if(localRef.IsNarrowed
                     && OptionalUnion.IsOptional(TypeNameEmitter.Closed(localRef.Local.Type))
                     && TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(localRef.Type)))
@@ -1673,6 +1706,18 @@ internal static partial class BodyEmitter
 
     private static void EmitCall(InvocationExpression invocation, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(CallResultCast(invocation) is { } result)
+        {
+            writer.Append($"(({result})");
+            using(Bare(invocation))
+            {
+                EmitCall(invocation, writer, diagnostics);
+            }
+
+            writer.Append(")");
+            return;
+        }
+
         LifetimeLowering.Capture(invocation);
 
         // The member access is emitted from HERE when it carries type arguments, because
@@ -1701,7 +1746,7 @@ internal static partial class BodyEmitter
 
         writer.Append("(");
         EmitWitnesses(invocation, writer, diagnostics);
-        EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method);
+        EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method, DispatchesOnObject(invocation));
         writer.Append(")");
     }
 
@@ -2319,6 +2364,7 @@ internal static partial class BodyEmitter
             return;
         }
 
+        writer.Append(SlotBases.Answered(typeTest.NarrowedType) is null ? "" : "object and ");
         writer.Append(TestedType(typeTest.NarrowedType, typeTest.Node, diagnostics));
 
         // A runtime slot is compared beside the pattern through the binding, so a test that binds
@@ -2346,16 +2392,27 @@ internal static partial class BodyEmitter
 
             if(bound is not null)
             {
-                writer.Append($" and var {bound}");
+                writer.Append(CopiedBinding(typeTest) is { } copiedAfterPredicate ? $" and {copiedAfterPredicate}" : $" and var {bound}");
             }
 
             return;
         }
 
-        if(bound is not null)
+        if(CopiedBinding(typeTest) is { } copied)
+        {
+            writer.Append($" and {copied}");
+        }
+        else if(bound is not null)
         {
             writer.Append($" {bound}");
         }
+    }
+
+    private static string? CopiedBinding(TypeTestPattern typeTest)
+    {
+        return typeTest.Binding is { } binding && SlotBases.Copies(binding) && SlotBases.Answered(typeTest.NarrowedType) is { } based
+            ? $"{SlotBases.Spelled(based)} {{ {SlotBases.Copy}: var {LocalNames.Of(binding)} }}"
+            : null;
     }
 
     private static string TestedType(IMistType type, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
@@ -2608,6 +2665,7 @@ internal static partial class BodyEmitter
             DisjunctionPattern => DisjunctionPrecedence,
             ConjunctionPattern => ConjunctionPrecedence,
             TypeTestPattern { Refinement: not null } => ConjunctionPrecedence,
+            TypeTestPattern based when SlotBases.Answered(based.NarrowedType) is not null => ConjunctionPrecedence,
             PropertyPattern { TypeTest.Refinement: not null } => ConjunctionPrecedence,
             NegatedPattern => NegationPrecedence,
             _ => int.MaxValue,
@@ -2858,10 +2916,10 @@ internal static partial class BodyEmitter
                 writer.Append(")");
             }
         }
-        else if(memberAccess.Receiver is not TypeReferenceExpression && SlotBases.Answered(memberAccess.Receiver.Type) is not null)
+        else if(ReachedThroughBase(memberAccess))
         {
             writer.Append("((dynamic)");
-            EmitSubExpression(memberAccess.Receiver, PrefixPrecedence, writer, diagnostics);
+            EmitBaseReceiver(memberAccess.Receiver, writer, diagnostics);
             writer.Append(")");
         }
         else if(!EmitLentReceiver(memberAccess.Receiver, writer, diagnostics))
@@ -2888,7 +2946,7 @@ internal static partial class BodyEmitter
         if(SlotBases.Answered(closing) is { } based)
         {
             writer.Append($"(({SlotBases.Spelled(based)})");
-            EmitSubExpression(memberAccess.Receiver, PrefixPrecedence, writer, diagnostics);
+            EmitBaseReceiver(memberAccess.Receiver, writer, diagnostics);
             writer.Append($"){(memberAccess.IsConditional ? "?." : ".")}{SlotBases.Getter(slot)}");
             return;
         }

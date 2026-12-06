@@ -547,7 +547,7 @@ internal static class TypeNameEmitter
         return DependentCarrierNames.Carrier(domain, lifted) ?? Emit(argument);
     }
 
-    private static bool ContainsUnknown(IMistType type)
+    internal static bool ContainsUnknown(IMistType type)
     {
         return type switch
         {

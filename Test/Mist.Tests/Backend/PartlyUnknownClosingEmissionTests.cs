@@ -324,6 +324,48 @@ public sealed class PartlyUnknownClosingEmissionTests
         Assert.Equal("((Probe.Tag__Any)t).__Copy", Lent(binding, ByRefDirection.None));
     }
 
+    [Fact]
+    public void AClosingAReachedMemberYieldsIsSpelledAsTheBaseWhereALocalOrATypeArgumentInfersIt()
+    {
+        var unknownValue = slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int);
+        var yielded = slots.Closed(ring, unknownValue);
+        var box = HandBuiltModel.Class("Box<>");
+        box.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
+        using var routes = Routed([], []);
+
+        using(SlotBases.Enter([ring], []))
+        {
+            Assert.Equal("Probe.R__Any", TypeNameEmitter.Emit(yielded));
+            Assert.Equal("dynamic", TypeNameEmitter.Emit(slots.Closed(box, yielded)));
+            Assert.Equal("dynamic", TypeNameEmitter.Emit(slots.Closed(ring, UnknownType.Instance)));
+        }
+
+        using(SlotBases.Enter([], []))
+        {
+            Assert.Equal("dynamic", TypeNameEmitter.Emit(yielded));
+        }
+    }
+
+    [Fact]
+    public void ALocalTypedWithAStructsAnsweredClosingIsReadAsACopyAndReachedInItsOwnBox()
+    {
+        var unknownValue = slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int);
+        var s = new LocalVariable("s", slots.Closed(tag, unknownValue));
+        var u = new LocalVariable("u", slots.Closed(tag, UnknownType.Instance));
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), s), "Id", slots.Int, member: new FieldResult(id, tag, []));
+        var write = new AssignmentExpression(HandBuiltModel.Node(), read, HandBuiltModel.Literal(slots.Int, 5), slots.Int);
+        var copied = new AssignmentExpression(
+            HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), s), new LocalReferenceExpression(HandBuiltModel.Node(), u), s.Type);
+        using var routes = Routed([], []);
+        using var bases = SlotBases.Enter([tag], [], forwarded: Forwarding(tag, id));
+
+        Assert.Equal("s.__Copy", PropertyPatternEmissionTests.Emit(new LocalReferenceExpression(HandBuiltModel.Node(), s)));
+        Assert.Equal("((Probe.Tag__Any)(object)u).__Copy", PropertyPatternEmissionTests.Emit(new LocalReferenceExpression(HandBuiltModel.Node(), u)));
+        Assert.Equal("((Probe.Tag__Any)(object)s).__Ref_Id() = 5", PropertyPatternEmissionTests.Emit(write));
+        Assert.Equal("s = ((Probe.Tag__Any)(object)u).__Copy", PropertyPatternEmissionTests.Emit(copied));
+    }
+
     private static Dictionary<MemberType, IReadOnlyList<Forwarded>> Forwarding(MemberType type, params object[] members)
     {
         return new Dictionary<MemberType, IReadOnlyList<Forwarded>>(ReferenceEqualityComparer.Instance) { [type] = [.. members.Select(member => new Forwarded(member, null))] };

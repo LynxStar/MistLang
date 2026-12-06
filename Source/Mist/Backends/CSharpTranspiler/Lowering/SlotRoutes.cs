@@ -226,6 +226,7 @@ internal sealed class SlotRoutes : IDisposable
                 }
 
                 reads.AddRange(Unspelled(node));
+                reads.AddRange(Unboxable(node));
 
                 if(node is FunctionReferenceExpression reference)
                 {
@@ -354,6 +355,48 @@ internal sealed class SlotRoutes : IDisposable
         };
 
         return named is null ? [] : Holding(named);
+    }
+
+    /// <summary>
+    /// A struct's closing holding an unknown value is held boxed as its <see cref="SlotBases"/> base, which C# converts
+    /// to nothing that holds it nested: an array's element, a type argument, a tuple's element or a function's
+    /// parameter or result. Such a closing nested in an expression's type value-routes the struct, so it has one C# type.
+    /// </summary>
+    public static IEnumerable<TypeParameter> Unboxable(object node)
+    {
+        return node is Expression { Type: { } type } ? Unboxable(type, nested: false) : [];
+    }
+
+    private static IEnumerable<TypeParameter> Unboxable(IMistType type, bool nested)
+    {
+        switch(TypeNameEmitter.Closed(type))
+        {
+            case RefinedType refined:
+                return Unboxable(refined.BaseType, nested);
+
+            case TypeAlias { AliasedType: { } aliased }:
+                return Unboxable(aliased, nested);
+
+            case UnionType union:
+                return union.Constituents.SelectMany(constituent => Unboxable(constituent, nested: true));
+
+            case ITupleType tuple:
+                return tuple.ElementTypes.SelectMany(element => Unboxable(element, nested: true));
+
+            case FunctionType function:
+                return function.ParameterTypes.Append(function.ReturnType).SelectMany(each => Unboxable(each, nested: true));
+
+            case ConstructedType constructed:
+                var inner = constructed.TypeArguments.SelectMany(argument => Unboxable(argument, nested: true));
+
+                return nested && constructed.Definition is StructType declared
+                    && constructed.TypeArguments.Where((_, ordinal) => ordinal < declared.TypeParametersList.Count && declared.TypeParametersList[ordinal].IsDependent).Any(argument => argument is UnknownValueType)
+                        ? inner.Concat(declared.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false }))
+                        : inner;
+
+            default:
+                return [];
+        }
     }
 
     private static IEnumerable<TypeParameter> Holding(IMistType type)

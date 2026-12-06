@@ -107,9 +107,13 @@ internal sealed class SlotBases : IDisposable
         return current?.aggregates.TryGetValue(type, out var found) == true ? found : [];
     }
 
+    /// <summary>
+    /// Whether a local is read as a copy: a struct's test binding, or any local or parameter typed with a struct's
+    /// closing the base answers, which holds the struct boxed as the base or as <c>dynamic</c>.
+    /// </summary>
     public static bool Copies(LocalVariable local)
     {
-        return current?.copied.Contains(local) == true;
+        return current?.copied.Contains(local) == true || (Answered(local.Type) is { } based && IsCopied(based));
     }
 
     public static bool Binds(LocalVariable local)

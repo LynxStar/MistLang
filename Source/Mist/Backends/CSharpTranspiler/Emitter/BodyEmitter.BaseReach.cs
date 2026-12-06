@@ -85,9 +85,19 @@ internal static partial class BodyEmitter
     private static string Copied(LocalReferenceExpression reference)
     {
         var name = LocalNames.Of(reference.Local);
-        return SlotBases.Holds(reference.Local) && SlotBases.Answered(reference.Local.Type) is { } based
-            ? $"(({SlotBases.Spelled(based)}){name}).{SlotBases.Copy}"
-            : $"{name}.{SlotBases.Copy}";
+
+        if(SlotBases.Binds(reference.Local))
+        {
+            return SlotBases.Holds(reference.Local) && SlotBases.Answered(reference.Local.Type) is { } held
+                ? $"(({SlotBases.Spelled(held)}){name}).{SlotBases.Copy}"
+                : $"{name}.{SlotBases.Copy}";
+        }
+
+        // Cast through object, since a cast from a local spelled dynamic would bind at run time.
+        var based = SlotBases.Answered(reference.Local.Type)!;
+        return TypeNameEmitter.Emit(reference.Local.Type) == SlotBases.Spelled(based)
+            ? $"{name}.{SlotBases.Copy}"
+            : $"(({SlotBases.Spelled(based)})(object){name}).{SlotBases.Copy}";
     }
 
     /// <summary>The binding a test bound, as its comparisons read it.</summary>

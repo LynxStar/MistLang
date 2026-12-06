@@ -449,12 +449,15 @@ internal static class TypeNameEmitter
         // conversion allowed and dispatches members against the runtime type instead -- which is why
         // the member filtering that makes this sound is a COMPILE-TIME guarantee with nothing
         // enforcing it downstream. A BARE unknown is unaffected and stays `object`.
-        if(readingBase && SlotBases.Answered(constructed) is { } based)
+        // A dependent slot holding an unknown value, as a member's type reached through a closing holding unknown
+        // carries it, has no carrier type to name; spelling its domain would be a type argument its carrier
+        // parameter refuses. The closing is spelled as the nominal base when it has one, as a forwarder's type is.
+        if((readingBase || HoldsUnknownValue(constructed)) && SlotBases.Answered(constructed) is { } based)
         {
             return SlotBases.Spelled(based);
         }
 
-        if(ContainsUnknown(constructed))
+        if(ContainsUnknown(constructed) || ReachesUnknownValue(constructed))
         {
             return "dynamic";
         }
@@ -577,6 +580,28 @@ internal static class TypeNameEmitter
             ITupleType tuple => tuple.ElementTypes.Any(ContainsUnknown),
             FunctionType function =>
                 function.ParameterTypes.Any(ContainsUnknown) || ContainsUnknown(function.ReturnType),
+            _ => false,
+        };
+    }
+
+    private static bool HoldsUnknownValue(ConstructedType constructed)
+    {
+        return constructed.Definition is MemberType definition
+            && constructed.TypeArguments.Where((_, ordinal) => ordinal < definition.TypeParametersList.Count
+                && definition.TypeParametersList[ordinal].IsDependent
+                && !SlotRoutes.IsValueRouted(definition.TypeParametersList[ordinal])).Any(argument => argument is UnknownValueType)
+            && SlotBases.Eligible(definition);
+    }
+
+    private static bool ReachesUnknownValue(IMistType type)
+    {
+        return Closed(type) switch
+        {
+            ConstructedType constructed => HoldsUnknownValue(constructed)
+                || constructed.TypeArguments.Where((_, ordinal) => !IsValueRouted(constructed.Definition, ordinal)).Any(ReachesUnknownValue),
+            UnionType union => union.Constituents.Any(ReachesUnknownValue),
+            ITupleType tuple => tuple.ElementTypes.Any(ReachesUnknownValue),
+            FunctionType function => function.ParameterTypes.Any(ReachesUnknownValue) || ReachesUnknownValue(function.ReturnType),
             _ => false,
         };
     }

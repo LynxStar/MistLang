@@ -116,6 +116,20 @@ public sealed class SlotRouteDecisionTests
     }
 
     [Fact]
+    public void AStructsClosingHoldingAnUnknownValueNestedInAnExpressionsTypeRoutesTheStructAndOneStandingAloneDoesNot()
+    {
+        var cell = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Cell<>"), "N", slots.Int);
+        var unknownValue = slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int);
+        var alone = slots.Closed(cell, unknownValue);
+
+        Assert.Equal(cell.TypeParametersList, SlotRoutes.Unboxable(HandBuiltRefinements.Local(slots.Closed(slots.Array, alone, unknownValue), "cells")));
+        Assert.Equal(cell.TypeParametersList, SlotRoutes.Unboxable(HandBuiltRefinements.Local(new FunctionType([alone], slots.Int), "read")));
+        Assert.Empty(SlotRoutes.Unboxable(HandBuiltRefinements.Local(alone, "cell")));
+        Assert.Empty(SlotRoutes.Unboxable(HandBuiltRefinements.Local(slots.Closed(slots.Array, slots.Closed(ring, unknownValue), unknownValue), "rings")));
+        Assert.Empty(SlotRoutes.Unboxable(HandBuiltRefinements.Local(slots.Closed(slots.Array, slots.Closed(cell, slots.Literal(3)), unknownValue), "known")));
+    }
+
+    [Fact]
     public void AClosingHoldingUnknownThatIsOnlyPassedOrStoredRoutesNothing()
     {
         Assert.Empty(Routed([(ring, [UnknownType.Instance]), (matrix, [UnknownType.Instance, slots.Literal(2)])]));

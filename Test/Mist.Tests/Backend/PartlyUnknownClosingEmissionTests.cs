@@ -21,7 +21,7 @@ namespace Mist.Tests.Backend;
 /// base and checks a literal slot through the base's getter, a test against an abstract's closing counts the
 /// object's fitting closings, a read through it is that getter, the class and the abstract declare and answer
 /// the base, a member reached through it keeps the types Mist gave its argument and its result, a struct's
-/// binding is a copy, and a closing that is only passed leaves the declaration on the carrier route.
+/// binding is a copy, a field reached through it and the binding itself are lent by location, and a closing that is only passed leaves the declaration on the carrier route.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class PartlyUnknownClosingEmissionTests
@@ -232,6 +232,52 @@ public sealed class PartlyUnknownClosingEmissionTests
         Assert.Equal("((IFoo)(object)r)", writer.ToString());
         Assert.Equal("((int)((dynamic)r)[2])", PropertyPatternEmissionTests.Emit(index));
         Assert.Equal("((dynamic)r)[2] = 4", PropertyPatternEmissionTests.Emit(written));
+    }
+
+    [Fact]
+    public void AFieldReachedThroughTheBaseIsLentByTheReferenceTheBaseAnswersAndPassedByValueAsARead()
+    {
+        var count = new Field("Count", slots.Int, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = ring };
+        ring.FieldsList.Add(count);
+        var access = new MemberAccessExpression(
+            HandBuiltModel.Node(), HandBuiltRefinements.Local(slots.Closed(ring, UnknownType.Instance), "r"), "Count", slots.Int, member: new FieldResult(count, ring, []));
+        using var routes = Routed([], []);
+        using var bases = SlotBases.Enter([ring], [], located: [count]);
+
+        Assert.Equal("ref ((Probe.R__Any)(object)r).__Ref_Count()", Lent(access, ByRefDirection.Ref));
+        Assert.Equal("in ((Probe.R__Any)(object)r).__Ref_Count()", Lent(access, ByRefDirection.In));
+        Assert.Equal("((int)((dynamic)r).Count)", Lent(access, ByRefDirection.None));
+        var body = TypeBody(ring);
+        Assert.Contains("ref int R__Any.__Ref_Count() => ref Count;", body);
+        Assert.Contains("ref int __Ref_Count();", body);
+    }
+
+    [Fact]
+    public void AStructBindingLendsItsFieldFromItsOwnBoxAndItselfAsTheObjectItsParametersPlaceHolds()
+    {
+        var unknown = slots.Closed(tag, UnknownType.Instance);
+        var t = new LocalVariable("t", unknown);
+        var binding = new LocalReferenceExpression(HandBuiltModel.Node(), t);
+        var field = new MemberAccessExpression(HandBuiltModel.Node(), binding, "Id", slots.Int, member: new FieldResult(id, tag, []));
+        using var routes = Routed([], []);
+        using var bases = SlotBases.Enter([tag], [], copied: [t], located: [id]);
+
+        Assert.Equal("ref ((Probe.Tag__Any)(object)t).__Ref_Id()", Lent(field, ByRefDirection.Ref));
+        Assert.Equal("ref System.Runtime.CompilerServices.Unsafe.As<Probe.Tag__Any, object>(ref t)", Lent(binding, ByRefDirection.Ref));
+        Assert.Equal("t.__Copy", Lent(binding, ByRefDirection.None));
+        var body = TypeBody(tag);
+        Assert.Contains("ref int Tag__Any.__Ref_Id() => ref System.Runtime.CompilerServices.Unsafe.AsRef(in Id);", body);
+        Assert.Contains("ref int __Ref_Id();", body);
+    }
+
+    private static string Lent(Expression argument, ByRefDirection direction)
+    {
+        var modifier = direction == ByRefDirection.None
+            ? default
+            : new ParameterModifier(direction == ByRefDirection.In, true, OwnershipKind.Unrestricted, direction);
+        var writer = new CSharpWriter();
+        BodyEmitter.EmitArguments([argument], [new Parameter("slot", argument.Type, modifier)], null, writer, new DiagnosticBag());
+        return writer.ToString();
     }
 
     [Fact]

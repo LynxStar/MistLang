@@ -1,4 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -10,8 +13,8 @@ namespace Mist.Tests.Backend;
 
 /// <summary>
 /// Which closings <see cref="SlotBases"/> answers through a declaration's nominal base, when the base needs its
-/// getters, when a test counts an abstract's fitting closings and which types answer that count, and whose
-/// binding is a copy (runtime-dependent-values design, <em>Two routes</em>, Requirements 9.7 and 11.6), over
+/// getters, when a test counts an abstract's fitting closings and which types answer that count, whose
+/// binding is a copy, and which fields the base answers by reference (runtime-dependent-values design, <em>Two routes</em>, Requirements 9.7 and 11.6), over
 /// hand-built declarations.
 /// </summary>
 [Trait("Tier", "1")]
@@ -154,6 +157,69 @@ public sealed class SlotBaseDecisionTests
         Assert.True(SlotBases.IsCopied(slots.Closed(tag, UnknownType.Instance)));
         Assert.False(SlotBases.IsCopied(slots.Closed(pair, UnknownType.Instance, UnknownType.Instance)));
         Assert.False(SlotBases.IsCopied(slots.Closed(sized, UnknownType.Instance)));
+    }
+
+    [Fact]
+    public void OnlyAnOwnWritableInstanceFieldWhoseTypeNamesNoDependentSlotIsLentThroughTheBase()
+    {
+        var readonlyTag = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Fixed<>"), "N", slots.Int);
+        readonlyTag.Modifiers = new MemberModifiers { IsReadonly = true };
+
+        Assert.True(SlotBases.Lendable(tag, Field("Id", slots.Int, tag)));
+        Assert.True(SlotBases.Lendable(pair, Field("Id", slots.Int, pair)));
+        Assert.False(SlotBases.Lendable(tag, Field("Shared", slots.Int, tag, new MemberModifiers { IsStatic = true })));
+        Assert.False(SlotBases.Lendable(tag, Field("Kept", slots.Int, tag, new MemberModifiers { IsReadonly = true })));
+        Assert.False(SlotBases.Lendable(tag, Field("Slot", tag.TypeParametersList[0], tag)));
+        Assert.False(SlotBases.Lendable(tag, Field("Elsewhere", slots.Int, pair)));
+        Assert.False(SlotBases.Lendable(readonlyTag, Field("Id", slots.Int, readonlyTag)));
+    }
+
+    [Fact]
+    public void AFieldIsLentThroughTheBaseOnlyWhereItWasReachedAndItsReceiversClosingIsAnswered()
+    {
+        var id = Field("Id", slots.Int, tag);
+        var other = Field("Other", slots.Int, tag);
+        tag.FieldsList.AddRange([id, other]);
+        var unknown = slots.Closed(tag, UnknownType.Instance);
+        using(SlotBases.Enter([tag], [], located: [id]))
+        {
+            Assert.Same(id, SlotBases.Locates(Reached(unknown, id)));
+            Assert.Null(SlotBases.Locates(Reached(unknown, other)));
+            Assert.Null(SlotBases.Locates(Reached(slots.Closed(tag, slots.Literal(3)), id)));
+            Assert.Equal([id], SlotBases.Located(tag));
+        }
+
+        using(SlotBases.Enter([], [], located: [id]))
+        {
+            Assert.Null(SlotBases.Locates(Reached(unknown, id)));
+            Assert.Empty(SlotBases.Located(tag));
+        }
+    }
+
+    [Fact]
+    public void EveryTestBindingIsBoundAndACopiedOneIsToo()
+    {
+        var r = new LocalVariable("r", slots.Closed(pair, UnknownType.Instance, UnknownType.Instance));
+        var t = new LocalVariable("t", slots.Closed(tag, UnknownType.Instance));
+        var declared = new LocalVariable("d", slots.Closed(tag, UnknownType.Instance));
+
+        using(SlotBases.Enter([pair, tag], [], copied: [t], bound: [r]))
+        {
+            Assert.True(SlotBases.Binds(r));
+            Assert.True(SlotBases.Binds(t));
+            Assert.False(SlotBases.Binds(declared));
+            Assert.False(SlotBases.Copies(r));
+        }
+    }
+
+    private MemberAccessExpression Reached(IMistType receiver, Field field)
+    {
+        return new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(receiver, "t"), field.Name, slots.Int, member: new FieldResult(field, tag, []));
+    }
+
+    private static Field Field(string name, IMistType type, MemberType declaring, MemberModifiers modifiers = default)
+    {
+        return new Field(name, type, OwnershipKind.Unrestricted, modifiers with { Accessibility = Accessibility.Public }) { DeclaringType = declaring };
     }
 
     private AbstractType Pair()

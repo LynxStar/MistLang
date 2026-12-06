@@ -9,7 +9,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// and each carrier type's answer to its members. An answer is an explicit implementation, so it neither hides
 /// nor collides with a base class's own answer, and in an abstract it is the default every implementing type
 /// inherits; a type reaching the abstract at more than one closing answers the count for all of them, which also
-/// keeps C# from finding two equally specific defaults.
+/// keeps C# from finding two equally specific defaults. A field lent through the base is answered by reference, and
+/// a struct answers it from the box the interface reaches, since a struct cannot otherwise return its own field.
 /// </summary>
 internal static class SlotBaseEmitter
 {
@@ -52,6 +53,15 @@ internal static class SlotBaseEmitter
             anyEmitted = true;
         }
 
+        foreach(var field in SlotBases.Located(type))
+        {
+            var reached = type is StructType
+                ? $"System.Runtime.CompilerServices.Unsafe.AsRef(in {IdentifierSpelling.Of(field.Name)})"
+                : IdentifierSpelling.Of(field.Name);
+            writer.WriteLine($"ref {TypeNameEmitter.Emit(field.Type)} {SlotBases.Declared(type)}.{SlotBases.Reference(field)}() => ref {reached};");
+            anyEmitted = true;
+        }
+
         if(!SlotBases.AnswersGetters(type))
         {
             return;
@@ -84,6 +94,11 @@ internal static class SlotBaseEmitter
             if(type is StructType)
             {
                 writer.WriteLine($"{SlotBases.Declared(type)} {SlotBases.Copy} {{ get; }}");
+            }
+
+            foreach(var field in SlotBases.Located(type))
+            {
+                writer.WriteLine($"ref {TypeNameEmitter.Emit(field.Type)} {SlotBases.Reference(field)}();");
             }
 
             foreach(var parameter in type is not AbstractType && SlotBases.AnswersGetters(type) ? SlotBases.Getters(type) : [])

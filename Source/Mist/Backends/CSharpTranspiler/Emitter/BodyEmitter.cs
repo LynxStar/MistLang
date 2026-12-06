@@ -600,6 +600,8 @@ internal static partial class BodyEmitter
         Expression argument, Parameter? parameter, IMistType? closedTarget,
         CSharpWriter writer, DiagnosticBag diagnostics, Method? callee, bool onObject = false)
     {
+        using var throughBase = parameter?.Modifier.Direction is null or ByRefDirection.None ? null : LocatingThroughBase(argument);
+
         if(parameter is not null && LendingConvention.ByLocation(parameter))
         {
             EmitLocation(argument, writer, diagnostics);
@@ -1214,6 +1216,10 @@ internal static partial class BodyEmitter
                 EmitCall(invocation, writer, diagnostics);
                 break;
 
+            case MemberAccessExpression memberAccess when IsLocated(memberAccess):
+                EmitLocatedThroughBase(memberAccess, writer, diagnostics);
+                break;
+
             case MemberAccessExpression memberAccess when ReadCast(memberAccess) is { } read:
                 writer.Append($"(({read})");
                 EmitMemberAccess(memberAccess, (memberAccess.TypeArguments, null), writer, diagnostics);
@@ -1575,6 +1581,10 @@ internal static partial class BodyEmitter
                 diagnostics.ReportAtNodeTyped(
                     BackendDiagnostics.MethodGroupReachedEmission, methodGroup.Node, null, new NameValue(methodGroup.MemberName));
                 writer.Append($"/* unresolved method group: {methodGroup.MemberName} */");
+                break;
+
+            case LocalReferenceExpression localRef when IsLocated(localRef):
+                EmitLocatedThroughBase(localRef, writer, diagnostics);
                 break;
 
             case LocalReferenceExpression localRef:

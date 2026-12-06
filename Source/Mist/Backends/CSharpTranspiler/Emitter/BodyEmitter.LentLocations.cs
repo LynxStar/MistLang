@@ -30,6 +30,7 @@ internal static partial class BodyEmitter
 
     internal static void EmitLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly = false)
     {
+        using var throughBase = LocatingThroughBase(argument);
         EmitLocation(argument, PlanLocation(argument), writer, diagnostics, readOnly);
     }
 

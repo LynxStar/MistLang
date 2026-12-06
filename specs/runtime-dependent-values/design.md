@@ -714,14 +714,31 @@ that is not null; routing the declaration by value answered it but met the
 value route's shortfalls, so overloads `Name(R<3>)` and `Name(R<4>)` beside
 `o is R<unknown>` were refused with MIST0497. Instead every carrier type of
 the declaration shares a nominal base, the first piece of *A type for every
-literal closing*'s `Ring__Any`: an abstract class for a class, an interface
-for a struct, which has no base class, and for an abstract, which is one
-already. The base answers a getter for each dependent parameter. The test is
-a test against the base, and the slots that hold a literal or a refinement
-are checked through the getters, so `o is P<unknown, 3>` is
-`o is P__Any p && p.__B == 3`. The binding it introduces, and any place typed
-with the closing, read slots through the getters and reach members through
-the base. A value with no nominal relation to the declaration fails the test.
+literal closing*'s `Ring__Any`. It is an interface for every kind, which a
+class with its own base class can also take, and each carrier answers it
+explicitly (MIST-2253).
+
+- The test is a test against the base. A slot holding a literal or a
+  refinement is checked through the base's getter for it, so
+  `o is P<unknown, 3>` is `o is P__Any { __B: 3 }`. A value with no nominal
+  relation to the declaration fails it.
+- For an abstract the base also answers how many of the object's closings
+  fit, and the test passes on exactly one (Requirement 11.6).
+- The binding reaches members statically through forwarders the base
+  declares, each answered by the carrier's own member: a method, a field as a
+  reference (`ref readonly` for a readonly field), a property, an indexer.
+  An inherited member is reached on the type the closing fixes, and an
+  extension over the closing takes the base. Nothing goes through `dynamic`.
+- A struct binding, and a local or parameter typed with a struct closing the
+  base answers, is read as a copy.
+- A closing a reached member yields is spelled as its declaration's base.
+- A closing holding an unknown value that sits where a base cannot stand,
+  an array element, a type argument, a tuple element, a union member or a
+  function's parameter or result, routes its declaration by value as before,
+  since CLR generics are invariant and struct arrays do not convert. Beside
+  overloads that differ only in that declaration's slot this is MIST0497, a
+  stand-in the owner accepted on 2026-12-06 ("Land it, fix later"; MIST-2255).
+
 A declaration value-routed for another reason already has one C# type, which
 the test uses. The `AllFeaturesV2` baseline holds no such closing.
 

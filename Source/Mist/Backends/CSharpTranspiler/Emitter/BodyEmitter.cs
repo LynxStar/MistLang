@@ -287,7 +287,7 @@ internal static partial class BodyEmitter
                     return;
                 }
 
-                EmitLocalDeclaration(declaration, writer, diagnostics, awaitFollows);
+                EmitLocalDeclaration(declaration, writer, diagnostics, awaitFollows, statements.Skip(i + 1));
                 EndReadonlyArguments(declaration.Initializer, writer);
                 continue;
             }

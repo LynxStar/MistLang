@@ -51,6 +51,11 @@ internal static class LocalNames
             : IdentifierSpelling.Of(local.Name);
     }
 
+    public static void BindLocationAlias(LocalVariable lease, LocalVariable lender)
+    {
+        active![lease] = Of(lender);
+    }
+
     public static IDisposable RenamePattern(Pattern pattern)
     {
         var enclosing = active;

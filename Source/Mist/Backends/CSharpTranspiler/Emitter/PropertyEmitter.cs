@@ -2,13 +2,14 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static class PropertyEmitter
 {
     public static void Emit(
-        Property property, bool emitReadonly, bool readonlyGetter, CSharpWriter writer, DiagnosticBag diagnostics, bool hides = false)
+        Property property, bool emitReadonly, bool readonlyGetter, CSharpWriter writer, DiagnosticBag diagnostics, bool hides = false, StructType? self = null)
     {
         if(IntrinsicCloneEmitter.Forwards(property.Modifiers, property.DeclaringType))
         {
@@ -37,8 +38,8 @@ internal static class PropertyEmitter
         if(asyncGetter || asyncSetter)
         {
             var offset = property.DeclarationNode?.Span.Start ?? 0;
-            AsyncAccessorEmitter.Emit(property.Getter, property, property.Name, offset, property.Type, false, property.Modifiers, [], writer, diagnostics);
-            AsyncAccessorEmitter.Emit(property.Setter, property, property.Name, offset, property.Type, true, property.Modifiers, [], writer, diagnostics);
+            AsyncAccessorEmitter.Emit(property.Getter, property, property.Name, offset, property.Type, false, property.Modifiers, [], writer, diagnostics, self);
+            AsyncAccessorEmitter.Emit(property.Setter, property, property.Name, offset, property.Type, true, property.Modifiers, [], writer, diagnostics, self);
             if((asyncGetter || property.Getter is null) && (asyncSetter || property.Setter is null))
             {
                 StatementHost.EmitMethods(hosted is null ? [] : [hosted], writer, diagnostics);

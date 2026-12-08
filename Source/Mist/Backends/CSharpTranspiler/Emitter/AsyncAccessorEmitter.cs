@@ -50,7 +50,7 @@ internal static class AsyncAccessorEmitter
     }
 
     public static void Emit(PropertyAccessor? accessor, object owner, string name, int offset, IMistType result, bool setter,
-        MemberModifiers modifiers, IReadOnlyList<Parameter> index, CSharpWriter writer, DiagnosticBag diagnostics)
+        MemberModifiers modifiers, IReadOnlyList<Parameter> index, CSharpWriter writer, DiagnosticBag diagnostics, StructType? self = null)
     {
         if(accessor is null || !AsyncPromotion.IsPromoted(accessor))
         {
@@ -59,7 +59,7 @@ internal static class AsyncAccessorEmitter
 
         var nameOf = AsyncAccessors.Name(name, setter, offset);
         var visibility = accessor.Accessibility == Accessibility.Private ? Accessibility.Private : modifiers.Accessibility;
-        var receiver = AsyncAccessorReceiver.For(owner, accessor);
+        var receiver = AsyncAccessorReceiver.For(owner, accessor, self);
         var prefix = MemberModifierEmitter.Emit(modifiers with { Accessibility = visibility, IsStatic = modifiers.IsStatic || receiver is not null }, false);
         var type = TypeNameEmitter.Emit(result);
         var parameters = ParameterEmitter.Emit(index, diagnostics);
@@ -127,12 +127,11 @@ internal static class AsyncAccessorEmitter
             return false;
         }
 
-        var carried = AsyncAccessorReceiver.For(property ?? (object?)index?.Indexer, AsyncAccessors.Called(expression));
+        var carried = AsyncAccessorReceiver.At(target, AsyncAccessors.Called(expression));
         string receiver;
         if(carried is not null)
         {
-            var type = AsyncAccessorReceiver.ExplicitReceiver(target)?.Type ?? RespelledGroups.OpenOwner(carried.Owner);
-            receiver = TypeNameEmitter.Emit(type) + ".";
+            receiver = TypeNameEmitter.Emit(carried.ReceiverType(target)) + ".";
         }
         else if(target is MemberAccessExpression access)
         {

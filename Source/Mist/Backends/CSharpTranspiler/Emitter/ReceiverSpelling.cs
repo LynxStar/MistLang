@@ -27,6 +27,8 @@ internal static class ReceiverSpelling
     [field: ThreadStatic]
     public static bool HasCell { get; private set; }
 
+    public static IMistType? CarriedType => carried;
+
     public static IMistType? CellOwner => HasCell ? carried : null;
 
     public static string This => carried is null ? "this" : HasCell ? Carrier + ".Value" : Carrier;

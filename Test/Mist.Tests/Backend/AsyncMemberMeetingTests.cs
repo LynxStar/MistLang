@@ -314,6 +314,21 @@ public sealed class AsyncMemberMeetingTests
         Assert.Matches(@"\(maybe \?\? m\)\.Read\(\) switch \{ var (\w+) => await \1 \}", Result());
     }
 
+    [Fact]
+    public void AnInstanceInitializerCannotAwaitAnOrdinaryPromotedMethod()
+    {
+        var call = f.Call(f.Risky);
+        count.Initializer = call;
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+
+        Assert.True(AsyncMemberUses.Refused(f.Model.Model, diagnostics));
+
+        var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal(BackendDiagnostics.AsyncMemberPosition.Number, diagnostic.Number);
+        Assert.Equal(new EnumValue("a synchronous initializer"), diagnostic.Arguments[0]);
+        Assert.Equal(call.Node.Span.Start, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+    }
+
     private Indexer MixedIndexer()
     {
         var item = new Indexer(f.Int32, [new Parameter("index", f.Int32)], default)

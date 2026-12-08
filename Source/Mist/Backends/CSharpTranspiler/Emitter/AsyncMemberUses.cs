@@ -16,18 +16,25 @@ internal static class AsyncMemberUses
 {
     public static bool Refused(Model model, DiagnosticBag diagnostics)
     {
-        if(!AsyncPromotion.HasSpecialMembers)
-        {
-            return false;
-        }
-
-        var fixedMethods = SourceTypes.Of(model).OfType<ConcreteType>()
+        var special = AsyncPromotion.HasSpecialMembers;
+        var fixedMethods = special ? SourceTypes.Of(model).OfType<ConcreteType>()
             .SelectMany(type => ContextCalls.Answers(type, model.TypeInterner))
             .Where(answer => !answer.Slot.Modifiers.IsAsync)
-            .Select(answer => answer.Answer.Member).ToHashSet();
+            .Select(answer => answer.Answer.Member).ToHashSet() : [];
 
         foreach(var source in SourceBodies.Of(model))
         {
+            if(source.Member is Field { Modifiers.IsStatic: false } && source.Root is Expression initializer && AsyncLifts.NeedsAwait(initializer))
+            {
+                AsyncMemberPosition.Refuse(initializer.Node, "a synchronous initializer", diagnostics);
+                return true;
+            }
+
+            if(!special)
+            {
+                continue;
+            }
+
             if(source.Member is Method method && AsyncPromotion.ThroughSpecial(method))
             {
                 var contract = method switch

@@ -175,6 +175,47 @@ public sealed class ValueRouteEmissionTests
     }
 
     [Fact]
+    public void AClosingTheDefaultAnswersIsDispatchedToTheDefaultsNonVirtualCopyWithItsSlotValues()
+    {
+        var (sized, n) = Sized();
+        var take = new Method("Take", slots.Int, [new Parameter("ring", slots.Closed(ring, n))], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = sized,
+            Scope = sized.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 0L), slots.Int)),
+        };
+        sized.MethodsList.Add(take);
+        var taker = HandBuiltModel.Class("Taker");
+        taker.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        taker.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(1)));
+        taker.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(2)));
+        taker.MethodsList.Add(new Method("Take", slots.Int, [new Parameter("ring", slots.Closed(ring, slots.Literal(1)))], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = taker,
+            Scope = taker.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 1L), slots.Int)),
+        });
+
+        using var routes = SlotRoutes.Enter([n, capacity]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+        var abstraction = TypeBody(sized);
+        var lines = TypeBody(taker);
+        var diagnostics = new DiagnosticBag();
+        ValueRouteEmitter.Report(taker, diagnostics);
+
+        Assert.Contains("int Take(int __N, Probe.Ring ring)", abstraction);
+        Assert.Contains("return Take__Default(__N, ring);", abstraction);
+        Assert.Contains("sealed int Take__Default(int __N, Probe.Ring ring)", abstraction);
+        Assert.Contains("return 0;", abstraction);
+        Assert.Contains("int Probe.ISized.Take(int __N, Probe.Ring ring)", lines);
+        Assert.Contains("if(__N == 1)", lines);
+        Assert.Contains("return this.Take(ring);", lines);
+        Assert.Contains("return ((Probe.ISized)this).Take__Default(__N, ring);", lines);
+        Assert.DoesNotContain(lines, line => line.Contains("default!", StringComparison.Ordinal));
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
     public void AReadThroughAValueIsTheField()
     {
         using var routes = SlotRoutes.Enter([capacity]);

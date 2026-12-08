@@ -583,7 +583,9 @@ internal static class TypeEmitter
     /// No accessibility modifier: C# interface members are implicitly public. A body makes this a
     /// default implementation rather than a slot, and needs no lowering: a C# default interface method
     /// is reachable on exactly the abstract-typed references Mist expects it on. A concrete-typed
-    /// reference reaches it through <see cref="DefaultMemberDuplication"/>.
+    /// reference reaches it through <see cref="DefaultMemberDuplication"/>. A default of a member that differs
+    /// by value keeps its body in a non-virtual copy the virtual member forwards to, so an implementing type's
+    /// dispatcher can reach it for the closings the default answers.
     /// </summary>
     internal static void EmitInterfaceMethod(Method method, CSharpWriter writer, DiagnosticBag diagnostics, bool hides = false)
     {
@@ -605,7 +607,29 @@ internal static class TypeEmitter
             return;
         }
 
-        writer.WriteLine($"{hiding}{(method.Modifiers.IsAsync ? "async " : "")}{signature}");
+        if(AbstractDispatch.Dispatched(method))
+        {
+            WriteHeader($"{hiding}{signature}", constraints, writer);
+            using(writer.Block())
+            {
+                writer.WriteLine($"{AbstractDispatch.Returning(signature)}{AbstractDispatch.DefaultName(method)}({AbstractDispatch.DefaultArguments(method)});");
+            }
+
+            writer.WriteBlankLine();
+            hiding = $"{hiding}sealed ";
+            signature = MethodEmitter.EmitSignature(method, diagnostics, AbstractDispatch.DefaultName(method));
+        }
+
+        WriteHeader($"{hiding}{(method.Modifiers.IsAsync ? "async " : "")}{signature}", constraints, writer);
+        using(writer.Block())
+        {
+            EmitDefaultBody(method, writer, diagnostics);
+        }
+    }
+
+    private static void WriteHeader(string header, List<string> constraints, CSharpWriter writer)
+    {
+        writer.WriteLine(header);
         writer.Indent();
 
         foreach(var constraint in constraints)
@@ -614,10 +638,6 @@ internal static class TypeEmitter
         }
 
         writer.Dedent();
-        using(writer.Block())
-        {
-            EmitDefaultBody(method, writer, diagnostics);
-        }
     }
 
     private static void EmitDefaultBody(Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null)

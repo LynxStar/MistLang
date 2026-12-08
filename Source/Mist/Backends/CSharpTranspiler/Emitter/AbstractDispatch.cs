@@ -17,7 +17,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// every closing, so it takes the abstract's slot values as hidden leading parameters, as a value-routed method
 /// does, and a caller passes the values of the closing it calls through. Each implementing type answers it with a
 /// dispatcher that calls its implementation for those values; implementations that coincide in C# take distinct
-/// names derived from their own Mist signatures, so a call that names one directly spells that name.
+/// names derived from their own Mist signatures, so a call that names one directly spells that name. A closing
+/// the abstract's default answers is dispatched to the default's non-virtual copy, with the same slot values.
 /// </summary>
 internal static class AbstractDispatch
 {
@@ -128,7 +129,7 @@ internal static class AbstractDispatch
             signature = MethodEmitter.EmitSignature(member, diagnostics, $"{spelled}.{IdentifierSpelling.Of(member.Name)}");
         }
 
-        var returning = signature.StartsWith("void ", StringComparison.Ordinal) ? "" : signature.StartsWith("ref ", StringComparison.Ordinal) ? "return ref " : "return ";
+        var returning = Returning(signature);
         var groups = answers.GroupBy(each => each.Answer, ReferenceEqualityComparer.Instance).ToList();
         var slots = AbstractClosingEmitter.Slots(member.DeclaringType);
 
@@ -138,9 +139,11 @@ internal static class AbstractDispatch
         {
             for(var i = 0; i < groups.Count; i++)
             {
-                var call = groups[i].Key is Method answer
+                var call = groups[i].Key is Method answer && !ReferenceEquals(answer.SourceDeclaration ?? answer, member)
                     ? $"{returning}this.{DistinctName(answer) ?? IdentifierSpelling.Of(answer.Name)}({MethodEmitter.ForwardingArguments(member, answer)});"
-                    : Fallback(member, returning, diagnostics);
+                    : member.Body is not null
+                        ? $"{returning}(({spelled})this).{DefaultName(member)}({DefaultArguments(member)});"
+                        : Fallback(member, returning, diagnostics);
 
                 if(i == groups.Count - 1)
                 {
@@ -162,6 +165,22 @@ internal static class AbstractDispatch
                 }
             }
         }
+    }
+
+    public static string DefaultName(Method member)
+    {
+        return $"{IdentifierSpelling.Of(member.Name)}__Default";
+    }
+
+    public static string DefaultArguments(Method member)
+    {
+        var forwarded = MethodEmitter.ForwardingArguments(member, member);
+        return string.Join(", ", HiddenSlots(member).Select(SlotRoutes.Hidden).Append(forwarded).Where(argument => argument.Length > 0));
+    }
+
+    public static string Returning(string signature)
+    {
+        return signature.StartsWith("void ", StringComparison.Ordinal) ? "" : signature.StartsWith("ref ", StringComparison.Ordinal) ? "return ref " : "return ";
     }
 
     private static string Fallback(Method member, string returning, DiagnosticBag diagnostics)

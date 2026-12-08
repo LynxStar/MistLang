@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -64,19 +65,82 @@ public sealed class AsyncConstructionTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public void SynchronousConstructorContractsReportAtTheDeclaration(bool isStatic, bool parameterless)
+    [InlineData("static", "static or parameterless")]
+    [InlineData("parameterless", "static or parameterless")]
+    [InlineData("library", "externally callable")]
+    [InlineData("by-reference", "stack-bound storage")]
+    [InlineData("readonly field", "constructor-only storage")]
+    [InlineData("witness", "hidden witnesses")]
+    [InlineData("synchronous base", "synchronous initialization")]
+    [InlineData("suspending struct base", "synchronous initialization")]
+    [InlineData("chain argument", "effects or borrowed locations")]
+    public void UnsupportedConstructionReportsAtTheDeclaration(string form, string reason)
     {
-        var owner = HandBuiltModel.Class("Reader");
-        var constructor = new Constructor("Reader", owner, parameterless ? [] : [new Parameter("x", owner)],
-            new MemberModifiers { IsAsync = true, IsStatic = isStatic })
-        { Body = HandBuiltModel.Block(), DeclarationNode = HandBuiltModel.Node(17) };
-        var diagnostics = new DiagnosticBag();
+        var f = new LifetimeFragments();
+        var ancestor = HandBuiltModel.Struct("Meter");
+        ConcreteType owner = form == "suspending struct base" ? HandBuiltModel.Struct("Derived") : HandBuiltModel.Class("Reader");
+        var chains = form is "synchronous base" or "suspending struct base" or "chain argument";
+        if(chains)
+        {
+            owner.BaseType = owner is StructType ? ancestor : HandBuiltModel.Class("Base");
+        }
 
+        var parameter = new Parameter("n", f.Int32, new ParameterModifier { IsRef = form == "by-reference" });
+        var constructor = new Constructor(owner.Name, owner, form == "parameterless" ? [] : [parameter],
+            new MemberModifiers { IsAsync = true, IsStatic = form == "static", Accessibility = Accessibility.Public })
+        {
+            Body = HandBuiltModel.Block(),
+            DeclarationNode = HandBuiltModel.Node(17),
+            DeclaringType = owner,
+            ChainKind = chains ? ConstructorChainKind.Base : ConstructorChainKind.None,
+        };
+        switch(form)
+        {
+            case "library":
+                owner.Assembly = new MistAssembly("Library", MistAssemblyKind.Self) { IsLibrary = true };
+                break;
+            case "readonly field":
+                owner.FieldsList.Add(new Field("Value", f.Int32, default, new MemberModifiers { IsReadonly = true }));
+                break;
+            case "witness":
+                constructor.ContextBindingsList.Add(new ContextBinding(f.Int32, "value"));
+                break;
+            case "chain argument":
+            case "suspending struct base":
+                constructor.ChainedConstructor = Constructor((ConcreteType)owner.BaseType!);
+                constructor.ChainArgumentsList.Add(form == "chain argument" ? f.Call(f.Risky) : HandBuiltModel.Literal(f.Int32, 4));
+                break;
+        }
+
+        var diagnostics = new DiagnosticBag();
         ConstructorEmitter.Emit(constructor, owner, new CSharpWriter(), diagnostics);
 
-        Assert.Equal(BackendDiagnostics.AsyncMemberPosition.Number, Assert.Single(diagnostics.ToImmutableArray()).Number);
+        var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal(BackendDiagnostics.AsyncMemberPosition.Number, diagnostic.Number);
+        Assert.Contains(reason, diagnostic.Message);
+        Assert.Equal(17, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void FlattenedAncestorKeepsOnlySynchronousInitializerOverloads()
+    {
+        var owner = HandBuiltModel.Struct("Meter");
+        var type = new HandBuiltModel().Type("Int32");
+        var sync = new Constructor("Meter", owner, [new Parameter("n", type)], default) { Body = HandBuiltModel.Block() };
+        var asyncOverload = Constructor(owner);
+        asyncOverload.ParametersList.Add(new Parameter("m", type));
+        owner.ConstructorsList.AddRange([sync, asyncOverload]);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        var emitted = false;
+
+        StructInitEmitter.EmitFor(new AbsorbedAncestor(owner, owner), new Dictionary<StructType, string> { [owner] = "__Meter_ctor" },
+            writer, diagnostics, ref emitted);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("__Meter_ctor(int n)", writer.ToString());
+        Assert.DoesNotContain("int m", writer.ToString());
     }
 
     [Fact]
@@ -133,18 +197,52 @@ public sealed class AsyncConstructionTests
         Assert.Contains(" = await ", code);
     }
 
-    [Fact]
+    [Theory]
     [Trait("Tier", "2")]
-    public void AFieldInitializerCannotAwaitAFactory()
+    [InlineData("field", "synchronous initializer")]
+    [InlineData("object initializer", "object initializer")]
+    [InlineData("constraint", "synchronous constructor constraint")]
+    [InlineData("delegate", "synchronous delegate")]
+    public void SynchronousConstructionSitesReportAtTheUse(string form, string reason)
     {
+        var model = new HandBuiltModel().Model;
         var owner = HandBuiltModel.Class("Reader");
         var ctor = Constructor(owner);
-        var creation = new NewExpression(HandBuiltModel.Node(40), owner, [HandBuiltModel.Literal(ctor.ParametersList[0].Type, 4)], ctor, [], null);
+        var site = HandBuiltModel.Node(40);
+        var value = HandBuiltModel.Literal(ctor.ParametersList[0].Type, 4);
+        var creation = new NewExpression(site, owner, [value], ctor,
+            form == "object initializer" ? [new ObjectInitializerAssignment(site, "Value", value, value.Type)] : [], null);
         var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
 
-        _ = StatementHost.Emit(creation, "Initialize", owner, [], new CSharpWriter(), diagnostics);
+        switch(form)
+        {
+            case "field":
+                _ = StatementHost.Emit(creation, "Initialize", owner, [], writer, diagnostics);
+                break;
+            case "object initializer":
+                BodyEmitter.EmitExpression(creation, writer, diagnostics);
+                break;
+            case "constraint":
+                owner.Assembly = model.AddSelfAssembly("probe");
+                owner.ConstructorsList.Add(ctor);
+                var generic = HandBuiltModel.Class("Factory");
+                var parameter = new TypeParameter("T", 0, generic.Scope, generic);
+                parameter.ConstraintsList.Add(new ConstructorConstraint([value.Type]));
+                generic.TypeParametersList.Add(parameter);
+                model.ConstructorConstraintClosures.RecordType(generic, [owner], site);
+                _ = ConstraintClosureMap.Build(model, diagnostics);
+                break;
+            case "delegate":
+                var lambda = new LambdaExpression(site, [], creation, null, false, new FunctionType([], owner));
+                BodyEmitter.EmitExpression(lambda, writer, diagnostics);
+                break;
+        }
 
-        Assert.Equal(BackendDiagnostics.AsyncMemberPosition.Number, Assert.Single(diagnostics.ToImmutableArray()).Number);
+        var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal(BackendDiagnostics.AsyncMemberPosition.Number, diagnostic.Number);
+        Assert.Contains(reason, diagnostic.Message);
+        Assert.Equal(40, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
     }
 
     private static Constructor Constructor(ConcreteType owner, ConstructorChainKind chain = ConstructorChainKind.None)

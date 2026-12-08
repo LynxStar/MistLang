@@ -71,7 +71,7 @@ internal static class StructInitEmitter
     }
 
     /// <summary>
-    /// Emits one initializer per constructor of <paramref name="ancestor"/>. All of them, rather
+    /// Emits the synchronous instance initializers of <paramref name="ancestor"/>. All such overloads, rather
     /// than only the overload a particular chain targets: as C# overloads they let Roslyn resolve
     /// the call, so nothing here has to do overload resolution the model does not carry.
     /// </summary>
@@ -88,7 +88,7 @@ internal static class StructInitEmitter
         {
             // A static constructor initializes the type rather than an instance, so nothing chains
             // to it; a bodiless one has no initialization to run.
-            if(constructor.Modifiers.IsStatic || constructor.Body is null)
+            if(constructor.Modifiers.IsStatic || constructor.Body is null || AsyncConstruction.Applies(constructor))
             {
                 continue;
             }

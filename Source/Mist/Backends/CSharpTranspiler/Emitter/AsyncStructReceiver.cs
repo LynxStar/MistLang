@@ -23,10 +23,13 @@ internal static class AsyncStructReceiver
 
     public static bool RequiresLocation(Method method, MemberType? self = null)
     {
-        return method is not (Constructor or Operator or CastOperator)
-            && (self ?? method.DeclaringType) is StructType receiver
-            && method is { Modifiers.IsStatic: false, Body: { } body }
-            && (MayAliasReceiver(method) || (!receiver.IsReadonly && !method.Modifiers.IsReadonly && new Writes(null, [], receiver).In(body)));
+        return RequiresLocation(self ?? method.DeclaringType, method.Modifiers, method.Body, MayAliasReceiver(method));
+    }
+
+    public static bool RequiresLocation(MemberType? owner, MemberModifiers modifiers, object? body, bool mayAlias)
+    {
+        return owner is StructType receiver && !modifiers.IsStatic && body is not null
+            && (mayAlias || (!receiver.IsReadonly && !modifiers.IsReadonly && new Writes(null, [], receiver).In(body)));
     }
 
     private static bool MayAliasReceiver(Method method)

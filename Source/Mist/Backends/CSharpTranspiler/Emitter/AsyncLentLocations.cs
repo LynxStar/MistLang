@@ -87,6 +87,14 @@ internal sealed class AsyncLentLocations
                 case NewExpression creation:
                     locations.RegisterCall(creation.Constructor, creation.Arguments);
                     break;
+                case Expression expression when AsyncAccessors.IsUse(expression):
+                    var target = expression is AssignmentExpression assignment ? assignment.Target : expression;
+                    if(AsyncAccessorReceiver.For(AsyncAccessors.Member(target), AsyncAccessors.Called(expression)) is { HasCell: true })
+                    {
+                        locations.RegisterReceiver(AsyncAccessorReceiver.ExplicitReceiver(target));
+                    }
+
+                    break;
                 case LocalDeclarationStatement declaration when AsyncStructReceiver.NeedsCell(DropInsertion.StructDrop(declaration.Local.Type)):
                     _ = locations.lenders.Add(declaration.Local);
                     break;
@@ -115,10 +123,9 @@ internal sealed class AsyncLentLocations
             return;
         }
 
-        if(AsyncStructReceiver.NeedsCell(method) && receiver is not null
-            && AsyncReceiverStorage.Location(receiver) is LocalReferenceExpression { IsNarrowed: false, Local: { Parameter: null } owner })
+        if(AsyncStructReceiver.NeedsCell(method))
         {
-            _ = lenders.Add(owner);
+            RegisterReceiver(receiver);
         }
 
         var parameters = method.ParametersList;
@@ -129,6 +136,14 @@ internal sealed class AsyncLentLocations
             {
                 _ = lenders.Add(local);
             }
+        }
+    }
+
+    private void RegisterReceiver(Expression? receiver)
+    {
+        if(receiver is not null && AsyncReceiverStorage.Location(receiver) is LocalReferenceExpression { IsNarrowed: false, Local: { Parameter: null } owner })
+        {
+            _ = lenders.Add(owner);
         }
     }
 

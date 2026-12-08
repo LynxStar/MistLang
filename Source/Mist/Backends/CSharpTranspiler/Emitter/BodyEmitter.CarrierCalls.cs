@@ -96,7 +96,7 @@ internal static partial class BodyEmitter
         writer.Append(")");
     }
 
-    private static string? EmitAsyncReceiverCell(Expression receiver, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static string? EmitAsyncReceiverCell(Expression receiver, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(AsyncReceiverStorage.Location(receiver) is { } location)
         {

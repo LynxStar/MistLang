@@ -105,7 +105,7 @@ internal static partial class BodyEmitter
                 }
             }
 
-            WithCleanupAwaits(method is not (Constructor or Operator or CastOperator) && AsyncPromotion.EmitsAsync(method),
+            WithCleanupAwaits(AsyncPromotion.EmitsAsync(method),
                 () => EmitWrapped(Held(method, body, spell, holder, writer), 0, () => EmitBlock(body, writer, diagnostics), writer));
         }
         finally
@@ -1629,7 +1629,7 @@ internal static partial class BodyEmitter
                     ?? ReceiverSpelling.Qualifier(propertyRef.Property.DeclaringType, propertyRef.Property.Modifiers.IsStatic) + IdentifierSpelling.Of(propertyRef.Property.Name));
                 break;
             case BackingFieldReferenceExpression backing:
-                writer.Append(BackingStorage.DeclaredField(backing.Property) ?? "field");
+                writer.Append(ReceiverSpelling.Qualifier(backing.Property.DeclaringType, backing.Property.Modifiers.IsStatic) + (BackingStorage.DeclaredField(backing.Property) ?? "field"));
                 break;
 
             case NewExpression newExpression:

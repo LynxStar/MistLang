@@ -28,7 +28,7 @@ internal static class PropertyEmitter
         var remaining = asyncGetter ? property.Setter : asyncSetter ? property.Getter : null;
         var ownModifiers = remaining is { Accessibility: ProgramModel.Model.Enums.Accessibility.Private }
             ? property.Modifiers with { Accessibility = remaining.Accessibility } : property.Modifiers;
-        var modifiers = MemberModifierEmitter.Emit(ownModifiers, emitReadonly, fillsNativeSlot);
+        var modifiers = MemberModifierEmitter.Emit(ownModifiers, emitReadonly || (asyncSetter && readonlyGetter), fillsNativeSlot);
         var typeName = TypeNameEmitter.Emit(property.Type);
         var declaration = $"{modifiers}{(hides ? "new " : "")}{typeName} {IdentifierSpelling.Of(property.Name)}";
         var storage = BackingStorage.DeclaredField(property);
@@ -57,7 +57,7 @@ internal static class PropertyEmitter
             writer.WriteLine(declaration);
             writer.WriteLine("{");
             writer.Indent();
-            EmitAccessors(property, readonlyGetter, storage, writer, diagnostics);
+            EmitAccessors(property, readonlyGetter && !asyncSetter, storage, writer, diagnostics);
             writer.Dedent();
 
             // Written by hand rather than through CSharpWriter.Block, whose closing brace ends its

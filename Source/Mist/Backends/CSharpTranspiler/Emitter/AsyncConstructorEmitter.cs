@@ -46,6 +46,20 @@ internal static class AsyncConstructorEmitter
         var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor);
         var arguments = string.Join(", ", constructor.ParametersList.Select(parameter => IdentifierSpelling.Of(parameter.Name)));
         var accessibility = MemberModifierEmitter.Spell(constructor.Modifiers.Accessibility);
+        if(AsyncStructReceiver.NeedsCell(constructor))
+        {
+            writer.WriteLine($"{accessibility}static async {task}<{type}> {AsyncConstruction.Factory(constructor)}({parameters})");
+            using(writer.Block())
+            {
+                writer.WriteLine($"var @this = new {AsyncLentLocations.CellType(type)}(new {type}(default({marker})));");
+                using var carried = ReceiverSpelling.Enter(RespelledGroups.OpenOwner(owner), qualifiesEveryMember: true, hasCell: true);
+                BodyEmitter.EmitMethodBody(constructor, constructor.Body!, writer, diagnostics, owner: owner);
+                writer.WriteLine($"return {ReceiverSpelling.This};");
+            }
+
+            return;
+        }
+
         var returnsValue = owner is StructType;
         writer.WriteLine($"{accessibility}static {(returnsValue ? "" : "async ")}{task}<{type}> {AsyncConstruction.Factory(constructor)}({parameters})");
         using(writer.Block())

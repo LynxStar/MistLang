@@ -21,7 +21,8 @@ internal static class AsyncAccessorEmitter
             { Assembly.IsLibrary: true } when modifiers.Accessibility is Accessibility.Public or Accessibility.Protected
                 => "an externally callable library accessor",
             AbstractType => "an abstract accessor contract",
-            StructType when !modifiers.IsStatic => "an accessor on a struct receiver",
+            StructType { IsRef: true } when !modifiers.IsStatic => "an accessor on a stack-bound struct receiver",
+            StructType when !modifiers.IsStatic && HasAsyncExpressionBody(member) => "an expression-bodied accessor on a struct receiver",
             { } when fillsNativeSlot || AsyncPromotion.HasAccessorContract(member) => "an inherited or implemented accessor contract",
             _ when member is Property owned && AsyncPromotion.IsPromoted(owned.Setter) && OwnedTypes.IsOwnedValue(owned.Type, FlowGraphs.Shared.Clones)
                 => "a setter that transfers an owned value",
@@ -42,6 +43,12 @@ internal static class AsyncAccessorEmitter
         return true;
     }
 
+    private static bool HasAsyncExpressionBody(object member)
+    {
+        var (getter, setter) = member is Property property ? (property.Getter, property.Setter) : (((Indexer)member).Getter, ((Indexer)member).Setter);
+        return (getter?.ExpressionBody is not null && AsyncPromotion.IsPromoted(getter)) || (setter?.ExpressionBody is not null && AsyncPromotion.IsPromoted(setter));
+    }
+
     public static void Emit(PropertyAccessor? accessor, object owner, string name, int offset, IMistType result, bool setter,
         MemberModifiers modifiers, IReadOnlyList<Parameter> index, CSharpWriter writer, DiagnosticBag diagnostics)
     {
@@ -52,7 +59,8 @@ internal static class AsyncAccessorEmitter
 
         var nameOf = AsyncAccessors.Name(name, setter, offset);
         var visibility = accessor.Accessibility == Accessibility.Private ? Accessibility.Private : modifiers.Accessibility;
-        var prefix = MemberModifierEmitter.Emit(modifiers with { Accessibility = visibility }, false);
+        var receiver = AsyncAccessorReceiver.For(owner, accessor);
+        var prefix = MemberModifierEmitter.Emit(modifiers with { Accessibility = visibility, IsStatic = modifiers.IsStatic || receiver is not null }, false);
         var type = TypeNameEmitter.Emit(result);
         var parameters = ParameterEmitter.Emit(index, diagnostics);
         if(setter)
@@ -60,6 +68,12 @@ internal static class AsyncAccessorEmitter
             parameters += (parameters.Length == 0 ? "" : ", ") + $"{type} value";
         }
 
+        if(receiver is not null)
+        {
+            parameters = receiver.Parameter() + (parameters.Length == 0 ? "" : ", " + parameters);
+        }
+
+        using var carried = receiver is null ? null : ReceiverSpelling.Enter(RespelledGroups.OpenOwner(receiver.Owner), qualifiesEveryMember: true, hasCell: receiver.HasCell);
         writer.WriteLine($"{prefix}async global::System.Threading.Tasks.Task<{type}> {nameOf}({parameters})");
         using(writer.Block())
         {
@@ -73,7 +87,7 @@ internal static class AsyncAccessorEmitter
             using var localBody = setter ? writer.Block() : (CSharpWriter.BlockScope?)null;
             if(accessor.Body is { } body)
             {
-                BodyEmitter.EmitBlock(body, index.Select(parameter => parameter.Name).Concat(setter ? ["value"] : []), writer, diagnostics);
+                BodyEmitter.WithCleanupAwaits(true, () => BodyEmitter.EmitBlock(body, index.Select(parameter => parameter.Name).Concat(setter ? ["value"] : []), writer, diagnostics));
             }
             else if(accessor.ExpressionBody is { } expression)
             {
@@ -113,8 +127,14 @@ internal static class AsyncAccessorEmitter
             return false;
         }
 
+        var carried = AsyncAccessorReceiver.For(property ?? (object?)index?.Indexer, AsyncAccessors.Called(expression));
         string receiver;
-        if(target is MemberAccessExpression access)
+        if(carried is not null)
+        {
+            var type = AsyncAccessorReceiver.ExplicitReceiver(target)?.Type ?? RespelledGroups.OpenOwner(carried.Owner);
+            receiver = TypeNameEmitter.Emit(type) + ".";
+        }
+        else if(target is MemberAccessExpression access)
         {
             receiver = BodyEmitter.RenderAt(access.Receiver, BodyEmitter.PostfixPrecedence, diagnostics) + ".";
         }
@@ -133,6 +153,14 @@ internal static class AsyncAccessorEmitter
         {
             var offset = (property?.DeclarationNode ?? index?.Indexer?.DeclarationNode)?.Span.Start ?? 0;
             writer.Append(AsyncAccessors.Name(property?.Name ?? "Item", assignment is not null, offset) + "(");
+            if(carried is not null)
+            {
+                carried.EmitArgument(target, writer, diagnostics);
+                if(index is not null || assignment is not null)
+                {
+                    writer.Append(", ");
+                }
+            }
         }
         else
         {

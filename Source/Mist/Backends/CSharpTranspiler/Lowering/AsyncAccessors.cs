@@ -39,12 +39,22 @@ internal static class AsyncAccessors
 
     private static PropertyAccessor? Accessor(Expression target, bool writes)
     {
+        return Member(target) switch
+        {
+            Property property => writes ? property.Setter : property.Getter,
+            Indexer indexer => writes ? indexer.Setter : indexer.Getter,
+            _ => null,
+        };
+    }
+
+    public static object? Member(Expression target)
+    {
         return target switch
         {
-            PropertyReferenceExpression reference => writes ? reference.Property.Setter : reference.Property.Getter,
-            MemberAccessExpression { Member: PropertyResult found } => writes ? found.Property.Setter : found.Property.Getter,
-            ExtensionPropertyAccessExpression extension => writes ? extension.Property.Setter : extension.Property.Getter,
-            IndexExpression { Indexer: { } indexer } => writes ? indexer.Setter : indexer.Getter,
+            PropertyReferenceExpression reference => reference.Property,
+            MemberAccessExpression { Member: PropertyResult found } => found.Property,
+            ExtensionPropertyAccessExpression extension => extension.Property,
+            IndexExpression index => index.Indexer,
             _ => null,
         };
     }

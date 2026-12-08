@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -21,17 +22,18 @@ internal static class AsyncReceiverStorage
             return Location(owner) is null ? null : receiver;
         }
 
-        return receiver switch
+        var location = receiver switch
         {
-            LocalReferenceExpression or ThisExpression or FieldReferenceExpression or BackingFieldReferenceExpression or ElementReadExpression => receiver,
-            MemberAccessExpression { IsConditional: false, Member: FieldResult or PropertyResult { Property.Modifiers.IsRef: true } } => receiver,
-            PropertyReferenceExpression { Property.Modifiers.IsRef: true } or ExtensionPropertyAccessExpression { Property.Modifiers.IsRef: true } => receiver,
-            InvocationExpression { Signature.Modifiers.IsRef: true } or BinaryExpression { Operator.Modifiers.IsRef: true }
-                or UnaryExpression { Operator.Modifiers.IsRef: true } or CastExpression { Operator.Modifiers.IsRef: true }
-                or ImplicitConversionExpression { Operator.Modifiers.IsRef: true } => receiver,
-            IndexExpression index when ReturnsElementLocation(index) => receiver,
-            _ => null,
+            MemberAccessExpression { IsConditional: true } => false,
+            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsRef: true } } => true,
+            IndexExpression index => ReturnsElementLocation(index),
+            _ when AsyncAccessors.Member(receiver) is Property property => property.Modifiers.IsRef,
+            InvocationExpression invocation => invocation.Signature?.Modifiers.IsRef == true,
+            _ when AsyncOperators.Called(receiver) is { } operation => receiver is not CompoundAssignmentExpression && operation.Modifiers.IsRef,
+            ImplicitConversionExpression => false,
+            _ => StorageLocations.NotALocation(receiver) is null,
         };
+        return location ? receiver : null;
     }
 
     private static Expression? ForwardedLocation(Expression receiver)

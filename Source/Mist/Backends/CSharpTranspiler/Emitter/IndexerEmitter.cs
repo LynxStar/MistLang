@@ -44,7 +44,7 @@ internal static class IndexerEmitter
         var remaining = asyncGetter ? indexer.Setter : asyncSetter ? indexer.Getter : null;
         var ownModifiers = remaining is { Accessibility: ProgramModel.Model.Enums.Accessibility.Private }
             ? indexer.Modifiers with { Accessibility = remaining.Accessibility } : indexer.Modifiers;
-        var modifiers = MemberModifierEmitter.Emit(ownModifiers, emitReadonly, fillsNativeSlot);
+        var modifiers = MemberModifierEmitter.Emit(ownModifiers, emitReadonly || (asyncSetter && readonlyGetter), fillsNativeSlot);
         var type = TypeNameEmitter.Emit(indexer.Type);
         var parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics);
 

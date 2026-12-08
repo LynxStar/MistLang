@@ -310,6 +310,16 @@ public static class BackendDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("member", SlotKind.Name), new Slot("reason", SlotKind.Enum)]);
 
+    public static readonly MistDiagnostic AsyncMemberPosition = new(
+        DiagnosticNumber.Mint("MIST0627"),
+        Title: "Async member requires synchronous emission",
+        Template: "The C# backend cannot carry this asynchronous operation through {position}.",
+        Description: "A constructor, accessor, operator or conversion that suspends needs an awaitable implementation. This position requires a synchronous signature or storage that the C# backend cannot preserve across the call. The limit is this backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("position", SlotKind.Enum)]);
+
     public static readonly MistDiagnostic EmissionFallback = new(
         DiagnosticNumber.Mint("MIST0424"),
         Title: "Unhandled emission",

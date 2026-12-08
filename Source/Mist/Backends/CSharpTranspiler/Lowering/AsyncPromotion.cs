@@ -3,6 +3,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -31,10 +32,10 @@ internal sealed class AsyncPromotion
     [ThreadStatic]
     private static AsyncPromotion? inScope;
 
-    private readonly IReadOnlySet<Method> promoted;
+    private readonly HashSet<Method> promoted;
     private readonly ProgramModelClass programModel;
 
-    private AsyncPromotion(IReadOnlySet<Method> promoted, ProgramModelClass programModel)
+    private AsyncPromotion(HashSet<Method> promoted, ProgramModelClass programModel)
     {
         this.promoted = promoted;
         this.programModel = programModel;
@@ -96,7 +97,7 @@ internal sealed class AsyncPromotion
     /// Mist declared async is excluded throughout -- it already carries the modifier and its callers
     /// already await it, so promoting it again would wrap its return type twice.
     /// </summary>
-    private static IReadOnlySet<Method> Compute(TaskDropRegistry drops, ProgramModelClass programModel)
+    private static HashSet<Method> Compute(TaskDropRegistry drops, ProgramModelClass programModel)
     {
         var promoted = new HashSet<Method>(drops.Dropping.Select(Declaration)
             .Where(method => !method.Modifiers.IsAsync && method.DeclaringType is not AbstractType));
@@ -115,24 +116,67 @@ internal sealed class AsyncPromotion
             }
         }
 
-        var changed = true;
-
-        while(changed)
+        var callers = new Dictionary<Method, HashSet<Method>>();
+        void Register(Method? called, Method caller)
         {
-            changed = false;
-
-            foreach(var caller in drops.Callers)
+            if(called is null || caller.Modifiers.IsAsync || caller.DeclaringType is AbstractType)
             {
-                var declaration = Declaration(caller);
-                if(declaration.Modifiers.IsAsync || declaration.DeclaringType is AbstractType || promoted.Contains(declaration))
-                {
-                    continue;
-                }
+                return;
+            }
 
-                if(drops.CalleesOf(caller).Any(callee => promoted.Contains(Declaration(callee))))
+            var key = Declaration(called);
+            if(!callers.TryGetValue(key, out var incoming))
+            {
+                callers.Add(key, incoming = []);
+            }
+
+            _ = incoming.Add(Declaration(caller));
+        }
+
+        foreach(var caller in drops.Callers)
+        {
+            foreach(var callee in drops.CalleesOf(caller))
+            {
+                Register(callee, caller);
+            }
+        }
+
+        foreach(var caller in Methods(programModel))
+        {
+            if(caller is Constructor constructor)
+            {
+                Register(AsyncConstruction.Chained(constructor), caller);
+            }
+
+            foreach(var root in Roots(caller))
+            {
+                foreach(var node in OwnNodes(root))
                 {
-                    _ = promoted.Add(declaration);
-                    changed = true;
+                    if(node is NewExpression allocation)
+                    {
+                        Register(allocation.Constructor, caller);
+                    }
+
+                    if(caller is Constructor && node is InvocationExpression call)
+                    {
+                        Register(call.Method, caller);
+                        if(TaskResult.Dropped(call) is not null)
+                        {
+                            _ = promoted.Add(caller);
+                        }
+                    }
+                }
+            }
+        }
+
+        var pending = new Queue<Method>(promoted);
+        while(pending.TryDequeue(out var callee))
+        {
+            if(callers.TryGetValue(callee, out var incoming))
+            {
+                foreach(var caller in incoming.Where(promoted.Add))
+                {
+                    pending.Enqueue(caller);
                 }
             }
         }
@@ -153,15 +197,16 @@ internal sealed class AsyncPromotion
             {
                 if(unit.TopLevelMethod is { } topLevel)
                 {
+                    yield return topLevel;
                     foreach(var function in LocalFunctionsOf(topLevel))
                     {
                         yield return function;
                     }
                 }
 
-                foreach(var type in unit.Types.OfType<MemberType>())
+                foreach(var type in unit.Types.SelectMany(SelfAndNested).OfType<MemberType>())
                 {
-                    foreach(var method in type.MethodsList)
+                    foreach(var method in type.EnumerateDelegates())
                     {
                         yield return method;
 
@@ -181,6 +226,53 @@ internal sealed class AsyncPromotion
                         yield return function;
                     }
                 }
+            }
+        }
+    }
+
+    private static IEnumerable<IMistType> SelfAndNested(IMistType type)
+    {
+        yield return type;
+        if(type is MistType declared)
+        {
+            foreach(var nested in declared.NestedTypes.SelectMany(SelfAndNested))
+            {
+                yield return nested;
+            }
+        }
+    }
+
+    private static IEnumerable<object> Roots(Method method)
+    {
+        if(method.Body is { } body)
+        {
+            yield return body;
+        }
+
+        if(method is Constructor constructor)
+        {
+            foreach(var argument in constructor.ChainArgumentsList)
+            {
+                yield return argument;
+            }
+        }
+    }
+
+    internal static IEnumerable<object> OwnNodes(object root)
+    {
+        var pending = new Stack<object>();
+        pending.Push(root);
+        while(pending.TryPop(out var node))
+        {
+            yield return node;
+            if(node is LambdaExpression or AsyncExpression { IsLift: true } or AsyncBlockExpression or LocalFunctionStatement)
+            {
+                continue;
+            }
+
+            foreach(var child in BodyWalker.ChildrenOf(node))
+            {
+                pending.Push(child);
             }
         }
     }

@@ -1036,6 +1036,13 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(blockingAwaits && AsyncConstruction.IsUse(expression))
+        {
+            AsyncMemberPosition.Refuse(expression.Node, "a synchronous delegate or contract", diagnostics);
+            writer.Append("default!");
+            return;
+        }
+
         if(!CompletesPromoted(expression))
         {
             EmitUnchecked(expression, writer, diagnostics);
@@ -1067,6 +1074,7 @@ internal static partial class BodyEmitter
     {
         return expression switch
         {
+            NewExpression creation => AsyncConstruction.Applies(creation.Constructor),
             InvocationExpression invocation => AsyncPromotion.IsPromoted(invocation.Method),
             IndexExpression { Slice.Method: { } slice } => AsyncPromotion.IsPromoted(slice),
             _ => false,
@@ -2510,6 +2518,19 @@ internal static partial class BodyEmitter
     {
         // A type-parameter construction uses its supplied factory; native static initialization
         // retains the CLR constructor contract when no instance or method witness is available.
+        if(AsyncConstruction.Applies(newExpression.Constructor))
+        {
+            if(newExpression.Initializer.Count > 0)
+            {
+                AsyncMemberPosition.Refuse(newExpression.Node, "an object initializer on an async construction", diagnostics);
+            }
+
+            writer.Append($"{TypeNameEmitter.Emit(newExpression.Type)}.{AsyncConstruction.Factory(newExpression.Constructor!)}(");
+            EmitArguments(newExpression.Arguments, newExpression.Constructor!.ParametersList, newExpression.ParameterTypes, writer, diagnostics, newExpression.Constructor);
+            writer.Append(")");
+            return;
+        }
+
         if(ArrayLowering.Generated(newExpression.Type, newExpression.Arguments.Count) is { } generated)
         {
             writer.Append(
@@ -3027,7 +3048,7 @@ internal static partial class BodyEmitter
             CloneExpression clone when CloneDemand.IsSkipped(clone) => GetPrecedence(clone.Source),
             LiteralExpression negative when EmitLiteral(negative).StartsWith('-') => PrefixPrecedence,
             InvocationExpression drop when TaskResult.Dropped(drop) is not null => PrefixPrecedence,
-            InvocationExpression or IndexExpression when CompletesPromoted(expression) && !blockingAwaits => PrefixPrecedence,
+            _ when CompletesPromoted(expression) && !blockingAwaits => PrefixPrecedence,
             IsPatternExpression => RelationalPrecedence,
             AsExpression { Kind: AsConversionKind.Identity } identity => GetPrecedence(identity.Operand),
             SwitchExpression => SwitchPrecedence,

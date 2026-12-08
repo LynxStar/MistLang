@@ -70,6 +70,7 @@ internal static class TextFreezeTable
         ["BackendDiagnostics.DelegateCeilingExceeded"] = "arg0 takes arg1 inputs, and System.Func and System.Action hold at most arg2. The limit is the C# backend's, which has no delegate to emit this function as, and not the language's.",
         ["BackendDiagnostics.UnsharedDrop"] = "'arg0' has a Drop of its own while it derives from 'arg1', which drops too, and one of the two returns a value. A value held as 'arg1' must run the Drop of its runtime type, and the C# backend dispatches a Drop on the receiver only when every Drop of a class hierarchy has one shape.",
         ["BackendDiagnostics.LentLocationInAsync"] = "Cannot lend 'arg0' by location here: arg1. The C# backend cannot hold a storage location across an await.",
+        ["BackendDiagnostics.AsyncMemberPosition"] = "The C# backend cannot carry this asynchronous operation through arg0.",
         ["BackendDiagnostics.AsyncLenderUnavailable"] = "The C# backend cannot lend this location to 'arg0' because arg1.",
         ["BackendDiagnostics.EmissionFallback"] = "Internal compiler error: no emission for arg0 'arg1'. This is a compiler bug; please report it with the program that caused it.",
         ["CallableSignatureDiagnostics.DuplicateOperatorSignature"] = "Type 'arg0' already declares operator 'arg1' with parameter types (arg2); the return type does not distinguish overloads.",

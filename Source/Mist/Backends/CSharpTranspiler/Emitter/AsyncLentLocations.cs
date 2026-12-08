@@ -68,7 +68,10 @@ internal sealed class AsyncLentLocations
             switch(node)
             {
                 case InvocationExpression call:
-                    locations.RegisterCall(call);
+                    locations.RegisterCall(call.Method, call.Arguments);
+                    break;
+                case NewExpression creation:
+                    locations.RegisterCall(creation.Constructor, creation.Arguments);
                     break;
                 case LocalFunctionStatement function:
                     locations.RegisterParameters(function.Function);
@@ -88,18 +91,18 @@ internal sealed class AsyncLentLocations
         }
     }
 
-    private void RegisterCall(InvocationExpression call)
+    private void RegisterCall(Method? target, IReadOnlyList<Expression> arguments)
     {
-        if(AsyncBody(call.Method) is not { } method)
+        if(AsyncBody(target) is not { } method)
         {
             return;
         }
 
         var parameters = method.ParametersList;
-        for(var i = 0; i < call.Arguments.Count; i++)
+        for(var i = 0; i < arguments.Count; i++)
         {
-            var index = ValuePack.SlotOf(parameters, call.Arguments.Count, i);
-            if(index < parameters.Count && LendingConvention.ByLocation(parameters[index]) && Lender(call.Arguments[i]) is { Parameter: null } local)
+            var index = ValuePack.SlotOf(parameters, arguments.Count, i);
+            if(index < parameters.Count && LendingConvention.ByLocation(parameters[index]) && Lender(arguments[i]) is { Parameter: null } local)
             {
                 _ = lenders.Add(local);
             }
@@ -124,7 +127,6 @@ internal sealed class AsyncLentLocations
     public static void EmitArgument(Expression argument, Method method, Parameter parameter, IMistType? target, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var asynchronous = AsyncBody(method)!;
-        var constructor = asynchronous is Constructor;
         string reason;
         if(Lender(argument) is { } local && LocalNames.HasCell(local))
         {
@@ -144,9 +146,9 @@ internal sealed class AsyncLentLocations
         var slot = method.ParametersList.IndexOf(parameter);
         var declared = slot < 0 ? parameter : asynchronous.ParametersList[slot];
         // The declaration owns the stack-only refusal; a closed call signature alone cannot prove it was refused there.
-        if(constructor || !LendingConvention.ByLocation(declared) || !RefusesCellType(declared))
+        if(!LendingConvention.ByLocation(declared) || !RefusesCellType(declared))
         {
-            Refuse(method, argument.Node, constructor ? "the constructor awaits and a C# constructor cannot be async" : reason, diagnostics);
+            Refuse(method, argument.Node, reason, diagnostics);
         }
 
         writer.Append("default!");

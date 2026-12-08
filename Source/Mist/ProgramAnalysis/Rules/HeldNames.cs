@@ -39,7 +39,7 @@ internal static class HeldNames
             LocalVariable { IsDiscard: false } local => [local.Name],
             Field field => [field.Name],
             Property property => [property.Name],
-            MemberHolder { Member: string or Field or Property or TypeParameter } member when depth < 4 => bindings.Order
+            MemberHolder { Member: string or Field or Property or TypeParameter or AbstractSlot } member when depth < 4 => bindings.Order
                 .Where(receiver => ReferenceEquals(bindings.Get(receiver), member.Receiver))
                 .SelectMany(receiver => Spellings(bindings, receiver, depth + 1))
                 .Select(receiver => $"{receiver}.{Member(member)}"),
@@ -55,6 +55,7 @@ internal static class HeldNames
             Property property => property.Name,
             TypeParameter length when Equals(FactReading.LengthMember(holder.Receiver.Type), length) => "Length",
             TypeParameter parameter => parameter.Name,
+            AbstractSlot slot => slot.Parameter.Name,
             var member => (string)member,
         };
     }

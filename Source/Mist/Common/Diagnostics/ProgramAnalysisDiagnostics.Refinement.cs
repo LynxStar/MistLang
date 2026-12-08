@@ -221,4 +221,14 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("member", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("parameter", SlotKind.Name), new Slot("uses", SlotKind.Enum), new Slot("what", SlotKind.Name), new Slot("through", SlotKind.Optional, SlotKind.Name)]);
+
+    public static readonly MistDiagnostic AbstractValueWidens = new(
+        DiagnosticNumber.Mint("MIST0633"),
+        Title: "Abstract value widens",
+        Template: "A value held as '{source}' cannot widen to '{target}'. Write the method over the slot, as '{suggestion}'.",
+        Description: "A value held as a closing of an abstract converts to another closing of the same abstract only where the expected closing's refinement lies inside the one it is held as, as an abstract's type argument never widens. Its object may implement the abstract at more closings, and the wider type could hold any of them. A method that takes any closing is written over the slot with a dependent parameter, which binds the value's own.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type), new Slot("suggestion", SlotKind.Name)]);
 }

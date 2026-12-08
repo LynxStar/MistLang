@@ -96,7 +96,7 @@ public sealed class ValueRouteEmissionTests
     }
 
     [Fact]
-    public void AValueRoutedAbstractDeclaresAGetterEachImplementingTypeAnswers()
+    public void AValueRoutedAbstractDeclaresAHiddenTestAndReadEachImplementingTypeAnswersForItsClosing()
     {
         var (sized, n) = Sized();
         var tiny = HandBuiltModel.Class("Tiny");
@@ -107,10 +107,71 @@ public sealed class ValueRouteEmissionTests
         flex.BaseAbstractTypes.Add(slots.Closed(sized, flex.TypeParametersList[0]));
         using var routes = SlotRoutes.Enter([n, flex.TypeParametersList[0]]);
 
-        Assert.Contains("int __N { get; }", TypeBody(sized));
-        Assert.Contains("int Probe.ISized.__N => 8;", TypeBody(tiny));
-        Assert.Contains("int Probe.ISized.__N => __M;", TypeBody(flex));
+        Assert.Contains("int __Fits(System.Func<int, bool> __admits);", TypeBody(sized));
+        Assert.Contains("int __N(System.Func<int, bool> __admits);", TypeBody(sized));
+        Assert.DoesNotContain("int __N { get; }", TypeBody(sized));
+        Assert.Contains("int Probe.ISized.__Fits(System.Func<int, bool> __admits) => (__admits(8) ? 1 : 0);", TypeBody(tiny));
+        Assert.Contains("int Probe.ISized.__N(System.Func<int, bool> __admits) => 8;", TypeBody(tiny));
+        Assert.Contains("int Probe.ISized.__N(System.Func<int, bool> __admits) => __M;", TypeBody(flex));
         Assert.Contains("public class Flex : Probe.ISized", TypeBody(flex));
+    }
+
+    [Fact]
+    public void ATestOrAReadThroughARefinementClosingOfAnAbstractPassesItsPredicateAndALiteralClosingIsItsValue()
+    {
+        var (sized, n) = Sized();
+        using var routes = SlotRoutes.Enter([n]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+        var above = slots.Closed(sized, new RefinementArgument(slots.Int, slots.Refinements.Between(slots.Int, 2L, 9L, "Above1"), null));
+        var held = HandBuiltRefinements.Local(above, "s");
+        var three = HandBuiltRefinements.Local(slots.Closed(sized, slots.Literal(3)), "t");
+
+        Assert.Equal("s.__N(__vN => __vN >= 2 && __vN <= 9)", Emit(new MemberAccessExpression(HandBuiltModel.Node(), held, "N", slots.Int, member: new TypeResult(n))));
+        Assert.Equal("3", Emit(new MemberAccessExpression(HandBuiltModel.Node(), three, "N", slots.Int, member: new TypeResult(n))));
+        Assert.Equal(
+            "(x is Probe.ISized s && s.__Fits(__vN => __vN >= 2 && __vN <= 9) == 1)",
+            Emit(Is(HandBuiltRefinements.Local(UnknownType.Instance, "x"), Tested(above, "s"))));
+    }
+
+    [Fact]
+    public void AMemberThatDiffersByValueTakesTheSlotAndEachImplementingTypeDispatchesToItsImplementations()
+    {
+        var (sized, n) = Sized();
+        var take = new Method("Take", slots.Int, [new Parameter("ring", slots.Closed(ring, n))], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = sized, Scope = sized.Scope };
+        sized.MethodsList.Add(take);
+        var taker = HandBuiltModel.Class("Taker");
+        taker.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        taker.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(1)));
+        taker.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(2)));
+
+        foreach(var value in new[] { 1L, 2L })
+        {
+            taker.MethodsList.Add(new Method("Take", slots.Int, [new Parameter("ring", slots.Closed(ring, slots.Literal(value)))], new MemberModifiers { Accessibility = Accessibility.Public })
+            {
+                DeclaringType = taker,
+                Scope = taker.Scope,
+                Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, value), slots.Int)),
+            });
+        }
+
+        using var routes = SlotRoutes.Enter([n, capacity]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+        var lines = TypeBody(taker);
+        var diagnostics = new DiagnosticBag();
+        ValueRouteEmitter.Report(taker, diagnostics);
+        var call = Through(
+            HandBuiltRefinements.Local(slots.Closed(sized, new RefinementArgument(slots.Int, slots.Refinements.Between(slots.Int, 2L, 9L, "Above1"), null)), "t"),
+            take, [], [HandBuiltRefinements.Local(slots.Closed(ring, slots.Literal(2)), "r")], [slots.Closed(ring, n)]);
+
+        Assert.Contains("int Take(int __N, Probe.Ring ring);", TypeBody(sized));
+        Assert.Contains("int Probe.ISized.Take(int __N, Probe.Ring ring)", lines);
+        Assert.Contains("if(__N == 1)", lines);
+        Assert.Contains("return this.Take__Ring_1(ring);", lines);
+        Assert.Contains("return this.Take__Ring_2(ring);", lines);
+        Assert.Contains("public int Take__Ring_1(Probe.Ring ring)", lines);
+        Assert.Contains("public int Take__Ring_2(Probe.Ring ring)", lines);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Equal("t.Take(t.__N(__vN => __vN >= 2 && __vN <= 9), r)", Emit(call));
     }
 
     [Fact]
@@ -769,7 +830,7 @@ public sealed class ValueRouteEmissionTests
     }
 
     [Fact]
-    public void ATypeImplementingAValueRoutedAbstractAtTwoValuesIsRefused()
+    public void ATypeImplementingAValueRoutedAbstractAtTwoValuesAnswersForBothThroughOneInterface()
     {
         var (sized, n) = Sized();
         var both = new ClassType("Both", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode());
@@ -779,10 +840,12 @@ public sealed class ValueRouteEmissionTests
         var diagnostics = new DiagnosticBag();
 
         ValueRouteEmitter.Report(both, diagnostics);
+        var lines = TypeBody(both);
 
-        var refusal = Assert.Single(diagnostics.ToImmutableArray());
-        Assert.Equal("MIST0493", refusal.Number.Value);
-        Assert.Contains("implements 'ISized' at two values of 'N'", refusal.Message, StringComparison.Ordinal);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("int Probe.ISized.__Fits(System.Func<int, bool> __admits) => (__admits(1) ? 1 : 0) + (__admits(2) ? 1 : 0);", lines);
+        Assert.Contains("int Probe.ISized.__N(System.Func<int, bool> __admits) => __admits(1) ? 1 : 2;", lines);
+        _ = Assert.Single(lines, line => line.Contains(": Probe.ISized", StringComparison.Ordinal) && !line.Contains("Probe.ISized, Probe.ISized", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -1084,7 +1147,12 @@ public sealed class ValueRouteEmissionTests
 
     private static string Emit(Expression expression)
     {
-        return PropertyPatternEmissionTests.Emit(expression);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.ResetTemporaries();
+        BodyEmitter.EmitExpression(expression, writer, diagnostics);
+        Assert.False(diagnostics.HasErrors, string.Join(" | ", diagnostics.ToImmutableArray().Select(diagnostic => diagnostic.Message)));
+        return writer.ToString();
     }
 
     private static IReadOnlyList<Diagnostic> Refused(Expression expression)

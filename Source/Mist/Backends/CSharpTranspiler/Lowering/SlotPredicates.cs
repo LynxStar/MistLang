@@ -13,9 +13,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// The check a test makes of a closing's slot that holds a capture or a refinement slot argument: the predicate
 /// of the refinement Stage 5 hands over in <see cref="SlotRefinements"/>, over the object's slot, as a test against
 /// a refinement type checks its predicate (runtime-dependent-values design, <em>Testing against a closing</em>). A
-/// literal and a dependent parameter stand for one value and are still compared with it, and so is any slot of an
-/// abstract, whose closings a value finds again only under Requirement 11. A refinement admitting the slot's whole
-/// domain checks nothing.
+/// literal and a dependent parameter stand for one value and are still compared with it. A slot of an abstract is
+/// not read from the object: <see cref="AbstractClosingEmitter"/> passes the predicate to the object, which
+/// counts its closings the predicate admits. A refinement admitting the slot's whole domain checks nothing.
 /// </summary>
 internal sealed class SlotPredicates : IDisposable
 {

@@ -32,7 +32,7 @@ internal static class ErasedShape
             case ConstructedType constructed when LengthErasure.ErasedLength(constructed) is { } length:
                 return [$"Length: {length.ToString(CultureInfo.InvariantCulture)}"];
 
-            case ConstructedType constructed when SlotRoutes.ValueRouted(constructed.Definition) is { Count: > 0 } routed:
+            case ConstructedType constructed when SlotRoutes.ValueRouted(constructed.Definition) is { Count: > 0 } routed && AbstractClosingEmitter.Closing(constructed) is null:
                 return [.. routed
                     .Where(slot => SlotRoutes.Argument(constructed, slot) is LiftedType)
                     .Select(slot => $"{SlotRoutes.Hidden(slot)}: {DependentCarrierNames.Literal(((LiftedType)SlotRoutes.Argument(constructed, slot)!).Value)}")];

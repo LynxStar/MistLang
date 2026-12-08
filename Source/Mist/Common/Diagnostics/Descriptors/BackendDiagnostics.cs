@@ -320,16 +320,6 @@ public static class BackendDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Type), new Slot("parameter", SlotKind.Name)]);
 
-    public static readonly MistDiagnostic ValueRoutedAbstractAtTwoValues = new(
-        DiagnosticNumber.Mint("MIST0493"),
-        Title: "Value-routed abstract implemented at two values",
-        Template: "'{type}' implements '{abstract}' at two values of '{parameter}', which the C# backend carries in one instance member because a closing of '{abstract}' is written somewhere with a value known only when the program runs.",
-        Description: "An abstract with a dependent parameter is closed somewhere with a runtime value, so the backend answers that parameter through one hidden instance member of each implementing type rather than through the C# interface's type arguments. A type that implements the abstract at two values of the slot would need two answers from one member. Implement the abstract at one value, or close it only with literals everywhere; the limit is the backend's, not the language's.",
-        Category: DiagnosticCategory.Bck,
-        Policy: PolicyClass.Fixed,
-        DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("type", SlotKind.Type), new Slot("abstract", SlotKind.Type), new Slot("parameter", SlotKind.Name)]);
-
     public static readonly MistDiagnostic ValueRoutedConstructorConstraintClosure = new(
         DiagnosticNumber.Mint("MIST0495"),
         Title: "Value-routed type closes constructor constraint",

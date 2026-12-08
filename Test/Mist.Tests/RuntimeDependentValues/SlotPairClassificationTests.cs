@@ -21,6 +21,11 @@ public sealed class SlotPairClassificationTests
         sized = HandBuiltSlots.Generic(new AbstractType("ISized<>", "Probe", null, null, null), "N", slots.Int);
     }
 
+    private ConstructedType Sized(string kind)
+    {
+        return slots.Closed(sized, Slot(kind));
+    }
+
     private IMistType Slot(string kind)
     {
         return kind switch
@@ -56,9 +61,9 @@ public sealed class SlotPairClassificationTests
     [InlineData("unknown", "3")]
     [InlineData("unknown", "n")]
     [InlineData("unknown value", "N")]
-    public void AnAbstractClosedWithUnknownReachesNoNamedValue(string from, string to)
+    public void AnAbstractClosedWithUnknownReachesANamedValueOnTheProofStageFiveOwes(string from, string to)
     {
-        Assert.Equal(ConversionKind.None, ConversionClassifier.Classify(slots.Closed(sized, Slot(from)), slots.Closed(sized, Slot(to))));
+        Assert.Equal(ConversionKind.Implicit, ConversionClassifier.Classify(slots.Closed(sized, Slot(from)), slots.Closed(sized, Slot(to))));
     }
 
     [Fact]
@@ -85,5 +90,16 @@ public sealed class SlotPairClassificationTests
         var test = new TypeTestPattern(HandBuiltModel.Node(), slots.Closed(ring, Slot(tested)), null);
 
         Assert.Equal(expected, PatternAnalyzer.TypeFinding(test, slots.Closed(ring, Slot(input)), slots.Refinements.Built.Interner)?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData("3", "5")]
+    [InlineData("n", "5")]
+    [InlineData("unknown", "3")]
+    public void ATestBetweenTwoClosingsOfAnAbstractAsksTheObject(string input, string tested)
+    {
+        var test = new TypeTestPattern(HandBuiltModel.Node(), Sized(tested), null);
+
+        Assert.Null(PatternAnalyzer.TypeFinding(test, Sized(input), slots.Refinements.Built.Interner));
     }
 }

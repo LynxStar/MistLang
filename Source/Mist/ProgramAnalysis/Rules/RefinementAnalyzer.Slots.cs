@@ -67,6 +67,25 @@ internal sealed partial class RefinementAnalyzer
 
         private void ReportClosing(UnprovenSlot unproven, Storm.Runtime.SyntaxNode at, IReadOnlyList<Expression> about)
         {
+            switch(unproven.Kind)
+            {
+                case UnprovenKind.Ambiguous:
+                    context.Report(
+                        ProgramModelDiagnostics.AbstractClosingAmbiguous, at, about, DiagnosticSnapshot.Type(unproven.Source), DiagnosticSnapshot.Type(unproven.Target),
+                        new SequenceValue(SlotKind.Type, [.. unproven.Closings.Select(closing => (SlotValue)DiagnosticSnapshot.Type(closing))], ItemPrefix: "'", ItemSuffix: "'"));
+                    return;
+
+                case UnprovenKind.NeedsExactClass:
+                    context.Report(ProgramModelDiagnostics.AbstractClosingNeedsExactClass, at, about, DiagnosticSnapshot.Type(unproven.Source), DiagnosticSnapshot.Type(unproven.Target));
+                    return;
+
+                case UnprovenKind.Widens:
+                    context.Report(
+                        ProgramAnalysisDiagnostics.AbstractValueWidens, at, about, DiagnosticSnapshot.Type(unproven.Source), DiagnosticSnapshot.Type(unproven.Target),
+                        new NameValue(unproven.Suggestion ?? ""));
+                    return;
+            }
+
             context.Report(
                 unproven.Refinement is null ? ProgramAnalysisDiagnostics.ClosingNotProven : ProgramAnalysisDiagnostics.ClosingRefinementNotProven, at, about,
                 DiagnosticSnapshot.Type(unproven.Source), DiagnosticSnapshot.Type(unproven.Target),

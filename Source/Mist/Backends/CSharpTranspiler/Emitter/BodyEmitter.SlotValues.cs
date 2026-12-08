@@ -54,7 +54,8 @@ internal static partial class BodyEmitter
 
     internal static bool Compared(IMistType tested)
     {
-        return (RuntimeSlots(tested).Count > 0 || WitnessAsked(tested) || (SlotBases.Answered(tested) is { } based && SlotBases.Counts(based)))
+        return (RuntimeSlots(tested).Count > 0 || WitnessAsked(tested) || (SlotBases.Answered(tested) is { } based && SlotBases.Counts(based))
+                || AbstractClosingEmitter.Closing(tested) is not null)
             && !SlotSensitivity.AdmitsOnly(patternSubject, tested);
     }
 
@@ -127,7 +128,7 @@ internal static partial class BodyEmitter
             values.Add(argument switch
             {
                 null => EmissionDiagnostics.Fallback("slot value", slot.Name, "default"),
-                _ when receiver is not null && TypeNameEmitter.Closed(argument) is TypeParameter carried && SlotRoutes.IsValueRouted(carried)
+                _ when receiver is not null && TypeNameEmitter.Closed(argument) is TypeParameter carried && SlotRoutes.IsValueRouted(carried) && carried.DeclaringType is not AbstractType
                     => $"{receiver}.{SlotRoutes.Hidden(carried)}",
                 RefinementArgument when unnamed is not null => unnamed,
                 _ => SlotValue(argument, diagnostics) ?? EmissionDiagnostics.Fallback("slot value", $"{TypeDisplay.Mist(constructed)}.{slot.Name}", "default"),
@@ -180,7 +181,7 @@ internal static partial class BodyEmitter
             return slots;
         }
 
-        if(SlotRoutes.Closing(Unaliased(TypeNameEmitter.Closed(tested))) is not { } constructed)
+        if(SlotRoutes.Closing(Unaliased(TypeNameEmitter.Closed(tested))) is not { } constructed || AbstractClosingEmitter.Closing(constructed) is not null)
         {
             return slots;
         }
@@ -222,6 +223,11 @@ internal static partial class BodyEmitter
             {
                 comparisons.Add(condition);
             }
+        }
+
+        if(AbstractClosingEmitter.Closing(tested) is { } held)
+        {
+            comparisons.Add(AbstractClosingEmitter.Test(held, bound, diagnostics));
         }
 
         comparisons.AddRange(WitnessComparisons(tested, bound, diagnostics));
@@ -368,7 +374,7 @@ internal static partial class BodyEmitter
 
     private static List<string> OwnerSlotArguments(Method method, Expression? receiver, DiagnosticBag? diagnostics)
     {
-        var hidden = new List<string>();
+        var hidden = AbstractDispatch.Values(method, receiver, EnclosingType, diagnostics);
 
         if(method is not { Modifiers.IsStatic: true, DeclaringType: MemberType owner } || SlotRoutes.Carried(owner).Count == 0)
         {
@@ -404,6 +410,11 @@ internal static partial class BodyEmitter
         }
 
         var carriers = new List<Expression>();
+
+        if(invocation.Receiver is MemberAccessExpression { Receiver: var dispatched and not TypeReferenceExpression } && AbstractDispatch.ReadsReceiver(method, dispatched))
+        {
+            carriers.Add(dispatched);
+        }
 
         foreach(var (slot, argument) in RoutedCallSlots(typeArguments, parameters))
         {
@@ -465,8 +476,15 @@ internal static partial class BodyEmitter
             return null;
         }
 
+        var receiver = RenderAt(argument, PostfixPrecedence, new DiagnosticBag());
+
+        if(AbstractClosingEmitter.Closing(closing) is not null && AbstractClosingEmitter.Closing(ProgramAnalysis.Rules.SlotReads.Receiving(argument.Type)) is { } held)
+        {
+            return AbstractClosingEmitter.Read(held, slot, receiver, diagnostics: null);
+        }
+
         var member = LengthErasure.IsLengthIndexed(closing) ? "Length" : SlotRoutes.Hidden(slot);
-        return $"{RenderAt(argument, PostfixPrecedence, new DiagnosticBag())}.{member}";
+        return $"{receiver}.{member}";
     }
 
     private static (Expression Argument, ConstructedType Closing, TypeParameter Slot)? CarryingArgument(

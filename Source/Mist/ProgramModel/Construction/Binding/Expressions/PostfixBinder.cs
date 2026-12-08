@@ -510,14 +510,6 @@ internal static partial class PostfixBinder
         {
             var closing = InstanceSlotRead.Closing((TypeResult)found, constructed, context.ProgramModel.TypeInterner);
 
-            if(InstanceSlotRead.ThroughUnknown(slot, closing) is { } through)
-            {
-                context.Diagnostics.ReportAtNodeTyped(
-                    ProgramModelDiagnostics.SlotReadThroughUnknown, node, null,
-                    new NameValue(slot.Name), DiagnosticSnapshot.Type(receiver.Type), DiagnosticSnapshot.Type(through.Definition));
-                return new MemberAccessExpression(node, receiver, memberName, ErrorType.Instance, member: found, isFailed: true);
-            }
-
             if(InstanceSlotRead.TypeOf(slot, closing) is { } read)
             {
                 return new MemberAccessExpression(node, receiver, memberName, read, member: found);

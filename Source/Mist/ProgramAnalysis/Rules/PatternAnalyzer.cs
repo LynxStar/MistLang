@@ -344,7 +344,9 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         }
 
         return (Definition(input) is AbstractType && IsOpenClass(tested))
-            || (Definition(tested) is AbstractType && IsOpenClass(input));
+            || (Definition(tested) is AbstractType && IsOpenClass(input))
+            || (Definition(input) is AbstractType held && Definition(tested) is AbstractType asked
+                && (SlotReads.Closing(input, asked) is not null || SlotReads.Closing(tested, held) is not null));
     }
 
     private static bool IsOpenClass(IMistType type)

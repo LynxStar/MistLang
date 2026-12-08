@@ -60,7 +60,7 @@ internal sealed class FactReading(LiftedReturns lifted)
         }
 
         if(expression is MemberAccessExpression read && SlotReads.Parameter(read) is { } slot && SlotReads.Argument(read, slot) is { } argument
-            && (SlotReads.StandsForOneValue(argument) || slot.DeclaringType is not (ClassType or StructType))
+            && (SlotReads.StandsForOneValue(argument) || slot.DeclaringType is not (ClassType or StructType or AbstractType))
             && argument is not (UnknownType or UnknownValueType) && SlotReads.Value(ref state, this, argument, null, slot) is { } closed)
         {
             var receiver = Read(ref state, read.Receiver);

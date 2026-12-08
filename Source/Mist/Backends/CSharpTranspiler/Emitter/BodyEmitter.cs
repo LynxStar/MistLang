@@ -2828,7 +2828,7 @@ internal static partial class BodyEmitter
             ? UnionSpecialization.Current()
             : closed;
 
-        return method is not null && receiver is not null ? UnionSpecialization.CollidingName(method, receiver) : null;
+        return (method is not null && receiver is not null ? UnionSpecialization.CollidingName(method, receiver) : null) ?? AbstractDispatch.DistinctName(method);
     }
 
     private static void EmitMemberAccess(
@@ -2928,6 +2928,17 @@ internal static partial class BodyEmitter
     private static void EmitSlotRead(
         MemberAccessExpression memberAccess, ConstructedType closing, TypeParameter slot, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(SlotRoutes.IsValueRouted(slot) && AbstractClosingEmitter.Closing(closing) is { } held && AbstractClosingEmitter.Slots(held.Definition).Contains(slot) && !memberAccess.IsConditional)
+        {
+            var receiver = RenderAt(memberAccess.Receiver, PostfixPrecedence, diagnostics);
+            var value = AbstractClosingEmitter.OneValue(held, slot, diagnostics);
+
+            writer.Append(value is null ? AbstractClosingEmitter.Read(held, slot, receiver, diagnostics)
+                : InstanceSlotReads.IsPlainRead(memberAccess.Receiver) ? value
+                : $"({receiver} switch {{ _ => {value} }})");
+            return;
+        }
+
         if(SlotRoutes.IsValueRouted(slot))
         {
             EmitSubExpression(memberAccess.Receiver, PostfixPrecedence, writer, diagnostics);
@@ -2940,7 +2951,7 @@ internal static partial class BodyEmitter
         {
             writer.Append($"(({SlotBases.Spelled(based)})");
             EmitBaseReceiver(memberAccess.Receiver, writer, diagnostics);
-            writer.Append($"){(memberAccess.IsConditional ? "?." : ".")}{SlotBases.Getter(slot)}");
+            writer.Append($"){(memberAccess.IsConditional ? "?." : ".")}{(based.Definition is AbstractType ? SlotBaseEmitter.Reading(based, slot, argument => SlotValue(argument, diagnostics)) : SlotBases.Getter(slot))}");
             return;
         }
 

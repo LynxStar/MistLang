@@ -502,21 +502,11 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("name", SlotKind.Name)]);
 
-    public static readonly MistDiagnostic SlotReadThroughUnknown = new(
-        DiagnosticNumber.Mint("MIST0489"),
-        Title: "Slot read through unknown",
-        Template: "'{parameter}' cannot be read through '{receiver}': an object may implement '{abstract}' at more than one value. Test it with an 'is' pattern instead.",
-        Description: "A dependent parameter of an abstract is read through a value whose type closes that slot with 'unknown'. An object is exactly one closing of its own class or struct, but it may implement an abstract at several values of a slot, so the read has no single answer. Test the value against a closing with an 'is' pattern and read the slot through the binding it introduces.",
-        Category: DiagnosticCategory.Typ,
-        Policy: PolicyClass.Fixed,
-        DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("parameter", SlotKind.Name), new Slot("receiver", SlotKind.Type), new Slot("abstract", SlotKind.Type)]);
-
     public static readonly MistDiagnostic SlotNotInferable = new(
         DiagnosticNumber.Mint("MIST0490"),
         Title: "Slot not inferable",
         Template: "'{parameter}' cannot be inferred from an argument of type '{type}'. State it between angle brackets.",
-        Description: "A method's dependent parameter is inferred from the value an argument carries in its slot, but the argument's type has no single value there: an abstract closed with 'unknown', which an object may implement at several values, or a slot under 'unknown' nested inside another type's argument, such as the element type of a list, whose elements may differ. Pass the value between angle brackets at the call, or pass a value whose type names the slot.",
+        Description: "A method's dependent parameter is inferred from the value an argument carries in its slot, but the argument's type has no single value there: a slot under 'unknown' or a refinement nested inside another type's argument, such as the element type of a list, whose elements may differ. Pass the value between angle brackets at the call, or pass a value whose type names the slot.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -541,4 +531,24 @@ public static partial class ProgramModelDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Type), new Slot("parameter", SlotKind.Name), new Slot("member", SlotKind.Optional, SlotKind.Name)]);
+
+    public static readonly MistDiagnostic AbstractClosingAmbiguous = new(
+        DiagnosticNumber.Mint("MIST0631"),
+        Title: "Abstract closing ambiguous",
+        Template: "'{source}' converts to '{target}' through more than one of its closings: {closings}.",
+        Description: "A value held as a closing of an abstract holds exactly one of its object's closings of that abstract, and every read and member reached through it uses that closing. The value's class implements the abstract at several closings, and more than one of them fits the type it meets, so the value would not know which one it holds. Convert to a closing only one of them fits, such as one whose slots are literals, or write the method over the slot with a dependent parameter.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type), new Slot("closings", SlotKind.Sequence, SlotKind.Type)]);
+
+    public static readonly MistDiagnostic AbstractClosingNeedsExactClass = new(
+        DiagnosticNumber.Mint("MIST0632"),
+        Title: "Abstract closing needs exact class",
+        Template: "'{source}' may be a subclass with closings of '{abstract}' its type does not show, so it converts only to a closing whose slots are literals.",
+        Description: "A value converts to a closing of an abstract written with a refinement or 'unknown' only where its exact class is known: a 'new' expression, a struct or a sealed class. Any other class may have a subclass that implements the abstract at more closings than its type shows, and more than one of them could fit. Convert to a closing whose slots are literals, test the value against the closing with 'is', or seal the class.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("source", SlotKind.Type), new Slot("abstract", SlotKind.Type)]);
 }

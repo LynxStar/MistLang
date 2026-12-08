@@ -147,13 +147,16 @@ public sealed class SlotReadsDecisionTests
     }
 
     [Fact]
-    public void AnUnknownSlotOfAnAbstractIsNeverKeyedByTheObject()
+    public void AnUnknownSlotOfAnAbstractIsKeyedByTheObjectAndTheClosingItHolds()
     {
         var sized = (AbstractType)HandBuiltSlots.Generic(new AbstractType("ISized<>", "Probe", new Scope(null), null, null), "N", slots.Int);
         var local = new LocalVariable("some", slots.Closed(sized, new UnknownValueType(slots.Int)));
         var state = FactState.Empty;
 
-        Assert.Null(SlotReads.Value(ref state, reading, new UnknownValueType(slots.Int), HandBuiltRefinements.Read(local), sized.TypeParametersList[0]));
+        var read = SlotReads.Value(ref state, reading, new UnknownValueType(slots.Int), HandBuiltRefinements.Read(local), sized.TypeParametersList[0]);
+
+        Assert.Equal("some.N", read?.ToString());
+        Assert.Equal(read, SlotReads.Value(ref state, reading, new UnknownValueType(slots.Int), HandBuiltRefinements.Read(local, 3), sized.TypeParametersList[0]));
     }
 
     [Fact]

@@ -1,0 +1,183 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Backends.CSharpTranspiler.Emitter;
+
+/// <summary>
+/// A member of a value-routed abstract that may differ by value (runtime-dependent-values design, <em>Identity by
+/// value: unions and abstracts</em>): a method whose parameters name the abstract's dependent slot, or one with a
+/// default body, which reads the slot of the closing it is called through. There is one C# interface member for
+/// every closing, so it takes the abstract's slot values as hidden leading parameters, as a value-routed method
+/// does, and a caller passes the values of the closing it calls through. Each implementing type answers it with a
+/// dispatcher that calls its implementation for those values; implementations that coincide in C# take distinct
+/// names derived from their own Mist signatures, so a call that names one directly spells that name.
+/// </summary>
+internal static class AbstractDispatch
+{
+    public static bool Dispatched(Method? method)
+    {
+        var declared = method?.SourceDeclaration ?? method;
+
+        if(declared is not { Modifiers.IsStatic: false, TypeParametersList.Count: 0, DeclaringType: AbstractType definition })
+        {
+            return false;
+        }
+
+        var slots = AbstractClosingEmitter.Slots(definition);
+        return slots.Count > 0
+            && (declared.Body is not null || declared.ParametersList.Exists(parameter => slots.Any(slot => TypeParameterOccurrences.Mentions(parameter.Type, slot))));
+    }
+
+    public static IReadOnlyList<TypeParameter> HiddenSlots(Method method)
+    {
+        return Dispatched(method) ? AbstractClosingEmitter.Slots((method.SourceDeclaration ?? method).DeclaringType) : [];
+    }
+
+    public static ConstructedType? Closing(Method method, Expression? receiver, IMistType? enclosing)
+    {
+        if(!Dispatched(method) || (method.SourceDeclaration ?? method).DeclaringType is not AbstractType definition)
+        {
+            return null;
+        }
+
+        var held = receiver?.Type ?? enclosing;
+
+        if(held is null || ReferenceEquals(held, definition))
+        {
+            return new ConstructedType(definition, definition.TypeParametersList);
+        }
+
+        return AbstractClosingEmitter.Closing(SlotReads.Receiving(held)) is { } closing && ReferenceEquals(closing.Definition, definition)
+            ? closing
+            : SlotReads.Closing(SlotReads.Receiving(held), definition);
+    }
+
+    public static List<string> Values(Method method, Expression? receiver, IMistType? enclosing, DiagnosticBag? diagnostics)
+    {
+        if(Closing(method, receiver, enclosing) is not { } closing)
+        {
+            return [];
+        }
+
+        var read = receiver is null ? "this" : BodyEmitter.RenderAt(receiver, BodyEmitter.PostfixPrecedence, diagnostics ?? new DiagnosticBag());
+        return [.. AbstractClosingEmitter.Slots(closing.Definition).Select(slot => AbstractClosingEmitter.Read(closing, slot, read, diagnostics))];
+    }
+
+    public static bool ReadsReceiver(Method method, Expression receiver)
+    {
+        return Closing(method, receiver, enclosing: null) is { } closing
+            && AbstractClosingEmitter.Slots(closing.Definition).Any(slot => AbstractClosingEmitter.OneValue(closing, slot, diagnostics: null) is null);
+    }
+
+    public static string? DistinctName(Method? method)
+    {
+        if(method is not { Modifiers.IsStatic: false, DeclaringType: ConcreteType owner } || !Answers(owner, method))
+        {
+            return null;
+        }
+
+        var spelled = ValueRouteEmitter.Spelled(method);
+        var coinciding = owner.MethodsList.Exists(other => !ReferenceEquals(other, method) && other.Name == method.Name && ValueRouteEmitter.Spelled(other) == spelled);
+
+        return coinciding ? $"{IdentifierSpelling.Of(method.Name)}__{string.Join("__", method.ParametersList.Select(parameter => Mangled(TypeDisplay.Mist(parameter.Type))))}" : null;
+    }
+
+    public static bool EmitDispatchers(MemberType type, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(type is not ConcreteType concrete)
+        {
+            return false;
+        }
+
+        var written = false;
+        var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
+
+        foreach(var (spelled, definition, closings) in AbstractClosingEmitter.Answered(concrete))
+        {
+            foreach(var member in definition.MethodsList.Where(Dispatched))
+            {
+                var answers = closings.ConvertAll(closing => (Closing: closing, Answer: ConformanceAnswers.Method(
+                    member, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null, concrete)?.Member));
+
+                if(answers.TrueForAll(each => each.Answer is null || ReferenceEquals(each.Answer.SourceDeclaration ?? each.Answer, member)))
+                {
+                    continue;
+                }
+
+                Emit(member, spelled, answers, writer, diagnostics);
+                written = true;
+            }
+        }
+
+        return written;
+    }
+
+    private static void Emit(Method member, string spelled, List<(ConstructedType Closing, Method? Answer)> answers, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        string signature;
+
+        using(TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(answers[0].Closing)))
+        {
+            signature = MethodEmitter.EmitSignature(member, diagnostics, $"{spelled}.{IdentifierSpelling.Of(member.Name)}");
+        }
+
+        var returning = signature.StartsWith("void ", StringComparison.Ordinal) ? "" : signature.StartsWith("ref ", StringComparison.Ordinal) ? "return ref " : "return ";
+        var groups = answers.GroupBy(each => each.Answer, ReferenceEqualityComparer.Instance).ToList();
+        var slots = AbstractClosingEmitter.Slots(member.DeclaringType);
+
+        writer.WriteLine(signature);
+
+        using(writer.Block())
+        {
+            for(var i = 0; i < groups.Count; i++)
+            {
+                var call = groups[i].Key is Method answer
+                    ? $"{returning}this.{DistinctName(answer) ?? IdentifierSpelling.Of(answer.Name)}({MethodEmitter.ForwardingArguments(member, answer)});"
+                    : Fallback(member, returning, diagnostics);
+
+                if(i == groups.Count - 1)
+                {
+                    writer.WriteLine(call);
+                    break;
+                }
+
+                var tests = groups[i].Select(each => string.Join(" && ", slots.Select(slot => $"{SlotRoutes.Hidden(slot)} == {AbstractClosingEmitter.Value(each.Closing, slot, diagnostics)}")));
+                writer.WriteLine($"if({string.Join(" || ", tests.Select(test => slots.Count > 1 ? $"({test})" : test))})");
+
+                using(writer.Block())
+                {
+                    writer.WriteLine(call);
+
+                    if(returning.Length == 0)
+                    {
+                        writer.WriteLine("return;");
+                    }
+                }
+            }
+        }
+    }
+
+    private static string Fallback(Method member, string returning, DiagnosticBag diagnostics)
+    {
+        EmissionDiagnostics.Report(diagnostics, "dispatch to a default", member.Name, member.DeclarationNode);
+        return returning.Length == 0 ? "return;" : $"{returning}default!;";
+    }
+
+    private static bool Answers(ConcreteType owner, Method method)
+    {
+        return SlotFillers.Answers(owner).Any(each => ReferenceEquals(each.Filler, method) && Dispatched(each.Slot));
+    }
+
+    private static string Mangled(string spelled)
+    {
+        var letters = spelled.Select(character => char.IsLetterOrDigit(character) ? character : '_').ToArray();
+        return string.Join("_", new string(letters).Split('_', StringSplitOptions.RemoveEmptyEntries));
+    }
+}

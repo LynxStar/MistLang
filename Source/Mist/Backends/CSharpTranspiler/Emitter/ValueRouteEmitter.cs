@@ -10,8 +10,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
 /// The members a value-routed declaration carries its slot values in: a class or struct keeps each in
-/// a public readonly field set by every constructor, an abstract declares a getter, and an implementing
-/// type answers each abstract it names explicitly, so a type implementing two abstracts whose slots
+/// a public readonly field set by every constructor, and an abstract's dependent slot is found again through
+/// the members <see cref="AbstractClosingEmitter"/> declares and answers, while a witness it carries is a getter
+/// an implementing type answers for each abstract it names explicitly, so a type implementing two abstracts whose slots
 /// share a name answers each on its own. A struct answers each absorbed ancestor's slot as a property
 /// over its own, since flattening leaves it no base to inherit the field from. The field is public
 /// because a test or a read reaches it through any receiver, and readonly because an object's type is
@@ -26,7 +27,9 @@ internal static class ValueRouteEmitter
     {
         var written = false;
 
-        foreach(var slot in SlotRoutes.Carried(type))
+        written |= AbstractClosingEmitter.EmitDeclarations(type, writer);
+
+        foreach(var slot in SlotRoutes.Carried(type).Except(AbstractClosingEmitter.Slots(type)))
         {
             writer.WriteLine(type is AbstractType
                 ? $"{SlotRoutes.Keyword(slot)} {SlotRoutes.Hidden(slot)} {{ get; }}"
@@ -49,9 +52,12 @@ internal static class ValueRouteEmitter
             }
         }
 
+        written |= AbstractClosingEmitter.EmitAnswers(type, writer, diagnostics);
+        written |= AbstractDispatch.EmitDispatchers(type, writer, diagnostics);
+
         foreach(var closing in Answered(type))
         {
-            foreach(var slot in SlotRoutes.Carried(closing.Definition))
+            foreach(var slot in SlotRoutes.Carried(closing.Definition).Except(AbstractClosingEmitter.Slots(closing.Definition)))
             {
                 var argument = SlotRoutes.Argument(closing, slot);
                 var value = argument is null ? null : slot.IsDependent ? BodyEmitter.SlotValue(argument, diagnostics) : BodyEmitter.Witness(argument, diagnostics);
@@ -149,7 +155,8 @@ internal static class ValueRouteEmitter
             {
                 var earlier = spelled.FindIndex(0, later, spelling => spelling == spelled[later]);
 
-                if(earlier < 0 || ErasedDifference(declared[earlier], declared[later]) is not var (slot, type))
+                if(earlier < 0 || AbstractDispatch.DistinctName(declared[earlier]) is not null || AbstractDispatch.DistinctName(declared[later]) is not null
+                    || ErasedDifference(declared[earlier], declared[later]) is not var (slot, type))
                 {
                     continue;
                 }
@@ -161,7 +168,7 @@ internal static class ValueRouteEmitter
         }
     }
 
-    private static string Spelled(Method method)
+    internal static string Spelled(Method method)
     {
         var block = method.DeclaringBlock;
         var declared = method.TypeParametersList;
@@ -290,25 +297,5 @@ internal static class ValueRouteEmitter
         }
 
         ReportCoincidingOverloads(type.MethodsList, diagnostics);
-
-        foreach(var group in Answered(type).GroupBy(closing => closing.Definition))
-        {
-            var closings = group.ToList();
-
-            foreach(var slot in SlotRoutes.ValueRouted(group.Key))
-            {
-                var values = closings
-                    .Select(closing => SlotRoutes.Argument(closing, slot))
-                    .Distinct(ReferenceEqualityComparer.Instance)
-                    .ToList();
-
-                if(values.Count > 1)
-                {
-                    diagnostics.ReportAtNodeTyped(
-                        BackendDiagnostics.ValueRoutedAbstractAtTwoValues, node, null,
-                        DiagnosticSnapshot.Type(type, TypeEmitter.DeclaredName(type)), DiagnosticSnapshot.Type(group.Key), new NameValue(slot.Name));
-                }
-            }
-        }
     }
 }

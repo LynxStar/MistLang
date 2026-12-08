@@ -126,12 +126,17 @@ internal static class MethodEmitter
         {
             name = renamed;
         }
+        else if(AbstractDispatch.DistinctName(method) is { } distinct)
+        {
+            name = distinct;
+        }
 
         var spelled = declared.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).Select(DependentCarrierNames.Parameter)
             .Concat(SlotLift.Synthesized(declared).Select(slot => slot.Name))
             .ToList();
         var typeParams = spelled.Count > 0 ? $"<{string.Join(", ", spelled)}>" : "";
-        var parts = SlotRoutes.HiddenParameters(method is { Modifiers.IsStatic: true, DeclaringType: MemberType declaring } ? SlotRoutes.Carried(declaring) : [])
+        var parts = SlotRoutes.HiddenParameters(AbstractDispatch.HiddenSlots(method))
+            .Concat(SlotRoutes.HiddenParameters(method is { Modifiers.IsStatic: true, DeclaringType: MemberType declaring } ? SlotRoutes.Carried(declaring) : []))
             .Concat(SlotRoutes.HiddenParameters(SlotRoutes.Carried(declared)))
             .Concat(DefaultWitnesses.StaticParameters(method).Select(DefaultConstraintWitness.Parameter)).ToList();
         parts.AddRange(DefaultConstraintWitness.Parameters(declared));

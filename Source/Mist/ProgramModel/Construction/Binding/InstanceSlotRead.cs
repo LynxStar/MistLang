@@ -13,9 +13,8 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// colon whatever the closing holds and whatever <c>where</c> the slot declares, so <c>a.Length</c> is a
 /// <c>ZeroOrPositiveInt</c> and <c>ring.Capacity</c> an <c>int</c> where a type belongs; what the read holds,
 /// the <c>where</c> included, is known through the receiver's type, which Stage 5 reads
-/// (runtime-dependent-values Requirement 7). The one read with no answer is the slot of an abstract the
-/// receiver's type leaves <c>unknown</c>, because an object may implement that abstract at more than one
-/// value (Requirement 11.2).
+/// (runtime-dependent-values Requirement 7). Every read has an answer: a value held as an abstract's
+/// closing holds exactly one of its object's closings of that abstract (Requirement 11.2).
 /// </summary>
 internal static class InstanceSlotRead
 {
@@ -55,14 +54,5 @@ internal static class InstanceSlotRead
         return TypeSubstitution
             .ForPath(receiver, found.BaseConstructions, interner)
             .Apply(new ConstructedType(definition, declaring.TypeParametersList), interner) as ConstructedType;
-    }
-
-    public static ConstructedType? ThroughUnknown(TypeParameter slot, ConstructedType? closing)
-    {
-        return closing is { Definition: AbstractType }
-            && slot.Ordinal < closing.TypeArguments.Count
-            && closing.TypeArguments[slot.Ordinal] is UnknownType or UnknownValueType
-                ? closing
-                : null;
     }
 }

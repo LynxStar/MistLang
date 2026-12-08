@@ -39,7 +39,7 @@ internal enum ConversionKind
 /// rule refusing on it would be complaining about the compiler rather than the program.
 /// </para>
 /// </summary>
-internal static class ConversionClassifier
+internal static partial class ConversionClassifier
 {
     public static ConversionKind Classify(IMistType from, IMistType to, TypeInterner? interner = null)
     {
@@ -197,8 +197,8 @@ internal static class ConversionClassifier
     /// <summary>
     /// Two closings of one definition that differ only where Stage 5 can still prove them one type: a
     /// dependent slot whose two values are not both literals. Admitted here and proven by
-    /// <c>SlotIdentity</c>, because the binder sees no facts. An abstract closed with <c>unknown</c> reaches
-    /// no named value: an object may implement it at several, so its slot has no single value to prove.
+    /// <c>SlotIdentity</c>, because the binder sees no facts. A value held as an abstract closed with
+    /// <c>unknown</c> holds one of its object's closings, so its slot is proven as a class's is (Requirement 11.5).
     /// </summary>
     public static bool AgreesUpToProof(IMistType from, IMistType to)
     {
@@ -239,7 +239,7 @@ internal static class ConversionClassifier
 
         if(argument is UnknownType or (UnknownValueType and not RefinementArgument))
         {
-            return definition is ClassType or StructType && IsNamedValue(slot);
+            return definition is ClassType or StructType or AbstractType && IsNamedValue(slot);
         }
 
         return IsRuntimeValue(argument) || IsRuntimeValue(slot);

@@ -33,6 +33,10 @@ public sealed class SlotReadBindingTests : ProgramModelProbe
         {
         }
 
+        public class One : ISized<1>
+        {
+        }
+
         public class Api
         {
             public static Ring<N> Zeroes<N:int>() { return new Ring<N>(); }
@@ -73,14 +77,13 @@ public sealed class SlotReadBindingTests : ProgramModelProbe
     }
 
     [Fact]
-    public void TheSlotOfAnAbstractIsRefusedThroughUnknownAndTwoClosingsOfOneAbstractBuild()
+    public void TheSlotOfAnAbstractIsReadThroughUnknownAndTwoClosingsOfOneAbstractBuild()
     {
         var both = BuildRun("var both = new Both(); ISized<1> one = both; var n = one.N;");
-        var some = BuildRun("ISized<unknown> some = new Both(); var n = some.N;");
+        var some = BuildRun("ISized<unknown> some = new One(); var n = some.N;");
 
         Assert.DoesNotContain(both, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-        Assert.StartsWith("'N' cannot be read through 'ISized<unknown>'", Assert.Single(Errors(some, "MIST0489")).Message, StringComparison.Ordinal);
-        Assert.Empty(Errors(some, "MIST0301"));
+        Assert.DoesNotContain(some, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
     }
 
     [Fact]

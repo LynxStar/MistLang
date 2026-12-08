@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -40,7 +41,7 @@ internal static class DefaultMemberDuplication
         {
             foreach(var method in abstractType.MethodsList)
             {
-                if(method.Body is null)
+                if(method.Body is null || (AbstractDispatch.Dispatched(method) && ConversionClassifier.ClosingsOf(type, abstractType).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).Count() > 1))
                 {
                     continue;
                 }

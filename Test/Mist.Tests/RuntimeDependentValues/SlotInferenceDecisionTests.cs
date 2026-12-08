@@ -11,8 +11,8 @@ namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
 /// What a method's dependent parameter binds from each kind of argument slot (runtime-dependent-values
-/// Requirements 8.3, 8.4 and 11.5): a literal or a dependent parameter as it is, and any other slot of a class
-/// or a struct, a capture included, as a capture that reads the argument's own slot.
+/// Requirements 8.3, 8.4, 11.5 and 11.8): a literal or a dependent parameter as it is, and any other slot of a
+/// class, a struct or an abstract, a capture included, as a capture that reads the argument's own slot.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class SlotInferenceDecisionTests
@@ -135,17 +135,19 @@ public sealed class SlotInferenceDecisionTests
     }
 
     [Fact]
-    public void TheUnknownSlotOfAnAbstractBindsNothingAndIsRefused()
+    public void TheUnknownSlotOfAnAbstractBindsACaptureThatReadsTheClosingTheArgumentHolds()
     {
         var some = HandBuiltRefinements.Local(slots.Closed(sized, new UnknownValueType(slots.Int)), "some");
 
-        var (inferred, inference, _) = Infer(count, some);
+        var (inferred, inference, conflict) = Infer(count, some);
 
-        Assert.Null(inferred[0]);
-        Assert.Empty(inference.CapturesOf(count));
-        var refused = inference.RefusedFor(count);
-        Assert.Same(n, refused?.Parameter);
-        Assert.Same(some.Type, refused?.Type);
+        Assert.Null(conflict);
+        var bound = Assert.IsType<CapturedValue>(inferred[0]);
+        Assert.Same(bound.Capture, Assert.Single(inference.CapturesOf(count)));
+        var read = Assert.IsType<MemberAccessExpression>(bound.Capture.Initializer);
+        Assert.Same(some, read.Receiver);
+        Assert.Same(sized.TypeParametersList[0], Assert.IsType<TypeResult>(read.Member).Type);
+        Assert.Null(inference.RefusedFor(count));
     }
 
     [Fact]

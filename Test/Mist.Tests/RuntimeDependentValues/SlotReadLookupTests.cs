@@ -8,8 +8,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// The member lookup decision for a dependent parameter under a qualified instance request, and the one
-/// read it refuses: the slot of an abstract the receiver's type leaves unknown.
+/// The member lookup decision for a dependent parameter under a qualified instance request, and the closing
+/// each read goes through: a value held as an abstract's closing holds one closing, so even an unknown slot is read.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class SlotReadLookupTests
@@ -66,19 +66,17 @@ public sealed class SlotReadLookupTests
         var slot = Assert.IsType<TypeParameter>(found.Type);
 
         Assert.Same(sized.TypeParametersList[0], slot);
-        Assert.Null(InstanceSlotRead.ThroughUnknown(slot, InstanceSlotRead.Closing(found, null, slots.Refinements.Built.Interner)));
     }
 
     [Fact]
-    public void AnAbstractClosedWithUnknownIsFoundAndRefused()
+    public void AnAbstractClosedWithUnknownIsFoundAndReadThroughTheClosingItHolds()
     {
         var some = slots.Closed(sized, new UnknownValueType(slots.Int));
 
         var found = Assert.IsType<TypeResult>(Instance(sized, "N"));
-        var slot = Assert.IsType<TypeParameter>(found.Type);
-        var closing = InstanceSlotRead.Closing(found, some, slots.Refinements.Built.Interner);
 
-        Assert.Same(some, InstanceSlotRead.ThroughUnknown(slot, closing));
+        _ = Assert.IsType<TypeParameter>(found.Type);
+        Assert.Same(some, InstanceSlotRead.Closing(found, some, slots.Refinements.Built.Interner));
     }
 
     [Fact]
@@ -87,9 +85,9 @@ public sealed class SlotReadLookupTests
         var some = slots.Closed(ring, new UnknownValueType(slots.Int));
 
         var found = Assert.IsType<TypeResult>(Instance(ring, "Capacity"));
-        var slot = Assert.IsType<TypeParameter>(found.Type);
 
-        Assert.Null(InstanceSlotRead.ThroughUnknown(slot, InstanceSlotRead.Closing(found, some, slots.Refinements.Built.Interner)));
+        _ = Assert.IsType<TypeParameter>(found.Type);
+        Assert.Same(some, InstanceSlotRead.Closing(found, some, slots.Refinements.Built.Interner));
     }
 
     [Fact]

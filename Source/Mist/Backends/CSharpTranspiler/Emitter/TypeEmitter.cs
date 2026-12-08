@@ -546,7 +546,7 @@ internal static class TypeEmitter
             bases.Add(slotBase);
         }
 
-        return bases.Count > 0 ? $" : {string.Join(", ", bases)}" : "";
+        return bases.Count > 0 ? $" : {string.Join(", ", bases.Distinct(StringComparer.Ordinal))}" : "";
     }
 
     /// <summary>

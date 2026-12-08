@@ -20,7 +20,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// keeps for life: a creation records it equal to the value it closed the object with, a copy or a cast
 /// carries it, a write to the variable ends it, and the receiver type's refinement is a fact on it. A capture
 /// admits the refinement <see cref="Keep"/> fixes at its Declare step, never its value. The slot of an
-/// abstract is never keyed by the object (Requirement 11.4).
+/// abstract is keyed by the object together with the closing the receiver's type names, since two types over
+/// one object may hold two of its closings (Requirement 11.7).
 /// </summary>
 internal static class SlotReads
 {
@@ -33,7 +34,12 @@ internal static class SlotReads
 
     public static object? Member(MemberAccessExpression access)
     {
-        return (object?)Parameter(access) ?? (IsStringLength(access) ? "Length" : null);
+        return Parameter(access) switch
+        {
+            { DeclaringType: AbstractType definition } parameter => new AbstractSlot(parameter, Closing(Receiving(access.Receiver.Type), definition)?.FullyQualifiedName ?? ""),
+            { } parameter => parameter,
+            null => IsStringLength(access) ? "Length" : null,
+        };
     }
 
     public static bool IsLength(MemberAccessExpression access)
@@ -98,7 +104,7 @@ internal static class SlotReads
             LiftedType lifted when Constant(lifted) is { } constant => new Term(constant),
             CapturedValue captured when through is not null && Creates(through, captured.Capture)
                 => reading.Read(ref state, new LocalReferenceExpression(captured.Capture.Initializer.Node, captured.Capture)),
-            CapturedValue or UnknownType or UnknownValueType when through is not null && parameter.DeclaringType is ClassType or StructType
+            CapturedValue or UnknownType or UnknownValueType when through is not null && parameter.DeclaringType is ClassType or StructType or AbstractType
                 => reading.Read(ref state, Read(through, parameter)),
             CapturedValue captured => reading.Read(ref state, new LocalReferenceExpression(captured.Capture.Initializer.Node, captured.Capture)),
             TypeParameter { IsDependent: true } dependent => reading.Symbol(ref state, new SymbolicBound(dependent.Name, ComparisonKind.Equal) { Named = dependent }),
@@ -255,7 +261,7 @@ internal static class SlotReads
             return state;
         }
 
-        foreach(var holder in state.Bindings.Order.OfType<MemberHolder>().Where(holder => ReferenceEquals(holder.Receiver, from) && holder.Member is TypeParameter).ToList())
+        foreach(var holder in state.Bindings.Order.OfType<MemberHolder>().Where(holder => ReferenceEquals(holder.Receiver, from) && holder.Member is TypeParameter or AbstractSlot).ToList())
         {
             state = state with { Bindings = state.Bindings.Set(holder with { Receiver = to }, state.Bindings.Values[holder]) };
         }
@@ -361,3 +367,5 @@ internal static class SlotReads
             && access.Member is PropertyResult { Property: { Modifiers.IsIntrinsic: true, DeclaringType: { } host } } && ReferenceEquals(host, receiver);
     }
 }
+
+internal sealed record AbstractSlot(TypeParameter Parameter, string Closing);

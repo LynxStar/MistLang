@@ -36,6 +36,19 @@ internal static class SlotBaseEmitter
             var slots = SlotBases.Getters(aggregate.Abstract).ToList();
             var counted = string.Join(" + ", aggregate.Closings.Select(closing => Fit(slots, closing)));
             writer.WriteLine($"int {SlotBases.Spelled(aggregate.Closings[0])}.{SlotBases.Fits}({Parameters(slots)}) => {counted};");
+
+            foreach(var slot in slots)
+            {
+                var chosen = Value(slot, aggregate.Closings[^1]);
+
+                for(var i = aggregate.Closings.Count - 2; i >= 0; i--)
+                {
+                    chosen = $"{Fitting(slots, aggregate.Closings[i])} ? {Value(slot, aggregate.Closings[i])} : {chosen}";
+                }
+
+                writer.WriteLine($"{SlotRoutes.Keyword(slot)} {SlotBases.Spelled(aggregate.Closings[0])}.{SlotBases.Getter(slot)}({Parameters(slots)}) => {chosen};");
+            }
+
             EmitForwarders(aggregate.Abstract, SlotBases.Spelled(aggregate.Closings[0]), $"(({TypeNameEmitter.Emit(aggregate.Closings[0])})this)", writer, diagnostics);
             anyEmitted = true;
         }
@@ -49,6 +62,12 @@ internal static class SlotBaseEmitter
         {
             var slots = SlotBases.Getters(type).ToList();
             writer.WriteLine($"int {SlotBases.Declared(type)}.{SlotBases.Fits}({Parameters(slots)}) => {Fit(slots, new ConstructedType(type, type.TypeParametersList))};");
+
+            foreach(var slot in slots)
+            {
+                writer.WriteLine($"{SlotRoutes.Keyword(slot)} {SlotBases.Declared(type)}.{SlotBases.Getter(slot)}({Parameters(slots)}) => {DependentCarrierNames.ValueRead(slot)};");
+            }
+
             EmitForwarders(type, SlotBases.Declared(type), receiver: null, writer, diagnostics);
             anyEmitted = true;
             return;
@@ -93,6 +112,11 @@ internal static class SlotBaseEmitter
             if(type is AbstractType)
             {
                 writer.WriteLine($"int {SlotBases.Fits}({Parameters([.. SlotBases.Getters(type)])});");
+
+                foreach(var slot in SlotBases.Getters(type))
+                {
+                    writer.WriteLine($"{SlotRoutes.Keyword(slot)} {SlotBases.Getter(slot)}({Parameters([.. SlotBases.Getters(type)])});");
+                }
             }
 
             if(type is StructType)
@@ -117,9 +141,18 @@ internal static class SlotBaseEmitter
 
     public static string Counted(ConstructedType tested, string bound, Func<IMistType, string?> value)
     {
-        var arguments = SlotBases.Getters((MemberType)tested.Definition)
-            .Select(slot => tested.TypeArguments[slot.Ordinal] is UnknownType or UnknownValueType ? "null" : value(tested.TypeArguments[slot.Ordinal]) ?? "null");
-        return $"{bound}.{SlotBases.Fits}({string.Join(", ", arguments)}) == 1";
+        return $"{bound}.{SlotBases.Fits}({Arguments(tested, value)}) == 1";
+    }
+
+    public static string Reading(ConstructedType closing, TypeParameter slot, Func<IMistType, string?> value)
+    {
+        return $"{SlotBases.Getter(slot)}({Arguments(closing, value)})";
+    }
+
+    private static string Arguments(ConstructedType closing, Func<IMistType, string?> value)
+    {
+        return string.Join(", ", SlotBases.Getters((MemberType)closing.Definition)
+            .Select(slot => closing.TypeArguments[slot.Ordinal] is UnknownType or UnknownValueType ? "null" : value(closing.TypeArguments[slot.Ordinal]) ?? "null"));
     }
 
     private static string Declared(MemberType type, Forwarded forward, DiagnosticBag diagnostics)
@@ -246,9 +279,18 @@ internal static class SlotBaseEmitter
 
     private static string Fit(IReadOnlyList<TypeParameter> slots, ConstructedType closing)
     {
-        var tests = slots.Select(slot =>
-            $"({SlotRoutes.Hidden(slot)} is null || {SlotRoutes.Hidden(slot)} == {DependentCarrierNames.ValueOf(TypeNameEmitter.Closed(closing.TypeArguments[slot.Ordinal]), slot.Domain!)})");
-        return $"({string.Join(" && ", tests)} ? 1 : 0)";
+        return $"({Fitting(slots, closing)} ? 1 : 0)";
+    }
+
+    private static string Fitting(IReadOnlyList<TypeParameter> slots, ConstructedType closing)
+    {
+        return string.Join(" && ", slots.Select(slot => $"({SlotRoutes.Hidden(slot)} is null || {SlotRoutes.Hidden(slot)} == {Value(slot, closing)})"));
+    }
+
+    private static string Value(TypeParameter slot, ConstructedType closing)
+    {
+        return DependentCarrierNames.ValueOf(TypeNameEmitter.Closed(closing.TypeArguments[slot.Ordinal]), slot.Domain!)
+            ?? EmissionDiagnostics.Fallback("slot value", $"{TypeDisplay.Mist(closing)}.{slot.Name}", "default");
     }
 
     private static bool Emits(MemberType type)

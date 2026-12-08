@@ -1,0 +1,156 @@
+using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.RuntimeDependentValues;
+
+/// <summary>
+/// A conversion into a closing of an abstract with a dependent slot (runtime-dependent-values Requirement 11):
+/// which of the source's closings it may hold, the three refusals, and the count and widening judgments
+/// Stage 5 makes once a capture's kept refinement is known.
+/// </summary>
+[Trait("Tier", "1")]
+public sealed class AbstractClosingDecisionTests
+{
+    private readonly HandBuiltSlots slots = new();
+    private readonly FactReading reading = new(new LiftedReturns());
+    private readonly AbstractType sized;
+    private readonly ClassType both;
+    private readonly ClassType pair;
+    private readonly SlotCapture first;
+    private readonly Value n;
+
+    public AbstractClosingDecisionTests()
+    {
+        sized = (AbstractType)HandBuiltSlots.Generic(new AbstractType("ISized<>", "Probe", new Scope(null), null, null), "N", slots.Int);
+        both = Implementing("Both", 1, 2);
+        pair = Implementing("Pair", 12, 20);
+        first = slots.Capture(new LocalVariable("n", slots.Int));
+        n = new Value(slots.Int, "n", HandBuiltModel.Node());
+    }
+
+    private ClassType Implementing(string name, params long[] values)
+    {
+        var type = HandBuiltModel.Class(name);
+
+        foreach(var value in values)
+        {
+            type.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(value)));
+        }
+
+        return type;
+    }
+
+    private RefinementArgument Between(long low, long high, string name)
+    {
+        return new RefinementArgument(slots.Int, slots.Refinements.Between(slots.Int, low, high, name), null);
+    }
+
+    private FactState Kept(long low, long high)
+    {
+        return FactState.Empty with
+        {
+            Bindings = Bindings.Empty.Set(first, n),
+            Kept = FactState.Empty.Kept.SetItem(first, new IntegralSet([new IntegralInterval(low, high)])),
+        };
+    }
+
+    private static NewExpression Created(IMistType type)
+    {
+        return new NewExpression(HandBuiltModel.Node(), type, [], null, [], null);
+    }
+
+    private static string[] Closings(IEnumerable<ConstructedType> closings)
+    {
+        return [.. closings.Select(TypeDisplay.Mist)];
+    }
+
+    [Fact]
+    public void ANewOfAClassWithTwoClosingsIsAmbiguousIntoAnUnknownSlotAndFitsALiteralOne()
+    {
+        var unknown = ConversionClassifier.IntoAbstract(both, slots.Closed(sized, new UnknownValueType(slots.Int)), created: true);
+        var two = ConversionClassifier.IntoAbstract(both, slots.Closed(sized, slots.Literal(2)), created: true);
+
+        Assert.Equal(AbstractConversionKind.Ambiguous, unknown?.Kind);
+        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(unknown!.Closings.Select(each => each.Closing)));
+        Assert.Equal(AbstractConversionKind.Fits, two?.Kind);
+        Assert.Equal(["ISized<2>"], Closings(two!.Closings.Select(each => each.Closing)));
+    }
+
+    [Fact]
+    public void ARefinementThatAdmitsOneClosingFitsItAndOneThatAdmitsTwoIsAmbiguous()
+    {
+        var above = ConversionClassifier.IntoAbstract(both, slots.Closed(sized, Between(2, 9, "Above1")), created: true);
+        var wide = ConversionClassifier.IntoAbstract(both, slots.Closed(sized, Between(0, 9, "Nat")), created: true);
+
+        Assert.Equal(AbstractConversionKind.Fits, above?.Kind);
+        Assert.Equal(["ISized<2>"], Closings(above!.Closings.Select(each => each.Closing)));
+        Assert.Equal(AbstractConversionKind.Ambiguous, wide?.Kind);
+    }
+
+    [Fact]
+    public void AClassWhoseExactClassIsUnknownConvertsOnlyToALiteralSlot()
+    {
+        var one = Implementing("One", 1);
+        var sealedOne = Implementing("SealedOne", 1);
+        sealedOne.Modifiers = new MemberModifiers { IsSealed = true };
+        var unknown = slots.Closed(sized, new UnknownValueType(slots.Int));
+
+        Assert.Equal(AbstractConversionKind.NeedsExactClass, ConversionClassifier.IntoAbstract(one, unknown, created: false)?.Kind);
+        Assert.Equal(AbstractConversionKind.Fits, ConversionClassifier.IntoAbstract(one, slots.Closed(sized, slots.Literal(1)), created: false)?.Kind);
+        Assert.Equal(AbstractConversionKind.Fits, ConversionClassifier.IntoAbstract(one, unknown, created: true)?.Kind);
+        Assert.Equal(AbstractConversionKind.Fits, ConversionClassifier.IntoAbstract(sealedOne, unknown, created: false)?.Kind);
+    }
+
+    [Fact]
+    public void ACaptureIsCountedInStageFiveAndAClosingOfTheSameAbstractIsJudgedThere()
+    {
+        var target = slots.Closed(sized, first.Value);
+
+        Assert.Equal(AbstractConversionKind.Counted, ConversionClassifier.IntoAbstract(both, target, created: true)?.Kind);
+        Assert.Equal(AbstractConversionKind.Same, ConversionClassifier.IntoAbstract(slots.Closed(sized, slots.Literal(3)), target, created: false)?.Kind);
+        Assert.Null(ConversionClassifier.IntoAbstract(HandBuiltModel.Class("Plain"), target, created: true));
+        Assert.Null(ConversionClassifier.IntoAbstract(both, both, created: true));
+    }
+
+    [Fact]
+    public void TheClosingsACaptureKeepsAreCountedAndExactlyOneMustFit()
+    {
+        var target = slots.Closed(sized, first.Value);
+
+        var ambiguous = SlotIdentity.Judge(Kept(11, 29), Created(pair), target, reading);
+        var known = SlotIdentity.Judge(Kept(12, 12), Created(pair), target, reading);
+
+        Assert.Equal(UnprovenKind.Ambiguous, ambiguous?.Kind);
+        Assert.Equal(["ISized<12>", "ISized<20>"], Closings(ambiguous!.Closings));
+        Assert.Null(known);
+    }
+
+    [Fact]
+    public void AHeldClassWhoseExactClassIsUnknownNeedsTheCaptureToNameOneValue()
+    {
+        var unproven = SlotIdentity.Judge(Kept(11, 29), HandBuiltRefinements.Local(pair, "p"), slots.Closed(sized, first.Value), reading);
+
+        Assert.Equal(UnprovenKind.NeedsExactClass, unproven?.Kind);
+    }
+
+    [Fact]
+    public void AValueHeldAsAClosingNeverWidensAndTheRefusalSuggestsTheMethodOverTheSlot()
+    {
+        var range = slots.Closed(sized, Between(11, 29, "Range"));
+
+        var widened = SlotIdentity.Judge(FactState.Empty, HandBuiltRefinements.Local(slots.Closed(sized, slots.Literal(15)), "s"), range, reading);
+
+        Assert.Equal(UnprovenKind.Widens, widened?.Kind);
+        Assert.Equal("void Use<N:Range>(ISized<N> s)", widened?.Suggestion);
+        Assert.Null(SlotIdentity.Judge(FactState.Empty, HandBuiltRefinements.Local(slots.Closed(sized, slots.Literal(15)), "s"), slots.Closed(sized, slots.Literal(15)), reading));
+    }
+}

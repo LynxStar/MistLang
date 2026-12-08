@@ -5,21 +5,32 @@ using Mist.Common.Diagnostics;
 using Mist.Driver;
 using Mist.Driver.Contracts;
 using Mist.Lexing;
+using Mist.Lexing.Contracts;
 using Mist.Parsing;
+using Mist.Parsing.Contracts;
 
 namespace SnippetEmitter;
 
 internal sealed class SnippetCompiler
 {
-    private readonly MistLexer lexer = new();
-    private readonly MistParser parser = new();
+    private readonly ILexer lexer;
+    private readonly IParser parser;
     private readonly SnippetTimings timings = new();
     private readonly StringWriter errors = new();
-    private readonly CompilerDriver driver;
+    private readonly ICompilerDriver driver;
 
     internal SnippetCompiler()
     {
+        lexer = new MistLexer();
+        parser = new MistParser();
         driver = new CompilerDriver(lexer, parser, timings);
+    }
+
+    internal SnippetCompiler(ILexer lexer, IParser parser, ICompilerDriver driver)
+    {
+        this.lexer = lexer;
+        this.parser = parser;
+        this.driver = driver;
     }
 
     internal SnippetResult Compile(string path)

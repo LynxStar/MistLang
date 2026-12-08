@@ -18,7 +18,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// does, and a caller passes the values of the closing it calls through. Each implementing type answers it with a
 /// dispatcher that calls its implementation for those values; implementations that coincide in C# take distinct
 /// names derived from their own Mist signatures, so a call that names one directly spells that name. A closing
-/// the abstract's default answers is dispatched to the default's non-virtual copy, with the same slot values.
+/// the abstract's default answers is dispatched to the default's non-virtual copy, with the same slot values; a
+/// struct holds its own private copy instead, spelled with the type arguments its closings share, because a call
+/// through the interface runs on a boxed copy of the struct and loses whatever the default changes.
 /// </summary>
 internal static class AbstractDispatch
 {
@@ -102,17 +104,19 @@ internal static class AbstractDispatch
 
         foreach(var (spelled, definition, closings) in AbstractClosingEmitter.Answered(concrete))
         {
-            foreach(var member in definition.MethodsList.Where(Dispatched))
-            {
-                var answers = closings.ConvertAll(closing => (Closing: closing, Answer: ConformanceAnswers.Method(
-                    member, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null, concrete)?.Member));
+            var members = definition.MethodsList.Where(Dispatched).Select(member => (Member: member, Answers: closings.ConvertAll(closing => (Closing: closing, Answer: ConformanceAnswers.Method(
+                member, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null, concrete)?.Member)))).ToList();
+            var hosted = concrete is StructType && members.Exists(each => each.Member.Body is not null
+                && each.Answers.Exists(answer => Defaults(each.Member, answer.Answer)) && !each.Answers.TrueForAll(answer => Defaults(each.Member, answer.Answer)));
 
-                if(answers.TrueForAll(each => each.Answer is null || ReferenceEquals(each.Answer.SourceDeclaration ?? each.Answer, member)))
+            foreach(var (member, answers) in members)
+            {
+                if(answers.TrueForAll(each => Defaults(member, each.Answer)) && (!hosted || member.Body is null))
                 {
                     continue;
                 }
 
-                Emit(member, spelled, answers, writer, diagnostics);
+                Emit(member, spelled, hosted, answers, writer, diagnostics);
                 written = true;
             }
         }
@@ -120,29 +124,51 @@ internal static class AbstractDispatch
         return written;
     }
 
-    private static void Emit(Method member, string spelled, List<(ConstructedType Closing, Method? Answer)> answers, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void Emit(
+        Method member, string spelled, bool hosted, List<(ConstructedType Closing, Method? Answer)> answers, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         string signature;
+        string route;
 
         using(TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(answers[0].Closing)))
         {
             signature = MethodEmitter.EmitSignature(member, diagnostics, $"{spelled}.{IdentifierSpelling.Of(member.Name)}");
+            route = MethodEmitter.EmitSignature(member, diagnostics, IdentifierSpelling.Of(member.Name));
         }
 
         var returning = Returning(signature);
         var groups = answers.GroupBy(each => each.Answer, ReferenceEqualityComparer.Instance).ToList();
         var slots = AbstractClosingEmitter.Slots(member.DeclaringType);
 
-        writer.WriteLine(signature);
+        if(hosted)
+        {
+            if(!answers.TrueForAll(each => Defaults(member, each.Answer)))
+            {
+                writer.WriteLine(signature);
+
+                using(writer.Block())
+                {
+                    writer.WriteLine($"{returning}this.{IdentifierSpelling.Of(member.Name)}({DefaultArguments(member)});");
+                }
+
+                writer.WriteBlankLine();
+            }
+
+            writer.WriteLine($"private {route}");
+        }
+        else
+        {
+            writer.WriteLine(signature);
+        }
 
         using(writer.Block())
         {
             for(var i = 0; i < groups.Count; i++)
             {
-                var call = groups[i].Key is Method answer && !ReferenceEquals(answer.SourceDeclaration ?? answer, member)
+                var call = groups[i].Key is Method answer && !Defaults(member, answer)
                     ? $"{returning}this.{DistinctName(answer) ?? IdentifierSpelling.Of(answer.Name)}({MethodEmitter.ForwardingArguments(member, answer)});"
                     : member.Body is not null
-                        ? $"{returning}(({spelled})this).{DefaultName(member)}({DefaultArguments(member)});"
+                        ? $"{returning}{(hosted ? $"this.{CopyName(member, spelled)}" : $"(({spelled})this).{DefaultName(member)}")}({DefaultArguments(member)});"
                         : Fallback(member, returning, diagnostics);
 
                 if(i == groups.Count - 1)
@@ -165,11 +191,46 @@ internal static class AbstractDispatch
                 }
             }
         }
+
+        if(hosted && member.Body is not null && answers.Exists(each => Defaults(member, each.Answer)))
+        {
+            writer.WriteBlankLine();
+            EmitCopy(member, spelled, answers[0].Closing, writer, diagnostics);
+        }
+    }
+
+    private static bool Defaults(Method member, Method? answer)
+    {
+        return answer is null || ReferenceEquals(answer.SourceDeclaration ?? answer, member);
+    }
+
+    private static void EmitCopy(Method member, string spelled, ConstructedType closing, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var parameters = closing.Definition is AbstractType definition ? definition.TypeParametersList : [];
+        var slots = AbstractClosingEmitter.Slots(member.DeclaringType);
+        var types = TypeSubstitution.ForParameters(parameters, [.. parameters.Select(parameter =>
+            slots.Contains(parameter) || parameter.Ordinal >= closing.TypeArguments.Count ? null : closing.TypeArguments[parameter.Ordinal])]);
+
+        using(TypeNameEmitter.Substituting(types))
+        {
+            var signature = MethodEmitter.EmitSignature(member, diagnostics, CopyName(member, spelled));
+            writer.WriteLine($"private {(member.Modifiers.IsAsync ? "async " : "")}{signature}");
+
+            using(writer.Block())
+            {
+                TypeEmitter.EmitDefaultBody(member, writer, diagnostics);
+            }
+        }
     }
 
     public static string DefaultName(Method member)
     {
         return $"{IdentifierSpelling.Of(member.Name)}__Default";
+    }
+
+    private static string CopyName(Method member, string spelled)
+    {
+        return $"{DefaultName(member)}__{Mangled(spelled)}";
     }
 
     public static string DefaultArguments(Method member)

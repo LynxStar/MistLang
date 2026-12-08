@@ -640,7 +640,7 @@ internal static class TypeEmitter
         writer.Dedent();
     }
 
-    private static void EmitDefaultBody(Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null)
+    internal static void EmitDefaultBody(Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null)
     {
         if(method.Modifiers.IsAsync)
         {

@@ -18,22 +18,28 @@ internal static class AsyncStructReceiver
 {
     public static bool NeedsCell(Method? method)
     {
-        return AsyncLentLocations.AsyncBody(method) is { } declaration && WritesReceiver(declaration);
+        return AsyncLentLocations.AsyncBody(method) is { } declaration && RequiresLocation(declaration);
     }
 
-    public static bool WritesReceiver(Method method, MemberType? self = null)
+    public static bool RequiresLocation(Method method, MemberType? self = null)
     {
         return method is not (Constructor or Operator or CastOperator)
-            && (self ?? method.DeclaringType) is StructType { IsReadonly: false }
-            && method is { Modifiers: { IsStatic: false, IsReadonly: false }, Body: { } body }
-            && new Writes(null, [], self as StructType).In(body);
+            && (self ?? method.DeclaringType) is StructType receiver
+            && method is { Modifiers.IsStatic: false, Body: { } body }
+            && (MayAliasReceiver(method) || (!receiver.IsReadonly && !method.Modifiers.IsReadonly && new Writes(null, [], receiver).In(body)));
+    }
+
+    private static bool MayAliasReceiver(Method method)
+    {
+        // The receiver and a ref argument can name the same storage. Even a readonly view must observe changes through other aliases.
+        return method.ParametersList.Exists(parameter => parameter.Modifier.IsRef) && AsyncPromotion.EmitsAsync(method);
     }
 
     public static string? DeclarationRefusal(Method method, MemberType? self)
     {
         return self is StructType { IsRef: true } && method is not Constructor && !method.Modifiers.IsStatic
             && AsyncLentLocations.AsyncBody(method)?.Body is { } body
-            && BodyWalker.DescendantsAndSelf(body).Any(node => ThisEscapes.ReachesThis(node))
+            && (MayAliasReceiver(method) || BodyWalker.DescendantsAndSelf(body).Any(node => ThisEscapes.ReachesThis(node)))
             ? "the receiver is restricted to the stack"
             : null;
     }
@@ -45,13 +51,13 @@ internal static class AsyncStructReceiver
     }
 
     // The readonly promise covers all effects. Only a store into the receiver itself or its inline storage is lost on a copy.
-    private sealed class Writes(Parameter? parameter, HashSet<(object, Parameter?)> visited, StructType? conformer = null)
+    private sealed class Writes(Parameter? parameter, HashSet<(object, Parameter?, StructType?)> visited, StructType? conformer = null)
     {
         private readonly HashSet<LocalVariable> aliases = [];
 
         public bool In(object root)
         {
-            if(!visited.Add((root, parameter)))
+            if(!visited.Add((root, parameter, conformer)))
             {
                 return false;
             }
@@ -74,14 +80,14 @@ internal static class AsyncStructReceiver
                     case AssignmentExpression assignment when Deconstructions.Pairs(assignment).Any(pair => Stores(pair.Target)):
                     case CompoundAssignmentExpression compound when Stores(compound.Target):
                     case SwapExpression or ReplaceExpression when Exchanges.Written(node).Any(Stores):
-                    case PropertyReferenceExpression { Property: { Modifiers.IsStatic: false } property } when parameter is null && Accessor(Answer(property)?.Getter):
-                    case MemberAccessExpression { Member: PropertyResult { Property: var reached }, Receiver: var holder } when Through(holder) && Accessor(Answer(reached)?.Getter):
-                    case IndexExpression index when Through(index.Receiver) && (Accessor(Answer(index.Indexer)?.Getter) || Accessor(Answer(index.FromEnd?.Count)?.Getter) || Slice(index.Slice)):
-                    case IsPatternExpression match when Through(match.Scrutinee) && PatternReads(match.Pattern):
-                    case SwitchExpression selection when Through(selection.Scrutinee) && selection.Arms.Any(arm => PatternReads(arm.Pattern)):
+                    case PropertyReferenceExpression { Property: { Modifiers.IsStatic: false } property } when parameter is null && Reads(property):
+                    case MemberAccessExpression { Member: PropertyResult { Property: var reached }, Receiver: var holder } when Through(holder) && On(holder).Reads(reached):
+                    case IndexExpression index when Through(index.Receiver) && On(index.Receiver).Reads(index):
+                    case IsPatternExpression match when Through(match.Scrutinee) && On(match.Scrutinee).PatternReads(match.Pattern):
+                    case SwitchExpression selection when Through(selection.Scrutinee) && selection.Arms.Any(arm => On(selection.Scrutinee).PatternReads(arm.Pattern)):
                     case NewExpression created when Passes(created.Arguments, created.Constructor?.ParametersList, created.Constructor):
-                    case InvocationExpression call when Passes(call.Arguments, call.Parameters, call.Method) || (OnReceiver(call) && Calls(call.Method!)):
-                    case ForEachStatement { GetEnumerator: { } get } loop when Through(loop.Collection) && Calls(get):
+                    case InvocationExpression call when Passes(call.Arguments, call.Parameters, call.Method) || (OnReceiver(call) && On(Operands.ReceiverOf(call)).Calls(call.Method!)):
+                    case ForEachStatement { GetEnumerator: { } get } loop when Through(loop.Collection) && On(loop.Collection).Calls(get):
                         return true;
                 }
             }
@@ -121,6 +127,16 @@ internal static class AsyncStructReceiver
                 ? Through(receiver) : parameter is null && call.Receiver is MethodReferenceExpression);
         }
 
+        private Writes On(Expression? receiver)
+        {
+            return receiver is null or ThisExpression ? this : For(PurityJudge.DefinitionOf(receiver.Type) as StructType);
+        }
+
+        private Writes For(StructType? type)
+        {
+            return ReferenceEquals(type, conformer) ? this : new Writes(parameter, visited, type);
+        }
+
         private bool Calls(Method method)
         {
             var declaration = method.SourceDeclaration ?? method;
@@ -135,8 +151,8 @@ internal static class AsyncStructReceiver
                 return StructReceivers.ByLocation(declaration);
             }
 
-            return !declaration.Modifiers.IsReadonly && declaration.DeclaringType is not StructType { IsReadonly: true }
-                && (declaration.Body is null || new Writes(null, visited, declaration.DeclaringType is AbstractType ? conformer : null).In(declaration.Body));
+            return MayAliasReceiver(declaration) || (!declaration.Modifiers.IsReadonly && declaration.DeclaringType is not StructType { IsReadonly: true }
+                && (declaration.Body is null || new Writes(null, visited, conformer ?? declaration.DeclaringType as StructType).In(declaration.Body)));
         }
 
         private TypeSubstitution? Closing(MemberType? owner)
@@ -161,14 +177,30 @@ internal static class AsyncStructReceiver
                 : indexer;
         }
 
-        private bool Sets(PropertyAccessor? setter)
+        private bool Reads(Property? property)
         {
+            return Accessor(Answer(property)?.Getter);
+        }
+
+        private bool Reads(IndexExpression index)
+        {
+            return Accessor(Answer(index.Indexer)?.Getter) || Reads(index.FromEnd?.Count) || Slice(index.Slice);
+        }
+
+        private bool Sets(Property? property)
+        {
+            var setter = Answer(property)?.Setter;
             return setter?.IsAuto == true || Accessor(setter);
+        }
+
+        private bool Sets(Indexer indexer)
+        {
+            return Accessor(Answer(indexer)?.Setter);
         }
 
         private bool Accessor(PropertyAccessor? part)
         {
-            return (part?.Body ?? (object?)part?.ExpressionBody) is { } root && new Writes(null, visited).In(root);
+            return (part?.Body ?? (object?)part?.ExpressionBody) is { } root && new Writes(null, visited, conformer).In(root);
         }
 
         private bool Slice(CountedSlice? slice)
@@ -180,8 +212,8 @@ internal static class AsyncStructReceiver
         {
             return pattern switch
             {
-                PropertyPattern property => property.Subpatterns.Any(part => (part.Member is PropertyResult found && Accessor(Answer(found.Property)?.Getter))
-                    || (part.Member is FieldResult && !TypeNameEmitter.IsReferenceKind(part.MemberType) && PatternReads(part.Pattern))),
+                PropertyPattern property => property.Subpatterns.Any(part => (part.Member is PropertyResult found && Reads(found.Property))
+                    || (part.Member is FieldResult && !TypeNameEmitter.IsReferenceKind(part.MemberType) && For(PurityJudge.DefinitionOf(part.MemberType) as StructType).PatternReads(part.Pattern))),
                 ListPattern list => Accessor(Answer(list.Count)?.Getter) || Accessor(Answer(list.Indexer)?.Getter) || Slice(list.Slice),
                 _ => BodyWalker.ChildrenOf(pattern).OfType<Pattern>().Any(PatternReads),
             };
@@ -192,11 +224,11 @@ internal static class AsyncStructReceiver
             return target switch
             {
                 PropertyReferenceExpression { Property: var property } when !property.Modifiers.IsRef =>
-                    parameter is null && !property.Modifiers.IsStatic && Sets(Answer(property)?.Setter),
+                    parameter is null && !property.Modifiers.IsStatic && Sets(property),
                 MemberAccessExpression { Member: PropertyResult { Property: var property }, Receiver: var receiver } when !property.Modifiers.IsRef =>
-                    Through(receiver) && Sets(Answer(property)?.Setter),
+                    Through(receiver) && On(receiver).Sets(property),
                 IndexExpression { Indexer: { } indexer, Receiver: var receiver } when !indexer.Modifiers.IsRef =>
-                    Through(receiver) && Accessor(Answer(indexer)?.Setter),
+                    Through(receiver) && On(receiver).Sets(indexer),
                 _ => Location(target),
             };
         }

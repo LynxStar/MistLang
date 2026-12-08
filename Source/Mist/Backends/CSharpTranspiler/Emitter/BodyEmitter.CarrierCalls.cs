@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -75,7 +76,7 @@ internal static partial class BodyEmitter
         var name = CollidingName(method, type) ?? method.Name;
         writer.Append($"{TypeNameEmitter.Emit(type)}.{CalleeName(name, typeArguments, method.TypeParametersList)}{EmitTypeArguments(typeArguments, method.TypeParametersList)}(");
         receiver ??= new ThisExpression(call.Node, type);
-        if(receiver is NewExpression && DropInsertion.ExitAction(type) is null && LifetimeLowering.LentAt(receiver) is null && !RefStructs.Is(type))
+        if(IsValueReceiver(receiver) && DropInsertion.ExitAction(type) is null && LifetimeLowering.LentAt(receiver) is null && !RefStructs.Is(type))
         {
             writer.Append($"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(type))}(");
             EmitExpression(receiver, writer, diagnostics);
@@ -100,6 +101,15 @@ internal static partial class BodyEmitter
         EmitWitnesses(call, writer, diagnostics, type);
         EmitArguments(call.Arguments, call.Parameters, call.ParameterTypes, writer, diagnostics, method);
         writer.Append(")");
+    }
+
+    private static bool IsValueReceiver(Expression receiver)
+    {
+        return receiver is NewExpression or InvocationExpression { Signature.Modifiers.IsRef: false }
+            or InvocationExpression { Signature: null, Receiver.Type: IFunctionType }
+            or PropertyReferenceExpression { Property.Modifiers.IsRef: false }
+            or MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: false } }
+            or IndexExpression { Indexer.Modifiers.IsRef: false };
     }
 
     private static bool IsBlockSibling(InvocationExpression call)

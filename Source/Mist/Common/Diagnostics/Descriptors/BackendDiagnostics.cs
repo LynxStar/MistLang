@@ -304,7 +304,7 @@ public static class BackendDiagnostics
         DiagnosticNumber.Mint("MIST0626"),
         Title: "Location unavailable to an async member",
         Template: "The C# backend cannot lend this location to '{member}' because {reason}.",
-        Description: "The C# backend needs a storage cell to carry a writable struct receiver, a ref or readonly ref parameter, or a borrowed linear or affine struct into an async member. A compatible local declared in the body or an incoming cell can supply that storage. Stack-only values cannot be stored in a cell. Abstract members and their implementations must agree on how each location is passed.",
+        Description: "The C# backend needs a storage cell to carry a struct receiver that the call can modify or alias through a ref parameter, a ref or readonly ref parameter, or a borrowed linear or affine struct into an async member. A compatible local declared in the body or an incoming cell can supply that storage. Stack-only values cannot be stored in a cell. Abstract members and their implementations must agree on how each location is passed.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

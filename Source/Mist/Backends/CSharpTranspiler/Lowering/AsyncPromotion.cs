@@ -137,7 +137,7 @@ internal sealed class AsyncPromotion
 
             foreach(var (caller, drop) in cleanupCalls)
             {
-                if(!promoted.Contains(caller) && (drop.Modifiers.IsAsync || promoted.Contains(drop)) && AsyncStructReceiver.WritesReceiver(drop))
+                if(!promoted.Contains(caller) && (drop.Modifiers.IsAsync || promoted.Contains(drop)) && AsyncStructReceiver.RequiresLocation(drop))
                 {
                     changed |= promoted.Add(caller);
                 }

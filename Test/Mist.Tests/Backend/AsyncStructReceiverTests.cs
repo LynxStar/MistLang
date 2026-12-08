@@ -23,7 +23,7 @@ public sealed class AsyncStructReceiverTests
     public void TheCalledMembersWriteDeterminesWhetherThisNeedsStorage(bool writes)
     {
         var f = new LifetimeFragments();
-        var type = (StructType)f.DisciplinedValue("struct", SubstructuralDiscipline.None);
+        var type = Meter(f);
         var count = type.FieldsList.Single();
         var called = new Method("Step", f.Int32, [], default)
         {
@@ -47,25 +47,114 @@ public sealed class AsyncStructReceiverTests
     public void ADefaultUsesTheStructsImplementationToDecideWhetherItWrites(bool writes)
     {
         var f = new LifetimeFragments();
-        var type = (StructType)f.DisciplinedValue("struct", SubstructuralDiscipline.None);
-        var contract = new AbstractType("ICounter", "Probe", new Scope(null), null, null);
-        type.BaseAbstractTypes.Add(contract);
-        var slot = new Method("Step", f.Int32, [], default) { DeclaringType = contract };
-        contract.MethodsList.Add(slot);
-        var count = type.FieldsList.Single();
-        type.MethodsList.Add(new Method("Step", f.Int32, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        var type = Meter(f);
+        var (peek, later) = CallsDefault(f, type, writes);
+
+        Assert.Equal(writes, AsyncStructReceiver.RequiresLocation(peek, type));
+        Assert.Equal(writes, AsyncStructReceiver.NeedsCell(later));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AReaderReachedThroughADefaultKeepsItsFieldReceiver()
+    {
+        var f = new LifetimeFragments();
+        var type = Meter(f);
+        var (_, later) = CallsDefault(f, type, writes: false);
+        var field = new MemberAccessExpression(HandBuiltModel.Node(), Ref(f.Local("holder", f.Box)), "Meter", type);
+        var call = CallOn(field, later);
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+        using var lifetimes = LifetimeLowering.Enter(LifetimePlan.Empty);
+
+        BodyEmitter.EmitBlock(HandBuiltModel.Block(Run(call)), writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("holder.Meter.Later()", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void ARefParameterKeepsReadsOfAnAliasedReceiverLive(bool byRef, bool readOnly)
+    {
+        var f = new LifetimeFragments();
+        var type = Meter(f);
+        var other = new Parameter("other", type, new ParameterModifier(readOnly, byRef, OwnershipKind.Unrestricted));
+        var method = new Method("Read", f.Int32, [other], new MemberModifiers { IsAsync = true })
         {
             DeclaringType = type,
-            Body = HandBuiltModel.Block(Return(writes ? Store(count, HandBuiltModel.Literal(f.Int32, 6L)) : Ref(count))),
-        });
-        var target = new MemberAccessExpression(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), contract), slot.Name, f.Int32);
-        var method = new Method("Later", f.Int32, [], new MemberModifiers { IsAsync = true })
-        {
-            DeclaringType = contract,
-            Body = HandBuiltModel.Block(Return(new InvocationExpression(HandBuiltModel.Node(), target, [], f.Int32, slot, []))),
+            Body = HandBuiltModel.Block(Return(Ref(type.FieldsList.Single()))),
         };
 
-        Assert.Equal(writes, AsyncStructReceiver.WritesReceiver(method, type));
+        Assert.Equal(byRef, AsyncStructReceiver.NeedsCell(method));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AStackOnlyReceiverCannotSupplyTheCellOfAnAsyncRefSignature()
+    {
+        var f = new LifetimeFragments();
+        var parameter = new Parameter("n", f.Int32, new ParameterModifier(false, true, OwnershipKind.Unrestricted));
+        var method = new Method("Read", f.Int32, [parameter], new MemberModifiers { IsAsync = true })
+        {
+            DeclaringType = f.Lease,
+            Body = HandBuiltModel.Block(Return(Ref(parameter))),
+        };
+
+        Assert.Equal("the receiver is restricted to the stack", AsyncStructReceiver.DeclarationRefusal(method, f.Lease));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void PassingTheReceiverAsARefArgumentPassesTheSameStorageTwice()
+    {
+        var f = new LifetimeFragments();
+        var type = Meter(f);
+        var other = new Parameter("other", type, new ParameterModifier(false, true, OwnershipKind.Unrestricted));
+        var method = new Method("Update", f.Int32, [other], new MemberModifiers { IsAsync = true })
+        {
+            DeclaringType = type,
+            Body = HandBuiltModel.Block(Run(new AssignmentExpression(HandBuiltModel.Node(), Ref(other), Fresh(type), type)), Return(Ref(type.FieldsList.Single()))),
+        };
+        var local = f.Local("m", type);
+        var body = HandBuiltModel.Block(Declare(local, Fresh(type)), Run(CallOn(Ref(local), method, Ref(local))));
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        using var lifetimes = LifetimeLowering.Enter(LifetimePlan.Empty);
+
+        MethodEmitter.Emit(method, false, writer, diagnostics);
+        BodyEmitter.EmitBlock(body, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var emitted = writer.ToString();
+        Assert.Contains("Meter.Update(m, m)", emitted, StringComparison.Ordinal);
+        Assert.Contains("other.Value = new Meter()", emitted, StringComparison.Ordinal);
+        Assert.Contains("return @this.Value.Count;", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AByValueFactorySuppliesTheInitialValueOfATemporaryCell()
+    {
+        var f = new LifetimeFragments();
+        var type = Meter(f);
+        var factory = new Method("Make", type, [], new MemberModifiers { IsStatic = true });
+        var method = new Method("Change", f.Int32, [], new MemberModifiers { IsAsync = true })
+        {
+            DeclaringType = type,
+            Body = HandBuiltModel.Block(Run(Store(type.FieldsList.Single(), HandBuiltModel.Literal(f.Int32, 6L)))),
+        };
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        using var lifetimes = LifetimeLowering.Enter(LifetimePlan.Empty);
+
+        BodyEmitter.EmitBlock(HandBuiltModel.Block(Run(CallOn(f.Call(factory), method))), writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("StrongBox<Meter>(Sink.Make())", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -139,12 +228,13 @@ public sealed class AsyncStructReceiverTests
     [InlineData("conditional", "the conditional receiver selects a value inside optional storage")]
     [InlineData("parameter", "the parameter has no storage cell")]
     [InlineData("field", "this expression does not name a location carried in a storage cell")]
+    [InlineData("ref return", "this expression does not name a location carried in a storage cell")]
     [InlineData("element", "this expression does not name a location carried in a storage cell")]
     [InlineData("alias", "the local is a lease or ref alias, not its own storage")]
     public void AReceiverWithoutItsOwnCellIsRefusedAtTheCall(string form, string reason)
     {
         var f = new LifetimeFragments();
-        var type = (StructType)f.DisciplinedValue("struct", SubstructuralDiscipline.None);
+        var type = Meter(f);
         var method = new Method("Change", f.Int32, [], new MemberModifiers { IsAsync = true })
         {
             DeclaringType = type,
@@ -156,6 +246,7 @@ public sealed class AsyncStructReceiverTests
             "parameter" => Ref(new Parameter("m", type)),
             "conditional" => Ref(f.Local("m", type)),
             "field" => new MemberAccessExpression(node, Ref(f.Local("h", f.Box)), "Meter", type),
+            "ref return" => f.Call(new Method("GetRef", type, [], new MemberModifiers { IsStatic = true, IsRef = true })),
             "element" => new IndexExpression(node, Ref(f.Local("a")), HandBuiltModel.Literal(f.Int32, 0L), type),
             _ => Ref(new LocalVariable("alias", type) { IsRef = true }),
         };
@@ -168,5 +259,46 @@ public sealed class AsyncStructReceiverTests
         var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
         Assert.Equal(BackendDiagnostics.AsyncLenderUnavailable.Number, diagnostic.Number);
         Assert.Equal(new EnumValue(reason), diagnostic.Arguments[1]);
+    }
+
+    private static StructType Meter(LifetimeFragments f)
+    {
+        var meter = HandBuiltModel.Struct("Meter");
+        meter.FieldsList.Add(new Field("Count", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = meter });
+        return meter;
+    }
+
+    private static InvocationExpression CallOn(Expression receiver, Method method, params Expression[] arguments)
+    {
+        var node = HandBuiltModel.Node();
+        var member = new MemberAccessExpression(node, receiver, method.Name, method.ReturnType);
+        return new InvocationExpression(node, member, arguments, method.ReturnType, method, [.. method.ParametersList.Select(parameter => parameter.Type)]);
+    }
+
+    private static (Method Peek, Method Later) CallsDefault(LifetimeFragments f, StructType type, bool writes)
+    {
+        var contract = new AbstractType("ICounter", "Probe", new Scope(null), null, null);
+        type.BaseAbstractTypes.Add(contract);
+        var slot = new Method("Step", f.Int32, [], default) { DeclaringType = contract };
+        contract.MethodsList.Add(slot);
+        var count = type.FieldsList.Single();
+        type.MethodsList.Add(new Method("Step", f.Int32, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = type,
+            Body = HandBuiltModel.Block(Return(writes ? Store(count, HandBuiltModel.Literal(f.Int32, 6L)) : Ref(count))),
+        });
+        var target = new MemberAccessExpression(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), contract), slot.Name, f.Int32);
+        var peek = new Method("Peek", f.Int32, [], default)
+        {
+            DeclaringType = contract,
+            Body = HandBuiltModel.Block(Return(new InvocationExpression(HandBuiltModel.Node(), target, [], f.Int32, slot, []))),
+        };
+
+        var later = new Method("Later", f.Int32, [], new MemberModifiers { IsAsync = true })
+        {
+            DeclaringType = type,
+            Body = HandBuiltModel.Block(Return(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), peek), [], f.Int32, peek, []))),
+        };
+        return (peek, later);
     }
 }

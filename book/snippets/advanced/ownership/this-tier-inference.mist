@@ -2,10 +2,10 @@ using Standard;
 
 namespace Snippet;
 
-public class Account
+public owned class Account
 {
-    public owned string Name;
-    public owned int Balance;
+    public string Name;
+    public int Balance;
 
     public Account(owned string name, owned int balance)
     {
@@ -13,13 +13,11 @@ public class Account
         this.Balance = balance;
     }
 
-    // Inferred this-tier: borrowed (writes to owned field)
     public void Deposit(owned int amount)
     {
         this.Balance = this.Balance + amount;
     }
 
-    // Inferred this-tier: readonly ref (only reads owned fields)
     public string Summary()
     {
         return $"Account({Name}, balance={Balance})";
@@ -28,19 +26,20 @@ public class Account
 
 public class ThisTierInferenceDemo
 {
-    public static void Run()
+    public static void Report(frozen Account a)
+    {
+        Console.WriteLine($"frozen summary={a.Summary()}");
+    }
+
+    public static void Main()
     {
         owned var acct = new Account("Alice", 100);
 
-        // Summary() only reads → callable from any binding tier
         Console.WriteLine($"summary={acct.Summary()}");
 
-        // Deposit() writes → requires borrowed; owned satisfies borrowed
         acct.Deposit(50);
         Console.WriteLine($"after deposit={acct.Summary()}");
 
-        // Shared binding can call Summary() but not Deposit()
-        var shared = new Account("Bob", 200);
-        Console.WriteLine($"shared summary={shared.Summary()}");
+        Report(acct);
     }
 }

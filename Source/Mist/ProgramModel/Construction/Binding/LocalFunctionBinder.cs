@@ -52,9 +52,9 @@ internal static class LocalFunctionBinder
             context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.LocalFunctionGeneric, node, null, new NameValue(name));
         }
 
-        var scope = node.TypeParams is { } typeParameters
+        Scope scope = node.TypeParams is { } typeParameters
             ? new RejectedLocalFunctionScope(ctx.Scope, typeParameters)
-            : (Scope)ctx.Scope;
+            : new MemberScope(ctx.Scope);
         var parameters = new ParameterBuilder(context.Resolver, context.Attributes, context.Diagnostics)
             .Resolve(node.Parameters, scope);
         var declaredReturn = context.Resolver.ResolveWithFailure(node.ReturnType, scope);

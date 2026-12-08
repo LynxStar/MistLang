@@ -81,7 +81,7 @@ internal sealed class ConstraintResolver
             switch(clause)
             {
                 case GenericConstraintClauseWhereClauseNode generic when targets.TryGetValue(generic.Name.Lexeme, out var target):
-                    ResolveConstraintList(generic.Constraints, target.ConstraintsList, Constraining(target, scope));
+                    ResolveConstraintList(generic.Constraints, target, Constraining(target, scope));
                     break;
 
                 case AdhocRefinementConstraintWhereClauseNode adhoc when targets.TryGetValue(adhoc.Name.Lexeme, out var target):
@@ -111,7 +111,7 @@ internal sealed class ConstraintResolver
             return;
         }
 
-        ResolveConstraintList(generic.Constraints, target.ConstraintsList, Constraining(target, scope));
+        ResolveConstraintList(generic.Constraints, target, Constraining(target, scope));
     }
 
     private static Scope Constraining(TypeParameter target, Scope scope)
@@ -171,17 +171,17 @@ internal sealed class ConstraintResolver
     /// <summary>
     /// Shared by type-parameter <c>where</c> clauses and by a type slot's own (<c>:</c>) bound.
     /// </summary>
-    internal void ResolveConstraintList(ConstraintListNode constraintList, List<TypeParameterConstraint> target, Scope scope)
+    internal void ResolveConstraintList(ConstraintListNode constraintList, TypeParameter subject, Scope scope)
     {
-        ResolveConstraint(constraintList.Constraint, target, scope);
+        ResolveConstraint(constraintList.Constraint, subject, scope);
 
         foreach(var constraint in constraintList.Constraints)
         {
-            ResolveConstraint(constraint, target, scope);
+            ResolveConstraint(constraint, subject, scope);
         }
     }
 
-    private void ResolveConstraint(ConstraintNode constraint, List<TypeParameterConstraint> target, Scope scope)
+    private void ResolveConstraint(ConstraintNode constraint, TypeParameter subject, Scope scope)
     {
         TypeParameterConstraint resolved = constraint switch
         {
@@ -196,11 +196,11 @@ internal sealed class ConstraintResolver
             RelevantConstraintConstraintNode => new KeywordConstraint(TypeParameterConstraintKind.Relevant),
             DefaultConstraintConstraintNode => new KeywordConstraint(TypeParameterConstraintKind.Default),
             ConstructorConstraintConstraintNode ctor => ResolveConstructorConstraint(ctor, scope),
-            TypeConstraintConstraintNode type => ResolveTypeConstraint(type, scope),
+            TypeConstraintConstraintNode type => ResolveTypeConstraint(type, subject, scope),
             _ => throw new InvalidOperationException($"Unrecognized constraint node: {constraint.GetType().Name}")
         };
 
-        target.Add(resolved);
+        subject.ConstraintsList.Add(resolved);
     }
 
     private ConstructorConstraint ResolveConstructorConstraint(
@@ -224,8 +224,13 @@ internal sealed class ConstraintResolver
         return new ConstructorConstraint(paramTypes);
     }
 
-    private TypeConstraint ResolveTypeConstraint(TypeConstraintConstraintNode typeNode, Scope scope)
+    private TypeConstraint ResolveTypeConstraint(TypeConstraintConstraintNode typeNode, TypeParameter subject, Scope scope)
     {
+        if(typeNode.Type.SingleTypeRefs.Length == 0)
+        {
+            context.ProgramModel.ConstructorConstraintClosures.MarkSite(typeNode.Type.First, ClosingSite.ConstraintBound, subject);
+        }
+
         var resolved = scopeResolver.Resolve(typeNode.Type, scope);
         return new TypeConstraint(resolved);
     }

@@ -7,7 +7,7 @@ namespace ReadonlyLocals;
 
 // ─── Helper class for ownership specifier demo ───────────────────────────────
 
-public class Holder
+public owned class Holder
 {
     public int Value;
 

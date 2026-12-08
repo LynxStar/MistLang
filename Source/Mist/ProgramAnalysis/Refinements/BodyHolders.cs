@@ -132,7 +132,7 @@ internal sealed class BodyHolders
             }
         }
 
-        if(expression is InvocationExpression invocation && ThisTiers.ReceiverOf(invocation) is { Type: StructType } receiver)
+        if(expression is InvocationExpression invocation && Operands.ReceiverOf(invocation) is { Type: StructType } receiver)
         {
             yield return receiver;
         }
@@ -221,6 +221,7 @@ internal sealed class BodyHolders
         created.ExceptWith(unseen);
         created.ExceptWith(nodes.OfType<Expression>().SelectMany(Handed).Select(Named).OfType<object>());
         created.ExceptWith(nodes.OfType<AssignmentExpression>().Where(assignment => !creates(assignment.Value)).Select(assignment => Named(assignment.Target)).OfType<object>());
+        created.ExceptWith(nodes.SelectMany(Exchanges.Written).Select(Named).OfType<object>());
         created.ExceptWith(nodes.OfType<LocalDeclarationStatement>().Where(declaration => declaration.Local.IsRef).Select(declaration => Named(declaration.Initializer)).OfType<object>());
         return created;
     }

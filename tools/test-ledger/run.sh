@@ -28,6 +28,7 @@ ledger=$$
 parent=$PPID
 windows=
 case "$(uname -s)" in
+    Darwin) export MSBUILDDISABLENODEREUSE="${MSBUILDDISABLENODEREUSE-1}" ;;
     MINGW* | MSYS* | CYGWIN*) windows=1 ;;
 esac
 
@@ -165,6 +166,8 @@ finish_if_interrupted() {
     echo "head:     $(git rev-parse HEAD)"
     echo "ulimit-n: $(ulimit -n)"
     echo "cpus:     $(sysctl -n hw.ncpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || nproc)"
+    echo "MSBUILDDISABLENODEREUSE: ${MSBUILDDISABLENODEREUSE-<unset>}"
+    echo "DOTNET_USE_POLLING_FILE_WATCHER: ${DOTNET_USE_POLLING_FILE_WATCHER-<unset>}"
     echo
     echo "--- git status --short"
     git status --short

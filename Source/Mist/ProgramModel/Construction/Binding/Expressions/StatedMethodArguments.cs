@@ -57,6 +57,7 @@ internal static class StatedMethodArguments
         return new MethodGroupExpression(group.Node, group.Receiver, group.MemberName, candidates, group.ReceiverConstructed, group.IsConditional)
         {
             Paths = group.Paths,
+            BoundReceiverType = group.BoundReceiverType,
             StatedTypeArguments = arguments,
         };
     }

@@ -1,27 +1,20 @@
 using Standard;
 
-async int Compute()
+public class Program
 {
-    return 42;
-}
+    public static async int Compute()
+    {
+        return 42;
+    }
 
-public class BadExample
-{
-    // ERROR: Task<T> cannot be stored in a field
-    // Task<int> cachedTask;
+    public static Task<int> GetTask()
+    {
+        return async Compute();
+    }
 
-    // ERROR: Task<T> cannot be stored in a collection
-    // List<Task<int>> taskList;
-}
-
-// OK: Task<T> can be returned (ownership transfers to caller)
-async void Caller()
-{
-    var task = GetTask();
-    var result = await task;
-}
-
-Task<int> GetTask()
-{
-    return async Compute();
+    public static void Main()
+    {
+        Task<int> task = GetTask();
+        Console.WriteLine(await task);
+    }
 }

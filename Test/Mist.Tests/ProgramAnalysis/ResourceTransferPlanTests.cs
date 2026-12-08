@@ -386,6 +386,20 @@ public sealed class ResourceTransferPlanTests
         Assert.Equal([new LifetimeMark(t, Owned: false)], plan.MarksAfter(passed));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACallThatMayNotBeEnteredLeavesTheArmOfASelectionItWasHandedOwnedUntilItRuns(bool conditional)
+    {
+        var t = f.Local("t");
+        var named = Ref(t);
+        var call = f.CallOn(Ref(new LocalVariable("b", f.Box)), conditional, f.Selected("coalesce", named, f.New(2)));
+        var plan = Plan(Declare(t, f.New(1)), Run(call));
+
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(t));
+        Assert.Equal([new LifetimeMark(t, Owned: false, conditional ? null : call)], plan.MarksAfter(named));
+    }
+
     [Fact]
     public void ACallThroughAReferenceHandsOnOnlyOnceItIsEntered()
     {

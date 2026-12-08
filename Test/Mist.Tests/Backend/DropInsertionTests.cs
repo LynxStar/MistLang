@@ -4,6 +4,7 @@
 
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -42,6 +43,29 @@ public sealed class DropInsertionTests
 
         plan.Mark(Ref(t), t, owned: false);
         Assert.Equal(LifetimeRelease.Guarded, DropInsertion.ReleaseOf(declaration, [], plan));
+    }
+
+    [Theory]
+    [InlineData(SubstructuralDiscipline.Relevant, false, "AtExit", "AtExit")]
+    [InlineData(SubstructuralDiscipline.Relevant, true, "AtExit", "AtExit")]
+    [InlineData(SubstructuralDiscipline.Linear, false, "None", "None")]
+    [InlineData(SubstructuralDiscipline.Linear, true, "None", "None")]
+    public void ABorrowedStructLeaseIsReleasedOnlyWhenItHoldsItsOwnCopy(
+        SubstructuralDiscipline discipline, bool fresh, string inBlock, string asLoopInitializer)
+    {
+        var type = HandBuiltModel.OwnedStruct("Gauge");
+        type.Modifiers = type.Modifiers with { Discipline = discipline };
+        type.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = type });
+        var lease = new LocalVariable("lease", type) { InfersOwnership = true };
+        Expression value = fresh ? new NewExpression(HandBuiltModel.Node(), type, [], null, [], []) : Ref(new LocalVariable("lender", type));
+        var declaration = Declare(lease, value);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [lease] = declaration })
+        {
+            Tiers = new LocalTiers(asked => ReferenceEquals(asked, lease) ? Holder.Borrowed : null, _ => null),
+        };
+
+        Assert.Equal(Enum.Parse<LifetimeRelease>(inBlock), DropInsertion.ReleaseOf(declaration, [], plan));
+        Assert.Equal(Enum.Parse<LifetimeRelease>(asLoopInitializer), DropInsertion.ReleaseOf(declaration, plan));
     }
 
     [Fact]
@@ -125,6 +149,47 @@ public sealed class DropInsertionTests
         Assert.False(DropInsertion.SynthesizesDrop(box));
         Assert.Equal(["Inner"], DropInsertion.FieldsOwedBy(silent, logged).Select(field => field.Name));
         Assert.Empty(DropInsertion.FieldsOwedBy(handing, box));
+    }
+
+    [Theory]
+    [InlineData("Drop", "relevant", "never", true)]
+    [InlineData("Drop", "relevant", "always", false)]
+    [InlineData("Drop", "relevant", "on one branch", true)]
+    [InlineData("Drop", "not droppable", "never", false)]
+    [InlineData("Drop", "linear", "on one branch", true)]
+    [InlineData("Drop", "linear type parameter", "on one branch", true)]
+    [InlineData("Close", "relevant", "never", false)]
+    public void ADeclaredDropOwesEveryAutomaticPropertyItDoesNotHandOnAlongEveryPath(string method, string stored, string shape, bool owed)
+    {
+        var keeper = HandBuiltModel.Class("Keeper");
+        keeper.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        var item = new TypeParameter("T", 0, keeper.Scope, keeper);
+        item.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
+        keeper.TypeParametersList.Add(item);
+        MistType type = stored switch
+        {
+            "relevant" => f.Shared,
+            "linear" => f.Token,
+            "linear type parameter" => item,
+            _ => f.Int32,
+        };
+        var note = new Property("Note", type, default)
+        {
+            DeclaringType = keeper,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        };
+        keeper.PropertiesList.Add(note);
+        var handOn = Return(new PropertyReferenceExpression(HandBuiltModel.Node(), note));
+        var body = shape switch
+        {
+            "always" => HandBuiltModel.Block(handOn),
+            "on one branch" => HandBuiltModel.Block(f.If(HandBuiltModel.Block(handOn))),
+            _ => HandBuiltModel.Block(),
+        };
+        var drop = new Method(method, f.Void, [], default) { DeclaringType = keeper, Body = body };
+
+        Assert.Equal(owed ? ["Note"] : [], DropInsertion.PropertiesOwedBy(drop, keeper).Select(slot => slot.Name));
     }
 
     /// <summary>

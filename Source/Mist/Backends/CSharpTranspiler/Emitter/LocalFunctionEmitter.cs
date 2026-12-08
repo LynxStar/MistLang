@@ -17,18 +17,29 @@ internal static class LocalFunctionEmitter
 
         string spell(Parameter parameter)
         {
-            return LocalNames.Of(statement.Parameters[function.ParametersList.IndexOf(parameter)]);
+            return LocalNames.Identifier(statement.Parameters[function.ParametersList.IndexOf(parameter)]);
         }
 
         var modifiers = (function.Modifiers.IsStatic ? "static " : "")
             + (AsyncPromotion.EmitsAsync(function) ? "async " : "");
 
+        var owner = BodyEmitter.EnclosingType;
+        var passing = StructReceivers.LocalPassing(function, owner);
+        if(passing is not null && AsyncPromotion.EmitsAsync(function))
+        {
+            AsyncLentLocations.RefuseReceiver(function, diagnostics);
+        }
+
+        var parameters = ParameterEmitter.Emit(function.ParametersList, diagnostics, spell, function);
+        var receiver = passing is null ? "" : $"{passing} {TypeNameEmitter.Emit(owner!)} {ReceiverSpelling.Carrier}{(parameters.Length > 0 ? ", " : "")}";
+
         writer.WriteLine(
             $"{modifiers}{MethodEmitter.EmitReturnType(function)} {LocalNames.Of(function)}"
-            + $"({ParameterEmitter.Emit(function.ParametersList, diagnostics, spell)})");
+            + $"({receiver}{parameters})");
 
         using(writer.Block())
         {
+            using var carried = passing is null ? null : ReceiverSpelling.Enter(owner!, qualifiesEveryMember: true);
             BodyEmitter.EmitLocalFunctionBody(statement, spell, writer, diagnostics);
         }
     }

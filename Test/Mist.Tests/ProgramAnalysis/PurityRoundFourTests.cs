@@ -28,6 +28,7 @@ public sealed class PurityRoundFourTests
     [Theory]
     [InlineData("frozen-parameter-lent-a-field-of-an-unrestricted-input", "'h.Items'")]
     [InlineData("frozen-parameter-lent-a-call-result", "lent to 'Size'")]
+    [InlineData("frozen-parameter-lent-a-readonly-reference", "lent to 'Size'")]
     public void FrozenParameterLentANonLocalArgument(string fragment, string named)
     {
         Refused(fragment, ReadsMutable, named);
@@ -40,15 +41,34 @@ public sealed class PurityRoundFourTests
     }
 
     [Fact]
-    public void ASharedAliasWithInsufficientReceiverRightsIsLeftToOwnership()
+    public void ASharedAliasDoesNotSatisfyTheFrozenReceiverPurityPremise()
     {
-        Admitted("with-frozen-receiver-through-a-plain-local");
+        Refused("with-frozen-receiver-through-a-plain-local", CallsImpure, "only while its receiver is frozen");
     }
 
     [Fact]
     public void WithFrozenReceiverThroughAFrozenParameter_IsAdmitted()
     {
         Admitted("with-frozen-receiver-through-a-frozen-parameter");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFunctionReferenceRetainsAFrozenReceiverRequirementOnAnOwnedType(bool owned)
+    {
+        var diagnostics = new PurityFragments().FrozenReceiverFunctionReference(owned);
+
+        if(owned)
+        {
+            var diagnostic = Assert.Single(diagnostics);
+            Assert.Equal(PureFunctionRequired, diagnostic.Number.Value);
+            Assert.Contains("pure only while its receiver is frozen", diagnostic.Message, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Empty(diagnostics);
+        }
     }
 
     [Fact]
@@ -88,18 +108,6 @@ public sealed class PurityRoundFourTests
     }
 
     [Fact]
-    public void OwnedFieldOfAnOwnedHolderMovedIntoAnotherOwnedSlot_IsAPartialMove()
-    {
-        Admitted("owned-field-of-an-owned-holder-moved-into-another-owned-slot");
-    }
-
-    [Fact]
-    public void OwnedFieldOfAnOwnedHolderExtractedIntoAnOwnedBinding_IsAPartialMove()
-    {
-        Admitted("owned-field-of-an-owned-holder-extracted-into-an-owned-binding");
-    }
-
-    [Fact]
     public void NewtypeCopyConversionReadsMutableStorageUnjudged()
     {
         Refused("newtype-copy-conversion-reads-mutable-storage-unjudged", ReadsMutable, "a copy of 'r'");
@@ -112,9 +120,9 @@ public sealed class PurityRoundFourTests
     }
 
     [Fact]
-    public void LocalReadonlyObjectInitializerMovesItsOwnOwnedField()
+    public void PurityAdmitsAnInitializerStoreOfAValueTheScopeOwns()
     {
-        Refused("local-readonly-object-initializer-moves-its-own-owned-field", StoresUnowned, "held by the owned field 'Items'");
+        Admitted("local-readonly-object-initializer-moves-its-own-owned-field");
     }
 
     [Fact]

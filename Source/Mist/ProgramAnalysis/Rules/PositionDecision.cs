@@ -1,9 +1,11 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -18,6 +20,28 @@ internal static class PositionDecision
     public static MistDiagnostic? Reassignment(LocalVariable target)
     {
         return ReadonlyKind(target) is null ? null : ProgramAnalysisDiagnostics.ReadonlyVariableReassigned;
+    }
+
+    public static MistDiagnostic? Reassignment(LocalVariable target, object? member, CloneDerivation clones)
+    {
+        return ReadonlyKind(target, member, clones) is null ? null : ProgramAnalysisDiagnostics.ReadonlyVariableReassigned;
+    }
+
+    public static string? ReadonlyKind(LocalVariable target, object? member, CloneDerivation clones)
+    {
+        return ReferenceEquals(target, ExtensionReceiver(member)) && OwnedTypes.IsOwnedValue(target.Type, clones) ? "receiver" : ReadonlyKind(target);
+    }
+
+    public static LocalVariable? ExtensionReceiver(object? member)
+    {
+        var block = member switch
+        {
+            Method method => (method.SourceDeclaration ?? method).DeclaringBlock,
+            Property property => property.DeclaringBlock,
+            _ => null,
+        };
+
+        return block?.Receiver;
     }
 
     public static string? ReadonlyKind(LocalVariable target)

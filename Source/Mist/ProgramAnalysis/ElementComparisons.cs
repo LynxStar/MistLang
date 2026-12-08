@@ -19,7 +19,7 @@ internal static class ElementComparisons
 
         if(invocation.Method is not { DeclaringType: ConcreteType { IsIntrinsic: true } list } method
             || MistType.StripArity(list.FullyQualifiedName) != "Standard.List"
-            || ThisTiers.ReceiverOf(invocation)?.Type is not ConstructedType { TypeArguments: [var held] })
+            || Operands.ReceiverOf(invocation)?.Type is not ConstructedType { TypeArguments: [var held] })
         {
             return [];
         }

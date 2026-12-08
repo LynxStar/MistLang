@@ -133,6 +133,26 @@ internal static class OperandFacts
         return names;
     }
 
+    public static IReadOnlySet<string> RefArgumentNames(StormSyntaxNode root)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        CollectRefArguments(root, names);
+        return names;
+    }
+
+    private static void CollectRefArguments(StormSyntaxNode node, HashSet<string> names)
+    {
+        if(node is RefArgumentArgumentNode argument && LeadingIdentifier(argument.Expression) is { } name)
+        {
+            _ = names.Add(name);
+        }
+
+        foreach(var child in node.Children())
+        {
+            CollectRefArguments(child, names);
+        }
+    }
+
     private static void Collect(StormSyntaxNode node, HashSet<string> names)
     {
         if(node is ExpressionNode expression
@@ -142,8 +162,23 @@ internal static class OperandFacts
             _ = names.Add(name);
         }
 
+        if(node is ExchangeStatementNode exchange)
+        {
+            foreach(var operand in new[] { exchange.Left, exchange.Right })
+            {
+                if(LeadingIdentifier(operand) is { } exchanged)
+                {
+                    _ = names.Add(exchanged);
+                }
+            }
+        }
+
         if(node switch
         {
+            TypedTakeDeclarationTakeDeclarationStatementNode typed => LeadingIdentifier(typed.Source),
+            InferredTakeDeclarationTakeDeclarationStatementNode inferred => LeadingIdentifier(inferred.Source),
+            ForInitializerTypedTakeForInitializerNode typed => LeadingIdentifier(typed.Source),
+            ForInitializerInferredTakeForInitializerNode inferred => LeadingIdentifier(inferred.Source),
             PrefixIncrementUnaryNode prefix => LeadingIdentifier(prefix.Operand),
             PostfixNode postfix when postfix.Suffix.Any(suffix => suffix is IncrementSuffixPostfixSuffixNode) => LeadingIdentifier(postfix.Target),
             _ => null,

@@ -22,6 +22,10 @@ internal sealed class BodyScope(Scope parent) : Scope(parent)
 
     private readonly Dictionary<LocalVariable, IMistType?> narrowed = new(ReferenceEqualityComparer.Instance);
 
+    private readonly HashSet<LocalVariable> forgotten = new(ReferenceEqualityComparer.Instance);
+
+    private readonly Dictionary<LocalVariable, (LocalVariable Root, bool Whole)> aliases = new(ReferenceEqualityComparer.Instance);
+
     public IReadOnlyDictionary<string, LocalVariable> Locals => locals;
 
     /// <summary>
@@ -37,7 +41,148 @@ internal sealed class BodyScope(Scope parent) : Scope(parent)
     /// </summary>
     public void Narrow(LocalVariable local, IMistType? type)
     {
-        narrowed[local] = type;
+        if(type is not null)
+        {
+            narrowed[local] = type;
+            return;
+        }
+
+        foreach(var sharing in Sharing(this, local))
+        {
+            narrowed[sharing] = null;
+        }
+    }
+
+    public void Alias(LocalVariable alias, LocalVariable root, bool whole)
+    {
+        var (resolved, resolvedWhole) = Resolve(this, root);
+        aliases[alias] = (resolved, whole && resolvedWhole);
+    }
+
+    /// <summary>
+    /// Ends a narrowing at a write whose value the binder cannot see: at once in the scope it binds in, and in each
+    /// enclosing body scope only once the statement there that holds the write is bound (<see cref="Settle"/>), so a
+    /// sibling branch bound later still reads the narrowing its own path keeps.
+    /// </summary>
+    public static void Forget(Scope scope, LocalVariable local)
+    {
+        foreach(var sharing in Sharing(scope, local))
+        {
+            ForgetOne(scope, sharing);
+        }
+    }
+
+    public static void ForgetInside(Scope scope, LocalVariable holder)
+    {
+        var root = Resolve(scope, holder).Root;
+
+        foreach(var (alias, (aliasRoot, whole)) in Aliases(scope))
+        {
+            if(!whole && ReferenceEquals(aliasRoot, root))
+            {
+                ForgetOne(scope, alias);
+            }
+        }
+    }
+
+    private static void ForgetOne(Scope scope, LocalVariable local)
+    {
+        var innermost = true;
+
+        for(var current = scope; current is not null; current = current.Parent)
+        {
+            if(current is not BodyScope body)
+            {
+                continue;
+            }
+
+            if(innermost)
+            {
+                body.narrowed[local] = null;
+                innermost = false;
+            }
+            else
+            {
+                _ = body.forgotten.Add(local);
+            }
+        }
+    }
+
+    private static List<LocalVariable> Sharing(Scope scope, LocalVariable local)
+    {
+        var (root, whole) = Resolve(scope, local);
+        var sharing = new List<LocalVariable> { whole ? root : local };
+
+        foreach(var (alias, (aliasRoot, aliasWhole)) in Aliases(scope))
+        {
+            if(ReferenceEquals(aliasRoot, root) && (whole || !aliasWhole))
+            {
+                sharing.Add(alias);
+            }
+        }
+
+        return sharing;
+    }
+
+    private static (LocalVariable Root, bool Whole) Resolve(Scope scope, LocalVariable local)
+    {
+        for(var current = scope; current is not null; current = current.Parent)
+        {
+            if(current is BodyScope body && body.aliases.TryGetValue(local, out var resolved))
+            {
+                return resolved;
+            }
+        }
+
+        return (local, true);
+    }
+
+    private static IEnumerable<KeyValuePair<LocalVariable, (LocalVariable Root, bool Whole)>> Aliases(Scope scope)
+    {
+        for(var current = scope; current is not null; current = current.Parent)
+        {
+            if(current is BodyScope body)
+            {
+                foreach(var alias in body.aliases)
+                {
+                    yield return alias;
+                }
+            }
+        }
+    }
+
+    public static void Forget(Scope scope, IEnumerable<string> names)
+    {
+        foreach(var name in names)
+        {
+            if(LocalNamed(scope, name) is { } local)
+            {
+                Forget(scope, local);
+            }
+        }
+    }
+
+    public void Settle()
+    {
+        foreach(var local in forgotten)
+        {
+            narrowed[local] = null;
+        }
+
+        forgotten.Clear();
+    }
+
+    private static LocalVariable? LocalNamed(Scope scope, string name)
+    {
+        for(var current = scope; current is not null; current = current.Parent)
+        {
+            if(current is BodyScope body && body.locals.TryGetValue(name, out var local))
+            {
+                return local;
+            }
+        }
+
+        return null;
     }
 
     public static IMistType? NarrowedIn(Scope scope, LocalVariable local)

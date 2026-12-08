@@ -149,7 +149,7 @@ internal static class LambdaBinder
         {
             using(ctx.PushTargetType(bodyTarget))
             {
-                result = ImplicitConversions.At(ExpressionBinder.BindExpression(body, ctx, context), bodyTarget, context.ProgramModel.TypeInterner);
+                result = ImplicitConversions.At(ExpressionBinder.BindExpression(body, ctx, context), bodyTarget, context.ProgramModel.TypeInterner, (ctx.Scope, context));
             }
         }
         finally
@@ -172,6 +172,7 @@ internal static class LambdaBinder
             IsAsync = isAsync,
             IsPure = promises.IsPure,
             IsLocal = promises.IsLocal,
+            IsTargetTyped = returnType is not null,
             UnionCarrierDelegateType = isGeneralUnion ? unionArm ?? functionType : null,
         };
     }
@@ -220,7 +221,7 @@ internal static class LambdaBinder
 
         var produced = returnType is { } declared && !isAsync
             ? declared
-            : InferredReturnType(body, node, context)
+            : InferredReturnType(body, node, context, ctx.Scope)
                 ?? context.Resolver.LookupWellKnown(WellKnownTypes.Void)
             ;
 
@@ -239,6 +240,7 @@ internal static class LambdaBinder
             IsAsync = isAsync,
             IsPure = promises.IsPure,
             IsLocal = promises.IsLocal,
+            IsTargetTyped = returnType is not null,
             UnionCarrierDelegateType = isGeneralUnion ? unionArm ?? functionType : null,
         };
     }
@@ -261,7 +263,7 @@ internal static class LambdaBinder
     /// async BLOCK expression, which is the same question about the same shape -- a braced body with no
     /// declared result -- reached through different syntax.
     /// </summary>
-    internal static IMistType? InferredReturnType(Block body, SyntaxNode node, BuilderContext context)
+    internal static IMistType? InferredReturnType(Block body, SyntaxNode node, BuilderContext context, Scope? scope = null)
     {
         var values = Returns(body).Select(returned => returned.Value).OfType<Expression>().ToList();
         if(values.Count == 0)
@@ -279,45 +281,45 @@ internal static class LambdaBinder
 
         if(common is not ErrorType)
         {
-            _ = SettleReturns(body, common, context);
+            _ = SettleReturns(body, common, context, scope);
         }
 
         return common;
     }
 
-    private static Statement SettleReturns(Statement statement, IMistType target, BuilderContext context)
+    private static Statement SettleReturns(Statement statement, IMistType target, BuilderContext context, Scope? scope)
     {
         switch(statement)
         {
             case ReturnStatement returned:
                 var returnTarget = returned.TargetType ?? target;
                 return new ReturnStatement(
-                    returned.Value is { } value ? ImplicitConversions.At(value, returnTarget, context.ProgramModel.TypeInterner) : null,
+                    returned.Value is { } value ? ImplicitConversions.At(value, returnTarget, context.ProgramModel.TypeInterner, scope is null ? null : (scope, context)) : null,
                     returnTarget, returned.IsRef);
 
             case Block block:
-                block.Statements = block.Statements.Select(nested => SettleReturns(nested, target, context)).ToList();
+                block.Statements = block.Statements.Select(nested => SettleReturns(nested, target, context, scope)).ToList();
                 break;
 
             case IfStatement branch:
                 return new IfStatement(
-                    branch.Condition, (Block)SettleReturns(branch.ThenBranch, target, context),
-                    branch.ElseBranch is { } otherwise ? SettleReturns(otherwise, target, context) : null, branch.ConditionBinds);
+                    branch.Condition, (Block)SettleReturns(branch.ThenBranch, target, context, scope),
+                    branch.ElseBranch is { } otherwise ? SettleReturns(otherwise, target, context, scope) : null, branch.ConditionBinds);
 
             case WhileStatement loop:
-                _ = SettleReturns(loop.Body, target, context);
+                _ = SettleReturns(loop.Body, target, context, scope);
                 break;
 
             case ForStatement loop:
-                _ = SettleReturns(loop.Body, target, context);
+                _ = SettleReturns(loop.Body, target, context, scope);
                 break;
 
             case ForEachStatement loop:
-                _ = SettleReturns(loop.Body, target, context);
+                _ = SettleReturns(loop.Body, target, context, scope);
                 break;
 
             case WithBlockStatement scoped:
-                _ = SettleReturns(scoped.Body, target, context);
+                _ = SettleReturns(scoped.Body, target, context, scope);
                 break;
         }
 

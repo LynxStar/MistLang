@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -101,16 +102,17 @@ internal sealed partial class Origins
         return expression switch
         {
             NewExpression allocation when IsView(allocation.Type) => Origin.External,
-            NewExpression allocation => ThisTiers.IsValue(allocation.Type) || !ThisEscapes.Of(allocation) ? Origin.Own : Origin.External,
+            NewExpression allocation => OwnedTypes.IsValue(allocation.Type) || !ThisEscapes.Of(allocation) ? Origin.Own : Origin.External,
             CloneExpression clone => OfClone(clone),
             ArrayCreationExpression or ArrayLiteralExpression or TupleLiteralExpression
                 or AnonymousObjectExpression or StackallocExpression or LambdaExpression
                 or DefaultExpression or LiteralExpression or RegexLiteralExpression or InterpolatedStringExpression
-                or VoidLiteralExpression or RangeExpression or TypeLiteralExpression or ErrorExpression
-                or UnresolvedExpression or UnboundLambdaExpression or UnboundContextualExpression => Origin.Own,
+                or VoidLiteralExpression or RangeExpression or TypeLiteralExpression
+                or UnboundLambdaExpression or UnboundContextualExpression => Origin.Own,
             TypeReferenceExpression or NamespaceReferenceExpression or MethodGroupExpression
                 or MethodReferenceExpression or FunctionReferenceExpression => Origin.External,
             InvocationExpression call when ReturnsOwned(call) => OfOwnedReturn(call),
+            InvocationExpression { Method: { } called } when IsVerifiedClone(called) => Origin.Own,
             InvocationExpression call when ResultTransfers.Payloads(call.Type).Count > 0
                 => IsUnchangeable(call.Type) || ResultTransfers.Discipline(call.Type) != SubstructuralDiscipline.None ? Origin.Own : Origin.External,
             InvocationExpression { Signature.Modifiers.IsRef: true } or IndexExpression { Indexer.Modifiers.IsRef: true }
@@ -123,6 +125,8 @@ internal sealed partial class Origins
             AsExpression converted => Narrows(converted.Operand.Type, converted.Type) ? Origin.External : Of(converted.Operand),
             SpreadExpression spread => Of(spread.Operand),
             AssignmentExpression assignment => Of(assignment.Value),
+            ReplaceExpression replace => OwnedTypes.IsOwnedValue(replace.Slot.Type, OwnedSlots.Clones) ? Origin.Own : Of(replace.Slot),
+            SwapExpression => Origin.Own,
             CoalesceExpression coalesce => Worst(Of(coalesce.Left), Of(coalesce.Right)),
             SwitchExpression chosen => chosen.Arms.Select(arm => Of(arm.Result)).Aggregate(Origin.Own, Worst),
             LocalReferenceExpression local => OfLocal(local.Local),
@@ -130,9 +134,9 @@ internal sealed partial class Origins
             FieldReferenceExpression field => Through(This, field.Field, thisType),
             MemberAccessExpression { Member: FieldResult found } access => Through(Of(access.Receiver), found.Field, HolderTypeOf(access.Receiver)),
             MemberAccessExpression { Member: EnumMemberResult } variant => IsUnchangeable(variant.Type) ? Origin.Own : Origin.External,
-            BackingFieldReferenceExpression backing => Through(This, backing.Property, thisType),
-            IndexExpression { Indexer: null } element => ThisTiers.IsValue(element.Type) ? Of(element.Receiver) : Origin.External,
-            _ => ThisTiers.IsValue(expression.Type) && !IsView(expression.Type) ? Origin.Own : Origin.External,
+            BackingFieldReferenceExpression backing => Through(This, backing.Property),
+            IndexExpression { Indexer: null } element => OwnedTypes.IsValue(element.Type) ? Of(element.Receiver) : Origin.External,
+            _ => OwnedTypes.IsValue(expression.Type) && !IsView(expression.Type) ? Origin.Own : Origin.External,
         };
     }
 
@@ -143,27 +147,17 @@ internal sealed partial class Origins
             return Origin.External;
         }
 
-        if(ThisTiers.IsValue(field.Type))
+        if(OwnedTypes.IsValue(field.Type))
         {
             return IsView(field.Type) ? Origin.External : holder;
         }
 
-        return ThisTiers.IsOwned(field) && (holderType is null || !ThisTiers.IsValue(holderType)) ? holder : Origin.External;
+        return OwnedProvenance.IsOwned(field) && (holderType is null || !OwnedTypes.IsValue(holderType)) ? holder : Origin.External;
     }
 
-    public static Origin Through(Origin holder, Property property, IMistType? holderType)
+    public static Origin Through(Origin holder, Property property)
     {
-        if(property.Modifiers.IsStatic)
-        {
-            return Origin.External;
-        }
-
-        if(ThisTiers.IsValue(property.Type))
-        {
-            return holder;
-        }
-
-        return property.Modifiers.IsOwned && (holderType is null || !ThisTiers.IsValue(holderType)) ? holder : Origin.External;
+        return !property.Modifiers.IsStatic && OwnedTypes.IsValue(property.Type) ? holder : Origin.External;
     }
 
     public static bool IsView(IMistType type)
@@ -193,7 +187,7 @@ internal sealed partial class Origins
             _ => null,
         };
 
-        return declaring is { } type && ThisTiers.IsValue(type) ? type : null;
+        return declaring is { } type && OwnedTypes.IsValue(type) ? type : null;
     }
 
     public static Origin Worst(Origin left, Origin right)
@@ -266,7 +260,7 @@ internal sealed partial class Origins
             {
                 LocalReferenceExpression reference when !names.Contains(reference.Local) => OfLocal(reference.Local),
                 ThisExpression or FieldReferenceExpression or PropertyReferenceExpression or BackingFieldReferenceExpression => This,
-                InvocationExpression { Method: { DeclaringType: not null, Modifiers.IsStatic: false } } call when ThisTiers.ReceiverOf(call) is null => This,
+                InvocationExpression { Method: { DeclaringType: not null, Modifiers.IsStatic: false } } call when Operands.ReceiverOf(call) is null => This,
                 InvocationExpression { Method: { DeclaringType: null } called } when FunctionOf(called) is { } function => OfCaptures(function, visited),
                 InvocationExpression { Method: null, Receiver: LocalReferenceExpression { Local: var holder } } when LambdaHeldBy(holder) is { } held => OfCaptures(held, visited),
                 _ => Origin.Own,
@@ -309,7 +303,7 @@ internal sealed partial class Origins
             TypeAlias { AliasedType: { } aliased } => IsUnchangeable(aliased, visiting),
             RefinedType refined => IsUnchangeable(refined.BaseType, visiting),
             Newtype { SourceType: { } source } => IsUnchangeable(source, visiting),
-            _ when ThisTiers.IsValue(type) => !IsView(type),
+            _ when OwnedTypes.IsValue(type) => !IsView(type),
             EnumType { UnderlyingType: { } underlying } => IsUnchangeable(underlying, visiting),
             _ when OptionalUnion.IsVoid(type) || IsString(type) || type is EnumType => true,
             _ => Declarations.IsReadonly(type) && HoldsNothingChangeable(type, visiting),
@@ -363,6 +357,14 @@ internal sealed partial class Origins
         return method.Modifiers.IsOwned || method.ReturnOwnership == OwnershipKind.Owned;
     }
 
+    // A verified Fresh Clone() result is the scope's own, as a construction is (ownership-v3 Requirement 6.4). A written
+    // one is verified by the ownership check's own walk of that Clone() body, read here from the signature it publishes;
+    // while the check is being made it has published nothing, so to the purity it asks for then no written Clone() is.
+    private static bool IsVerifiedClone(Method method)
+    {
+        return CloneCalls.IsVerified(method, FlowGraphs.Shared.Check()?.Signatures);
+    }
+
     private Origin OfOwnedReturn(InvocationExpression call)
     {
         if(call.Method is not { DeclaredThisTier: ThisTier.Owned, Modifiers.IsStatic: false })
@@ -370,7 +372,7 @@ internal sealed partial class Origins
             return Origin.Own;
         }
 
-        return ThisTiers.ReceiverOf(call) is { } receiver ? Of(receiver) : This;
+        return Operands.ReceiverOf(call) is { } receiver ? Of(receiver) : This;
     }
 
     private Origin OfOwnedConversion(CastOperator called, Expression operand)
@@ -379,14 +381,14 @@ internal sealed partial class Origins
         {
             null => Origin.Own,
             { DeclaredThisTier: ThisTier.Owned } method when ReturnsOwned(method) => Of(operand),
-            { } method when ReturnsOwned(method) => Origin.Own,
+            { } method when ReturnsOwned(method) || IsVerifiedClone(method) => Origin.Own,
             _ => Origin.External,
         };
     }
 
     private Origin OfClone(CloneExpression clone)
     {
-        if(IsOwnCopy(clone.Type))
+        if(clone.CopiesOwnedFields || IsOwnCopy(clone.Type))
         {
             return Origin.Own;
         }
@@ -394,7 +396,7 @@ internal sealed partial class Origins
         return PurityJudge.CloneOf(clone.Type) switch
         {
             { DeclaredThisTier: ThisTier.Owned } method when ReturnsOwned(method) => Of(clone.Source),
-            { } method when ReturnsOwned(method) => Origin.Own,
+            { } method when ReturnsOwned(method) || IsVerifiedClone(method) => Origin.Own,
             _ => Origin.External,
         };
     }
@@ -413,10 +415,10 @@ internal sealed partial class Origins
     {
         return Unwrapped(referent) switch
         {
-            FieldReferenceExpression field => ThisTiers.IsOwned(field.Field),
-            MemberAccessExpression { Member: FieldResult found } => ThisTiers.IsOwned(found.Field),
-            MemberAccessExpression { Member: PropertyResult { Property.Modifiers: var modifiers } } => modifiers.IsRef || modifiers is { IsOwned: true, IsStatic: false },
-            PropertyReferenceExpression { Property.Modifiers: var modifiers } => modifiers.IsRef || modifiers is { IsOwned: true, IsStatic: false },
+            FieldReferenceExpression field => OwnedProvenance.IsOwned(field.Field),
+            MemberAccessExpression { Member: FieldResult found } => OwnedProvenance.IsOwned(found.Field),
+            MemberAccessExpression { Member: PropertyResult { Property.Modifiers: var modifiers } } => modifiers.IsRef,
+            PropertyReferenceExpression { Property.Modifiers: var modifiers } => modifiers.IsRef,
             InvocationExpression { Signature.Modifiers.IsRef: true } or IndexExpression { Indexer.Modifiers.IsRef: true } => true,
             LocalReferenceExpression { Local: { IsRef: true } local } => ReferentOf(local) is { } inner && IsOwnedSlot(inner),
             _ => false,
@@ -475,6 +477,7 @@ internal sealed partial class Origins
         return local switch
         {
             { Ownership: OwnershipKind.Owned } => Origin.Own,
+            { Parameter: { } parameter } when LendingConvention.ByLocation(parameter) => Origin.External,
             _ when local.Ownership == OwnershipKind.Unrestricted && ResultTransfers.Payloads(local.Type).Count > 0
                 && ResultTransfers.Discipline(local.Type) != SubstructuralDiscipline.None => Origin.Own,
             { Ownership: OwnershipKind.Frozen } when assigned.Contains(local) => Origin.External,
@@ -495,7 +498,7 @@ internal sealed partial class Origins
     {
         var (byRef, isStatic, receiver) = Unwrapped(referent) switch
         {
-            InvocationExpression { Signature: { } method } call => (method.Modifiers.IsRef, method.Modifiers.IsStatic, call.Method is null ? call.Receiver : ThisTiers.ReceiverOf(call)),
+            InvocationExpression { Signature: { } method } call => (method.Modifiers.IsRef, method.Modifiers.IsStatic, call.Method is null ? call.Receiver : Operands.ReceiverOf(call)),
             IndexExpression { Indexer: { } indexer } index => (indexer.Modifiers.IsRef, false, index.Receiver),
             MemberAccessExpression { Member: PropertyResult { Property: var property } } access => (property.Modifiers.IsRef, property.Modifiers.IsStatic, access.Receiver),
             PropertyReferenceExpression { Property: var property } => (property.Modifiers.IsRef, property.Modifiers.IsStatic, null),
@@ -539,7 +542,7 @@ internal sealed partial class Origins
 
     private static bool IsOwnCopy(IMistType type)
     {
-        return ResultTransfers.Payloads(type).Count > 0 ? IsUnchangeable(type) : ThisTiers.IsValue(type) && !IsView(type);
+        return ResultTransfers.Payloads(type).Count > 0 ? IsUnchangeable(type) : OwnedTypes.IsValue(type) && !IsView(type);
     }
 
     private static Origin ThroughHops(Origin origin, IReadOnlyList<Hop> hops)

@@ -276,9 +276,18 @@ The function `AcceptFive` only accepts `FixedBuffer<5>`. Passing a `FixedBuffer<
 
 You can also use pattern matching to check dependent type identity at runtime:
 
+{{#tabs }}
+{{#tab name="Mist" }}
 ```mist
 {{#include ../../snippets/type-system/dependent-types/pattern-matching.mist}}
 ```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/type-system/dependent-types/pattern-matching.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
 
 ### Testing a sized array or span
 

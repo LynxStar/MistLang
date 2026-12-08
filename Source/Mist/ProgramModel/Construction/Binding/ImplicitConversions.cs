@@ -2,6 +2,7 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
@@ -14,30 +15,38 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// </summary>
 internal static class ImplicitConversions
 {
-    public static Expression At(Expression value, IMistType? target, TypeInterner interner)
+    public static Expression At(
+        Expression value, IMistType? target, TypeInterner interner, (Scope Scope, BuilderContext Context)? site = null)
     {
         if(target is null || value is SpreadExpression)
         {
             return value;
         }
 
-        if(!ConversionRelation.IsIdentity(value.Type, target) && ResultTypes.Of(target)?.Construct(value, interner) is { } result)
+        if(!ConversionRelation.IsIdentity(value.Type, target) && ResultTypes.Of(target)?.Construct(value, interner, site) is { } result)
         {
             return result;
         }
 
         var called = CastOperatorSelection.Implicit(value.Type, target, interner, ConstantConversion.IntegerConstant(value));
 
+        if(called is [var actual] && site is { } bound)
+        {
+            bound.Context.ProgramModel.ConstructorConstraintClosures.RecordCallable(actual.Operator, actual.Closing, value.Node, bound.Scope);
+        }
+
         return called.Count == 0 ? value : new ImplicitConversionExpression(value.Node, value, target, called);
     }
 
-    public static Expression DeclaredAt(Expression value, IMistType target, TypeInterner interner)
+    public static Expression DeclaredAt(
+        Expression value, IMistType target, TypeInterner interner, (Scope Scope, BuilderContext Context) site)
     {
-        return At(value, target, interner) is ImplicitConversionExpression { Operator.Modifiers.IsIntrinsic: false } converted ? converted : value;
+        return At(value, target, interner, site) is ImplicitConversionExpression { Operator.Modifiers.IsIntrinsic: false } converted ? converted : value;
     }
 
     public static IReadOnlyList<Expression> AtParameters(
-        IReadOnlyList<Expression> arguments, Method? method, IReadOnlyList<IMistType>? parameterTypes, TypeInterner interner)
+        IReadOnlyList<Expression> arguments, Method? method, IReadOnlyList<IMistType>? parameterTypes, TypeInterner interner,
+        (Scope Scope, BuilderContext Context)? site = null)
     {
         if(parameterTypes is null)
         {
@@ -46,7 +55,7 @@ internal static class ImplicitConversions
 
         if(method is null || ValuePack.FlattenedSlot(method.ParametersList) is not { } flattened)
         {
-            return [.. arguments.Select((argument, i) => i < parameterTypes.Count ? At(argument, parameterTypes[i], interner) : argument)];
+            return [.. arguments.Select((argument, i) => i < parameterTypes.Count ? At(argument, parameterTypes[i], interner, site) : argument)];
         }
 
         if(flattened >= parameterTypes.Count || ParamsCollection.ElementOf(parameterTypes[flattened]) is not { } element)
@@ -61,7 +70,7 @@ internal static class ImplicitConversions
         {
             var slot = ValuePack.SlotOf(parameters, arguments.Count, i);
 
-            return slot >= parameterTypes.Count ? argument : At(argument, slot == flattened && expanded ? element : parameterTypes[slot], interner);
+            return slot >= parameterTypes.Count ? argument : At(argument, slot == flattened && expanded ? element : parameterTypes[slot], interner, site);
         })];
     }
 }

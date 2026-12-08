@@ -17,6 +17,13 @@ internal static class OperatorEmitter
             return;
         }
 
+        if(CarriedOperator.BorrowsAtLocation(op))
+        {
+            AttributeEmitter.EmitLines(op.DeclaredAttributesList, writer, diagnostics);
+            CarriedOperator.Emit(op, writer, diagnostics);
+            return;
+        }
+
         var modifiers = MemberModifierEmitter.Emit(op.Modifiers, emitReadonly: false);
         var returnType = MethodEmitter.EmitReturnType(op);
         var parameters = ParameterEmitter.Emit(op.ParametersList, diagnostics);

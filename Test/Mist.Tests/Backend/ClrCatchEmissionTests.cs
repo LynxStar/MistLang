@@ -1,8 +1,11 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Construction;
 using Mist.Tests.Helpers;
@@ -26,8 +29,12 @@ public sealed class ClrCatchEmissionTests
         var function = new FunctionType([shapes.Text], returned);
         var result = shapes.Result(success, shapes.Text);
         var type = task ? shapes.Built.Interner.GetOrCreateConstructedType(shapes.Built.Type("Task<>"), [result]) : result;
-        var call = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), ClrCatchBindingTests.Catch(shapes)),
-            [Call("PrepareCallable", function), Call("PrepareArgument", shapes.Text)], type, ClrCatchBindingTests.Catch(shapes), [function, shapes.Text]);
+        var method = ClrCatchBindingTests.Catch(shapes);
+        var call = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), method),
+            [Call("PrepareCallable", function), Call("PrepareArgument", shapes.Text)], type, method, [function, shapes.Text])
+        {
+            CatchAdapter = new ClrCatchAdapter(new ResultTypes(result, success, shapes.Text), task),
+        };
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
         BodyEmitter.EmitExpression(call, writer, diagnostics);
@@ -50,6 +57,52 @@ public sealed class ClrCatchEmissionTests
         }
     }
 
+    [Theory]
+    [InlineData("Task")]
+    [InlineData("ValueTask")]
+    public void AwaitsProjectedResultlessTaskInsideTheCatch(string name)
+    {
+        var shapes = new ResultModel();
+        var interner = shapes.Built.Interner;
+        var projected = new TypeAlias(name, "Standard", new Scope(null), null, DeclarationFragments.At<TypeAliasDeclarationNode>())
+        {
+            AliasedType = interner.GetOrCreateConstructedType(shapes.Built.Type($"{name}<>"), [shapes.Void]),
+        };
+        var operation = new FunctionType([], projected);
+        var result = shapes.Result(shapes.Void, shapes.Text);
+        var type = interner.GetOrCreateConstructedType(shapes.Built.Type("Task<>"), [result]);
+        var method = ClrCatchBindingTests.Catch(shapes);
+        var call = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), method),
+            [Call("CompleteLater", operation)], type, method, [operation])
+        {
+            CatchAdapter = new ClrCatchAdapter(new ResultTypes(result, shapes.Void, shapes.Text), Awaits: true),
+        };
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.EmitExpression(call, writer, diagnostics);
+
+        var text = writer.ToString();
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("async ", text);
+        Assert.Matches(@"try\s*\{\s*await __\w+\(\);\s*return [^\r\n]+\.Success\(Standard\.Void\.Instance\);\s*\}\s*catch \(System\.Exception ", text);
+    }
+
+    [Fact]
+    public void CatchWithoutBoundAdapterReportsAnUnsupportedExpression()
+    {
+        var shapes = new ResultModel();
+        var operation = new FunctionType([], shapes.Integer);
+        var method = ClrCatchBindingTests.Catch(shapes);
+        var call = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), method),
+            [Call("Compute", operation)], shapes.Result(shapes.Integer, shapes.Text), method, [operation]);
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.EmitExpression(call, new CSharpWriter(), diagnostics);
+
+        Assert.Equal(BackendDiagnostics.UnsupportedExpression.Number, Assert.Single(diagnostics.ToImmutableArray()).Number);
+    }
+
     [Fact]
     public void ExpandedSpreadPreparesItsEffectfulTupleOnce()
     {
@@ -58,10 +111,14 @@ public sealed class ClrCatchEmissionTests
         var source = Call("ReadPack", tuple);
         var function = new FunctionType([shapes.Text, shapes.Text], shapes.Integer);
         var method = ClrCatchBindingTests.Catch(shapes);
+        var result = shapes.Result(shapes.Integer, shapes.Text);
         var call = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), method),
             [Call("PrepareCallable", function), new MemberAccessExpression(Node(), source, "Item1", shapes.Text),
                 new MemberAccessExpression(Node(), source, "Item2", shapes.Text)],
-            shapes.Result(shapes.Integer, shapes.Text), method, null);
+            result, method, null)
+        {
+            CatchAdapter = new ClrCatchAdapter(new ResultTypes(result, shapes.Integer, shapes.Text), Awaits: false),
+        };
         var writer = new CSharpWriter();
         BodyEmitter.EmitExpression(call, writer, new DiagnosticBag());
         Assert.Equal(1, writer.ToString().Split("ReadPack(").Length - 1);
@@ -93,7 +150,10 @@ public sealed class ClrCatchEmissionTests
         var operation = new FunctionType([], task ? taskOf(shapes.Integer) : shapes.Integer);
         var result = shapes.Result(shapes.Integer, shapes.Text);
         var delegateType = new FunctionType([operation], task ? taskOf(result) : result);
-        var reference = new FunctionReferenceExpression(Node(), null, ClrCatchBindingTests.Catch(shapes), delegateType);
+        var reference = new FunctionReferenceExpression(Node(), null, ClrCatchBindingTests.Catch(shapes), delegateType)
+        {
+            CatchAdapter = new ClrCatchAdapter(new ResultTypes(result, shapes.Integer, shapes.Text), task),
+        };
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
         BodyEmitter.EmitExpression(reference, writer, diagnostics);
@@ -104,6 +164,21 @@ public sealed class ClrCatchEmissionTests
         Assert.Equal(1, text.Split("catch (System.Exception ").Length - 1);
         Assert.Contains(".Failure(__", text);
         Assert.Equal(task, text.Contains("await ", StringComparison.Ordinal));
+        Assert.Equal(task, text.Contains(")(async (", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void CatchTakenAsAValueWithoutBoundAdapterReportsAnUnsupportedExpression()
+    {
+        var shapes = new ResultModel();
+        var operation = new FunctionType([], shapes.Integer);
+        var delegateType = new FunctionType([operation], shapes.Result(shapes.Integer, shapes.Text));
+        var reference = new FunctionReferenceExpression(Node(), null, ClrCatchBindingTests.Catch(shapes), delegateType);
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.EmitExpression(reference, new CSharpWriter(), diagnostics);
+
+        Assert.Equal(BackendDiagnostics.UnsupportedExpression.Number, Assert.Single(diagnostics.ToImmutableArray()).Number);
     }
 
     private static InvocationExpression Call(string name, IMistType type)

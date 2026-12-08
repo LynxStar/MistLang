@@ -25,7 +25,6 @@ internal sealed partial class PuritySpecFragments
 
     private readonly HandBuiltModel model = new();
     private readonly ClassType integer;
-    private readonly ClassType text;
     private readonly ClassType boolean;
     private readonly ClassType unit;
     private readonly ClassType host = HandBuiltModel.Class("Host");
@@ -36,7 +35,6 @@ internal sealed partial class PuritySpecFragments
     public PuritySpecFragments()
     {
         integer = Primitive("Int32");
-        text = Primitive("String");
         boolean = Primitive("Boolean");
         unit = Primitive("Void");
         counter = Field(globals, "Counter", integer, isStatic: true);

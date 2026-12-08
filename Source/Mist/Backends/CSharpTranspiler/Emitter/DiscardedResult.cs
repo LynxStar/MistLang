@@ -16,7 +16,7 @@ internal static class DiscardedResult
     {
         return result switch
         {
-            AssignmentExpression or CompoundAssignmentExpression => null,
+            AssignmentExpression or CompoundAssignmentExpression or SwapExpression or ReplaceExpression or SwitchExpression or CoalesceExpression => null,
             InvocationExpression call when OptionalUnion.IsVoid(call.Type) || !IntrinsicCalls.Respells(call.Method) => null,
             _ => "_ = ",
         };

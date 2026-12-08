@@ -120,6 +120,38 @@ public sealed class StatementBinderDecisionTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
+    [Theory]
+    [InlineData("owned", OwnershipKind.Owned)]
+    [InlineData("borrowed", OwnershipKind.Borrowed)]
+    [InlineData("frozen", OwnershipKind.Frozen)]
+    [InlineData("", OwnershipKind.Unrestricted)]
+    public void ALocalDeclaredWithoutAValueHoldsTheTierItsDeclarationWrites(string tier, OwnershipKind expected)
+    {
+        var token = HandBuiltModel.Class("Token");
+        f.Register(token);
+
+        var declaration = Assert.IsType<LocalDeclarationStatement>(Bind(new UninitializedVariableStatementStatementNode
+        {
+            UninitializedVariable = new UninitializedVariableDeclarationNode
+            {
+                OwnershipSpecifier = tier switch
+                {
+                    "owned" => new OwnedSpecifierOwnershipSpecifierNode(),
+                    "borrowed" => new BorrowedSpecifierOwnershipSpecifierNode(),
+                    "frozen" => new FrozenSpecifierOwnershipSpecifierNode(),
+                    _ => null,
+                },
+                Type = new TypeReferenceNode { First = new NamedSingleTypeRefSingleTypeRefNode { Name = BindingFragments.Name("Token") } },
+                Name = BindingFragments.Token("t"),
+            },
+        }));
+
+        Assert.Null(declaration.Initializer);
+        Assert.Equal(expected, declaration.Local.Ownership);
+        Assert.Equal(expected, declaration.Local.WrittenOwnership);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
     private LocalVariable Local(string name, IMistType type, OwnershipKind ownership = OwnershipKind.Unrestricted)
     {
         var local = new LocalVariable(name, type) { Ownership = ownership };

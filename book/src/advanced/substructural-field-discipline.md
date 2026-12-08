@@ -13,27 +13,28 @@ Each discipline makes a specific promise about how many times `Drop()` fires on 
 | `linear` | Exactly once |
 | `affine` | 0 or 1 times |
 | `relevant` | 1 or more times |
-| Unrestricted | 0 to many times |
+| No discipline | 0 to many times |
 
-A field's discipline requires certain guarantees from its container. A `linear` field needs exactly one drop. A `relevant` field needs at least one. An `affine` field needs at most one. An unrestricted field doesn't care.
+A field's discipline requires certain guarantees from its container. A `linear` field needs exactly one drop. A `relevant` field needs at least one. An `affine` field needs at most one. A field with no discipline doesn't care.
+
+A linear or affine container is also an [owned type](./ownership.md#owned-types).
+Its fields hold owned values or values that cannot change. A relevant
+container is an ordinary type and can hold shared references.
 
 ## The Compatibility Matrix
 
-The matrix follows directly from matching container promises against field requirements:
+The matrix follows from matching container promises against field requirements, and from the ownership rule:
 
-| Container ↓ \ Field → | `linear` | `affine` | `relevant` | unrestricted |
-|---|---|---|---|---|
-| **`linear`** | ✓ | ✓ | ✓ | ✓ |
-| **`affine`** | ✗ | ✓ | ✗ | ✓ |
-| **`relevant`** | ✗ | ✗ | ✓ | ✓ |
-| **unrestricted** | ✗ | ✗ | ✗ | ✓ |
+| Container ↓ \ Field → | `linear` | `affine` | `relevant` | owned | unchangeable | ordinary changeable |
+|---|---|---|---|---|---|---|
+| **`linear`** | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ |
+| **`affine`** | ✗ | ✓ | ✗ | ✓ | ✓ | ✗ |
+| **`relevant`** | ✗ | ✗ | ✓ | ✗ | ✓ | ✓ |
+| **`owned` with no drop discipline** | ✗ | ✗ | ✗ | ✓ | ✓ | ✗ |
+| **ordinary with no drop discipline** | ✗ | ✗ | ✗ | ✗ | ✓ | ✓ |
 
-- **Linear containers** can hold anything — exactly-once satisfies all invariants.
-- **Affine containers** may never be dropped (0 drops is valid), so they cannot hold fields that require at least one drop (linear, relevant).
-- **Relevant containers** may be dropped multiple times, so they cannot hold fields that require at most one drop (linear, affine).
-- **Unrestricted containers** make no guarantees at all — only unrestricted fields are safe.
-
-An array is an unrestricted container too, so an array literal or `new T[n]` whose element type is `linear` or `affine` is refused with `MIST0458`.
+A `Task<T>` is relevant, so a relevant type can hold it. An array is
+ordinary and cannot hold owned values, including linear and affine ones.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -48,15 +49,23 @@ An array is an unrestricted container too, so an array literal or `new T[n]` who
 {{#endtab }}
 {{#endtabs }}
 
+`Label` is a `readonly` class, so nothing in it can change once it is built, and the linear container may hold it. `Tally` can change, so it is a shared reference that any number of holders may reach: the relevant container may hold it and the linear one may not. Both locals are released at the end of `Main`, `feed` first:
+
+```text
+Each container holds what its discipline can promise:
+RelevantHolder.Drop()
+Subscription(3).Drop()
+LinearHolder.Drop()
+Resource(1).Drop()
+Token(2).Drop()
+```
+
 ## Drop Guarantee Reasoning
 
-Each rejection in the matrix has a clear justification rooted in what would go wrong at runtime:
-
-**Affine container + linear/relevant field:** An affine value may be forgotten (never dropped). If it holds a linear field, that field's `Drop()` never fires — violating exactly-once. If it holds a relevant field, the at-least-once guarantee is also violated.
-
-**Relevant container + linear/affine field:** A relevant value may be dropped multiple times (it's aliasable). If it holds a linear field, that field's `Drop()` would fire more than once — violating exactly-once. If it holds an affine field, the at-most-once guarantee is violated.
-
-**Unrestricted container + any substructural field:** An unrestricted value has no drop discipline at all. It might never be dropped, or it might be dropped many times. No substructural field can safely live here.
+An affine container may never be dropped, so it cannot hold a field
+that must be dropped. A relevant container may be dropped more than once.
+Its fields must be safe to drop repeatedly. A container with no drop
+discipline gives its fields no cleanup guarantee.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -80,18 +89,14 @@ error MIST0240: Affine type 'MyContainer' cannot contain linear field 'Handle':
 
 ## Generic Substructural Constraints
 
-Without generics, the matrix is straightforward — you can see the field's discipline directly in the type. But what about `linear class Box<T> { T Value; }`? The compiler doesn't know what `T` is at definition time.
+Give a generic field a constraint that fits its container.
+A linear box can use `where T : linear` for a field that needs exactly
+one drop. It can also use `where T : owned` for a field that holds an
+owned type without a linear or affine discipline. A linear box with an
+unconstrained `T` field is refused with `MIST0241`.
 
-The solution is **substructural constraints**: `where T : linear`, `where T : affine`, or `where T : relevant`. These tell the compiler what discipline the type argument must have, allowing it to verify the matrix at the definition site.
-
-Without a constraint, the compiler rejects the field:
-
-```
-error MIST0241: Linear type 'Box<>' contains field 'Value' of unconstrained
-    type parameter 'T'. Add a substructural constraint, such as 'where T : linear'.
-```
-
-With the constraint, the compiler treats `T` as having that discipline for the matrix check:
+Here `LinearBox<FileHandle>` holds a linear handle and `OwnedBox<Gauge>`
+holds an owned gauge. Each constructor takes ownership of its argument.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -110,18 +115,19 @@ Substructural constraints can be combined with other constraints — `where T : 
 
 ## Constraint Satisfaction Subtyping
 
-When instantiating a generic type, the type argument must satisfy the constraint. The satisfaction rules follow the discipline lattice:
+The constraint decides which types you can give the box.
 
-| Type argument discipline | Satisfies `linear`? | Satisfies `affine`? | Satisfies `relevant`? |
-|---|---|---|---|
-| `linear` | ✓ | ✓ | ✓ |
-| `affine` | ✗ | ✓ | ✗ |
-| `relevant` | ✗ | ✗ | ✓ |
-| unrestricted | ✗ | ✗ | ✗ |
+| Type argument | `linear` | `affine` | `relevant` | `owned` |
+|---|---|---|---|---|
+| `linear` | ✓ | ✓ | ✗ | ✗ |
+| `affine` | ✗ | ✓ | ✗ | ✗ |
+| `relevant` | ✗ | ✗ | ✓ | ✗ |
+| Owned with no drop discipline | ✗ | ✗ | ✗ | ✓ |
+| Ordinary with no drop discipline | ✗ | ✗ | ✗ | ✗ |
 
-The key insight: a `linear` type satisfies both `affine` and `relevant` constraints. This is because exactly-once (linear) is a stronger guarantee that implies both at-most-once (affine) and at-least-once (relevant).
+A `linear` type satisfies an `affine` constraint, because exactly-once (linear) is a stronger guarantee that implies at-most-once (affine). Exactly-once implies at-least-once too, yet a `linear` type does not satisfy a `relevant` constraint: a `linear` type is owned, and a type parameter constrained `relevant` is ordinary, so the generic code would treat its values as shared references. That instantiation is refused with `MIST0536`.
 
-This means you can pass a `linear` type to a generic that only requires `affine` or `relevant`:
+So you can pass a `linear` type to a generic that only requires `affine`, while a relevant box takes a relevant type:
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -136,15 +142,6 @@ This means you can pass a `linear` type to a generic that only requires `affine`
 {{#endtab }}
 {{#endtabs }}
 
-An `affine` type only satisfies `affine` (not `linear` or `relevant`). A `relevant` type only satisfies `relevant` (not `linear` or `affine`). An unrestricted type satisfies no substructural constraint at all.
-
-## Summary
-
-The substructural field discipline ensures that composite types remain sound by matching container drop guarantees against field requirements:
-
-1. **Linear containers** are the most permissive — exactly-once covers everything.
-2. **Affine containers** can only hold affine and unrestricted fields — because they might never drop.
-3. **Relevant containers** can only hold relevant and unrestricted fields — because they might drop multiple times.
-4. **Unrestricted containers** can only hold unrestricted fields — they make no promises.
-
-For generics, substructural constraints (`where T : linear/affine/relevant`) let the compiler verify the matrix at definition time rather than waiting for instantiation. The satisfaction lattice ensures linear types can be used anywhere a weaker guarantee is required.
+A value of a type parameter constrained `owned`, `linear` or `affine`
+can move into its container through an `owned` parameter, as the
+constructors in these examples show.

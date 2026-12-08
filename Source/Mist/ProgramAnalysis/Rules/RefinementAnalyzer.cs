@@ -129,6 +129,19 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
                     break;
 
+                case { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression } when !context.HasFailure((Expression)step.Node):
+                    foreach(var (target, value) in Exchanges.Stores(step.Node).Where(store => StorageLocations.NotAssignable(store.Target) is null))
+                    {
+                        Need(state, value, target.Type, value, onConstraint: RefinementFindings.Display(target));
+
+                        if(target is IndexExpression exchanged)
+                        {
+                            NeedIndex(state, exchanged);
+                        }
+                    }
+
+                    break;
+
                 case { Kind: FlowStepKind.Evaluate, Node: ReturnStatement { Value: { } value, TargetType: { } target } }:
                     Need(state, value, target, value);
                     break;
@@ -141,7 +154,8 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     NeedArguments(state, call.Arguments, call.ParameterTypes, call.Parameters, (call.Receiver as MemberAccessExpression)?.Receiver, call.Signature);
                     break;
 
-                case { Kind: FlowStepKind.Evaluate, Node: NewExpression construction }:
+                case { Node: NewExpression construction }
+                    when step.Kind == (construction.Initializer.Count > 0 ? FlowStepKind.Run : FlowStepKind.Evaluate):
                     NeedArguments(state, construction.Arguments, construction.ParameterTypes, construction.Constructor?.ParametersList, callee: construction.Constructor);
                     break;
 
@@ -186,6 +200,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                 var parameter = parameters is not null && slot < parameters.Count ? parameters[slot] : null;
 
                 if(parameter is { Modifier.Direction: ByRefDirection.Out }
+                    || (parameter is not null && SlotBorrowArguments.IsSlotBorrow(parameter))
                     || targets[i] is not { } target
                     || (flattened && arguments[i] is SpreadExpression))
                 {

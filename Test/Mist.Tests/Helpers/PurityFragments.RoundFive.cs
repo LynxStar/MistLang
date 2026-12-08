@@ -1,4 +1,6 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -25,11 +27,9 @@ internal sealed partial class PurityFragments
             "ref-argument-aliasing-a-field-of-a-captured-struct" => CapturedStructAliasedThroughAField(byRefArgument: true),
             "write-through-a-ref-local-into-an-owned-field" => WriteThroughARefIntoAnOwnedSlot(throughCall: false),
             "write-through-a-ref-return-into-an-owned-field" => WriteThroughARefIntoAnOwnedSlot(throughCall: true),
-            "unmarked-write-through-a-ref-local-into-an-owned-field" => WriteThroughARefIntoAnOwnedSlot(throughCall: false, unmarked: true),
+            "unmarked-ref-local-aliasing-an-owned-field" => RefLocalAliasingAnOwnedField(),
             "readonly-base-narrowed-to-a-mutable-subclass" => ReadonlyBaseNarrowedToAMutableSubclass(),
             "with-owned-return-of-this-through-an-unrestricted-alias" => WithOwnedReturnOfThisThroughAnAlias(),
-            "owned-field-read-into-a-local-then-parent-moved" => OwnedFieldReadThenParentMoved(restored: false),
-            "owned-field-read-into-a-local-restored-before-the-move" => OwnedFieldReadThenParentMoved(restored: true),
             "owned-binding-stored-into-a-field-then-moved" => OwnedBindingStoredThenMoved(intoTuple: false),
             "owned-binding-stored-into-a-tuple-then-moved" => OwnedBindingStoredThenMoved(intoTuple: true),
             "owned-return-of-a-fresh-local-kept-by-a-field" => OwnedReturnOfAFreshLocalKeptByAField(),
@@ -61,20 +61,16 @@ internal sealed partial class PurityFragments
 
     private IReadOnlyList<Diagnostic> InsertedClone(CloneShape shape, string into)
     {
-        var copied = HandBuiltModel.Class("Copied");
+        var copied = HandBuiltModel.OwnedClass("Copied");
         var v = Field(copied, "V", integer);
         _ = PureConstructor(copied);
         var clone = new Method("Clone", copied, [], Pure)
         {
             DeclaringType = copied,
-            Body = shape is CloneShape.ReturnsFreshOwned ? Returning(Fresh(copied)) : Returning(new ThisExpression(Node(), copied)),
-            ReturnOwnership = shape is CloneShape.ReturnsThis ? OwnershipKind.Unrestricted : OwnershipKind.Owned,
+            Body = shape is CloneShape.ReturnsFreshOwned ? Returning(Fresh(copied)) : Returning(new ThisExpression(Node(37), copied)),
+            ReturnOwnership = OwnershipKind.Owned,
+            DeclaredThisTier = shape == CloneShape.TakesThisOwned ? ThisTier.Owned : ThisTier.ReadonlyRef,
         };
-
-        if(shape is CloneShape.TakesThisOwned)
-        {
-            clone.DeclaredThisTier = ThisTier.Owned;
-        }
 
         copied.MethodsList.Add(clone);
         var c = new LocalVariable("c", copied) { Ownership = OwnershipKind.Owned };
@@ -84,7 +80,7 @@ internal sealed partial class PurityFragments
             var peek = Method(copied, "Peek", integer, Public with { IsReadonly = true }, HandBuiltModel.Block(
                 new LocalDeclarationStatement(c, new CloneExpression(Node(37), new ThisExpression(Node(), copied))),
                 new ReturnStatement(Access(Ref(c), v), integer)));
-            return Judge(new OwnershipAnalyzer(), peek);
+            return CheckBodies(clone, peek);
         }
 
         var b = Input("b", copied, OwnershipKind.Frozen);
@@ -94,14 +90,23 @@ internal sealed partial class PurityFragments
             var taken = Input("t", copied, OwnershipKind.Owned);
             var take = Method(probe, "Take", integer, PureStatic, Returning(Access(Ref(taken), v)), taken);
             var via = Method(probe, "Via", integer, PureStatic, Returning(Call(take, null, 0, new CloneExpression(Node(37), Ref(b)))), b);
-            return Judge(new OwnershipAnalyzer(), via);
+            return CheckBodies(clone, via);
         }
 
         var bump = Method(probe, "Bump", integer, PureStatic, HandBuiltModel.Block(
             new LocalDeclarationStatement(c, new CloneExpression(Node(37), Ref(b))),
             new ExpressionStatement(Assign(Access(Ref(c), v), Literal(integer, 1L))),
             new ReturnStatement(Access(Ref(c), v), integer)), b);
-        return Judge(new OwnershipAnalyzer(), bump);
+        return CheckBodies(clone, bump);
+    }
+
+    private IReadOnlyList<Diagnostic> CheckBodies(Method clone, Method caller)
+    {
+        return model.Analyze(new OwnershipCheckAnalyzer(),
+        [
+            new SourceRoot(clone.Body!, clone.DeclaringType, MistAssembly.Synthetic, clone),
+            new SourceRoot(caller.Body!, caller.DeclaringType, MistAssembly.Synthetic, caller),
+        ]);
     }
 
     private IReadOnlyList<Diagnostic> CapturedStructAliasedThroughAField(bool byRefArgument)
@@ -129,7 +134,7 @@ internal sealed partial class PurityFragments
         return Judge(new PurityAnalyzer(), main);
     }
 
-    private IReadOnlyList<Diagnostic> WriteThroughARefIntoAnOwnedSlot(bool throughCall, bool unmarked = false)
+    private IReadOnlyList<Diagnostic> WriteThroughARefIntoAnOwnedSlot(bool throughCall)
     {
         var holder = HandBuiltModel.Class("Holder");
         var held = Field(holder, "Held", box, ownership: OwnershipKind.Owned);
@@ -143,11 +148,25 @@ internal sealed partial class PurityFragments
             ? [new ExpressionStatement(Assign(Call(heldRef, Ref(h), 0), Ref(ext, 37)))]
             : [new LocalDeclarationStatement(r, Access(Ref(h), held)), new ExpressionStatement(Assign(Ref(r), Ref(ext, 37)))];
 
-        var hijack = Method(probe, "Hijack", integer, unmarked ? Static : PureStatic, HandBuiltModel.Block([
+        var hijack = Method(probe, "Hijack", integer, PureStatic, HandBuiltModel.Block([
             new LocalDeclarationStatement(h, Fresh(holder)),
             .. write,
             new ReturnStatement(Literal(integer, 0L), integer)]), ext);
-        return unmarked ? Judge(new OwnershipAnalyzer(), hijack) : Judge(new PurityAnalyzer(), hijack);
+        return Judge(new PurityAnalyzer(), hijack);
+    }
+
+    private IReadOnlyList<Diagnostic> RefLocalAliasingAnOwnedField()
+    {
+        var (box, _) = OwnedBox();
+        var holder = HandBuiltModel.OwnedClass("Holder");
+        var held = Field(holder, "Held", box);
+        var h = new LocalVariable("h", holder);
+        var alias = new LocalVariable("r", box) { IsRef = true };
+        var method = Method(probe, "Alias", unit, Static, HandBuiltModel.Block(
+            new LocalDeclarationStatement(h, Fresh(holder)),
+            new LocalDeclarationStatement(alias, Access(Ref(h), held, 37))));
+
+        return Judge(new OwnershipCheckAnalyzer(), method);
     }
 
     private IReadOnlyList<Diagnostic> ReadonlyBaseNarrowedToAMutableSubclass()
@@ -190,35 +209,11 @@ internal sealed partial class PurityFragments
         return Judge(new PurityAnalyzer(), grab);
     }
 
-    private IReadOnlyList<Diagnostic> OwnedFieldReadThenParentMoved(bool restored)
-    {
-        var tally = HandBuiltModel.Class("Tally");
-        var items = Field(tally, "Items", box, ownership: OwnershipKind.Owned);
-        _ = PureConstructor(tally);
-        var moved = Input("t", tally, OwnershipKind.Owned);
-        var addOne = Method(probe, "AddOne", integer, PureStatic, Returning(Literal(integer, 1L)), moved);
-        var t = new LocalVariable("t", tally) { Ownership = OwnershipKind.Owned };
-        var leak = new LocalVariable("leak", box);
-        var statements = new List<Statement>
-        {
-            new LocalDeclarationStatement(t, Fresh(tally)),
-            new LocalDeclarationStatement(leak, Access(Ref(t), items)),
-        };
-
-        if(restored)
-        {
-            statements.Add(new ExpressionStatement(Assign(Access(Ref(t), items), Fresh(box))));
-        }
-
-        statements.Add(new ExpressionStatement(Call(addOne, null, 0, Ref(t, 37))));
-        var main = Method(probe, "Main", unit, Static, HandBuiltModel.Block([.. statements]));
-        return Judge(new OwnershipAnalyzer(), main);
-    }
-
     private IReadOnlyList<Diagnostic> OwnedBindingStoredThenMoved(bool intoTuple)
     {
+        var (box, _) = OwnedBox();
         var shelf = HandBuiltModel.Class("Shelf");
-        var plain = Field(shelf, "Plain", box);
+        var plain = Field(shelf, "Plain", model.Type("Object"));
         _ = PureConstructor(shelf);
         var x = Input("x", box, OwnershipKind.Owned);
         var bump = Method(probe, "Bump", integer, PureStatic, Returning(Literal(integer, 1L)), x);
@@ -228,26 +223,28 @@ internal sealed partial class PurityFragments
         var t = new LocalVariable("t", pair);
 
         Statement stored = intoTuple
-            ? new LocalDeclarationStatement(t, new TupleLiteralExpression(Node(), [Ref(o), Literal(integer, 1L)], [null, null], pair))
-            : new ExpressionStatement(Assign(Access(Ref(sh), plain), Ref(o)));
+            ? new LocalDeclarationStatement(t, new TupleLiteralExpression(Node(), [Ref(o, 37), Literal(integer, 1L)], [null, null], pair))
+            : new ExpressionStatement(Assign(Access(Ref(sh), plain), Ref(o, 37)));
 
         var main = Method(probe, "Main", unit, Static, HandBuiltModel.Block(
             new LocalDeclarationStatement(sh, Fresh(shelf)),
             new LocalDeclarationStatement(o, Fresh(box)),
             stored,
             new ExpressionStatement(Call(bump, null, 0, Ref(o, 37)))));
-        return Judge(new OwnershipAnalyzer(), main);
+        return Judge(new OwnershipCheckAnalyzer(), main);
     }
 
     private IReadOnlyList<Diagnostic> OwnedReturnOfAFreshLocalKeptByAField()
     {
-        var nest = HandBuiltModel.Class("Nest");
+        var (box, _) = OwnedBox();
+        var nest = HandBuiltModel.OwnedClass("Nest");
         var last = Field(nest, "Last", box);
         _ = PureConstructor(nest);
-        var b = new LocalVariable("b", box);
+        var b = new LocalVariable("b", box) { Ownership = OwnershipKind.Owned };
         var make = new Method("Make", box, [], Local)
         {
             DeclaringType = nest,
+            DeclaredThisTier = ThisTier.Borrowed,
             ReturnOwnership = OwnershipKind.Owned,
             Body = HandBuiltModel.Block(
                 new LocalDeclarationStatement(b, Fresh(box)),
@@ -255,7 +252,7 @@ internal sealed partial class PurityFragments
                 new ReturnStatement(Ref(b, 37), box)),
         };
         nest.MethodsList.Add(make);
-        return Judge(new OwnershipAnalyzer(), make);
+        return Judge(new OwnershipCheckAnalyzer(), make);
     }
 
     private IReadOnlyList<Diagnostic> StructRefReturnWritten(bool readonlyMember)
@@ -339,12 +336,12 @@ internal sealed partial class PurityFragments
 
     private IReadOnlyList<Diagnostic> ConstructionHandingOutThis(bool leaks)
     {
-        var leaker = HandBuiltModel.Class("Leaker");
+        var leaker = HandBuiltModel.OwnedClass("Leaker");
         var v = Field(leaker, "V", integer);
-        var keep = Method(probe, "Keep", unit, Static, HandBuiltModel.Block(), Input("l", leaker));
+        var keep = Method(probe, "Keep", unit, Static, HandBuiltModel.Block(), Input("l", leaker, OwnershipKind.Owned));
 
         Statement body = leaks
-            ? new ExpressionStatement(Call(keep, null, 0, new ThisExpression(Node(), leaker)))
+            ? new ExpressionStatement(Call(keep, null, 0, new ThisExpression(Node(37), leaker)))
             : new ExpressionStatement(Assign(new FieldReferenceExpression(Node(), v), Literal(integer, 1L)));
 
         var constructor = new Constructor("Leaker", leaker, [], Public) { DeclaringType = leaker, Body = HandBuiltModel.Block(body) };
@@ -352,6 +349,6 @@ internal sealed partial class PurityFragments
         var x = new LocalVariable("x", leaker) { Ownership = OwnershipKind.Owned };
         var main = Method(probe, "Main", unit, Static, HandBuiltModel.Block(
             new LocalDeclarationStatement(x, new NewExpression(Node(37), leaker, [], constructor, [], []))));
-        return Judge(new OwnershipAnalyzer(), main);
+        return CheckBodies(constructor, main);
     }
 }

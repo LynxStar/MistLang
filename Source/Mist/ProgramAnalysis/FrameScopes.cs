@@ -29,7 +29,7 @@ internal static class FrameScopes
                 => Held(access.Receiver, locals),
             ExtensionPropertyAccessExpression extension => Held(extension.Receiver, locals),
             InvocationExpression call when RefStructs.Is(call.Type)
-                => Narrowest([Held(ThisTiers.ReceiverOf(call), locals), .. Lent(call.Arguments, call.Parameters, locals)]),
+                => Narrowest([Held(Operands.ReceiverOf(call), locals), .. Lent(call.Arguments, call.Parameters, locals)]),
             NewExpression creation when RefStructs.Is(creation.Type)
                 => Narrowest([.. Lent(creation.Arguments, creation.Constructor?.ParametersList, locals),
                     .. creation.Initializer.Select(entry => Held(entry.Value, locals))]),
@@ -40,6 +40,7 @@ internal static class FrameScopes
             SwitchExpression switched => Narrowest([.. switched.Arms.Select(arm => Value(arm.Result, locals))]),
             CoalesceExpression coalesce => Narrowest([Value(coalesce.Left, locals), Value(coalesce.Right, locals)]),
             AssignmentExpression { IsCoalescing: false } assignment => Value(assignment.Value, locals),
+            ReplaceExpression replace => Value(replace.Slot, locals),
             _ => null,
         };
     }
@@ -51,16 +52,16 @@ internal static class FrameScopes
             LocalReferenceExpression { Local: { Parameter: { } parameter } local } => parameter.Modifier.IsRef ? null : $"parameter '{local.Name}'",
             LocalReferenceExpression { Local: { IsRef: true } local } => locals.TryGetValue(local, out var frame) ? frame.Referent : null,
             LocalReferenceExpression { Local: var local } => $"local '{local.Name}'",
-            ThisExpression self => ThisTiers.IsValue(self.Type) ? Receiver(self.Type) : "'this'",
-            FieldReferenceExpression { Field: { Modifiers.IsStatic: false, DeclaringType: { } owner } } when ThisTiers.IsValue(owner) => Receiver(owner),
-            BackingFieldReferenceExpression { Property: { Modifiers.IsStatic: false, DeclaringType: { } owner } } when ThisTiers.IsValue(owner) => Receiver(owner),
+            ThisExpression self => OwnedTypes.IsValue(self.Type) ? Receiver(self.Type) : "'this'",
+            FieldReferenceExpression { Field: { Modifiers.IsStatic: false, DeclaringType: { } owner } } when OwnedTypes.IsValue(owner) => Receiver(owner),
+            BackingFieldReferenceExpression { Property: { Modifiers.IsStatic: false, DeclaringType: { } owner } } when OwnedTypes.IsValue(owner) => Receiver(owner),
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } } access
-                when ThisTiers.IsValue(Requirement.Unrefined(access.Receiver.Type)) => Referent(access.Receiver, locals),
+                when OwnedTypes.IsValueHolder(access.Receiver.Type) => Referent(access.Receiver, locals),
             IndexExpression index when IsSpan(index.Receiver.Type) => Value(index.Receiver, locals),
             IndexExpression { Indexer: { Modifiers.IsRef: true } indexer } index
                 => Narrowest([Held(index.Receiver, locals), .. Lent([index.Index], indexer.ParametersList, locals)]),
             InvocationExpression { Signature.Modifiers.IsRef: true } call
-                => Narrowest([Held(ThisTiers.ReceiverOf(call), locals), .. Lent(call.Arguments, call.Parameters, locals)]),
+                => Narrowest([Held(Operands.ReceiverOf(call), locals), .. Lent(call.Arguments, call.Parameters, locals)]),
             MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: true } } access => Held(access.Receiver, locals),
             ImplicitConversionExpression { Operator: null } conversion => Referent(conversion.Operand, locals),
             _ => null,

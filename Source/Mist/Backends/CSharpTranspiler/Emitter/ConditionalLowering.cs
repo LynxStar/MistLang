@@ -17,15 +17,17 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class ConditionalLowering
 {
-    public static string? Emit(Expression expression, bool valued, CSharpWriter writer, DiagnosticBag diagnostics)
+    public static string? Emit(Expression expression, bool valued, CSharpWriter writer, DiagnosticBag diagnostics, bool location, bool readOnly)
     {
         return expression switch
         {
             BinaryExpression chain => EmitLogical(chain, valued, writer, diagnostics),
-            CoalesceExpression coalesce => EmitCoalesce(coalesce, writer, diagnostics),
+            CoalesceExpression coalesce => location
+                ? EmitCoalescedLocation(coalesce, writer, diagnostics, readOnly)
+                : EmitCoalesce(coalesce, valued, writer, diagnostics),
             AssignmentExpression assignment => EmitCoalescingAssignment(assignment, valued, writer, diagnostics),
             InvocationExpression call => EmitConditionalCall(call, valued, writer, diagnostics),
-            SwitchExpression switchExpression => EmitSwitch(switchExpression, valued, writer, diagnostics),
+            SwitchExpression switchExpression => EmitSwitch(switchExpression, valued, writer, diagnostics, location, readOnly),
             _ => throw new InvalidOperationException($"ICE: no lowering for a conditional {expression.GetType().Name}."),
         };
     }
@@ -51,8 +53,19 @@ internal static class ConditionalLowering
         return result;
     }
 
-    private static string EmitCoalesce(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static string? EmitCoalesce(CoalesceExpression coalesce, bool valued, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(!valued)
+        {
+            writer.WriteLine($"if ({BodyEmitter.RenderAt(coalesce.Left, BodyEmitter.RelationalPrecedence, diagnostics)} is null)");
+            using(writer.Block())
+            {
+                BodyEmitter.EmitSequenced(coalesce.Right, Discarding(coalesce.Right), writer, diagnostics);
+            }
+
+            return null;
+        }
+
         var result = BodyEmitter.TemporaryName();
         var present = BodyEmitter.TemporaryName();
 
@@ -69,6 +82,29 @@ internal static class ConditionalLowering
         using(writer.Block())
         {
             BodyEmitter.EmitSequenced(coalesce.Right, Assigning(result), writer, diagnostics, slot: coalesce.Type);
+        }
+
+        return result;
+    }
+
+    private static string EmitCoalescedLocation(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly)
+    {
+        var result = DeclareLocation(coalesce, writer, readOnly);
+        writer.Write("if (");
+        var present = BodyEmitter.EmitPresentLocation(coalesce, writer, diagnostics, readOnly);
+        writer.Append(")");
+        writer.AppendLine();
+
+        using(writer.Block())
+        {
+            writer.WriteLine($"{result} = ref {present};");
+        }
+
+        writer.WriteLine("else");
+
+        using(writer.Block())
+        {
+            BodyEmitter.EmitSequencedLocation(coalesce.Right, $"{result} = ref ", writer, diagnostics, readOnly);
         }
 
         return result;
@@ -114,14 +150,25 @@ internal static class ConditionalLowering
     }
 
     private static string? EmitSwitch(
-        SwitchExpression switchExpression, bool valued, CSharpWriter writer, DiagnosticBag diagnostics)
+        SwitchExpression switchExpression, bool valued, CSharpWriter writer, DiagnosticBag diagnostics, bool location, bool readOnly)
     {
-        var result = valued ? BodyEmitter.TemporaryName() : null;
         var narrowed = BodyEmitter.NarrowedUnion(switchExpression);
+        string? result = null;
 
-        if(result is not null)
+        if(location)
         {
+            result = DeclareLocation(switchExpression, writer, readOnly);
+        }
+        else if(valued)
+        {
+            result = BodyEmitter.TemporaryName();
             writer.WriteLine($"{TypeNameEmitter.EmitInferable(switchExpression.Type)} {result};");
+        }
+
+        if(BodyEmitter.SwitchOwns(switchExpression))
+        {
+            BodyEmitter.EmitOwningSwitch(switchExpression, emitResult, writer, diagnostics);
+            return result;
         }
 
         writer.Write("switch (");
@@ -140,7 +187,7 @@ internal static class ConditionalLowering
 
                 using(writer.Block())
                 {
-                    BodyEmitter.EmitSequenced(arm.Result, Assigning(result) ?? Discarding(arm.Result), writer, diagnostics, slot: switchExpression.Type);
+                    emitResult(arm);
                     writer.WriteLine("break;");
                 }
             }
@@ -152,6 +199,26 @@ internal static class ConditionalLowering
         }
 
         return result;
+
+        void emitResult(SwitchArm arm)
+        {
+            if(location)
+            {
+                BodyEmitter.EmitSequencedLocation(arm.Result, $"{result} = ref ", writer, diagnostics, readOnly);
+            }
+            else
+            {
+                BodyEmitter.EmitSequenced(arm.Result, Assigning(result) ?? Discarding(arm.Result), writer, diagnostics, slot: switchExpression.Type);
+            }
+        }
+    }
+
+    private static string DeclareLocation(Expression expression, CSharpWriter writer, bool readOnly)
+    {
+        var result = BodyEmitter.TemporaryName();
+        var type = TypeNameEmitter.EmitInferable(expression.Type);
+        writer.WriteLine($"scoped {RefKeywords.For(true, readOnly)}{type} {result} = ref System.Runtime.CompilerServices.Unsafe.NullRef<{type}>();");
+        return result;
     }
 
     private static string? Assigning(string? target)
@@ -161,6 +228,9 @@ internal static class ConditionalLowering
 
     private static string? Discarding(Expression result)
     {
-        return result is InvocationExpression or AssignmentExpression or CompoundAssignmentExpression ? null : "_ = ";
+        return LifetimeLowering.Active.EndsAtStatement(result)
+            || result is InvocationExpression or AssignmentExpression or CompoundAssignmentExpression or SwapExpression or ReplaceExpression
+                or SwitchExpression or CoalesceExpression
+                ? null : "_ = ";
     }
 }

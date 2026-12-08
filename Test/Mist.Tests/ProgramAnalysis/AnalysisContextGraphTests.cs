@@ -1,6 +1,6 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
@@ -70,7 +70,9 @@ public sealed class AnalysisContextGraphTests
         {
             Assert.Equal(LifetimeRelease.AtExit, LocalLifetimes.Plan(body).ReleaseOf(source));
             Assert.Equal([body], built);
-            _ = LocalOwnership.For(body);
+            var ownership = f.Model.Context(new OwnershipCheckAnalyzer(), new DiagnosticBag(), body);
+            var results = OwnershipResults.Of(ownership);
+            Assert.Equal(Holder.Owner, results.TierOf(source));
             _ = new LiftedReturns().Of(method);
             Assert.Equal([body, lifted], built);
 
@@ -107,6 +109,23 @@ public sealed class AnalysisContextGraphTests
 
             Assert.Same(analysed, FlowGraphs.Shared.GraphOf(body));
         }
+    }
+
+    [Fact]
+    public void AnEnteredCompileResolvesASourceBodyToItsMember()
+    {
+        var model = new HandBuiltModel();
+        var assembly = model.Model.AddSelfAssembly("Probe", isLibrary: false);
+        var body = HandBuiltModel.Block();
+        var method = new Method("Main", model.Type("Void"), [], default) { Body = body };
+        assembly.CompilationUnits.Add(new CompilationUnit { SourcePath = "probe.mist", HasTopLevelStatements = true, TopLevelMethod = method });
+        var loose = new FlowGraphs();
+
+        using var scope = FlowGraphs.Enter(model.Model);
+
+        Assert.Same(method, FlowGraphs.Shared.MemberOf(body));
+        Assert.Null(FlowGraphs.Shared.MemberOf(HandBuiltModel.Block()));
+        Assert.Null(loose.MemberOf(body));
     }
 
     [Fact]

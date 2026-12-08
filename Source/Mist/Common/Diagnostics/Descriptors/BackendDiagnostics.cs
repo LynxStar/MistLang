@@ -263,12 +263,12 @@ public static class BackendDiagnostics
     public static readonly MistDiagnostic UnboundedSpecialization = new(
         DiagnosticNumber.Mint("MIST0027"),
         Title: "Unbounded union specialization",
-        Template: "'{declaration}' writes a union over its own type parameters, so it is emitted once per instantiation, and its instantiations keep producing new ones past {limit}: an instantiation that needs a larger one of itself never finishes.",
-        Description: "A declaration whose union ranges over its own type parameters is specialized per instantiation, and each instantiation demanded a larger instantiation of itself, so the chain never closes and the emitter stopped at its ceiling. Restructure the type so the union does not grow with each instantiation, for example by introducing a non-generic base case; the limit is the backend's, not the language's.",
+        Template: "The use '{use}' reaches an endlessly growing family of instantiations of '{declaration}'. The C# backend emits a union once per instantiation and this family has no end.",
+        Description: "A specialization cycle nests a type argument inside a larger type at the same parameter position, producing an endless family of union instantiations. The C# backend emits unions per instantiation and cannot list that family. Break the cycle of growing type arguments; the limit is the backend's, not the language's.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("declaration", SlotKind.Symbol), new Slot("limit", SlotKind.Quantity)]);
+        Slots: [new Slot("declaration", SlotKind.Symbol), new Slot("use", SlotKind.Name)]);
 
     public static readonly MistDiagnostic DelegateCeilingExceeded = new(
         DiagnosticNumber.Mint("MIST0028"),
@@ -279,6 +279,36 @@ public static class BackendDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("subject", SlotKind.Symbol), new Slot("inputs", SlotKind.Quantity), new Slot("limit", SlotKind.Quantity)]);
+
+    public static readonly MistDiagnostic UnsharedDrop = new(
+        DiagnosticNumber.Mint("MIST0572"),
+        Title: "Drop shape differs from its base's",
+        Template: "'{type}' has a Drop of its own while it derives from '{base}', which drops too, and one of the two returns a value. A value held as '{base}' must run the Drop of its runtime type, and the C# backend dispatches a Drop on the receiver only when every Drop of a class hierarchy has one shape.",
+        Description: "Dropping a class value releases every droppable field of its runtime type, whatever the static type of the slot holding it, so the C# backend emits the Drops of a class hierarchy as one virtual member that each subclass overrides and ends with its base's. A Drop that returns a value (one that hands back what it held) cannot share a signature with a Drop that returns nothing, so a hierarchy mixing the two cannot be dispatched. Make every Drop of the hierarchy return nothing, or keep the value-returning Drop in a class no other dropping class derives from or is derived from. The limit is this backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type), new Slot("base", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic LentLocationInAsync = new(
+        DiagnosticNumber.Mint("MIST0581"),
+        Title: "Location lent in async code",
+        Template: "Cannot lend '{subject}' by location here: {reason}. The C# backend cannot hold a storage location across an await.",
+        Description: "A struct lease local read across an await can directly name a non-stack-only value local with its own storage without holding a C# reference. Other lender locations (including leases, fields, elements, parameters, ref aliases and computed selections) are not supported across an await. A read in a suspending expression, in a loop that awaits, or in a nested callable or async lift can still be refused. End the local's scope before the await or declare the lease after the await. The limit is this backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("subject", SlotKind.Name), new Slot("reason", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic AsyncLenderUnavailable = new(
+        DiagnosticNumber.Mint("MIST0626"),
+        Title: "Location unavailable to an async member",
+        Template: "The C# backend cannot lend this location to '{member}' because {reason}.",
+        Description: "An async member can borrow a linear or affine struct held by an owning local or already received through an async borrowed parameter. The C# backend cannot carry a stack-only value, an implicit struct receiver, or another kind of lender into the task. An abstract member and its implementation must also agree on how the location is passed. Lend from an owning local introduced by a standalone declaration or from the member's own async borrowed parameter, move the value into such an owning local first, or make the member synchronous. The limit is this backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("member", SlotKind.Name), new Slot("reason", SlotKind.Enum)]);
 
     public static readonly MistDiagnostic EmissionFallback = new(
         DiagnosticNumber.Mint("MIST0424"),

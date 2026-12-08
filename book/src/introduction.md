@@ -36,7 +36,12 @@ Desk closed with 2 reservations
 
 The [newtype](type-system/newtypes.md) keeps user IDs distinct from ordinary integers, while the [generic alias](type-system/type-aliases.md) fixes the request dictionary's key and leaves its value type open. Numeric [refinements](type-system/refinement-types.md) bound the venue to rows A–Z and seats 1–9; the [dependent type](type-system/dependent-types.md) carries the chosen dimensions. The `is` pattern checks each incoming string against the nested regex refinement before it reaches `Reserve`.
 
-[Structured context](advanced/structured-context.md) supplies the event name. The [linear discipline](advanced/drop-semantics.md#linear-types) calls `Drop()` exactly once when the desk leaves scope, reporting its final state.
+[Structured context](advanced/structured-context.md) supplies the event name.
+The [linear discipline](advanced/drop-semantics.md#linear-types) calls
+`Drop()` once when the desk leaves scope. It prints the final count.
+A linear type is also an [owned type](advanced/ownership.md#owned-types).
+The desk stores its bookings in a string of the seats taken and an integer
+count. Updating a booking replaces those values.
 
 ### Build and Check Seat Labels
 

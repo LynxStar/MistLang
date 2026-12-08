@@ -76,6 +76,7 @@ internal static partial class BodyEmitter
                 writer.Append(RespelledGroups.Lambda(
                     group,
                     group.Receiver is { } receiver && !group.Method.Modifiers.IsStatic ? Render(receiver, diagnostics) : null,
+                    diagnostics,
                     UnitResultSlots.Function(function)));
                 return true;
 

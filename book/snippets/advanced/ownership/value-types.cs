@@ -55,7 +55,7 @@ public class ValueTypeDemo
         System.Console.WriteLine($"owned vec={v.Describe()}");
     }
 
-    public static void Run()
+    public static void Main()
     {
         Snippet.Vec2 v = new Snippet.Vec2(3, 4);
         AcceptReadonly(in v);

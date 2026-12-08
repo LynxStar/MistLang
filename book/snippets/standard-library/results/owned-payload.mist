@@ -1,0 +1,32 @@
+using Standard;
+
+namespace Snippet;
+
+public linear class Ticket
+{
+    public int Seat;
+    public Ticket(int seat) { this.Seat = seat; }
+    public void Drop() { Console.WriteLine($"released seat {this.Seat}"); }
+}
+
+public class Program
+{
+    public static owned Ticket | string Reserve(int seat)
+    {
+        if (seat < 1)
+        {
+            return "no such seat";
+        }
+
+        return new Ticket(seat);
+    }
+
+    public static void Main()
+    {
+        owned var reservation = Reserve(12);
+        if (reservation is owned Ticket ticket)
+        {
+            Console.WriteLine($"reserved seat {ticket.Seat}");
+        }
+    }
+}

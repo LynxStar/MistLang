@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -37,7 +36,7 @@ internal sealed partial class ContextCalls
             switch(node)
             {
                 case WithBlockStatement scope:
-                    if(!LifetimeOwners.IsView(scope.Value))
+                    if(!tiers.IsView(scope))
                     {
                         Drop(scope.Value, frame);
                     }
@@ -85,6 +84,15 @@ internal sealed partial class ContextCalls
                     if(compound.Operator is { } compoundOperator)
                     {
                         Record(compound.Node, compound, compoundOperator, ContextBinding.TypesOf(compoundOperator, type => compound.OperatorClosing.Apply(type, interner: null)), frame);
+                    }
+
+                    break;
+
+                case SwapExpression or ReplaceExpression:
+                    foreach(var exchanged in Exchanges.Written(node))
+                    {
+                        _ = written.Add(exchanged);
+                        _ = readBack.Add(exchanged);
                     }
 
                     break;
@@ -268,8 +276,19 @@ internal sealed partial class ContextCalls
         }
     }
 
-    private static IEnumerable<(AbstractType Abstract, PropertyAccessor Slot, PropertyAccessor Answering)> AccessorAnswers(
+    public static IEnumerable<(AbstractType Abstract, PropertyAccessor Slot, PropertyAccessor Answering)> AccessorAnswers(
         ConcreteType concrete, TypeInterner interner)
+    {
+        foreach(var (abstractType, slot, member) in PropertyAnswers(concrete, interner))
+        {
+            foreach(var (answered, answering) in Paired(slot.Getter, slot.Setter, member.Getter, member.Setter))
+            {
+                yield return (abstractType, answered, answering);
+            }
+        }
+    }
+
+    public static IEnumerable<(AbstractType Abstract, SlotMember Slot, SlotMember Member)> PropertyAnswers(ConcreteType concrete, TypeInterner interner)
     {
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
 
@@ -279,10 +298,7 @@ internal sealed partial class ContextCalls
             {
                 if(ConformanceAnswers.Property(slot, substitution, fillers, mappings, interner)?.Member is { } property)
                 {
-                    foreach(var (answered, answering) in Paired(slot.Getter, slot.Setter, property.Getter, property.Setter))
-                    {
-                        yield return (abstractType, answered, answering);
-                    }
+                    yield return (abstractType, new SlotMember(slot), new SlotMember(property));
                 }
             }
 
@@ -290,10 +306,7 @@ internal sealed partial class ContextCalls
             {
                 if(ConformanceAnswers.Indexer(slot, substitution, fillers, interner) is { } indexer)
                 {
-                    foreach(var (answered, answering) in Paired(slot.Getter, slot.Setter, indexer.Getter, indexer.Setter))
-                    {
-                        yield return (abstractType, answered, answering);
-                    }
+                    yield return (abstractType, new SlotMember(slot), new SlotMember(indexer));
                 }
             }
         }

@@ -27,6 +27,8 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// </summary>
 internal static class MethodGroupConversion
 {
+    private sealed record Match(Method Method, TypeSubstitution Substitution, IMistType ReturnType, ClrCatchAdapter? Adapter);
+
     /// <summary>
     /// A group in a slot expecting a function type resolves to the one overload whose signature IS that
     /// type, selected by the TARGET rather than by arguments since there are none.
@@ -61,16 +63,17 @@ internal static class MethodGroupConversion
 
         var preferred = Preferred(group, target.ParameterTypes, target.ReturnType, interner, constructTask);
 
-        if(preferred is not [var (match, substitution)])
+        if(preferred is not [var match])
         {
             ambiguous = preferred.Count > 1;
             return null;
         }
 
-        return new FunctionReferenceExpression(group.Node, group.Receiver, match, target)
+        return new FunctionReferenceExpression(group.Node, group.Receiver, match.Method, target)
         {
-            TypeArguments = match.TypeParametersList.ConvertAll(parameter => substitution.Apply(parameter, interner)),
-            ContextTypes = ContextBinding.TypesOf(match, type => substitution.Apply(type, interner)),
+            CatchAdapter = match.Adapter,
+            TypeArguments = match.Method.TypeParametersList.ConvertAll(parameter => match.Substitution.Apply(parameter, interner)),
+            ContextTypes = ContextBinding.TypesOf(match.Method, type => match.Substitution.Apply(type, interner)),
         };
     }
 
@@ -78,24 +81,17 @@ internal static class MethodGroupConversion
     /// What the one overload taking exactly these parameter types returns, for a call that learns its own
     /// type arguments from a group's result, or null where no overload or several do. The same choice
     /// <see cref="Convert"/> makes, with the result left for the overload to say -- a Catch group's
-    /// task-adapted return (<see cref="SignatureIs"/>), so an outer generic method learns the shape its
+    /// task-adapted return (<see cref="ClrCatch.Adapt"/>), so an outer generic method learns the shape its
     /// reference produces rather than the declared one.
     /// </summary>
     internal static IMistType? ResultType(
         MethodGroupExpression group, IReadOnlyList<IMistType> parameterTypes, TypeInterner interner,
         Func<IMistType, IMistType>? constructTask = null)
     {
-        if(Preferred(group, parameterTypes, returnType: null, interner, constructTask) is not [var (match, substitution)])
-        {
-            return null;
-        }
-
-        var declaredReturn = substitution.Apply(match.ReturnType, interner);
-
-        return constructTask is null ? declaredReturn : ClrCatch.Adapt(match, declaredReturn, constructTask, interner);
+        return Preferred(group, parameterTypes, returnType: null, interner, constructTask) is [var match] ? match.ReturnType : null;
     }
 
-    private static List<(Method Method, TypeSubstitution Substitution)> Preferred(
+    private static List<Match> Preferred(
         MethodGroupExpression group, IReadOnlyList<IMistType> parameterTypes, IMistType? returnType, TypeInterner interner,
         Func<IMistType, IMistType>? constructTask)
     {
@@ -105,16 +101,16 @@ internal static class MethodGroupConversion
         }
 
         var closed = group.Candidates
-            .Select(candidate => (Candidate: candidate, Substitution: Closing(candidate, group.StatedTypeArguments, parameterTypes, returnType, substitutionOf(candidate), interner, constructTask)))
-            .Where(candidate => candidate.Substitution is not null)
-            .ToDictionary(candidate => candidate.Candidate, candidate => candidate.Substitution!);
+            .Select(candidate => Closing(candidate, group.StatedTypeArguments, parameterTypes, returnType, substitutionOf(candidate), interner, constructTask))
+            .OfType<Match>()
+            .ToDictionary(match => match.Method);
 
         var matches = OverloadResolution.WithoutHidden([.. closed.Keys], substitutionOf, interner);
 
         return matches
             .Where(candidate => !matches.Exists(other => !ReferenceEquals(other, candidate)
                 && OverloadResolution.MoreSpecificSignature(other, candidate, parameterTypes.Count)))
-            .Select(candidate => (candidate, closed[candidate]))
+            .Select(candidate => closed[candidate])
             .ToList();
     }
 
@@ -123,14 +119,17 @@ internal static class MethodGroupConversion
     {
         var converted = Convert(group, targetType, context.ProgramModel.TypeInterner, out ambiguous, context.Resolver.ConstructTask);
 
-        if(converted is FunctionReferenceExpression { TypeArguments.Count: > 0 } reference)
+        if(converted is FunctionReferenceExpression reference)
         {
             var closing = Receiver(group, reference.Method, context.ProgramModel.TypeInterner)
                 .Extend(TypeSubstitution.ForMethod(reference.Method, reference.TypeArguments));
 
-            context.ProgramModel.ConstructorConstraintClosures.RecordMethod(reference.Method, reference.TypeArguments, closing, group.Node, boundIn);
-            context.ProgramModel.VariadicUses.Record(reference.Method, reference.TypeArguments);
-            context.ProgramModel.GenericCalls.Record(reference.Method, reference.TypeArguments);
+            context.ProgramModel.ConstructorConstraintClosures.RecordMethod(reference.Method, reference.TypeArguments, closing, group.Node, boundIn, reference.CatchAdapter?.AdaptedStorage);
+            if(reference.TypeArguments.Count > 0)
+            {
+                context.ProgramModel.VariadicUses.Record(reference.Method, reference.TypeArguments);
+                context.ProgramModel.GenericCalls.Record(reference.Method, reference.TypeArguments);
+            }
         }
 
         return converted;
@@ -192,7 +191,7 @@ internal static class MethodGroupConversion
         return new ErrorExpression(group.Node);
     }
 
-    private static TypeSubstitution? Closing(
+    private static Match? Closing(
         Method candidate,
         IReadOnlyList<IMistType>? stated,
         IReadOnlyList<IMistType> parameterTypes,
@@ -216,16 +215,23 @@ internal static class MethodGroupConversion
             substitution = substitution.Extend(TypeSubstitution.ForMethod(candidate, closing));
         }
 
-        return SignatureIs(candidate, parameterTypes, returnType, substitution, interner, constructTask) ? substitution : null;
+        if(!ParametersMatch(candidate, parameterTypes, substitution, interner))
+        {
+            return null;
+        }
+
+        // A Catch group named as a value is held to the same task-adapted return the direct call produces
+        // (exceptions Requirement 5.13): its reference carries Task<Result<T, E>>, not the declared
+        // Result<Task<T>, E>, so completion is intercepted rather than left as a success payload.
+        var (effectiveReturn, adapter) = ClrCatch.Adapt(candidate, substitution.Apply(candidate.ReturnType, interner), constructTask, interner);
+
+        return returnType is null || IsTheSame(effectiveReturn, returnType)
+            ? new Match(candidate, substitution, effectiveReturn, adapter)
+            : null;
     }
 
-    private static bool SignatureIs(
-        Method candidate,
-        IReadOnlyList<IMistType> parameterTypes,
-        IMistType? returnType,
-        TypeSubstitution substitution,
-        TypeInterner interner,
-        Func<IMistType, IMistType>? constructTask)
+    private static bool ParametersMatch(
+        Method candidate, IReadOnlyList<IMistType> parameterTypes, TypeSubstitution substitution, TypeInterner interner)
     {
         var parameters = ValuePack.Expand(candidate.ParametersList, substitution, interner);
         if(candidate.Modifiers.IsRef || parameters.Count != parameterTypes.Count || parameters.Any(parameter => parameter.Modifier.IsRef))
@@ -241,13 +247,7 @@ internal static class MethodGroupConversion
             }
         }
 
-        // A Catch group named as a value is held to the same task-adapted return the direct call produces
-        // (exceptions Requirement 5.13): its reference carries Task<Result<T, E>>, not the declared
-        // Result<Task<T>, E>, so completion is intercepted rather than left as a success payload.
-        var declaredReturn = substitution.Apply(candidate.ReturnType, interner);
-        var effectiveReturn = constructTask is null ? declaredReturn : ClrCatch.Adapt(candidate, declaredReturn, constructTask, interner);
-
-        return returnType is null || IsTheSame(effectiveReturn, returnType);
+        return true;
     }
 
     private static bool IsTheSame(IMistType declared, IMistType expected)

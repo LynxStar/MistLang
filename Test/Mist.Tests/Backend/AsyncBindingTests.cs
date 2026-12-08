@@ -141,6 +141,20 @@ public sealed class AsyncBindingTests
         Assert.Equal("Standard.Task<>", DefinitionOf(suppressed.Type));
     }
 
+    [Theory]
+    [Trait("Tier", "3")]
+    [InlineData("var x = Helpers.ComputeAsync();", true, true)]
+    [InlineData("var x = await Helpers.ComputeAsync();", false, false)]
+    [InlineData("func<Task<int>> f = async () => await Helpers.ComputeAsync();", false, true)]
+    [InlineData("var b = async { return await Helpers.ComputeAsync(); };", false, true)]
+    public void ACallRecordsWhetherItIsBoundInAnAsyncContext(string statement, bool isAsync, bool inAsync)
+    {
+        var call = Mist.ProgramAnalysis.BodyWalker.DescendantsAndSelf(InitializerIn(statement, isAsync)).OfType<InvocationExpression>()
+            .Single(invocation => invocation.Method?.Name == "ComputeAsync");
+
+        Assert.Equal(inAsync, call.InAsyncContext);
+    }
+
     private static string ReturnDefinitionOf(string methodName)
     {
         return DefinitionOf(MethodNamed(methodName).ReturnType);

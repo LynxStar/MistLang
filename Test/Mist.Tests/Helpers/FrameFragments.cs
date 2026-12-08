@@ -13,7 +13,7 @@ internal sealed class FrameFragments
 {
     public FrameFragments()
     {
-        Span = Model.Interner.GetOrCreateConstructedType(SpanDefinition, [Integer]);
+        Span = new ConstructedType(SpanDefinition, [Integer]);
         Data = new Field("Data", Span, OwnershipKind.Unrestricted, default) { DeclaringType = Holder };
         Holder.FieldsList.Add(Data);
         Construct = new Constructor("Holder", Holder, [new Parameter("data", Span)], default) { DeclaringType = Holder };

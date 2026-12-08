@@ -135,13 +135,19 @@ internal static class ModifierBuilder
             return modifiers;
         }
 
+        if(type is ClassType && node is MethodDeclarationNode && modifiers.IsRef
+            && Wrote<ReadonlyModifierModifierNode>(node.Modifiers))
+        {
+            modifiers = modifiers with { IsReadonly = false, ReturnsReadonlyRef = true };
+        }
+
         if(type.Modifiers.IsPure && node is not FieldDeclarationNode)
         {
             if(modifiers.IsLocal && !modifiers.IsPure)
             {
                 diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PureAndLocal, node, null);
             }
-            else if(!modifiers.IsPure && Wrote<ReadonlyModifierModifierNode>(node.Modifiers))
+            else if(!modifiers.IsPure && !modifiers.ReturnsReadonlyRef && Wrote<ReadonlyModifierModifierNode>(node.Modifiers))
             {
                 diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ReadonlyImpliedByPure, node, null);
             }

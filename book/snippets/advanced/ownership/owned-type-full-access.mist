@@ -2,9 +2,6 @@ using Standard;
 
 namespace Snippet;
 
-// An `owned` type opts into the cooperation contract the compiler verifies.
-// In return, all of its methods — readonly and mutable — are callable on an
-// owned binding.
 public owned class Accumulator
 {
     int Total;
@@ -14,7 +11,6 @@ public owned class Accumulator
         this.Total = seed;
     }
 
-    // A mutable method. Available on an owned binding because the type is owned.
     public void Add(int amount)
     {
         this.Total = Total + amount;
@@ -28,11 +24,10 @@ public owned class Accumulator
 
 public class OwnedTypeFullAccessDemo
 {
-    public static void Run()
+    public static void Main()
     {
         owned Accumulator a = new Accumulator(100);
 
-        // Full mutable surface is available on an owned type.
         a.Add(5);
         a.Add(20);
 

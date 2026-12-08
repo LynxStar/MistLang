@@ -49,7 +49,7 @@ internal sealed partial class EscapeAnalyzer
         switch(step.Node)
         {
             case ReturnStatement { IsRef: true, Value: { } value }
-                when StorageLocations.NotALocation(value) is null && PositionDecision.ReadonlyReference(value) is null
+                when StorageLocations.NotALocation(value) is null
                     && FrameScopes.Referent(value, state) is { } origin:
                 context.Report(ProgramAnalysisDiagnostics.RefReturnEscapes, value.Node, [value], new NameValue(Describe(value)), new NameValue(origin));
                 break;
@@ -70,8 +70,21 @@ internal sealed partial class EscapeAnalyzer
                 JudgeFrameStep(context, lattice, graph, state, step with { Node = CompoundAssignments.LongForm(compound) });
                 break;
 
+            case SwapExpression or ReplaceExpression:
+                foreach(var (target, value) in Exchanges.Stores(step.Node))
+                {
+                    if(RefStructs.Is(target.Type) && FrameScopes.Value(value, state) is { } origin && FrameScopes.Destination(target, state) is { } destination)
+                    {
+                        context.Report(
+                            ProgramAnalysisDiagnostics.StackSpanStored, value.Node, [value],
+                            DiagnosticSnapshot.Type(value.Type), new NameValue(origin), new NameValue(destination.Where), new NameValue(destination.Why));
+                    }
+                }
+
+                break;
+
             case InvocationExpression call:
-                JudgeLent(context, call.Signature, ThisTiers.ReceiverOf(call), call.Arguments, call.Parameters, state);
+                JudgeLent(context, call.Signature, Operands.ReceiverOf(call), call.Arguments, call.Parameters, state);
                 break;
 
             case NewExpression creation:

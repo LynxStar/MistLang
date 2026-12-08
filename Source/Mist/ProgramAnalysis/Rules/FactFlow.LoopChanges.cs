@@ -1,6 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -9,7 +8,7 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class FactFlow
 {
-    private sealed class LoopChanges(IReadOnlyList<Expression> nodes)
+    private sealed class LoopChanges(IReadOnlyList<object> nodes)
     {
         public static Dictionary<FlowBlock, LoopChanges> Of(FlowGraph? graph)
         {
@@ -48,7 +47,10 @@ internal sealed partial class FactFlow
                 }
 
                 var nodes = graph.Blocks.Where(region.Contains).SelectMany(block => block.Steps)
-                    .Where(step => step.Kind == FlowStepKind.Evaluate).Select(step => step.Node).OfType<Expression>().ToList();
+                    .Where(step => step is { Kind: FlowStepKind.Run, Node: NewExpression }
+                        or { Kind: FlowStepKind.Evaluate, Node: ObjectInitializerAssignment { IsTargetFailed: false } }
+                        or { Kind: FlowStepKind.Evaluate, Node: Expression and not NewExpression { Initializer.Count: > 0 } })
+                    .Select(step => step.Node).ToList();
                 result.Add(loop.Header, new LoopChanges(nodes));
             }
 
@@ -57,9 +59,9 @@ internal sealed partial class FactFlow
 
         public bool Writes(object holder, FactState incoming, FactFlow flow)
         {
-            foreach(var expression in nodes)
+            foreach(var node in nodes)
             {
-                var target = expression switch
+                var target = node switch
                 {
                     AssignmentExpression assignment => assignment.Target,
                     CompoundAssignmentExpression compound => compound.Target,
@@ -70,18 +72,25 @@ internal sealed partial class FactFlow
                     return true;
                 }
 
+                foreach(var exchanged in Exchanges.Written(node))
+                {
+                    if(Ends(flow, ref incoming, exchanged, holder) || flow.holders.Reach(exchanged).Covers(holder))
+                    {
+                        return true;
+                    }
+                }
+
                 var byRef = holder is LocalVariable { Parameter.Modifier.IsRef: true };
-                var mayWrite = byRef ? flow.effects.MayWriteUnhanded(expression) : holder is Field { Modifiers.IsReadonly: false } && flow.effects.MayWrite(expression);
-                if(((holder is Field || byRef) && target is ThisExpression) || mayWrite || flow.holders.Called(expression).Covers(holder))
+                var mayWrite = byRef ? flow.effects.MayWriteUnhanded(node) : holder is Field { Modifiers.IsReadonly: false } && flow.effects.MayWrite(node);
+                if(((holder is Field || byRef) && target is ThisExpression) || mayWrite
+                    || (node is Expression expression && flow.holders.Called(expression).Covers(holder)))
                 {
                     return true;
                 }
 
-                var (arguments, parameters) = BodyHolders.Arguments(expression);
-                for(var i = 0; arguments is not null && parameters is not null && i < arguments.Count && i < parameters.Count; i++)
+                foreach(var location in WrittenArguments(node))
                 {
-                    if(parameters[i].Modifier.Direction is ByRefDirection.Ref or ByRefDirection.Out
-                        && (Ends(flow, ref incoming, arguments[i], holder) || flow.holders.Reach(arguments[i]).Covers(holder)))
+                    if(Ends(flow, ref incoming, location, holder) || flow.holders.Reach(location).Covers(holder))
                     {
                         return true;
                     }

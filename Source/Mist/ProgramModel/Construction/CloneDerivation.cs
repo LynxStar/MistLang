@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -32,11 +33,14 @@ internal sealed record CloneVerdict(CloneKind Kind, CloneRefusal? Refusal = null
 internal sealed class CloneDerivation
 {
     private readonly Dictionary<ConcreteType, List<ConcreteType>> subclasses = new(ReferenceEqualityComparer.Instance);
+    private readonly List<ConcreteType> concretes = [];
+    private readonly Dictionary<AbstractType, List<ConcreteType>> conformers = new(ReferenceEqualityComparer.Instance);
 
     public CloneDerivation(IEnumerable<MistType> types)
     {
         foreach(var type in types.OfType<ConcreteType>())
         {
+            concretes.Add(type);
             if(DefinitionOf(type.BaseType) is ConcreteType baseType && type is ClassType)
             {
                 if(!subclasses.TryGetValue(baseType, out var known))
@@ -47,9 +51,50 @@ internal sealed class CloneDerivation
                 known.Add(type);
             }
         }
+
+        foreach(var type in concretes)
+        {
+            foreach(var reached in AbstractInheritance.Reached(Conformances(type), interner: null).Select(each => each.Definition).Distinct<AbstractType>(ReferenceEqualityComparer.Instance))
+            {
+                if(!conformers.TryGetValue(reached, out var known))
+                {
+                    conformers[reached] = known = [];
+                }
+
+                known.Add(type);
+            }
+        }
+
+        DropCandidates = new DropCandidates(concretes, this);
     }
 
-    public bool IsEmpty => subclasses.Count == 0;
+    public DropCandidates DropCandidates { get; }
+
+    public bool IsEmpty => concretes.Count == 0;
+
+    public IReadOnlyList<ConcreteType> ConformersOf(AbstractType definition)
+    {
+        return conformers.GetValueOrDefault(definition) ?? [];
+    }
+
+    public IEnumerable<ConcreteType> SubclassesOf(ConcreteType definition)
+    {
+        var visited = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
+        var queue = new Queue<ConcreteType>([definition]);
+        while(queue.Count > 0)
+        {
+            foreach(var subclass in subclasses.GetValueOrDefault(queue.Dequeue()) ?? [])
+            {
+                if(visited.Add(subclass))
+                {
+                    queue.Enqueue(subclass);
+                    yield return subclass;
+                }
+            }
+        }
+    }
+
+    public IReadOnlyList<ConcreteType> Concretes => concretes;
 
     public CloneVerdict Judge(IMistType type)
     {
@@ -74,13 +119,55 @@ internal sealed class CloneDerivation
         var name = TypeDisplay.Mist(type);
 
         return refusal.Remedied
-            ? $"'{name}' cannot be cloned: {refusal.Why}; make that field 'owned' or give the type a 'Clone()' of its own"
+            ? $"'{name}' cannot be cloned: {refusal.Why}; declare the field's type owned, and the type that holds it, or give the type a 'Clone()' of its own"
             : $"'{name}' cannot be cloned: {refusal.Why}";
     }
 
     public static bool DeclaresClone(MemberType type)
     {
         return type.MethodsList.Exists(method => method is { Name: "Clone", ParametersList.Count: 0, IsDerivedClone: false, Modifiers.IsStatic: false });
+    }
+
+    /// <summary>
+    /// The <c>IClonable</c> a type parameter's constraints name for the parameter itself, directly or through the abstracts a
+    /// constraint extends, so a <c>Clone()</c> through it yields the parameter's own type (ownership-v2 8.13).
+    /// </summary>
+    public static MemberType? ClonableBound(TypeParameter parameter)
+    {
+        return parameter.ConstraintsList.OfType<TypeConstraint>().Select(constraint => ClonableBound(constraint.ConstraintType, parameter, new HashSet<MistType>(ReferenceEqualityComparer.Instance)))
+            .FirstOrDefault(bound => bound is not null);
+    }
+
+    private static MemberType? ClonableBound(IMistType bound, TypeParameter parameter, HashSet<MistType> visiting)
+    {
+        var (definition, substitution) = bound is ConstructedType constructed ? (constructed.Definition, TypeSubstitution.ForReceiver(constructed)) : (bound, TypeSubstitution.Empty);
+        if(definition is not MemberType member || !visiting.Add(member))
+        {
+            return null;
+        }
+
+        if(member.FullyQualifiedName == WellKnownTypes.IClonable.FullyQualifiedName)
+        {
+            return bound is ConstructedType { TypeArguments: [var argument] } && ReferenceEquals(argument, parameter) ? member : null;
+        }
+
+        return member.BaseAbstractTypes.Select(extended => ClonableBound(substitution.Apply(extended, interner: null), parameter, visiting)).FirstOrDefault(found => found is not null);
+    }
+
+    public static IEnumerable<IMistType> Copied(IMistType type)
+    {
+        type = Session.Unwrapped(type);
+        if(ResultTransfers.Payloads(type) is { Count: > 0 } payloads)
+        {
+            return payloads.SelectMany(Copied);
+        }
+
+        return type switch
+        {
+            UnionType union => union.Constituents.Where(constituent => !OptionalUnion.IsVoid(constituent)).SelectMany(Copied),
+            ITupleType tuple => tuple.ElementTypes.SelectMany(Copied),
+            _ => [type],
+        };
     }
 
     public static bool IsInMist(MistType? type)
@@ -103,6 +190,19 @@ internal sealed class CloneDerivation
         return (type is ConstructedType constructed ? constructed.Definition : type) as MistType;
     }
 
+    private static IEnumerable<IMistType> Conformances(ConcreteType type)
+    {
+        var visited = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
+
+        for(var current = type; current is not null && visited.Add(current); current = DefinitionOf(current.BaseType) as ConcreteType)
+        {
+            foreach(var named in current.BaseAbstractTypes.Concat(current.ConformancesList.Select(conformance => conformance.AbstractType)))
+            {
+                yield return named;
+            }
+        }
+    }
+
     private static string Slot(InstanceStorage slot, ConcreteType declaring)
     {
         return $"{(slot.Property is null ? "field" : "property")} '{slot.Name}' of '{TypeDisplay.Mist(declaring)}'";
@@ -110,14 +210,14 @@ internal sealed class CloneDerivation
 
     private static bool IsOwned(InstanceStorage slot, ConcreteType declaring)
     {
-        return slot.Field is { } field
-            ? OwnedProvenance.IsOwned(field)
-            : OwnedProvenance.IsOwned(slot.Property!) || declaring.Modifiers.IsOwned;
+        return OwnedDeclarations.IsOwned(declaring) || (slot.Field is { } field && OwnedDeclarations.Holds(field));
     }
 
     private sealed class Session(CloneDerivation world, ConcreteType? assumed, HashSet<TypeParameter>? unchangeableParameters = null)
     {
         private readonly HashSet<string> pending = new(StringComparer.Ordinal);
+
+        private readonly HashSet<ConcreteType> expanding = new(ReferenceEqualityComparer.Instance);
 
         private readonly Dictionary<string, CloneRefusal?> settled = new(StringComparer.Ordinal);
 
@@ -176,11 +276,19 @@ internal sealed class CloneDerivation
                 return known;
             }
 
-            if(!pending.Add(key))
+            if(pending.Contains(key))
             {
                 return null;
             }
 
+            var definition = (ConcreteType)DefinitionOf(type)!;
+
+            if(!expanding.Add(definition))
+            {
+                return Again(type);
+            }
+
+            _ = pending.Add(key);
             var mark = provisional.Count;
 
             try
@@ -207,7 +315,30 @@ internal sealed class CloneDerivation
             finally
             {
                 _ = pending.Remove(key);
+                _ = expanding.Remove(definition);
             }
+        }
+
+        // A definition is not expanded again inside its own expansion, or a field that closes its own type over an ever
+        // larger argument would never repeat a type: met again there under other arguments, the closing is judged by its
+        // arguments as fields of an ordinary type, which may refuse an argument no field holds and never admits more.
+        // Unchangeable cuts the same way; a definition met beside its first closing, not inside it, is expanded afresh.
+        private CloneRefusal? Again(IMistType type)
+        {
+            foreach(var argument in Closing(type as ConstructedType))
+            {
+                if(Meets(argument, owned: false) is { } why)
+                {
+                    return new CloneRefusal($"it holds '{TypeDisplay.Mist(type)}', which closes its own definition again, and type argument '{TypeDisplay.Mist(argument)}' {why.Why}", Remedied: false);
+                }
+            }
+
+            return null;
+        }
+
+        private static IEnumerable<IMistType> Closing(ConstructedType? closed)
+        {
+            return closed is null ? [] : [.. closed.TypeArguments, .. Closing(closed.Enclosing)];
         }
 
         private CloneRefusal? Fields(IMistType type)
@@ -226,7 +357,7 @@ internal sealed class CloneDerivation
                 {
                     if(Meets(substitution.Apply(slot.Type, interner: null), IsOwned(slot, current)) is { } why)
                     {
-                        return new CloneRefusal($"{Slot(slot, current)} {why}", Remedied: true);
+                        return new CloneRefusal($"{Slot(slot, current)} {why.Why}", why.Remedied);
                     }
                 }
 
@@ -283,7 +414,7 @@ internal sealed class CloneDerivation
                     {
                         if(Meets(substitution.Apply(slot.Type, interner: null), IsOwned(slot, subclass)) is { } why)
                         {
-                            return new CloneRefusal($"its subclass '{name}' cannot be copied, because {Slot(slot, subclass)} {why}", Remedied: true);
+                            return new CloneRefusal($"its subclass '{name}' cannot be copied, because {Slot(slot, subclass)} {why.Why}", why.Remedied);
                         }
                     }
                 }
@@ -326,7 +457,7 @@ internal sealed class CloneDerivation
             return substitution;
         }
 
-        private string? Meets(IMistType type, bool owned)
+        private CloneRefusal? Meets(IMistType type, bool owned)
         {
             type = Unwrapped(type);
 
@@ -352,7 +483,7 @@ internal sealed class CloneDerivation
                 case TypeParameter parameter:
                     return Assumed(parameter) || (owned && GuaranteesClonable(parameter))
                         ? null
-                        : $"holds type parameter '{parameter.Name}', which is not constrained so that every argument can be copied";
+                        : new CloneRefusal($"holds type parameter '{parameter.Name}', which is not constrained so that every argument can be copied", Remedied: false);
             }
 
             depth++;
@@ -372,8 +503,8 @@ internal sealed class CloneDerivation
             var held = TypeDisplay.Mist(type);
 
             return owned
-                ? $"is owned but holds '{held}', which cannot be cloned{(depth == 0 && verdict?.Refusal is { } nested ? $" ({nested.Why})" : "")}"
-                : $"is not owned and holds '{held}', which can change";
+                ? new CloneRefusal($"is owned but holds '{held}', which cannot be cloned{(depth == 0 && verdict?.Refusal is { } nested ? $" ({nested.Why})" : "")}", Remedied: false)
+                : new CloneRefusal($"is not owned and holds '{held}', which can change", Remedied: DeclarationTiers.Declarable(type));
         }
 
         private bool Assumed(TypeParameter parameter)
@@ -395,7 +526,7 @@ internal sealed class CloneDerivation
                 && (bound is TypeParameter nested ? Assumed(nested) || GuaranteesClonable(nested) : ConformsToClonable(DefinitionOf(bound))));
         }
 
-        private bool Unchangeable(IMistType type, HashSet<string> visiting)
+        private bool Unchangeable(IMistType type, HashSet<object> visiting)
         {
             type = Unwrapped(type);
 
@@ -440,10 +571,27 @@ internal sealed class CloneDerivation
                 return definition is not null;
             }
 
+            if(!visiting.Add(definition))
+            {
+                return Closing(type as ConstructedType).All(argument => Unchangeable(argument, visiting));
+            }
+
+            try
+            {
+                return Expanded(type, definition, visiting);
+            }
+            finally
+            {
+                _ = visiting.Remove(definition);
+            }
+        }
+
+        private bool Expanded(IMistType type, ConcreteType definition, HashSet<object> visiting)
+        {
             if(!IsInMist(definition))
             {
                 return definition is StructType { IsRef: false } structType && !(structType.IsIntrinsic && !structType.Modifiers.IsReadonly)
-                    ? (type as ConstructedType)?.TypeArguments.All(argument => Unchangeable(argument, visiting)) ?? true
+                    ? ForeignStructUnchangeable(structType, type as ConstructedType, visiting)
                     : definition is { IsIntrinsic: true, Modifiers.IsReadonly: true } and not StructType;
             }
 
@@ -470,7 +618,22 @@ internal sealed class CloneDerivation
                 || descendants.TrueForAll(subclass => Unchangeable(Itself(subclass), visiting));
         }
 
-        private static IMistType Unwrapped(IMistType type)
+        // A .NET struct's storage is not listed, so each type argument may reach it, and a reference assembly keeps a
+        // private object field in every struct that holds a reference, so the imported fields show whether it can change
+        // even where its layout is marked incomplete. A newtype a Mist source declares over an intrinsic stores its
+        // listed storage and nothing of its arguments.
+        private bool ForeignStructUnchangeable(StructType definition, ConstructedType? receiver, HashSet<object> visiting)
+        {
+            var substitution = TypeSubstitution.ForReceiver(receiver);
+            var arguments = definition.CloneSource is not null && definition.DeclarationNode is not null
+                ? InstanceStorage.Of(definition).All(slot => Unchangeable(substitution.Apply(slot.Type, interner: null), visiting))
+                : receiver?.TypeArguments.All(argument => Unchangeable(argument, visiting)) ?? true;
+
+            return arguments && (definition.ImportedStorage is not { } imported
+                || imported.Fields.All(field => Unchangeable(substitution.Apply(field.Type, interner: null), visiting)));
+        }
+
+        public static IMistType Unwrapped(IMistType type)
         {
             return type switch
             {
@@ -480,11 +643,13 @@ internal sealed class CloneDerivation
                 RefinedType refined => Unwrapped(refined.BaseType),
                 LiftedType lifted => Unwrapped(lifted.Type),
                 Newtype { SourceType: { } source } => Unwrapped(source),
+                ConstructedType { Definition: Newtype { SourceType: { } source } } newtype
+                    => Unwrapped(TypeSubstitution.ForReceiver(newtype).Apply(source, interner: null)),
                 _ => type,
             };
         }
 
-        private static bool ConformsToClonable(MistType? definition)
+        public static bool ConformsToClonable(MistType? definition)
         {
             return definition is not null
                 && (definition.FullyQualifiedName == WellKnownTypes.IClonable.FullyQualifiedName

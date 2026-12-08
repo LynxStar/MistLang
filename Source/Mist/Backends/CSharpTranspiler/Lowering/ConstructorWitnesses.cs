@@ -102,19 +102,10 @@ internal static class ConstructorWitnesses
 
     public static ConstructorFactoryWitness? For(TypeParameter parameter, IReadOnlyList<IMistType> argumentTypes)
     {
-        var matching = native ? [] : Of([parameter]).Where(witness => witness.Signature.Count == argumentTypes.Count).ToList();
-        var exact = matching.Where(witness => Same(witness.Signature, argumentTypes)).ToList();
-
-        if(exact.Count == 1)
-        {
-            return exact[0];
-        }
-
-        var applicable = matching.Where(witness => witness.Signature.Zip(argumentTypes)
-            .All(pair => ConversionRelation.IsImplicit(TypeNameEmitter.Closed(pair.Second), TypeNameEmitter.Closed(pair.First)))).ToList();
-        var preferred = applicable.Where(candidate => applicable.All(other => ReferenceEquals(candidate, other)
-            || candidate.Signature.Zip(other.Signature).All(pair => ConversionRelation.IsWithin(pair.First, pair.Second)))).ToList();
-        return preferred.Count == 1 ? preferred[0] : null;
+        var witnesses = native ? [] : Of([parameter]);
+        var signatures = witnesses.Select(witness => witness.Signature).ToList();
+        var selected = ConstructorConstraintSelection.SelectSignature(signatures, argumentTypes, TypeNameEmitter.Closed);
+        return selected < 0 ? null : witnesses[selected];
     }
 
     private static List<string> Arguments(

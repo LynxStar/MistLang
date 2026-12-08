@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Members;
@@ -39,7 +40,8 @@ internal sealed class PropertyBuilder
     private void ResolveExpressionBodiedProperty(ExpressionBodiedPropertyPropertyDeclarationNode exprProp, IMethodHost host)
     {
         var name = exprProp.Name.Lexeme;
-        var type = scopeResolver.Resolve(exprProp.Type, host.Scope);
+        var scope = new MemberScope(host.Scope);
+        var type = scopeResolver.Resolve(exprProp.Type, scope);
         var modifiers = ModifierBuilder.ForMember(exprProp, context.Diagnostics, host as MistType);
 
         MemberNameValidation.Validate(name, host, exprProp, context.Diagnostics);
@@ -60,7 +62,9 @@ internal sealed class PropertyBuilder
         var getter = new PropertyAccessor { ExpressionBody = new UnresolvedExpression(exprProp.Body) };
         var property = new Property(name, SpreadMember.AggregateType(type, scopeResolver.Interner), modifiers)
         {
+            Scope = scope,
             DeclaringType = host as MemberType,
+            DeclaringBlock = host as ExtensionBlock,
             DeclarationNode = exprProp,
             Getter = getter,
         };
@@ -71,7 +75,8 @@ internal sealed class PropertyBuilder
     private void ResolveBlockProperty(BlockPropertyPropertyDeclarationNode blockProp, IMethodHost host)
     {
         var name = blockProp.Name.Lexeme;
-        var type = scopeResolver.Resolve(blockProp.Type, host.Scope);
+        var scope = new MemberScope(host.Scope);
+        var type = scopeResolver.Resolve(blockProp.Type, scope);
         var modifiers = ModifierBuilder.ForMember(blockProp, context.Diagnostics, host as MistType);
         var isAbstract = host.IsAbstract;
         var isExtension = host is ExtensionBlock;
@@ -132,7 +137,9 @@ internal sealed class PropertyBuilder
 
         var property = new Property(name, SpreadMember.AggregateType(type, scopeResolver.Interner), modifiers)
         {
+            Scope = scope,
             DeclaringType = host as MemberType,
+            DeclaringBlock = host as ExtensionBlock,
             DeclarationNode = blockProp,
             Getter = getter,
             Setter = setter,

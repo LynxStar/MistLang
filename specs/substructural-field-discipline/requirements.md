@@ -173,7 +173,6 @@ public class PlainToken
     public int GetId() { return Id; }
 }
 
-// ─── Linear container: can hold anything ─────────────────────────────────────
 
 // PROOF: linear container permits linear field — exactly-once drop covers linear's exactly-once need
 public linear class LinearHoldsLinear
@@ -197,28 +196,6 @@ public linear class LinearHoldsAffine
     }
 }
 
-// PROOF: linear container permits relevant field — exactly-once drop covers relevant's at-least-once need
-public linear class LinearHoldsRelevant
-{
-    RelevantToken Inner;
-    public LinearHoldsRelevant(int id) { this.Inner = new RelevantToken(id); }
-    public void Drop()
-    {
-        Console.WriteLine("  LinearHoldsRelevant.Drop()");
-    }
-}
-
-// PROOF: linear container permits unrestricted field — no constraints on unrestricted
-public linear class LinearHoldsPlain
-{
-    PlainToken Inner;
-    public LinearHoldsPlain(int id) { this.Inner = new PlainToken(id); }
-    public void Drop()
-    {
-        Console.WriteLine("  LinearHoldsPlain.Drop()");
-    }
-}
-
 // ─── Affine container: only affine and unrestricted ──────────────────────────
 
 // PROOF: affine container permits affine field
@@ -229,17 +206,6 @@ public affine class AffineHoldsAffine
     public void Drop()
     {
         Console.WriteLine("  AffineHoldsAffine.Drop()");
-    }
-}
-
-// PROOF: affine container permits unrestricted field
-public affine class AffineHoldsPlain
-{
-    PlainToken Inner;
-    public AffineHoldsPlain(int id) { this.Inner = new PlainToken(id); }
-    public void Drop()
-    {
-        Console.WriteLine("  AffineHoldsPlain.Drop()");
     }
 }
 
@@ -280,8 +246,8 @@ public relevant class RelevantHoldsPlain
 public linear class LinearBox<T> where T : linear
 {
     T Value;
-    public LinearBox(T value) { this.Value = value; }
-    public T Drop()
+    public LinearBox(owned T value) { this.Value = value; }
+    public owned T Drop()
     {
         Console.WriteLine("  LinearBox<T>.Drop()");
         return Value;
@@ -293,7 +259,7 @@ public linear class LinearBox<T> where T : linear
 public affine class AffineBox<T> where T : affine
 {
     T Value;
-    public AffineBox(T value) { this.Value = value; }
+    public AffineBox(owned T value) { this.Value = value; }
     public void Drop()
     {
         Console.WriteLine("  AffineBox<T>.Drop()");
@@ -315,7 +281,6 @@ public relevant class RelevantBox<T> where T : relevant
     }
 }
 
-// ─── Constraint satisfaction: linear satisfies affine and relevant ────────────
 
 // PROOF: linear type argument satisfies affine constraint (exactly-once ⊆ at-most-once)
 public affine class AffineBoxWithLinear
@@ -328,24 +293,6 @@ public affine class AffineBoxWithLinear
     public void Drop()
     {
         Console.WriteLine("  AffineBoxWithLinear.Drop()");
-    }
-}
-
-// PROOF: linear type argument satisfies relevant constraint (exactly-once ⊆ at-least-once)
-public relevant class RelevantBoxWithLinear
-{
-    RelevantBox<LinearToken> Boxed;
-    bool Dropped;
-    public RelevantBoxWithLinear(int id)
-    {
-        this.Boxed = new RelevantBox<LinearToken>(new LinearToken(id));
-        this.Dropped = false;
-    }
-    public void Drop()
-    {
-        if (Dropped) { return; }
-        this.Dropped = true;
-        Console.WriteLine("  RelevantBoxWithLinear.Drop()");
     }
 }
 
@@ -373,33 +320,21 @@ public relevant class RelevantTaskHolder<T>
     }
 }
 
-// PROOF: Task<T> is relevant — it can also be stored in a linear container
-// PROOF: linear containers hold anything (Requirement 1 AC 1)
-public linear class LinearTaskHolder<T>
-{
-    Task<T> Pending;
-    public LinearTaskHolder(Task<T> task) { this.Pending = task; }
-    public async T Resolve()
-    {
-        Console.WriteLine("  LinearTaskHolder<T>.Resolve()");
-        return await Pending;
-    }
-    public void Drop()
-    {
-        Console.WriteLine("  LinearTaskHolder<T>.Drop()");
-    }
-}
-
 // PROOF: ValueTask<T> is linear — it can be stored in a linear container
 // PROOF: linear containers hold linear fields (Requirement 1 AC 1)
-public linear class LinearValueTaskHolder<T>
+public linear class LinearValueTaskHolder<T> where T : owned
 {
-    ValueTask<T> Pending;
-    public LinearValueTaskHolder(ValueTask<T> task) { this.Pending = task; }
-    public async T Resolve()
+    ValueTask<T>? Pending;
+    public LinearValueTaskHolder(owned ValueTask<T> task) { this.Pending = task; }
+    public owned T? Resolve()
     {
         Console.WriteLine("  LinearValueTaskHolder<T>.Resolve()");
-        return await Pending;
+        owned ValueTask<T>? pending := this.Pending;
+        if (pending is owned ValueTask<T> task)
+        {
+            return await task;
+        }
+        return void;
     }
     public void Drop()
     {
@@ -420,7 +355,6 @@ public class Program
     {
         Console.WriteLine("=== Substructural Field Discipline Sample ===");
 
-        // 1. Linear container holds all disciplines
         Console.WriteLine("--- 1. Linear container holds linear field ---");
         {
             var holder = new LinearHoldsLinear(1);
@@ -432,26 +366,11 @@ public class Program
             var holder = new LinearHoldsAffine(2);
         }
 
-        Console.WriteLine("--- 3. Linear container holds relevant field ---");
-        {
-            var holder = new LinearHoldsRelevant(3);
-        }
-
-        Console.WriteLine("--- 4. Linear container holds unrestricted field ---");
-        {
-            var holder = new LinearHoldsPlain(4);
-        }
-
         // 2. Affine container with valid fields
         Console.WriteLine("--- 5. Affine container holds affine field ---");
         with (var holder = new AffineHoldsAffine(5))
         {
             // PROOF: affine container dropped in with block
-        }
-
-        Console.WriteLine("--- 6. Affine container holds unrestricted field ---");
-        with (var holder = new AffineHoldsPlain(6))
-        {
         }
 
         // 3. Relevant container with valid fields
@@ -486,17 +405,10 @@ public class Program
             // PROOF: RelevantBox<RelevantToken> is valid — RelevantToken satisfies 'where T : relevant'
         }
 
-        // 5. Constraint satisfaction: linear satisfies affine and relevant
         Console.WriteLine("--- 12. Linear satisfies affine constraint ---");
         with (var holder = new AffineBoxWithLinear(12))
         {
             // PROOF: LinearToken satisfies 'where T : affine' — exactly-once ⊆ at-most-once
-        }
-
-        Console.WriteLine("--- 13. Linear satisfies relevant constraint ---");
-        {
-            var holder = new RelevantBoxWithLinear(13);
-            // PROOF: LinearToken satisfies 'where T : relevant' — exactly-once ⊆ at-least-once
         }
 
         // 6. Task<T> and ValueTask<T> stored in compatible containers (MIST_TC_0110 removal)
@@ -509,19 +421,11 @@ public class Program
             Console.WriteLine($"  result={result}");
         }
 
-        Console.WriteLine("--- 15. Task<T> stored in linear container ---");
-        {
-            var holder = new LinearTaskHolder<int>(async { return 99; });
-            // PROOF: Task<int> is relevant, linear container holds anything
-            var result = await holder.Resolve();
-            Console.WriteLine($"  result={result}");
-        }
-
         Console.WriteLine("--- 16. ValueTask<T> stored in linear container ---");
         {
             var holder = new LinearValueTaskHolder<int>(async valuetask { return 7; });
             // PROOF: ValueTask<int> is linear, linear container holds linear fields
-            var result = await holder.Resolve();
+            var result = holder.Resolve();
             Console.WriteLine($"  result={result}");
         }
 
@@ -539,16 +443,9 @@ public class Program
 --- 2. Linear container holds affine field ---
   LinearHoldsAffine.Drop()
   AffineToken(2).Drop()
---- 3. Linear container holds relevant field ---
-  LinearHoldsRelevant.Drop()
-  RelevantToken(3).Drop()
---- 4. Linear container holds unrestricted field ---
-  LinearHoldsPlain.Drop()
 --- 5. Affine container holds affine field ---
   AffineHoldsAffine.Drop()
   AffineToken(5).Drop()
---- 6. Affine container holds unrestricted field ---
-  AffineHoldsPlain.Drop()
 --- 7. Relevant container holds relevant field ---
   RelevantHoldsRelevant.Drop()
   RelevantToken(7).Drop()
@@ -567,18 +464,10 @@ public class Program
   AffineBoxWithLinear.Drop()
   AffineBox<T>.Drop()
   LinearToken(12).Drop()
---- 13. Linear satisfies relevant constraint ---
-  RelevantBoxWithLinear.Drop()
-  RelevantBox<T>.Drop()
-  LinearToken(13).Drop()
 --- 14. Task<T> stored in relevant container ---
   RelevantTaskHolder<T>.Resolve()
   result=42
   RelevantTaskHolder<T>.Drop()
---- 15. Task<T> stored in linear container ---
-  LinearTaskHolder<T>.Resolve()
-  result=99
-  LinearTaskHolder<T>.Drop()
 --- 16. ValueTask<T> stored in linear container ---
   LinearValueTaskHolder<T>.Resolve()
   result=7

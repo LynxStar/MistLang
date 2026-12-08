@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -32,11 +33,11 @@ internal static class RespelledGroups
             || (InvariantCulture.FormatsItself(reference.Method) && reference.Receiver is { } receiver && !InvariantCulture.Fixes(receiver.Type));
     }
 
-    public static string Lambda(FunctionReferenceExpression reference, string? receiver, string? unitFunction = null)
+    public static string Lambda(FunctionReferenceExpression reference, string? receiver, DiagnosticBag diagnostics, string? unitFunction = null)
     {
         if(ClrCatch.Is(reference.Method))
         {
-            return ClrCatchEmitter.Reference(reference);
+            return ClrCatchEmitter.Reference(reference, diagnostics);
         }
 
         var method = reference.Method;

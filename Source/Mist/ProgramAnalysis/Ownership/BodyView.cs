@@ -1,0 +1,172 @@
+using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Statements;
+
+namespace Mist.ProgramAnalysis.Ownership;
+
+/// <summary>
+/// Everything a row may ask beyond its own node: the Tier each name is held at, written or the one inference
+/// is trying; how the body holds <c>this</c>; which node takes a node; where a local is declared; and the
+/// signatures of what the body calls. A row asks nothing else, and never for a body it calls (ownership-v3
+/// Requirement 21.5). <see cref="Body"/> is the root that is the member's whole body, where its
+/// <see cref="Parameters"/> end: a chain argument and an initializer are roots too, and end none.
+/// <see cref="Order"/> is source order over the roots, which is what picks one reason among several.
+/// <see cref="Context"/> holds what context holds for the body under no name of its own, each as the root of
+/// its Place with the Tier it is held at: a context type the member reads and no <c>with</c> block of the body
+/// installs, as <c>Scope</c>, at the Tier the member's own signature gives that read; and a <c>with</c> block
+/// that names no binding and installs a Lease, at the Tier ownership-v3 Requirement 20.8 gives its scope.
+/// <see cref="Returns"/> says how the value of a <see cref="Body"/> that is an expression leaves the member:
+/// null where it does not, as in a member with no result, and otherwise as a <c>return</c> of it would.
+/// <see cref="Initializes"/> is the field or property whose initializer the one root is: that root is no
+/// <see cref="Body"/>, and its value is stored there.
+/// </summary>
+internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This, Func<object, object?> Taker, Signatures Signatures, CloneDerivation Clones)
+{
+    public static object ThisRoot { get; } = new();
+
+    public static Place ThisPlace => new(ThisRoot);
+
+    public static bool IsReceiver(object root)
+    {
+        return ReferenceEquals(root, ThisRoot) || root is LocalVariable { IsReceiver: true };
+    }
+
+    public ImmutableArray<LocalVariable> Parameters { get; init; } = [];
+
+    public object? Body { get; init; }
+
+    public Func<object, int> Order { get; init; } = _ => 0;
+
+    public Func<LocalVariable, object?> DeclarationOf { get; init; } = _ => null;
+
+    public ImmutableArray<Installed> Context { get; init; } = [];
+
+    public BodyResult? Returns { get; init; }
+
+    public object? Initializes { get; init; }
+
+    public static BodyView Over(IReadOnlyList<object> roots, Func<LocalVariable, Holder> tierOf, Holder self, Signatures signatures, CloneDerivation clones)
+    {
+        var order = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
+        var declarations = new Dictionary<LocalVariable, object>(ReferenceEqualityComparer.Instance);
+
+        foreach(var node in roots.SelectMany(Within))
+        {
+            _ = order.TryAdd(node, order.Count);
+
+            foreach(var local in Declared(node))
+            {
+                _ = declarations.TryAdd(local, node);
+            }
+        }
+
+        return new BodyView(tierOf, self, TakersOf(roots), signatures, clones)
+        {
+            Order = node => order.GetValueOrDefault(node is TupleElement element ? element.Tuple : node, int.MaxValue),
+            DeclarationOf = local => declarations.GetValueOrDefault(local),
+        };
+    }
+
+    public static Func<object, object?> TakersOf(IEnumerable<object> roots)
+    {
+        var known = roots.ToHashSet(ReferenceEqualityComparer.Instance);
+        var takers = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
+
+        foreach(var node in known.SelectMany(Within))
+        {
+            foreach(var child in Under(node))
+            {
+                _ = takers.TryAdd(child, node);
+            }
+        }
+
+        return node => node is TupleElement element ? element.Tuple
+            : takers.TryGetValue(node, out var taker) ? taker
+            : known.Contains(node) ? null
+            : throw new InvalidOperationException($"ICE: {node.GetType().Name} is no node of this body, so nothing is known of what takes it.");
+    }
+
+    public Holder HolderOf(Place place)
+    {
+        return place.Root switch
+        {
+            LocalVariable local => TierOf(local),
+            Installed installed => installed.Tier,
+            var root when ReferenceEquals(root, ThisRoot) => This,
+            _ => Holder.Owner,
+        };
+    }
+
+    public Statement? StatementOf(object node)
+    {
+        for(var at = node; at is not null; at = Taker(at))
+        {
+            if(at is Statement statement)
+            {
+                return statement;
+            }
+        }
+
+        return null;
+    }
+
+    public object RootOf(object node)
+    {
+        var root = node;
+
+        while(Taker(root) is { } taker)
+        {
+            root = taker;
+        }
+
+        return root;
+    }
+
+    public bool IsOwnedValue(IMistType type)
+    {
+        return OwnedTypes.IsOwnedValue(type, Clones);
+    }
+
+    private static IEnumerable<object> Within(object root)
+    {
+        foreach(var node in BodyWalker.DescendantsAndSelf(root))
+        {
+            yield return node;
+
+            if(node is TypeTestPattern { Refinement: { } refinement })
+            {
+                foreach(var inner in Within(refinement))
+                {
+                    yield return inner;
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<object> Under(object node)
+    {
+        return node is TypeTestPattern { Refinement: { } refinement } ? BodyWalker.ChildrenOf(node).Append(refinement) : BodyWalker.ChildrenOf(node);
+    }
+
+    private static IEnumerable<LocalVariable> Declared(object node)
+    {
+        return node switch
+        {
+            LocalDeclarationStatement declaration => [declaration.Local],
+            ForEachStatement loop => [loop.Variable],
+            TupleDeconstructionStatement deconstruction => deconstruction.Targets,
+            WithBlockStatement { Binding: { } binding } => [binding],
+            LocalFunctionStatement function => function.Parameters,
+            LambdaExpression lambda => lambda.Parameters,
+            Pattern { Binding: { } binding } => [binding],
+            _ => [],
+        };
+    }
+}
+
+internal readonly record struct BodyResult(IMistType? Type, bool IsRef);

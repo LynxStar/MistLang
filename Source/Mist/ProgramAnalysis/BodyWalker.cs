@@ -30,19 +30,34 @@ internal static class BodyWalker
 
     public static IEnumerable<object> DescendantsAndSelf(object root)
     {
-        var pending = new Stack<object>();
-        pending.Push(root);
+        return DescendantsAndSelf(root, false, static (_, state) => state).Select(entry => entry.Node);
+    }
 
-        while(pending.Count > 0)
+    public static IEnumerable<(object Node, T State)> DescendantsAndSelf<T>(object root, T initial, Func<object, T, T> enter)
+    {
+        var pending = new Stack<(object Node, T State)>();
+        pending.Push((root, initial));
+
+        while(pending.TryPop(out var next))
         {
-            var node = pending.Pop();
-            yield return node;
+            var state = enter(next.Node, next.State);
+            yield return (next.Node, state);
 
-            foreach(var child in ChildrenOf(node).Reverse())
+            foreach(var child in ChildrenOf(next.Node).Reverse())
             {
-                pending.Push(child);
+                pending.Push((child, state));
             }
         }
+    }
+
+    public static IEnumerable<ReturnStatement> RefReturns(object node)
+    {
+        return node switch
+        {
+            ReturnStatement { IsRef: true, Value: not null } returned => [returned],
+            ReturnStatement or LocalFunctionStatement or LambdaExpression or AsyncBlockExpression => [],
+            _ => ChildrenOf(node).SelectMany(RefReturns),
+        };
     }
 
     private static Dictionary<Type, Func<object, IEnumerable<object?>>> Build()
@@ -91,12 +106,14 @@ internal static class BodyWalker
         add<ObjectInitializerAssignment>(a => [a.Value]);
         add<PropertyReferenceExpression>(_ => []);
         add<RangeExpression>(e => [e.Start, e.End]);
+        add<ReplaceExpression>(e => [e.Slot, e.Value]);
         add<RegexLiteralExpression>(_ => []);
         add<ResultIdentityExpression>(e => [e.Operand]);
         add<ResultConstructionExpression>(e => [e.Payload]);
         add<ResultPropagationExpression>(e => [e.Operand, e.FailureReturn]);
         add<SpreadExpression>(e => [e.Operand]);
         add<StackallocExpression>(e => [e.Size]);
+        add<SwapExpression>(e => [e.Left, e.Right]);
         add<SwitchExpression>(e => [e.Scrutinee, .. e.Arms]);
         add<SwitchArm>(a => [a.Pattern, a.Guard, a.Result]);
         add<ThisExpression>(_ => []);

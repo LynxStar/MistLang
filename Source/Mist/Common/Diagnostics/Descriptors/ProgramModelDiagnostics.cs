@@ -555,4 +555,14 @@ public static partial class ProgramModelDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic RefThisTier = new(
+        DiagnosticNumber.Mint("MIST0561"),
+        Title: "Ref is not a this tier",
+        Template: "A 'with ref' clause gives 'this' no tier; {remedy}.",
+        Description: "A 'with' clause chooses the ownership tier a member takes its receiver at, and a bare 'ref' is no tier: it names a storage location and grants no ownership. On an owned type write 'owned', 'borrowed', 'frozen' or 'readonly ref'; on any other type only 'readonly ref' applies. Or remove the clause so that the tier is inferred from the body.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("remedy", SlotKind.Text)]);
 }

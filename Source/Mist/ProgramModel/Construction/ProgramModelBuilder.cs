@@ -158,6 +158,7 @@ public sealed class ProgramModelBuilder
 
         // Phase 2d: after conformances, which a field's clonability reads, and before bodies, which call the result.
         CloneSynthesis.Run(sourceTypes, programModel);
+        DropSynthesis.Run(sourceTypes);
 
         foreach(var clone in clones)
         {

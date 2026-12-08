@@ -133,7 +133,7 @@ internal static class MemberResolution
     /// </para>
     /// </summary>
     public static StorageLookup ResolveStorage(
-        IMistType type, string memberName, SyntaxNode node, BuilderContext context)
+        IMistType type, string memberName, SyntaxNode node, Scope boundIn, BuilderContext context)
     {
         var (found, constructed, reported) = Resolve(type, memberName, MemberVisibility.InstanceAndStatic, node, context);
 
@@ -144,18 +144,17 @@ internal static class MemberResolution
             _ => null,
         };
 
-        return new StorageLookup(
-            memberType is null
-                ? null
-                : ClrInboundLifting.Close(
-                    found,
-                    TypeSubstitution
-                        .ForMember(constructed, found, context.ProgramModel.TypeInterner)
-                        .Apply(memberType, context.ProgramModel.TypeInterner),
-                    context.Resolver.LookupWellKnown(WellKnownTypes.Void),
-                    context.ProgramModel.TypeInterner),
-            found)
-        { Reported = reported };
+        if(memberType is null)
+        {
+            return new StorageLookup(null, found) { Reported = reported };
+        }
+
+        var interner = context.ProgramModel.TypeInterner;
+        var closing = TypeSubstitution.ForMember(constructed, found, interner);
+        context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(found, closing, node, boundIn);
+        var result = ClrInboundLifting.Close(found, closing.Apply(memberType, interner),
+            context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner);
+        return new StorageLookup(result, found) { Reported = reported };
     }
 
     internal static bool IsStaticStorage(LookupResult found)

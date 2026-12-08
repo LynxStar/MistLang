@@ -902,7 +902,12 @@ public sealed class MistPrettyPrinter
             prefix += "ref ";
         }
 
-        prefix += EmitOwnershipSpecifier(param.OwnershipSpecifier);
+        prefix += param.OwnershipSpecifier switch
+        {
+            SlotBorrowSpecifierParameterOwnershipSpecifierNode => "borrowed ref ",
+            WrittenOwnershipSpecifierParameterOwnershipSpecifierNode written => EmitOwnershipSpecifier(written.Specifier),
+            _ => "",
+        };
         var type = EmitTypeReference(param.Type);
         var name = param.Name.Lexeme;
         return $"{prefix}{type} {name}";
@@ -1147,6 +1152,12 @@ public sealed class MistPrettyPrinter
                 break;
             case ExpressionStatementStatementNode exprStmt:
                 AppendLine($"{EmitExpression(exprStmt.ExpressionStatement.Expression)};");
+                break;
+            case ExchangeStatementStatementNode exchangeStmt:
+                AppendLine($"{EmitVoidCoalescing(exchangeStmt.Exchange.Left)} {exchangeStmt.Exchange.Operator.Lexeme} {EmitVoidCoalescing(exchangeStmt.Exchange.Right)};");
+                break;
+            case TakeDeclarationStatementStatementNode takeStmt:
+                AppendLine($"{EmitTakeDeclaration(takeStmt.TakeDeclaration)};");
                 break;
             case LocalFunctionDeclarationStatementStatementNode localFunctionStmt:
                 EmitLocalFunctionDeclaration(localFunctionStmt.LocalFunction);
@@ -1442,11 +1453,27 @@ public sealed class MistPrettyPrinter
                     var init = EmitExpression(varDeclInit.Initializer);
                     return $"var {name} = {init}";
                 }
+            case ForInitializerTypedTakeForInitializerNode typedTake:
+                return $"{EmitTypeReference(typedTake.Type)} {typedTake.Name.Lexeme} := {EmitVoidCoalescing(typedTake.Source)}";
+            case ForInitializerInferredTakeForInitializerNode inferredTake:
+                return $"var {inferredTake.Name.Lexeme} := {EmitVoidCoalescing(inferredTake.Source)}";
             case ForInitializerExpressionForInitializerNode exprInit:
                 return EmitExpression(exprInit.Expression);
             default:
                 return "";
         }
+    }
+
+    private string EmitTakeDeclaration(TakeDeclarationStatementNode take)
+    {
+        return take switch
+        {
+            TypedTakeDeclarationTakeDeclarationStatementNode typed =>
+                $"{(typed.ReadonlyModifier is null ? "" : "readonly ")}{EmitOwnershipSpecifier(typed.OwnershipSpecifier)}{EmitTypeReference(typed.Type)} {typed.Name.Lexeme} := {EmitVoidCoalescing(typed.Source)}",
+            InferredTakeDeclarationTakeDeclarationStatementNode inferred =>
+                $"{(inferred.ReadonlyModifier is null ? "" : "readonly ")}{EmitOwnershipSpecifier(inferred.OwnershipSpecifier)}var {inferred.Name.Lexeme} := {EmitVoidCoalescing(inferred.Source)}",
+            _ => throw new InvalidOperationException($"Unknown TakeDeclarationStatementNode variant: {take.GetType().Name}"),
+        };
     }
 
     private void EmitForeachStatement(ForeachStatementNode foreachStmt)
@@ -1565,7 +1592,7 @@ public sealed class MistPrettyPrinter
             && !ReferenceEquals(GetAssignmentValueTarget(group.Value), assignment.Target))
         {
             var value = EmitExpression(group.Value);
-            return $"{target} = {value}";
+            return $"{target} {(group.Operator.Lexeme == "=:" ? "=:" : "=")} {value}";
         }
 
         return target;
@@ -1758,6 +1785,8 @@ public sealed class MistPrettyPrinter
                     var name = typePattern.Name.Lexeme;
                     return $"{type} {name}";
                 }
+            case MovingTypePatternPrimaryPatternNode movingPattern:
+                return $"owned {EmitTypeReference(movingPattern.Type)}{(movingPattern.Name is { } moved ? $" {moved.Lexeme}" : "")}";
             case BareTypePatternPrimaryPatternNode bareTypePattern:
                 {
                     var type = EmitTypeReference(bareTypePattern.Type);

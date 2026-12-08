@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -18,7 +19,7 @@ internal readonly record struct LifetimeMark(object Owner, bool Owned, Invocatio
 /// A mark sits on the expression, not its statement, because a throw on either side of a hand-off made
 /// mid-expression must see who owns the value.
 /// </summary>
-internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDeclarationStatement> declarations)
+internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDeclarationStatement> declarations)
 {
     public static readonly LifetimePlan Empty = new(new Dictionary<LocalVariable, LocalDeclarationStatement>());
 
@@ -30,7 +31,32 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
     private readonly Dictionary<object, SyntaxNode> acquisitions = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<WithBlockStatement, (object Owner, Holding Holding)> scoped = new(ReferenceEqualityComparer.Instance);
 
-    public LocalOwnership? Ownership { get; init; }
+    private readonly HashSet<Expression> discarded = new(ReferenceEqualityComparer.Instance);
+
+    public IEnumerable<Expression> Discarded => discarded;
+
+    public bool EndsAtStatement(Expression expression)
+    {
+        return discarded.Contains(expression);
+    }
+
+    internal void DiscardAt(object site)
+    {
+        if(EndedValues.DiscardedBy(site) is { } expression)
+        {
+            foreach(var ending in EndedValues.Ending(expression, scopeless: site is ForStatement or LambdaExpression))
+            {
+                EndAtStatement(ending);
+            }
+        }
+    }
+
+    internal void EndAtStatement(Expression expression)
+    {
+        _ = discarded.Add(expression);
+    }
+
+    public LocalTiers Tiers { get; init; } = LocalTiers.Declared;
 
     public bool Covers(LocalDeclarationStatement declaration)
     {
@@ -59,7 +85,7 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
 
     public bool NeedsFlag(object owner)
     {
-        return ReleaseOf(owner) is LifetimeRelease.Guarded
+        return replacementFlags.Contains(owner) || ReleaseOf(owner) is LifetimeRelease.Guarded
             || scoped.Values.Any(scope => ReferenceEquals(scope.Owner, owner)
                 && (scope.Holding == (Holding.Owned | Holding.Unowned) || (changing.Contains(owner) && owed.Contains(owner))));
     }

@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -20,6 +21,9 @@ internal static class ReceiverSpelling
     [ThreadStatic]
     private static bool qualifiesEveryMember;
 
+    [field: ThreadStatic]
+    public static ExtensionBlock? Extension { get; private set; }
+
     public static string This => carried is null ? "this" : Carrier;
 
     public static bool Carries => carried is not null;
@@ -36,17 +40,26 @@ internal static class ReceiverSpelling
 
     public static IDisposable Enter(IMistType type, bool qualifiesEveryMember = false)
     {
+        var scope = new Scope(carried, ReceiverSpelling.qualifiesEveryMember, Extension);
         carried = type;
         ReceiverSpelling.qualifiesEveryMember = qualifiesEveryMember;
-        return new Scope();
+        return scope;
     }
 
-    private sealed class Scope : IDisposable
+    public static IDisposable EnterExtension(ExtensionBlock block)
+    {
+        var scope = new Scope(carried, qualifiesEveryMember, Extension);
+        Extension = block;
+        return scope;
+    }
+
+    private sealed class Scope(IMistType? outer, bool outerQualifies, ExtensionBlock? outerExtension) : IDisposable
     {
         public void Dispose()
         {
-            carried = null;
-            qualifiesEveryMember = false;
+            carried = outer;
+            qualifiesEveryMember = outerQualifies;
+            Extension = outerExtension;
         }
     }
 }

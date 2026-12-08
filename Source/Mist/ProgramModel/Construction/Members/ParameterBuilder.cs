@@ -80,7 +80,10 @@ internal sealed class ParameterBuilder
         var resolution = ResolveParameterType(param, scope);
 
         var isReadonly = param.Modifier is not null;
-        var isRef = param.RefModifier is not null;
+        var isSlotBorrow = param.OwnershipSpecifier is SlotBorrowSpecifierParameterOwnershipSpecifierNode;
+        var written = (param.OwnershipSpecifier as WrittenOwnershipSpecifierParameterOwnershipSpecifierNode)?.Specifier;
+        var ownership = isSlotBorrow ? OwnershipKind.Borrowed : MemberTypeBuilder.ResolveOwnership(written);
+        var isRef = param.RefModifier is not null || isSlotBorrow;
 
         // For a Mist parameter the direction follows from what was written, since the language has
         // one by-ref spelling and `readonly ref` is the only readonly one. It is recorded anyway so
@@ -91,7 +94,7 @@ internal sealed class ParameterBuilder
             // Read from the specifier rather than left at the default: an `owned` parameter is the
             // promise a caller has to honour, and a call site that cannot see it hands over a value
             // someone else still holds. See OwnedProvenance.
-            Ownership: MemberTypeBuilder.ResolveOwnership(param.OwnershipSpecifier),
+            Ownership: ownership,
             Direction: !isRef
                 ? ByRefDirection.None
                 : isReadonly ? ByRefDirection.In : ByRefDirection.Ref);
@@ -101,6 +104,7 @@ internal sealed class ParameterBuilder
             IsFlattened = param.ParamsModifier is not null,
             IsFailed = resolution.IsFailed,
             DeclarationNode = param,
+            RefPrecedesOwnership = param.RefModifier is not null && ownership != OwnershipKind.Unrestricted,
         };
         attributeBuilder.Build(param.Attributes, parameter.DeclaredAttributesList, scope);
 

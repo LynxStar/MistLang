@@ -27,8 +27,10 @@ internal static class MethodEmitter
         }
 
         var fills = NativeSlotFills.Fills(method);
+        var drop = OwnDrop(method, owner);
         var modifiers = MemberModifierEmitter.Emit(method.Modifiers, emitReadonly, fills)
             + (!fills && HidesObjectToString(method) ? "new " : "")
+            + (drop is not null ? DropInsertion.DropModifier(drop) : "")
             + (AsyncPromotion.EmitsAsync(method) ? "async " : "");
 
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
@@ -36,11 +38,32 @@ internal static class MethodEmitter
         ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true, overriding: fills);
         using(writer.Block())
         {
-            if(method.Body is not null)
+            if(method.Body is not null && drop is not null && DropInsertion.ChainsBaseDrop(method))
+            {
+                writer.WriteLine("try");
+                using(writer.Block())
+                {
+                    BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner);
+                }
+
+                writer.WriteLine("finally");
+                using(writer.Block())
+                {
+                    writer.WriteLine("base.Drop();");
+                }
+            }
+            else if(method.Body is not null)
             {
                 BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner);
             }
         }
+    }
+
+    private static ClassType? OwnDrop(Method method, MemberType? owner)
+    {
+        return method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: ClassType declaring } && (owner is null || ReferenceEquals(owner, declaring))
+            ? declaring
+            : null;
     }
 
     private static bool HidesObjectToString(Method method)
@@ -61,7 +84,7 @@ internal static class MethodEmitter
     internal static void ReportReadonlyRefReturn(
         Method method, Storm.Runtime.SyntaxNode? locationNode, DiagnosticBag diagnostics)
     {
-        if(method.Modifiers.IsRef && method.Modifiers.IsReadonly && locationNode is not null)
+        if(method.Modifiers is { IsRef: true, IsReadonly: true, ReturnsReadonlyRef: false } && locationNode is not null)
         {
             diagnostics.ReportAtNodeTyped(
                 BackendDiagnostics.ReadonlyRefReturn, locationNode, null, DiagnosticSnapshot.Symbol(method, method.Name));
@@ -107,7 +130,7 @@ internal static class MethodEmitter
             ? ConstructorWitnesses.Parameters(ConstructorWitnesses.Stored(owner)) : []);
         parts.AddRange(ConstructorWitnesses.Parameters(ConstructorWitnesses.Of(declared)));
         parts.AddRange(ContextKeyWitnesses.Parameters(method));
-        var parameters = ParameterEmitter.Emit(method.ParametersList, diagnostics);
+        var parameters = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method);
 
         if(parameters.Length > 0)
         {
@@ -185,7 +208,7 @@ internal static class MethodEmitter
             }
         }
 
-        arguments.AddRange(slot.ParametersList.Select(parameter => $"{ArgumentKeywords.For(parameter)}{IdentifierSpelling.Of(parameter.Name)}"));
+        arguments.AddRange(slot.ParametersList.Select(parameter => $"{ArgumentKeywords.For(parameter, slot)}{IdentifierSpelling.Of(parameter.Name)}"));
         return string.Join(", ", arguments);
     }
 
@@ -195,15 +218,8 @@ internal static class MethodEmitter
     }
 
     /// <summary>
-    /// A return type is where Void takes the native C# form rather than Standard.Void, and the
-    /// call-site lowering in BodyEmitter reconstructs the unit value wherever a caller
-    /// consumes it -- exact, because the type has one inhabitant. Only the bare ref, never
-    /// <c>ref readonly</c>: on a method <c>readonly</c> is ALREADY the struct modifier that
-    /// MemberModifierEmitter writes, so the pair has two readings and ReadonlyRefReturn refuses it
-    /// rather than either being picked here. A promoted method's emitted return type is a task the MODEL
-    /// never mentions: Mist declared it sync, and this is only how C# is made to wait. See
-    /// <see cref="AsyncPromotion"/>. Shared with the local function path, which spells its return the
-    /// same way for the same reasons.
+    /// Void takes the native C# form rather than Standard.Void, and a promoted method's emitted
+    /// return type is a task the model never mentions: see <see cref="AsyncPromotion"/>.
     /// </summary>
     internal static string EmitReturnType(Method method)
     {
@@ -214,6 +230,6 @@ internal static class MethodEmitter
 
         return OptionalUnion.IsVoid(emitted)
             ? "void"
-            : $"{RefKeywords.For(method.Modifiers.IsRef, isReadonly: false)}{TypeNameEmitter.Emit(emitted)}";
+            : $"{RefKeywords.For(method.Modifiers.IsRef, method.Modifiers.ReturnsReadonlyRef)}{TypeNameEmitter.Emit(emitted)}";
     }
 }

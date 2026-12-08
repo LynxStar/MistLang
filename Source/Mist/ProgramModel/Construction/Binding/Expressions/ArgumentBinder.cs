@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
@@ -20,9 +21,9 @@ internal static class ArgumentBinder
     /// <summary>
     /// Which arguments were WRITTEN <c>ref</c>, positionally. Kept apart from the bound expressions
     /// because it is not a property of an expression -- the same expression is a different argument
-    /// depending on the keyword in front of it -- and because only overload SELECTION needs it.
-    /// Emission reads the keyword back off the parameter that was chosen, so nothing downstream of
-    /// the choice has to carry this.
+    /// depending on the keyword in front of it. Overload selection reads it, and the call records it
+    /// for the rules that judge what was written; emission reads the keyword back off the parameter
+    /// that was chosen.
     /// </summary>
     internal static IReadOnlyList<bool> RefFlags(ArgumentListNode? argumentList)
     {
@@ -75,6 +76,7 @@ internal static class ArgumentBinder
         }
 
         var expressions = argumentList.GetAllExpressions();
+        var written = RefFlags(argumentList);
         var bound = new List<Expression>(expressions.Length);
 
         for(var i = 0; i < expressions.Length; i++)
@@ -98,13 +100,50 @@ internal static class ArgumentBinder
             using(ctx.PushTargetType(target, targetFailures is not null && i < targetFailures.Count && targetFailures[i]))
             using(ctx.PushMethodGroupSettlement(settlesMethodGroups ? ValueOf(expressions[i]) : null))
             {
+                var argument = ExpressionBinder.BindExpression(expressions[i], ctx, context);
                 Add(
-                    ExpressionBinder.BindExpression(expressions[i], ctx, context), target,
+                    written[i] ? Lent(argument, ctx) : argument, target,
                     absorbing is { } slot && slot.Index == i ? slot : null, bound, context);
             }
         }
 
         return bound;
+    }
+
+    /// <summary>
+    /// A local passed by <c>ref</c> is lent as the slot it was declared as, whatever a <c>??=</c> narrowed its reads to, and
+    /// the callee may leave any value of that type in it (ownership-v3 Requirement 7.3), so the narrowing ends here, for
+    /// every name of that storage.
+    /// </summary>
+    private static Expression Lent(Expression argument, BindingContext ctx)
+    {
+        switch(argument)
+        {
+            case LocalReferenceExpression { Local: var local } reference:
+                BodyScope.Forget(ctx.Scope, local);
+                return reference.IsNarrowed ? new LocalReferenceExpression(reference.Node, local) : argument;
+
+            case MemberAccessExpression when StorageRoot(argument) is ({ } holder, _):
+                BodyScope.ForgetInside(ctx.Scope, holder);
+                return argument;
+
+            default:
+                return argument;
+        }
+    }
+
+    internal static (LocalVariable? Root, bool Whole) StorageRoot(Expression location)
+    {
+        var whole = true;
+        var current = location;
+
+        while(current is MemberAccessExpression { Member: FieldResult, Receiver: var receiver })
+        {
+            whole = false;
+            current = receiver;
+        }
+
+        return current is LocalReferenceExpression { Local: var root } ? (root, whole) : (null, whole);
     }
 
     /// <summary>
@@ -336,16 +375,28 @@ internal static class ArgumentBinder
                 return new ErrorExpression(argument.Node);
             }
 
-            var parameter = effective[ValuePack.SlotOf(effective, arguments.Count, i)];
+            var slot = ValuePack.SlotOf(effective, arguments.Count, i);
+            var parameter = effective[slot];
             var target = ValuePack.ElementOf(parameter) is { } element
                 && (arguments.Count != effective.Count || argument is UnboundLambdaExpression)
                     ? element
                     : parameter.Type;
             target = substitution.Apply(target, interner);
 
-            return argument is UnboundLambdaExpression lambda
-                ? LambdaTrials.BindAgainst(lambda, target, ctx, context)
-                : ContextualExpressionTrials.BindAgainst((UnboundContextualExpression)argument, target, ctx, context, parameter.IsFailed);
+            if(argument is not UnboundLambdaExpression lambda)
+            {
+                return ContextualExpressionTrials.BindAgainst((UnboundContextualExpression)argument, target, ctx, context, parameter.IsFailed);
+            }
+
+            var bound = LambdaTrials.BindAgainst(lambda, target, ctx, context);
+
+            if(bound is LambdaExpression { IsAsync: true } built && parameters!.Count == effective.Count
+                && ContextualLambdaTarget.Of(parameters[slot].Type, interner)?.ReturnType is TypeParameter)
+            {
+                built.ResultInferred = true;
+            }
+
+            return bound;
         }).ToList();
 
         return MethodGroupConversion.Settle(contextuallyBound, effective, substitution, context, ctx.Scope);

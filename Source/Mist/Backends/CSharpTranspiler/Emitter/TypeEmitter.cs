@@ -340,6 +340,7 @@ internal static class TypeEmitter
             if(concrete is not null)
             {
                 GenericCloneEmitter.EmitUnchangeability(concrete, writer, ref anyEmitted);
+                DropEmitter.ReportUnshared(concrete, diagnostics);
             }
 
             if(concrete is StructType structure && CloneDemand.Constructs(structure))

@@ -32,6 +32,8 @@ internal class Method(
     /// </summary>
     public bool IsDerivedClone { get; init; }
 
+    public bool IsSynthesizedDrop { get; init; }
+
     public List<AttributeData> AttributesList { get; } = [];
 
     public List<DeclaredAttribute> DeclaredAttributesList { get; } = [];

@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -78,17 +79,25 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
                 state = effects.MayWrite(assignment) ? InvalidateFields(state) : state;
                 return Deconstructions.Pairs(assignment).Aggregate(state, (ended, pair) => EndReached(EndPlaces(ended, pair.Target), pair.Target));
 
+            case { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }:
+                return Exchanged(state with { Results = state.Results.Remove((Expression)step.Node) }, step.Node);
+
             case { Kind: FlowStepKind.Evaluate, Node: MethodReferenceExpression or NamespaceReferenceExpression }:
                 return state;
 
+            case { Kind: FlowStepKind.Run, Node: NewExpression creation }:
+                return ApplyWrites(state, creation);
+
+            case { Kind: FlowStepKind.Evaluate, Node: ObjectInitializerAssignment { IsTargetFailed: false } entry }:
+                return ApplyWrites(state, entry);
+
             case { Kind: FlowStepKind.Evaluate, Node: Expression expression }:
                 state = state with { Results = state.Results.Remove(expression) };
-                if(effects.MayWrite(expression))
+                if(expression is not NewExpression { Initializer.Count: > 0 })
                 {
-                    state = InvalidateFields(state, byRef: effects.MayWriteUnhanded(expression));
+                    state = ApplyWrites(state, expression);
                 }
 
-                state = EndCovered(InvalidateArguments(state, expression), holders.Called(expression), null);
                 var term = reading.Read(ref state, expression);
                 return state with { Results = state.Results.SetItem(expression, term) };
 
@@ -351,27 +360,82 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
         };
     }
 
-    private FactState InvalidateArguments(FactState state, Expression expression)
+    private FactState InvalidateArguments(FactState state, object node)
     {
-        var (arguments, parameters) = BodyHolders.Arguments(expression);
-        for(var i = 0; arguments is not null && parameters is not null && i < arguments.Count && i < parameters.Count; i++)
+        foreach(var location in WrittenArguments(node))
         {
-            if(parameters[i].Modifier.Direction is not (ByRefDirection.Ref or ByRefDirection.Out))
+            if(reading.Holder(ref state, location) is { } holder)
+            {
+                var value = FactReading.Fresh(ref state, HolderType(holder) ?? location.Type, RefinementFindings.Display(location), location.Node);
+                state = EndAliases(state with { Bindings = state.Bindings.Set(holder, value), StableHolders = state.StableHolders.Remove(holder) }, holder);
+            }
+            else
+            {
+                state = EndPlaces(state, location);
+            }
+
+            state = EndReached(state, location);
+        }
+
+        return state;
+    }
+
+    private FactState ApplyWrites(FactState state, object node)
+    {
+        if(effects.MayWrite(node))
+        {
+            state = InvalidateFields(state, byRef: effects.MayWriteUnhanded(node));
+        }
+
+        state = InvalidateArguments(state, node);
+        return node is Expression expression ? EndCovered(state, holders.Called(expression), null) : state;
+    }
+
+    private static IEnumerable<Expression> WrittenArguments(object node)
+    {
+        var argumentsAndParameters = node switch
+        {
+            Expression expression => BodyHolders.Arguments(expression),
+            ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry => ([entry.Value], add.ParametersList),
+            _ => (null, null),
+        };
+
+        var (arguments, parameters) = argumentsAndParameters;
+        for(var i = 0; arguments is not null && parameters is not null && i < arguments.Count; i++)
+        {
+            var slot = ValuePack.SlotOf(parameters, arguments.Count, i);
+            if(slot < 0 || slot >= parameters.Count)
             {
                 continue;
             }
 
-            if(reading.Holder(ref state, arguments[i]) is { } holder)
+            var parameter = parameters[slot];
+            if(SlotBorrowArguments.IsSlotBorrow(parameter))
             {
-                var value = FactReading.Fresh(ref state, arguments[i].Type, RefinementFindings.Display(arguments[i]), arguments[i].Node);
-                state = EndAliases(state with { Bindings = state.Bindings.Set(holder, value) }, holder);
+                yield return SlotBorrowArguments.Location(arguments[i]);
+            }
+            else if(parameter.Modifier.Direction is ByRefDirection.Ref or ByRefDirection.Out || LendingConvention.ByLocation(parameter))
+            {
+                yield return arguments[i];
+            }
+        }
+    }
+
+    private FactState Exchanged(FactState state, object exchange)
+    {
+        foreach(var written in Exchanges.Written(exchange))
+        {
+            if(reading.Holder(ref state, written) is { } holder)
+            {
+                var value = FactReading.Fresh(ref state, written.Type, RefinementFindings.Display(written), written.Node);
+                state = EndAliases(state with { Bindings = state.Bindings.Set(holder, value), StableHolders = state.StableHolders.Remove(holder) }, holder);
             }
             else
             {
-                state = EndPlaces(state, arguments[i]);
+                state = EndPlaces(state, written);
             }
 
-            state = EndReached(state, arguments[i]);
+            state = EndReached(state, written);
         }
 
         return state;

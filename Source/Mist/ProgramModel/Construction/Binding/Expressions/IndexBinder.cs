@@ -91,6 +91,7 @@ internal static class IndexBinder
             return new ErrorExpression(node, [receiver, index]);
         }
 
+        context.ProgramModel.ConstructorConstraintClosures.RecordMember(selected.Scope, choice.Substitution, node, ctx.Scope);
         var type = Indexability.ArrayElement(receiver.Type) ?? Indexability.IndexerType(selected, choice.Substitution, context);
         var interner = context.ProgramModel.TypeInterner;
         var parameterTypes = selected.ParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter.Type, interner));
@@ -100,8 +101,9 @@ internal static class IndexBinder
 
         if(takesPosition && parameterTypes is [var position])
         {
-            if(Indexability.Count(receiver.Type) is { } count)
+            if(Indexability.Count(receiver.Type) is { Property: var count } found)
             {
+                Indexability.RecordCount(found, receiver.Type, node, ctx.Scope, context);
                 fromEnd = new CountedIndexer(selected, position, count);
             }
             else
@@ -111,7 +113,7 @@ internal static class IndexBinder
         }
 
         return new IndexExpression(
-            node, receiver, ImplicitConversions.AtParameters([index], method: null, parameterTypes, interner)[0], type)
+            node, receiver, ImplicitConversions.AtParameters([index], method: null, parameterTypes, interner, (ctx.Scope, context))[0], type)
         {
             Indexer = selected.Modifiers.IsIntrinsic ? null : selected,
             ParameterType = parameterTypes is [var slot] && (!Indexability.IsIndex(index.Type) || (readsPosition && !takesPosition)) ? slot : null,
@@ -128,9 +130,11 @@ internal static class IndexBinder
     private static Expression BindSlice(
         IndexSuffixPostfixSuffixNode node, Expression receiver, Expression index, BindingContext ctx, BuilderContext context)
     {
-        if(Indexability.Count(receiver.Type) is { } count
+        if(Indexability.Count(receiver.Type) is { Property: var count } found
             && Indexability.SelectSlice(receiver.Type, node, context) is { Selected: { } slice } choice)
         {
+            Indexability.RecordCount(found, receiver.Type, node, ctx.Scope, context);
+            context.ProgramModel.ConstructorConstraintClosures.RecordMember(slice.Scope, choice.Substitution, node, ctx.Scope);
             context.ProgramModel.TaskDrops.RecordCall(ctx.EnclosingMethod, slice);
 
             return new IndexExpression(node, receiver, index, Indexability.SliceResult(slice, choice.Substitution, context))

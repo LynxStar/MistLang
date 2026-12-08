@@ -51,7 +51,7 @@ internal static class ObjectInitializerBinder
         }
 
         var memberName = named.Name.Lexeme;
-        var lookup = ResolveTarget(type, memberName, named, context);
+        var lookup = ResolveTarget(type, memberName, named, ctx.Scope, context);
         var (target, found) = lookup;
 
         Expression value;
@@ -64,7 +64,7 @@ internal static class ObjectInitializerBinder
         value = OwnedProvenance.At(
             context.ProgramModel.Clones,
             OwnedProvenance.OwnershipOf(found),
-            ImplicitConversions.At(NewtypeLiterals.Admit(value, target, context.ProgramModel.TypeInterner)!, target, context.ProgramModel.TypeInterner));
+            ImplicitConversions.At(NewtypeLiterals.Admit(value, target, context.ProgramModel.TypeInterner)!, target, context.ProgramModel.TypeInterner, (ctx.Scope, context)));
 
         bound.Add(new ObjectInitializerAssignment(named, memberName, value, target, member: found) { IsTargetFailed = lookup.Reported });
     }
@@ -117,10 +117,13 @@ internal static class ObjectInitializerBinder
         }
 
         var interner = context.ProgramModel.TypeInterner;
+        var arguments = choice.Selected.TypeParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter, interner));
+        context.ProgramModel.ConstructorConstraintClosures.RecordMethod(choice.Selected, arguments, choice.Substitution, assignment, ctx.Scope);
+
         var parameterTypes = choice.Selected.ParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter.Type, interner));
 
         bound.Add(new ObjectInitializerAssignment(
-            assignment, memberName: null, ImplicitConversions.AtParameters([value], choice.Selected, parameterTypes, interner)[0], targetType: null, choice.Selected)
+            assignment, memberName: null, ImplicitConversions.AtParameters([value], choice.Selected, parameterTypes, interner, (ctx.Scope, context))[0], targetType: null, choice.Selected)
         {
             AddParameterTypes = parameterTypes,
         });
@@ -143,9 +146,9 @@ internal static class ObjectInitializerBinder
             : null;
     }
 
-    private static MemberResolution.StorageLookup ResolveTarget(IMistType type, string memberName, SyntaxNode node, BuilderContext context)
+    private static MemberResolution.StorageLookup ResolveTarget(IMistType type, string memberName, SyntaxNode node, Scope boundIn, BuilderContext context)
     {
-        var lookup = MemberResolution.ResolveStorage(type, memberName, node, context);
+        var lookup = MemberResolution.ResolveStorage(type, memberName, node, boundIn, context);
 
         if(lookup.Type is null)
         {

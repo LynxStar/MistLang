@@ -312,7 +312,7 @@ internal static partial class PurityJudge
                 case TuplePattern tuple:
                     foreach(var element in tuple.Elements)
                     {
-                        JudgePattern(element, ThisTiers.IsValue(element.NarrowedType) ? scrutinee : Origin.External, about, level: null);
+                        JudgePattern(element, OwnedTypes.IsValue(element.NarrowedType) ? scrutinee : Origin.External, about, level: null);
                     }
 
                     break;
@@ -349,7 +349,7 @@ internal static partial class PurityJudge
             {
                 if(element.Subpattern is { } subpattern)
                 {
-                    JudgePattern(subpattern, ThisTiers.IsValue(subpattern.NarrowedType) ? Origin.Own : Origin.External, about, level: null);
+                    JudgePattern(subpattern, OwnedTypes.IsValue(subpattern.NarrowedType) ? Origin.Own : Origin.External, about, level: null);
                 }
             }
         }
@@ -363,7 +363,7 @@ internal static partial class PurityJudge
                 return Origin.External;
             }
 
-            if(level is null || ThisTiers.IsValue(level) || !ThisTiers.IsValue(type) || Origins.IsView(type))
+            if(level is null || OwnedTypes.IsValue(level) || !OwnedTypes.IsValue(type) || Origins.IsView(type))
             {
                 return scrutinee;
             }
@@ -395,7 +395,7 @@ internal static partial class PurityJudge
 
                 case PropertyResult { Property: var property }:
                     JudgeGetter(property, property.Modifiers.IsStatic ? Origin.External : scrutinee, subpattern.Node, [about]);
-                    return ThisTiers.IsValue(property.Type) ? Origin.Own : Origin.External;
+                    return OwnedTypes.IsValue(property.Type) ? Origin.Own : Origin.External;
 
                 default:
                     return Origin.Own;

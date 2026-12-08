@@ -1,0 +1,199 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend;
+
+[Trait("Tier", "2")]
+public sealed class UnionSpecializationGrowthTests
+{
+    private readonly HandBuiltModel built = new();
+    private readonly ClassType owner = HandBuiltModel.Class("Program");
+    private readonly ClassType wrapper = HandBuiltModel.Class("Wrap<>");
+    private readonly DiagnosticBag diagnostics = new(PipelineStage.Backend);
+
+    public UnionSpecializationGrowthTests()
+    {
+        wrapper.TypeParametersList.Add(new TypeParameter("T", 0, wrapper.Scope, wrapper));
+        _ = built.Model.RegisterType(owner);
+        _ = built.Model.RegisterType(wrapper);
+    }
+
+    [Fact]
+    public void DirectRecursionWithNestedUnion_ReportsTheGrowingCall()
+    {
+        var grow = Method("Grow", 1);
+        var parameter = grow.TypeParametersList[0];
+        Call(grow, built.Type("Int32"));
+        var argument = Union(Wrap(parameter), built.Type("String"));
+        Call(grow, argument);
+        var site = HandBuiltModel.Node(17);
+        built.Model.ConstructorConstraintClosures.RecordMethod(grow, [argument], TypeSubstitution.ForMethod(grow, [argument]), site);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        var error = Assert.Single(diagnostics.Admitted);
+        Assert.Equal(BackendDiagnostics.UnboundedSpecialization.Number, error.Number);
+        Assert.Equal(17, Assert.IsType<SourceRange>(error.Location).Offset);
+        Assert.Equal(PipelineStage.Backend, error.Stage);
+        Assert.Contains("Grow<", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnInstantiationOfASpecializedTypeNeedingALargerOneOfItself_IsReported()
+    {
+        var grow = HandBuiltModel.Class("Grow<>");
+        var parameter = new TypeParameter("T", 0, grow.Scope, grow);
+        grow.TypeParametersList.Add(parameter);
+        _ = built.Model.RegisterType(grow);
+        _ = Union(parameter, built.Type("String"));
+        _ = built.Interner.GetOrCreateConstructedType(grow, [built.Type("Int32")]);
+        _ = built.Interner.GetOrCreateConstructedType(grow, [Wrap(parameter)]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Equal(BackendDiagnostics.UnboundedSpecialization.Number, Assert.Single(diagnostics.Admitted).Number);
+    }
+
+    [Fact]
+    public void MutualRecursionThroughDifferentPositions_ReportsGrowth()
+    {
+        var first = Method("First", 2);
+        var second = Method("Second", 2);
+        var a = first.TypeParametersList[0];
+        var b = second.TypeParametersList[1];
+        Call(first, built.Type("Int32"), built.Type("String"));
+        Call(second, built.Type("String"), Wrap(a));
+        Call(first, Union(b, built.Type("String")), built.Type("Int32"));
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Equal(BackendDiagnostics.UnboundedSpecialization.Number, Assert.Single(diagnostics.Admitted).Number);
+    }
+
+    [Fact]
+    public void ARecursionThatOnlyAccumulatesUnionConstituents_Closes()
+    {
+        var grow = Method("Grow", 1);
+        Call(grow, built.Type("Int32"));
+        Call(grow, Union(grow.TypeParametersList[0], built.Type("String")));
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Empty(diagnostics.Admitted);
+        Assert.Equal(2, UnionSpecialization.InstancesOf(grow).Count);
+    }
+
+    [Fact]
+    public void GrowthAcrossParametersThatAreReset_Closes()
+    {
+        var grow = Method("Grow", 2);
+        Call(grow, built.Type("Int32"), built.Type("Boolean"));
+        Call(grow, Wrap(grow.TypeParametersList[1]), built.Type("String"));
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Empty(diagnostics.Admitted);
+        Assert.Equal(3, UnionSpecialization.InstancesOf(grow).Count);
+    }
+
+    [Fact]
+    public void FourNestedUnionsThroughDistinctMethods_Closes()
+    {
+        var methods = Enumerable.Range(0, 5).Select(i => Method($"M{i}", 1)).ToArray();
+        Call(methods[0], built.Type("Int32"));
+
+        for(var i = 1; i < methods.Length; i++)
+        {
+            Call(methods[i], Union(Wrap(methods[i - 1].TypeParametersList[0]), built.Type("String")));
+        }
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Empty(diagnostics.Admitted);
+        Assert.All(methods, method => Assert.Single(UnionSpecialization.InstancesOf(method)));
+    }
+
+    [Fact]
+    public void ManyIndependentInstances_AreNotAnEndlessFamily()
+    {
+        var use = Method("Use", 1);
+
+        for(var i = 0; i < 300; i++)
+        {
+            Call(use, built.Type($"Type{i}"));
+        }
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Empty(diagnostics.Admitted);
+        Assert.Equal(300, UnionSpecialization.InstancesOf(use).Count);
+    }
+
+    [Fact]
+    public void NonSpecializedRecursion_IsLeftToTheClr()
+    {
+        var grow = Method("Grow", 1, specializes: false);
+        Call(grow, built.Type("Int32"));
+        Call(grow, Wrap(grow.TypeParametersList[0]));
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Empty(diagnostics.Admitted);
+        Assert.False(UnionSpecialization.Specializes(grow));
+    }
+
+    [Fact]
+    public void AnUninstantiatedCycle_DoesNotReachAnEndlessFamily()
+    {
+        var grow = Method("Grow", 1);
+        Call(grow, Wrap(grow.TypeParametersList[0]));
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Empty(diagnostics.Admitted);
+        Assert.Empty(UnionSpecialization.InstancesOf(grow));
+    }
+
+    private Method Method(string name, int arity, bool specializes = true)
+    {
+        var method = new Method(name, built.Type("Int32"), [], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = owner,
+            Scope = new Scope(owner.Scope),
+        };
+        owner.MethodsList.Add(method);
+
+        for(var i = 0; i < arity; i++)
+        {
+            method.TypeParametersList.Add(new TypeParameter($"T{i}", i, method.Scope, null));
+
+            if(specializes)
+            {
+                _ = Union(method.TypeParametersList[i], built.Type("String"));
+            }
+        }
+
+        return method;
+    }
+
+    private IMistType Wrap(IMistType type)
+    {
+        return built.Interner.GetOrCreateConstructedType(wrapper, [type]);
+    }
+
+    private IMistType Union(params IMistType[] types)
+    {
+        return built.Interner.GetOrCreateUnionType(types);
+    }
+
+    private void Call(Method method, params IMistType[] arguments)
+    {
+        built.Model.GenericCalls.Record(method, arguments);
+    }
+}

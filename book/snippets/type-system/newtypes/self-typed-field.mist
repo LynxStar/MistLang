@@ -11,7 +11,7 @@ public class Node : IClonable<Node>
         this.Next = next;
     }
 
-    public owned Node Clone()
+    public Node Clone()
     {
         return new Node(this.Item, this.Next?.Clone());
     }

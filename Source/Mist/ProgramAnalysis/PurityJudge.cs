@@ -1,5 +1,7 @@
+using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -9,7 +11,10 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramAnalysis;
 
-internal sealed record Finding(MistDiagnostic Descriptor, SyntaxNode At, IReadOnlyList<Expression> About, SlotValue[] Args);
+internal sealed record Finding(MistDiagnostic Descriptor, SyntaxNode At, IReadOnlyList<Expression> About, SlotValue[] Args)
+{
+    public ImmutableArray<RelatedLocation> Related { get; init; } = [];
+}
 
 internal readonly record struct ScopeDescription(string Text)
 {
@@ -86,8 +91,6 @@ internal static partial class PurityJudge
 
     private sealed partial class Walk(ScopeKind kind, ScopeDescription scope, Origins origins, Func<object, Promise> promiseOf)
     {
-        private LocalOwnership? localOwnership;
-
         private readonly HashSet<object> written = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<object> readBack = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<object> silenced = new(ReferenceEqualityComparer.Instance);
@@ -110,7 +113,6 @@ internal static partial class PurityJudge
                 return;
             }
 
-            localOwnership = LocalOwnership.For(start);
             var nodes = ScopeNodes(start).ToList();
 
             foreach(var assignment in nodes.OfType<AssignmentExpression>())
@@ -121,6 +123,11 @@ internal static partial class PurityJudge
             foreach(var compound in nodes.OfType<CompoundAssignmentExpression>())
             {
                 MarkWritten(compound.Target, alsoRead: true);
+            }
+
+            foreach(var exchanged in nodes.SelectMany(Exchanges.Written))
+            {
+                MarkWritten(exchanged, alsoRead: true);
             }
 
             foreach(var node in nodes)
@@ -181,6 +188,14 @@ internal static partial class PurityJudge
                     {
                         JudgeFormat(compound.Target);
                         JudgeFormat(compound.Value);
+                    }
+
+                    break;
+
+                case SwapExpression or ReplaceExpression:
+                    foreach(var (target, value) in Exchanges.Stores(node))
+                    {
+                        JudgeAssignment(target, value);
                     }
 
                     break;
@@ -393,12 +408,19 @@ internal static partial class PurityJudge
 
         private Slot SlotOf(Field field, Expression? receiver)
         {
-            return new Slot(HolderOf(field, receiver), ThisTiers.IsOwned(field), receiver is null or ThisExpression);
+            return new Slot(HolderOf(field, receiver), IsOwningSlot(field, receiver?.Type), receiver is null or ThisExpression);
         }
 
         private Slot SlotOf(Property property, Expression? receiver)
         {
-            return new Slot(HolderOf(property, receiver), property.Modifiers.IsOwned && !property.Modifiers.IsStatic, receiver is null or ThisExpression);
+            return new Slot(HolderOf(property, receiver), Owned: false, receiver is null or ThisExpression);
+        }
+
+        // An owned field of an ordinary type is not an Owning_Slot (ownership-v3 Requirements 1.5 and 4), but nothing
+        // refuses one yet, so a field either answer calls owning is judged as one.
+        private static bool IsOwningSlot(Field field, IMistType? holder)
+        {
+            return OwnedSlots.IsOwned(field, holder ?? field.DeclaringType, OwnedSlots.Clones) || OwnedProvenance.IsOwned(field);
         }
 
         private bool JudgeLocalWrite(LocalReferenceExpression reference)
@@ -476,8 +498,7 @@ internal static partial class PurityJudge
 
             var owned = entry.Member switch
             {
-                PropertyResult { Property: var property } => property.Modifiers.IsOwned,
-                FieldResult { Field: var field } => ThisTiers.IsOwned(field),
+                FieldResult { Field: var field } => IsOwningSlot(field, holder: null),
                 _ => false,
             };
 
@@ -497,14 +518,6 @@ internal static partial class PurityJudge
             }
 
             var origin = origins.Of(value);
-
-            if(slot.Owned && origin is Origin.Own && OwnershipAnalyzer.HeldByAnotherOwner(value, origins.Member as Method) is { } field)
-            {
-                Refuse(
-                    ProgramAnalysisDiagnostics.PureScopeStoresUnowned, value.Node, [value], new NameValue(Spell(value)), new NameValue(scope.Text),
-                    new NameValue($"held by the owned field '{field}', which keeps it,"));
-                return;
-            }
 
             if(origin is Origin.Own || (origin is Origin.External && kind is ScopeKind.Local && slot is { Owned: false, OfThis: true } && IsInput(value)))
             {
@@ -556,7 +569,7 @@ internal static partial class PurityJudge
         {
             return expression switch
             {
-                InvocationExpression call => ThisTiers.ReceiverOf(call),
+                InvocationExpression call => Operands.ReceiverOf(call),
                 _ => ReceiverOf(expression) ?? Operand(expression),
             };
         }
@@ -581,7 +594,7 @@ internal static partial class PurityJudge
         {
             return expression is FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }
                 or BackingFieldReferenceExpression or IndexExpression { Indexer: null }
-                && ThisTiers.IsValue(expression.Type);
+                && OwnedTypes.IsValue(expression.Type);
         }
 
         private static Expression Unwrapped(Expression expression)

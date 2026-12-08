@@ -38,24 +38,24 @@ internal sealed partial class ReadonlyAnalyzer
 
         private static bool JudgedHere(MemberModifiers? modifiers)
         {
-            return modifiers is { IsReadonly: true, IsPure: false, IsLocal: false };
+            return modifiers is { IsReadonly: true } && !JudgedByPurity(modifiers);
         }
 
-        public bool PurityRefusesWrite(bool own)
+        private static bool JudgedByPurity(MemberModifiers? modifiers)
         {
-            return Modifiers switch
-            {
-                { IsPure: true } => !own,
-                { IsLocal: true, IsReadonly: true } => true,
-                _ => false,
-            };
+            return modifiers is { IsPure: true } or { IsLocal: true, IsReadonly: true };
         }
 
         public Frame InsideReadonlyBlock()
         {
-            var judgedByPurity = Modifiers is { IsPure: true } or { IsLocal: true, IsReadonly: true };
+            return this with { IsReadonly = IsReadonly || !JudgedByPurity(Modifiers), Privileged = false, InReadonlyBlock = true };
+        }
 
-            return this with { IsReadonly = IsReadonly || !judgedByPurity, Privileged = false, InReadonlyBlock = true };
+        public bool InNestedFunction { get; init; }
+
+        public Frame Deferred()
+        {
+            return this with { Privileged = false, InNestedFunction = true };
         }
 
         public bool SuspendedPrivilege(Field field)
@@ -70,7 +70,7 @@ internal sealed partial class ReadonlyAnalyzer
 
         public bool CallsLocalOnOwn(InvocationExpression invocation, Method callee, PurityInference inference)
         {
-            return ThisTiers.ReceiverOf(invocation) is { } receiver && LocalOn(receiver, callee, inference);
+            return Operands.ReceiverOf(invocation) is { } receiver && LocalOn(receiver, callee, inference);
         }
 
         public bool LocalOn(Expression receiver, Method callee, PurityInference inference)
@@ -88,17 +88,7 @@ internal sealed partial class ReadonlyAnalyzer
 
         public bool Constructs(Field field, Expression target)
         {
-            if(Member is not Constructor { DeclaringType: { } built } constructor || !ReferenceEquals(field.DeclaringType, built))
-            {
-                return false;
-            }
-
-            if(field.Modifiers.IsStatic)
-            {
-                return constructor.Modifiers.IsStatic;
-            }
-
-            return !constructor.Modifiers.IsStatic && target is FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression };
+            return !InNestedFunction && ReadonlyStorage.Constructs(field, target, Member);
         }
 
         public bool MaySet(Property property, Expression target, PurityInference inference)

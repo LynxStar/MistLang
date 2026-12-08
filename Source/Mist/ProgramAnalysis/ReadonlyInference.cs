@@ -1,3 +1,5 @@
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -18,10 +20,12 @@ namespace Mist.ProgramAnalysis;
 /// Memoize all reached members only on success; on failure memoize the root alone, since
 /// other members reached on that path can still be readonly.
 /// </summary>
-internal sealed partial class ReadonlyInference(Func<object, Promise>? inferred = null, FormattingCallbacks? callbacks = null)
+internal sealed partial class ReadonlyInference(
+    Func<object, Promise>? inferred = null, FormattingCallbacks? callbacks = null, CloneDerivation? clones = null)
 {
     private readonly Dictionary<object, bool> settled = new(ReferenceEqualityComparer.Instance);
     private readonly FormattingCallbacks formatting = callbacks ?? new();
+    private readonly CloneDerivation cloneDerivation = clones ?? FlowGraphs.Shared.Clones;
 
     public bool IsReadonly(Method method)
     {
@@ -182,10 +186,11 @@ internal sealed partial class ReadonlyInference(Func<object, Promise>? inferred 
     {
         return Triggers(node, member, callees) || node switch
         {
-            AssignmentExpression assignment => Deconstructions.Pairs(assignment).Any(pair => Writes(pair.Target, origins, member) || StoresUnowned(origins, pair.Target, pair.Value)),
+            AssignmentExpression assignment => Deconstructions.Pairs(assignment).Any(pair => Writes(pair.Target, origins, member) || StoresUnowned(origins, pair.Target, pair.Value, cloneDerivation)),
+            SwapExpression or ReplaceExpression => Exchanges.Stores(node).Any(pair => Writes(pair.Target, origins, member) || StoresUnowned(origins, pair.Target, pair.Value, cloneDerivation)),
             CompoundAssignmentExpression compound => Writes(compound.Target, origins, member)
                 || (compound.Operator is { Modifiers.IsIntrinsic: false } compoundOperator && Unproven(compoundOperator, callees)),
-            ObjectInitializerAssignment { IsTargetFailed: false } entry => StoresUnowned(origins, entry) || EntryWrites(entry, callees),
+            ObjectInitializerAssignment { IsTargetFailed: false } entry => StoresUnowned(origins, entry, cloneDerivation) || EntryWrites(entry, callees),
             IndexExpression { Indexer: { } indexer } indexed =>
                 CountWrites(indexed.FromEnd, origins.Of(indexed.Receiver), callees)
                 || (!OwnLocalCallee(indexer.Getter, indexer.Modifiers, origins.Of(indexed.Receiver))
@@ -312,14 +317,11 @@ internal sealed partial class ReadonlyInference(Func<object, Promise>? inferred 
             && UnprovenGetter(current.Getter, current.Modifiers, current.DeclaringType, callees);
     }
 
-    public static bool StoresUnowned(Origins origins, Expression target, Expression value)
+    public static bool StoresUnowned(Origins origins, Expression target, Expression value, CloneDerivation clones)
     {
         var owned = target switch
         {
-            FieldReferenceExpression field => ThisTiers.IsOwned(field.Field),
-            MemberAccessExpression { Member: FieldResult found } => ThisTiers.IsOwned(found.Field),
-            PropertyReferenceExpression property => property.Property.Modifiers is { IsOwned: true, IsStatic: false },
-            MemberAccessExpression { Member: PropertyResult found } => found.Property.Modifiers is { IsOwned: true, IsStatic: false },
+            FieldReferenceExpression or MemberAccessExpression { Member: FieldResult } => OwnedSlots.IsOwned(target, clones),
             LocalReferenceExpression { Local.IsRef: true } local => origins.ReferentOf(local.Local) is { } referent && origins.IsOwnedSlot(referent),
             InvocationExpression { Signature.Modifiers.IsRef: true } => true,
             _ => false,
@@ -328,16 +330,10 @@ internal sealed partial class ReadonlyInference(Func<object, Promise>? inferred 
         return owned && HolderOf(origins, target) is Origin.Own && Unowned(origins, value);
     }
 
-    public static bool StoresUnowned(Origins origins, ObjectInitializerAssignment entry)
+    public static bool StoresUnowned(Origins origins, ObjectInitializerAssignment entry, CloneDerivation clones)
     {
-        var owned = entry.Member switch
-        {
-            FieldResult found => ThisTiers.IsOwned(found.Field),
-            PropertyResult found => found.Property.Modifiers is { IsOwned: true, IsStatic: false },
-            _ => false,
-        };
-
-        return owned && Unowned(origins, entry.Value);
+        return entry.Member is FieldResult { Field: var field } && OwnedSlots.IsOwned(field, field.DeclaringType, clones)
+            && Unowned(origins, entry.Value);
     }
 
     private static bool Unowned(Origins origins, Expression value)
@@ -348,7 +344,7 @@ internal sealed partial class ReadonlyInference(Func<object, Promise>? inferred 
     private bool OwnLocalCallee(InvocationExpression invocation, Origins origins)
     {
         return invocation.Method is { Modifiers: { IsStatic: false } modifiers } callee
-            && ThisTiers.ReceiverOf(invocation) is { } receiver
+            && Operands.ReceiverOf(invocation) is { } receiver
             && origins.Of(receiver) is Origin.Own
             && IsLocalMember(callee, modifiers);
     }

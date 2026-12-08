@@ -1,5 +1,8 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -24,6 +27,8 @@ public sealed class AssignabilitySiteTests
     [InlineData("object-initializer")]
     [InlineData("collection-element")]
     [InlineData("index")]
+    [InlineData("slot-borrow-argument")]
+    [InlineData("default-override")]
     [InlineData("projected-argument")]
     [InlineData("projected-constructor-argument")]
     [InlineData("projected-index")]
@@ -93,6 +98,18 @@ public sealed class AssignabilitySiteTests
                 break;
             case "index":
                 root = new IndexExpression(HandBuiltModel.Node(3), target, value, integer) { ParameterType = integer };
+                break;
+            case "slot-borrow-argument":
+                var borrowedRef = new ParameterModifier(false, true, OwnershipKind.Borrowed, ByRefDirection.Ref);
+                var lend = new Method("Lend", integer, [new Parameter("slot", integer, borrowedRef)], default);
+                var location = new LocalReferenceExpression(value.Node, new LocalVariable("slot", text));
+                root = new InvocationExpression(HandBuiltModel.Node(3), target, [location], integer, lend, [integer]) { WrittenRef = [true] };
+                break;
+            case "default-override":
+                owner.FieldsList.Add(new Field("Count", integer, default, default));
+                owner.DefaultBlock = new DefaultBlock([new DefaultValueEntry("Count", value)], new DefaultBlockDeclarationNode());
+                declarations = [owner];
+                root = null;
                 break;
             case "projected-argument":
                 root = new InvocationExpression(HandBuiltModel.Node(3), target, [value], integer, Projected(integer), [integer]);
@@ -175,12 +192,52 @@ public sealed class AssignabilitySiteTests
                 throw new ArgumentOutOfRangeException(nameof(site));
         }
 
-        var diagnostic = Assert.Single(input.Analyze(new AssignabilityAnalyzer(), root, declarations));
+        var findings = input.Analyze(new AssignabilityAnalyzer(), root, declarations);
+        var diagnostic = Assert.Single(findings, finding => finding.Number.Value == "MIST0157");
 
-        Assert.Equal("MIST0157", diagnostic.Number.Value);
+        Assert.Equal(site == "slot-borrow-argument" ? ["MIST0157", "MIST0577"] : ["MIST0157"], findings.Select(finding => finding.Number.Value).Order());
         Assert.Equal("hand-built.mist", diagnostic.Location.Path);
         Assert.Equal(1, diagnostic.Position().Start.Line);
         Assert.Equal(38, diagnostic.Position().Start.Column);
+    }
+
+    [Theory]
+    [InlineData("wider", true)]
+    [InlineData("narrower", true)]
+    [InlineData("identical", false)]
+    public void ASlotBorrowLendsOnlyALocationDeclaredWithExactlyItsParameterType(string location, bool refused)
+    {
+        var h = new HandBuiltRefinements();
+        var wide = h.Int;
+        IMistType positive = h.Refine(wide, ComparisonKind.GreaterThan, 0L, "Positive");
+        var (declared, parameterType) = location switch
+        {
+            "wider" => (wide, positive),
+            "narrower" => (positive, wide),
+            _ => (positive, positive),
+        };
+        var lent = HandBuiltRefinements.Local(declared, "count", 20);
+        var modifier = new ParameterModifier(false, true, OwnershipKind.Borrowed, ByRefDirection.Ref);
+        var lend = new Method("Lend", h.Int, [new Parameter("slot", parameterType, modifier)], new MemberModifiers { IsStatic = true });
+        var call = new InvocationExpression(HandBuiltModel.Node(), h.Literal(0L), [lent], h.Int, lend, [parameterType]) { WrittenRef = [true] };
+
+        var findings = h.Built.Analyze(new AssignabilityAnalyzer(), HandBuiltRefinements.Evaluate(call));
+
+        Assert.Equal(refused ? [("MIST0577", 21)] : [], findings.Select(finding => (finding.Number.Value, finding.Position().Start.Column)));
+    }
+
+    [Fact]
+    public void AnIncompatibleDeconstructionElementReportsAtItsDeclaredTarget()
+    {
+        var input = new HandBuiltModel();
+        var type = input.Interner.GetOrCreateTupleType([input.Type("Int32")]);
+        var local = new LocalVariable("first", input.Type("String")) { DeclarationNode = HandBuiltModel.Node(20) };
+        var body = new TupleDeconstructionStatement([local], HandBuiltModel.Literal(type, offset: 37));
+
+        var diagnostic = Assert.Single(input.Analyze(new AssignabilityAnalyzer(), body));
+
+        Assert.Equal("MIST0157", diagnostic.Number.Value);
+        Assert.Equal(21, diagnostic.Position().Start.Column);
     }
 
     [Fact]

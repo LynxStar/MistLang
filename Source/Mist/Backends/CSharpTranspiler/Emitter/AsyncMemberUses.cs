@@ -98,6 +98,10 @@ internal static class AsyncMemberUses
             ForEachStatement loop when AsyncPromotion.IsPromoted(loop.Current?.Getter)
                 || AsyncPromotion.ThroughSpecial(loop.GetEnumerator) || AsyncPromotion.ThroughSpecial(loop.MoveNext)
                 => (loop.Collection.Node, "synchronous enumeration"),
+            IndexExpression index when AsyncAccessorReceiver.InheritedIndexerPosition(index) is { } position
+                => (index.Node, position),
+            AssignmentExpression { Target: IndexExpression target } when AsyncAccessorReceiver.InheritedIndexerPosition(target) is { } position
+                => (target.Node, position),
             IndexExpression index when AsyncPromotion.IsPromoted(index.FromEnd?.Count.Getter) || AsyncPromotion.IsPromoted(index.Slice?.Count.Getter)
                 || AsyncPromotion.IsPromoted(index.Slice?.Indexer?.Getter) || AsyncPromotion.IsPromoted(index.FromEnd?.Indexer.Getter)
                 => (index.Node, "a counted index or slice"),

@@ -4,6 +4,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
@@ -11,6 +12,36 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "1")]
 public sealed class AsyncMemberMeetingDecisionTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ArgumentEvaluationRequiresTheStructLocationEvenForAReadOnlyBody(bool indexed, bool setter)
+    {
+        var meter = HandBuiltModel.Struct("Meter");
+        var accessor = new PropertyAccessor { Body = setter ? HandBuiltModel.Block() : HandBuiltModel.Block(LifetimeFragments.Return(LifetimeFragments.Fresh(meter))) };
+        object member = indexed
+            ? new Indexer(meter, [new Parameter("i", meter)], default) { DeclaringType = meter, Getter = setter ? null : accessor, Setter = setter ? accessor : null }
+            : new Property("Value", meter, default) { DeclaringType = meter, Getter = setter ? null : accessor, Setter = setter ? accessor : null };
+
+        Assert.Equal(indexed || setter, AsyncAccessorReceiver.ForPromoted(member, accessor)!.HasCell);
+    }
+
+    [Fact]
+    public void InheritedIndexerDispatchComparesStructDefinitions()
+    {
+        var owner = HandBuiltModel.Struct("Table");
+        owner.TypeParametersList.Add(new TypeParameter("T", 0, owner.Scope, owner));
+        var child = HandBuiltModel.Struct("Child");
+        var element = HandBuiltModel.Class("Entry");
+        var closed = new ConstructedType(owner, [element]);
+        child.BaseType = closed;
+
+        Assert.Null(AsyncAccessorReceiver.InheritedIndexerPosition(owner, closed));
+        Assert.Contains("inherited from struct 'Table' on 'Child'", AsyncAccessorReceiver.InheritedIndexerPosition(owner, child));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -54,7 +54,7 @@ internal static class IndexerEmitter
         {
             if(indexer.Getter is { } getter && !asyncGetter)
             {
-                AccessorEmitter.Emit(getter, indexer, isSetter: false, readonlyGetter, writer, diagnostics, indexer.Type, sole: asyncSetter);
+                AccessorEmitter.Emit(getter, indexer, isSetter: false, readonlyGetter && !asyncSetter, writer, diagnostics, indexer.Type, sole: asyncSetter);
             }
 
             if(indexer.Setter is { } setter && !asyncSetter)

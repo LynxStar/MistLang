@@ -14,6 +14,8 @@ internal static class FieldReceiver
     [ThreadStatic]
     private static Frame? holders;
 
+    public static ConcreteType? HoldingType => holders?.Source;
+
     public static IDisposable Holding(ConcreteType source, string spelling, IEnumerable<Field> fields)
     {
         var outer = holders;

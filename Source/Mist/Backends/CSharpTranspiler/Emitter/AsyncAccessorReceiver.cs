@@ -10,18 +10,14 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal sealed record AsyncAccessorReceiver(StructType Owner, bool HasCell)
 {
-    public static AsyncAccessorReceiver? For(object? member, PropertyAccessor? accessor, StructType? self = null)
+    public static AsyncAccessorReceiver? ForPromoted(object? member, PropertyAccessor accessor, StructType? self = null)
     {
-        if(accessor is null || !AsyncPromotion.IsPromoted(accessor))
+        // Evaluating an index or assigned value can change the receiver before the accessor starts.
+        var (owner, modifiers, hasArguments) = member switch
         {
-            return null;
-        }
-
-        var (owner, modifiers) = member switch
-        {
-            Property property => (property.DeclaringType, property.Modifiers),
-            Indexer indexer => (indexer.DeclaringType, indexer.Modifiers),
-            _ => (null, default),
+            Property property => (property.DeclaringType, property.Modifiers, ReferenceEquals(property.Setter, accessor)),
+            Indexer indexer => (indexer.DeclaringType, indexer.Modifiers, true),
+            _ => (null, default, false),
         };
         if(owner is not StructType type || modifiers.IsStatic)
         {
@@ -30,14 +26,33 @@ internal sealed record AsyncAccessorReceiver(StructType Owner, bool HasCell)
 
         type = self ?? type;
         var body = accessor.Body ?? (object?)accessor.ExpressionBody;
-        return new(type, AsyncStructReceiver.RequiresLocation(type, accessor.OwnModifiers ?? modifiers, body, mayAlias: false));
+        return new(type, AsyncStructReceiver.RequiresLocation(type, accessor.OwnModifiers ?? modifiers, body, mayAlias: hasArguments));
     }
 
     public static AsyncAccessorReceiver? At(Expression target, PropertyAccessor? accessor)
     {
+        if(accessor is null || !AsyncPromotion.IsPromoted(accessor))
+        {
+            return null;
+        }
+
         var receiver = ExplicitReceiver(target);
         var type = receiver is null or ThisExpression ? ReceiverSpelling.CarriedType ?? BodyEmitter.EnclosingType ?? receiver?.Type : receiver.Type;
-        return For(AsyncAccessors.Member(target), accessor, type is null ? null : PurityJudge.DefinitionOf(type) as StructType);
+        return ForPromoted(AsyncAccessors.Member(target), accessor, type is null ? null : PurityJudge.DefinitionOf(type) as StructType);
+    }
+
+    public static string? InheritedIndexerPosition(IndexExpression index, IMistType? self = null)
+    {
+        return index.Indexer?.DeclaringType is StructType owner && AsyncAccessors.UsesStorage(index)
+            ? InheritedIndexerPosition(owner, self ?? index.Receiver.Type)
+            : null;
+    }
+
+    internal static string? InheritedIndexerPosition(StructType owner, IMistType receiverType)
+    {
+        return PurityJudge.DefinitionOf(receiverType) is StructType receiver && !ReferenceEquals(owner, receiver)
+            ? $"a suspending accessor of an indexer inherited from struct '{owner.Name}' on '{receiver.Name}'"
+            : null;
     }
 
     public IMistType ReceiverType(Expression target)

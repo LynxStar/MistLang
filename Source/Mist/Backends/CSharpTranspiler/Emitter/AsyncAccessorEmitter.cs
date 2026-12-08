@@ -59,7 +59,7 @@ internal static class AsyncAccessorEmitter
 
         var nameOf = AsyncAccessors.Name(name, setter, offset);
         var visibility = accessor.Accessibility == Accessibility.Private ? Accessibility.Private : modifiers.Accessibility;
-        var receiver = AsyncAccessorReceiver.For(owner, accessor, self);
+        var receiver = AsyncAccessorReceiver.ForPromoted(owner, accessor, self);
         var prefix = MemberModifierEmitter.Emit(modifiers with { Accessibility = visibility, IsStatic = modifiers.IsStatic || receiver is not null }, false);
         var type = TypeNameEmitter.Emit(result);
         var parameters = ParameterEmitter.Emit(index, diagnostics);
@@ -101,6 +101,14 @@ internal static class AsyncAccessorEmitter
     {
         var assignment = expression as AssignmentExpression;
         var target = assignment?.Target ?? expression;
+        if(target is IndexExpression { Receiver: ThisExpression } inherited
+            && AsyncAccessorReceiver.InheritedIndexerPosition(inherited, ReceiverSpelling.CarriedType ?? BodyEmitter.EnclosingType ?? FieldReceiver.HoldingType) is { } position)
+        {
+            AsyncMemberPosition.Refuse(target.Node, position, diagnostics);
+            writer.Append("default!");
+            return true;
+        }
+
         var asynchronous = AsyncAccessors.IsUse(expression);
         if(!asynchronous && (assignment is null || !AsyncAccessors.IsUse(target)))
         {

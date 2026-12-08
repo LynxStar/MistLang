@@ -71,6 +71,84 @@ public sealed class AsyncMemberMeetingTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IndexerUsesTheSameStorageAsItsIndexOrValueArgument(bool setter)
+    {
+        var read = Add(Ref(count), f.Call(f.Risky));
+        var item = new Indexer(f.Int32, [new Parameter("index", f.Int32)], default)
+        {
+            DeclaringType = meter,
+            Getter = new PropertyAccessor { Body = HandBuiltModel.Block(Return(setter ? Ref(count) : read)) },
+            Setter = setter ? new PropertyAccessor { Body = HandBuiltModel.Block(Declare(f.Local("result", f.Int32), read)) } : null,
+        };
+        meter.IndexersList.Add(item);
+        var m = f.Local("m", meter);
+        var change = new Method("Change", f.Int32, [ByRef("m", meter)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var argument = f.Call(change, Ref(m));
+        var index = new IndexExpression(HandBuiltModel.Node(), Ref(m), setter ? Number(1) : argument, f.Int32) { Indexer = item };
+        Expression use = setter ? new AssignmentExpression(index.Node, index, argument, f.Int32) : index;
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+
+        IndexerEmitter.Emit(item, false, readonlyGetter: setter, writer, diagnostics);
+        BodyEmitter.EmitBlock(HandBuiltModel.Block(Declare(m, Fresh(meter)), Run(use)), writer, diagnostics);
+
+        var code = Result();
+        Assert.Contains("StrongBox<Meter> @this, int index", code);
+        Assert.Contains("@this.Value.Count", code);
+        if(setter)
+        {
+            Assert.Contains("__Set_Item_0(m, 1, Sink.Change(ref m.Value))", code);
+            Assert.Contains("readonly int this[int index]", code);
+            Assert.DoesNotContain("readonly get", code);
+        }
+        else
+        {
+            Assert.Contains("__Get_Item_0(m, Sink.Change(ref m.Value))", code);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InheritedMixedIndexerIsRefusedAtTheReadOrWrite(bool setter)
+    {
+        var item = MixedIndexer();
+        var child = HandBuiltModel.Struct("Child");
+        child.BaseType = meter;
+        var node = HandBuiltModel.Node(37);
+        var index = new IndexExpression(node, Ref(f.Local("m", child)), Number(1), f.Int32) { Indexer = item };
+        Expression use = setter ? new AssignmentExpression(node, index, Number(5), f.Int32) : index;
+        f.Sink.MethodsList.Add(f.Function("Use", HandBuiltModel.Block(Run(use))));
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+
+        Assert.True(AsyncMemberUses.Refused(f.Model.Model, diagnostics));
+        var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal(BackendDiagnostics.AsyncMemberPosition.Number, diagnostic.Number);
+        Assert.Contains("inherited from struct 'Meter' on 'Child'", diagnostic.Message);
+        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+    }
+
+    [Fact]
+    public void IndexerOnThisInsideAFlattenedMemberIsCheckedAgainstTheHoldingStruct()
+    {
+        var item = MixedIndexer();
+        var child = HandBuiltModel.Struct("Child");
+        child.BaseType = meter;
+        var node = HandBuiltModel.Node(37);
+        var index = new IndexExpression(node, new ThisExpression(node, meter), Number(1), f.Int32) { Indexer = item };
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var holding = FieldReceiver.Holding(child, child.Name, [count]);
+
+        BodyEmitter.EmitExpression(index, writer, diagnostics);
+
+        var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal(BackendDiagnostics.AsyncMemberPosition.Number, diagnostic.Number);
+        Assert.Contains("inherited from struct 'Meter' on 'Child'", diagnostic.Message);
+        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+    }
+
     [Fact]
     public void ConstructorAndSubsequentWriterEachReceiveTheStorageTheyInitialize()
     {
@@ -177,6 +255,18 @@ public sealed class AsyncMemberMeetingTests
         Assert.Contains("n.Value = n.Value + 1", code);
         Assert.Contains("return n.Value;", code);
         Assert.DoesNotContain("ref int r", code);
+    }
+
+    private Indexer MixedIndexer()
+    {
+        var item = new Indexer(f.Int32, [new Parameter("index", f.Int32)], default)
+        {
+            DeclaringType = meter,
+            Getter = new PropertyAccessor { Body = HandBuiltModel.Block(Return(Ref(count))) },
+            Setter = new PropertyAccessor { Body = HandBuiltModel.Block(Run(Store(count, f.Call(f.Risky)))) },
+        };
+        meter.IndexersList.Add(item);
+        return item;
     }
 
     private string Result()

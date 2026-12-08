@@ -51,7 +51,7 @@ internal sealed record AsyncAccessorReceiver(StructType Owner, bool HasCell)
     internal static string? InheritedIndexerPosition(StructType owner, IMistType receiverType)
     {
         return PurityJudge.DefinitionOf(receiverType) is StructType receiver && !ReferenceEquals(owner, receiver)
-            ? $"a suspending accessor of an indexer inherited from struct '{owner.Name}' on '{receiver.Name}'"
+            ? $"an indexer with a suspending accessor inherited from struct '{owner.Name}' on '{receiver.Name}'"
             : null;
     }
 

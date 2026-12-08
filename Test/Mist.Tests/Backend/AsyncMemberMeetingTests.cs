@@ -126,7 +126,7 @@ public sealed class AsyncMemberMeetingTests
         Assert.True(AsyncMemberUses.Refused(f.Model.Model, diagnostics));
         var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
         Assert.Equal(BackendDiagnostics.AsyncMemberPosition.Number, diagnostic.Number);
-        Assert.Contains("inherited from struct 'Meter' on 'Child'", diagnostic.Message);
+        Assert.Contains("an indexer with a suspending accessor inherited from struct 'Meter' on 'Child'", diagnostic.Message);
         Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
     }
 

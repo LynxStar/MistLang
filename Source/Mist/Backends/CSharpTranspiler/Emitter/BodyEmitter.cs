@@ -1482,6 +1482,7 @@ internal static partial class BodyEmitter
             case TypeReferenceExpression typeRef:
                 writer.Append(
                     PackValues.Read(typeRef.ReferencedType)
+                        ?? AbstractDispatch.CopiedSlot(typeRef.ReferencedType, diagnostics)
                         ?? DependentCarrierNames.ValueRead(typeRef.ReferencedType)
                         ?? TypeNameEmitter.Emit(typeRef.ReferencedType));
                 break;

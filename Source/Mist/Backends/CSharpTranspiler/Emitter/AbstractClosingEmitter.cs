@@ -143,14 +143,14 @@ internal static class AbstractClosingEmitter
             : EmissionDiagnostics.Fallback("slot value", $"{TypeDisplay.Mist(closing)}.{slot.Name}", "default");
     }
 
-    internal static IEnumerable<(string Spelled, AbstractType Definition, List<ConstructedType> Closings)> Answered(MemberType type)
+    internal static IEnumerable<(string Spelled, AbstractType Definition, List<ConstructedType> Closings)> Answered(MemberType type, bool typeRouted = false)
     {
         if(type is not ConcreteType concrete)
         {
             yield break;
         }
 
-        foreach(var definition in Reached(concrete))
+        foreach(var definition in Reached(concrete, typeRouted))
         {
             foreach(var group in ConversionClassifier.ClosingsOf(concrete, definition).GroupBy(TypeNameEmitter.Emit, StringComparer.Ordinal))
             {
@@ -159,7 +159,7 @@ internal static class AbstractClosingEmitter
         }
     }
 
-    private static List<AbstractType> Reached(ConcreteType type)
+    private static List<AbstractType> Reached(ConcreteType type, bool typeRouted)
     {
         var found = new List<AbstractType>();
         var pending = new Queue<IMistType>(TypeSlots.Reached(type));
@@ -179,6 +179,6 @@ internal static class AbstractClosingEmitter
             }
         }
 
-        return found.FindAll(definition => Slots(definition).Count > 0);
+        return found.FindAll(definition => Slots(definition).Count > 0 || (typeRouted && definition.TypeParametersList.Exists(parameter => parameter.IsDependent)));
     }
 }

@@ -20,7 +20,10 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// names derived from their own Mist signatures, so a call that names one directly spells that name. A closing
 /// the abstract's default answers is dispatched to the default's non-virtual copy, with the same slot values; a
 /// struct holds its own private copy instead, spelled with the type arguments its closings share, because a call
-/// through the interface runs on a boxed copy of the struct and loses whatever the default changes.
+/// through the interface runs on a boxed copy of the struct and loses whatever the default changes. A method the type
+/// declares that has the C# name and parameters of an interface member at a closing it does not answer would be taken
+/// by C# as that member's implementation, so the member is implemented explicitly; for an abstract whose dependent slot
+/// stays in the C# type, that is the one case it is dispatched here, through the type's own copy of the default.
 /// </summary>
 internal static class AbstractDispatch
 {
@@ -105,18 +108,22 @@ internal static class AbstractDispatch
         var written = false;
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
 
-        foreach(var (spelled, definition, closings) in AbstractClosingEmitter.Answered(concrete))
+        foreach(var (spelled, definition, closings) in AbstractClosingEmitter.Answered(concrete, typeRouted: true))
         {
-            var members = definition.MethodsList.Where(Dispatched).Select(member => (Member: member, Answers: closings.ConvertAll(closing => (Closing: closing, Answer: ConformanceAnswers.Method(
-                member, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null, concrete)?.Member)))).ToList();
-            var hosted = concrete is StructType && members.Exists(each => each.Member.Body is not null
-                && each.Answers.Exists(answer => Defaults(each.Member, answer.Answer)) && !each.Answers.TrueForAll(answer => Defaults(each.Member, answer.Answer)));
-            var emitted = members.FindAll(each => !each.Answers.TrueForAll(answer => Defaults(each.Member, answer.Answer)) || (hosted && each.Member.Body is not null));
+            var valueRouted = AbstractClosingEmitter.Slots(definition).Count > 0;
+            var members = definition.MethodsList.Where(member => valueRouted ? Dispatched(member) : member is { Modifiers.IsStatic: false, TypeParametersList.Count: 0 })
+                .Select(member => Answering.Of(member, closings.ConvertAll(closing => (closing, ConformanceAnswers.Method(
+                    member, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null, concrete)?.Member)), concrete))
+                .Where(each => valueRouted || each.Answers.TrueForAll(answer => answer.Answer is not null || each.Member.Body is not null)).ToList();
+            var hosted = valueRouted
+                ? concrete is StructType && members.Exists(each => each.Member.Body is not null && each.SomeDefault && (!each.AllDefault || each.Shadowed))
+                : members.Exists(each => each.Shadowed);
+            var emitted = members.FindAll(each => each.Shadowed || (valueRouted && !each.AllDefault) || (hosted && each.Member.Body is not null));
             var routes = hosted ? new Routes(spelled, emitted.ConvertAll(each => each.Member)) : null;
 
-            foreach(var (member, answers) in emitted)
+            foreach(var each in emitted)
             {
-                Emit(member, spelled, routes, answers, writer, diagnostics);
+                Emit(each, spelled, routes, explicitly: each.Shadowed || (valueRouted && !each.AllDefault), writer, diagnostics);
                 written = true;
             }
         }
@@ -137,9 +144,17 @@ internal static class AbstractDispatch
             : null;
     }
 
-    private static void Emit(
-        Method member, string spelled, Routes? routes, List<(ConstructedType Closing, Method? Answer)> answers, CSharpWriter writer, DiagnosticBag diagnostics)
+    public static string? CopiedSlot(IMistType type, DiagnosticBag diagnostics)
     {
+        return routing is not null && type is TypeParameter { IsDependent: true } slot && !SlotRoutes.IsValueRouted(slot)
+            && TypeNameEmitter.Closed(slot) is var closed && !ReferenceEquals(closed, slot)
+            ? BodyEmitter.SlotValue(closed, diagnostics)
+            : null;
+    }
+
+    private static void Emit(Answering answering, string spelled, Routes? routes, bool explicitly, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var (member, answers) = (answering.Member, answering.Answers);
         var hosted = routes is not null;
         string signature;
         string route;
@@ -156,7 +171,7 @@ internal static class AbstractDispatch
 
         if(hosted)
         {
-            if(!answers.TrueForAll(each => Defaults(member, each.Answer)))
+            if(explicitly)
             {
                 writer.WriteLine(signature);
 
@@ -206,7 +221,7 @@ internal static class AbstractDispatch
             }
         }
 
-        if(hosted && member.Body is not null && answers.Exists(each => Defaults(member, each.Answer)))
+        if(hosted && member.Body is not null && answering.SomeDefault)
         {
             writer.WriteBlankLine();
             EmitCopy(member, routes!, answers[0].Closing, writer, diagnostics);
@@ -289,6 +304,52 @@ internal static class AbstractDispatch
     }
 
     private sealed record Routes(string Spelled, List<Method> Members);
+
+    private sealed record Answering(Method Member, List<(ConstructedType Closing, Method? Answer)> Answers, bool Shadowed)
+    {
+        public bool AllDefault => Answers.TrueForAll(each => Defaults(Member, each.Answer));
+
+        public bool SomeDefault => Answers.Exists(each => Defaults(Member, each.Answer));
+
+        public static Answering Of(Method member, List<(ConstructedType Closing, Method? Answer)> answers, ConcreteType owner)
+        {
+            var declared = Declared(owner).Where(other => other is { Modifiers.IsStatic: false } && other.Name == member.Name && DistinctName(other) is null).ToList();
+
+            return new Answering(member, answers, declared.Count > 0 && answers.Exists(each =>
+            {
+                string spelled;
+
+                using(TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(each.Closing)))
+                {
+                    spelled = InterfaceSpelling(member);
+                }
+
+                return declared.Exists(other => !ReferenceEquals(other.SourceDeclaration ?? other, each.Answer?.SourceDeclaration ?? each.Answer)
+                    && ValueRouteEmitter.Spelled(other) == spelled);
+            }));
+        }
+
+        private static IEnumerable<Method> Declared(ConcreteType owner)
+        {
+            for(IMistType? type = owner; (type is ConstructedType constructed ? constructed.Definition : type) is ConcreteType each; type = each.BaseType)
+            {
+                foreach(var method in each.MethodsList)
+                {
+                    yield return method;
+                }
+            }
+        }
+
+        private static string InterfaceSpelling(Method member)
+        {
+            var spelled = ValueRouteEmitter.Spelled(member);
+            var hidden = HiddenSlots(member).Select(SlotRoutes.Keyword).ToList();
+            var colon = spelled.IndexOf(':', StringComparison.Ordinal);
+            var rest = spelled[(colon + 1)..];
+
+            return hidden.Count == 0 ? spelled : $"{spelled[..colon]}:{string.Join(",", rest.Length == 0 ? hidden : [.. hidden, rest])}";
+        }
+    }
 
     private sealed class RoutingScope(Routes? outer) : IDisposable
     {

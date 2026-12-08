@@ -335,6 +335,89 @@ public sealed class ValueRouteEmissionTests
     }
 
     [Fact]
+    public void ADeclaredOverloadWithTheHiddenSlotsCSharpParametersLeavesTheDefaultImplementedExplicitly()
+    {
+        var (sized, n) = Sized();
+        sized.MethodsList.Add(new Method("Size", slots.Int, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = sized,
+            Scope = sized.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 0L), slots.Int)),
+        });
+        var sizer = HandBuiltModel.Class("Sizer");
+        var held = HandBuiltModel.Struct("Held");
+
+        foreach(var type in new ConcreteType[] { sizer, held })
+        {
+            type.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+            type.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(1)));
+            type.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(2)));
+            type.MethodsList.Add(new Method("Size", slots.Int, [new Parameter("k", slots.Int)], new MemberModifiers { Accessibility = Accessibility.Public })
+            {
+                DeclaringType = type,
+                Scope = type.Scope,
+                Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 5L), slots.Int)),
+            });
+        }
+
+        using var routes = SlotRoutes.Enter([n]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+        var byClass = TypeBody(sizer);
+        var byStruct = TypeBody(held);
+
+        Assert.Contains("int Probe.ISized.Size(int __N)", byClass);
+        Assert.Contains("return ((Probe.ISized)this).Size__Default(__N);", byClass);
+        Assert.Contains("int Probe.ISized.Size(int __N)", byStruct);
+        Assert.Contains("return this.Size__Dispatch__Probe_ISized(__N);", byStruct);
+        Assert.Contains("return this.Size__Default__Probe_ISized(__N);", byStruct);
+        Assert.Contains("private int Size__Default__Probe_ISized(int __N)", byStruct);
+        Assert.DoesNotContain(byStruct, line => line.Contains("(Probe.ISized)this", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AMemberAnsweringOneClosingLeavesAnotherClosingWithTheSameErasedParametersToItsOwnCopyOfTheDefault()
+    {
+        var told = (AbstractType)HandBuiltSlots.Generic(new AbstractType("ITold<>", "Probe", new Scope(null), null, null), "M", slots.Int);
+        told.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        TypeParameterDomainResolver.ProjectValues(told);
+        var m = told.TypeParametersList[0];
+        told.MethodsList.Add(new Method("Tell", slots.Int, [new Parameter("ring", slots.Closed(ring, m))], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = told,
+            Scope = told.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(new TypeReferenceExpression(HandBuiltModel.Node(), m), slots.Int)),
+        });
+        var teller = HandBuiltModel.Class("Teller");
+        var held = HandBuiltModel.Struct("Held");
+
+        foreach(var type in new ConcreteType[] { teller, held })
+        {
+            type.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+            type.BaseAbstractTypes.Add(slots.Closed(told, slots.Literal(3)));
+            type.BaseAbstractTypes.Add(slots.Closed(told, slots.Literal(4)));
+            type.MethodsList.Add(new Method("Tell", slots.Int, [new Parameter("ring", slots.Closed(ring, slots.Literal(3)))], new MemberModifiers { Accessibility = Accessibility.Public })
+            {
+                DeclaringType = type,
+                Scope = type.Scope,
+                Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 30L), slots.Int)),
+            });
+        }
+
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+
+        foreach(var lines in new[] { TypeBody(teller), TypeBody(held) })
+        {
+            Assert.Single(lines, "int Probe.ITold<Const_4>.Tell(Probe.Ring ring)");
+            Assert.Contains("return this.Tell__Dispatch__Probe_ITold_Const_4(ring);", lines);
+            Assert.Contains("return this.Tell__Default__Probe_ITold_Const_4(ring);", lines);
+            Assert.Contains("private int Tell__Default__Probe_ITold_Const_4(Probe.Ring ring)", lines);
+            Assert.Contains("return 4;", lines);
+            Assert.DoesNotContain(lines, line => line.Contains("ITold<Const_3>.Tell", StringComparison.Ordinal) || line.Contains("TM", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
     public void AReadThroughAValueIsTheField()
     {
         using var routes = SlotRoutes.Enter([capacity]);

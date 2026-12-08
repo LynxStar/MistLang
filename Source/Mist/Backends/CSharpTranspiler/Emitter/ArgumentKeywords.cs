@@ -29,12 +29,17 @@ internal static class ArgumentKeywords
     /// </summary>
     public static string For(Parameter parameter, Method? callee = null)
     {
+        if(AsyncLentLocations.TakesCell(callee, parameter))
+        {
+            return "";
+        }
+
         return parameter.Modifier.Direction switch
         {
             ByRefDirection.Ref => "ref ",
             ByRefDirection.In => "in ",
             ByRefDirection.Out => "out ",
-            _ => LendingConvention.ByLocation(parameter) && AsyncLentLocations.AsyncBody(callee) is null ? "ref " : "",
+            _ => LendingConvention.ByLocation(parameter) ? "ref " : "",
         };
     }
 }

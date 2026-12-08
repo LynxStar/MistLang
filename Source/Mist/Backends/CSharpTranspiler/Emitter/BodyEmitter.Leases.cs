@@ -31,7 +31,7 @@ internal static partial class BodyEmitter
                     else
                     {
                         var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics, awaitFollows);
-                        EmitWrapped([(guard, Released(LocalNames.Of(declaration.Local), declaration.Local.Type))],
+                        EmitWrapped([(guard, ReleaseLocal(declaration.Local))],
                             0, () => EmitLoop(loop, initialized: true, writer, diagnostics), writer);
                     }
                 }
@@ -94,6 +94,7 @@ internal static partial class BodyEmitter
                 var reason = lender is null
                     ? "its lender must be a directly named, unnarrowed, non-stack-only value local with its own storage, not a lease, ref alias, parameter or other indirect location"
                     : refusal!;
+                LocalNames.RefusedAlias(local);
                 diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, at, null,
                     new NameValue(local.Name), new EnumValue(reason));
             }

@@ -1,5 +1,7 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -33,6 +35,8 @@ internal sealed class AsyncPromotion
 
     private readonly IReadOnlySet<Method> promoted;
     private readonly ProgramModelClass programModel;
+
+    internal static TypeInterner? Interner => inScope?.programModel.TypeInterner;
 
     private AsyncPromotion(IReadOnlySet<Method> promoted, ProgramModelClass programModel)
     {
@@ -104,14 +108,24 @@ internal sealed class AsyncPromotion
         // RETROACTIVE, and the binder could not have known: a scope holding a task owes its completion,
         // and completing it is an await this pass inserts. So the obligation makes the method async
         // after the fact, exactly as a written await would have.
+        var cleanupCalls = new List<(Method Caller, Method Drop)>();
         foreach(var method in Methods(programModel))
         {
-            if(!method.Modifiers.IsAsync && method.DeclaringType is not AbstractType
-                && method.Body is { } body
-                && DropInsertion.ReleasedBindings(body).Any(
-                    declaration => DropInsertion.IsAwaitable(declaration.Local.Type)))
+            if(method.Modifiers.IsAsync || method.DeclaringType is AbstractType || method.Body is not { } body)
             {
-                _ = promoted.Add(method);
+                continue;
+            }
+
+            foreach(var binding in DropInsertion.ReleasedBindings(body))
+            {
+                if(DropInsertion.IsAwaitable(binding.Local.Type))
+                {
+                    _ = promoted.Add(method);
+                }
+                else if(DropInsertion.StructDrop(binding.Local.Type) is { } drop)
+                {
+                    cleanupCalls.Add((method, drop));
+                }
             }
         }
 
@@ -120,6 +134,14 @@ internal sealed class AsyncPromotion
         while(changed)
         {
             changed = false;
+
+            foreach(var (caller, drop) in cleanupCalls)
+            {
+                if(!promoted.Contains(caller) && (drop.Modifiers.IsAsync || promoted.Contains(drop)) && AsyncStructReceiver.RequiresLocation(drop))
+                {
+                    changed |= promoted.Add(caller);
+                }
+            }
 
             foreach(var caller in drops.Callers)
             {

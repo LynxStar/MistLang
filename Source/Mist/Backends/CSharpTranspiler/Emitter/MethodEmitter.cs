@@ -28,14 +28,23 @@ internal static class MethodEmitter
 
         var fills = NativeSlotFills.Fills(method);
         var drop = OwnDrop(method, owner);
-        var modifiers = MemberModifierEmitter.Emit(method.Modifiers, emitReadonly, fills)
+        var self = owner ?? method.DeclaringType;
+        if(AsyncStructReceiver.DeclarationRefusal(method, self) is { } reason)
+        {
+            AsyncLentLocations.Refuse(method, method.DeclarationNode ?? method.Body!.Node, reason, diagnostics);
+            return;
+        }
+
+        var receiver = AsyncStructReceiver.NeedsCell(method) ? RespelledGroups.OpenOwner(self!) : null;
+        var modifiers = MemberModifierEmitter.Emit(receiver is not null ? method.Modifiers with { IsStatic = true } : method.Modifiers, receiver is null && emitReadonly, fills)
             + (!fills && HidesObjectToString(method) ? "new " : "")
             + (drop is not null ? DropInsertion.DropModifier(drop) : "")
             + (AsyncPromotion.EmitsAsync(method) ? "async " : "");
 
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
-        writer.WriteLine($"{modifiers}{EmitSignature(method, diagnostics)}");
+        writer.WriteLine($"{modifiers}{EmitSignature(method, diagnostics, receiver: receiver)}");
         ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true, overriding: fills);
+        using var carried = receiver is not null ? ReceiverSpelling.Enter(receiver, qualifiesEveryMember: true, hasCell: true) : null;
         using(writer.Block())
         {
             if(method.Body is not null && drop is not null && DropInsertion.ChainsBaseDrop(method))
@@ -96,7 +105,7 @@ internal static class MethodEmitter
     /// interface member path in <see cref="TypeEmitter"/> so the two cannot disagree about
     /// what a method's signature contains.
     /// </summary>
-    internal static string EmitSignature(Method method, DiagnosticBag diagnostics, string? qualifiedName = null)
+    internal static string EmitSignature(Method method, DiagnosticBag diagnostics, string? qualifiedName = null, IMistType? receiver = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, method.DeclarationNode);
         var returnType = EmitReturnType(method);
@@ -131,6 +140,11 @@ internal static class MethodEmitter
         parts.AddRange(ConstructorWitnesses.Parameters(ConstructorWitnesses.Of(declared)));
         parts.AddRange(ContextKeyWitnesses.Parameters(method));
         var parameters = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method);
+
+        if(receiver is not null)
+        {
+            parts.Insert(0, $"{AsyncLentLocations.CellType(TypeNameEmitter.Emit(receiver))} {ReceiverSpelling.Carrier}");
+        }
 
         if(parameters.Length > 0)
         {

@@ -105,7 +105,8 @@ internal static partial class BodyEmitter
                 }
             }
 
-            EmitWrapped(Held(method, body, spell, holder, writer), 0, () => EmitBlock(body, writer, diagnostics), writer);
+            WithCleanupAwaits(method is not (Constructor or Operator or CastOperator) && AsyncPromotion.EmitsAsync(method),
+                () => EmitWrapped(Held(method, body, spell, holder, writer), 0, () => EmitBlock(body, writer, diagnostics), writer));
         }
         finally
         {
@@ -279,7 +280,7 @@ internal static partial class BodyEmitter
                 if(LifetimeLowering.ReleaseOf(declaration, Remainder(statements, i + 1), awaitFollows) is not LifetimeRelease.None and var release)
                 {
                     var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics, awaitFollows);
-                    EmitWrapped([(guard, Released(LocalNames.Of(declaration.Local), declaration.Local.Type))], 0, () =>
+                    EmitWrapped([(guard, ReleaseLocal(declaration.Local))], 0, () =>
                     {
                         EndReadonlyArguments(declaration.Initializer, writer);
                         EmitStatements(statements, i + 1, writer, diagnostics);
@@ -860,6 +861,14 @@ internal static partial class BodyEmitter
 
     private static void EmitForEach(ForEachStatement loop, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        var located = AsyncStructReceiver.NeedsCell(loop.GetEnumerator) ? loop.GetEnumerator : loop.MoveNext;
+        if(AsyncStructReceiver.NeedsCell(located))
+        {
+            EmissionDiagnostics.MarkRefusedCall(located!);
+            AsyncLentLocations.Refuse(located!, loop.Collection.Node, "foreach cannot supply a storage cell to its implicit member call", diagnostics);
+            return;
+        }
+
         var conversion = loop.ElementConversion;
         var element = conversion is null ? LocalNames.Of(loop.Variable) : $"__element{conversion.Node.Span.Start}";
 
@@ -1126,7 +1135,7 @@ internal static partial class BodyEmitter
 
                 using(writer.Block())
                 {
-                    EmitReturningUnit(false, asyncBlock.Body, writer, diagnostics);
+                    WithCleanupAwaits(false, () => EmitReturningUnit(false, asyncBlock.Body, writer, diagnostics));
                 }
 
                 writer.Append(asyncBlock.IsValueTask ? "))" : ")");
@@ -1160,6 +1169,10 @@ internal static partial class BodyEmitter
             case InvocationExpression { Method: { Modifiers.IsIntrinsic: true } unsupplied } missing
                 when !IntrinsicSupply.Supplies(unsupplied):
                 ReportMissingIntrinsic(DiagnosticSnapshot.Symbol(unsupplied, IntrinsicSupply.Describe(unsupplied)), missing.Node, writer, diagnostics);
+                break;
+
+            case InvocationExpression located when AsyncStructReceiver.NeedsCell(located.Method):
+                EmitAsyncStructCall(located, writer, diagnostics);
                 break;
 
             case InvocationExpression sibling when IsBlockSibling(sibling):
@@ -1398,6 +1411,11 @@ internal static partial class BodyEmitter
                 EmitEntering(assignment.Value, assignment.Target.Type, writer, diagnostics);
                 break;
 
+            case IndexExpression { Slice.Method: { } slicing } index when AsyncStructReceiver.NeedsCell(slicing):
+                AsyncLentLocations.Refuse(slicing, index.Node, "the implicit slice call cannot supply a receiver cell", diagnostics);
+                writer.Append("default!");
+                break;
+
             case IndexExpression elementAccess
                 when UnsafeReach.Index(elementAccess, operand => RenderAt(operand, PostfixPrecedence, diagnostics)) is { } reachedIndex:
                 writer.Append(reachedIndex);
@@ -1518,7 +1536,7 @@ internal static partial class BodyEmitter
                 break;
 
             case FunctionReferenceExpression functionRef
-                when UnsafeReach.Function(functionRef, operand => RenderAt(operand, PostfixPrecedence, diagnostics)) is { } reachedFunction:
+                when !AsyncLentLocations.NeedsLocationArgument(functionRef.Method) && UnsafeReach.Function(functionRef, operand => RenderAt(operand, PostfixPrecedence, diagnostics)) is { } reachedFunction:
                 writer.Append(reachedFunction);
                 break;
 

@@ -476,6 +476,13 @@ internal static class TypeEmitter
 
     internal static void EmitRestatedDefault(Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null)
     {
+        if(method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, owner))
+        {
+            AsyncLentLocations.Refuse(method, method.DeclarationNode ?? method.Body!.Node,
+                "the abstract default has no storage cell for the implementing struct", diagnostics);
+            return;
+        }
+
         writer.WriteLine($"public {(method.Modifiers.IsAsync ? "async " : "")}{MethodEmitter.EmitSignature(method, diagnostics)}");
         using(writer.Block())
         {

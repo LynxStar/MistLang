@@ -23,7 +23,7 @@ internal static class FieldReceiver
 
     public static string Of(Field field)
     {
-        if(ReceiverSpelling.Carries || field.DeclaringType is not { } declaring)
+        if((ReceiverSpelling.Carries && !ReceiverSpelling.HasCell) || field.DeclaringType is not { } declaring)
         {
             return ReceiverSpelling.Qualifier(field.DeclaringType, field.Modifiers.IsStatic);
         }

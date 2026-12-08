@@ -72,6 +72,11 @@ internal sealed class AsyncSlotDispatch
             }
         }
 
+        foreach(var target in SourceTypes.ExtensionsOf(model).SelectMany(ValueTargets.Getters))
+        {
+            Record(target.From, target.To, target.At);
+        }
+
         foreach(var source in SourceBodies.Of(model))
         {
             foreach(var node in BodyWalker.DescendantsAndSelf(source.Root))
@@ -92,13 +97,19 @@ internal sealed class AsyncSlotDispatch
                     case ImplicitConversionExpression { Operator: null } cast:
                         Record(cast.Operand.Type, cast.TargetType, cast.Node);
                         break;
-                    case IsPatternExpression test:
-                        Record(test.Scrutinee.Type, test.Pattern.NarrowedType, test.Node);
+                    case LocalReferenceExpression { IsNarrowed: true } local:
+                        Record(local.Local.Type, local.Type, local.Node);
+                        break;
+                    case IsPatternExpression { Pattern.Binding: { } binding } test:
+                        Record(test.Scrutinee.Type, binding.Type, test.Node);
                         break;
                     case SwitchExpression selection:
                         foreach(var arm in selection.Arms)
                         {
-                            Record(selection.Scrutinee.Type, arm.Pattern.NarrowedType, arm.Pattern.Node);
+                            if(arm.Pattern.Binding is { } bound)
+                            {
+                                Record(selection.Scrutinee.Type, bound.Type, arm.Pattern.Node);
+                            }
                         }
 
                         break;

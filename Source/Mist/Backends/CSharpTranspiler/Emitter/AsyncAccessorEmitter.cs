@@ -14,7 +14,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static class AsyncAccessorEmitter
 {
-    public static bool Refused(object member, MemberType? owner, MemberModifiers modifiers, SyntaxNode? node, DiagnosticBag diagnostics)
+    public static bool Refused(object member, MemberType? owner, MemberModifiers modifiers, SyntaxNode? node, bool fillsNativeSlot, DiagnosticBag diagnostics)
     {
         var reason = owner switch
         {
@@ -22,7 +22,7 @@ internal static class AsyncAccessorEmitter
                 => "an externally callable library accessor",
             AbstractType => "an abstract accessor contract",
             StructType when !modifiers.IsStatic => "an accessor on a struct receiver",
-            { } when NativeSlotFills.Fills(member) || AsyncPromotion.HasAccessorContract(member) => "an inherited or implemented accessor contract",
+            { } when fillsNativeSlot || AsyncPromotion.HasAccessorContract(member) => "an inherited or implemented accessor contract",
             _ when member is Property owned && AsyncPromotion.IsPromoted(owned.Setter) && OwnedTypes.IsOwnedValue(owned.Type, FlowGraphs.Shared.Clones)
                 => "a setter that transfers an owned value",
             _ when member is Indexer item && AsyncPromotion.IsPromoted(item.Setter) && OwnedTypes.IsOwnedValue(item.Type, FlowGraphs.Shared.Clones)

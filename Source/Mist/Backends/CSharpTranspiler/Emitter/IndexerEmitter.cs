@@ -10,11 +10,12 @@ internal static class IndexerEmitter
     public static void Emit(
         Indexer indexer, bool emitReadonly, bool readonlyGetter, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        var fillsNativeSlot = NativeSlotFills.Fills(indexer);
         var asyncGetter = AsyncPromotion.IsPromoted(indexer.Getter);
         var asyncSetter = AsyncPromotion.IsPromoted(indexer.Setter);
         if(asyncGetter || asyncSetter)
         {
-            if(AsyncAccessorEmitter.Refused(indexer, indexer.DeclaringType, indexer.Modifiers, indexer.DeclarationNode, diagnostics))
+            if(AsyncAccessorEmitter.Refused(indexer, indexer.DeclaringType, indexer.Modifiers, indexer.DeclarationNode, fillsNativeSlot, diagnostics))
             {
                 return;
             }
@@ -43,7 +44,7 @@ internal static class IndexerEmitter
         var remaining = asyncGetter ? indexer.Setter : asyncSetter ? indexer.Getter : null;
         var ownModifiers = remaining is { Accessibility: ProgramModel.Model.Enums.Accessibility.Private }
             ? indexer.Modifiers with { Accessibility = remaining.Accessibility } : indexer.Modifiers;
-        var modifiers = MemberModifierEmitter.Emit(ownModifiers, emitReadonly, NativeSlotFills.Fills(indexer));
+        var modifiers = MemberModifierEmitter.Emit(ownModifiers, emitReadonly, fillsNativeSlot);
         var type = TypeNameEmitter.Emit(indexer.Type);
         var parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics);
 

@@ -6,6 +6,11 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal static class AsyncAccessors
 {
+    public static bool Applies(PropertyAccessor? accessor, IReadOnlySet<object>? suspending)
+    {
+        return accessor is not null && suspending?.Contains(accessor) == true;
+    }
+
     public static PropertyAccessor? Owning(object root, PropertyAccessor? getter, PropertyAccessor? setter)
     {
         if(ReferenceEquals(root, getter?.Body) || ReferenceEquals(root, getter?.ExpressionBody))

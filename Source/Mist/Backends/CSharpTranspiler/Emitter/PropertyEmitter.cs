@@ -16,9 +16,10 @@ internal static class PropertyEmitter
             return;
         }
 
+        var fillsNativeSlot = NativeSlotFills.Fills(property);
         var asyncGetter = AsyncPromotion.IsPromoted(property.Getter);
         var asyncSetter = AsyncPromotion.IsPromoted(property.Setter);
-        if((asyncGetter || asyncSetter) && AsyncAccessorEmitter.Refused(property, property.DeclaringType, property.Modifiers, property.DeclarationNode, diagnostics))
+        if((asyncGetter || asyncSetter) && AsyncAccessorEmitter.Refused(property, property.DeclaringType, property.Modifiers, property.DeclarationNode, fillsNativeSlot, diagnostics))
         {
             return;
         }
@@ -27,7 +28,7 @@ internal static class PropertyEmitter
         var remaining = asyncGetter ? property.Setter : asyncSetter ? property.Getter : null;
         var ownModifiers = remaining is { Accessibility: ProgramModel.Model.Enums.Accessibility.Private }
             ? property.Modifiers with { Accessibility = remaining.Accessibility } : property.Modifiers;
-        var modifiers = MemberModifierEmitter.Emit(ownModifiers, emitReadonly, NativeSlotFills.Fills(property));
+        var modifiers = MemberModifierEmitter.Emit(ownModifiers, emitReadonly, fillsNativeSlot);
         var typeName = TypeNameEmitter.Emit(property.Type);
         var declaration = $"{modifiers}{(hides ? "new " : "")}{typeName} {IdentifierSpelling.Of(property.Name)}";
         var storage = BackingStorage.DeclaredField(property);

@@ -67,7 +67,7 @@ internal sealed class AsyncPromotion
 
     public static bool IsPromoted(PropertyAccessor? accessor)
     {
-        return accessor is not null && inScope?.calls.Promoted.Contains(accessor) == true;
+        return AsyncAccessors.Applies(accessor, inScope?.calls.Promoted);
     }
 
     public static bool HasSpecialMembers => inScope?.calls.ThroughSpecial.Count > 0;

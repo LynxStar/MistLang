@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -258,10 +259,12 @@ public sealed class AsyncMemberMeetingTests
     }
 
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    public void OnlyDispatchThroughTheAbstractSlotOnTheWritingStructNeedsItsReceiverBridge(bool dispatch, bool structure)
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, true)]
+    public void OnlyDispatchThroughTheAbstractSlotOnTheWritingStructNeedsItsReceiverBridge(bool dispatch, bool structure, bool boxed)
     {
         var contract = new AbstractType("IBump", "", meter.Scope, null, null);
         var slot = new Method("Bump", f.Void, [], default) { DeclaringType = contract };
@@ -281,7 +284,14 @@ public sealed class AsyncMemberMeetingTests
         var other = HandBuiltModel.Class("Other");
         other.BaseAbstractTypes.Add(contract);
         var initial = new NewExpression(node, structure ? (MemberType)meter : other, [], null, [], []);
-        f.Sink.MethodsList.Add(f.Function("Use", HandBuiltModel.Block(Declare(local, initial), Run(call))));
+        var erased = f.Local("erased", UnknownType.Instance);
+        var unused = f.Local("unused", UnknownType.Instance);
+        var pattern = new TypeTestPattern(node, contract, local);
+        var test = new IsPatternExpression(node, Ref(erased), pattern, f.Model.Type("Boolean"));
+        var body = boxed
+            ? HandBuiltModel.Block(Declare(unused, Fresh(meter)), Declare(erased, initial), Run(test), Run(call))
+            : HandBuiltModel.Block(Declare(local, initial), Run(call));
+        f.Sink.MethodsList.Add(f.Function("Use", body));
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
 
         Assert.Equal(dispatch && structure, AsyncSlotDispatch.Refused(f.Model.Model, diagnostics));

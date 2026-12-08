@@ -7,6 +7,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Model = Mist.ProgramModel.Model.ProgramModel;
@@ -79,37 +80,39 @@ internal sealed class AsyncSlotDispatch
 
         foreach(var source in SourceBodies.Of(model))
         {
-            foreach(var node in BodyWalker.DescendantsAndSelf(source.Root))
+            var nodes = BodyWalker.DescendantsAndSelf(source.Root).ToList();
+            var values = new AsyncSlotValues(nodes);
+            foreach(var node in nodes)
             {
-                foreach(var target in ValueTargets.Of(node, model.TypeInterner))
+                if(node is not LocalDeclarationStatement declaration || !values.Tracks(declaration.Local))
                 {
-                    Record(target.From, target.To, target.At);
+                    foreach(var target in ValueTargets.Of(node, model.TypeInterner))
+                    {
+                        Record(target.Value is { } value ? values.Source(value) : target.From, target.To, target.At);
+                    }
                 }
 
                 switch(node)
                 {
-                    case AsExpression cast:
-                        Record(cast.Operand.Type, cast.TargetType, cast.Node);
+                    case AsExpression cast when !AsyncSlotValues.Erased(cast.TargetType):
+                        Record(values.Source(cast.Operand), cast.TargetType, cast.Node);
                         break;
-                    case CastExpression { Operator: null } cast:
-                        Record(cast.Operand.Type, cast.TargetType, cast.Node);
+                    case CastExpression { Operator: null } cast when !AsyncSlotValues.Erased(cast.TargetType):
+                        Record(values.Source(cast.Operand), cast.TargetType, cast.Node);
                         break;
-                    case ImplicitConversionExpression { Operator: null } cast:
-                        Record(cast.Operand.Type, cast.TargetType, cast.Node);
+                    case ImplicitConversionExpression { Operator: null } cast when !AsyncSlotValues.Erased(cast.TargetType):
+                        Record(values.Source(cast.Operand), cast.TargetType, cast.Node);
                         break;
                     case LocalReferenceExpression { IsNarrowed: true } local:
-                        Record(local.Local.Type, local.Type, local.Node);
+                        Record(values.Tracks(local.Local) ? values.Source(local) : local.Local.Type, local.Type, local.Node);
                         break;
-                    case IsPatternExpression { Pattern.Binding: { } binding } test:
-                        Record(test.Scrutinee.Type, binding.Type, test.Node);
+                    case IsPatternExpression test:
+                        PatternBindings(values.Source(test.Scrutinee), test.Pattern);
                         break;
                     case SwitchExpression selection:
                         foreach(var arm in selection.Arms)
                         {
-                            if(arm.Pattern.Binding is { } bound)
-                            {
-                                Record(selection.Scrutinee.Type, bound.Type, arm.Pattern.Node);
-                            }
+                            PatternBindings(values.Source(selection.Scrutinee), arm.Pattern);
                         }
 
                         break;
@@ -132,6 +135,49 @@ internal sealed class AsyncSlotDispatch
                         break;
                 }
             }
+        }
+    }
+
+    private void PatternBindings(IMistType source, Pattern pattern)
+    {
+        if(pattern.Binding is { } binding)
+        {
+            Record(source, binding.Type, pattern.Node);
+        }
+
+        switch(pattern)
+        {
+            case PropertyPattern properties:
+                foreach(var member in properties.Subpatterns)
+                {
+                    PatternBindings(member.MemberType, member.Pattern);
+                }
+
+                break;
+            case TuplePattern tuple when tuple.NarrowedType is ITupleType shape:
+                foreach(var (element, type) in tuple.Elements.Zip(shape.ElementTypes))
+                {
+                    PatternBindings(type, element);
+                }
+
+                break;
+            case ListPattern list:
+                foreach(var element in list.Elements)
+                {
+                    if(element is { Subpattern: { } part, ScrutineeType: { } type })
+                    {
+                        PatternBindings(type, part);
+                    }
+                }
+
+                break;
+            default:
+                foreach(var nested in BodyWalker.ChildrenOf(pattern).OfType<Pattern>())
+                {
+                    PatternBindings(source, nested);
+                }
+
+                break;
         }
     }
 
@@ -209,7 +255,7 @@ internal sealed class AsyncSlotDispatch
 
     private static bool MayHoldStruct(IMistType type)
     {
-        return type is TypeParameter or AbstractType or UnknownType or UnionType || type.FullyQualifiedName is "System.Object" or "System.ValueType";
+        return type is TypeParameter or AbstractType or UnionType || AsyncSlotValues.Erased(type);
     }
 
     private sealed record Use(IMistType Target, SyntaxNode At, Method? Called);

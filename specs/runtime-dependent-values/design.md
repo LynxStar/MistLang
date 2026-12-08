@@ -500,7 +500,10 @@ array of one length reach an object of another.
 The pattern's type is resolved through the same path, so its slots may hold a
 capture, a literal or a refinement slot argument, and a capture is declared
 before the test evaluates. `PatternNeverMatches` (MIST0193) is reported only
-when the two types differ in a slot whose values are both literals.
+when the two types are closings of a class or struct and differ in a slot
+whose values are both literals. Two closings of an abstract never give it: an
+object may implement both, and the test asks the object (Requirement 11.6), so
+with `b` an `ISized<2>` holding a `Both`, `b is ISized<1> one` passes.
 
 On the branch a passing test selects, `SlotReads.Tested` adds, for each slot of
 the tested type, that the binding's slot read lies inside the slot's
@@ -1701,7 +1704,8 @@ main's, and so was MIST0506, which merging main re-minted as MIST0627):
 Changed: MIST0487 is not reported for a `readonly` value parameter named in an
 array return type's own length slot, and its description says so. MIST0298 is
 no longer reported for a value's name in a dependent slot. MIST0301 is no longer reported for a slot read through an instance.
-MIST0193 is no longer reported across a slot that is not two literals.
+MIST0193 is no longer reported across a slot that is not two literals, nor
+between two closings of an abstract.
 MIST0407 states the domain rule of Requirement 6. A runtime argument that
 breaks its slot's contract is reported by the MIST0271 family at the capture.
 `tools/diagnostics/catalog.sh` regenerates the book page.

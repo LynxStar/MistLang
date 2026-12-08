@@ -64,13 +64,12 @@ internal sealed class AsyncPromotion
     /// </summary>
     public static bool IsPromoted(Method? method)
     {
-        return method is not null && method.DeclaringType is not AbstractType
-            && inScope is { } scope && scope.calls.Promoted.Contains(Declaration(method));
+        return method is not null && !Declaration(method).Modifiers.IsAsync && EmitsAsync(method);
     }
 
     public static bool IsPromoted(PropertyAccessor? accessor)
     {
-        return AsyncAccessors.Applies(accessor, inScope?.calls.Promoted);
+        return EmitsAsync(accessor, inScope?.calls.Promoted);
     }
 
     public static bool HasSpecialMembers => inScope?.calls.ThroughSpecial.Count > 0;
@@ -102,7 +101,19 @@ internal sealed class AsyncPromotion
 
     public static bool EmitsAsync(Method method)
     {
-        return method.Modifiers.IsAsync || IsPromoted(method);
+        return EmitsAsync(method, inScope?.calls.Promoted);
+    }
+
+    internal static bool EmitsAsync(object? member, IReadOnlySet<object>? promoted)
+    {
+        var declaration = member is Method method ? Declaration(method) : member;
+        return declaration is Method { Modifiers.IsAsync: true }
+            || (declaration is not null && CanPromote(declaration) && promoted?.Contains(declaration) == true);
+    }
+
+    internal static bool CanPromote(object member)
+    {
+        return member is not Method { Modifiers.IsAsync: true } and not Method { DeclaringType: AbstractType };
     }
 
     public static bool TakesReceiver(Method function, IMistType? enclosing)

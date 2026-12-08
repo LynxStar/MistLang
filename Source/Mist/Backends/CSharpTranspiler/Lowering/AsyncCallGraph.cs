@@ -22,7 +22,7 @@ internal sealed class AsyncCallGraph
     {
         foreach(var dropping in model.TaskDrops.Dropping)
         {
-            if(Eligible(dropping) && !IsSpecial(dropping))
+            if(AsyncPromotion.CanPromote(dropping) && !IsSpecial(dropping))
             {
                 _ = Promoted.Add(AsyncPromotion.Declaration(dropping));
             }
@@ -32,7 +32,7 @@ internal sealed class AsyncCallGraph
         foreach(var source in bodies.Where(source => source.Member is Method))
         {
             var method = (Method)source.Member!;
-            if(Eligible(method) && !IsSpecial(method) && source.Root is Block body && ReleasesTask(body))
+            if(AsyncPromotion.CanPromote(method) && !IsSpecial(method) && source.Root is Block body && ReleasesTask(body))
             {
                 _ = Promoted.Add(method);
             }
@@ -89,14 +89,9 @@ internal sealed class AsyncCallGraph
         return member is Constructor or PropertyAccessor or Operator or CastOperator;
     }
 
-    private static bool Eligible(object member)
-    {
-        return member is not Method { Modifiers.IsAsync: true } and not Method { DeclaringType: AbstractType };
-    }
-
     private void Register(object? called, object caller)
     {
-        if(called is null || !Eligible(caller))
+        if(called is null || !AsyncPromotion.CanPromote(caller))
         {
             return;
         }
@@ -122,12 +117,12 @@ internal sealed class AsyncCallGraph
             Register(AsyncConstruction.Chained(constructor), caller);
         }
 
-        if(root is Block body && Eligible(caller) && (IsSpecial(caller) || caller is Method { DeclaringType: null }) && ReleasesTask(body))
+        if(root is Block body && AsyncPromotion.CanPromote(caller) && (IsSpecial(caller) || caller is Method { DeclaringType: null }) && ReleasesTask(body))
         {
             _ = Promoted.Add(caller);
         }
 
-        if(root is Block scope && Eligible(caller))
+        if(root is Block scope && AsyncPromotion.CanPromote(caller))
         {
             foreach(var binding in DropInsertion.ReleasedBindings(scope))
             {

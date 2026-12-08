@@ -8,7 +8,7 @@ internal static class AsyncAccessors
 {
     public static bool Applies(PropertyAccessor? accessor, IReadOnlySet<object>? suspending)
     {
-        return accessor is not null && suspending?.Contains(accessor) == true;
+        return AsyncPromotion.EmitsAsync(accessor, suspending);
     }
 
     public static PropertyAccessor? Owning(object root, PropertyAccessor? getter, PropertyAccessor? setter)

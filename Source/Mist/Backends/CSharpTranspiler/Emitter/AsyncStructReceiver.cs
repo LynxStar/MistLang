@@ -53,7 +53,6 @@ internal static class AsyncStructReceiver
         writer.Append("default!");
     }
 
-    // The readonly promise covers all effects. Only a store into the receiver itself or its inline storage is lost on a copy.
     private sealed class Writes(Parameter? parameter, HashSet<(object, Parameter?, StructType?)> visited, StructType? conformer = null)
     {
         private readonly HashSet<LocalVariable> aliases = [];

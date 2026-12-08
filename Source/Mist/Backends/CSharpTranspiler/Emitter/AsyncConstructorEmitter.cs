@@ -116,7 +116,7 @@ internal static class AsyncConstructorEmitter
 
         if((asyncChain && AsyncConstruction.Chained(constructor) is { DeclaringType: ConcreteType parent } chained && ReadonlyConstruction.For(chained, parent) is not null)
             || (constructor.ChainKind != ConstructorChainKind.None && !asyncChain)
-            || (owner is StructType && (asyncChain || owner.BaseType is not null || (constructor.Body is { } body && AsyncPromotion.OwnNodes(body).Any(node => node is ReturnStatement)))))
+            || (owner is StructType && (asyncChain || owner.BaseType is not null || (constructor.Body is { } body && AsyncCallGraph.OwnNodes(body).Any(node => node is ReturnStatement)))))
         {
             return "a constructor chain or struct return requiring synchronous initialization";
         }

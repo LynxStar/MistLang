@@ -24,7 +24,7 @@ internal static class StatementHost
         CSharpWriter writer,
         DiagnosticBag diagnostics)
     {
-        if(AsyncPromotion.OwnNodes(value).OfType<Expression>().Any(AsyncConstruction.IsUse))
+        if(AsyncCallGraph.OwnNodes(value).OfType<Expression>().Any(AsyncPromotion.RequiresSpecialAwait))
         {
             AsyncMemberPosition.Refuse(value.Node, "a synchronous initializer", diagnostics);
             writer.Append("default!");

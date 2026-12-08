@@ -1036,7 +1036,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(blockingAwaits && AsyncConstruction.IsUse(expression))
+        if(blockingAwaits && AsyncPromotion.RequiresSpecialAwait(expression))
         {
             AsyncMemberPosition.Refuse(expression.Node, "a synchronous delegate or contract", diagnostics);
             writer.Append("default!");
@@ -1074,6 +1074,7 @@ internal static partial class BodyEmitter
     {
         return expression switch
         {
+            _ when AsyncAccessors.IsUse(expression) => true,
             NewExpression creation => AsyncConstruction.Applies(creation.Constructor),
             InvocationExpression invocation => AsyncPromotion.IsPromoted(invocation.Method),
             IndexExpression { Slice.Method: { } slice } => AsyncPromotion.IsPromoted(slice),
@@ -1083,6 +1084,11 @@ internal static partial class BodyEmitter
 
     private static void EmitDirect(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(AsyncAccessorEmitter.EmitUse(expression, writer, diagnostics))
+        {
+            return;
+        }
+
         switch(expression)
         {
             case ResultIdentityExpression identity:

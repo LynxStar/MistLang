@@ -1,0 +1,147 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
+
+namespace Mist.Backends.CSharpTranspiler.Emitter;
+
+internal static class AsyncAccessorEmitter
+{
+    public static bool Refused(object member, MemberType? owner, MemberModifiers modifiers, SyntaxNode? node, DiagnosticBag diagnostics)
+    {
+        var reason = owner switch
+        {
+            AbstractType => "an abstract accessor contract",
+            StructType when !modifiers.IsStatic => "an accessor on a struct receiver",
+            { } when NativeSlotFills.Fills(member) || AsyncPromotion.HasAccessorContract(member) => "an inherited or implemented accessor contract",
+            _ when modifiers.IsRef => "a ref-returning accessor",
+            _ => null,
+        };
+        if(reason is null || node is null)
+        {
+            return false;
+        }
+
+        AsyncMemberPosition.Refuse(node, reason, diagnostics);
+        return true;
+    }
+
+    public static void Emit(PropertyAccessor? accessor, object owner, string name, int offset, IMistType result, bool setter,
+        MemberModifiers modifiers, IReadOnlyList<Parameter> index, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(accessor is null || !AsyncPromotion.IsPromoted(accessor))
+        {
+            return;
+        }
+
+        var nameOf = AsyncAccessors.Name(name, setter, offset);
+        var visibility = accessor.Accessibility == Accessibility.Private ? Accessibility.Private : modifiers.Accessibility;
+        var prefix = MemberModifierEmitter.Emit(modifiers with { Accessibility = visibility }, false);
+        var type = TypeNameEmitter.Emit(result);
+        var parameters = ParameterEmitter.Emit(index, diagnostics);
+        if(setter)
+        {
+            parameters += (parameters.Length == 0 ? "" : ", ") + $"{type} value";
+        }
+
+        writer.WriteLine($"{prefix}async global::System.Threading.Tasks.Task<{type}> {nameOf}({parameters})");
+        using(writer.Block())
+        {
+            if(setter)
+            {
+                writer.WriteLine("await __Write(value);");
+                writer.WriteLine("return value;");
+                writer.WriteLine($"async global::System.Threading.Tasks.Task __Write({type} value)");
+            }
+
+            using var localBody = setter ? writer.Block() : (CSharpWriter.BlockScope?)null;
+            if(accessor.Body is { } body)
+            {
+                BodyEmitter.EmitBlock(body, index.Select(parameter => parameter.Name).Concat(setter ? ["value"] : []), writer, diagnostics);
+            }
+            else if(accessor.ExpressionBody is { } expression)
+            {
+                using var lifetimes = LifetimeLowering.Enter(expression, owner);
+                BodyEmitter.EmitOwnedSequenced(expression, setter ? null : "return ", setter ? null : result, writer, diagnostics);
+            }
+        }
+    }
+
+    public static bool EmitUse(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var assignment = expression as AssignmentExpression;
+        var target = assignment?.Target ?? expression;
+        var asynchronous = AsyncAccessors.IsUse(expression);
+        if(!asynchronous && (assignment is null || !AsyncAccessors.IsUse(target)))
+        {
+            return false;
+        }
+
+        if(expression is CompoundAssignmentExpression || assignment is { IsCoalescing: true } || target is MemberAccessExpression { IsConditional: true }
+            or IndexExpression { FromEnd: not null } or IndexExpression { Slice: not null })
+        {
+            AsyncMemberPosition.Refuse(expression.Node, "a conditional or read-modify-write accessor use", diagnostics);
+            writer.Append("default!");
+            return true;
+        }
+
+        var property = target switch
+        {
+            PropertyReferenceExpression reference => reference.Property,
+            MemberAccessExpression { Member: PropertyResult found } => found.Property,
+            _ => null,
+        };
+        var index = target as IndexExpression;
+        if(property is null && index?.Indexer is null)
+        {
+            return false;
+        }
+
+        string receiver;
+        if(target is MemberAccessExpression access)
+        {
+            receiver = BodyEmitter.RenderAt(access.Receiver, BodyEmitter.PostfixPrecedence, diagnostics) + ".";
+        }
+        else if(index is not null)
+        {
+            receiver = BodyEmitter.RenderAt(index.Receiver, BodyEmitter.PostfixPrecedence, diagnostics);
+            receiver += asynchronous ? "." : "";
+        }
+        else
+        {
+            receiver = ReceiverSpelling.Qualifier(property!.DeclaringType, property.Modifiers.IsStatic);
+        }
+
+        writer.Append(receiver);
+        if(asynchronous)
+        {
+            var offset = (property?.DeclarationNode ?? index?.Indexer?.DeclarationNode)?.Span.Start ?? 0;
+            writer.Append(AsyncAccessors.Name(property?.Name ?? "Item", assignment is not null, offset) + "(");
+        }
+        else
+        {
+            writer.Append(property is null ? "[" : IdentifierSpelling.Of(property.Name));
+        }
+
+        if(index is not null)
+        {
+            BodyEmitter.EmitEntering(index.Index, index.ParameterType, writer, diagnostics);
+            writer.Append(asynchronous ? (assignment is null ? "" : ", ") : "]");
+        }
+
+        if(assignment is not null)
+        {
+            writer.Append(asynchronous ? "" : " = ");
+            BodyEmitter.EmitEntering(assignment.Value, target.Type, writer, diagnostics);
+        }
+
+        writer.Append(asynchronous ? ")" : "");
+        return true;
+    }
+}

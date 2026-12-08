@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -168,6 +169,47 @@ public sealed partial class StructLeaseEmissionTests
 
         Assert.Empty(diagnostics);
         Assert.Contains("ref int r = ref box.N;", code, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ConstructorRefArgumentsAreConsumedBeforeObjectInitialization(bool hasInitializer, bool argumentAwaits)
+    {
+        var integer = model.Type("Int32");
+        var lender = new LocalVariable("n", integer);
+        var alias = new LocalVariable("r", integer) { IsRef = true, DeclarationNode = HandBuiltModel.Node(3) };
+        var box = HandBuiltModel.Class("Box");
+        var parameter = new Parameter("value", integer, new ParameterModifier(false, true, default, ByRefDirection.Ref));
+        var constructor = new Constructor("Box", box,
+            argumentAwaits ? [parameter, new Parameter("initial", integer)] : [parameter], Public);
+        var field = new Field("V", integer, default, Public) { DeclaringType = box };
+        var next = Static("Next", integer);
+        model.Model.TaskDrops.RecordDrop(next);
+        var allocation = new NewExpression(HandBuiltModel.Node(), box,
+            argumentAwaits ? [Ref(alias), Call(next, null, 0)] : [Ref(alias)], constructor,
+            hasInitializer ? [new ObjectInitializerAssignment(HandBuiltModel.Node(), "V",
+                argumentAwaits ? HandBuiltModel.Literal(integer, 2L) : Call(next, null, 0), integer,
+                member: new FieldResult(field, box, []))] : [],
+            argumentAwaits ? [integer, integer] : [integer]);
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(alias, Ref(lender)),
+            new LocalDeclarationStatement(new LocalVariable("box", box), allocation), Return(Ref(lender)));
+
+        using var promotion = AsyncPromotion.Enter(model.Model);
+        var (code, diagnostics) = Emit(body, LocalTiers.Declared);
+
+        if(argumentAwaits)
+        {
+            AssertLeaseReason(diagnostics, "it is used in the same expression as an await");
+            Assert.Equal(3, Assert.IsType<SourceRange>(Assert.Single(diagnostics).Location).Offset);
+        }
+        else
+        {
+            Assert.Empty(diagnostics);
+            Assert.Contains("ref int r = ref n;", code, StringComparison.Ordinal);
+            Assert.Contains("new Box(ref r) { V = await Next() }", code, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

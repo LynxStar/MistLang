@@ -173,6 +173,12 @@ internal static partial class BodyEmitter
 
     private static bool UsesRef(FlowStep step, LocalVariable local)
     {
+        if(step.Node is NewExpression creation)
+        {
+            return step.Kind == (creation.Initializer.Count > 0 ? FlowStepKind.Run : FlowStepKind.Evaluate)
+                && RefArgumentsUse(creation.Arguments, creation.Constructor?.ParametersList, local);
+        }
+
         if(step.Kind != FlowStepKind.Evaluate)
         {
             return false;
@@ -189,7 +195,6 @@ internal static partial class BodyEmitter
             InvocationExpression call => RefArgumentsUse(call.Arguments, call.Parameters, local)
                 || (call.Receiver is MemberAccessExpression access && !TypeNameEmitter.IsReferenceKind(access.Receiver.Type)
                     && RefStorage(access.Receiver, local)),
-            NewExpression creation => RefArgumentsUse(creation.Arguments, creation.Constructor?.ParametersList, local),
             IndexExpression index => !TypeNameEmitter.IsReferenceKind(index.Receiver.Type) && RefStorage(index.Receiver, local),
             LocalFunctionStatement or LambdaExpression or AsyncBlockExpression or AsyncExpression { IsLift: true } => Reads(step.Node, local),
             _ => false,

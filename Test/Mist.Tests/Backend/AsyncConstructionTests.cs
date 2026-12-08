@@ -73,13 +73,14 @@ public sealed class AsyncConstructionTests
     [InlineData("witness", "hidden witnesses")]
     [InlineData("synchronous base", "synchronous initialization")]
     [InlineData("suspending struct base", "synchronous initialization")]
-    [InlineData("chain argument", "effects or borrowed locations")]
+    [InlineData("chain argument", "a constructor chain with a computed argument or a parameter passed by location")]
+    [InlineData("arithmetic", "a constructor chain with a computed argument or a parameter passed by location")]
     public void UnsupportedConstructionReportsAtTheDeclaration(string form, string reason)
     {
         var f = new LifetimeFragments();
         var ancestor = HandBuiltModel.Struct("Meter");
         ConcreteType owner = form == "suspending struct base" ? HandBuiltModel.Struct("Derived") : HandBuiltModel.Class("Reader");
-        var chains = form is "synchronous base" or "suspending struct base" or "chain argument";
+        var chains = form is "synchronous base" or "suspending struct base" or "chain argument" or "arithmetic";
         if(chains)
         {
             owner.BaseType = owner is StructType ? ancestor : HandBuiltModel.Class("Base");
@@ -105,10 +106,17 @@ public sealed class AsyncConstructionTests
             case "witness":
                 constructor.ContextBindingsList.Add(new ContextBinding(f.Int32, "value"));
                 break;
+            case "arithmetic":
             case "chain argument":
             case "suspending struct base":
                 constructor.ChainedConstructor = Constructor((ConcreteType)owner.BaseType!);
-                constructor.ChainArgumentsList.Add(form == "chain argument" ? f.Call(f.Risky) : HandBuiltModel.Literal(f.Int32, 4));
+                var literal = HandBuiltModel.Literal(f.Int32, 4);
+                constructor.ChainArgumentsList.Add(form switch
+                {
+                    "chain argument" => f.Call(f.Risky),
+                    "arithmetic" => new BinaryExpression(literal.Node, LifetimeFragments.Ref(parameter), BinaryOperatorKind.Add, literal, f.Int32),
+                    _ => literal,
+                });
                 break;
         }
 

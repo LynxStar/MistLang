@@ -140,7 +140,7 @@ internal static class AsyncConstructorEmitter
         if(asyncChain && (constructor.ChainArgumentsList.Any(argument => argument is not LocalReferenceExpression and not LiteralExpression)
             || constructor.ParametersList.Exists(LendingConvention.PassesLocation) || AsyncConstruction.Chained(constructor)!.ParametersList.Exists(LendingConvention.PassesLocation)))
         {
-            return "a constructor chain with effects or borrowed locations in its arguments";
+            return "a constructor chain with a computed argument or a parameter passed by location";
         }
 
         if((asyncChain && AsyncConstruction.Chained(constructor) is { DeclaringType: ConcreteType parent } chained && ReadonlyConstruction.For(chained, parent) is not null)

@@ -187,6 +187,76 @@ public sealed partial class StructLeaseEmissionTests
         Assert.DoesNotContain("ref int r", code, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("property", false, true)]
+    [InlineData("list", false, true)]
+    [InlineData("switch", false, true)]
+    [InlineData("foreach", false, true)]
+    [InlineData("property", true, true)]
+    [InlineData("list", true, true)]
+    [InlineData("switch", true, true)]
+    [InlineData("foreach", true, true)]
+    [InlineData("property", true, false)]
+    [InlineData("list", true, false)]
+    [InlineData("switch", true, false)]
+    [InlineData("foreach", true, false)]
+    public void ReadonlyImplicitReceiverUsesAreCheckedThroughoutTheReplayedScope(string form, bool beforeAwait, bool resumed)
+    {
+        var structure = HandBuiltModel.Struct("Counter");
+        var lender = new LocalVariable("n", structure);
+        var alias = new LocalVariable("r", structure) { IsRef = true, IsReadonly = true, DeclarationNode = HandBuiltModel.Node(3) };
+        var use = RefLocalUses.ImplicitReceiver(form, Ref(alias), model) switch
+        {
+            IsPatternExpression test => (Statement)new IfStatement(test, HandBuiltModel.Block(), null),
+            SwitchExpression selection => new LocalDeclarationStatement(new LocalVariable("chosen", selection.Type), selection),
+            ForEachStatement loop => loop,
+            _ => throw new ArgumentOutOfRangeException(nameof(form)),
+        };
+        var read = Return(Access(Ref(resumed ? alias : lender), IntegerField(structure)));
+        var body = HandBuiltModel.Block([new LocalDeclarationStatement(alias, Ref(lender)),
+            .. beforeAwait ? new Statement[] { use, EmitAwait() } : [EmitAwait(), use], read]);
+
+        var (code, diagnostics) = Emit(body, LocalTiers.Declared);
+
+        if(resumed)
+        {
+            AssertLeaseReason(diagnostics, "replay of a readonly ref used as a value-type pattern or iteration receiver is not supported");
+            Assert.Equal(3, Assert.IsType<SourceRange>(Assert.Single(diagnostics).Location).Offset);
+        }
+        else
+        {
+            Assert.Empty(diagnostics);
+            Assert.Contains("ref readonly Counter r = ref n;", code, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AReadonlyRefPassedByLocationIsRefusedOnlyWhenReplayed(bool resumed)
+    {
+        var integer = model.Type("Int32");
+        var lender = new LocalVariable("n", integer);
+        var alias = new LocalVariable("r", integer) { IsRef = true, IsReadonly = true, DeclarationNode = HandBuiltModel.Node(3) };
+        var parameter = new Parameter("value", integer, new ParameterModifier(true, true, default, ByRefDirection.In));
+        var read = new ExpressionStatement(Call(Static("Read", model.Type("Void"), parameter), null, 0, Ref(alias)));
+        var body = HandBuiltModel.Block([new LocalDeclarationStatement(alias, Ref(lender)),
+            .. resumed ? new Statement[] { EmitAwait(), read } : [read, EmitAwait()], Return(Ref(lender))]);
+
+        var (code, diagnostics) = Emit(body, LocalTiers.Declared);
+
+        if(resumed)
+        {
+            AssertLeaseReason(diagnostics, "replay of a readonly ref passed by location is not supported");
+            Assert.Equal(3, Assert.IsType<SourceRange>(Assert.Single(diagnostics).Location).Offset);
+        }
+        else
+        {
+            Assert.Empty(diagnostics);
+            Assert.Contains("Read(in r);", code, StringComparison.Ordinal);
+        }
+    }
+
     private static ExpressionStatement Set(LocalVariable local, long value)
     {
         return new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), Ref(local), HandBuiltModel.Literal(local.Type, value), local.Type));

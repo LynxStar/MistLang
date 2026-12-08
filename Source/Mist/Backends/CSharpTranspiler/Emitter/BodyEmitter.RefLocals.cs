@@ -59,34 +59,41 @@ internal static partial class BodyEmitter
             return refusal;
         }
 
-        if(local.IsReadonly && statements.SelectMany(BodyWalker.DescendantsAndSelf).Any(node => ChangesReadonlyUse(node, local)))
-        {
-            return "it is used where replay cannot retain the readonly qualification of its storage";
-        }
-
-        return null;
+        return local.IsReadonly
+            ? statements.SelectMany(BodyWalker.DescendantsAndSelf).Select(node => ReadonlyUseRefusal(node, local)).FirstOrDefault(reason => reason is not null)
+            : null;
     }
 
-    internal static bool ChangesReadonlyUse(object node, LocalVariable local)
+    internal static string? ReadonlyUseRefusal(object node, LocalVariable local)
     {
+        const string qualification = "it is used where replay cannot retain the readonly qualification of its storage";
+        const string implicitReceiver = "replay of a readonly ref used as a value-type pattern or iteration receiver is not supported";
+        const string locationArgument = "replay of a readonly ref passed by location is not supported";
         return node switch
         {
-            MemberAccessExpression { Member: not FieldResult, Receiver: var receiver } =>
-                !TypeNameEmitter.IsReferenceKind(receiver.Type) && RefStorage(receiver, local),
-            ExtensionPropertyAccessExpression property =>
-                !TypeNameEmitter.IsReferenceKind(property.Receiver.Type) && RefStorage(property.Receiver, local),
-            IndexExpression index => RefStorage(index.Receiver, local) && !TypeNameEmitter.IsReferenceKind(index.Receiver.Type),
-            CloneExpression clone => !TypeNameEmitter.IsReferenceKind(clone.Source.Type) && RefStorage(clone.Source, local),
-            AssignmentExpression assignment => RefStorage(assignment.Target, local),
-            CompoundAssignmentExpression compound => RefStorage(compound.Target, local),
-            ReplaceExpression replace => RefStorage(replace.Slot, local),
-            SwapExpression swap => RefStorage(swap.Left, local) || RefStorage(swap.Right, local),
-            InvocationExpression call => RefArgumentsUse(call.Arguments, call.Parameters, local),
-            NewExpression creation => RefArgumentsUse(creation.Arguments, creation.Constructor?.ParametersList, local),
-            LocalDeclarationStatement { Local: { IsRef: true, IsReadonly: false }, Initializer: { } initializer } => RefStorage(initializer, local),
-            ReturnStatement { IsRef: true, Value: { } value } => RefStorage(value, local),
-            _ => false,
+            IsPatternExpression test when ReadonlyValueReceiver(test.Scrutinee, local) => implicitReceiver,
+            SwitchExpression selection when ReadonlyValueReceiver(selection.Scrutinee, local) => implicitReceiver,
+            ForEachStatement loop when ReadonlyValueReceiver(loop.Collection, local) => implicitReceiver,
+            MemberAccessExpression { Member: not FieldResult, Receiver: var receiver } when ReadonlyValueReceiver(receiver, local) => qualification,
+            ExtensionPropertyAccessExpression property when ReadonlyValueReceiver(property.Receiver, local) => qualification,
+            IndexExpression index when ReadonlyValueReceiver(index.Receiver, local) => qualification,
+            CloneExpression clone when ReadonlyValueReceiver(clone.Source, local) => qualification,
+            AssignmentExpression assignment when RefStorage(assignment.Target, local) => qualification,
+            CompoundAssignmentExpression compound when RefStorage(compound.Target, local) => qualification,
+            ReplaceExpression replace when RefStorage(replace.Slot, local) => qualification,
+            SwapExpression swap when RefStorage(swap.Left, local) || RefStorage(swap.Right, local) => qualification,
+            InvocationExpression call when RefArgumentsUse(call.Arguments, call.Parameters, local) => locationArgument,
+            NewExpression creation when RefArgumentsUse(creation.Arguments, creation.Constructor?.ParametersList, local) => locationArgument,
+            LocalDeclarationStatement { Local: { IsRef: true, IsReadonly: false }, Initializer: { } initializer }
+                when RefStorage(initializer, local) => qualification,
+            ReturnStatement { IsRef: true, Value: { } value } when RefStorage(value, local) => qualification,
+            _ => null,
         };
+    }
+
+    private static bool ReadonlyValueReceiver(Expression receiver, LocalVariable local)
+    {
+        return !TypeNameEmitter.IsReferenceKind(receiver.Type) && RefStorage(receiver, local);
     }
 
     private static bool RefStorage(Expression expression, LocalVariable local)

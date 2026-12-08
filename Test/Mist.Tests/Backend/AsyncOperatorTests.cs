@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -97,19 +98,122 @@ public sealed class AsyncOperatorTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(true)]
+    [InlineData("short circuit", "short-circuit")]
+    [InlineData("mixed comparison", "comparison paired")]
+    [InlineData("native binary", "native operator contract")]
+    [InlineData("native unary", "native operator contract")]
+    [InlineData("native implicit", "native operator contract")]
+    [InlineData("native explicit", "native operator contract")]
+    [InlineData("library operator", "externally callable")]
+    [InlineData("library conversion", "externally callable")]
+    [InlineData("ref parameter", "by-reference or stack-bound")]
+    [InlineData("borrowed parameter", "by-reference or stack-bound")]
+    [InlineData("stack return", "by-reference or stack-bound")]
+    [InlineData("generic", "specialized operator signature")]
+    [InlineData("context", "specialized operator signature")]
+    public void AFixedOperatorOrConversionContractIsRefused(string form, string reason)
+    {
+        var f = new LifetimeFragments();
+        var owner = HandBuiltModel.Struct("Meter");
+        var node = HandBuiltModel.Node(10);
+        var modifiers = new MemberModifiers { IsAsync = true, IsStatic = true, Accessibility = Accessibility.Public };
+        var kind = form switch
+        {
+            "short circuit" => OperatorKind.LogicalAnd,
+            "mixed comparison" => OperatorKind.LessThan,
+            "native unary" => OperatorKind.Minus,
+            _ => OperatorKind.Plus,
+        };
+        if(form == "borrowed parameter")
+        {
+            owner.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        }
+
+        var parameter = new Parameter("a", owner, new ParameterModifier
+        {
+            IsRef = form == "ref parameter",
+            Ownership = form == "borrowed parameter" ? OwnershipKind.Borrowed : OwnershipKind.Unrestricted,
+        });
+        ConcreteType result = form switch
+        {
+            "stack return" => f.Lease,
+            "mixed comparison" => f.Boolean,
+            _ => owner,
+        };
+        List<Parameter> operands = form == "native unary" ? [parameter] : [parameter, new Parameter("b", owner)];
+        var op = new Operator(kind, result, operands, modifiers) { DeclaringType = owner, DeclarationNode = node, Body = HandBuiltModel.Block() };
+        var cast = new CastOperator(f.Int32, parameter, form == "native implicit", modifiers) { DeclaringType = owner, DeclarationNode = node, Body = HandBuiltModel.Block() };
+        switch(form)
+        {
+            case "library operator":
+            case "library conversion":
+                owner.Assembly = new MistAssembly("Library", MistAssemblyKind.Self) { IsLibrary = true };
+                break;
+            case "native binary":
+            case "native unary":
+            case "native implicit":
+            case "native explicit":
+                var contract = new AbstractType("INumber", "System.Numerics", null, null, null) { Assembly = MistAssembly.Ambient };
+                _ = contract.UnprojectedMemberNames.Add(form switch
+                {
+                    "native binary" => "op_Addition",
+                    "native unary" => "op_UnaryNegation",
+                    "native implicit" => "op_Implicit",
+                    _ => "op_Explicit",
+                });
+                owner.BaseAbstractTypes.Add(contract);
+                break;
+            case "mixed comparison":
+                owner.OperatorsList.Add(new Operator(OperatorKind.GreaterThan, result, operands, default));
+                break;
+            case "generic":
+                op.TypeParametersList.Add(new TypeParameter("T", 0, owner.Scope, null));
+                break;
+            case "context":
+                op.ContextBindingsList.Add(new ContextBinding(f.Int32, "value"));
+                break;
+        }
+
+        var diagnostics = new DiagnosticBag();
+        if(form is "native implicit" or "native explicit" or "library conversion")
+        {
+            CastOperatorEmitter.Emit(cast, new CSharpWriter(), diagnostics);
+        }
+        else
+        {
+            OperatorEmitter.Emit(op, new CSharpWriter(), diagnostics);
+        }
+
+        var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal(BackendDiagnostics.AsyncMemberPosition.Number, diagnostic.Number);
+        Assert.Contains(reason, diagnostic.Message);
+        Assert.Equal(10, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData(false)]
-    public void AFixedOperatorContractIsRefused(bool shortCircuit)
+    [InlineData(true)]
+    public void ACompoundUpdateOrConditionalConversionReportsAtItsUse(bool lifted)
     {
         var owner = HandBuiltModel.Struct("Meter");
-        var parameters = new List<Parameter> { new("a", owner), new("b", owner) };
-        var boolean = new HandBuiltModel().Type("Boolean");
-        var op = new Operator(shortCircuit ? OperatorKind.LogicalAnd : OperatorKind.LessThan, boolean, parameters, new MemberModifiers { IsAsync = true })
-        { DeclaringType = owner, DeclarationNode = HandBuiltModel.Node(10) };
-        owner.OperatorsList.Add(new Operator(OperatorKind.GreaterThan, boolean, parameters, default));
+        var integer = new HandBuiltModel().Type("Int32");
+        var node = HandBuiltModel.Node(22);
+        var operand = LifetimeFragments.Ref(new LocalVariable("m", owner));
+        var parameter = new Parameter("m", owner);
+        var asyncStatic = new MemberModifiers { IsAsync = true, IsStatic = true };
+        var cast = new CastOperator(integer, parameter, false, asyncStatic) { DeclaringType = owner };
+        var op = new Operator(OperatorKind.Plus, owner, [parameter, new Parameter("n", owner)], asyncStatic) { DeclaringType = owner };
+        Expression use = lifted
+            ? new CastExpression(node, operand, integer, [new ConversionFunction(cast, owner, integer)], integer) { IsConditional = true }
+            : new CompoundAssignmentExpression(node, operand, BinaryOperatorKind.Add, operand, owner, op, IncrementForm.None);
         var diagnostics = new DiagnosticBag();
-        OperatorEmitter.Emit(op, new CSharpWriter(), diagnostics);
 
-        Assert.Equal(BackendDiagnostics.AsyncMemberPosition.Number, Assert.Single(diagnostics.ToImmutableArray()).Number);
+        BodyEmitter.EmitExpression(use, new CSharpWriter(), diagnostics);
+
+        var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal(BackendDiagnostics.AsyncMemberPosition.Number, diagnostic.Number);
+        Assert.Contains("compound update or lifted conversion", diagnostic.Message);
+        Assert.Equal(22, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
     }
 }

@@ -931,11 +931,17 @@ that the value is present and that its carried value lies inside the type's
 refinement. A value that fails is `void`. The same holds for a closing of an
 abstract, whose one C# interface serves every closing, so a pool shared by
 `ISized<Range>` and `ISized<ZeroOrPositiveInt>` can hand back an object with no
-closing the type admits, and for a class closing written with a value-routed
-dependent parameter, as `ArrayPool<Ring<N>>` inside a value-routed `Box<N>` is
-one `Ring__Any` pool for every `N`. A struct closing is its own C# type for each
-refinement, so a CLR generic hands back only a value of that refinement or a
-zeroed one, which the anchor makes valid; it needs no check.
+closing the type admits, and for a class closing written with a dependent
+parameter, as `ArrayPool<Ring<N>>` inside a value-routed `Box<N>` is one
+`Ring__Any` pool for every `N`. The owner ruled on 2026-12-08 that this holds
+"Always", whether or not the backend routes the declaration by value: inside
+`Box<N>`, a `Ring<N>` read from a `List<Ring<N>>` is `Ring<N> | void` even in a
+program that closes `Box` only with literals. Whether a program compiles then
+never depends on code elsewhere that makes the backend route a type. Only a
+closing whose slots are all literals comes back as `T`. A struct closing is
+its own C# type for each refinement, so a CLR generic hands back only a value
+of that refinement or a zeroed one, which the anchor makes valid; it needs no
+check.
 
 ```mist
 var rings = new List<Ring<n>>();

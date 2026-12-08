@@ -4,6 +4,8 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using Mist.Tests.ProgramAnalysis;
@@ -59,6 +61,44 @@ public sealed class StructLeaseDecisionTests
         var tiers = new LocalTiers(_ => Holder.Frozen, _ => null);
 
         Assert.Equal(StructLease.Location, StructLeases.Of(local, tiers, addressable: true, asynchronous: false));
+    }
+
+    [Theory]
+    [InlineData("owner", true)]
+    [InlineData("unrestricted", true)]
+    [InlineData("borrowed", false)]
+    [InlineData("readonly", false)]
+    [InlineData("ref", false)]
+    [InlineData("stack-only", false)]
+    [InlineData("receiver", false)]
+    [InlineData("context", false)]
+    [InlineData("parameter", false)]
+    [InlineData("narrowed", false)]
+    [InlineData("computed", false)]
+    public void OnlyAnIndependentValueLocalCanBeReusedAcrossAnAwait(string kind, bool reusable)
+    {
+        var structure = (StructType)LendingConventionTests.Type("affine struct");
+        structure.Modifiers = structure.Modifiers with { IsRef = kind == "stack-only" };
+        var lender = new LocalVariable("lender", structure)
+        {
+            IsRef = kind == "ref",
+            IsReceiver = kind == "receiver",
+            IsContextBound = kind == "context",
+            Parameter = kind == "parameter" ? new Parameter("lender", structure) : null,
+            InfersOwnership = true,
+        };
+        var tiers = new LocalTiers(_ => kind switch
+        {
+            "owner" => Holder.Owner,
+            "borrowed" => Holder.Borrowed,
+            "readonly" => Holder.ReadonlyRef,
+            _ => null,
+        }, _ => null);
+        Expression source = kind == "computed"
+            ? new DefaultExpression(HandBuiltModel.Node(), structure)
+            : new LocalReferenceExpression(HandBuiltModel.Node(), lender, kind == "narrowed" ? HandBuiltModel.Struct("Narrowed") : null);
+
+        Assert.Same(reusable ? lender : null, StructLeases.ResumableLender(source, tiers));
     }
 
     private static (IMistType Type, CloneDerivation Clones) OwnedStruct()

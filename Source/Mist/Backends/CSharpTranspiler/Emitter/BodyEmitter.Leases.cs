@@ -48,7 +48,8 @@ internal static partial class BodyEmitter
     }
 
     private static void EmitLocalDeclaration(
-        LocalDeclarationStatement declaration, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows)
+        LocalDeclarationStatement declaration, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows,
+        IEnumerable<Statement>? following = null)
     {
         var local = declaration.Local;
         var tiers = LifetimeLowering.Active.Tiers;
@@ -71,10 +72,24 @@ internal static partial class BodyEmitter
             }
         }
 
-        if(lease == StructLease.AsyncLocation && (local.DeclarationNode ?? declaration.Initializer?.Node) is { } at)
+        if(lease == StructLease.AsyncLocation)
         {
-            diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, at, null,
-                new NameValue(local.Name), new EnumValue("it is read after an await in its scope"));
+            var lender = StructLeases.ResumableLender(declaration.Initializer, tiers);
+            var replayable = following is not null && CanReplayLeaseReads(following, local);
+            if(lender is not null && replayable)
+            {
+                LocalNames.BindLocationAlias(local, lender);
+                return;
+            }
+
+            if((local.DeclarationNode ?? declaration.Initializer?.Node) is { } at)
+            {
+                var reason = lender is null
+                    ? "its lender is not a directly named value local whose location can be reused after an await"
+                    : "its uses include a suspending expression, an awaiting loop or a nested callable";
+                diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, at, null,
+                    new NameValue(local.Name), new EnumValue(reason));
+            }
         }
 
         var location = lease is StructLease.Location or StructLease.ReadonlyLocation;
@@ -154,6 +169,14 @@ internal static partial class BodyEmitter
                 }
             }
         }
+    }
+
+    private static bool CanReplayLeaseReads(IEnumerable<Statement> following, LocalVariable local)
+    {
+        return !following.SelectMany(BodyWalker.DescendantsAndSelf).Any(node =>
+            (node is LambdaExpression or LocalFunctionStatement or AsyncBlockExpression or AsyncExpression { IsLift: true }
+                || (node is Expression or ForStatement or ForEachStatement or WhileStatement && ContainsAwait(node)))
+            && Reads(node, local));
     }
 
     private static bool AwaitPrecedesRead(LocalDeclarationStatement declaration, IEnumerable<object> following, bool repeated = false)

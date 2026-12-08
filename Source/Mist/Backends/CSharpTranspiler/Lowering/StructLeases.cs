@@ -56,6 +56,19 @@ internal static class StructLeases
         return lease;
     }
 
+    public static LocalVariable? ResumableLender(Expression? source, LocalTiers tiers)
+    {
+        return source is LocalReferenceExpression
+        {
+            IsNarrowed: false,
+            Local: { IsRef: false, IsReceiver: false, IsContextBound: false, Parameter: null } local,
+        }
+            && !RefStructs.Is(local.Type)
+            && tiers.Of(local) is null or Holder.Owner
+                ? local
+                : null;
+    }
+
     public static bool HoldsCopy(LocalDeclarationStatement declaration, LocalTiers tiers, CloneDerivation clones, bool lent)
     {
         return Of(declaration.Local, tiers, addressable: true, asynchronous: false) switch

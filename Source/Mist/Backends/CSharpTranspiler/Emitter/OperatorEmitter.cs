@@ -11,6 +11,11 @@ internal static class OperatorEmitter
 {
     public static void Emit(Operator op, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(AsyncOperatorEmitter.Emit(op, writer, diagnostics))
+        {
+            return;
+        }
+
         if(IntrinsicCloneEmitter.Forwards(op.Modifiers, op.DeclaringType))
         {
             IntrinsicCloneEmitter.EmitOperator(op, writer, diagnostics);

@@ -1,6 +1,9 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -98,7 +101,7 @@ internal static class AsyncConstructorEmitter
             return "an externally callable library constructor";
         }
 
-        if(owner is StructType { IsRef: true } || constructor.ParametersList.Exists(parameter => parameter.Modifier.IsRef))
+        if(owner is StructType { IsRef: true } || constructor.ParametersList.Exists(parameter => parameter.Modifier.IsRef || RefStructs.Is(parameter.Type)))
         {
             return "a constructor with stack-bound storage";
         }
@@ -112,6 +115,12 @@ internal static class AsyncConstructorEmitter
         if(constructor.ContextBindingsList.Count > 0 || DefaultWitnesses.Stored(owner).Count > 0 || ConstructorWitnesses.Stored(owner).Count > 0)
         {
             return "a constructor requiring hidden witnesses";
+        }
+
+        if(asyncChain && (constructor.ChainArgumentsList.Any(argument => argument is not LocalReferenceExpression and not LiteralExpression)
+            || constructor.ParametersList.Exists(LendingConvention.ByLocation) || AsyncConstruction.Chained(constructor)!.ParametersList.Exists(LendingConvention.ByLocation)))
+        {
+            return "a constructor chain with effects or borrowed locations in its arguments";
         }
 
         if((asyncChain && AsyncConstruction.Chained(constructor) is { DeclaringType: ConcreteType parent } chained && ReadonlyConstruction.For(chained, parent) is not null)

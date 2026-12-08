@@ -1043,6 +1043,11 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(AsyncOperatorEmitter.EmitUse(expression, writer, diagnostics))
+        {
+            return;
+        }
+
         if(!CompletesPromoted(expression))
         {
             EmitUnchecked(expression, writer, diagnostics);
@@ -1074,7 +1079,7 @@ internal static partial class BodyEmitter
     {
         return expression switch
         {
-            _ when AsyncAccessors.IsUse(expression) => true,
+            _ when AsyncAccessors.IsUse(expression) || AsyncOperators.Applies(AsyncOperators.Called(expression)) => true,
             NewExpression creation => AsyncConstruction.Applies(creation.Constructor),
             InvocationExpression invocation => AsyncPromotion.IsPromoted(invocation.Method),
             IndexExpression { Slice.Method: { } slice } => AsyncPromotion.IsPromoted(slice),

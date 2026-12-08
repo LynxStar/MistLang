@@ -21,21 +21,37 @@ internal sealed class AsyncCallGraph
     {
         foreach(var dropping in model.TaskDrops.Dropping)
         {
-            if(Eligible(dropping))
+            if(Eligible(dropping) && !IsSpecial(dropping))
             {
                 _ = Promoted.Add(AsyncPromotion.Declaration(dropping));
             }
         }
 
-        foreach(var caller in model.TaskDrops.Callers)
+        var bodies = SourceBodies.Of(model).ToList();
+        foreach(var source in bodies.Where(source => source.Member is Method))
         {
-            foreach(var callee in model.TaskDrops.CalleesOf(caller))
+            var method = (Method)source.Member!;
+            if(Eligible(method) && !IsSpecial(method) && source.Root is Block body && ReleasesTask(body))
             {
-                Register(callee, caller);
+                _ = Promoted.Add(method);
             }
         }
 
-        foreach(var source in SourceBodies.Of(model))
+        foreach(var caller in model.TaskDrops.Callers.Where(caller => !IsSpecial(caller)))
+        {
+            foreach(var callee in model.TaskDrops.CalleesOf(caller))
+            {
+                if(!IsSpecial(callee))
+                {
+                    Register(callee, caller);
+                }
+            }
+        }
+
+        Close(Promoted);
+        callers.Clear();
+
+        foreach(var source in bodies)
         {
             object? caller = source.Member switch
             {
@@ -48,10 +64,15 @@ internal sealed class AsyncCallGraph
             {
                 Scan(source.Root, caller);
             }
+
+            foreach(var function in BodyWalker.DescendantsAndSelf(source.Root).OfType<LocalFunctionStatement>())
+            {
+                Scan(function.Body, function.Function);
+            }
         }
 
         Close(Promoted);
-        ThroughSpecial.UnionWith(Promoted.Where(member => member is Constructor or PropertyAccessor));
+        ThroughSpecial.UnionWith(Promoted.Where(IsSpecial));
         Close(ThroughSpecial);
         if(Promoted.Any(member => member is PropertyAccessor))
         {
@@ -60,6 +81,11 @@ internal sealed class AsyncCallGraph
                 AccessorContracts.UnionWith(ContextCalls.PropertyAnswers(type, model.TypeInterner).Select(answer => answer.Member.Member));
             }
         }
+    }
+
+    private static bool IsSpecial(object member)
+    {
+        return member is Constructor or PropertyAccessor or Operator or CastOperator;
     }
 
     private static bool Eligible(object member)
@@ -83,6 +109,11 @@ internal sealed class AsyncCallGraph
         _ = incoming.Add(caller is Method owner ? AsyncPromotion.Declaration(owner) : caller);
     }
 
+    private static bool ReleasesTask(Block body)
+    {
+        return DropInsertion.ReleasedBindings(body).Any(binding => DropInsertion.IsAwaitable(binding.Local.Type));
+    }
+
     private void Scan(object root, object caller)
     {
         if(caller is Constructor constructor)
@@ -90,8 +121,7 @@ internal sealed class AsyncCallGraph
             Register(AsyncConstruction.Chained(constructor), caller);
         }
 
-        if(root is Block body && Eligible(caller)
-            && DropInsertion.ReleasedBindings(body).Any(binding => DropInsertion.IsAwaitable(binding.Local.Type)))
+        if(root is Block body && Eligible(caller) && (IsSpecial(caller) || caller is Method { DeclaringType: null }) && ReleasesTask(body))
         {
             _ = Promoted.Add(caller);
         }
@@ -100,15 +130,12 @@ internal sealed class AsyncCallGraph
         {
             switch(node)
             {
-                case LocalFunctionStatement local:
-                    Scan(local.Body, local.Function);
-                    break;
                 case NewExpression creation:
                     Register(creation.Constructor, caller);
                     break;
-                case InvocationExpression call when caller is Constructor or PropertyAccessor:
+                case InvocationExpression call:
                     Register(call.Method, caller);
-                    if(TaskResult.Dropped(call) is not null)
+                    if(IsSpecial(caller) && TaskResult.Dropped(call) is not null)
                     {
                         _ = Promoted.Add(caller);
                     }
@@ -116,6 +143,12 @@ internal sealed class AsyncCallGraph
                     break;
                 case Expression expression:
                     Register(AsyncAccessors.Called(expression), caller);
+                    Register(AsyncOperators.Called(expression), caller);
+                    if(expression is IndexExpression { Slice.Method: { } slice })
+                    {
+                        Register(slice, caller);
+                    }
+
                     break;
             }
         }
@@ -148,14 +181,18 @@ internal sealed class AsyncCallGraph
                 continue;
             }
 
-            // A simple assignment calls only the setter. Its receiver and index remain reads.
-            var children = node is AssignmentExpression { IsCoalescing: false } assignment
-                ? BodyWalker.ChildrenOf(assignment.Target).Append(assignment.Value)
-                : BodyWalker.ChildrenOf(node);
-            foreach(var child in children)
+            foreach(var child in EvaluatedChildren(node))
             {
                 pending.Push(child);
             }
         }
+    }
+
+    // A simple assignment calls only the setter. Its receiver and index remain reads.
+    internal static IEnumerable<object> EvaluatedChildren(object node)
+    {
+        return node is AssignmentExpression { IsCoalescing: false } assignment
+            ? BodyWalker.ChildrenOf(assignment.Target).Append(assignment.Value)
+            : BodyWalker.ChildrenOf(node);
     }
 }

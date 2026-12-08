@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -16,7 +17,8 @@ internal sealed record ReadonlyConstruction(Field Field, Expression Value)
         if(owner.BaseType is not null || owner.FieldsList is not [{ Initializer: null, Modifiers.IsStatic: false } field]
             || !(owner.IsReadonly || field.Modifiers.IsReadonly) || owner.PropertiesList.Count != 0
             || constructor.Body?.Statements is not [ExpressionStatement { Expression: AssignmentExpression { IsCoalescing: false } assignment }]
-            || constructor.ParametersList.Any(parameter => parameter.Modifier.IsRef || parameter.Modifier.Ownership != default)
+            || constructor.ParametersList.Any(parameter => parameter.Modifier.IsRef || parameter.Modifier.Ownership != default
+                || OwnedTypes.IsOwnedValue(parameter.Type, FlowGraphs.Shared.Clones))
             || BodyEmitter.EmitTypeDefault(field.Type) is null)
         {
             return null;

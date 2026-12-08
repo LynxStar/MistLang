@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -88,7 +87,8 @@ internal sealed class AsyncPromotion
         return expression switch
         {
             InvocationExpression call => ThroughSpecial(call.Method),
-            _ => AsyncConstruction.IsUse(expression) || AsyncAccessors.IsUse(expression),
+            IndexExpression { Slice.Method: { } slice } => ThroughSpecial(slice),
+            _ => AsyncConstruction.IsUse(expression) || AsyncAccessors.IsUse(expression) || AsyncOperators.Applies(AsyncOperators.Called(expression)),
         };
     }
 

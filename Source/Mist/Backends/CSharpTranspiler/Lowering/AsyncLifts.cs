@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
 
@@ -28,7 +27,7 @@ internal static class AsyncLifts
                 continue;
             }
 
-            foreach(var child in BodyWalker.ChildrenOf(node))
+            foreach(var child in AsyncCallGraph.EvaluatedChildren(node))
             {
                 pending.Push(child);
             }

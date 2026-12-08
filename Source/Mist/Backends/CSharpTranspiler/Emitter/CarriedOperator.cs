@@ -93,6 +93,11 @@ internal static class CarriedOperator
 
     public static void Emit(Operator op, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(AsyncOperatorEmitter.Emit(op, writer, diagnostics))
+        {
+            return;
+        }
+
         writer.WriteLine($"public static {MethodEmitter.EmitSignature(op, diagnostics, Name(op))}");
         using(writer.Block())
         {

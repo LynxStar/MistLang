@@ -93,7 +93,7 @@ public sealed class AsyncAccessorTests
             PropertyEmitter.Emit(property, false, false, writer, diagnostics);
         }
 
-        Expression use = setter ? new AssignmentExpression(call.Node, target, HandBuiltModel.Literal(f.Int32, 5), f.Int32) : target;
+        var use = setter ? new AssignmentExpression(call.Node, target, HandBuiltModel.Literal(f.Int32, 5), f.Int32) : target;
         BodyEmitter.EmitExpression(use, writer, diagnostics);
 
         Assert.Empty(diagnostics.ToImmutableArray());

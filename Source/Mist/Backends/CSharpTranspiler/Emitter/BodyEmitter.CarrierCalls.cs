@@ -1,10 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -77,13 +75,7 @@ internal static partial class BodyEmitter
         var name = CollidingName(method, type) ?? method.Name;
         writer.Append($"{TypeNameEmitter.Emit(type)}.{CalleeName(name, typeArguments, method.TypeParametersList)}{EmitTypeArguments(typeArguments, method.TypeParametersList)}(");
         receiver ??= new ThisExpression(call.Node, type);
-        if(CanBoxReceiver(receiver))
-        {
-            writer.Append($"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(type))}(");
-            EmitExpression(receiver, writer, diagnostics);
-            writer.Append(")");
-        }
-        else if(AsyncLentLocations.EmitCell(receiver, type, writer) is { } reason)
+        if(EmitAsyncReceiverCell(receiver, type, writer, diagnostics) is { } reason)
         {
             if(!RefStructs.Is(type))
             {
@@ -104,46 +96,22 @@ internal static partial class BodyEmitter
         writer.Append(")");
     }
 
-    internal static bool CanBoxReceiver(Expression receiver)
+    private static string? EmitAsyncReceiverCell(Expression receiver, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        return ProducesReceiverValue(receiver) && CanCopyReceiverResult(receiver);
-    }
-
-    internal static bool ProducesReceiverValue(Expression receiver)
-    {
-        return receiver switch
+        if(AsyncReceiverStorage.Location(receiver) is { } location)
         {
-            DefaultExpression or NewExpression or SwitchExpression or CoalesceExpression or AssignmentExpression or CompoundAssignmentExpression
-                or BinaryExpression { Operator.Modifiers.IsRef: false }
-                or UnaryExpression { Operator.Modifiers.IsRef: false }
-                or CastExpression { Operator.Modifiers.IsRef: false }
-                or ImplicitConversionExpression { Operator.Modifiers.IsRef: false }
-                or InvocationExpression { Signature.Modifiers.IsRef: false }
-                or InvocationExpression { Signature: null, Receiver.Type: IFunctionType }
-                or PropertyReferenceExpression { Property.Modifiers.IsRef: false }
-                or MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: false } }
-                or ExtensionPropertyAccessExpression { Property.Modifiers.IsRef: false }
-                or IndexExpression { Indexer.Modifiers.IsRef: false } => true,
-            _ => SameValueConversion(receiver) is { } inner && ProducesReceiverValue(inner),
-        };
-    }
-
-    private static bool CanCopyReceiverResult(Expression source)
-    {
-        if(RefStructs.Is(source.Type) || LifetimeLowering.LentAt(source) is not null || DropInsertion.ExitAction(source.Type) is not null)
-        {
-            return false;
+            return AsyncLentLocations.EmitCell(location, type, writer);
         }
 
-        return source switch
+        if(AsyncReceiverStorage.CopyRefusal(receiver) is { } reason)
         {
-            SwitchExpression selection => selection.Arms.All(arm => CanCopyReceiverResult(arm.Result)),
-            CoalesceExpression choice => CanCopyReceiverResult(choice.Left) && CanCopyReceiverResult(choice.Right),
-            AssignmentExpression assignment => CanCopyReceiverResult(assignment.Target),
-            CompoundAssignmentExpression compound => CanCopyReceiverResult(compound.Target),
-            _ when SameValueConversion(source) is { } inner => CanCopyReceiverResult(inner),
-            _ => ProducesReceiverValue(source) || !OwnedTypes.IsOwnedValue(source.Type, FlowGraphs.Shared.Clones),
-        };
+            return reason;
+        }
+
+        writer.Append($"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(type))}(");
+        EmitExpression(receiver, writer, diagnostics);
+        writer.Append(")");
+        return null;
     }
 
     private static bool IsBlockSibling(InvocationExpression call)

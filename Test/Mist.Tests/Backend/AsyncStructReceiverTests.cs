@@ -136,33 +136,75 @@ public sealed class AsyncStructReceiverTests
         Assert.Contains("return @this.Value.Count;", emitted, StringComparison.Ordinal);
     }
 
-    [Fact]
-    [Trait("Tier", "1")]
-    public void ADefaultCreatesAValueWhileAnIdentityCastOfALocalPreservesStorage()
-    {
-        var node = HandBuiltModel.Node();
-        var type = HandBuiltModel.Struct("Meter");
-        var local = Ref(new LocalVariable("m", type));
-
-        Assert.True(BodyEmitter.CanBoxReceiver(new DefaultExpression(node, type)));
-        Assert.False(BodyEmitter.CanBoxReceiver(new CastExpression(node, local, type, [], type)));
-    }
-
     [Theory]
     [Trait("Tier", "1")]
-    [InlineData("switch")]
-    [InlineData("coalesce")]
-    [InlineData("assignment")]
-    [InlineData("compound")]
-    public void AComputedReceiverUsesItsResultEvenWhenItsOperandNamesStorage(string form)
+    [InlineData("local", true)]
+    [InlineData("parameter", true)]
+    [InlineData("ref alias", true)]
+    [InlineData("ref return", true)]
+    [InlineData("array element", true)]
+    [InlineData("field of array element", true)]
+    [InlineData("local field path", true)]
+    [InlineData("object field path", true)]
+    [InlineData("identity as", true)]
+    [InlineData("temporary field path", false)]
+    [InlineData("explicit cast", false)]
+    [InlineData("replace", false)]
+    [InlineData("switch", false)]
+    [InlineData("coalesce", false)]
+    [InlineData("assignment", false)]
+    [InlineData("compound", false)]
+    public void OnlyReceiversNamingStorageUseTheCallersLocation(string form, bool hasLocation)
     {
         var f = new LifetimeFragments();
-        var type = HandBuiltModel.Struct("Meter");
-        var receiver = ComputedReceiver(form, f, type);
+        var node = HandBuiltModel.Node();
+        var type = Meter(f);
+        var local = Ref(f.Local("m", type));
+        var wrapper = HandBuiltModel.Struct("Wrapper");
+        var inner = HandBuiltModel.Struct("Inner");
+        var array = f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Array<,>"), [wrapper, f.Model.Interner.GetOrCreateUnknownValue(f.Int32)]);
+        var element = new IndexExpression(node, Ref(f.Local("items", array)), HandBuiltModel.Literal(f.Int32, 0L), wrapper);
+        var receiver = form switch
+        {
+            "local" => local,
+            "parameter" => Ref(new Parameter("m", type)),
+            "ref alias" => Ref(new LocalVariable("alias", type) { IsRef = true }),
+            "ref return" => f.Call(new Method("Ref", type, [], new MemberModifiers { IsStatic = true, IsRef = true })),
+            "array element" => element,
+            "field of array element" => FieldOf(element, "M", type),
+            "local field path" => FieldOf(FieldOf(Ref(f.Local("w", wrapper)), "Inner", inner), "M", type),
+            "object field path" => FieldOf(FieldOf(Fresh(f.Box), "Inner", inner), "M", type),
+            "temporary field path" => FieldOf(FieldOf(Fresh(wrapper), "Inner", inner), "M", type),
+            "identity as" => new AsExpression(node, local, type, AsConversionKind.Identity, null, type),
+            "explicit cast" => new CastExpression(node, local, type, [], type),
+            "replace" => new ReplaceExpression(node, local, Fresh(type), type),
+            _ => ComputedReceiver(form, f, type),
+        };
 
-        Assert.True(BodyEmitter.CanBoxReceiver(receiver));
-        type.Modifiers = new MemberModifiers { IsRef = true };
-        Assert.False(BodyEmitter.CanBoxReceiver(receiver));
+        Assert.Equal(hasLocation, AsyncReceiverStorage.Location(receiver) is not null);
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AnInlineFieldCannotDuplicateAnAffineValue()
+    {
+        var meter = HandBuiltModel.Struct("Meter");
+        meter.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Affine };
+        var field = FieldOf(Fresh(HandBuiltModel.Struct("Wrapper")), "M", meter);
+
+        Assert.NotNull(AsyncReceiverStorage.CopyRefusal(field));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void APrivateCellCannotCopyAFieldFromAHeldTemporary()
+    {
+        var owner = Fresh(HandBuiltModel.Struct("Wrapper"));
+        var field = FieldOf(owner, "M", HandBuiltModel.Struct("Meter"));
+        using var lifetimes = LifetimeLowering.Enter(LifetimePlan.Empty);
+        _ = LifetimeLowering.Hold(owner, new CSharpWriter());
+
+        Assert.NotNull(AsyncReceiverStorage.CopyRefusal(field));
     }
 
     [Fact]
@@ -173,7 +215,7 @@ public sealed class AsyncStructReceiverTests
         type.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Affine };
         var local = new LocalVariable("m", type);
 
-        Assert.False(BodyEmitter.CanBoxReceiver(Assign(local, Fresh(type))));
+        Assert.NotNull(AsyncReceiverStorage.CopyRefusal(Assign(local, Fresh(type))));
     }
 
     [Fact]
@@ -186,7 +228,7 @@ public sealed class AsyncStructReceiverTests
         using var lifetimes = LifetimeLowering.Enter(LifetimePlan.Empty);
         _ = LifetimeLowering.Hold(choice.Right, new CSharpWriter());
 
-        Assert.False(BodyEmitter.CanBoxReceiver(choice));
+        Assert.NotNull(AsyncReceiverStorage.CopyRefusal(choice));
     }
 
     [Fact]
@@ -215,6 +257,7 @@ public sealed class AsyncStructReceiverTests
     [Theory]
     [Trait("Tier", "2")]
     [InlineData("factory", "Sink.Make()")]
+    [InlineData("inline field", "Sink.MakeWrapper().M")]
     [InlineData("default", "Meter.__CreateDefault()")]
     [InlineData("conversion", "((Meter)(5))")]
     [InlineData("switch", "flag switch { var _ => m }")]
@@ -242,6 +285,7 @@ public sealed class AsyncStructReceiverTests
             "default" => new DefaultExpression(node, type),
             "conversion" => new CastExpression(node, HandBuiltModel.Literal(f.Int32, 5L), type, [new ConversionFunction(conversion, f.Int32, type)], type),
             "factory" => f.Call(factory),
+            "inline field" => FieldOf(f.Call(new Method("MakeWrapper", HandBuiltModel.Struct("Wrapper"), [], new MemberModifiers { IsStatic = true })), "M", type),
             _ => ComputedReceiver(form, f, type),
         };
         BodyEmitter.EmitBlock(HandBuiltModel.Block(Run(CallOn(receiver, method))), writer, diagnostics);
@@ -338,7 +382,7 @@ public sealed class AsyncStructReceiverTests
         {
             "parameter" => Ref(new Parameter("m", type)),
             "conditional" => Ref(f.Local("m", type)),
-            "field" => new MemberAccessExpression(node, Ref(f.Local("h", f.Box)), "Meter", type),
+            "field" => FieldOf(Ref(f.Local("h", f.Box)), "Meter", type),
             "ref return" => f.Call(new Method("GetRef", type, [], new MemberModifiers { IsStatic = true, IsRef = true })),
             "element" => new IndexExpression(node, Ref(f.Local("a")), HandBuiltModel.Literal(f.Int32, 0L), type),
             _ => Ref(new LocalVariable("alias", type) { IsRef = true }),
@@ -352,6 +396,14 @@ public sealed class AsyncStructReceiverTests
         var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
         Assert.Equal(BackendDiagnostics.AsyncLenderUnavailable.Number, diagnostic.Number);
         Assert.Equal(new EnumValue(reason), diagnostic.Arguments[1]);
+    }
+
+    private static MemberAccessExpression FieldOf(Expression owner, string name, IMistType type)
+    {
+        var declaring = (ConcreteType)owner.Type;
+        var field = new Field(name, type, OwnershipKind.Unrestricted, default) { DeclaringType = declaring };
+        declaring.FieldsList.Add(field);
+        return new MemberAccessExpression(HandBuiltModel.Node(), owner, name, type, member: new FieldResult(field, declaring, []));
     }
 
     private static Expression ComputedReceiver(string form, LifetimeFragments f, StructType type)

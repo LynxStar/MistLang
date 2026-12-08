@@ -123,7 +123,8 @@ internal sealed class AsyncLentLocations
         }
 
         if(AsyncStructReceiver.NeedsCell(method) && call.Receiver is not MemberAccessExpression { IsConditional: true }
-            && Operands.ReceiverOf(call) is { } receiver && Lender(receiver) is { Parameter: null } owner)
+            && Operands.ReceiverOf(call) is { } receiver
+            && AsyncReceiverStorage.Location(receiver) is LocalReferenceExpression { IsNarrowed: false, Local: { Parameter: null } owner })
         {
             _ = lenders.Add(owner);
         }

@@ -129,7 +129,7 @@ internal static class AsyncStructReceiver
             }
 
             return Operands.ReceiverOf(call) is { } receiver
-                ? Through(receiver) && (StructReceivers.ByLocation(method) || !BodyEmitter.ProducesReceiverValue(receiver))
+                ? Through(receiver) && (StructReceivers.ByLocation(method) || AsyncReceiverStorage.Location(receiver) is not null)
                 : parameter is null && call.Receiver is MethodReferenceExpression;
         }
 

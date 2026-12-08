@@ -47,6 +47,11 @@ internal static class ConformanceEmitter
         MethodMapping mapping, string interfaceName, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var slot = mapping.Target;
+        if(AsyncLentLocations.RefusesSlot(slot, mapping.Source, diagnostics))
+        {
+            return;
+        }
+
         var typeParams = MethodEmitter.ForwardingTypeArguments(slot, mapping.Source);
         var arguments = MethodEmitter.ForwardingArguments(slot, mapping.Source);
         var aliased = slot.Modifiers.IsRef ? "ref " : "";

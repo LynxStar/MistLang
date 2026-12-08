@@ -32,7 +32,6 @@ internal static class MethodEmitter
             + (!fills && HidesObjectToString(method) ? "new " : "")
             + (drop is not null ? DropInsertion.DropModifier(drop) : "")
             + (AsyncPromotion.EmitsAsync(method) ? "async " : "");
-        RefuseAsyncLocation(method, enclosing: null, diagnostics);
 
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
         writer.WriteLine($"{modifiers}{EmitSignature(method, diagnostics)}");
@@ -131,7 +130,7 @@ internal static class MethodEmitter
             ? ConstructorWitnesses.Parameters(ConstructorWitnesses.Stored(owner)) : []);
         parts.AddRange(ConstructorWitnesses.Parameters(ConstructorWitnesses.Of(declared)));
         parts.AddRange(ContextKeyWitnesses.Parameters(method));
-        var parameters = ParameterEmitter.Emit(method.ParametersList, diagnostics);
+        var parameters = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method);
 
         if(parameters.Length > 0)
         {
@@ -209,21 +208,13 @@ internal static class MethodEmitter
             }
         }
 
-        arguments.AddRange(slot.ParametersList.Select(parameter => $"{ArgumentKeywords.For(parameter)}{IdentifierSpelling.Of(parameter.Name)}"));
+        arguments.AddRange(slot.ParametersList.Select(parameter => $"{ArgumentKeywords.For(parameter, slot)}{IdentifierSpelling.Of(parameter.Name)}"));
         return string.Join(", ", arguments);
     }
 
     private static string Spelled(IReadOnlyList<IMistType> signature, TypeSubstitution substitution)
     {
         return string.Join(",", signature.Select(type => TypeNameEmitter.Emit(substitution.Apply(type, interner: null))));
-    }
-
-    internal static void RefuseAsyncLocation(Method method, IMistType? enclosing, DiagnosticBag diagnostics)
-    {
-        if(AsyncPromotion.EmitsAsync(method) && StructReceivers.TakesLocation(method, enclosing))
-        {
-            EmissionDiagnostics.Report(diagnostics, "async member lent by location", method.Name, method.DeclarationNode);
-        }
     }
 
     /// <summary>

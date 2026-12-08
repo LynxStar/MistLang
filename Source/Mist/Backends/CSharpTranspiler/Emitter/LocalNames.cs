@@ -28,18 +28,33 @@ internal static class LocalNames
     [ThreadStatic]
     private static Dictionary<Method, string>? activeFunctions;
 
-    public static Body? Enter(Block body, IEnumerable<string> parameterNames)
+    [ThreadStatic]
+    private static AsyncLentLocations? locations;
+
+    public static bool HasCell(LocalVariable local)
+    {
+        return locations?.Contains(local) == true;
+    }
+
+    public static Body? Enter(Block body, IEnumerable<string> parameterNames, Method? method = null)
     {
         if(active is not null)
         {
             return null;
         }
 
+        locations = AsyncLentLocations.In(body, method);
         (active, activeFunctions) = Build(body, parameterNames);
         return new Body();
     }
 
     public static string Of(LocalVariable local)
+    {
+        var name = Identifier(local);
+        return HasCell(local) ? $"{name}.Value" : name;
+    }
+
+    public static string Identifier(LocalVariable local)
     {
         if(active is { } map && map.TryGetValue(local, out var name))
         {
@@ -92,6 +107,7 @@ internal static class LocalNames
         {
             active = null;
             activeFunctions = null;
+            locations = null;
         }
     }
 

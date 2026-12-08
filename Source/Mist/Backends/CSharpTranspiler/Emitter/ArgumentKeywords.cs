@@ -27,14 +27,14 @@ internal static class ArgumentKeywords
     /// modifier flags and need opposite keywords, so any rule written here from the flags alone is
     /// wrong for one of them whichever way it goes.
     /// </summary>
-    public static string For(Parameter parameter)
+    public static string For(Parameter parameter, Method? callee = null)
     {
         return parameter.Modifier.Direction switch
         {
             ByRefDirection.Ref => "ref ",
             ByRefDirection.In => "in ",
             ByRefDirection.Out => "out ",
-            _ => LendingConvention.ByLocation(parameter) ? "ref " : "",
+            _ => LendingConvention.ByLocation(parameter) && AsyncLentLocations.AsyncBody(callee) is null ? "ref " : "",
         };
     }
 }

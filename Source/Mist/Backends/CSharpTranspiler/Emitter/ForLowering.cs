@@ -21,7 +21,8 @@ internal static class ForLowering
             _ => UnitHoisting.Plan(null),
         };
 
-        return LifetimeLowering.Active.Bound(loop).Count > 0
+        return (!initialized && loop.Initializer is LocalDeclarationStatement local && LocalNames.HasCell(local.Local))
+            || LifetimeLowering.Active.Bound(loop).Count > 0
             || (!initialized && loop.Initializer is { } start && LifetimeLowering.Active.Bound(start).Count > 0)
             || (loop.Iterator is { } step && LifetimeLowering.Active.Bound(step).Count > 0)
             || !initializer.IsEmpty

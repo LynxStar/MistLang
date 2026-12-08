@@ -149,7 +149,7 @@ internal static class LifetimeLowering
             return null;
         }
 
-        if(declaration.Initializer is null)
+        if(declaration.Initializer is null && !LocalNames.HasCell(local))
         {
             writer.WriteLine($"{TypeNameEmitter.EmitInferable(local.Type)} {LocalNames.Of(local)} = default!;");
         }

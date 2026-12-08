@@ -244,14 +244,92 @@ public sealed class ValueRouteEmissionTests
         ValueRouteEmitter.Report(taker, diagnostics);
 
         Assert.Contains("int Probe.ISized.Take(int __N, Probe.Ring ring)", lines);
-        Assert.Contains("return this.Take(__N, ring);", lines);
-        Assert.Contains("private int Take(int __N, Probe.Ring ring)", lines);
+        Assert.Contains("return this.Take__Dispatch__Probe_ISized(__N, ring);", lines);
+        Assert.Contains("private int Take__Dispatch__Probe_ISized(int __N, Probe.Ring ring)", lines);
         Assert.Contains("if(__N == 1)", lines);
         Assert.Contains("return this.Take(ring);", lines);
         Assert.Contains("return this.Take__Default__Probe_ISized(__N, ring);", lines);
         Assert.Contains("private int Take__Default__Probe_ISized(int __N, Probe.Ring ring)", lines);
         Assert.Contains("return 0;", lines);
         Assert.DoesNotContain(lines, line => line.Contains("(Probe.ISized)this", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, line => line.Contains("default!", StringComparison.Ordinal));
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void AStructClosingAGenericAbstractUnderTwoTypeArgumentsGivesEachTheirOwnRouteAndTheirCopyCallsIt()
+    {
+        var hold = new AbstractType("IHold<,>", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
+        hold.TypeParametersList.Add(new TypeParameter("T", 0, hold.Scope, hold));
+        hold.TypeParametersList.Add(new TypeParameter("N", 1, hold.Scope, hold) { IsDependent = true, Domain = (MistType)slots.Int });
+        TypeParameterDomainResolver.ProjectValues(hold);
+        var n = hold.TypeParametersList[1];
+        var peek = new Method("Peek", slots.Int, [new Parameter("ring", slots.Closed(ring, n))], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = hold,
+            Scope = hold.Scope,
+        };
+        var take = new Method("Take", slots.Int, [new Parameter("ring", slots.Closed(ring, n))], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = hold,
+            Scope = hold.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(
+                Call(peek, [], [HandBuiltRefinements.Local(slots.Closed(ring, n), "ring")], [slots.Closed(ring, n)]), slots.Int)),
+        };
+        hold.MethodsList.Add(peek);
+        hold.MethodsList.Add(take);
+        var left = HandBuiltModel.Class("Left");
+        var right = HandBuiltModel.Class("Right");
+        var holder = HandBuiltModel.Struct("Holder");
+        holder.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+
+        foreach(var argument in new[] { left, right })
+        {
+            holder.BaseAbstractTypes.Add(slots.Closed(hold, argument, slots.Literal(1)));
+            holder.BaseAbstractTypes.Add(slots.Closed(hold, argument, slots.Literal(2)));
+        }
+
+        foreach(var value in new[] { 1L, 2L })
+        {
+            holder.MethodsList.Add(new Method("Peek", slots.Int, [new Parameter("ring", slots.Closed(ring, slots.Literal(value)))], new MemberModifiers { Accessibility = Accessibility.Public })
+            {
+                DeclaringType = holder,
+                Scope = holder.Scope,
+                Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, value), slots.Int)),
+            });
+        }
+
+        holder.MethodsList.Add(new Method("Take", slots.Int, [new Parameter("ring", slots.Closed(ring, slots.Literal(1)))], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = holder,
+            Scope = holder.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 100L), slots.Int)),
+        });
+        holder.MethodsList.Add(new Method("Take", slots.Int, [new Parameter("k", slots.Int), new Parameter("ring", slots.Closed(ring, slots.Literal(5)))], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = holder,
+            Scope = holder.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 5L), slots.Int)),
+        });
+
+        using var routes = SlotRoutes.Enter([n, capacity]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+        var lines = TypeBody(holder);
+        var diagnostics = new DiagnosticBag();
+        ValueRouteEmitter.Report(holder, diagnostics);
+
+        Assert.Contains("public readonly int Take(int k, Probe.Ring ring)", lines);
+
+        foreach(var spelled in new[] { "Probe_IHold_Left", "Probe_IHold_Right" })
+        {
+            Assert.Single(lines, $"private int Take__Dispatch__{spelled}(int __N, Probe.Ring ring)");
+            Assert.Single(lines, $"private int Peek__Dispatch__{spelled}(int __N, Probe.Ring ring)");
+            Assert.Single(lines, $"private int Take__Default__{spelled}(int __N, Probe.Ring ring)");
+            Assert.Single(lines, $"return this.Take__Default__{spelled}(__N, ring);");
+            Assert.Single(lines, $"return Peek__Dispatch__{spelled}(__N, ring);");
+        }
+
+        Assert.DoesNotContain(lines, line => line.StartsWith("private int Take(", StringComparison.Ordinal) || line.StartsWith("private int Peek(", StringComparison.Ordinal));
         Assert.DoesNotContain(lines, line => line.Contains("default!", StringComparison.Ordinal));
         Assert.Empty(diagnostics.ToImmutableArray());
     }

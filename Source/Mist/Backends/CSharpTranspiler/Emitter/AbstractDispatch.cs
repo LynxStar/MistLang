@@ -24,6 +24,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class AbstractDispatch
 {
+    [ThreadStatic]
+    private static Routes? routing;
+
     public static bool Dispatched(Method? method)
     {
         var declared = method?.SourceDeclaration ?? method;
@@ -108,15 +111,12 @@ internal static class AbstractDispatch
                 member, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null, concrete)?.Member)))).ToList();
             var hosted = concrete is StructType && members.Exists(each => each.Member.Body is not null
                 && each.Answers.Exists(answer => Defaults(each.Member, answer.Answer)) && !each.Answers.TrueForAll(answer => Defaults(each.Member, answer.Answer)));
+            var emitted = members.FindAll(each => !each.Answers.TrueForAll(answer => Defaults(each.Member, answer.Answer)) || (hosted && each.Member.Body is not null));
+            var routes = hosted ? new Routes(spelled, emitted.ConvertAll(each => each.Member)) : null;
 
-            foreach(var (member, answers) in members)
+            foreach(var (member, answers) in emitted)
             {
-                if(answers.TrueForAll(each => Defaults(member, each.Answer)) && (!hosted || member.Body is null))
-                {
-                    continue;
-                }
-
-                Emit(member, spelled, hosted, answers, writer, diagnostics);
+                Emit(member, spelled, routes, answers, writer, diagnostics);
                 written = true;
             }
         }
@@ -124,16 +124,30 @@ internal static class AbstractDispatch
         return written;
     }
 
-    private static void Emit(
-        Method member, string spelled, bool hosted, List<(ConstructedType Closing, Method? Answer)> answers, CSharpWriter writer, DiagnosticBag diagnostics)
+    /// <summary>
+    /// Only a call on the struct itself, inside its private copy of a default, takes the route of the closings that copy
+    /// serves; a call on any other value goes through the interface, at the closing that value holds.
+    /// </summary>
+    public static string? RouteName(Method? method, Expression? receiver)
     {
+        var declared = method?.SourceDeclaration ?? method;
+
+        return routing is { } routes && receiver is null or ThisExpression && routes.Members.Exists(member => ReferenceEquals(member, declared))
+            ? RouteName(declared!, routes.Spelled)
+            : null;
+    }
+
+    private static void Emit(
+        Method member, string spelled, Routes? routes, List<(ConstructedType Closing, Method? Answer)> answers, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var hosted = routes is not null;
         string signature;
         string route;
 
         using(TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(answers[0].Closing)))
         {
             signature = MethodEmitter.EmitSignature(member, diagnostics, $"{spelled}.{IdentifierSpelling.Of(member.Name)}");
-            route = MethodEmitter.EmitSignature(member, diagnostics, IdentifierSpelling.Of(member.Name));
+            route = MethodEmitter.EmitSignature(member, diagnostics, RouteName(member, spelled));
         }
 
         var returning = Returning(signature);
@@ -148,7 +162,7 @@ internal static class AbstractDispatch
 
                 using(writer.Block())
                 {
-                    writer.WriteLine($"{returning}this.{IdentifierSpelling.Of(member.Name)}({DefaultArguments(member)});");
+                    writer.WriteLine($"{returning}this.{RouteName(member, spelled)}({DefaultArguments(member)});");
                 }
 
                 writer.WriteBlankLine();
@@ -195,7 +209,7 @@ internal static class AbstractDispatch
         if(hosted && member.Body is not null && answers.Exists(each => Defaults(member, each.Answer)))
         {
             writer.WriteBlankLine();
-            EmitCopy(member, spelled, answers[0].Closing, writer, diagnostics);
+            EmitCopy(member, routes!, answers[0].Closing, writer, diagnostics);
         }
     }
 
@@ -204,7 +218,7 @@ internal static class AbstractDispatch
         return answer is null || ReferenceEquals(answer.SourceDeclaration ?? answer, member);
     }
 
-    private static void EmitCopy(Method member, string spelled, ConstructedType closing, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitCopy(Method member, Routes routes, ConstructedType closing, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var parameters = closing.Definition is AbstractType definition ? definition.TypeParametersList : [];
         var slots = AbstractClosingEmitter.Slots(member.DeclaringType);
@@ -213,10 +227,11 @@ internal static class AbstractDispatch
 
         using(TypeNameEmitter.Substituting(types))
         {
-            var signature = MethodEmitter.EmitSignature(member, diagnostics, CopyName(member, spelled));
+            var signature = MethodEmitter.EmitSignature(member, diagnostics, CopyName(member, routes.Spelled));
             writer.WriteLine($"private {(member.Modifiers.IsAsync ? "async " : "")}{signature}");
 
             using(writer.Block())
+            using(Routing(routes))
             {
                 TypeEmitter.EmitDefaultBody(member, writer, diagnostics);
             }
@@ -231,6 +246,18 @@ internal static class AbstractDispatch
     private static string CopyName(Method member, string spelled)
     {
         return $"{DefaultName(member)}__{Mangled(spelled)}";
+    }
+
+    private static string RouteName(Method member, string spelled)
+    {
+        return $"{IdentifierSpelling.Of(member.Name)}__Dispatch__{Mangled(spelled)}";
+    }
+
+    private static IDisposable Routing(Routes routes)
+    {
+        var outer = routing;
+        routing = routes;
+        return new RoutingScope(outer);
     }
 
     public static string DefaultArguments(Method member)
@@ -259,5 +286,15 @@ internal static class AbstractDispatch
     {
         var letters = spelled.Select(character => char.IsLetterOrDigit(character) ? character : '_').ToArray();
         return string.Join("_", new string(letters).Split('_', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    private sealed record Routes(string Spelled, List<Method> Members);
+
+    private sealed class RoutingScope(Routes? outer) : IDisposable
+    {
+        public void Dispose()
+        {
+            routing = outer;
+        }
     }
 }

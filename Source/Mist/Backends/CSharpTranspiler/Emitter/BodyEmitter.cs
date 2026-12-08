@@ -1502,7 +1502,7 @@ internal static partial class BodyEmitter
 
                 writer.Append(
                     CalleeName(
-                        CollidingName(methodRef.Method, receiverType: null) ?? LocalNames.Of(methodRef.Method),
+                        CollidingName(methodRef.Method, receiverType: null, receiverExpression: null) ?? LocalNames.Of(methodRef.Method),
                         methodRef.TypeArguments,
                         methodRef.Method.TypeParametersList)
                     + EmitTypeArguments(methodRef.TypeArguments, methodRef.Method.TypeParametersList));
@@ -1717,15 +1717,15 @@ internal static partial class BodyEmitter
         {
             EmitMemberAccess(hiddenCallee,
                 ExtensionBlockEmitter.CallTypeArguments(invocation.Method, hiddenCallee.TypeArguments),
-                writer, diagnostics, CollidingName(invocation.Method, baseType), baseType,
+                writer, diagnostics, CollidingName(invocation.Method, baseType, hiddenCallee.Receiver), baseType,
                 invocation.Method?.Modifiers.IsStatic == true);
         }
         else if(invocation.Receiver is MemberAccessExpression callee
-            && (callee.TypeArguments is { Count: > 0 } || CollidingName(invocation.Method, callee.Receiver.Type) is not null))
+            && (callee.TypeArguments is { Count: > 0 } || CollidingName(invocation.Method, callee.Receiver.Type, callee.Receiver) is not null))
         {
             EmitMemberAccess(
                 callee, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, callee.TypeArguments), writer, diagnostics,
-                CollidingName(invocation.Method, callee.Receiver.Type));
+                CollidingName(invocation.Method, callee.Receiver.Type, callee.Receiver));
         }
         else
         {
@@ -2821,8 +2821,13 @@ internal static partial class BodyEmitter
         writer.Append(" }");
     }
 
-    private static string? CollidingName(Method? method, IMistType? receiverType)
+    private static string? CollidingName(Method? method, IMistType? receiverType, Expression? receiverExpression)
     {
+        if(AbstractDispatch.RouteName(method, receiverExpression) is { } route)
+        {
+            return route;
+        }
+
         var closed = receiverType is null ? null : TypeNameEmitter.Closed(receiverType);
         var receiver = closed is null || ReferenceEquals(closed, UnionSpecialization.Current()?.Definition)
             ? UnionSpecialization.Current()
@@ -3154,7 +3159,7 @@ internal static partial class BodyEmitter
     internal static string FunctionName(FunctionReferenceExpression reference)
     {
         var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(reference.Method, reference.TypeArguments);
-        return CalleeName(CollidingName(reference.Method, reference.Receiver?.Type) ?? LocalNames.Of(reference.Method), arguments, parameters)
+        return CalleeName(CollidingName(reference.Method, reference.Receiver?.Type, reference.Receiver) ?? LocalNames.Of(reference.Method), arguments, parameters)
             + EmitTypeArguments(arguments, parameters);
     }
 

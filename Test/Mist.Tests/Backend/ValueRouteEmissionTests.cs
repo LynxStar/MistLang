@@ -171,6 +171,34 @@ public sealed class ValueRouteEmissionTests
     }
 
     [Fact]
+    public void ABoolOrCharCaptureKeptAsOneValueAtItsDomainsEdgeIsComparedWithIt()
+    {
+        var flag = ValueRouteProbes.Valued("Flag<>", slots.Refinements.Bool);
+        var letter = ValueRouteProbes.Valued("Letter<>", slots.Refinements.Built.Type("Char"));
+        var b = slots.Capture(new LocalVariable("b", slots.Refinements.Bool));
+        var c = slots.Capture(new LocalVariable("c", slots.Refinements.Built.Type("Char")));
+        using var routes = SlotRoutes.Enter([flag.TypeParametersList[0], letter.TypeParametersList[0]]);
+        var value = HandBuiltRefinements.Local(UnknownType.Instance, "x");
+
+        using(ValueRouteProbes.Kept((b, 1, 1), (c, 0, 0)))
+        {
+            Assert.Equal("(x is Probe.Flag r && r.__V == true)", Emit(Is(value, Tested(slots.Closed(flag, b.Value), "r"))));
+            Assert.Equal("(x is Probe.Letter r && r.__V == '\\u0000')", Emit(Is(value, Tested(slots.Closed(letter, c.Value), "r"))));
+        }
+
+        using(ValueRouteProbes.Kept((b, 0, 0), (c, 'a', char.MaxValue)))
+        {
+            Assert.Equal("(x is Probe.Flag r && r.__V == false)", Emit(Is(value, Tested(slots.Closed(flag, b.Value), "r"))));
+            Assert.Equal("(x is Probe.Letter r && r.__V >= '\\u0061')", Emit(Is(value, Tested(slots.Closed(letter, c.Value), "r"))));
+        }
+
+        using(ValueRouteProbes.Kept((b, 0, 1)))
+        {
+            Assert.Equal("x is Probe.Flag r", Emit(Is(value, Tested(slots.Closed(flag, b.Value), "r"))));
+        }
+    }
+
+    [Fact]
     public void ARefinementSlotArgumentIsTestedByItsPredicateAndOneAdmittingTheWholeDomainChecksNothing()
     {
         using var routes = SlotRoutes.Enter([capacity]);

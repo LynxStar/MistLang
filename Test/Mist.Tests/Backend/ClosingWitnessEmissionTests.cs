@@ -111,6 +111,26 @@ public sealed class ClosingWitnessEmissionTests
     }
 
     [Fact]
+    public void AWitnessComparesABoolSlotWithTheOneValueItsCaptureWasKeptAs()
+    {
+        var flag = Valued("Flag<>", slots.Refinements.Bool);
+        var capture = slots.Capture(new LocalVariable("b", slots.Refinements.Bool));
+        using var routes = SlotRoutes.Enter([flag.TypeParametersList[0]]);
+        using var witnesses = ClosingWitnesses.Enter([t]);
+        var created = New(slots.Closed(tester, slots.Closed(flag, capture.Value)), capture);
+
+        using(Kept((capture, 1, 1)))
+        {
+            Assert.Contains("(__v is Probe.Flag __w1 && __w1.__V == true)", Emit(created), StringComparison.Ordinal);
+        }
+
+        using(Kept((capture, 0, 0)))
+        {
+            Assert.Contains("(__v is Probe.Flag __w1 && __w1.__V == false)", Emit(created), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public void ATestAsksTheWitnessBesideTheClrTest()
     {
         using var routes = SlotRoutes.Enter([capacity]);

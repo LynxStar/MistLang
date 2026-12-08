@@ -42,6 +42,14 @@ internal static class ValueRouteProbes
         return cell;
     }
 
+    public static ClassType Valued(string name, IMistType domain)
+    {
+        var type = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class(name), "V", domain);
+        type.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        TypeParameterDomainResolver.ProjectValues(type);
+        return type;
+    }
+
     public static ClassType Generic(string name)
     {
         var type = HandBuiltModel.Class(name);

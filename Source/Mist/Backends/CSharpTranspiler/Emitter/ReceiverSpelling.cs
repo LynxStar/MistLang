@@ -16,9 +16,6 @@ internal static class ReceiverSpelling
     public const string Carrier = "@this";
 
     [ThreadStatic]
-    private static IMistType? carried;
-
-    [ThreadStatic]
     private static bool qualifiesEveryMember;
 
     [field: ThreadStatic]
@@ -27,17 +24,18 @@ internal static class ReceiverSpelling
     [field: ThreadStatic]
     public static bool HasCell { get; private set; }
 
-    public static IMistType? CarriedType => carried;
+    [field: ThreadStatic]
+    public static IMistType? CarriedType { get; private set; }
 
-    public static IMistType? CellOwner => HasCell ? carried : null;
+    public static IMistType? CellOwner => HasCell ? CarriedType : null;
 
-    public static string This => carried is null ? "this" : HasCell ? Carrier + ".Value" : Carrier;
+    public static string This => CarriedType is null ? "this" : HasCell ? Carrier + ".Value" : Carrier;
 
-    public static bool Carries => carried is not null;
+    public static bool Carries => CarriedType is not null;
 
     public static string Qualifier(MemberType? declaringType, bool isStatic)
     {
-        if(carried is null || declaringType is null || (isStatic && HasCell) || (!qualifiesEveryMember && !ReferenceEquals(declaringType, carried)))
+        if(CarriedType is null || declaringType is null || (isStatic && HasCell) || (!qualifiesEveryMember && !ReferenceEquals(declaringType, CarriedType)))
         {
             return "";
         }
@@ -47,8 +45,8 @@ internal static class ReceiverSpelling
 
     public static IDisposable Enter(IMistType type, bool qualifiesEveryMember = false, bool hasCell = false)
     {
-        var scope = new Scope(carried, ReceiverSpelling.qualifiesEveryMember, Extension, HasCell);
-        carried = type;
+        var scope = new Scope(CarriedType, ReceiverSpelling.qualifiesEveryMember, Extension, HasCell);
+        CarriedType = type;
         HasCell = hasCell;
         ReceiverSpelling.qualifiesEveryMember = qualifiesEveryMember;
         return scope;
@@ -56,7 +54,7 @@ internal static class ReceiverSpelling
 
     public static IDisposable EnterExtension(ExtensionBlock block)
     {
-        var scope = new Scope(carried, qualifiesEveryMember, Extension, HasCell);
+        var scope = new Scope(CarriedType, qualifiesEveryMember, Extension, HasCell);
         Extension = block;
         return scope;
     }
@@ -65,7 +63,7 @@ internal static class ReceiverSpelling
     {
         public void Dispose()
         {
-            carried = outer;
+            CarriedType = outer;
             HasCell = outerCell;
             qualifiesEveryMember = outerQualifies;
             Extension = outerExtension;

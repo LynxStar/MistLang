@@ -91,6 +91,14 @@ public sealed class ReadonlyAllocationAndParameterRefusalTests
     }
 
     [Fact]
+    public void ADefaultTheTypeArgumentDoesNotChooseIsAdmittedInAReadonlyMember()
+    {
+        Assert.Empty(AnalyzeMake(new DefaultExpression(HandBuiltModel.Node(37), integer), readonlyMember: true, inBlock: false));
+        Assert.Empty(AnalyzeDefault(readonlyMember: true, constraint: null));
+        Assert.Empty(AnalyzeDefault(readonlyMember: true, constraint: TypeParameterConstraintKind.Struct));
+    }
+
+    [Fact]
     public void AnAllocationThroughAConstructorInferredReadonlyIsAdmitted()
     {
         Assert.Empty(AnalyzeMake(Allocation(mutableConstructor: false), readonlyMember: true, inBlock: false));
@@ -155,10 +163,14 @@ public sealed class ReadonlyAllocationAndParameterRefusalTests
         return new NewExpression(HandBuiltModel.Node(37), cell, [], constructor, [], []);
     }
 
-    private IReadOnlyList<Diagnostic> AnalyzeDefault(bool readonlyMember)
+    private IReadOnlyList<Diagnostic> AnalyzeDefault(bool readonlyMember, TypeParameterConstraintKind? constraint = TypeParameterConstraintKind.Default)
     {
         var parameter = new TypeParameter("T", 0, strip.Scope, strip);
-        parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Default));
+        if(constraint is { } kind)
+        {
+            parameter.ConstraintsList.Add(new KeywordConstraint(kind));
+        }
+
         var made = new LocalVariable("made", parameter);
         return AnalyzeMake(new DefaultExpression(HandBuiltModel.Node(37), parameter), readonlyMember, inBlock: false, made, parameter);
     }

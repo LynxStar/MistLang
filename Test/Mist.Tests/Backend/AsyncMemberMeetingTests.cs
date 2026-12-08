@@ -329,6 +329,24 @@ public sealed class AsyncMemberMeetingTests
         Assert.Equal(call.Node.Span.Start, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
     }
 
+    [Fact]
+    public void TheAwaitedFactoryNamesItsTypeFromTheGlobalNamespace()
+    {
+        meter.Assembly = f.Model.Model.Assemblies.OfType<MistAssembly>().Single(assembly => assembly.Kind == MistAssemblyKind.Self);
+        var constructor = new Constructor("Meter", meter, [new Parameter("n", f.Int32)], default)
+        {
+            DeclaringType = meter,
+            Body = HandBuiltModel.Block(Run(Store(count, f.Call(f.Risky)))),
+        };
+        meter.ConstructorsList.Add(constructor);
+        var creation = new NewExpression(HandBuiltModel.Node(), meter, [Number(1)], constructor, [], [f.Int32]);
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+
+        BodyEmitter.EmitExpression(creation, writer, diagnostics);
+
+        Assert.Equal("await global::Probe.Meter.__Create_Meter_0(1)", Result());
+    }
+
     private Indexer MixedIndexer()
     {
         var item = new Indexer(f.Int32, [new Parameter("index", f.Int32)], default)

@@ -139,7 +139,12 @@ internal static class AsyncAccessorEmitter
         string receiver;
         if(carried is not null)
         {
-            receiver = TypeNameEmitter.Emit(carried.ReceiverType(target)) + ".";
+            receiver = TypeNameEmitter.StaticOwner(carried.ReceiverType(target)) + ".";
+        }
+        else if(asynchronous && property is { Modifiers.IsStatic: true, DeclaringType: { } declaring })
+        {
+            var owner = target is MemberAccessExpression { Receiver: TypeReferenceExpression named } ? named.ReferencedType : RespelledGroups.OpenOwner(declaring);
+            receiver = TypeNameEmitter.StaticOwner(owner) + ".";
         }
         else if(target is MemberAccessExpression access)
         {

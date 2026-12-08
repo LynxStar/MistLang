@@ -71,6 +71,16 @@ internal static class TypeNameEmitter
         return UnionSpecialization.IsClosed(closed) ? UnionSpecialization.Name(method.Name, closed) : null;
     }
 
+    public static string StaticOwner(IMistType type)
+    {
+        type = Closed(type);
+        var name = Emit(type);
+        var definition = type is ConstructedType constructed ? constructed.Definition : type;
+        return definition is ConcreteType { Assembly.HasMistSource: true, IsIntrinsic: false } && name != "dynamic"
+            ? "global::" + name
+            : name;
+    }
+
     public static string Emit(IMistType type, DiagnosticBag diagnostics)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics);

@@ -56,7 +56,7 @@ internal static partial class BodyEmitter
     {
         if(awaitsCleanup && !blockingAwaits && LocalNames.HasCell(local) && DropInsertion.StructDrop(local.Type) is { } drop && AsyncStructReceiver.NeedsCell(drop))
         {
-            var call = $"{TypeNameEmitter.Emit(local.Type)}.{IdentifierSpelling.Of(drop.Name)}({LocalNames.Identifier(local)})";
+            var call = $"{TypeNameEmitter.StaticOwner(local.Type)}.{IdentifierSpelling.Of(drop.Name)}({LocalNames.Identifier(local)})";
             var result = AsyncPromotion.IsPromoted(drop) ? drop.ReturnType : TaskResult.Of(drop.ReturnType);
             if(result is not null && DropInsertion.Releases(result))
             {

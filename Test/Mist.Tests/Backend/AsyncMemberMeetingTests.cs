@@ -347,6 +347,29 @@ public sealed class AsyncMemberMeetingTests
         Assert.Equal("await global::Probe.Meter.__Create_Meter_0(1)", Result());
     }
 
+    [Fact]
+    public void ARefusedResumedAliasReportsOnlyItsDeclaration()
+    {
+        var local = f.Local("m", meter);
+        var alias = new LocalVariable("r", meter) { IsRef = true };
+        var bump = new Method("Bump", f.Void, [], default)
+        {
+            DeclaringType = meter,
+            Body = HandBuiltModel.Block(Run(Store(count, f.Call(f.Risky)))),
+        };
+        meter.MethodsList.Add(bump);
+        var node = HandBuiltModel.Node(44);
+        var call = new InvocationExpression(node, new MemberAccessExpression(node, Ref(alias), bump.Name, f.Void), [], f.Void, bump, []);
+        var declaration = new LocalReferenceExpression(HandBuiltModel.Node(17), local);
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+
+        BodyEmitter.EmitBlock(HandBuiltModel.Block(Declare(local, Fresh(meter)), Declare(alias, declaration), Run(call), Return(Ref(alias))), writer, diagnostics);
+
+        var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal(BackendDiagnostics.LentLocationInAsync.Number, diagnostic.Number);
+        Assert.Equal(17, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+    }
+
     private Indexer MixedIndexer()
     {
         var item = new Indexer(f.Int32, [new Parameter("index", f.Int32)], default)

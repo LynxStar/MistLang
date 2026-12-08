@@ -30,6 +30,7 @@ internal static partial class BodyEmitter
 
         if((local.DeclarationNode ?? declaration.Initializer?.Node) is { } at)
         {
+            LocalNames.RefusedAlias(local);
             diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, at, null,
                 new NameValue(local.Name), new EnumValue(reason));
         }

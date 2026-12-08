@@ -123,8 +123,14 @@ internal static class AsyncStructReceiver
 
         private bool OnReceiver(InvocationExpression call)
         {
-            return call.Method is { Modifiers.IsStatic: false } && (Operands.ReceiverOf(call) is { } receiver
-                ? Through(receiver) : parameter is null && call.Receiver is MethodReferenceExpression);
+            if(call.Method is not { Modifiers.IsStatic: false } method)
+            {
+                return false;
+            }
+
+            return Operands.ReceiverOf(call) is { } receiver
+                ? Through(receiver) && (StructReceivers.ByLocation(method) || !BodyEmitter.ProducesReceiverValue(receiver))
+                : parameter is null && call.Receiver is MethodReferenceExpression;
         }
 
         private Writes On(Expression? receiver)

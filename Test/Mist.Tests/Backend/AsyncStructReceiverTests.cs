@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -149,17 +150,66 @@ public sealed class AsyncStructReceiverTests
 
     [Theory]
     [Trait("Tier", "1")]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ACoalescedReceiverCanUseATemporaryOnlyWhenBothSourcesAreValues(bool storedFallback)
+    [InlineData("switch")]
+    [InlineData("coalesce")]
+    [InlineData("assignment")]
+    [InlineData("compound")]
+    public void AComputedReceiverUsesItsResultEvenWhenItsOperandNamesStorage(string form)
     {
-        var node = HandBuiltModel.Node();
+        var f = new LifetimeFragments();
         var type = HandBuiltModel.Struct("Meter");
-        var optional = new UnionType([type, new HandBuiltModel().Type("Void")]);
-        Expression fallback = storedFallback ? Ref(new LocalVariable("m", type)) : new DefaultExpression(node, type);
-        var choice = new CoalesceExpression(node, new DefaultExpression(node, optional), fallback, type);
+        var receiver = ComputedReceiver(form, f, type);
 
-        Assert.Equal(!storedFallback, BodyEmitter.CanBoxReceiver(choice));
+        Assert.True(BodyEmitter.CanBoxReceiver(receiver));
+        type.Modifiers = new MemberModifiers { IsRef = true };
+        Assert.False(BodyEmitter.CanBoxReceiver(receiver));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AnAssignmentResultCannotDuplicateAnAffineSlot()
+    {
+        var type = HandBuiltModel.Struct("Meter");
+        type.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Affine };
+        var local = new LocalVariable("m", type);
+
+        Assert.False(BodyEmitter.CanBoxReceiver(Assign(local, Fresh(type))));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ASelectedValueCannotCopyAHeldLoanIntoATemporaryCell()
+    {
+        var f = new LifetimeFragments();
+        var type = Meter(f);
+        var choice = (CoalesceExpression)ComputedReceiver("coalesce", f, type);
+        using var lifetimes = LifetimeLowering.Enter(LifetimePlan.Empty);
+        _ = LifetimeLowering.Hold(choice.Right, new CSharpWriter());
+
+        Assert.False(BodyEmitter.CanBoxReceiver(choice));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void MutatingASwitchResultDoesNotWriteTheStructItWasReadFrom()
+    {
+        var f = new LifetimeFragments();
+        var type = Meter(f);
+        var node = HandBuiltModel.Node();
+        var arm = new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, new ThisExpression(node, type));
+        var value = new SwitchExpression(node, f.Condition(), [arm], type);
+        var bump = new Method("Bump", f.Void, [], new MemberModifiers { IsAsync = true })
+        {
+            DeclaringType = type,
+            Body = HandBuiltModel.Block(Run(Store(type.FieldsList.Single(), HandBuiltModel.Literal(f.Int32, 6L)))),
+        };
+        var outer = new Method("OnValue", f.Void, [], new MemberModifiers { IsAsync = true })
+        {
+            DeclaringType = type,
+            Body = HandBuiltModel.Block(Run(CallOn(value, bump))),
+        };
+
+        Assert.False(AsyncStructReceiver.NeedsCell(outer));
     }
 
     [Theory]
@@ -167,6 +217,10 @@ public sealed class AsyncStructReceiverTests
     [InlineData("factory", "Sink.Make()")]
     [InlineData("default", "Meter.__CreateDefault()")]
     [InlineData("conversion", "((Meter)(5))")]
+    [InlineData("switch", "flag switch { var _ => m }")]
+    [InlineData("coalesce", "maybe ?? m")]
+    [InlineData("assignment", "m = new Meter()")]
+    [InlineData("compound", "m += 1")]
     public void AValueReceiverInitializesATemporaryCell(string form, string initialValue)
     {
         var f = new LifetimeFragments();
@@ -183,11 +237,12 @@ public sealed class AsyncStructReceiverTests
 
         var node = HandBuiltModel.Node();
         var conversion = HandBuiltModel.Conversion(type, f.Int32, type, isImplicit: false);
-        Expression receiver = form switch
+        var receiver = form switch
         {
             "default" => new DefaultExpression(node, type),
             "conversion" => new CastExpression(node, HandBuiltModel.Literal(f.Int32, 5L), type, [new ConversionFunction(conversion, f.Int32, type)], type),
-            _ => f.Call(factory),
+            "factory" => f.Call(factory),
+            _ => ComputedReceiver(form, f, type),
         };
         BodyEmitter.EmitBlock(HandBuiltModel.Block(Run(CallOn(receiver, method))), writer, diagnostics);
 
@@ -297,6 +352,25 @@ public sealed class AsyncStructReceiverTests
         var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
         Assert.Equal(BackendDiagnostics.AsyncLenderUnavailable.Number, diagnostic.Number);
         Assert.Equal(new EnumValue(reason), diagnostic.Arguments[1]);
+    }
+
+    private static Expression ComputedReceiver(string form, LifetimeFragments f, StructType type)
+    {
+        var node = HandBuiltModel.Node();
+        var local = new LocalVariable("m", type);
+        return form switch
+        {
+            "switch" => new SwitchExpression(node, f.Condition(),
+                [new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, Ref(local))], type),
+            "coalesce" => new CoalesceExpression(node, Ref(new LocalVariable("maybe", new UnionType([type, f.Void]))), Ref(local), type),
+            "assignment" => Assign(local, Fresh(type)),
+            "compound" => new CompoundAssignmentExpression(node, Ref(local), BinaryOperatorKind.Add, HandBuiltModel.Literal(f.Int32, 1L), type,
+                new Operator(OperatorKind.Plus, type, [new Parameter("m", type), new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true })
+                {
+                    DeclaringType = type,
+                }, IncrementForm.None),
+            _ => throw new ArgumentOutOfRangeException(nameof(form)),
+        };
     }
 
     private static StructType Meter(LifetimeFragments f)

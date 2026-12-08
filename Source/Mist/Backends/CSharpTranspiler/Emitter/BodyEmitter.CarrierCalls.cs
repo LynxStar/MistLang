@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -105,9 +106,14 @@ internal static partial class BodyEmitter
 
     internal static bool CanBoxReceiver(Expression receiver)
     {
-        var independent = receiver switch
+        return ProducesReceiverValue(receiver) && CanCopyReceiverResult(receiver);
+    }
+
+    internal static bool ProducesReceiverValue(Expression receiver)
+    {
+        return receiver switch
         {
-            DefaultExpression or NewExpression
+            DefaultExpression or NewExpression or SwitchExpression or CoalesceExpression or AssignmentExpression or CompoundAssignmentExpression
                 or BinaryExpression { Operator.Modifiers.IsRef: false }
                 or UnaryExpression { Operator.Modifiers.IsRef: false }
                 or CastExpression { Operator.Modifiers.IsRef: false }
@@ -118,11 +124,26 @@ internal static partial class BodyEmitter
                 or MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: false } }
                 or ExtensionPropertyAccessExpression { Property.Modifiers.IsRef: false }
                 or IndexExpression { Indexer.Modifiers.IsRef: false } => true,
-            SwitchExpression selection => selection.Arms.Count > 0 && selection.Arms.All(arm => CanBoxReceiver(arm.Result)),
-            CoalesceExpression choice => CanBoxReceiver(choice.Left) && CanBoxReceiver(choice.Right),
-            _ => SameValueConversion(receiver) is { } inner && CanBoxReceiver(inner),
+            _ => SameValueConversion(receiver) is { } inner && ProducesReceiverValue(inner),
         };
-        return independent && !RefStructs.Is(receiver.Type) && LifetimeLowering.LentAt(receiver) is null && DropInsertion.ExitAction(receiver.Type) is null;
+    }
+
+    private static bool CanCopyReceiverResult(Expression source)
+    {
+        if(RefStructs.Is(source.Type) || LifetimeLowering.LentAt(source) is not null || DropInsertion.ExitAction(source.Type) is not null)
+        {
+            return false;
+        }
+
+        return source switch
+        {
+            SwitchExpression selection => selection.Arms.All(arm => CanCopyReceiverResult(arm.Result)),
+            CoalesceExpression choice => CanCopyReceiverResult(choice.Left) && CanCopyReceiverResult(choice.Right),
+            AssignmentExpression assignment => CanCopyReceiverResult(assignment.Target),
+            CompoundAssignmentExpression compound => CanCopyReceiverResult(compound.Target),
+            _ when SameValueConversion(source) is { } inner => CanCopyReceiverResult(inner),
+            _ => ProducesReceiverValue(source) || !OwnedTypes.IsOwnedValue(source.Type, FlowGraphs.Shared.Clones),
+        };
     }
 
     private static bool IsBlockSibling(InvocationExpression call)

@@ -91,7 +91,7 @@ internal static partial class BodyEmitter
             using var extension = method.DeclaringBlock is { } block ? ReceiverSpelling.EnterExtension(block) : null;
             using var names = LocalNames.Enter(body, method.ParametersList.Select(parameter => parameter.Name)
                 .Concat(method.ContextBindingsList.Select(binding => binding.Identifier))
-                .Concat(additionalParameterNames ?? []));
+                .Concat(additionalParameterNames ?? []), method);
             var holder = owner is ConcreteType concrete && (concrete.MethodsList.Contains(method)
                 || (method is Constructor constructorMember && concrete.ConstructorsList.Contains(constructorMember))) ? concrete : null;
             using var lifetimes = LifetimeLowering.Enter(body, method, holder);
@@ -287,7 +287,7 @@ internal static partial class BodyEmitter
                     return;
                 }
 
-                EmitLocalDeclaration(declaration, writer, diagnostics, awaitFollows, statements.Skip(i + 1));
+                EmitStoredLocal(declaration, writer, diagnostics, awaitFollows, statements.Skip(i + 1));
                 EndReadonlyArguments(declaration.Initializer, writer);
                 continue;
             }
@@ -437,7 +437,7 @@ internal static partial class BodyEmitter
                 break;
 
             case LocalDeclarationStatement localDecl:
-                EmitLocalDeclaration(localDecl, writer, diagnostics, awaitFollows);
+                EmitStoredLocal(localDecl, writer, diagnostics, awaitFollows);
                 break;
 
             case TupleDeconstructionStatement deconstruction:
@@ -586,7 +586,7 @@ internal static partial class BodyEmitter
 
             if(parameters is not null && i < parameters.Count)
             {
-                writer.Append(ArgumentKeywords.For(parameters[i]));
+                writer.Append(ArgumentKeywords.For(parameters[i], callee));
             }
 
             // A spread that survived binding was PROVABLE rather than expandable: its pack was
@@ -608,6 +608,12 @@ internal static partial class BodyEmitter
         Expression argument, Parameter? parameter, IMistType? closedTarget,
         CSharpWriter writer, DiagnosticBag diagnostics, Method? callee)
     {
+        if(parameter is not null && AsyncLentLocations.TakesCell(callee, parameter))
+        {
+            AsyncLentLocations.EmitArgument(argument, callee!, closedTarget, writer, diagnostics);
+            return;
+        }
+
         if(parameter is not null && (LendingConvention.ByLocation(parameter)
             || LentValues.ReadonlyTemporary(argument, parameter, callee, FlowGraphs.Shared.Clones)))
         {
@@ -2740,7 +2746,7 @@ internal static partial class BodyEmitter
         for(var i = 0; i < flattened; i++)
         {
             Separate(i, writer);
-            writer.Append(ArgumentKeywords.For(parameters[i]));
+            writer.Append(ArgumentKeywords.For(parameters[i], callee));
             EmitArgument(arguments[i], parameters[i], parameterTypes is not null && i < parameterTypes.Count ? parameterTypes[i] : null,
                 writer, diagnostics, callee);
         }
@@ -2754,7 +2760,7 @@ internal static partial class BodyEmitter
         {
             writer.Append(", ");
             var parameterIndex = parameters.Count - (arguments.Count - i);
-            writer.Append(ArgumentKeywords.For(parameters[parameterIndex]));
+            writer.Append(ArgumentKeywords.For(parameters[parameterIndex], callee));
             EmitArgument(arguments[i], parameters[parameterIndex],
                 parameterTypes is not null && parameterIndex < parameterTypes.Count ? parameterTypes[parameterIndex] : null,
                 writer, diagnostics, callee);

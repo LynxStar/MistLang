@@ -300,6 +300,16 @@ public static class BackendDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("subject", SlotKind.Name), new Slot("reason", SlotKind.Enum)]);
 
+    public static readonly MistDiagnostic AsyncLenderUnavailable = new(
+        DiagnosticNumber.Mint("MIST0626"),
+        Title: "Location unavailable to an async member",
+        Template: "The C# backend cannot lend this location to async member '{member}' because {reason}.",
+        Description: "An async member can borrow a linear or affine struct held by an owning local or already received through an async borrowed parameter. The C# backend cannot carry a stack-only value, an implicit struct receiver, or another kind of lender into the task. An abstract member and its implementation must also agree on how the location is passed.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("member", SlotKind.Name), new Slot("reason", SlotKind.Enum)]);
+
     public static readonly MistDiagnostic EmissionFallback = new(
         DiagnosticNumber.Mint("MIST0424"),
         Title: "Unhandled emission",

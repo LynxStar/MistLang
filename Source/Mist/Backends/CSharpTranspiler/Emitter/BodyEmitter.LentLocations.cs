@@ -10,11 +10,30 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    private static void EmitStoredLocal(LocalDeclarationStatement declaration, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows,
+        IEnumerable<Statement>? following = null)
+    {
+        var local = declaration.Local;
+        if(!LocalNames.HasCell(local))
+        {
+            EmitLocalDeclaration(declaration, writer, diagnostics, awaitFollows, following);
+            return;
+        }
+
+        writer.WriteLine($"var {LocalNames.Identifier(local)} = new {AsyncLentLocations.CellType(TypeNameEmitter.EmitInferable(local.Type))}();");
+        if(declaration.Initializer is { } value)
+        {
+            EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration),
+                () => EmitSequenced(value, $"{LocalNames.Of(local)} = ", writer, diagnostics, slot: local.Type), writer);
+        }
+    }
+
     private static void EmitLocalReceiver(Method? callee, bool more, CSharpWriter writer)
     {
         if(StructReceivers.LocalPassing(callee, EnclosingType) is { } pass)
@@ -73,7 +92,7 @@ internal static partial class BodyEmitter
             || PlanLocation(coalesce.Right, result).MayHoldSource;
     }
 
-    private static bool SameLocationType(IMistType left, IMistType right)
+    internal static bool SameLocationType(IMistType left, IMistType right)
     {
         return ReferenceEquals(left, right) || TypeNameEmitter.Emit(left) == TypeNameEmitter.Emit(right);
     }

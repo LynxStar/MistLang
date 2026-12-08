@@ -2,7 +2,6 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -45,11 +44,6 @@ internal static class StructReceivers
         var signature = Signature(function);
         var readonlyReceiver = signature.Level == ThisTier.None ? signature.Readonly : signature.Level < ThisTier.Borrowed;
         return enclosing is StructType { IsReadonly: true } || readonlyReceiver ? "in" : "ref";
-    }
-
-    public static bool TakesLocation(Method method, IMistType? enclosing)
-    {
-        return method.ParametersList.Exists(LendingConvention.ByLocation) || ByLocation(method) || LocalPassing(method, enclosing) is not null;
     }
 
     public static IDisposable Enter(Signatures signatures)

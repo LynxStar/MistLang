@@ -11,7 +11,7 @@ internal static partial class BodyEmitter
     private static void RefuseConditionalLocation(InvocationExpression call, DiagnosticBag diagnostics)
     {
         if(call is { Receiver: MemberAccessExpression { IsConditional: true }, Method: { } method }
-            && ExtensionCalls.Carrier(method) is not null && StructReceivers.ByLocation(method))
+            && ExtensionCalls.Carrier(method) is not null && StructReceivers.ByLocation(method) && AsyncLentLocations.AsyncBody(method) is null)
         {
             EmissionDiagnostics.Report(diagnostics, "conditional call lending its receiver by location", method.Name, call.Node);
         }

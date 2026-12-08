@@ -31,6 +31,16 @@ internal static class LocalNames
     [ThreadStatic]
     private static AsyncLentLocations? locations;
 
+    public static void RefusedAlias(LocalVariable local)
+    {
+        _ = locations?.RefusedAliases.Add(local);
+    }
+
+    public static bool AliasWasRefused(LocalVariable local)
+    {
+        return locations?.RefusedAliases.Contains(local) == true;
+    }
+
     public static bool HasCell(LocalVariable local)
     {
         return locations?.Contains(local) == true;

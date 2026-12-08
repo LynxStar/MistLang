@@ -32,7 +32,7 @@ public sealed class AsyncLentSlotDecisionTests
         {
             var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
             Assert.Equal(BackendDiagnostics.AsyncLenderUnavailable.Number, diagnostic.Number);
-            Assert.Equal(new EnumValue("abstract member 'Slot' and its implementation pass the borrowed parameter differently"), diagnostic.Arguments[1]);
+            Assert.Equal(new EnumValue("abstract member 'Slot' and its implementation pass a parameter by location differently"), diagnostic.Arguments[1]);
         }
     }
 }

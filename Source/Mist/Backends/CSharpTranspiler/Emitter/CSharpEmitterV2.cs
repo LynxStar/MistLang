@@ -106,7 +106,7 @@ internal sealed class CSharpEmitterV2
     /// </summary>
     internal Startup? Transpile()
     {
-        using var emission = EmissionDiagnostics.Enter(diagnostics);
+        using var emission = EmissionDiagnostics.Enter(diagnostics, collectSlots: true);
         using var graphs = FlowGraphs.Enter((ProgramModel.Model.ProgramModel)programModel);
         if(Startup.Of(programModel, options) is not { } startup)
         {
@@ -195,6 +195,7 @@ internal sealed class CSharpEmitterV2
         // Compiling must not follow a failed transpilation: Roslyn would answer with C# errors
         // against generated files, burying the Mist-level cause already in the bag. The pipeline
         // gates Stages 4 and 5 before calling here, so an error at this point is emission's own.
+        EmissionDiagnostics.FlushSlots();
         return diagnostics.HasErrors ? null : startup;
     }
 
@@ -607,7 +608,7 @@ internal sealed class CSharpEmitterV2
 
         if(unit.TopLevelMethod?.Body is not null)
         {
-            BodyEmitter.EmitBlock(unit.TopLevelMethod.Body, writer, diagnostics);
+            BodyEmitter.WithCleanupAwaits(true, () => BodyEmitter.EmitBlock(unit.TopLevelMethod.Body, writer, diagnostics));
         }
     }
 

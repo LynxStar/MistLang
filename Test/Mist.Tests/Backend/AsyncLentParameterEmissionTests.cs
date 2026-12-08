@@ -100,7 +100,7 @@ public sealed class AsyncLentParameterEmissionTests
 
         BodyEmitter.EmitArguments([Fresh(parameter.Type)], [parameter], [parameter.Type], new CSharpWriter(), diagnostics, method);
 
-        _ = AssertReason(diagnostics.ToImmutableArray(), "the argument must name an owning local or an async borrowed parameter");
+        _ = AssertReason(diagnostics.ToImmutableArray(), "this expression does not name a location carried in a storage cell");
     }
 
     [Fact]
@@ -211,7 +211,7 @@ public sealed class AsyncLentParameterEmissionTests
         var caller = new Method("Caller", f.Int32, [parameter], new MemberModifiers { IsAsync = true }) { Body = body };
         var (_, diagnostics) = Emit(body, caller);
 
-        _ = AssertReason(diagnostics, "the parameter is not an async borrowed parameter passed by location");
+        _ = AssertReason(diagnostics, "the parameter has no storage cell");
     }
 
     [Theory]

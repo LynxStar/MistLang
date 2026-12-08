@@ -26,18 +26,15 @@ internal static class ParameterEmitter
         {
             var type = SpelledType(parameter, NativeSlotNullability.Declares(parameter));
             var passing = RefKeywords.For(parameter.Modifier.IsRef, parameter.Modifier.IsReadonly);
-            if(LendingConvention.ByLocation(parameter))
+            if(AsyncLentLocations.TakesCell(method, parameter))
             {
-                if(AsyncLentLocations.AsyncBody(method) is { } asynchronous)
-                {
-                    AsyncLentLocations.CheckCellType(asynchronous, parameter, diagnostics);
-                    type = AsyncLentLocations.CellType(type);
-                    passing = "";
-                }
-                else
-                {
-                    passing = "scoped ref ";
-                }
+                AsyncLentLocations.CheckCellType(method!, parameter, diagnostics);
+                type = AsyncLentLocations.CellType(type);
+                passing = "";
+            }
+            else if(LendingConvention.ByLocation(parameter))
+            {
+                passing = "scoped ref ";
             }
 
             parts.Add(AttributeEmitter.Inline(parameter.DeclaredAttributesList, diagnostics) + passing + Collects(parameter)

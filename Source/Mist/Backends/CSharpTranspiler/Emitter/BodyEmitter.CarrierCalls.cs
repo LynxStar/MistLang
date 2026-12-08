@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
@@ -49,6 +50,55 @@ internal static partial class BodyEmitter
 
         EmitWitnesses(call, writer, diagnostics, callee.Receiver.Type);
         EmitArguments(call.Arguments, declaredParameters, call.ParameterTypes, writer, diagnostics, call.Method);
+        writer.Append(")");
+    }
+
+    private static void EmitAsyncStructCall(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var method = call.Method!;
+        if(call.Receiver is MemberAccessExpression { IsConditional: true })
+        {
+            AsyncStructReceiver.RefuseConditional(call, writer, diagnostics);
+            return;
+        }
+
+        var receiver = Operands.ReceiverOf(call);
+        var type = receiver is null or ThisExpression
+            ? ReceiverSpelling.CellOwner ?? RespelledGroups.OpenOwner(method.DeclaringType!)
+            : receiver.Type;
+        var typeArguments = call.Receiver switch
+        {
+            MemberAccessExpression access => access.TypeArguments,
+            MethodReferenceExpression reference => reference.TypeArguments,
+            _ => [],
+        };
+        var name = CollidingName(method, type) ?? method.Name;
+        writer.Append($"{TypeNameEmitter.Emit(type)}.{CalleeName(name, typeArguments, method.TypeParametersList)}{EmitTypeArguments(typeArguments, method.TypeParametersList)}(");
+        receiver ??= new ThisExpression(call.Node, type);
+        if(receiver is NewExpression && DropInsertion.ExitAction(type) is null && LifetimeLowering.LentAt(receiver) is null && !RefStructs.Is(type))
+        {
+            writer.Append($"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(type))}(");
+            EmitExpression(receiver, writer, diagnostics);
+            writer.Append(")");
+        }
+        else if(AsyncLentLocations.EmitCell(receiver, type, writer) is { } reason)
+        {
+            if(!RefStructs.Is(type))
+            {
+                AsyncLentLocations.Refuse(method, call.Node, reason, diagnostics);
+            }
+
+            writer.Append("default!)");
+            return;
+        }
+
+        if(HasArguments(call.Arguments, call.Parameters) || DefaultWitnesses.MethodArguments(method, typeArguments, type, call.ContextTypes).Count > 0)
+        {
+            writer.Append(", ");
+        }
+
+        EmitWitnesses(call, writer, diagnostics, type);
+        EmitArguments(call.Arguments, call.Parameters, call.ParameterTypes, writer, diagnostics, method);
         writer.Append(")");
     }
 

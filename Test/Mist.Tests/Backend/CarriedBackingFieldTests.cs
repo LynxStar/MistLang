@@ -18,11 +18,13 @@ public sealed class CarriedBackingFieldTests
     private readonly CSharpWriter writer = new();
     private readonly DiagnosticBag diagnostics = new();
 
-    [Fact]
-    public void AStructLocalFunctionLeavesTheBackingFieldKeywordBare()
+    [Theory]
+    [InlineData(false, "field")]
+    [InlineData(true, "__Value_field")]
+    public void AStructLocalFunctionUsesTheSynchronousBackingName(bool declared, string expected)
     {
         var type = HandBuiltModel.Struct("Gauge");
-        var read = Reader(type);
+        var read = Reader(type, declared);
         var local = new Method("Read", f.Int32, [], default) { Body = read.Body };
         var body = HandBuiltModel.Block(new LocalFunctionStatement(local, []));
         var method = f.Function("Run", body);
@@ -33,14 +35,16 @@ public sealed class CarriedBackingFieldTests
         BodyEmitter.EmitMethodBody(method, body, writer, diagnostics, owner: type);
 
         Assert.Contains("Read(in Gauge @this)", writer.ToString());
-        AssertKeyword();
+        AssertStorage(expected);
     }
 
-    [Fact]
-    public void ACloneConversionLeavesTheBackingFieldKeywordBare()
+    [Theory]
+    [InlineData(false, "field")]
+    [InlineData(true, "__Value_field")]
+    public void ACloneConversionUsesTheSynchronousBackingName(bool declared, string expected)
     {
         var clone = HandBuiltModel.Class("Copy");
-        var field = new Property("Value", clone, default) { DeclaringType = f.Box, Getter = new PropertyAccessor { IsAuto = true } };
+        var field = new Property("Value", clone, default) { DeclaringType = f.Box, UsesBackingField = true, Getter = Getter(declared) };
         var conversion = new CastOperator(clone, new Parameter("value", f.Box), false, new MemberModifiers { IsStatic = true })
         {
             DeclaringType = clone,
@@ -50,24 +54,26 @@ public sealed class CarriedBackingFieldTests
         CloneConversionEmitter.Emit(conversion, writer, diagnostics);
 
         Assert.Contains("operator Copy(Box @this)", writer.ToString());
-        AssertKeyword();
+        AssertStorage(expected);
     }
 
-    [Fact]
-    public void AnIntrinsicMemberLeavesTheBackingFieldKeywordBare()
+    [Theory]
+    [InlineData(false, "field")]
+    [InlineData(true, "__Value_field")]
+    public void AnIntrinsicMemberUsesTheSynchronousBackingName(bool declared, string expected)
     {
         f.Box.MethodsList.Clear();
-        f.Box.MethodsList.Add(Reader(f.Box));
+        f.Box.MethodsList.Add(Reader(f.Box, declared));
 
         IntrinsicMemberEmitter.Emit([f.Box], writer, diagnostics);
 
         Assert.Contains("extension(Box @this)", writer.ToString());
-        AssertKeyword();
+        AssertStorage(expected);
     }
 
-    private Method Reader(ConcreteType owner)
+    private Method Reader(ConcreteType owner, bool declared)
     {
-        var property = new Property("Value", f.Int32, default) { DeclaringType = owner, Getter = new PropertyAccessor { IsAuto = true } };
+        var property = new Property("Value", f.Int32, default) { DeclaringType = owner, UsesBackingField = true, Getter = Getter(declared) };
         return new Method("Read", f.Int32, [], default)
         {
             DeclaringType = owner,
@@ -75,9 +81,14 @@ public sealed class CarriedBackingFieldTests
         };
     }
 
-    private void AssertKeyword()
+    private static PropertyAccessor Getter(bool declared)
+    {
+        return declared ? new PropertyAccessor { Body = HandBuiltModel.Block() } : new PropertyAccessor { IsAuto = true };
+    }
+
+    private void AssertStorage(string expected)
     {
         Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.Contains("return field;", writer.ToString());
+        Assert.Contains($"return {expected};", writer.ToString());
     }
 }

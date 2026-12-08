@@ -21,8 +21,12 @@ internal static class ReceiverSpelling
     [field: ThreadStatic]
     public static ExtensionBlock? Extension { get; private set; }
 
-    [field: ThreadStatic]
-    public static bool HasCell { get; private set; }
+    [ThreadStatic]
+    private static bool? asyncReceiverCell;
+
+    public static bool HasCell => asyncReceiverCell == true;
+
+    public static bool QualifiesBackingStorage => asyncReceiverCell.HasValue;
 
     [field: ThreadStatic]
     public static IMistType? CarriedType { get; private set; }
@@ -43,28 +47,28 @@ internal static class ReceiverSpelling
         return (isStatic ? TypeNameEmitter.Emit(UnsafeReach.Closed(declaringType)) : This) + ".";
     }
 
-    public static IDisposable Enter(IMistType type, bool qualifiesEveryMember = false, bool hasCell = false)
+    public static IDisposable Enter(IMistType type, bool qualifiesEveryMember = false, bool? hasCell = null)
     {
-        var scope = new Scope(CarriedType, ReceiverSpelling.qualifiesEveryMember, Extension, HasCell);
+        var scope = new Scope(CarriedType, ReceiverSpelling.qualifiesEveryMember, Extension, asyncReceiverCell);
         CarriedType = type;
-        HasCell = hasCell;
+        asyncReceiverCell = hasCell;
         ReceiverSpelling.qualifiesEveryMember = qualifiesEveryMember;
         return scope;
     }
 
     public static IDisposable EnterExtension(ExtensionBlock block)
     {
-        var scope = new Scope(CarriedType, qualifiesEveryMember, Extension, HasCell);
+        var scope = new Scope(CarriedType, qualifiesEveryMember, Extension, asyncReceiverCell);
         Extension = block;
         return scope;
     }
 
-    private sealed class Scope(IMistType? outer, bool outerQualifies, ExtensionBlock? outerExtension, bool outerCell) : IDisposable
+    private sealed class Scope(IMistType? outer, bool outerQualifies, ExtensionBlock? outerExtension, bool? outerCell) : IDisposable
     {
         public void Dispose()
         {
             CarriedType = outer;
-            HasCell = outerCell;
+            asyncReceiverCell = outerCell;
             qualifiesEveryMember = outerQualifies;
             Extension = outerExtension;
         }

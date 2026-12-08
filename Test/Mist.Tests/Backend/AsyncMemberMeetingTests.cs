@@ -258,9 +258,10 @@ public sealed class AsyncMemberMeetingTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void OnlyDispatchThroughTheAbstractSlotNeedsItsReceiverBridge(bool dispatch)
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void OnlyDispatchThroughTheAbstractSlotOnTheWritingStructNeedsItsReceiverBridge(bool dispatch, bool structure)
     {
         var contract = new AbstractType("IBump", "", meter.Scope, null, null);
         var slot = new Method("Bump", f.Void, [], default) { DeclaringType = contract };
@@ -274,14 +275,18 @@ public sealed class AsyncMemberMeetingTests
         meter.MethodsList.Add(implementation);
         var node = HandBuiltModel.Node(37);
         var target = dispatch ? slot : implementation;
-        var receiver = Ref(f.Local("receiver", target.DeclaringType));
+        var local = f.Local("receiver", target.DeclaringType);
+        var receiver = Ref(local);
         var call = new InvocationExpression(node, new MemberAccessExpression(node, receiver, "Bump", f.Void), [], f.Void, target, []);
-        f.Sink.MethodsList.Add(f.Function("Use", HandBuiltModel.Block(Run(call))));
+        var other = HandBuiltModel.Class("Other");
+        other.BaseAbstractTypes.Add(contract);
+        var initial = new NewExpression(node, structure ? (MemberType)meter : other, [], null, [], []);
+        f.Sink.MethodsList.Add(f.Function("Use", HandBuiltModel.Block(Declare(local, initial), Run(call))));
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
 
-        Assert.Equal(dispatch, AsyncSlotDispatch.Refused(f.Model.Model, diagnostics));
+        Assert.Equal(dispatch && structure, AsyncSlotDispatch.Refused(f.Model.Model, diagnostics));
 
-        if(dispatch)
+        if(dispatch && structure)
         {
             var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
             Assert.Equal(BackendDiagnostics.AsyncLenderUnavailable.Number, diagnostic.Number);
@@ -318,7 +323,7 @@ public sealed class AsyncMemberMeetingTests
     public void AnInstanceInitializerCannotAwaitAnOrdinaryPromotedMethod()
     {
         var call = f.Call(f.Risky);
-        count.Initializer = call;
+        f.Box.FieldsList.Add(new Field("Second", f.Int32, default, default) { DeclaringType = f.Box, Initializer = call });
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
 
         Assert.True(AsyncMemberUses.Refused(f.Model.Model, diagnostics));
@@ -332,7 +337,7 @@ public sealed class AsyncMemberMeetingTests
     [Fact]
     public void TheAwaitedFactoryNamesItsTypeFromTheGlobalNamespace()
     {
-        meter.Assembly = f.Model.Model.Assemblies.OfType<MistAssembly>().Single(assembly => assembly.Kind == MistAssemblyKind.Self);
+        meter.Assembly = f.Model.Model.SelfAssembly!;
         var constructor = new Constructor("Meter", meter, [new Parameter("n", f.Int32)], default)
         {
             DeclaringType = meter,

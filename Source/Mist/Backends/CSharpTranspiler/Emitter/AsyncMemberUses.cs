@@ -16,32 +16,34 @@ internal static class AsyncMemberUses
 {
     public static bool Refused(Model model, DiagnosticBag diagnostics)
     {
-        var special = AsyncPromotion.HasSpecialMembers;
-        var fixedMethods = special ? SourceTypes.Of(model).OfType<ConcreteType>()
-            .SelectMany(type => ContextCalls.Answers(type, model.TypeInterner))
-            .Where(answer => !answer.Slot.Modifiers.IsAsync)
-            .Select(answer => answer.Answer.Member).ToHashSet() : [];
-
-        foreach(var source in SourceBodies.Of(model))
+        foreach(var field in SourceTypes.Of(model).OfType<ConcreteType>().SelectMany(type => type.FieldsList))
         {
-            if(source.Member is Field { Modifiers.IsStatic: false } && source.Root is Expression initializer && AsyncLifts.NeedsAwait(initializer))
+            if(!field.Modifiers.IsStatic && field.Initializer is { } initializer && AsyncLifts.NeedsAwait(initializer))
             {
                 AsyncMemberPosition.Refuse(initializer.Node, "a synchronous initializer", diagnostics);
                 return true;
             }
+        }
 
-            if(!special)
-            {
-                continue;
-            }
+        if(!AsyncPromotion.HasSpecialMembers)
+        {
+            return false;
+        }
 
+        var fixedMethods = SourceTypes.Of(model).OfType<ConcreteType>()
+            .SelectMany(type => ContextCalls.Answers(type, model.TypeInterner))
+            .Where(answer => !answer.Slot.Modifiers.IsAsync)
+            .Select(answer => answer.Answer.Member).ToHashSet();
+
+        foreach(var source in SourceBodies.Of(model))
+        {
             if(source.Member is Method method && AsyncPromotion.ThroughSpecial(method))
             {
                 var contract = method switch
                 {
                     { Name: "Drop", Modifiers.IsStatic: false, ParametersList.Count: 0, DeclaringType: ConcreteType } and not Constructor
                         => "a synchronous scope-exit Drop contract",
-                    _ when NativeSlotFills.Fills(method) || fixedMethods.Contains(method) => "a method implementing a synchronous contract",
+                    _ when NativeSlotFills.Fills(method) || (fixedMethods.Contains(method) && !AsyncStructReceiver.NeedsCell(method)) => "a method implementing a synchronous contract",
                     _ => null,
                 };
                 if(contract is not null)

@@ -232,21 +232,29 @@ public sealed class AsyncLentParameterEmissionTests
     }
 
     [Fact]
-    public void AConstructorThatAwaitsDoesNotBlameTheLocal()
+    public void AnAsyncConstructorBorrowsTheOwningLocalInItsCell()
     {
         var f = new LifetimeFragments();
         var type = f.DisciplinedValue("struct", SubstructuralDiscipline.Linear);
         var parameter = Owned("g", type, OwnershipKind.Borrowed);
-        var constructor = new Constructor("Reader", f.Box, [parameter], default) { Body = HandBuiltModel.Block() };
+        var constructor = new Constructor("Reader", f.Box, [parameter], default)
+        {
+            DeclaringType = f.Box,
+            Body = HandBuiltModel.Block(Run(Drop(new LocalVariable("pending", f.Task)))),
+        };
+        f.Box.ConstructorsList.Add(constructor);
+        var unit = new CompilationUnit { SourcePath = "reader.mist" };
+        unit.Types.Add(f.Box);
+        f.Model.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
         var owner = f.Local("owner", type, OwnershipKind.Owned);
         var body = HandBuiltModel.Block(Declare(owner, Fresh(type)),
             Run(new NewExpression(HandBuiltModel.Node(), f.Box, [Ref(owner)], constructor, [], [type])));
-        f.Model.Model.TaskDrops.RecordDrop(constructor);
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
-        var (_, diagnostics) = Emit(body);
+        var (code, diagnostics) = Emit(body);
 
-        var diagnostic = AssertReason(diagnostics, "the constructor awaits and a C# constructor cannot be async");
-        Assert.DoesNotContain("async member", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Empty(diagnostics);
+        Assert.Contains("StrongBox<", code, StringComparison.Ordinal);
+        Assert.Contains("(owner)", code, StringComparison.Ordinal);
     }
 
     [Fact]

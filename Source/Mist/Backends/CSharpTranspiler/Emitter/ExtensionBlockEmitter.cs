@@ -117,6 +117,12 @@ internal static class ExtensionBlockEmitter
         DiagnosticBag diagnostics,
         ref bool first)
     {
+        if(AsyncPromotion.IsPromoted(property.Getter) || AsyncPromotion.IsPromoted(property.Setter))
+        {
+            AsyncMemberPosition.Refuse(property.DeclarationNode!, "an extension accessor", diagnostics);
+            return;
+        }
+
         if(property.Getter is not { } getter)
         {
             return;

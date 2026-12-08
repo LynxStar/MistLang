@@ -127,8 +127,8 @@ internal sealed class CSharpEmitterV2
         InvariantCulture.Reset();
         ExchangeLowering.Reset();
         BodyEmitter.ResetTemporaries();
-        var closures = ConstraintClosureMap.Build((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var promotion = AsyncPromotion.Enter((ProgramModel.Model.ProgramModel)programModel);
+        var closures = ConstraintClosureMap.Build((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var supply = IntrinsicSupply.Enter((ProgramModel.Model.ProgramModel)programModel, clrType);
         using var specialization = UnionSpecialization.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         if(diagnostics.Admitted.Any(diagnostic => diagnostic.Number == BackendDiagnostics.UnboundedSpecialization.Number))
@@ -138,6 +138,11 @@ internal sealed class CSharpEmitterV2
 
         using var ceiling = DelegateCeiling.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var fills = NativeSlotFills.Enter((ProgramModel.Model.ProgramModel)programModel);
+        if(AsyncMemberUses.Refused((ProgramModel.Model.ProgramModel)programModel, diagnostics))
+        {
+            return null;
+        }
+
         using var nullability = NativeSlotNullability.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var stamping = StorageStamping.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var demand = CloneDemand.Enter((ProgramModel.Model.ProgramModel)programModel);

@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
@@ -23,6 +24,13 @@ internal static class StatementHost
         CSharpWriter writer,
         DiagnosticBag diagnostics)
     {
+        if(AsyncCallGraph.OwnNodes(value).OfType<Expression>().Any(AsyncPromotion.RequiresSpecialAwait))
+        {
+            AsyncMemberPosition.Refuse(value.Node, "a synchronous initializer", diagnostics);
+            writer.Append("default!");
+            return null;
+        }
+
         if(!BodyEmitter.NeedsStatements(value, discarded: false))
         {
             BodyEmitter.EmitEntering(value, type, writer, diagnostics);

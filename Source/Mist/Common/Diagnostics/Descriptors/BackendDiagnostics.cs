@@ -310,6 +310,16 @@ public static class BackendDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("member", SlotKind.Name), new Slot("reason", SlotKind.Enum)]);
 
+    public static readonly MistDiagnostic AsyncMemberPosition = new(
+        DiagnosticNumber.Mint("MIST0627"),
+        Title: "Await unavailable in this position",
+        Template: "The C# backend cannot carry this asynchronous operation through {position}.",
+        Description: "The C# backend emits a suspending constructor, accessor, operator or conversion as an awaitable method. It cannot preserve the required call shape, storage or evaluation order in this position. The limit is this backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("position", SlotKind.Enum)]);
+
     public static readonly MistDiagnostic EmissionFallback = new(
         DiagnosticNumber.Mint("MIST0424"),
         Title: "Unhandled emission",

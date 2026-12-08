@@ -92,7 +92,10 @@ internal sealed class AsyncLentLocations
             switch(node)
             {
                 case InvocationExpression call:
-                    locations.RegisterCall(call);
+                    locations.RegisterCall(call.Method, call.Arguments, call.Receiver is MemberAccessExpression { IsConditional: true } ? null : Operands.ReceiverOf(call));
+                    break;
+                case NewExpression creation:
+                    locations.RegisterCall(creation.Constructor, creation.Arguments);
                     break;
                 case LocalDeclarationStatement declaration when AsyncStructReceiver.NeedsCell(DropInsertion.StructDrop(declaration.Local.Type)):
                     _ = locations.lenders.Add(declaration.Local);
@@ -115,25 +118,24 @@ internal sealed class AsyncLentLocations
         }
     }
 
-    private void RegisterCall(InvocationExpression call)
+    private void RegisterCall(Method? target, IReadOnlyList<Expression> arguments, Expression? receiver = null)
     {
-        if(AsyncBody(call.Method) is not { } method)
+        if(AsyncBody(target) is not { } method)
         {
             return;
         }
 
-        if(AsyncStructReceiver.NeedsCell(method) && call.Receiver is not MemberAccessExpression { IsConditional: true }
-            && Operands.ReceiverOf(call) is { } receiver
+        if(AsyncStructReceiver.NeedsCell(method) && receiver is not null
             && AsyncReceiverStorage.Location(receiver) is LocalReferenceExpression { IsNarrowed: false, Local: { Parameter: null } owner })
         {
             _ = lenders.Add(owner);
         }
 
         var parameters = method.ParametersList;
-        for(var i = 0; i < call.Arguments.Count; i++)
+        for(var i = 0; i < arguments.Count; i++)
         {
-            var index = ValuePack.SlotOf(parameters, call.Arguments.Count, i);
-            if(index < parameters.Count && ByLocation(method, parameters[index]) && Lender(call.Arguments[i]) is { Parameter: null } local)
+            var index = ValuePack.SlotOf(parameters, arguments.Count, i);
+            if(index < parameters.Count && ByLocation(method, parameters[index]) && Lender(arguments[i]) is { Parameter: null } local)
             {
                 _ = lenders.Add(local);
             }
@@ -158,7 +160,6 @@ internal sealed class AsyncLentLocations
     public static void EmitArgument(Expression argument, Method method, Parameter parameter, IMistType? target, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var asynchronous = AsyncBody(method)!;
-        var constructor = asynchronous is Constructor;
         var reason = EmitCell(argument, target, writer);
         if(reason is null)
         {
@@ -167,9 +168,9 @@ internal sealed class AsyncLentLocations
 
         var slot = method.ParametersList.IndexOf(parameter);
         var declared = slot < 0 ? parameter : asynchronous.ParametersList[slot];
-        if(constructor || !ByLocation(asynchronous, declared) || !RefusesCellType(declared))
+        if(!ByLocation(asynchronous, declared) || !RefusesCellType(declared))
         {
-            Refuse(method, argument.Node, constructor ? "the constructor awaits and a C# constructor cannot be async" : reason, diagnostics);
+            Refuse(method, argument.Node, reason, diagnostics);
         }
 
         writer.Append("default!");

@@ -228,7 +228,18 @@ internal static partial class BodyEmitter
                 }
                 else if(SlotRoutes.IsValueRouted(slot))
                 {
-                    checks.Add($"{bound}.{SlotRoutes.Hidden(slot)} == ({SlotRoutes.Keyword(slot)})__s[{cursor.Offset}]");
+                    var read = $"{bound}.{SlotRoutes.Hidden(slot)}";
+                    var closed = TypeNameEmitter.Closed(argument);
+
+                    if(!SlotPredicates.Refines(slot, closed))
+                    {
+                        checks.Add($"{read} == ({SlotRoutes.Keyword(slot)})__s[{cursor.Offset}]");
+                    }
+                    else if(SlotPredicates.Condition(read, slot, closed) is { } condition)
+                    {
+                        checks.Add(condition);
+                    }
+
                     cursor.Value();
                 }
                 else

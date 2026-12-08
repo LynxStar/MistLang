@@ -2,6 +2,8 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -136,15 +138,76 @@ public sealed class ValueRouteEmissionTests
     }
 
     [Fact]
-    public void ATestAppendsTheComparisonAndALiteralSlotIsAMemberOfTheClause()
+    public void ATestAppendsTheCapturesKeptRefinementAndALiteralSlotIsAMemberOfTheClause()
     {
         var capture = slots.Capture(new LocalVariable("n", slots.Int));
         using var routes = SlotRoutes.Enter([capacity]);
+        using var kept = ValueRouteProbes.Kept((capture, 11, 29));
         var value = HandBuiltRefinements.Local(UnknownType.Instance, "x");
 
-        Assert.Equal("(x is Probe.Ring r && r.__Capacity == n)", Emit(Is(value, Tested(slots.Closed(ring, capture.Value), "r"))));
-        Assert.Equal("(x is Probe.Ring __e1 && __e1.__Capacity == n)", Emit(Is(value, new TypeTestPattern(HandBuiltModel.Node(), slots.Closed(ring, capture.Value), null))));
+        Assert.Equal("(x is Probe.Ring r && r.__Capacity >= 11 && r.__Capacity <= 29)", Emit(Is(value, Tested(slots.Closed(ring, capture.Value), "r"))));
+        Assert.Equal("(x is Probe.Ring __e1 && __e1.__Capacity >= 11 && __e1.__Capacity <= 29)", Emit(Is(value, new TypeTestPattern(HandBuiltModel.Node(), slots.Closed(ring, capture.Value), null))));
         Assert.Equal("x is Probe.Ring { __Capacity: 4 } r", Emit(Is(value, Tested(slots.Closed(ring, slots.Literal(4)), "r"))));
+    }
+
+    [Fact]
+    public void ACaptureKeptAsOneValueIsComparedWithItAndOneKeptAsSeveralRangesIsTestedAgainstEach()
+    {
+        var one = slots.Capture(new LocalVariable("n", slots.Int));
+        var several = new SlotRefinements();
+        several.Keep(one, new IntegralSet([new IntegralInterval(1, 3), new IntegralInterval(7, null)]));
+        using var routes = SlotRoutes.Enter([capacity]);
+        var value = HandBuiltRefinements.Local(UnknownType.Instance, "x");
+
+        using(ValueRouteProbes.Kept((one, 15, 15)))
+        {
+            Assert.Equal("(x is Probe.Ring r && r.__Capacity == 15)", Emit(Is(value, Tested(slots.Closed(ring, one.Value), "r"))));
+        }
+
+        using(SlotPredicates.Enter(several))
+        {
+            Assert.Equal("(x is Probe.Ring r && ((r.__Capacity >= 1 && r.__Capacity <= 3) || (r.__Capacity >= 7)))", Emit(Is(value, Tested(slots.Closed(ring, one.Value), "r"))));
+        }
+    }
+
+    [Fact]
+    public void ARefinementSlotArgumentIsTestedByItsPredicateAndOneAdmittingTheWholeDomainChecksNothing()
+    {
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+        var value = HandBuiltRefinements.Local(UnknownType.Instance, "x");
+        var range = new RefinementArgument(slots.Int, slots.Refinements.Between(slots.Int, 11L, 29L, "Range"), null);
+        var whole = new RefinementArgument(slots.Int, slots.Int, null);
+
+        Assert.Equal("(x is Probe.Ring r && r.__Capacity >= 11 && r.__Capacity <= 29)", Emit(Is(value, Tested(slots.Closed(ring, range), "r"))));
+        Assert.Equal("x is Probe.Ring r", Emit(Is(value, Tested(slots.Closed(ring, whole), "r"))));
+    }
+
+    [Fact]
+    public void AUnionEntrysTestChecksTheRefinementOfTheClosingItHolds()
+    {
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+        var held = slots.Closed(ring, new RefinementArgument(slots.Int, slots.ZeroOrPositive, null));
+        var tested = slots.Closed(ring, new RefinementArgument(slots.Int, slots.Refinements.Between(slots.Int, 11L, 29L, "Range"), null));
+        var union = new UnionType([held, slots.Refinements.String]);
+        var entry = new TypeTestPattern(HandBuiltModel.Node(), tested, null, held);
+
+        var emitted = Emit(Is(HandBuiltRefinements.Local(union, "u"), entry));
+
+        Assert.StartsWith("(u.As", emitted, StringComparison.Ordinal);
+        Assert.EndsWith("OrNull is Probe.Ring __e1 && __e1.__Capacity >= 11 && __e1.__Capacity <= 29)", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACaptureStageFiveKeptNothingForIsRefusedRatherThanGuessed()
+    {
+        var capture = slots.Capture(new LocalVariable("n", slots.Int));
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+
+        Assert.Contains(Refused(Is(HandBuiltRefinements.Local(UnknownType.Instance, "x"), Tested(slots.Closed(ring, capture.Value), "r"))),
+            diagnostic => diagnostic.Number == BackendDiagnostics.EmissionFallback.Number);
     }
 
     [Fact]
@@ -152,13 +215,14 @@ public sealed class ValueRouteEmissionTests
     {
         var capture = slots.Capture(new LocalVariable("n", slots.Int));
         using var routes = SlotRoutes.Enter([capacity]);
+        using var kept = ValueRouteProbes.Kept((capture, 11, 29));
         var switched = new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "x"),
         [
             new SwitchArm(HandBuiltModel.Node(), Tested(slots.Closed(ring, capture.Value), "r"), null, HandBuiltModel.Literal(slots.Int, 1L)),
             new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), UnknownType.Instance, null), null, HandBuiltModel.Literal(slots.Int, 0L)),
         ], slots.Int);
 
-        Assert.Equal("x switch { Probe.Ring r when r.__Capacity == n => 1, var _ => 0 }", Emit(switched));
+        Assert.Equal("x switch { Probe.Ring r when r.__Capacity >= 11 && r.__Capacity <= 29 => 1, var _ => 0 }", Emit(switched));
     }
 
     [Fact]
@@ -166,11 +230,12 @@ public sealed class ValueRouteEmissionTests
     {
         var capture = slots.Capture(new LocalVariable("n", slots.Int));
         using var routes = SlotRoutes.Enter([capacity]);
+        using var kept = ValueRouteProbes.Kept((capture, 11, 29));
         var target = slots.Closed(ring, capture.Value);
         var conversion = new AsExpression(
             HandBuiltModel.Node(7), HandBuiltRefinements.Local(UnknownType.Instance, "x"), target, AsConversionKind.Narrowing, null, new UnionType([target, slots.Refinements.Built.Type("Void")]));
 
-        Assert.Equal("(x is Probe.Ring __as7 && __as7.__Capacity == n ? __as7 : default(Probe.Ring?))", Emit(conversion));
+        Assert.Equal("(x is Probe.Ring __as7 && __as7.__Capacity >= 11 && __as7.__Capacity <= 29 ? __as7 : default(Probe.Ring?))", Emit(conversion));
     }
 
     [Fact]

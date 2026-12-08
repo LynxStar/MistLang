@@ -1,5 +1,9 @@
+using System.Numerics;
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -102,6 +106,18 @@ internal static class ValueRouteProbes
     {
         var access = new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, method.ReturnType, typeArguments);
         return new InvocationExpression(HandBuiltModel.Node(), access, arguments, method.ReturnType, method, parameterTypes) { Captures = captures ?? [] };
+    }
+
+    public static IDisposable Kept(params (SlotCapture Capture, long Low, long High)[] kept)
+    {
+        var refinements = new SlotRefinements();
+
+        foreach(var (capture, low, high) in kept)
+        {
+            refinements.Keep(capture, new IntegralSet([new IntegralInterval(new BigInteger(low), new BigInteger(high))]));
+        }
+
+        return SlotPredicates.Enter(refinements);
     }
 
     public static IsPatternExpression Is(HandBuiltSlots slots, Expression scrutinee, Pattern pattern)

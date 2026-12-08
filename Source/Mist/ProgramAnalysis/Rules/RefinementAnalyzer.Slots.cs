@@ -1,7 +1,9 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -11,6 +13,16 @@ internal sealed partial class RefinementAnalyzer
 {
     private sealed partial class Proving
     {
+        private void Replayed(FlowGraph graph, FactFlow flow, FactState state, FlowStep step)
+        {
+            Judge(graph, state, step);
+            if(step is { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Local: SlotCapture capture } }
+                && SlotReads.Handed(flow.Transfer(state, step), capture) is { } kept)
+            {
+                context.Refinements.Keep(capture, kept);
+            }
+        }
+
         private void NeedClosing(FactState state, Expression value, IMistType target)
         {
             if(value.Type is not ErrorType && SlotIdentity.Judge(state, value, target, factReading, budget, Met(null)) is { } unproven)

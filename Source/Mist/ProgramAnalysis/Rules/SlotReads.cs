@@ -125,6 +125,18 @@ internal static class SlotReads
             : state;
     }
 
+    public static IntegralSet? Handed(FactState state, SlotCapture capture)
+    {
+        if(state.Kept.TryGetValue(capture, out var kept))
+        {
+            return kept;
+        }
+
+        return Requirement.Unrefined(capture.Type).FullyQualifiedName == WellKnownTypes.Boolean.FullyQualifiedName && state.Bindings.Get(capture) is { } value
+            ? state.Bag.Intervals(value).And(new IntegralSet([new IntegralInterval(BigInteger.Zero, BigInteger.One)]))
+            : null;
+    }
+
     public static Admitted? Refinement(FactState state, IMistType argument)
     {
         return argument switch

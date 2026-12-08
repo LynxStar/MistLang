@@ -76,7 +76,7 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
                     state = InvalidateFields(state);
                 }
 
-                return EndReached(EndPlaces(Assign(state, longForm), compound.Target), compound.Target);
+                return Yielded(EndReached(EndPlaces(Assign(state, longForm), compound.Target), compound.Target), compound, longForm, old);
 
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }:
                 state = Assign(state, assignment);
@@ -108,6 +108,18 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
             default:
                 return state;
         }
+    }
+
+    private static FactState Yielded(FactState state, CompoundAssignmentExpression compound, AssignmentExpression longForm, Term old)
+    {
+        var yielded = compound.IncrementForm switch
+        {
+            IncrementForm.Postfix => old,
+            IncrementForm.Prefix => state.Results.GetValueOrDefault(longForm),
+            _ => null,
+        };
+
+        return yielded is null ? state : state with { Results = state.Results.SetItem(compound, yielded) };
     }
 
     private static Dictionary<object, List<CompoundAssignmentExpression>> CompoundReads(FlowGraph? graph)

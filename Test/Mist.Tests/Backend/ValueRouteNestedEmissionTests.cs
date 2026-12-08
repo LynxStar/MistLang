@@ -107,15 +107,16 @@ public sealed class ValueRouteNestedEmissionTests
     }
 
     [Fact]
-    public void ATestAgainstANestedClosingComparesTheCarriedValue()
+    public void ATestAgainstANestedClosingChecksTheCarriedValueAgainstTheKeptRefinement()
     {
         var n = slots.Capture(new LocalVariable("n", slots.Int));
         var value = HandBuiltRefinements.Local(UnknownType.Instance, "x");
         using var routes = SlotRoutes.Enter([capacity]);
+        using var kept = Kept((n, 15, 15));
 
-        Assert.Equal("(x is Probe.Ring.Node t && t.__Capacity == n)", Emit(Is(slots, value, Tested(Through(n.Value), "t"))));
+        Assert.Equal("(x is Probe.Ring.Node t && t.__Capacity == 15)", Emit(Is(slots, value, Tested(Through(n.Value), "t"))));
         Assert.Equal(
-            "(x is var __e1 && !((__e1 is Probe.Ring.Node __e2 && __e2.__Capacity == n)))",
+            "(x is var __e1 && !((__e1 is Probe.Ring.Node __e2 && __e2.__Capacity == 15)))",
             EmitFresh(Is(slots, value, new NegatedPattern(HandBuiltModel.Node(), UnknownType.Instance, Tested(Through(n.Value), null)))));
     }
 

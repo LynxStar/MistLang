@@ -166,11 +166,18 @@ public sealed class StandardPipelineProgressTests
         Action<IProgramModel, DiagnosticBag, AnalysisTimings>? analyze = null,
         Func<IProgramModel, Func<string, Type?>, PipelineInput, Emission>? emit = null)
     {
+        analyze ??= (_, _, _) => ran.Add("analyze");
+        emit ??= (_, _, _) => Ran("emit", new Emission(new CompilerResult(true, null, []), 0));
+
         return new StandardPipeline(
             reporter,
             build ?? (_ => Ran("build", Built())),
-            analyze ?? ((_, _, _) => ran.Add("analyze")),
-            emit ?? ((_, _, _) => Ran("emit", new Emission(new CompilerResult(true, null, []), 0))));
+            (model, bag, timings) =>
+            {
+                analyze(model, bag, timings);
+                return new SlotRefinements();
+            },
+            (model, _, clrType, input) => emit(model, clrType, input));
     }
 
     private T Ran<T>(string stage, T outcome)

@@ -113,12 +113,13 @@ public sealed class ValueRouteCaptureOwnerEmissionTests
     public void ATestEvaluatesItsCaptureBetweenTheScrutineeAndTheTypeTest()
     {
         using var routes = SlotRoutes.Enter([capacity]);
+        using var kept = Kept((capture, 11, 29));
 
         Assert.Equal(
-            "(x is var __e1 && p.Count is var __e2 && __e1 is Probe.Ring r && r.__Capacity == __e2)",
+            "(x is var __e1 && p.Count is var __e2 && __e1 is Probe.Ring r && r.__Capacity >= 11 && r.__Capacity <= 29)",
             Emit(Is(slots, x, Tested(closing, "r", capture))));
         Assert.Equal(
-            "x switch { var __e1 when p.Count is var __e2 && __e1 is Probe.Ring r && r.__Capacity == __e2 => 1, var _ => 0 }",
+            "x switch { var __e1 when p.Count is var __e2 && __e1 is Probe.Ring r && r.__Capacity >= 11 && r.__Capacity <= 29 => 1, var _ => 0 }",
             Emit(Switch(slots, x, Tested(closing, "r", capture))));
     }
 
@@ -134,11 +135,12 @@ public sealed class ValueRouteCaptureOwnerEmissionTests
     public void AnAsEvaluatesItsCaptureBetweenTheOperandAndTheTest()
     {
         using var routes = SlotRoutes.Enter([capacity]);
+        using var kept = Kept((capture, 11, 29));
         var conversion = new AsExpression(
             HandBuiltModel.Node(7), x, closing, AsConversionKind.Narrowing, null, new UnionType([closing, slots.Refinements.Built.Type("Void")]))
         { Captures = [capture] };
 
-        Assert.Equal("(x is var __e1 && p.Count is var __e2 && __e1 is Probe.Ring __as7 && __as7.__Capacity == __e2 ? __as7 : default(Probe.Ring?))", Emit(conversion));
+        Assert.Equal("(x is var __e1 && p.Count is var __e2 && __e1 is Probe.Ring __as7 && __as7.__Capacity >= 11 && __as7.__Capacity <= 29 ? __as7 : default(Probe.Ring?))", Emit(conversion));
     }
 
     [Fact]

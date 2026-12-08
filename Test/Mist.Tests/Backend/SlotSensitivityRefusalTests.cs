@@ -264,6 +264,7 @@ public sealed class SlotSensitivityRefusalTests
         var either = Union(t, text);
         using var routes = SlotRoutes.Enter([capacity]);
         using var specializing = TypeEmitter.Specializing(slots.Closed(box, slots.Closed(ring, capture.Value)));
+        using var kept = ValueRouteProbes.Kept((capture, 11, 29));
 
         var throughOptional = Emit(Is(HandBuiltRefinements.Local(optional, "x"), Test(t)));
         var throughEither = Emit(Is(HandBuiltRefinements.Local(either, "x"), new TypeTestPattern(HandBuiltModel.Node(), t, binding: null, constituent: t)));
@@ -271,7 +272,7 @@ public sealed class SlotSensitivityRefusalTests
 
         Assert.Equal("x is Probe.Ring", throughOptional);
         Assert.DoesNotContain("__Capacity", throughEither, StringComparison.Ordinal);
-        Assert.Contains("__Capacity == n", throughUnknown, StringComparison.Ordinal);
+        Assert.Contains("__Capacity >= 11 && ", throughUnknown, StringComparison.Ordinal);
     }
 
     private IReadOnlyList<Diagnostic> Refuse(IEnumerable<object> roots, IEnumerable<MemberType> types, IEnumerable<(Method Slot, Method Answer)>? answers = null)

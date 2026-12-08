@@ -120,6 +120,7 @@ public sealed class ClosingWitnessConstructionTests
         var capture = Capture(slots, Count(slots));
         using var routes = SlotRoutes.Enter([capacity]);
         using var witnesses = ClosingWitnesses.Enter([t], [c]);
+        using var kept = Kept((capture, 11, 29));
 
         var built = Emit(New(slots.Closed(creator, slots.Closed(tester, slots.Closed(ring, capture.Value))), capture));
 
@@ -189,6 +190,7 @@ public sealed class ClosingWitnessConstructionTests
         var product = slots.Closed(creator, slots.Closed(tester, slots.Closed(ring, capture.Value)));
         using var routes = SlotRoutes.Enter([capacity]);
         using var witnesses = ClosingWitnesses.Enter([t], [c]);
+        using var kept = Kept((capture, 11, 29));
 
         var lines = Statements(
             new LocalDeclarationStatement(new LocalVariable("made", product), New(product, capture)),

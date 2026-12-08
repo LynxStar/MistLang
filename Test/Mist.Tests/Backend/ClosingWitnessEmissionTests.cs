@@ -83,10 +83,11 @@ public sealed class ClosingWitnessEmissionTests
         var k = slots.Dependent("K");
         using var routes = SlotRoutes.Enter([capacity, k]);
         using var witnesses = ClosingWitnesses.Enter([t]);
+        using var kept = Kept((capture, 11, 29));
 
         Assert.Equal($"new Probe.Tester<Probe.Ring>({Ring5})", Emit(New(slots.Closed(tester, slots.Closed(ring, slots.Literal(5))))));
         Assert.Equal(
-            "new Probe.Tester<Probe.Ring>(new MistClosing<Probe.Ring>([(int)(n)], static (__v, __s) => (__v is Probe.Ring __w1 && __w1.__Capacity == (int)__s[0]), null))",
+            "new Probe.Tester<Probe.Ring>(new MistClosing<Probe.Ring>([(int)(n)], static (__v, __s) => (__v is Probe.Ring __w1 && __w1.__Capacity >= 11 && __w1.__Capacity <= 29), null))",
             Emit(New(slots.Closed(tester, slots.Closed(ring, capture.Value)), capture)));
         Assert.Equal(
             "new Probe.Tester<Probe.Ring>(new MistClosing<Probe.Ring>([(int)(__K)], static (__v, __s) => (__v is Probe.Ring __w1 && __w1.__Capacity == (int)__s[0]), null))",
@@ -100,12 +101,13 @@ public sealed class ClosingWitnessEmissionTests
         var capture = Capture(slots, Count(slots));
         using var routes = SlotRoutes.Enter([capacity]);
         using var witnesses = ClosingWitnesses.Enter([t]);
+        using var kept = Kept((capture, 15, 15));
 
         var built = Emit(New(slots.Closed(tester, slots.Closed(ring, capture.Value)), capture));
 
         Assert.Equal(1, built.Split("p.Count").Length - 1);
         Assert.Contains("[(int)(p.Count)]", built, StringComparison.Ordinal);
-        Assert.Contains("__w1.__Capacity == (int)__s[0]", built, StringComparison.Ordinal);
+        Assert.Contains("__w1.__Capacity == 15)", built, StringComparison.Ordinal);
     }
 
     [Fact]

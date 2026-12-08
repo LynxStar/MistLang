@@ -187,7 +187,7 @@ internal static partial class BodyEmitter
 
         foreach(var slot in SlotRoutes.ValueRouted(constructed.Definition))
         {
-            if(SlotRoutes.Argument(constructed, slot) is (CapturedValue or TypeParameter) and var argument)
+            if(SlotRoutes.Argument(constructed, slot) is { } argument && (argument is CapturedValue or TypeParameter || SlotPredicates.Refines(slot, argument)))
             {
                 slots.Add((slot, argument));
             }
@@ -208,8 +208,22 @@ internal static partial class BodyEmitter
 
     private static List<string> RuntimeComparisons(IMistType tested, string bound, DiagnosticBag diagnostics)
     {
-        var comparisons = RuntimeSlots(tested).ConvertAll(runtime =>
-            $"{bound}.{SlotRoutes.Hidden(runtime.Slot)} == {SlotValue(runtime.Argument, diagnostics)}");
+        var comparisons = new List<string>();
+
+        foreach(var (slot, argument) in RuntimeSlots(tested))
+        {
+            var read = $"{bound}.{SlotRoutes.Hidden(slot)}";
+
+            if(!SlotPredicates.Refines(slot, argument))
+            {
+                comparisons.Add($"{read} == {SlotValue(argument, diagnostics)}");
+            }
+            else if(SlotPredicates.Condition(read, slot, argument) is { } condition)
+            {
+                comparisons.Add(condition);
+            }
+        }
+
         comparisons.AddRange(WitnessComparisons(tested, bound, diagnostics));
 
         if(SlotBases.Answered(tested) is { } based && SlotBases.Counts(based))

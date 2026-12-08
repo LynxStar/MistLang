@@ -106,8 +106,9 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             }
 
             entry = Prepare(entry with { Unseen = holders.Unseen }, graph, parameters ?? []);
-            var solution = FlowSolution<FactState>.Solve(graph, new FactFlow(holders, lifted, effects, graph, alternativeCap), entry);
-            solution.Replay((state, step) => Judge(graph, state, step));
+            var flow = new FactFlow(holders, lifted, effects, graph, alternativeCap);
+            var solution = FlowSolution<FactState>.Solve(graph, flow, entry);
+            solution.Replay((state, step) => Replayed(graph, flow, state, step));
         }
 
         private void Judge(FlowGraph graph, FactState state, FlowStep step)

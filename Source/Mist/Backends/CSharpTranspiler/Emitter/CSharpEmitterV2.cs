@@ -29,6 +29,7 @@ internal sealed partial class CSharpEmitterV2
     private readonly ImmutableArray<ComposedProject> composedProjects;
     private readonly ImmutableArray<string> runtimeIdentifiers;
     private readonly ImmutableArray<RuntimeAsset> runtimeAssets;
+    private readonly SlotRefinements? refinements;
     private readonly List<string> emittedFiles = [];
     private readonly Dictionary<string, DeclarationOrigin> unitOrigins = [];
 
@@ -41,8 +42,10 @@ internal sealed partial class CSharpEmitterV2
         ImmutableArray<ExternalAssembly> externalAssemblies = default,
         ImmutableArray<ComposedProject> composedProjects = default,
         ImmutableArray<string> runtimeIdentifiers = default,
-        ImmutableArray<RuntimeAsset> runtimeAssets = default)
+        ImmutableArray<RuntimeAsset> runtimeAssets = default,
+        SlotRefinements? refinements = null)
     {
+        this.refinements = refinements;
         this.runtimeIdentifiers = runtimeIdentifiers;
         this.runtimeAssets = runtimeAssets;
         this.programModel = programModel;
@@ -133,6 +136,7 @@ internal sealed partial class CSharpEmitterV2
         using var promotion = AsyncPromotion.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var supply = IntrinsicSupply.Enter((ProgramModel.Model.ProgramModel)programModel, clrType);
         using var routes = SlotRoutes.Enter((ProgramModel.Model.ProgramModel)programModel);
+        using var predicates = SlotPredicates.Enter(refinements);
         using var bases = SlotBases.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var specialization = UnionSpecialization.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var witnesses = ClosingWitnesses.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);

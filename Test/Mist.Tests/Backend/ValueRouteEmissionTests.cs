@@ -375,6 +375,56 @@ public sealed class ValueRouteEmissionTests
     }
 
     [Fact]
+    public void AnOverloadInheritedFromAGenericBaseIsSpelledAtTheBasesTypeArgumentsSoTheDefaultIsStillImplementedExplicitly()
+    {
+        var (sized, n) = Sized();
+        sized.MethodsList.Add(new Method("Size", slots.Int, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = sized,
+            Scope = sized.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 0L), slots.Int)),
+        });
+        var based = HandBuiltModel.Class("Base<>");
+        var t = new TypeParameter("T", 0, based.Scope, based);
+        based.TypeParametersList.Add(t);
+        based.MethodsList.Add(new Method("Size", slots.Int, [new Parameter("k", t)], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = based,
+            Scope = based.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 7L), slots.Int)),
+        });
+        var mid = HandBuiltModel.Class("Mid<>");
+        var u = new TypeParameter("U", 0, mid.Scope, mid);
+        mid.TypeParametersList.Add(u);
+        mid.BaseType = slots.Closed(based, u);
+        var atInt = HandBuiltModel.Class("AtInt");
+        var throughMid = HandBuiltModel.Class("ThroughMid");
+        var atString = HandBuiltModel.Class("AtString");
+        atInt.BaseType = slots.Closed(based, slots.Int);
+        throughMid.BaseType = slots.Closed(mid, slots.Int);
+        atString.BaseType = slots.Closed(based, slots.Refinements.String);
+
+        foreach(var type in new ConcreteType[] { atInt, throughMid, atString })
+        {
+            type.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+            type.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(1)));
+            type.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(2)));
+        }
+
+        using var routes = SlotRoutes.Enter([n]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+
+        foreach(var type in new ConcreteType[] { atInt, throughMid })
+        {
+            var lines = TypeBody(type);
+            Assert.Contains("int Probe.ISized.Size(int __N)", lines);
+            Assert.Contains("return ((Probe.ISized)this).Size__Default(__N);", lines);
+        }
+
+        Assert.DoesNotContain(TypeBody(atString), line => line.Contains("Probe.ISized.Size(", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void AMemberAnsweringOneClosingLeavesAnotherClosingWithTheSameErasedParametersToItsOwnCopyOfTheDefault()
     {
         var told = (AbstractType)HandBuiltSlots.Generic(new AbstractType("ITold<>", "Probe", new Scope(null), null, null), "M", slots.Int);

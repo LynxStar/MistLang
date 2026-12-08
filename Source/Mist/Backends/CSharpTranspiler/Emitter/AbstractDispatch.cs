@@ -313,7 +313,7 @@ internal static class AbstractDispatch
 
         public static Answering Of(Method member, List<(ConstructedType Closing, Method? Answer)> answers, ConcreteType owner)
         {
-            var declared = Declared(owner).Where(other => other is { Modifiers.IsStatic: false } && other.Name == member.Name && DistinctName(other) is null).ToList();
+            var declared = Declared(owner, member.Name);
 
             return new Answering(member, answers, declared.Count > 0 && answers.Exists(each =>
             {
@@ -324,20 +324,38 @@ internal static class AbstractDispatch
                     spelled = InterfaceSpelling(member);
                 }
 
-                return declared.Exists(other => !ReferenceEquals(other.SourceDeclaration ?? other, each.Answer?.SourceDeclaration ?? each.Answer)
-                    && ValueRouteEmitter.Spelled(other) == spelled);
+                return declared.Exists(other => !ReferenceEquals(other.Method.SourceDeclaration ?? other.Method, each.Answer?.SourceDeclaration ?? each.Answer)
+                    && other.Spelled == spelled);
             }));
         }
 
-        private static IEnumerable<Method> Declared(ConcreteType owner)
+        private static List<(Method Method, string Spelled)> Declared(ConcreteType owner, string name)
         {
-            for(IMistType? type = owner; (type is ConstructedType constructed ? constructed.Definition : type) is ConcreteType each; type = each.BaseType)
+            var declared = new List<(Method, string)>();
+            var bases = new Stack<IDisposable>();
+
+            try
             {
-                foreach(var method in each.MethodsList)
+                for(IMistType? type = owner; (type is ConstructedType constructed ? constructed.Definition : type) is ConcreteType each; type = each.BaseType)
                 {
-                    yield return method;
+                    if(type is ConstructedType reached)
+                    {
+                        bases.Push(TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(reached)));
+                    }
+
+                    declared.AddRange(each.MethodsList.Where(other => other is { Modifiers.IsStatic: false } && other.Name == name && DistinctName(other) is null)
+                        .Select(other => (other, ValueRouteEmitter.Spelled(other))));
                 }
             }
+            finally
+            {
+                while(bases.Count > 0)
+                {
+                    bases.Pop().Dispose();
+                }
+            }
+
+            return declared;
         }
 
         private static string InterfaceSpelling(Method member)

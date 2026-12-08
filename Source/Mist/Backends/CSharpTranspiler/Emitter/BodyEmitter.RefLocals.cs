@@ -21,18 +21,7 @@ internal static partial class BodyEmitter
     {
         var local = declaration.Local;
         var lender = StructLeases.ResumableLender(declaration.Initializer, LifetimeLowering.Active.Tiers);
-        string? reason;
-        if(lender is null)
-        {
-            reason = "its lender must be a directly named, unnarrowed, non-stack-only value local with its own storage, not a lease, ref alias, parameter or other indirect location";
-        }
-        else
-        {
-            reason = !SameLocationType(local.Type, lender.Type)
-                ? "the alias and lender require different storage types"
-                : following is null ? "its remaining scope cannot be replayed" : RefReplayRefusal(following, local);
-        }
-
+        var reason = RefReplayRefusal(lender, local, following);
         if(reason is null)
         {
             LocalNames.BindLocationAlias(local, lender!);
@@ -46,8 +35,23 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static string? RefReplayRefusal(IEnumerable<Statement> following, LocalVariable local)
+    private static string? RefReplayRefusal(LocalVariable? lender, LocalVariable local, IEnumerable<Statement>? following)
     {
+        if(lender is null)
+        {
+            return "its lender must be a directly named, unnarrowed, non-stack-only value local with its own storage, not a lease, ref alias, parameter or other indirect location";
+        }
+
+        if(!SameLocationType(local.Type, lender.Type))
+        {
+            return "the alias and lender require different storage types";
+        }
+
+        if(following is null)
+        {
+            return "its remaining scope cannot be replayed";
+        }
+
         var statements = following.ToList();
         var refusal = ReplayRefusal(statements, local);
         if(refusal is not null)
@@ -121,8 +125,14 @@ internal static partial class BodyEmitter
         var awaits = nodes.OfType<Expression>()
             .Where(expression => CompletesPromoted(expression) || TaskResult.Dropped(expression) is not null)
             .ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
+        var deferred = DeferredAwaits(nodes);
+        if(awaits.Count == 0 && deferred.Count == 0)
+        {
+            return false;
+        }
+
         var graph = FlowGraphBuilder.Build(body);
-        var flow = FlowSolution<RefAwaitState>.Solve(graph, new RefSuspension(awaits, DeferredAwaits(nodes)), RefAwaitState.Before);
+        var flow = FlowSolution<RefAwaitState>.Solve(graph, new RefSuspension(awaits, deferred), RefAwaitState.Before);
         var resumed = false;
         flow.Replay((state, step) => resumed |= state.Awaited && UsesRef(step, local));
         return resumed;

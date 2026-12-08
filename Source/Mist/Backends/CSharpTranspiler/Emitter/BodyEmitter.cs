@@ -1071,8 +1071,7 @@ internal static partial class BodyEmitter
         }
         else
         {
-            writer.Append("await ");
-            EmitDirect(expression, writer, diagnostics);
+            EmitAwait(writer, operand => EmitDirect(expression, operand, diagnostics));
         }
     }
 
@@ -1514,7 +1513,7 @@ internal static partial class BodyEmitter
                 break;
 
             case InterpolatedStringExpression interpolated:
-                writer.Append(InterpolationEmitter.Emit(interpolated, hole => Render(hole, diagnostics)));
+                writer.Append(InterpolationEmitter.Emit(interpolated, hole => RenderHole(hole, diagnostics)));
                 break;
 
             // Outside an argument list a spread stands for the whole value, which is what a
@@ -2046,8 +2045,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        writer.Append("await ");
-        EmitSubExpression(task, PrefixPrecedence, writer, diagnostics);
+        EmitAwait(writer, operand => EmitSubExpression(task, PrefixPrecedence, operand, diagnostics));
     }
 
     private static string PresentName(InvocationExpression drop)

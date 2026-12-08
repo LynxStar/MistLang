@@ -293,6 +293,27 @@ public sealed class AsyncMemberMeetingTests
         }
     }
 
+    [Fact]
+    public void AnAwaitOnAComputedReceiverInAHoleBindsItsTaskOnce()
+    {
+        var reader = new Method("Read", f.Int32, [], default)
+        {
+            DeclaringType = meter,
+            Body = HandBuiltModel.Block(Return(f.Call(f.Risky))),
+        };
+        meter.MethodsList.Add(reader);
+        var node = HandBuiltModel.Node();
+        var optional = f.Model.Interner.GetOrCreateUnionType([meter, f.Void]);
+        var receiver = new CoalesceExpression(node, Ref(f.Local("maybe", optional)), Ref(f.Local("m", meter)), meter);
+        var call = new InvocationExpression(node, new MemberAccessExpression(node, receiver, "Read", f.Int32), [], f.Int32, reader, []);
+        var text = new InterpolatedStringExpression(node, [new InterpolatedStringHole(call)], f.Model.Type("String"));
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+
+        BodyEmitter.EmitExpression(text, writer, diagnostics);
+
+        Assert.Matches(@"\(maybe \?\? m\)\.Read\(\) switch \{ var (\w+) => await \1 \}", Result());
+    }
+
     private Indexer MixedIndexer()
     {
         var item = new Indexer(f.Int32, [new Parameter("index", f.Int32)], default)

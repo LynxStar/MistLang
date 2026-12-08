@@ -1627,7 +1627,9 @@ internal static partial class BodyEmitter
                     ?? ReceiverSpelling.Qualifier(propertyRef.Property.DeclaringType, propertyRef.Property.Modifiers.IsStatic) + IdentifierSpelling.Of(propertyRef.Property.Name));
                 break;
             case BackingFieldReferenceExpression backing:
-                writer.Append(ReceiverSpelling.Qualifier(backing.Property.DeclaringType, backing.Property.Modifiers.IsStatic) + (BackingStorage.DeclaredField(backing.Property) ?? "field"));
+                writer.Append(BackingStorage.DeclaredField(backing.Property) is { } storage
+                    ? ReceiverSpelling.Qualifier(backing.Property.DeclaringType, backing.Property.Modifiers.IsStatic) + storage
+                    : "field");
                 break;
 
             case NewExpression newExpression:

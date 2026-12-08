@@ -136,8 +136,38 @@ public sealed class AsyncStructReceiverTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
+    public void ADefaultCreatesAValueWhileAnIdentityCastOfALocalPreservesStorage()
+    {
+        var node = HandBuiltModel.Node();
+        var type = HandBuiltModel.Struct("Meter");
+        var local = Ref(new LocalVariable("m", type));
+
+        Assert.True(BodyEmitter.CanBoxReceiver(new DefaultExpression(node, type)));
+        Assert.False(BodyEmitter.CanBoxReceiver(new CastExpression(node, local, type, [], type)));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACoalescedReceiverCanUseATemporaryOnlyWhenBothSourcesAreValues(bool storedFallback)
+    {
+        var node = HandBuiltModel.Node();
+        var type = HandBuiltModel.Struct("Meter");
+        var optional = new UnionType([type, new HandBuiltModel().Type("Void")]);
+        Expression fallback = storedFallback ? Ref(new LocalVariable("m", type)) : new DefaultExpression(node, type);
+        var choice = new CoalesceExpression(node, new DefaultExpression(node, optional), fallback, type);
+
+        Assert.Equal(!storedFallback, BodyEmitter.CanBoxReceiver(choice));
+    }
+
+    [Theory]
     [Trait("Tier", "2")]
-    public void AByValueFactorySuppliesTheInitialValueOfATemporaryCell()
+    [InlineData("factory", "Sink.Make()")]
+    [InlineData("default", "Meter.__CreateDefault()")]
+    [InlineData("conversion", "((Meter)(5))")]
+    public void AValueReceiverInitializesATemporaryCell(string form, string initialValue)
     {
         var f = new LifetimeFragments();
         var type = Meter(f);
@@ -151,10 +181,18 @@ public sealed class AsyncStructReceiverTests
         var diagnostics = new DiagnosticBag();
         using var lifetimes = LifetimeLowering.Enter(LifetimePlan.Empty);
 
-        BodyEmitter.EmitBlock(HandBuiltModel.Block(Run(CallOn(f.Call(factory), method))), writer, diagnostics);
+        var node = HandBuiltModel.Node();
+        var conversion = HandBuiltModel.Conversion(type, f.Int32, type, isImplicit: false);
+        Expression receiver = form switch
+        {
+            "default" => new DefaultExpression(node, type),
+            "conversion" => new CastExpression(node, HandBuiltModel.Literal(f.Int32, 5L), type, [new ConversionFunction(conversion, f.Int32, type)], type),
+            _ => f.Call(factory),
+        };
+        BodyEmitter.EmitBlock(HandBuiltModel.Block(Run(CallOn(receiver, method))), writer, diagnostics);
 
         Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.Contains("StrongBox<Meter>(Sink.Make())", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains($"StrongBox<Meter>({initialValue})", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]

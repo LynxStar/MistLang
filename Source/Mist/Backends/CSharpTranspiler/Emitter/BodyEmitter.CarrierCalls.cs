@@ -76,7 +76,7 @@ internal static partial class BodyEmitter
         var name = CollidingName(method, type) ?? method.Name;
         writer.Append($"{TypeNameEmitter.Emit(type)}.{CalleeName(name, typeArguments, method.TypeParametersList)}{EmitTypeArguments(typeArguments, method.TypeParametersList)}(");
         receiver ??= new ThisExpression(call.Node, type);
-        if(IsValueReceiver(receiver) && DropInsertion.ExitAction(type) is null && LifetimeLowering.LentAt(receiver) is null && !RefStructs.Is(type))
+        if(CanBoxReceiver(receiver))
         {
             writer.Append($"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(type))}(");
             EmitExpression(receiver, writer, diagnostics);
@@ -103,13 +103,26 @@ internal static partial class BodyEmitter
         writer.Append(")");
     }
 
-    private static bool IsValueReceiver(Expression receiver)
+    internal static bool CanBoxReceiver(Expression receiver)
     {
-        return receiver is NewExpression or InvocationExpression { Signature.Modifiers.IsRef: false }
-            or InvocationExpression { Signature: null, Receiver.Type: IFunctionType }
-            or PropertyReferenceExpression { Property.Modifiers.IsRef: false }
-            or MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: false } }
-            or IndexExpression { Indexer.Modifiers.IsRef: false };
+        var independent = receiver switch
+        {
+            DefaultExpression or NewExpression
+                or BinaryExpression { Operator.Modifiers.IsRef: false }
+                or UnaryExpression { Operator.Modifiers.IsRef: false }
+                or CastExpression { Operator.Modifiers.IsRef: false }
+                or ImplicitConversionExpression { Operator.Modifiers.IsRef: false }
+                or InvocationExpression { Signature.Modifiers.IsRef: false }
+                or InvocationExpression { Signature: null, Receiver.Type: IFunctionType }
+                or PropertyReferenceExpression { Property.Modifiers.IsRef: false }
+                or MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: false } }
+                or ExtensionPropertyAccessExpression { Property.Modifiers.IsRef: false }
+                or IndexExpression { Indexer.Modifiers.IsRef: false } => true,
+            SwitchExpression selection => selection.Arms.Count > 0 && selection.Arms.All(arm => CanBoxReceiver(arm.Result)),
+            CoalesceExpression choice => CanBoxReceiver(choice.Left) && CanBoxReceiver(choice.Right),
+            _ => SameValueConversion(receiver) is { } inner && CanBoxReceiver(inner),
+        };
+        return independent && !RefStructs.Is(receiver.Type) && LifetimeLowering.LentAt(receiver) is null && DropInsertion.ExitAction(receiver.Type) is null;
     }
 
     private static bool IsBlockSibling(InvocationExpression call)

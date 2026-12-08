@@ -121,8 +121,11 @@ internal sealed class AsyncLentLocations
         return local.Parameter is { } parameter ? borrowed.Contains(parameter) : lenders.Contains(local);
     }
 
-    public static void EmitArgument(Expression argument, Method method, IMistType? target, CSharpWriter writer, DiagnosticBag diagnostics)
+    public static void EmitArgument(Expression argument, Method method, Parameter parameter, IMistType? target, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        var asynchronous = AsyncBody(method)!;
+        var constructor = asynchronous is Constructor;
+        string reason;
         if(Lender(argument) is { } local && LocalNames.HasCell(local))
         {
             if(target is null || BodyEmitter.SameLocationType(local.Type, target))
@@ -131,23 +134,55 @@ internal sealed class AsyncLentLocations
                 return;
             }
 
-            Refuse(method, argument.Node, "the lender and parameter require different storage types", diagnostics);
+            reason = "the lender and parameter require different storage types";
         }
         else
         {
-            Refuse(method, argument.Node, "the argument must name an owning local or an async borrowed parameter", diagnostics);
+            reason = MissingCellReason(argument);
+        }
+
+        var slot = method.ParametersList.IndexOf(parameter);
+        var declared = slot < 0 ? parameter : asynchronous.ParametersList[slot];
+        // The declaration owns the stack-only refusal; a closed call signature alone cannot prove it was refused there.
+        if(constructor || !LendingConvention.ByLocation(declared) || !RefusesCellType(declared))
+        {
+            Refuse(method, argument.Node, constructor ? "the constructor awaits and a C# constructor cannot be async" : reason, diagnostics);
         }
 
         writer.Append("default!");
     }
 
+    private static string MissingCellReason(Expression argument)
+    {
+        var reference = NamedLocal(argument);
+        if(reference is { IsNarrowed: true })
+        {
+            return "the local reference is narrowed and cannot supply its original storage";
+        }
+
+        return reference?.Local switch
+        {
+            { Parameter: not null } => "the parameter is not an async borrowed parameter passed by location",
+            { IsRef: true } => "the local is a lease or ref alias, not its own storage",
+            { } local when LocalTiers.Current.IsLoan(local) => "the local is a lease or ref alias, not its own storage",
+            { } local when RefStructs.Is(local.Type) => "the local's type is restricted to the stack",
+            not null => "the local is introduced outside a standalone local declaration, for example by deconstruction or a pattern",
+            _ => "the argument must name an owning local or an async borrowed parameter",
+        };
+    }
+
     private static LocalVariable? Lender(Expression argument)
+    {
+        return NamedLocal(argument) is { IsNarrowed: false } reference ? reference.Local : null;
+    }
+
+    private static LocalReferenceExpression? NamedLocal(Expression argument)
     {
         return argument switch
         {
-            LocalReferenceExpression { IsNarrowed: false } local => local.Local,
-            CloneExpression clone when CloneDemand.IsSkipped(clone) => Lender(clone.Source),
-            _ when BodyEmitter.SameValueConversion(argument) is { } inner => Lender(inner),
+            LocalReferenceExpression reference => reference,
+            CloneExpression clone when CloneDemand.IsSkipped(clone) => NamedLocal(clone.Source),
+            _ when BodyEmitter.SameValueConversion(argument) is { } inner => NamedLocal(inner),
             _ => null,
         };
     }
@@ -159,10 +194,15 @@ internal sealed class AsyncLentLocations
 
     public static void CheckCellType(Method method, Parameter parameter, DiagnosticBag diagnostics)
     {
-        if(RefStructs.Is(TypeNameEmitter.Closed(parameter.Type)))
+        if(RefusesCellType(parameter))
         {
             Refuse(method, parameter.DeclarationNode ?? method.DeclarationNode ?? method.Body!.Node, "the struct is restricted to the stack", diagnostics);
         }
+    }
+
+    private static bool RefusesCellType(Parameter parameter)
+    {
+        return RefStructs.Is(TypeNameEmitter.Closed(parameter.Type));
     }
 
     private static void Refuse(Method method, SyntaxNode at, string reason, DiagnosticBag diagnostics)

@@ -1,7 +1,9 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -71,8 +73,45 @@ public sealed partial class StructLeaseEmissionTests
         var refusal = Assert.Single(diagnostics);
         Assert.Equal("MIST0581", refusal.Number.Value);
         Assert.Equal(DiagnosticCategory.Bck, refusal.Descriptor.Category);
-        Assert.Contains("its lender is not a directly named value local", refusal.Message, StringComparison.Ordinal);
+        Assert.Equal(new EnumValue(LenderReason), refusal.Arguments[1]);
         Assert.Equal(3, Assert.IsType<SourceRange>(refusal.Location).Offset);
+    }
+
+    private const string LenderReason = "its lender must be a directly named, unnarrowed, non-stack-only value local with its own storage, not a lease, ref alias, parameter or other indirect location";
+
+    [Theory]
+    [InlineData("lease")]
+    [InlineData("ref alias")]
+    [InlineData("parameter")]
+    [InlineData("field")]
+    [InlineData("element")]
+    public void AResumedLeaseRequiresStorageBelongingToItsLender(string kind)
+    {
+        var structure = Affine();
+        var lease = Binding(structure);
+        var box = HandBuiltModel.Class("Box");
+        var receiver = Ref(new LocalVariable("box", box));
+        var field = new Field("Kept", structure, default, Public) { DeclaringType = box };
+        var integer = model.Type("Int32");
+        Expression source = kind switch
+        {
+            "lease" => Ref(new LocalVariable("first", structure) { Ownership = OwnershipKind.Borrowed }),
+            "ref alias" => Ref(new LocalVariable("alias", structure) { IsRef = true }),
+            "parameter" => Ref(new LocalVariable("g", structure) { Parameter = new Parameter("g", structure) }),
+            "field" => Access(receiver, field),
+            "element" => new IndexExpression(HandBuiltModel.Node(), receiver, HandBuiltModel.Literal(integer, 0L), structure)
+            {
+                Indexer = new Indexer(structure, [new Parameter("i", integer)], Public with { IsRef = true }) { DeclaringType = box },
+                ParameterType = integer,
+            },
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(lease, source), EmitAwait(), Return(Access(Ref(lease), IntegerField(structure))));
+        var tiers = Tiers(lease, Holder.Borrowed);
+        using var lifetimes = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()) { Tiers = tiers });
+        var (_, diagnostics) = Emit(body, tiers);
+
+        AssertLeaseReason(diagnostics, LenderReason);
     }
 
     [Fact]
@@ -102,7 +141,15 @@ public sealed partial class StructLeaseEmissionTests
 
         var (code, diagnostics) = Emit(HandBuiltModel.Block(loop), Tiers(lease, Holder.Borrowed));
 
-        Assert.Equal(awaits ? ["MIST0581"] : [], diagnostics.Select(diagnostic => diagnostic.Number.Value));
+        if(awaits)
+        {
+            AssertLeaseReason(diagnostics, "it is used in a loop that awaits");
+        }
+        else
+        {
+            Assert.Empty(diagnostics);
+        }
+
         Assert.Equal(!awaits, code.Contains("ref Chit lease = ref lender;", StringComparison.Ordinal));
     }
 
@@ -180,7 +227,17 @@ public sealed partial class StructLeaseEmissionTests
 
         var (code, diagnostics) = Emit(body, Tiers(lease, Holder.Borrowed));
 
-        Assert.Equal(expected == "refused" ? ["MIST0581"] : [], diagnostics.Select(diagnostic => diagnostic.Number.Value));
+        if(expected == "refused")
+        {
+            AssertLeaseReason(diagnostics, shape.StartsWith("loop", StringComparison.Ordinal)
+                ? "it is used in a loop that awaits"
+                : "it is used inside a nested callable or async lift");
+        }
+        else
+        {
+            Assert.Empty(diagnostics);
+        }
+
         Assert.Equal(expected == "ref", code.Contains("ref Chit lease = ref lender;", StringComparison.Ordinal));
         if(expected == "alias")
         {
@@ -203,7 +260,7 @@ public sealed partial class StructLeaseEmissionTests
 
         var (code, diagnostics) = Emit(HandBuiltModel.Block(loop), Tiers(lease, Holder.Borrowed));
 
-        Assert.Equal(["MIST0581"], diagnostics.Select(diagnostic => diagnostic.Number.Value));
+        AssertLeaseReason(diagnostics, "it is used in a loop that awaits");
         Assert.DoesNotContain("ref Chit lease = ref lender;", code, StringComparison.Ordinal);
     }
 
@@ -246,6 +303,29 @@ public sealed partial class StructLeaseEmissionTests
         using var promotion = AsyncPromotion.Enter(model.Model);
         var (_, diagnostics) = Emit(body, Tiers(lease, Holder.Borrowed));
 
-        Assert.Equal("MIST0581", Assert.Single(diagnostics).Number.Value);
+        AssertLeaseReason(diagnostics, "it is used in the same expression as an await");
+    }
+
+    [Fact]
+    public void ALocalFunctionUsingAResumedLeaseReportsTheNestedCallable()
+    {
+        var structure = Affine();
+        var lease = Binding(structure);
+        var field = IntegerField(structure);
+        var lender = new LocalVariable("lender", structure);
+        var nested = new Method("Read", field.Type, [], default) { Body = HandBuiltModel.Block(Return(Access(Ref(lease), field))) };
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(lease, Ref(lender)), EmitAwait(), new LocalFunctionStatement(nested, []));
+        var tiers = Tiers(lease, Holder.Borrowed);
+        using var lifetimes = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()) { Tiers = tiers });
+        var (_, diagnostics) = Emit(body, tiers);
+
+        AssertLeaseReason(diagnostics, "it is used inside a nested callable or async lift");
+    }
+
+    private static void AssertLeaseReason(IReadOnlyList<Diagnostic> diagnostics, string reason)
+    {
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal(BackendDiagnostics.LentLocationInAsync.Number, diagnostic.Number);
+        Assert.Equal(new EnumValue(reason), diagnostic.Arguments[1]);
     }
 }

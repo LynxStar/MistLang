@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -62,6 +63,30 @@ public sealed class StructReceiverDeclarationEmissionTests
         ExtensionBlockEmitter.Emit(block, new CSharpWriter(), diagnostics, ref any);
 
         Assert.Equal(BackendDiagnostics.AsyncLenderUnavailable.Number, Assert.Single(diagnostics.ToImmutableArray()).Number);
+    }
+
+    [Fact]
+    public void AnAsyncLocalFunctionCannotCarryItsStructReceiver()
+    {
+        var type = HandBuiltModel.OwnedStruct("Gauge");
+        var integer = new HandBuiltModel().Type("Int32");
+        var field = OwnedSlotFragments.Hold(type, "N", integer);
+        var access = OwnedSlotFragments.Access(new ThisExpression(HandBuiltModel.Node(), type), field);
+        var step = new Method("Step", integer, [], new MemberModifiers { IsAsync = true })
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(access, integer)),
+        };
+        var body = HandBuiltModel.Block(new LocalFunctionStatement(step, []));
+        var method = new Method("Run", integer, [], default) { DeclaringType = type, Body = body };
+        var diagnostics = new DiagnosticBag();
+        using var signatures = StructReceivers.Enter(For(step, ThisTier.Borrowed));
+        using var lifetimes = LifetimeLowering.Enter(LifetimePlan.Empty);
+
+        BodyEmitter.EmitMethodBody(method, body, new CSharpWriter(), diagnostics, owner: type);
+
+        var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal(BackendDiagnostics.AsyncLenderUnavailable.Number, diagnostic.Number);
+        Assert.Equal(new EnumValue("its implicit struct receiver is passed by reference"), diagnostic.Arguments[1]);
     }
 
     [Theory]

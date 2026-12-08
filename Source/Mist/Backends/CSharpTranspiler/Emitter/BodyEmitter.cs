@@ -610,7 +610,7 @@ internal static partial class BodyEmitter
     {
         if(parameter is not null && AsyncLentLocations.TakesCell(callee, parameter))
         {
-            AsyncLentLocations.EmitArgument(argument, callee!, closedTarget, writer, diagnostics);
+            AsyncLentLocations.EmitArgument(argument, callee!, parameter, closedTarget, writer, diagnostics);
             return;
         }
 

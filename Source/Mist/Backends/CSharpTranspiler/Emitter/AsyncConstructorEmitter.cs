@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -101,9 +102,14 @@ internal static class AsyncConstructorEmitter
             return "an externally callable library constructor";
         }
 
-        if(owner is StructType { IsRef: true } || constructor.ParametersList.Exists(parameter => parameter.Modifier.IsRef || RefStructs.Is(parameter.Type)))
+        if(owner is StructType { IsRef: true } || constructor.ParametersList.Exists(parameter => RefStructs.Is(parameter.Type)))
         {
             return "a constructor with stack-bound storage";
+        }
+
+        if(constructor.ParametersList.Exists(parameter => parameter.Modifier.IsRef && parameter.Modifier.Direction is not (ByRefDirection.Ref or ByRefDirection.In)))
+        {
+            return "a constructor parameter with an unsupported passing direction for stack-bound storage";
         }
 
         if(readonlyConstruction is null && (owner.IsReadonly || owner.FieldsList.Exists(field => !field.Modifiers.IsStatic && field.Modifiers.IsReadonly)
@@ -118,7 +124,7 @@ internal static class AsyncConstructorEmitter
         }
 
         if(asyncChain && (constructor.ChainArgumentsList.Any(argument => argument is not LocalReferenceExpression and not LiteralExpression)
-            || constructor.ParametersList.Exists(LendingConvention.ByLocation) || AsyncConstruction.Chained(constructor)!.ParametersList.Exists(LendingConvention.ByLocation)))
+            || constructor.ParametersList.Exists(LendingConvention.PassesLocation) || AsyncConstruction.Chained(constructor)!.ParametersList.Exists(LendingConvention.PassesLocation)))
         {
             return "a constructor chain with effects or borrowed locations in its arguments";
         }

@@ -21,23 +21,13 @@ internal sealed class AsyncLentLocations
 
     public static Method? AsyncBody(Method? method)
     {
-        var declaration = method;
-        while(declaration?.SourceDeclaration is { } source)
-        {
-            declaration = source;
-        }
-
+        var declaration = method is null ? null : AsyncPromotion.Declaration(method);
         return declaration?.Body is not null && AsyncPromotion.EmitsAsync(declaration) ? declaration : null;
     }
 
     public static bool TakesCell(Method? method, Parameter parameter)
     {
-        return AsyncBody(method) is { } declaration && ByLocation(declaration, parameter);
-    }
-
-    private static bool ByLocation(Method method, Parameter parameter)
-    {
-        return method is Constructor or Operator or CastOperator ? LendingConvention.ByLocation(parameter) : LendingConvention.PassesLocation(parameter);
+        return AsyncBody(method) is not null && LendingConvention.PassesLocation(parameter);
     }
 
     public static bool NeedsLocationArgument(Method method)
@@ -71,7 +61,7 @@ internal sealed class AsyncLentLocations
     {
         for(var i = 0; asynchronous is not null && i < asynchronous.ParametersList.Count; i++)
         {
-            if(ByLocation(asynchronous, asynchronous.ParametersList[i]))
+            if(LendingConvention.PassesLocation(asynchronous.ParametersList[i]))
             {
                 yield return i;
             }
@@ -114,7 +104,7 @@ internal sealed class AsyncLentLocations
     {
         if(AsyncBody(method) is { } declaration)
         {
-            incoming.UnionWith(declaration.ParametersList.Where(parameter => ByLocation(declaration, parameter)));
+            incoming.UnionWith(declaration.ParametersList.Where(LendingConvention.PassesLocation));
         }
     }
 
@@ -135,7 +125,7 @@ internal sealed class AsyncLentLocations
         for(var i = 0; i < arguments.Count; i++)
         {
             var index = ValuePack.SlotOf(parameters, arguments.Count, i);
-            if(index < parameters.Count && ByLocation(method, parameters[index]) && Lender(arguments[i]) is { Parameter: null } local)
+            if(index < parameters.Count && LendingConvention.PassesLocation(parameters[index]) && Lender(arguments[i]) is { Parameter: null } local)
             {
                 _ = lenders.Add(local);
             }
@@ -168,7 +158,7 @@ internal sealed class AsyncLentLocations
 
         var slot = method.ParametersList.IndexOf(parameter);
         var declared = slot < 0 ? parameter : asynchronous.ParametersList[slot];
-        if(!ByLocation(asynchronous, declared) || !RefusesCellType(declared))
+        if(!LendingConvention.PassesLocation(declared) || !RefusesCellType(declared))
         {
             Refuse(method, argument.Node, reason, diagnostics);
         }

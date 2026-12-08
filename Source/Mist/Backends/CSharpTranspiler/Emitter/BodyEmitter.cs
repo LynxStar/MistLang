@@ -864,7 +864,6 @@ internal static partial class BodyEmitter
         var located = AsyncStructReceiver.NeedsCell(loop.GetEnumerator) ? loop.GetEnumerator : loop.MoveNext;
         if(AsyncStructReceiver.NeedsCell(located))
         {
-            EmissionDiagnostics.MarkRefusedCall(located!);
             AsyncLentLocations.Refuse(located!, loop.Collection.Node, "foreach cannot supply a storage cell to its implicit member call", diagnostics);
             return;
         }

@@ -39,13 +39,6 @@ internal sealed class AsyncLentLocations
     {
         var contract = AsyncBody(slot);
         var implementation = AsyncBody(answer);
-        if(AsyncStructReceiver.NeedsCell(implementation))
-        {
-            EmissionDiagnostics.RefuseSlot(answer, answer.DeclarationNode ?? implementation!.Body!.Node,
-                $"abstract member '{slot.Name}' cannot pass its struct receiver in a storage cell", diagnostics);
-            return true;
-        }
-
         if((contract is null && implementation is null) || CellPositions(contract).SequenceEqual(CellPositions(implementation)))
         {
             return false;

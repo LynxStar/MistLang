@@ -33,7 +33,7 @@ internal static class AsyncSlotBridgeEmitter
                     && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner: null))?.Method;
 
                 if(source is null || AsyncLentLocations.RefusesSlot(slot, source, diagnostics)
-                    || slot.Modifiers.IsAsync || !AsyncPromotion.IsPromoted(source)
+                    || (!AsyncStructReceiver.NeedsCell(source) && (slot.Modifiers.IsAsync || !AsyncPromotion.IsPromoted(source)))
                     || SlotLift.Erased(slot.ReturnType) is not null || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null)
                 {
                     continue;
@@ -55,6 +55,12 @@ internal static class AsyncSlotBridgeEmitter
                 var arguments = MethodEmitter.ForwardingArguments(slot, source, SlotSignatures.Closing(slot, source, substitution));
 
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
+                if(AsyncStructReceiver.NeedsCell(source))
+                {
+                    AsyncSlotDispatch.EmitBridge(signature, writer);
+                    continue;
+                }
+
                 writer.WriteLine($"{signature} => this.{IdentifierSpelling.Of(source.Name)}{typeParameters}({arguments}).GetAwaiter().GetResult();");
             }
         }

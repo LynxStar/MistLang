@@ -257,6 +257,42 @@ public sealed class AsyncMemberMeetingTests
         Assert.DoesNotContain("ref int r", code);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlyDispatchThroughTheAbstractSlotNeedsItsReceiverBridge(bool dispatch)
+    {
+        var contract = new AbstractType("IBump", "", meter.Scope, null, null);
+        var slot = new Method("Bump", f.Void, [], default) { DeclaringType = contract };
+        contract.MethodsList.Add(slot);
+        meter.BaseAbstractTypes.Add(contract);
+        var implementation = new Method("Bump", f.Void, [], default)
+        {
+            DeclaringType = meter,
+            Body = HandBuiltModel.Block(Run(Store(count, f.Call(f.Risky)))),
+        };
+        meter.MethodsList.Add(implementation);
+        var node = HandBuiltModel.Node(37);
+        var target = dispatch ? slot : implementation;
+        var receiver = Ref(f.Local("receiver", target.DeclaringType));
+        var call = new InvocationExpression(node, new MemberAccessExpression(node, receiver, "Bump", f.Void), [], f.Void, target, []);
+        f.Sink.MethodsList.Add(f.Function("Use", HandBuiltModel.Block(Run(call))));
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+
+        Assert.Equal(dispatch, AsyncSlotDispatch.Refused(f.Model.Model, diagnostics));
+
+        if(dispatch)
+        {
+            var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
+            Assert.Equal(BackendDiagnostics.AsyncLenderUnavailable.Number, diagnostic.Number);
+            Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+        }
+        else
+        {
+            Assert.Empty(diagnostics.ToImmutableArray());
+        }
+    }
+
     private Indexer MixedIndexer()
     {
         var item = new Indexer(f.Int32, [new Parameter("index", f.Int32)], default)

@@ -721,6 +721,36 @@ public sealed class ValueRouteEmissionTests
     }
 
     [Fact]
+    public void AGenericDefaultReadingTheSlotTakesItAsAHiddenParameterAndEveryForwardNamesItsTypeArguments()
+    {
+        var (sized, n) = Sized();
+        var pick = new Method("Pick", slots.Int, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = sized,
+            Scope = sized.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(new TypeReferenceExpression(HandBuiltModel.Node(), n), slots.Int)),
+        };
+        pick.TypeParametersList.Add(new TypeParameter("T", 0, sized.Scope, null) { DeclaringMethod = pick });
+        sized.MethodsList.Add(pick);
+        var both = HandBuiltModel.Class("Both");
+        both.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        both.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(1)));
+        both.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(2)));
+
+        using var routes = SlotRoutes.Enter([n]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+        var abstractLines = TypeBody(sized);
+
+        Assert.Contains("int Pick<T>(int __N)", abstractLines);
+        Assert.Contains($"return Pick{Mark}Default<T>(__N);", abstractLines);
+        Assert.Contains($"sealed int Pick{Mark}Default<T>(int __N)", abstractLines);
+        Assert.Contains("return __N;", abstractLines);
+        Assert.Contains("int Probe.ISized.Pick<T>(int __N)", TypeBody(both));
+        Assert.Contains($"return ((Probe.ISized)this).Pick{Mark}Default<T>(__N);", TypeBody(both));
+        Assert.Equal("one.Pick<int>(1)", Emit(Through(HandBuiltRefinements.Local(slots.Closed(sized, slots.Literal(1)), "one"), pick, [slots.Int], [], [])));
+    }
+
+    [Fact]
     public void ADefaultCalledOnAClassWhereAnotherAbstractDefaultsTheSameSignatureIsRefusedOnlyWhereTheSlotIsHeldByValue()
     {
         var (sized, n, _) = SizedOverBase();

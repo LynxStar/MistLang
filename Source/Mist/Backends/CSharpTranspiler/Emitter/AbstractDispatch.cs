@@ -39,7 +39,7 @@ internal static class AbstractDispatch
     {
         var declared = method?.SourceDeclaration ?? method;
 
-        return declared is { Modifiers.IsStatic: false, TypeParametersList.Count: 0, DeclaringType: AbstractType definition }
+        return declared is { Modifiers.IsStatic: false, DeclaringType: AbstractType definition }
             && AbstractClosingEmitter.Slots(definition).Count > 0;
     }
 
@@ -291,13 +291,13 @@ internal static class AbstractDispatch
 
                 using(writer.Block())
                 {
-                    writer.WriteLine($"{returning}this.{RouteName(member, spelled)}({DefaultArguments(member)});");
+                    writer.WriteLine($"{returning}this.{RouteName(member, spelled)}{MethodEmitter.ForwardingTypeArguments(member)}({DefaultArguments(member)});");
                 }
 
                 writer.WriteBlankLine();
             }
 
-            writer.WriteLine($"private {route}");
+            TypeEmitter.WriteHeader($"private {route}", MethodEmitter.ConstraintLines(member), writer);
         }
         else
         {
@@ -309,10 +309,10 @@ internal static class AbstractDispatch
             for(var i = 0; i < groups.Count; i++)
             {
                 var call = groups[i].Key is Method answer && !Defaults(member, answer)
-                    ? $"{returning}this.{DistinctName(answer) ?? IdentifierSpelling.Of(answer.Name)}({MethodEmitter.ForwardingArguments(member, answer)})"
+                    ? $"{returning}this.{DistinctName(answer) ?? IdentifierSpelling.Of(answer.Name)}{MethodEmitter.ForwardingTypeArguments(member, answer)}({MethodEmitter.ForwardingArguments(member, answer)})"
                         + $"{(AsyncPromotion.IsPromoted(answer) ? ".GetAwaiter().GetResult()" : "")};"
                     : member.Body is not null
-                        ? $"{returning}{copy}({DefaultArguments(member)});"
+                        ? $"{returning}{copy}{MethodEmitter.ForwardingTypeArguments(member)}({DefaultArguments(member)});"
                         : Fallback(member, returning, diagnostics);
 
                 if(i == groups.Count - 1)
@@ -358,7 +358,7 @@ internal static class AbstractDispatch
         using(TypeNameEmitter.Substituting(types))
         {
             var signature = MethodEmitter.EmitSignature(member, diagnostics, CopyName(member, routes.Spelled));
-            writer.WriteLine($"private {(member.Modifiers.IsAsync ? "async " : "")}{signature}");
+            TypeEmitter.WriteHeader($"private {(member.Modifiers.IsAsync ? "async " : "")}{signature}", MethodEmitter.ConstraintLines(member), writer);
 
             using(writer.Block())
             using(Routing(routes))

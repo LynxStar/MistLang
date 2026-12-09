@@ -613,7 +613,7 @@ internal static class TypeEmitter
             WriteHeader($"{hiding}{signature}", constraints, writer);
             using(writer.Block())
             {
-                writer.WriteLine($"{AbstractDispatch.Returning(signature)}{AbstractDispatch.DefaultName(method)}({AbstractDispatch.DefaultArguments(method)});");
+                writer.WriteLine($"{AbstractDispatch.Returning(signature)}{AbstractDispatch.DefaultName(method)}{MethodEmitter.ForwardingTypeArguments(method)}({AbstractDispatch.DefaultArguments(method)});");
             }
 
             writer.WriteBlankLine();
@@ -628,7 +628,7 @@ internal static class TypeEmitter
         }
     }
 
-    private static void WriteHeader(string header, List<string> constraints, CSharpWriter writer)
+    internal static void WriteHeader(string header, List<string> constraints, CSharpWriter writer)
     {
         writer.WriteLine(header);
         writer.Indent();

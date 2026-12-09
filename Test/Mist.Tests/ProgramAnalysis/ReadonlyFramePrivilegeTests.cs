@@ -207,6 +207,20 @@ public sealed class ReadonlyFramePrivilegeTests
         Assert.Equal([expected], Reported(body, member));
     }
 
+    [Theory]
+    [InlineData("setter", null)]
+    [InlineData("getter", "MIST0251@38: Cannot assign to field 'field' within readonly member 'Level'.")]
+    public void AnExpressionBodiedSetterOfAReadonlyPropertyMayWriteItsBackingField(string accessor, string? expected)
+    {
+        var getter = new PropertyAccessor();
+        var setter = new PropertyAccessor();
+        var level = new Property("Level", integer, new MemberModifiers { IsReadonly = true }) { Getter = getter, Setter = setter, DeclaringType = box };
+        getter.ExpressionBody = Write(new BackingFieldReferenceExpression(HandBuiltModel.Node(37), level));
+        setter.ExpressionBody = Write(new BackingFieldReferenceExpression(HandBuiltModel.Node(37), level));
+
+        Assert.Equal(Expect(expected), Reported(accessor == "setter" ? setter.ExpressionBody : getter.ExpressionBody, level));
+    }
+
     private Constructor Construct(LocalReferenceExpression other, params Statement[] statements)
     {
         var constructor = new Constructor(box.Name, box, [other.Local.Parameter!], new MemberModifiers { IsReadonly = true })

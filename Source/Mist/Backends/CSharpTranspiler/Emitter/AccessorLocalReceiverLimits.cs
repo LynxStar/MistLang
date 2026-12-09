@@ -20,9 +20,9 @@ internal static class AccessorLocalReceiverLimits
                 LocalFunctionStatement local when AsyncPromotion.TakesReceiver(local.Function, owner) && AsyncPromotion.EmitsAsync(local.Function)
                     => (local.Function.DeclarationNode ?? local.Body.Node, "an asynchronous local function cannot take a receiver by reference"),
                 InvocationExpression { Method: { } method } invocation when context.Deferred && AsyncPromotion.TakesReceiver(method, owner)
-                    => (invocation.Node, "a lambda or async block cannot capture the receiver by reference"),
+                    => (invocation.Node, "a lambda, async block or async lift cannot capture the receiver by reference"),
                 Expression expression when context.InLocal && context.Deferred && ReachesReceiver(expression)
-                    => (expression.Node, "a lambda or async block cannot capture the receiver by reference"),
+                    => (expression.Node, "a lambda, async block or async lift cannot capture the receiver by reference"),
                 _ => (null, ""),
             };
 
@@ -47,7 +47,7 @@ internal static class AccessorLocalReceiverLimits
         return node switch
         {
             LocalFunctionStatement => context with { InLocal = true },
-            LambdaExpression or AsyncBlockExpression => context with { Deferred = true },
+            LambdaExpression or AsyncBlockExpression or AsyncExpression { IsLift: true } => context with { Deferred = true },
             _ => context,
         };
     }

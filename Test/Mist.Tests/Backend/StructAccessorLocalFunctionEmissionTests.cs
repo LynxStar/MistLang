@@ -160,7 +160,7 @@ public sealed class StructAccessorLocalFunctionEmissionTests
 
     [Theory]
     [InlineData(false, "a delegate cannot hold the receiver by reference")]
-    [InlineData(true, "a lambda or async block cannot capture the receiver by reference")]
+    [InlineData(true, "a lambda, async block or async lift cannot capture the receiver by reference")]
     public void ADeferredUseOfTheReceiverReportsOnceAtTheUse(bool lambda, string reason)
     {
         var owner = HandBuiltModel.Struct("Gauge");
@@ -243,6 +243,76 @@ public sealed class StructAccessorLocalFunctionEmissionTests
             Assert.Contains("return Peek();", text);
             Assert.DoesNotContain("@this", text);
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReturnedAsyncLiftRefusesOnlyReceiverDependentLocalCalls(bool usesReceiver)
+    {
+        var owner = HandBuiltModel.Struct("Gauge");
+        var result = usesReceiver ? (Expression)FieldOf(owner) : HandBuiltModel.Literal(Integer, 6);
+        var read = Local("Peek", Integer, CloneFragments.Return(result));
+        var task = TaskOfInteger();
+        var call = CloneFragments.Call(read, null, 23);
+        var lift = new AsyncExpression(HandBuiltModel.Node(), call, task, isLift: true);
+        var property = new Property("Value", task, CloneFragments.Public)
+        {
+            DeclaringType = owner,
+            Getter = new PropertyAccessor
+            {
+                Body = HandBuiltModel.Block(new LocalFunctionStatement(read, []), CloneFragments.Return(lift)),
+            },
+        };
+
+        using var signatures = NoSignatures();
+        PropertyEmitter.Emit(property, true, false, writer, diagnostics, self: owner);
+
+        if(usesReceiver)
+        {
+            var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
+            Assert.Equal(BackendDiagnostics.AccessorLocalReceiverUnavailable.Number, diagnostic.Number);
+            Assert.Equal(23, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+            Assert.Contains("async lift", diagnostic.Message);
+            Assert.EndsWith("The limit is this backend's, not the language's.", diagnostic.Message);
+        }
+        else
+        {
+            Assert.Contains("return System.Threading.Tasks.Task.Run(() => Peek());", Emitted());
+        }
+    }
+
+    [Fact]
+    public void AsyncSuppressionDoesNotDeferAReceiverDependentLocalCall()
+    {
+        var owner = HandBuiltModel.Struct("Gauge");
+        var task = TaskOfInteger();
+        var field = new Field("Pending", task, OwnershipKind.Unrestricted, CloneFragments.Public) { DeclaringType = owner };
+        var read = Local("Peek", task, CloneFragments.Return(new FieldReferenceExpression(HandBuiltModel.Node(), field)));
+        var suppression = new AsyncExpression(HandBuiltModel.Node(), Call(read), task, isLift: false);
+        var property = new Property("Value", task, CloneFragments.Public)
+        {
+            DeclaringType = owner,
+            Getter = new PropertyAccessor
+            {
+                Body = HandBuiltModel.Block(new LocalFunctionStatement(read, []), CloneFragments.Return(suppression)),
+            },
+        };
+
+        using var signatures = NoSignatures();
+        PropertyEmitter.Emit(property, true, false, writer, diagnostics, self: owner);
+
+        var text = Emitted();
+        Assert.Contains("return @this.Pending;", text);
+        Assert.Contains("return Peek(in this);", text);
+        Assert.DoesNotContain("Task.Run", text);
+    }
+
+    private IMistType TaskOfInteger()
+    {
+        var task = model.Type("Task<>");
+        task.TypeParametersList.Add(new TypeParameter("T", 0, task.Scope, null));
+        return model.Interner.GetOrCreateConstructedType(task, [Integer]);
     }
 
     private IMistType Integer => model.Type("Int32");

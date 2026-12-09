@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -6,6 +7,7 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -485,6 +487,62 @@ public sealed class OwnedTypeArgumentDecisionTests
 
         Assert.Equal(expected, OwnedTypeArguments.Expansion(newtype, closing, s.Clones).SingleOrDefault()?.Descriptor.Number.Value);
         Assert.Equal(expected is not null, OwnedTypeArguments.RefusesWithin(new ConstructedType((IMistType)newtype, [closing.Argument]), s.Clones));
+    }
+
+    [Theory]
+    [InlineData("list", "owned-parameter", "Cannot close type parameter 'T' with the owned type 'U':")]
+    [InlineData("shelf", "list", "Cannot close type parameter 'T' of 'Shelf' with 'List<int>':")]
+    [InlineData("shelf", "unconstrained-parameter", "Cannot close type parameter 'T' of 'Shelf' with 'U':")]
+    public void ASlotRefusalNamesTheArgumentTheParameterAndTheTypeThatHoldsIt(string slot, string argument, string expected)
+    {
+        var refusal = Slot(slot == "list" ? s.ListParameter : s.ShelfParameter, s.Of(argument));
+
+        Assert.NotNull(refusal);
+        Assert.StartsWith(expected, DiagnosticRenderer.Render(refusal.Descriptor, [.. refusal.Args]), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("engine", "ArrayElement", "An array element cannot be of the owned type 'Engine':")]
+    [InlineData("engine", "StackElement", "A stack buffer element cannot be of the owned type 'Engine':")]
+    [InlineData("token", "ArrayElement", "An array cannot hold linear elements of type 'Token':")]
+    [InlineData("affine", "ArrayElement", "An array cannot hold affine elements of type 'Lease':")]
+    public void AnElementRefusalNamesItsPositionOrDisciplineAndTheElementType(string element, string written, string expected)
+    {
+        var refusal = OwnedTypeArguments.Element(s.Of(element), Enum.Parse<ElementPosition>(written), s.Clones);
+
+        Assert.NotNull(refusal);
+        Assert.StartsWith(expected, DiagnosticRenderer.Render(refusal.Descriptor, [.. refusal.Args]), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("list", "engine")]
+    [InlineData("shelf", "list")]
+    public void AValueClosingASlotIsNotJudgedAsATypeArgument(string slot, string type)
+    {
+        var parameter = slot == "list" ? s.ListParameter : s.ShelfParameter;
+        var written = s.Of(type);
+
+        Assert.NotNull(Slot(parameter, written));
+        Assert.Null(Slot(parameter, new LiftedType(written, 3L)));
+    }
+
+    [Theory]
+    [InlineData("int", null, null)]
+    [InlineData("unconstrained-parameter", "MIST0537", null)]
+    [InlineData("owned-parameter", "MIST0536", "MIST0536")]
+    public void AnUnconstrainedParameterInsideAnArgumentIsRefusedOnlyWhereItIsClosed(string inner, string? atItsOwnSlot, string? expected)
+    {
+        var pouch = new ClassType("Pouch<>", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
+        {
+            Modifiers = DeclarationFragments.Public with { IsOwned = true, IsReadonly = true },
+        };
+        var held = new TypeParameter("T", 0, new Scope(null), pouch);
+        pouch.TypeParametersList.Add(held);
+        pouch.FieldsList.Add(new Field("Item", held, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsReadonly = true }) { DeclaringType = pouch });
+        var argument = s.Of(inner);
+
+        Assert.Equal(atItsOwnSlot, Slot(held, argument)?.Descriptor.Number.Value);
+        Assert.Equal(expected, Slot(s.ListParameter, new ConstructedType(pouch, [argument]))?.Descriptor.Number.Value);
     }
 
     private TypeArgumentRefusal? Slot(TypeParameter parameter, IMistType argument)

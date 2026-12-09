@@ -1348,6 +1348,128 @@ way an abstract's member is declared, restated, implemented and called,
 through a literal closing, a capture, a refinement slot argument, a dependent
 parameter and `unknown`.
 
+### Identity by value: an abstract at more than one value, member by member
+
+This is the second list above, written before the delivery is judged against
+it. Step 8 d (MIST-2279) is reviewed against this section. Written 2026-12-09,
+when the owner paused 8d after nine rounds of review had each found one more
+case.
+
+**The rule.** On the value route the closings of an abstract share one C#
+interface, and a member's slot values travel as hidden leading parameters. C#
+lets a class or struct implement an interface member implicitly, with any
+public member of the same name and C# signature. So a member the program
+declares, inherits or overloads can take over a slot it does not answer in
+Mist, and a member the backend adds can collide with one the program wrote.
+Most of 8d's review findings were this one failure: F3 to F10, MIST-2326 and
+MIST-2327. Therefore:
+
+- A concrete type implements every member of a value-routed abstract
+  explicitly, as a C# explicit interface implementation. No slot relies on C#
+  matching a member by name and signature.
+- Every member the backend adds to a concrete type for this has a name that no
+  Mist member can be spelled with: a restated default, a dispatcher, a route.
+- A call the program writes is emitted to the member the binder chose, under
+  that member's own name. C# overload resolution never chooses between a
+  member the backend added and one the program wrote.
+
+The emitted names are free, since the emitted C# is not the contract.
+
+**Which member answers a closing.** For each closing a concrete type conforms
+to, each member of the abstract is answered by the first of these that exists
+(abstract-type-unification 14.9, 14.10, 15.7 and 20.4, amended on main on
+2026-12-09):
+
+1. a member the type declares, or inherits from a base class, whose signature
+   matches the slot at that closing (a generic base is read at its type
+   arguments);
+2. for a type that conforms through a `with` block, the member the block maps;
+3. the abstract's own default, run at that closing's slot values.
+
+A default of another abstract never answers: it fills only its own abstract's
+slots (14.10). A member of the type whose Mist signature matches no slot, such
+as an overload `Size(int k)` beside the slot `Size()`, answers nothing,
+whatever C# signature the backend gives the slot. MIST-2353, on main, adds a
+member written for one closing, `int IA<1>.Size()`. When it reaches this
+branch, that member answers its own closing ahead of item 1.
+
+**Which answer a call gets.**
+
+- **Through a value held as a closing:** a literal closing, a refinement or
+  capture closing the value holds (Requirement 11.2), or the binding a test
+  introduces. The call gets that closing's answer. For a refinement closing,
+  that closing is found again through step c's predicate.
+- **On the concrete type itself:** a receiver typed as the type, an implicit
+  `this` inside it, an optional of it, or a type parameter constrained to it.
+  The call gets the answer only where exactly one answer exists across the
+  type's closings; one member that answers every closing counts as one. Two
+  or more different answers make the call ambiguous, and it is refused with
+  `AbstractClosingAmbiguous` (abstract-type-unification 15.7, and the owner's
+  rulings of 2026-12-09: "it's ambigious which default slot is being taken",
+  "Yes, if unambiguous").
+- **Inside a default's body:** the default runs for one closing. A call it
+  makes on `this` to a member of its own abstract gets the answer at that
+  closing. A call to any other member follows the type's own members.
+- **In a struct:** each of these acts on the struct itself, never on a copy.
+
+**The list.** These are the declarations. Each is taken in a class and in a
+struct, and with a default that calls another member of the abstract:
+
+| # | Declaration |
+|---|---|
+| D1 | One member that answers every closing (`Describe()`) |
+| D2 | A member that differs by value, written for each closing (`Take(Ring<1>)`, `Take(Ring<2>)`) |
+| D3 | The default, at one closing |
+| D4 | The default, at two closings |
+| D5 | Members written for some closings, the default for the rest |
+| D6 | A member inherited from a base class: a plain base, a generic base at its type arguments, and through several levels |
+| D7 | The type's own overload with the C# signature of a slot's hidden-value form (`Size(int k)` beside the slot `Size()`) |
+| D8 | Another abstract with a default of the same signature |
+| D9 | A generic abstract with a type parameter beside the slot, closed at several type arguments |
+| D10 | Conformance through a `with` block |
+
+These are the calls, in the order of the rules above:
+
+| # | Call |
+|---|---|
+| C1 | Through a literal closing |
+| C2 | Through a refinement closing |
+| C3 | Through a capture's closing |
+| C4 | Through a test's binding |
+| C5 | On the type, with an explicit receiver |
+| C6 | Implicit `this` inside the type |
+| C7 | Inside a default's body |
+| C8 | Through an optional receiver |
+| C9 | Through a type parameter constrained to the type |
+| C10 | As a method group, or converted to a delegate |
+| C11 | Through a receiver held in a field, a property or an array element |
+| C12 | Through an extension method's receiver |
+| C13 | Through `this` passed on to another method |
+
+Each pair either prints the answer the rules above give, or is refused where
+they refuse it. No pair fails in C#, and no pair prints an answer the rules do
+not give. The delivery's report lists every pair with the program that
+exercises it, and names any pair it could not write. A pair that cannot occur,
+such as C7 for a declaration with no default, is marked so.
+
+**Programs whose output changes.**
+
+- **Now refused (15.7), where they ran before 8d.** A default called directly
+  on a class with two dependent closings, where the class fills only some of
+  the abstract's slots. One printed 5 and 1; another printed 10 through a type
+  parameter constrained to the class.
+- **Corrected under the owner's "Keep general" ruling**, each printed wrongly
+  before:
+  - a type-routed default no longer answers through a closing whose slot a
+    member of the class fills: `three` becomes `b tell 4`;
+  - a hidden base member reached through a type parameter: `1, 2` becomes
+    `1, 1`;
+  - a value-routed default is no longer restated over a base member that fills
+    the slot.
+- **Left for their own tasks:** on the type route, a default still hides an
+  inherited member, and another abstract's default still answers (MIST-2350 on
+  main, MIST-2354).
+
 ### Identity by value: conversions and nested types
 
 Item 7. Both programs were run at ad262e7e.

@@ -751,6 +751,46 @@ public sealed class ValueRouteEmissionTests
     }
 
     [Fact]
+    public void AStructsRouteAndCopyKeepTheAbstractsParameterAConstraintNamesWhereItsArgumentIsNoCSharpConstraint()
+    {
+        var bound = new AbstractType("IB<,>", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
+        var a = new TypeParameter("A", 0, bound.Scope, bound);
+        bound.TypeParametersList.Add(a);
+        bound.TypeParametersList.Add(new TypeParameter("N", 1, bound.Scope, bound) { IsDependent = true, Domain = (MistType)slots.Int });
+        TypeParameterDomainResolver.ProjectValues(bound);
+        var n = bound.TypeParametersList[1];
+        var g = Constrained("G", bound, a, t => HandBuiltModel.Block(new ReturnStatement(new TypeReferenceExpression(HandBuiltModel.Node(), n), slots.Int)));
+        var h = Constrained("H", bound, a, t => HandBuiltModel.Block(new ReturnStatement(Call(g, [], [HandBuiltRefinements.Local(t, "x")], [t]), slots.Int)));
+        bound.MethodsList.Add(g);
+        bound.MethodsList.Add(h);
+        var cell = HandBuiltModel.Struct("Cell");
+        var based = HandBuiltModel.Class("Base");
+        var held = HandBuiltModel.Struct("Held");
+        held.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+
+        foreach(var argument in new ConcreteType[] { cell, based })
+        {
+            held.BaseAbstractTypes.Add(slots.Closed(bound, argument, slots.Literal(1)));
+            held.BaseAbstractTypes.Add(slots.Closed(bound, argument, slots.Literal(2)));
+        }
+
+        using var routes = SlotRoutes.Enter([n]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+        var lines = TypeBody(held);
+
+        Assert.Contains($"return this.G{Mark}Dispatch{Mark}Probe_IB_Cell<Cell, T>(default(Cell)!, __N, x);", lines);
+        Assert.Contains($"private int G{Mark}Dispatch{Mark}Probe_IB_Cell<A, T>(A A{Mark}Kept, int __N, T x)", lines);
+        Assert.Contains($"return this.G{Mark}Default{Mark}Probe_IB_Cell<A, T>(A{Mark}Kept, __N, x);", lines);
+        Assert.Contains($"private int H{Mark}Default{Mark}Probe_IB_Cell<A, T>(A A{Mark}Kept, int __N, T x)", lines);
+        Assert.Contains($"return G{Mark}Dispatch{Mark}Probe_IB_Cell(default(A)!, __N, x);", lines);
+        Assert.Contains($"private int G{Mark}Dispatch{Mark}Probe_IB_Base<T>(int __N, T x)", lines);
+        Assert.Contains($"return G{Mark}Dispatch{Mark}Probe_IB_Base(__N, x);", lines);
+        Assert.Contains("where T : A", lines);
+        Assert.Contains("where T : Base", lines);
+        Assert.DoesNotContain("where T : Cell", lines);
+    }
+
+    [Fact]
     public void ADefaultCalledOnAClassWhereAnotherAbstractDefaultsTheSameSignatureIsRefusedOnlyWhereTheSlotIsHeldByValue()
     {
         var (sized, n, _) = SizedOverBase();
@@ -1699,6 +1739,21 @@ public sealed class ValueRouteEmissionTests
         len.TypeParametersList.Add(n);
         n.DeclaringMethod = len;
         return (len, n);
+    }
+
+    private Method Constrained(string name, AbstractType owner, TypeParameter bound, Func<TypeParameter, Block> body)
+    {
+        var t = new TypeParameter("T", 0, owner.Scope, null);
+        t.ConstraintsList.Add(new TypeConstraint(bound));
+        var method = new Method(name, slots.Int, [new Parameter("x", t)], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = owner,
+            Scope = owner.Scope,
+            Body = body(t),
+        };
+        method.TypeParametersList.Add(t);
+        t.DeclaringMethod = method;
+        return method;
     }
 
     private (AbstractType Sized, TypeParameter N) Sized()

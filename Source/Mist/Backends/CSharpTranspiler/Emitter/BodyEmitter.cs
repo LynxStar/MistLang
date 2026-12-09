@@ -1507,12 +1507,10 @@ internal static partial class BodyEmitter
                     writer.Append(ReceiverSpelling.Qualifier(methodRef.Method.DeclaringType, methodRef.Method.Modifiers.IsStatic));
                 }
 
+                var colliding = CollidingName(methodRef.Method, receiverType: null, receiverExpression: null);
                 writer.Append(
-                    CalleeName(
-                        CollidingName(methodRef.Method, receiverType: null, receiverExpression: null) ?? LocalNames.Of(methodRef.Method),
-                        methodRef.TypeArguments,
-                        methodRef.Method.TypeParametersList)
-                    + EmitTypeArguments(methodRef.TypeArguments, methodRef.Method.TypeParametersList));
+                    CalleeName(colliding ?? LocalNames.Of(methodRef.Method), methodRef.TypeArguments, methodRef.Method.TypeParametersList)
+                    + AbstractDispatch.RouteTypeArguments(colliding, EmitTypeArguments(methodRef.TypeArguments, methodRef.Method.TypeParametersList)));
                 break;
 
             case FunctionReferenceExpression evaluating when sequenced?.Contains(evaluating) != true && evaluating.Captures.Any(Evaluates):
@@ -2966,7 +2964,7 @@ internal static partial class BodyEmitter
 
         writer.Append(memberAccess.IsConditional ? "?." : ".");
         writer.Append(CalleeName(memberName ?? memberAccess.MemberName, typeArguments.Arguments, typeArguments.Parameters));
-        writer.Append(EmitTypeArguments(typeArguments.Arguments, typeArguments.Parameters));
+        writer.Append(AbstractDispatch.RouteTypeArguments(memberName, EmitTypeArguments(typeArguments.Arguments, typeArguments.Parameters)));
     }
 
     private static void EmitSlotRead(
@@ -3199,8 +3197,8 @@ internal static partial class BodyEmitter
     {
         RefuseRivalDefaults(reference.Method, reference.Receiver);
         var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(reference.Method, reference.TypeArguments);
-        return CalleeName(CollidingName(reference.Method, reference.Receiver?.Type, reference.Receiver) ?? LocalNames.Of(reference.Method), arguments, parameters)
-            + EmitTypeArguments(arguments, parameters);
+        var name = CollidingName(reference.Method, reference.Receiver?.Type, reference.Receiver);
+        return CalleeName(name ?? LocalNames.Of(reference.Method), arguments, parameters) + AbstractDispatch.RouteTypeArguments(name, EmitTypeArguments(arguments, parameters));
     }
 
     private static string CalleeName(

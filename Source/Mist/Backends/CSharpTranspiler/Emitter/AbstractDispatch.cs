@@ -77,7 +77,8 @@ internal static class AbstractDispatch
         }
 
         var read = bound ?? (receiver is null ? "this" : BodyEmitter.RenderAt(receiver, BodyEmitter.PostfixPrecedence, diagnostics ?? new DiagnosticBag()));
-        return [.. AbstractClosingEmitter.Slots(closing.Definition).Select(slot => AbstractClosingEmitter.Read(closing, slot, read, diagnostics))];
+        var kept = RouteName(method, receiver) is null || routing is not { } routes ? [] : Kept(method, routes.Closing).ConvertAll(parameter => $"default({TypeNameEmitter.Emit(parameter)})!");
+        return [.. kept, .. AbstractClosingEmitter.Slots(closing.Definition).Select(slot => AbstractClosingEmitter.Read(closing, slot, read, diagnostics))];
     }
 
     public static bool ReadsReceiver(Method method, Expression receiver)
@@ -208,7 +209,7 @@ internal static class AbstractDispatch
                 ? concrete is StructType && members.Exists(each => each.Member.Body is not null && each.SomeDefault && !DefaultMemberDuplication.Restates(concrete, each.Member))
                 : members.Exists(each => each.Shadowed);
             var emitted = members.FindAll(each => valueRouted || each.Shadowed || (hosted && each.Member.Body is not null));
-            var routes = hosted ? new Routes(spelled, emitted.ConvertAll(each => each.Member)) : null;
+            var routes = hosted ? new Routes(spelled, emitted.ConvertAll(each => each.Member), closings[0]) : null;
 
             foreach(var each in emitted)
             {
@@ -267,19 +268,28 @@ internal static class AbstractDispatch
     {
         var (member, answers) = (answering.Member, answering.Answers);
         var hosted = routes is not null;
+        var kept = hosted ? Kept(member, answers[0].Closing) : [];
         string signature;
         string route;
+        List<string> keptAt;
+        List<string> constraints;
 
         using(TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(answers[0].Closing)))
         {
             signature = MethodEmitter.EmitSignature(member, diagnostics, $"{spelled}.{IdentifierSpelling.Of(member.Name)}");
-            route = MethodEmitter.EmitSignature(member, diagnostics, RouteName(member, spelled));
+            keptAt = kept.ConvertAll(TypeNameEmitter.Emit);
+        }
+
+        using(TypeNameEmitter.Substituting(Keeping(TypeSubstitution.ForReceiver(answers[0].Closing), kept)))
+        {
+            route = WithKept(MethodEmitter.EmitSignature(member, diagnostics, RouteName(member, spelled)), RouteName(member, spelled), kept);
+            constraints = [.. MethodEmitter.ConstraintLines(member), .. ConstraintEmitter.Lines(kept, liftSlots: true)];
         }
 
         var returning = Returning(signature);
         var groups = answers.GroupBy(each => each.Answer, ReferenceEqualityComparer.Instance).ToList();
         var slots = AbstractClosingEmitter.Slots(member.DeclaringType);
-        var copy = hosted ? $"this.{CopyName(member, spelled)}"
+        var copy = hosted ? $"this.{CopyName(member, spelled)}{KeptTypeArguments(kept.ConvertAll(DependentCarrierNames.Parameter), MethodEmitter.ForwardingTypeArguments(member))}"
             : RestatedName(member) is { } restated && DefaultMemberDuplication.Restates(owner, member) ? $"this.{restated}"
             : $"(({spelled})this).{DefaultName(member)}";
 
@@ -291,13 +301,14 @@ internal static class AbstractDispatch
 
                 using(writer.Block())
                 {
-                    writer.WriteLine($"{returning}this.{RouteName(member, spelled)}{MethodEmitter.ForwardingTypeArguments(member)}({DefaultArguments(member)});");
+                    writer.WriteLine($"{returning}this.{RouteName(member, spelled)}{KeptTypeArguments(keptAt, MethodEmitter.ForwardingTypeArguments(member))}"
+                        + $"({Joined([.. keptAt.Select(each => $"default({each})!")], DefaultArguments(member))});");
                 }
 
                 writer.WriteBlankLine();
             }
 
-            TypeEmitter.WriteHeader($"private {route}", MethodEmitter.ConstraintLines(member), writer);
+            TypeEmitter.WriteHeader($"private {route}", constraints, writer);
         }
         else
         {
@@ -311,6 +322,8 @@ internal static class AbstractDispatch
                 var call = groups[i].Key is Method answer && !Defaults(member, answer)
                     ? $"{returning}this.{DistinctName(answer) ?? IdentifierSpelling.Of(answer.Name)}{MethodEmitter.ForwardingTypeArguments(member, answer)}({MethodEmitter.ForwardingArguments(member, answer)})"
                         + $"{(AsyncPromotion.IsPromoted(answer) ? ".GetAwaiter().GetResult()" : "")};"
+                    : member.Body is not null && hosted
+                        ? $"{returning}{copy}({Joined(kept.ConvertAll(KeptName), DefaultArguments(member))});"
                     : member.Body is not null
                         ? $"{returning}{copy}{MethodEmitter.ForwardingTypeArguments(member)}({DefaultArguments(member)});"
                         : Fallback(member, returning, diagnostics);
@@ -352,13 +365,15 @@ internal static class AbstractDispatch
     {
         var parameters = closing.Definition is AbstractType definition ? definition.TypeParametersList : [];
         var slots = AbstractClosingEmitter.Slots(member.DeclaringType);
+        var kept = Kept(member, closing);
         var types = TypeSubstitution.ForParameters(parameters, [.. parameters.Select(parameter =>
-            slots.Contains(parameter) || parameter.Ordinal >= closing.TypeArguments.Count ? null : closing.TypeArguments[parameter.Ordinal])]);
+            slots.Contains(parameter) || kept.Contains(parameter) || parameter.Ordinal >= closing.TypeArguments.Count ? null : closing.TypeArguments[parameter.Ordinal])]);
 
-        using(TypeNameEmitter.Substituting(types))
+        using(TypeNameEmitter.Substituting(Keeping(types, kept)))
         {
-            var signature = MethodEmitter.EmitSignature(member, diagnostics, CopyName(member, routes.Spelled));
-            TypeEmitter.WriteHeader($"private {(member.Modifiers.IsAsync ? "async " : "")}{signature}", MethodEmitter.ConstraintLines(member), writer);
+            var signature = WithKept(MethodEmitter.EmitSignature(member, diagnostics, CopyName(member, routes.Spelled)), CopyName(member, routes.Spelled), kept);
+            TypeEmitter.WriteHeader($"private {(member.Modifiers.IsAsync ? "async " : "")}{signature}",
+                [.. MethodEmitter.ConstraintLines(member), .. ConstraintEmitter.Lines(kept, liftSlots: true)], writer);
 
             using(writer.Block())
             using(Routing(routes))
@@ -366,6 +381,109 @@ internal static class AbstractDispatch
                 TypeEmitter.EmitDefaultBody(member, writer, diagnostics, owner);
             }
         }
+    }
+
+    /// <summary>
+    /// The abstract's type parameters that the member's constraints name, directly or through one another's, where the
+    /// closing's argument is no type C# takes as a constraint: a struct, a sealed or intrinsic class, a union or a
+    /// tuple. A struct's private route and copy keep each as a type parameter of their own rather than spell it at the
+    /// closing, and take a hidden value of it beside the slot values so that a call inside a copy, which names no type
+    /// arguments, still lets C# infer it. An argument C# does take is spelled, so the route can still call a member of
+    /// the struct's own that answers the closing under a constraint naming it.
+    /// </summary>
+    private static List<TypeParameter> Kept(Method member, ConstructedType closing)
+    {
+        var declared = member.SourceDeclaration ?? member;
+
+        if(declared.DeclaringType is not AbstractType definition)
+        {
+            return [];
+        }
+
+        var slots = AbstractClosingEmitter.Slots(definition);
+        var named = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+        var pending = new Queue<TypeParameter>(declared.TypeParametersList);
+
+        while(pending.TryDequeue(out var parameter))
+        {
+            foreach(var type in parameter.ConstraintsList.SelectMany(constraint => constraint switch
+            {
+                TypeConstraint typed => [typed.ConstraintType],
+                ConstructorConstraint constructor => constructor.ParameterTypes,
+                _ => [],
+            }))
+            {
+                foreach(var found in TypeParameterOccurrences.In(type))
+                {
+                    if(definition.TypeParametersList.Exists(each => ReferenceEquals(each, found)) && !slots.Contains(found)
+                        && (found.Ordinal >= closing.TypeArguments.Count || !Constrains(closing.TypeArguments[found.Ordinal])) && named.Add(found))
+                    {
+                        pending.Enqueue(found);
+                    }
+                }
+            }
+        }
+
+        return [.. definition.TypeParametersList.Where(named.Contains)];
+    }
+
+    private static bool Constrains(IMistType argument)
+    {
+        return argument switch
+        {
+            TypeParameter parameter => !SlotRoutes.IsValueRouted(parameter),
+            ConstructedType constructed => constructed.Definition is AbstractType or ClassType { IsSealed: false, IsIntrinsic: false },
+            AbstractType or ClassType { IsSealed: false, IsIntrinsic: false } => true,
+            _ => false,
+        };
+    }
+
+    private static TypeSubstitution Keeping(TypeSubstitution substitution, List<TypeParameter> kept)
+    {
+        return kept.Aggregate(substitution, (each, parameter) => each.With(parameter, parameter));
+    }
+
+    private static string WithKept(string signature, string name, List<TypeParameter> kept)
+    {
+        if(kept.Count == 0)
+        {
+            return signature;
+        }
+
+        var at = signature.IndexOf(name, StringComparison.Ordinal) + name.Length;
+        var types = string.Join(", ", kept.Select(DependentCarrierNames.Parameter));
+        var spliced = signature[at] == '<' ? signature.Insert(at + 1, $"{types}, ") : signature.Insert(at, $"<{types}>");
+        var open = spliced.IndexOf('(', at) + 1;
+        var hidden = string.Join(", ", kept.Select(parameter => $"{DependentCarrierNames.Parameter(parameter)} {KeptName(parameter)}"));
+
+        return spliced.Insert(open, spliced[open] == ')' ? hidden : $"{hidden}, ");
+    }
+
+    private static string KeptName(TypeParameter parameter)
+    {
+        return Unspellable([DependentCarrierNames.Parameter(parameter), "Kept"]);
+    }
+
+    private static string KeptTypeArguments(List<string> kept, string forwarding)
+    {
+        return kept.Count == 0 ? forwarding : $"<{string.Join(", ", forwarding.Length == 0 ? kept : [.. kept, forwarding[1..^1]])}>";
+    }
+
+    private static string Joined(List<string> kept, string arguments)
+    {
+        return string.Join(", ", kept.Append(arguments).Where(argument => argument.Length > 0));
+    }
+
+    public static string RouteTypeArguments(string? name, string written)
+    {
+        return written.Length > 0 && routing is { } routes && Routed(name) is { } member && Kept(member, routes.Closing) is { Count: > 0 } kept
+            ? KeptTypeArguments(kept.ConvertAll(TypeNameEmitter.Emit), written)
+            : written;
+    }
+
+    private static Method? Routed(string? name)
+    {
+        return routing is { } routes && name is not null ? routes.Members.Find(member => RouteName(member, routes.Spelled) == name) : null;
     }
 
     public static string DefaultName(Method member)
@@ -423,7 +541,7 @@ internal static class AbstractDispatch
         return string.Join("_", new string(letters).Split('_', StringSplitOptions.RemoveEmptyEntries));
     }
 
-    private sealed record Routes(string Spelled, List<Method> Members);
+    private sealed record Routes(string Spelled, List<Method> Members, ConstructedType Closing);
 
     private sealed record Answering(Method Member, List<(ConstructedType Closing, Method? Answer)> Answers, bool Shadowed)
     {

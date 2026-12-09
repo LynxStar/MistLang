@@ -15,17 +15,24 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal sealed class AsyncLentLocations
 {
     private readonly HashSet<LocalVariable> lenders = [];
-    private readonly HashSet<Parameter> borrowed = [];
+    private readonly HashSet<Parameter> incoming = [];
+
+    public HashSet<LocalVariable> RefusedAliases { get; } = [];
 
     public static Method? AsyncBody(Method? method)
     {
-        var declaration = method?.SourceDeclaration ?? method;
+        var declaration = method is null ? null : AsyncPromotion.Declaration(method);
         return declaration?.Body is not null && AsyncPromotion.EmitsAsync(declaration) ? declaration : null;
     }
 
     public static bool TakesCell(Method? method, Parameter parameter)
     {
-        return LendingConvention.ByLocation(parameter) && AsyncBody(method) is not null;
+        return AsyncBody(method) is not null && LendingConvention.PassesLocation(parameter);
+    }
+
+    public static bool NeedsLocationArgument(Method method)
+    {
+        return AsyncStructReceiver.NeedsCell(method) || method.ParametersList.Any(parameter => TakesCell(method, parameter));
     }
 
     public static bool RefusesSlot(Method slot, Method answer, DiagnosticBag diagnostics)
@@ -39,7 +46,7 @@ internal sealed class AsyncLentLocations
 
         var member = implementation ?? contract!;
         Refuse(member, member.DeclarationNode ?? member.Body!.Node,
-            $"abstract member '{slot.Name}' and its implementation pass the borrowed parameter differently", diagnostics);
+            $"abstract member '{slot.Name}' and its implementation pass a parameter by location differently", diagnostics);
         return true;
     }
 
@@ -47,7 +54,7 @@ internal sealed class AsyncLentLocations
     {
         for(var i = 0; asynchronous is not null && i < asynchronous.ParametersList.Count; i++)
         {
-            if(LendingConvention.ByLocation(asynchronous.ParametersList[i]))
+            if(LendingConvention.PassesLocation(asynchronous.ParametersList[i]))
             {
                 yield return i;
             }
@@ -68,7 +75,21 @@ internal sealed class AsyncLentLocations
             switch(node)
             {
                 case InvocationExpression call:
-                    locations.RegisterCall(call);
+                    locations.RegisterCall(call.Method, call.Arguments, call.Receiver is MemberAccessExpression { IsConditional: true } ? null : Operands.ReceiverOf(call));
+                    break;
+                case NewExpression creation:
+                    locations.RegisterCall(creation.Constructor, creation.Arguments);
+                    break;
+                case Expression expression when AsyncAccessors.IsUse(expression):
+                    var target = expression is AssignmentExpression assignment ? assignment.Target : expression;
+                    if(AsyncAccessorReceiver.At(target, AsyncAccessors.Called(expression)) is { HasCell: true })
+                    {
+                        locations.RegisterReceiver(AsyncAccessorReceiver.ExplicitReceiver(target));
+                    }
+
+                    break;
+                case LocalDeclarationStatement declaration when AsyncStructReceiver.NeedsCell(DropInsertion.StructDrop(declaration.Local.Type)):
+                    _ = locations.lenders.Add(declaration.Local);
                     break;
                 case LocalFunctionStatement function:
                     locations.RegisterParameters(function.Function);
@@ -84,25 +105,38 @@ internal sealed class AsyncLentLocations
     {
         if(AsyncBody(method) is { } declaration)
         {
-            borrowed.UnionWith(declaration.ParametersList.Where(LendingConvention.ByLocation));
+            incoming.UnionWith(declaration.ParametersList.Where(LendingConvention.PassesLocation));
         }
     }
 
-    private void RegisterCall(InvocationExpression call)
+    private void RegisterCall(Method? target, IReadOnlyList<Expression> arguments, Expression? receiver = null)
     {
-        if(AsyncBody(call.Method) is not { } method)
+        if(AsyncBody(target) is not { } method)
         {
             return;
         }
 
-        var parameters = method.ParametersList;
-        for(var i = 0; i < call.Arguments.Count; i++)
+        if(AsyncStructReceiver.NeedsCell(method))
         {
-            var index = ValuePack.SlotOf(parameters, call.Arguments.Count, i);
-            if(index < parameters.Count && LendingConvention.ByLocation(parameters[index]) && Lender(call.Arguments[i]) is { Parameter: null } local)
+            RegisterReceiver(receiver);
+        }
+
+        var parameters = method.ParametersList;
+        for(var i = 0; i < arguments.Count; i++)
+        {
+            var index = ValuePack.SlotOf(parameters, arguments.Count, i);
+            if(index < parameters.Count && LendingConvention.PassesLocation(parameters[index]) && Lender(arguments[i]) is { Parameter: null } local)
             {
                 _ = lenders.Add(local);
             }
+        }
+    }
+
+    private void RegisterReceiver(Expression? receiver)
+    {
+        if(receiver is not null && AsyncReceiverStorage.Location(receiver) is LocalReferenceExpression { IsNarrowed: false, Local: { Parameter: null } owner })
+        {
+            _ = lenders.Add(owner);
         }
     }
 
@@ -118,38 +152,59 @@ internal sealed class AsyncLentLocations
 
     public bool Contains(LocalVariable local)
     {
-        return local.Parameter is { } parameter ? borrowed.Contains(parameter) : lenders.Contains(local);
+        return local.Parameter is { } parameter ? incoming.Contains(parameter) : lenders.Contains(local);
     }
 
     public static void EmitArgument(Expression argument, Method method, Parameter parameter, IMistType? target, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var asynchronous = AsyncBody(method)!;
-        var constructor = asynchronous is Constructor;
-        string reason;
+        var reason = EmitCell(argument, target, writer);
+        if(reason is null)
+        {
+            return;
+        }
+
+        var slot = method.ParametersList.IndexOf(parameter);
+        var declared = slot < 0 ? parameter : asynchronous.ParametersList[slot];
+        if(!LendingConvention.PassesLocation(declared) || !RefusesCellType(declared))
+        {
+            Refuse(method, argument.Node, reason, diagnostics);
+        }
+
+        writer.Append("default!");
+    }
+
+    public static string? EmitCell(Expression argument, IMistType? target, CSharpWriter writer)
+    {
+        if(argument is ThisExpression && ReceiverSpelling.CellOwner is { } self)
+        {
+            if(target is not null && !BodyEmitter.SameLocationType(self, target))
+            {
+                return "the lender and parameter require different storage types";
+            }
+
+            writer.Append(ReceiverSpelling.Carrier);
+            return null;
+        }
+
+        if(NamedLocal(argument) is { Local: var alias } && LocalNames.AliasWasRefused(alias))
+        {
+            writer.Append("default!");
+            return null;
+        }
+
         if(Lender(argument) is { } local && LocalNames.HasCell(local))
         {
             if(target is null || BodyEmitter.SameLocationType(local.Type, target))
             {
                 writer.Append(LocalNames.Identifier(local));
-                return;
+                return null;
             }
 
-            reason = "the lender and parameter require different storage types";
-        }
-        else
-        {
-            reason = MissingCellReason(argument);
+            return "the lender and parameter require different storage types";
         }
 
-        var slot = method.ParametersList.IndexOf(parameter);
-        var declared = slot < 0 ? parameter : asynchronous.ParametersList[slot];
-        // The declaration owns the stack-only refusal; a closed call signature alone cannot prove it was refused there.
-        if(constructor || !LendingConvention.ByLocation(declared) || !RefusesCellType(declared))
-        {
-            Refuse(method, argument.Node, constructor ? "the constructor awaits and a C# constructor cannot be async" : reason, diagnostics);
-        }
-
-        writer.Append("default!");
+        return MissingCellReason(argument);
     }
 
     private static string MissingCellReason(Expression argument)
@@ -162,12 +217,12 @@ internal sealed class AsyncLentLocations
 
         return reference?.Local switch
         {
-            { Parameter: not null } => "the parameter is not an async borrowed parameter passed by location",
+            { Parameter: not null } => "the parameter has no storage cell",
             { IsRef: true } => "the local is a lease or ref alias, not its own storage",
             { } local when LocalTiers.Current.IsLoan(local) => "the local is a lease or ref alias, not its own storage",
             { } local when RefStructs.Is(local.Type) => "the local's type is restricted to the stack",
             not null => "the local is introduced outside a standalone local declaration, for example by deconstruction or a pattern",
-            _ => "the argument must name an owning local or an async borrowed parameter",
+            _ => "this expression does not name a location carried in a storage cell",
         };
     }
 
@@ -205,7 +260,7 @@ internal sealed class AsyncLentLocations
         return RefStructs.Is(TypeNameEmitter.Closed(parameter.Type));
     }
 
-    private static void Refuse(Method method, SyntaxNode at, string reason, DiagnosticBag diagnostics)
+    internal static void Refuse(Method method, SyntaxNode at, string reason, DiagnosticBag diagnostics)
     {
         diagnostics.ReportAtNodeTyped(BackendDiagnostics.AsyncLenderUnavailable, at, null, new NameValue(method.Name), new EnumValue(reason));
     }

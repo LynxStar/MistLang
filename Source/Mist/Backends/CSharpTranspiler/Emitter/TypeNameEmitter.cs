@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -69,6 +70,19 @@ internal static class TypeNameEmitter
         var closed = typeArguments.Select(Closed).ToList();
 
         return UnionSpecialization.IsClosed(closed) ? UnionSpecialization.Name(method.Name, closed) : null;
+    }
+
+    public static string StaticOwner(IMistType type)
+    {
+        type = Closed(type);
+        var name = Emit(type);
+        var definition = PurityJudge.DefinitionOf(type);
+        if(definition is not ConcreteType { Assembly.HasMistSource: true, IsIntrinsic: false } || name == "dynamic")
+        {
+            return name;
+        }
+
+        return "global::" + (type is MemberType { DeclaringType: DeclaredType } nested ? Qualified(nested) : name);
     }
 
     public static string Emit(IMistType type, DiagnosticBag diagnostics)

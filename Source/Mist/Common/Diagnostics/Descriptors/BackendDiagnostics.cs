@@ -304,11 +304,21 @@ public static class BackendDiagnostics
         DiagnosticNumber.Mint("MIST0626"),
         Title: "Location unavailable to an async member",
         Template: "The C# backend cannot lend this location to '{member}' because {reason}.",
-        Description: "An async member can borrow a linear or affine struct held by an owning local or already received through an async borrowed parameter. The C# backend cannot carry a stack-only value, an implicit struct receiver, or another kind of lender into the task. An abstract member and its implementation must also agree on how the location is passed. Lend from an owning local introduced by a standalone declaration or from the member's own async borrowed parameter, move the value into such an owning local first, or make the member synchronous. The limit is this backend's, not the language's.",
+        Description: "The C# backend needs a storage cell to carry a struct receiver that the call can modify or alias through a ref parameter, a ref or readonly ref parameter, or a borrowed linear or affine struct into an async member. A compatible local declared in the body or an incoming cell can supply that storage. Stack-only values cannot be stored in a cell. An implicit receiver call can lack a way to pass that cell. A computed receiver can use a private cell only when copying it preserves ownership and cleanup. Abstract members and their implementations must agree on which parameters are passed by location. The limit is this backend's, not the language's.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("member", SlotKind.Name), new Slot("reason", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic AsyncMemberPosition = new(
+        DiagnosticNumber.Mint("MIST0627"),
+        Title: "Await unavailable in this position",
+        Template: "The C# backend cannot carry this asynchronous operation through {position}.",
+        Description: "The C# backend emits a suspending constructor, accessor, operator or conversion as an awaitable method. It cannot preserve the required call shape, storage or evaluation order in this position. The limit is this backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("position", SlotKind.Enum)]);
 
     public static readonly MistDiagnostic EmissionFallback = new(
         DiagnosticNumber.Mint("MIST0424"),

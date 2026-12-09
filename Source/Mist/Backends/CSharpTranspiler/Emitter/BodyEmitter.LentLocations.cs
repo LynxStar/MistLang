@@ -7,6 +7,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -16,6 +17,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    [ThreadStatic]
+    private static bool awaitsCleanup;
+
     private static void EmitStoredLocal(LocalDeclarationStatement declaration, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows,
         IEnumerable<Statement>? following = null)
     {
@@ -32,6 +36,37 @@ internal static partial class BodyEmitter
             EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration),
                 () => EmitSequenced(value, $"{LocalNames.Of(local)} = ", writer, diagnostics, slot: local.Type), writer);
         }
+    }
+
+    internal static void WithCleanupAwaits(bool asynchronous, Action emit)
+    {
+        var outer = awaitsCleanup;
+        awaitsCleanup = asynchronous;
+        try
+        {
+            emit();
+        }
+        finally
+        {
+            awaitsCleanup = outer;
+        }
+    }
+
+    private static string ReleaseLocal(LocalVariable local)
+    {
+        if(awaitsCleanup && !blockingAwaits && LocalNames.HasCell(local) && DropInsertion.StructDrop(local.Type) is { } drop && AsyncStructReceiver.NeedsCell(drop))
+        {
+            var call = $"{TypeNameEmitter.StaticOwner(local.Type)}.{IdentifierSpelling.Of(drop.Name)}({LocalNames.Identifier(local)})";
+            var result = AsyncPromotion.IsPromoted(drop) ? drop.ReturnType : TaskResult.Of(drop.ReturnType);
+            if(result is not null && DropInsertion.Releases(result))
+            {
+                return $"{DropInsertion.ScopeExitChain($"(await {call})", result)};";
+            }
+
+            return $"await {call};";
+        }
+
+        return Released(LocalNames.Of(local), local.Type);
     }
 
     private static void EmitLocalReceiver(Method? callee, bool more, CSharpWriter writer)

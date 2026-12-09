@@ -20,9 +20,9 @@ internal static class AccessorEmitter
         bool isReadonly,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        IMistType? result = null)
+        IMistType? result = null, bool sole = false)
     {
-        var header = Header(accessor, isSetter, isReadonly);
+        var header = Header(accessor, isSetter, isReadonly, sole);
 
         if(accessor.Body is { } body)
         {
@@ -65,9 +65,9 @@ internal static class AccessorEmitter
         return $"{Header(accessor, isSetter, isReadonly: false)};";
     }
 
-    public static void EmitOverStorage(PropertyAccessor accessor, bool isSetter, bool isReadonly, string storage, CSharpWriter writer)
+    public static void EmitOverStorage(PropertyAccessor accessor, bool isSetter, bool isReadonly, string storage, CSharpWriter writer, bool sole = false)
     {
-        writer.WriteLine($"{Header(accessor, isSetter, isReadonly)} => {(isSetter ? $"{storage} = value" : storage)};");
+        writer.WriteLine($"{Header(accessor, isSetter, isReadonly, sole)} => {(isSetter ? $"{storage} = value" : storage)};");
     }
 
     public static bool IsBodiless(PropertyAccessor? accessor)
@@ -75,14 +75,14 @@ internal static class AccessorEmitter
         return accessor is null or { Body: null, ExpressionBody: null };
     }
 
-    private static string Header(PropertyAccessor accessor, bool isSetter, bool isReadonly)
+    private static string Header(PropertyAccessor accessor, bool isSetter, bool isReadonly, bool sole = false)
     {
         var keyword = isSetter
             ? accessor.IsInit ? "init" : "set"
             : "get";
 
         // Public on an accessor means "whatever the member said", so only a narrowing is spelled.
-        var accessibility = accessor.Accessibility == Accessibility.Private ? "private " : "";
+        var accessibility = !sole && accessor.Accessibility == Accessibility.Private ? "private " : "";
 
         return $"{accessibility}{(isReadonly ? "readonly " : "")}{keyword}";
     }

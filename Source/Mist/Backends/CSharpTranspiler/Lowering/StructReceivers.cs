@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
@@ -36,7 +37,7 @@ internal static class StructReceivers
 
     public static string? LocalPassing(Method? function, IMistType? enclosing)
     {
-        if(function is null || !AsyncPromotion.TakesReceiver(function, enclosing))
+        if(ReceiverSpelling.HasCell || function is null || !AsyncPromotion.TakesReceiver(function, enclosing))
         {
             return null;
         }

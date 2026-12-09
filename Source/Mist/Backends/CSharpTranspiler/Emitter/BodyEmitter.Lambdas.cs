@@ -31,7 +31,7 @@ internal static partial class BodyEmitter
                 writer.Append($"({TypeNameEmitter.Emit(arm)})(");
             }
 
-            EmitLambdaBody(lambda, writer, diagnostics);
+            WithCleanupAwaits(lambda.IsAsync, () => EmitLambdaBody(lambda, writer, diagnostics));
 
             if(lambda.UnionCarrierDelegateType is not null)
             {

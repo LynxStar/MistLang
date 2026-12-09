@@ -14,6 +14,8 @@ internal static class FieldReceiver
     [ThreadStatic]
     private static Frame? holders;
 
+    public static ConcreteType? HoldingType => holders?.Source;
+
     public static IDisposable Holding(ConcreteType source, string spelling, IEnumerable<Field> fields)
     {
         var outer = holders;
@@ -23,7 +25,7 @@ internal static class FieldReceiver
 
     public static string Of(Field field)
     {
-        if(ReceiverSpelling.Carries || field.DeclaringType is not { } declaring)
+        if((ReceiverSpelling.Carries && !ReceiverSpelling.HasCell) || field.DeclaringType is not { } declaring)
         {
             return ReceiverSpelling.Qualifier(field.DeclaringType, field.Modifiers.IsStatic);
         }

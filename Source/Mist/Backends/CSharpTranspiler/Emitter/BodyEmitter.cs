@@ -105,7 +105,8 @@ internal static partial class BodyEmitter
                 }
             }
 
-            EmitWrapped(Held(method, body, spell, holder, writer), 0, () => EmitBlock(body, writer, diagnostics), writer);
+            WithCleanupAwaits(AsyncPromotion.EmitsAsync(method),
+                () => EmitWrapped(Held(method, body, spell, holder, writer), 0, () => EmitBlock(body, writer, diagnostics), writer));
         }
         finally
         {
@@ -279,7 +280,7 @@ internal static partial class BodyEmitter
                 if(LifetimeLowering.ReleaseOf(declaration, Remainder(statements, i + 1), awaitFollows) is not LifetimeRelease.None and var release)
                 {
                     var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics, awaitFollows);
-                    EmitWrapped([(guard, Released(LocalNames.Of(declaration.Local), declaration.Local.Type))], 0, () =>
+                    EmitWrapped([(guard, ReleaseLocal(declaration.Local))], 0, () =>
                     {
                         EndReadonlyArguments(declaration.Initializer, writer);
                         EmitStatements(statements, i + 1, writer, diagnostics);
@@ -860,6 +861,13 @@ internal static partial class BodyEmitter
 
     private static void EmitForEach(ForEachStatement loop, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        var located = AsyncStructReceiver.NeedsCell(loop.GetEnumerator) ? loop.GetEnumerator : loop.MoveNext;
+        if(AsyncStructReceiver.NeedsCell(located))
+        {
+            AsyncLentLocations.Refuse(located!, loop.Collection.Node, "foreach cannot supply a storage cell to its implicit member call", diagnostics);
+            return;
+        }
+
         var conversion = loop.ElementConversion;
         var element = conversion is null ? LocalNames.Of(loop.Variable) : $"__element{conversion.Node.Span.Start}";
 
@@ -1036,6 +1044,18 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(blockingAwaits && AsyncPromotion.RequiresSpecialAwait(expression))
+        {
+            AsyncMemberPosition.Refuse(expression.Node, "a synchronous delegate or contract", diagnostics);
+            writer.Append("default!");
+            return;
+        }
+
+        if(AsyncOperatorEmitter.EmitUse(expression, writer, diagnostics))
+        {
+            return;
+        }
+
         if(!CompletesPromoted(expression))
         {
             EmitUnchecked(expression, writer, diagnostics);
@@ -1051,8 +1071,7 @@ internal static partial class BodyEmitter
         }
         else
         {
-            writer.Append("await ");
-            EmitDirect(expression, writer, diagnostics);
+            EmitAwait(writer, operand => EmitDirect(expression, operand, diagnostics));
         }
     }
 
@@ -1067,6 +1086,8 @@ internal static partial class BodyEmitter
     {
         return expression switch
         {
+            _ when AsyncAccessors.IsUse(expression) || AsyncOperators.Applies(AsyncOperators.Called(expression)) => true,
+            NewExpression creation => AsyncConstruction.Applies(creation.Constructor),
             InvocationExpression invocation => AsyncPromotion.IsPromoted(invocation.Method),
             IndexExpression { Slice.Method: { } slice } => AsyncPromotion.IsPromoted(slice),
             _ => false,
@@ -1075,6 +1096,11 @@ internal static partial class BodyEmitter
 
     private static void EmitDirect(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(AsyncAccessorEmitter.EmitUse(expression, writer, diagnostics))
+        {
+            return;
+        }
+
         switch(expression)
         {
             case ResultIdentityExpression identity:
@@ -1126,7 +1152,7 @@ internal static partial class BodyEmitter
 
                 using(writer.Block())
                 {
-                    EmitReturningUnit(false, asyncBlock.Body, writer, diagnostics);
+                    WithCleanupAwaits(false, () => EmitReturningUnit(false, asyncBlock.Body, writer, diagnostics));
                 }
 
                 writer.Append(asyncBlock.IsValueTask ? "))" : ")");
@@ -1160,6 +1186,10 @@ internal static partial class BodyEmitter
             case InvocationExpression { Method: { Modifiers.IsIntrinsic: true } unsupplied } missing
                 when !IntrinsicSupply.Supplies(unsupplied):
                 ReportMissingIntrinsic(DiagnosticSnapshot.Symbol(unsupplied, IntrinsicSupply.Describe(unsupplied)), missing.Node, writer, diagnostics);
+                break;
+
+            case InvocationExpression located when AsyncStructReceiver.NeedsCell(located.Method):
+                EmitAsyncStructCall(located, writer, diagnostics);
                 break;
 
             case InvocationExpression sibling when IsBlockSibling(sibling):
@@ -1398,6 +1428,11 @@ internal static partial class BodyEmitter
                 EmitEntering(assignment.Value, assignment.Target.Type, writer, diagnostics);
                 break;
 
+            case IndexExpression { Slice.Method: { } slicing } index when AsyncStructReceiver.NeedsCell(slicing):
+                AsyncLentLocations.Refuse(slicing, index.Node, "the implicit slice call cannot supply a receiver cell", diagnostics);
+                writer.Append("default!");
+                break;
+
             case IndexExpression elementAccess
                 when UnsafeReach.Index(elementAccess, operand => RenderAt(operand, PostfixPrecedence, diagnostics)) is { } reachedIndex:
                 writer.Append(reachedIndex);
@@ -1478,7 +1513,7 @@ internal static partial class BodyEmitter
                 break;
 
             case InterpolatedStringExpression interpolated:
-                writer.Append(InterpolationEmitter.Emit(interpolated, hole => Render(hole, diagnostics)));
+                writer.Append(InterpolationEmitter.Emit(interpolated, hole => RenderHole(hole, diagnostics)));
                 break;
 
             // Outside an argument list a spread stands for the whole value, which is what a
@@ -1518,7 +1553,7 @@ internal static partial class BodyEmitter
                 break;
 
             case FunctionReferenceExpression functionRef
-                when UnsafeReach.Function(functionRef, operand => RenderAt(operand, PostfixPrecedence, diagnostics)) is { } reachedFunction:
+                when !AsyncLentLocations.NeedsLocationArgument(functionRef.Method) && UnsafeReach.Function(functionRef, operand => RenderAt(operand, PostfixPrecedence, diagnostics)) is { } reachedFunction:
                 writer.Append(reachedFunction);
                 break;
 
@@ -1592,7 +1627,10 @@ internal static partial class BodyEmitter
                     ?? ReceiverSpelling.Qualifier(propertyRef.Property.DeclaringType, propertyRef.Property.Modifiers.IsStatic) + IdentifierSpelling.Of(propertyRef.Property.Name));
                 break;
             case BackingFieldReferenceExpression backing:
-                writer.Append(BackingStorage.DeclaredField(backing.Property) ?? "field");
+                var storage = BackingStorage.DeclaredField(backing.Property);
+                writer.Append(storage is not null && ReceiverSpelling.QualifiesBackingStorage
+                    ? ReceiverSpelling.Qualifier(backing.Property.DeclaringType, backing.Property.Modifiers.IsStatic) + storage
+                    : storage ?? "field");
                 break;
 
             case NewExpression newExpression:
@@ -2010,8 +2048,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        writer.Append("await ");
-        EmitSubExpression(task, PrefixPrecedence, writer, diagnostics);
+        EmitAwait(writer, operand => EmitSubExpression(task, PrefixPrecedence, operand, diagnostics));
     }
 
     private static string PresentName(InvocationExpression drop)
@@ -2510,6 +2547,19 @@ internal static partial class BodyEmitter
     {
         // A type-parameter construction uses its supplied factory; native static initialization
         // retains the CLR constructor contract when no instance or method witness is available.
+        if(AsyncConstruction.Applies(newExpression.Constructor))
+        {
+            if(newExpression.Initializer.Count > 0)
+            {
+                AsyncMemberPosition.Refuse(newExpression.Node, "an object initializer on an async construction", diagnostics);
+            }
+
+            writer.Append($"{TypeNameEmitter.StaticOwner(newExpression.Type)}.{AsyncConstruction.Factory(newExpression.Constructor!)}(");
+            EmitArguments(newExpression.Arguments, newExpression.Constructor!.ParametersList, newExpression.ParameterTypes, writer, diagnostics, newExpression.Constructor);
+            writer.Append(")");
+            return;
+        }
+
         if(ArrayLowering.Generated(newExpression.Type, newExpression.Arguments.Count) is { } generated)
         {
             writer.Append(
@@ -3027,7 +3077,7 @@ internal static partial class BodyEmitter
             CloneExpression clone when CloneDemand.IsSkipped(clone) => GetPrecedence(clone.Source),
             LiteralExpression negative when EmitLiteral(negative).StartsWith('-') => PrefixPrecedence,
             InvocationExpression drop when TaskResult.Dropped(drop) is not null => PrefixPrecedence,
-            InvocationExpression or IndexExpression when CompletesPromoted(expression) && !blockingAwaits => PrefixPrecedence,
+            _ when CompletesPromoted(expression) && !blockingAwaits => PrefixPrecedence,
             IsPatternExpression => RelationalPrecedence,
             AsExpression { Kind: AsConversionKind.Identity } identity => GetPrecedence(identity.Operand),
             SwitchExpression => SwitchPrecedence,

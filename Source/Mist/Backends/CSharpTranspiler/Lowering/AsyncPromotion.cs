@@ -1,10 +1,9 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
@@ -31,12 +30,14 @@ internal sealed class AsyncPromotion
     [ThreadStatic]
     private static AsyncPromotion? inScope;
 
-    private readonly IReadOnlySet<Method> promoted;
+    private readonly AsyncCallGraph calls;
     private readonly ProgramModelClass programModel;
 
-    private AsyncPromotion(IReadOnlySet<Method> promoted, ProgramModelClass programModel)
+    internal static TypeInterner? Interner => inScope?.programModel.TypeInterner;
+
+    private AsyncPromotion(AsyncCallGraph calls, ProgramModelClass programModel)
     {
-        this.promoted = promoted;
+        this.calls = calls;
         this.programModel = programModel;
     }
 
@@ -63,18 +64,56 @@ internal sealed class AsyncPromotion
     /// </summary>
     public static bool IsPromoted(Method? method)
     {
-        return method is not null && method.DeclaringType is not AbstractType
-            && inScope is { } scope && scope.promoted.Contains(Declaration(method));
+        return method is not null && !Declaration(method).Modifiers.IsAsync && EmitsAsync(method);
     }
 
-    private static Method Declaration(Method method)
+    public static bool IsPromoted(PropertyAccessor? accessor)
+    {
+        return EmitsAsync(accessor, inScope?.calls.Promoted);
+    }
+
+    public static bool HasSpecialMembers => inScope?.calls.ThroughSpecial.Count > 0;
+
+    public static bool ThroughSpecial(Method? method)
+    {
+        return method is not null && inScope?.calls.ThroughSpecial.Contains(Declaration(method)) == true;
+    }
+
+    public static bool HasAccessorContract(object member)
+    {
+        return inScope?.calls.AccessorContracts.Contains(member) == true;
+    }
+
+    public static bool RequiresSpecialAwait(Expression expression)
+    {
+        return expression switch
+        {
+            InvocationExpression call => ThroughSpecial(call.Method),
+            IndexExpression { Slice.Method: { } slice } => ThroughSpecial(slice),
+            _ => AsyncConstruction.IsUse(expression) || AsyncAccessors.IsUse(expression) || AsyncOperators.Applies(AsyncOperators.Called(expression)),
+        };
+    }
+
+    internal static Method Declaration(Method method)
     {
         return method.SourceDeclaration is { } source ? Declaration(source) : method;
     }
 
     public static bool EmitsAsync(Method method)
     {
-        return method.Modifiers.IsAsync || IsPromoted(method);
+        return EmitsAsync(method, inScope?.calls.Promoted);
+    }
+
+    internal static bool EmitsAsync(object? member, IReadOnlySet<object>? promoted)
+    {
+        var declaration = member is Method method ? Declaration(method) : member;
+        return declaration is Method { Modifiers.IsAsync: true }
+            || (declaration is not null && CanPromote(declaration) && promoted?.Contains(declaration) == true);
+    }
+
+    internal static bool CanPromote(object member)
+    {
+        return member is not Method { Modifiers.IsAsync: true } and not Method { DeclaringType: AbstractType };
     }
 
     public static bool TakesReceiver(Method function, IMistType? enclosing)
@@ -86,110 +125,8 @@ internal sealed class AsyncPromotion
 
     public static IDisposable Enter(ProgramModelClass programModel)
     {
-        inScope = new AsyncPromotion(Compute(programModel.TaskDrops, programModel), programModel);
+        inScope = new AsyncPromotion(new AsyncCallGraph(programModel), programModel);
         return new Scope();
-    }
-
-    /// <summary>
-    /// The bodies dropping a task, then everything that reaches one. Seeded from bodies rather than from
-    /// declarations because an inserted drop is what makes a sync method need this, and a method
-    /// Mist declared async is excluded throughout -- it already carries the modifier and its callers
-    /// already await it, so promoting it again would wrap its return type twice.
-    /// </summary>
-    private static IReadOnlySet<Method> Compute(TaskDropRegistry drops, ProgramModelClass programModel)
-    {
-        var promoted = new HashSet<Method>(drops.Dropping.Select(Declaration)
-            .Where(method => !method.Modifiers.IsAsync && method.DeclaringType is not AbstractType));
-
-        // RETROACTIVE, and the binder could not have known: a scope holding a task owes its completion,
-        // and completing it is an await this pass inserts. So the obligation makes the method async
-        // after the fact, exactly as a written await would have.
-        foreach(var method in Methods(programModel))
-        {
-            if(!method.Modifiers.IsAsync && method.DeclaringType is not AbstractType
-                && method.Body is { } body
-                && DropInsertion.ReleasedBindings(body).Any(
-                    declaration => DropInsertion.IsAwaitable(declaration.Local.Type)))
-            {
-                _ = promoted.Add(method);
-            }
-        }
-
-        var changed = true;
-
-        while(changed)
-        {
-            changed = false;
-
-            foreach(var caller in drops.Callers)
-            {
-                var declaration = Declaration(caller);
-                if(declaration.Modifiers.IsAsync || declaration.DeclaringType is AbstractType || promoted.Contains(declaration))
-                {
-                    continue;
-                }
-
-                if(drops.CalleesOf(caller).Any(callee => promoted.Contains(Declaration(callee))))
-                {
-                    _ = promoted.Add(declaration);
-                    changed = true;
-                }
-            }
-        }
-
-        return promoted;
-    }
-
-    /// <summary>
-    /// Every body that can owe an await: type and extension methods, the top-level statements, and every local
-    /// function declared inside any of them, since a local function is emitted as a C# function of its
-    /// own and can be made async on its own.
-    /// </summary>
-    private static IEnumerable<Method> Methods(ProgramModelClass programModel)
-    {
-        foreach(var assembly in programModel.Assemblies)
-        {
-            foreach(var unit in assembly.CompilationUnits)
-            {
-                if(unit.TopLevelMethod is { } topLevel)
-                {
-                    foreach(var function in LocalFunctionsOf(topLevel))
-                    {
-                        yield return function;
-                    }
-                }
-
-                foreach(var type in unit.Types.OfType<MemberType>())
-                {
-                    foreach(var method in type.MethodsList)
-                    {
-                        yield return method;
-
-                        foreach(var function in LocalFunctionsOf(method))
-                        {
-                            yield return function;
-                        }
-                    }
-                }
-
-                foreach(var method in unit.Extensions.SelectMany(block => block.MethodsList))
-                {
-                    yield return method;
-
-                    foreach(var function in LocalFunctionsOf(method))
-                    {
-                        yield return function;
-                    }
-                }
-            }
-        }
-    }
-
-    private static IEnumerable<Method> LocalFunctionsOf(Method method)
-    {
-        return method.Body is { } body
-            ? BodyWalker.DescendantsAndSelf(body).OfType<LocalFunctionStatement>().Select(statement => statement.Function)
-            : [];
     }
 
     private sealed class Scope : IDisposable

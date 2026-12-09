@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Model.Members;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -14,6 +15,15 @@ internal static class EmissionDiagnostics
         var scope = new Scope(diagnostics, node ?? enclosing?.Node, enclosing);
         current = scope;
         return scope;
+    }
+
+    public static void RefuseImplicitDrop(Method drop)
+    {
+        if(current is { } scope)
+        {
+            AsyncLentLocations.Refuse(drop, scope.Node ?? drop.Body!.Node,
+                "this implicit cleanup cannot pass a receiver cell to an awaited Drop", scope.Diagnostics);
+        }
     }
 
     public static string Fallback(string kind, string detail, string comment)

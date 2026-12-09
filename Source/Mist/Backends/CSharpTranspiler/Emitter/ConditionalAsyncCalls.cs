@@ -11,6 +11,12 @@ internal static class ConditionalAsyncCalls
         InvocationExpression call, bool blocking, bool statement, CSharpWriter writer, DiagnosticBag diagnostics,
         Action<Expression, CSharpWriter, DiagnosticBag> emitDirect)
     {
+        if(AsyncStructReceiver.NeedsCell(call.Method))
+        {
+            AsyncStructReceiver.RefuseConditional(call, writer, diagnostics);
+            return;
+        }
+
         var access = (MemberAccessExpression)call.Receiver;
         var present = BodyEmitter.TemporaryName();
         var local = new LocalVariable(present, OptionalUnion.InnerType(access.Receiver.Type) ?? access.Receiver.Type);

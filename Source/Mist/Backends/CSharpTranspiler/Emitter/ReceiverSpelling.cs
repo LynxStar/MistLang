@@ -16,48 +16,59 @@ internal static class ReceiverSpelling
     public const string Carrier = "@this";
 
     [ThreadStatic]
-    private static IMistType? carried;
-
-    [ThreadStatic]
     private static bool qualifiesEveryMember;
 
     [field: ThreadStatic]
     public static ExtensionBlock? Extension { get; private set; }
 
-    public static string This => carried is null ? "this" : Carrier;
+    [ThreadStatic]
+    private static bool? asyncReceiverCell;
 
-    public static bool Carries => carried is not null;
+    public static bool HasCell => asyncReceiverCell == true;
+
+    public static bool QualifiesBackingStorage => asyncReceiverCell.HasValue;
+
+    [field: ThreadStatic]
+    public static IMistType? CarriedType { get; private set; }
+
+    public static IMistType? CellOwner => HasCell ? CarriedType : null;
+
+    public static string This => CarriedType is null ? "this" : HasCell ? Carrier + ".Value" : Carrier;
+
+    public static bool Carries => CarriedType is not null;
 
     public static string Qualifier(MemberType? declaringType, bool isStatic)
     {
-        if(carried is null || declaringType is null || (!qualifiesEveryMember && !ReferenceEquals(declaringType, carried)))
+        if(CarriedType is null || declaringType is null || (isStatic && HasCell) || (!qualifiesEveryMember && !ReferenceEquals(declaringType, CarriedType)))
         {
             return "";
         }
 
-        return (isStatic ? TypeNameEmitter.Emit(UnsafeReach.Closed(declaringType)) : Carrier) + ".";
+        return (isStatic ? TypeNameEmitter.Emit(UnsafeReach.Closed(declaringType)) : This) + ".";
     }
 
-    public static IDisposable Enter(IMistType type, bool qualifiesEveryMember = false)
+    public static IDisposable Enter(IMistType type, bool qualifiesEveryMember = false, bool? hasCell = null)
     {
-        var scope = new Scope(carried, ReceiverSpelling.qualifiesEveryMember, Extension);
-        carried = type;
+        var scope = new Scope(CarriedType, ReceiverSpelling.qualifiesEveryMember, Extension, asyncReceiverCell);
+        CarriedType = type;
+        asyncReceiverCell = hasCell;
         ReceiverSpelling.qualifiesEveryMember = qualifiesEveryMember;
         return scope;
     }
 
     public static IDisposable EnterExtension(ExtensionBlock block)
     {
-        var scope = new Scope(carried, qualifiesEveryMember, Extension);
+        var scope = new Scope(CarriedType, qualifiesEveryMember, Extension, asyncReceiverCell);
         Extension = block;
         return scope;
     }
 
-    private sealed class Scope(IMistType? outer, bool outerQualifies, ExtensionBlock? outerExtension) : IDisposable
+    private sealed class Scope(IMistType? outer, bool outerQualifies, ExtensionBlock? outerExtension, bool? outerCell) : IDisposable
     {
         public void Dispose()
         {
-            carried = outer;
+            CarriedType = outer;
+            asyncReceiverCell = outerCell;
             qualifiesEveryMember = outerQualifies;
             Extension = outerExtension;
         }

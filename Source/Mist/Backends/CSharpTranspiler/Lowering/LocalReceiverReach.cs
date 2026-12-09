@@ -20,7 +20,7 @@ internal static class LocalReceiverReach
         return reached?.Contains(method.SourceDeclaration ?? method) == true;
     }
 
-    public static IDisposable? Enter(Block body, IMistType? enclosing)
+    public static IDisposable? Enter(object body, IMistType? enclosing)
     {
         if(reached is not null || enclosing is not StructType)
         {
@@ -31,7 +31,7 @@ internal static class LocalReceiverReach
         return new Scope();
     }
 
-    private static HashSet<Method> Find(Block body)
+    private static HashSet<Method> Find(object body)
     {
         var functions = BodyWalker.DescendantsAndSelf(body).OfType<LocalFunctionStatement>()
             .Where(statement => !statement.Function.Modifiers.IsStatic)

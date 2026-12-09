@@ -189,12 +189,68 @@ public sealed class StructAccessorLocalFunctionEmissionTests
         Assert.EndsWith("The limit is this backend's, not the language's.", diagnostic.Message);
     }
 
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    public void ExpressionBodiedAccessorChecksReceiverCaptureInLambdaLocals(bool indexer, bool usesReceiver, bool called)
+    {
+        var owner = HandBuiltModel.Struct("Gauge");
+        var result = usesReceiver ? (Expression)FieldOf(owner, 23) : HandBuiltModel.Literal(Integer, 6);
+        var read = Local("Peek", Integer, CloneFragments.Return(result));
+        var body = called
+            ? Returning(read)
+            : HandBuiltModel.Block(new LocalFunctionStatement(read, []), CloneFragments.Return(HandBuiltModel.Literal(Integer, 6)));
+        var type = new FunctionType([], Integer);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], null, body, false, type);
+        var eval = new Method("Eval", Integer, [new Parameter("f", type)], CloneFragments.Public) { DeclaringType = owner };
+        var accessor = new PropertyAccessor { ExpressionBody = CloneFragments.Call(eval, null, 0, lambda) };
+
+        using var signatures = NoSignatures();
+        if(indexer)
+        {
+            var member = new Indexer(Integer, [new Parameter("index", Integer)], CloneFragments.Public)
+            {
+                DeclaringType = owner,
+                Getter = accessor,
+            };
+            IndexerEmitter.Emit(member, true, false, writer, diagnostics);
+        }
+        else
+        {
+            var member = new Property("Value", Integer, CloneFragments.Public)
+            {
+                DeclaringType = owner,
+                Getter = accessor,
+            };
+            PropertyEmitter.Emit(member, true, false, writer, diagnostics, self: owner);
+        }
+
+        if(usesReceiver)
+        {
+            var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
+            Assert.Equal(BackendDiagnostics.AccessorLocalReceiverUnavailable.Number, diagnostic.Number);
+            Assert.Equal(23, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+            Assert.EndsWith("The limit is this backend's, not the language's.", diagnostic.Message);
+        }
+        else
+        {
+            var text = Emitted();
+            Assert.Contains("int Peek()", text);
+            Assert.Contains("return Peek();", text);
+            Assert.DoesNotContain("@this", text);
+        }
+    }
+
     private IMistType Integer => model.Type("Int32");
 
-    private FieldReferenceExpression FieldOf(MemberType owner)
+    private FieldReferenceExpression FieldOf(MemberType owner, int offset = 0)
     {
         var field = new Field("N", Integer, OwnershipKind.Unrestricted, CloneFragments.Public) { DeclaringType = owner };
-        return new FieldReferenceExpression(HandBuiltModel.Node(), field);
+        return new FieldReferenceExpression(HandBuiltModel.Node(offset), field);
     }
 
     private Expression Value()

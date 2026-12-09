@@ -9,7 +9,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static class AccessorLocalReceiverLimits
 {
-    public static bool Refuse(Block body, StructType owner, DiagnosticBag diagnostics)
+    public static bool Refuse(object body, StructType owner, DiagnosticBag diagnostics)
     {
         foreach(var (node, context) in BodyWalker.DescendantsAndSelf(body, default(Context), Enter))
         {
@@ -46,7 +46,7 @@ internal static class AccessorLocalReceiverLimits
     {
         return node switch
         {
-            LocalFunctionStatement => new(true, false),
+            LocalFunctionStatement => context with { InLocal = true },
             LambdaExpression or AsyncBlockExpression => context with { Deferred = true },
             _ => context,
         };

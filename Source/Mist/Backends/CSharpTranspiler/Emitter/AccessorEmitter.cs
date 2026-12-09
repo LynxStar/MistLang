@@ -25,17 +25,18 @@ internal static class AccessorEmitter
     {
         var header = Header(accessor, isSetter, isReadonly, sole);
 
+        var structure = owner switch
+        {
+            Property { Modifiers.IsStatic: false, DeclaringType: StructType type } => self ?? type,
+            Indexer { Modifiers.IsStatic: false, DeclaringType: StructType type } => type,
+            _ => null,
+        };
+
         if(accessor.Body is { } body)
         {
             writer.WriteLine(header);
             using(writer.Block())
             {
-                var structure = owner switch
-                {
-                    Property { Modifiers.IsStatic: false, DeclaringType: StructType type } => self ?? type,
-                    Indexer { Modifiers.IsStatic: false, DeclaringType: StructType type } => type,
-                    _ => null,
-                };
                 BodyEmitter.EmitAccessorBlock(body, structure, isReadonly || memberReadonly, isSetter ? ["value"] : [], writer, diagnostics);
             }
 
@@ -44,6 +45,12 @@ internal static class AccessorEmitter
 
         if(accessor.ExpressionBody is { } expression)
         {
+            using var reach = LocalReceiverReach.Enter(expression, structure);
+            if(structure is not null && AccessorLocalReceiverLimits.Refuse(expression, structure, diagnostics))
+            {
+                return;
+            }
+
             using var lifetimes = LifetimeLowering.Enter(expression, owner);
             if(BodyEmitter.NeedsStatements(expression, discarded: isSetter) || BodyEmitter.OwnsPatterns(expression) || LentValues.Within(expression).Count > 0)
             {

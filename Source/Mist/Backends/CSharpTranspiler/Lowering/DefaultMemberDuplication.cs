@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -24,6 +25,10 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// for anyone who does not answer for themselves. <c>declared</c> is passed in rather than read off
 /// the type for the same reason a duplicate member would otherwise reach C#: a struct emits a
 /// FLATTENED set, so only what is actually being emitted can decide what is already answered.
+/// A member qualified by a closing of the abstract is the exception, found anywhere on the base
+/// chain: the type then reaches the abstract at that one closing (a type reaching it at two
+/// restates none of its defaults), so that member is the closing's answer, and a restatement would
+/// hide it from a call through the closing the type re-lists.
 /// </para>
 /// <para>
 /// The walk is seeded from the type's OWN base list and proceeds breadth-first, so where two
@@ -80,9 +85,9 @@ internal static class DefaultMemberDuplication
 
     private static bool QualifiedFills(ConcreteType type, AbstractType abstractType, Method slot)
     {
-        return type.MethodsList.Exists(own => own.ImplementedClosing is { } closing
+        return ConformanceAnalyzer.ReceiverChain(type).Any(link => link.Type.MethodsList.Exists(own => own.ImplementedClosing is { } closing
             && ReferenceEquals((closing as ConstructedType)?.Definition ?? closing, abstractType)
-            && own.Name == slot.Name && own.ParametersList.Count == slot.ParametersList.Count);
+            && own.Name == slot.Name && own.ParametersList.Count == slot.ParametersList.Count));
     }
 
     private static List<(AbstractType Type, IReadOnlyList<ConstructedType> Path)> Conformances(ConcreteType type)

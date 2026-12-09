@@ -183,8 +183,11 @@ int W.IA<Const_1>.Size() => this.__Size_Both0();
   hidden property.
 - A call or property access on the type that `QualifiedAnswers.Call` resolves to one Qualified_Member is
   written to the hidden name, keeping the receiver as it is. A struct's mutation is seen afterwards.
-- `DefaultMemberDuplication` does not restate a default whose slot a Qualified_Member fills. Each other
-  closing reaches the default through the C# default interface method (Requirement 8.3).
+- `DefaultMemberDuplication` does not restate a default whose slot a Qualified_Member fills, whether
+  the type declares it or a base class does (found along `ConformanceAnalyzer.ReceiverChain`). Each other
+  closing reaches the default through the C# default interface method (Requirement 8.3). For a derived
+  type re-listing the closing, C# interface re-implementation then maps the slot to the base class's
+  explicit implementation.
 - Where `QualifiedAnswers.Splits` holds, because the type reaches an abstract at more than one closing
   (base list or `with` block) and qualifies a slot of it, `DefaultMemberDuplication` restates none of
   that abstract's defaults (Requirement 8.4). A restated `Twice` calling `Name()` could call only one
@@ -211,7 +214,7 @@ int W.IA<Const_1>.Size() => this.__Size_Both0();
 | `QualifiedSlotFillingTests` | 2 | The slot-filling decision: a qualified member fills only its closing, wins over a plain member, leaves other closings to the default, and claims a slot it was refused for. |
 | `QualifiedMemberRefusalTests` | 2 | `MIST0634`, `MIST0635`, `MIST0637` through `QualifiedMemberAnalyzer`. |
 | `QualifiedCallAmbiguityTests` | 2 | `QualifiedAnswers.Call` and `MIST0638`: one Answer, two Answers, a plain member answering, a `with` mapping counted as an Answer, a default of a qualified abstract reached at two closings. |
-| `QualifiedDefaultRestatementTests` | 2 | The backend's decisions for a split abstract: `DefaultMemberDuplication` restates none of its defaults at two closings and restates the unqualified ones at one, and `QualifiedCall` answers a restated default's call of a split slot at the closing that default reaches. |
+| `QualifiedDefaultRestatementTests` | 2 | The backend's decisions for a split abstract: `DefaultMemberDuplication` restates none of its defaults at two closings, restates the unqualified ones at one, and does not restate a slot a base class qualifies for a derived type that re-lists the closing, and `QualifiedCall` answers a restated default's call of a split slot at the closing that default reaches. |
 
 The programs e1 to e7 and the sample are run through the built `mist` binary, outside the test tiers.
 

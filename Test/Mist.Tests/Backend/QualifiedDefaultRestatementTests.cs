@@ -44,6 +44,36 @@ public sealed class QualifiedDefaultRestatementTests
     }
 
     [Fact]
+    public void ADerivedClassRelistingAClosingItsBaseQualified_HasThatSlotsDefaultNotRestated()
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        _ = shape.Concrete.BaseAbstractTypes.Remove(shape.OfText);
+        var twice = QualifiedFixture.Default(shape.Contract, "Twice", shape.Integer);
+        _ = QualifiedFixture.Qualified(shape.Concrete, shape.OfInt, "Pick", shape.Integer);
+        var derived = shape.Fragment.Class("D");
+        derived.BaseType = shape.Concrete;
+        derived.BaseAbstractTypes.Add(shape.OfInt);
+
+        var restated = Assert.Single(DefaultMemberDuplication.For(derived, derived.MethodsList));
+
+        Assert.Same(twice, restated.Method);
+    }
+
+    [Fact]
+    public void ADerivedClassRelistingAClosingNoBaseQualifies_HasTheDefaultRestated()
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        _ = shape.Concrete.BaseAbstractTypes.Remove(shape.OfText);
+        var derived = shape.Fragment.Class("D");
+        derived.BaseType = shape.Concrete;
+        derived.BaseAbstractTypes.Add(shape.OfInt);
+
+        var restated = Assert.Single(DefaultMemberDuplication.For(derived, derived.MethodsList));
+
+        Assert.Same(shape.Slot, restated.Method);
+    }
+
+    [Fact]
     public void ARestatedDefaultsCallOfASplitSlot_RunsTheQualifiedMemberAtTheClosingItReaches()
     {
         var (shape, shout) = Child();

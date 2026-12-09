@@ -241,7 +241,10 @@ implementations, so that C# dispatch per closing is what runs.
    would be the C# implicit implementation of every closing the type lists, so it would hide each
    closing's own default. Each closing the default fills reaches it through the C# default interface
    method. This keeps abstract-type-unification 16.8's requirement that every closing's default stays
-   reachable through that closing.
+   reachable through that closing. A Qualified_Member a base class declares counts as well: a derived type
+   that lists the closing again (`class D : B, IG<int>`) does not restate the slot's default, since the
+   restatement would be the implicit implementation of the re-listed closing and hide the base's
+   Qualified_Member through it (Requirement 5.4).
 4. WHERE the type reaches an abstract at more than one Conformed_Closing and fills a slot of it with a
    Qualified_Member at one of them, THE Emitter SHALL NOT restate any of that abstract's defaults. One
    restated public member would be the C# implicit implementation of every closing, and its body could

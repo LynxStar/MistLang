@@ -30,9 +30,11 @@ internal static class PropertyEmitter
         var ownModifiers = remaining is { Accessibility: ProgramModel.Model.Enums.Accessibility.Private }
             ? property.Modifiers with { Accessibility = remaining.Accessibility } : property.Modifiers;
         var memberReadonly = emitReadonly || (asyncSetter && readonlyGetter);
-        var modifiers = MemberModifierEmitter.Emit(ownModifiers, memberReadonly, fillsNativeSlot);
+        var closing = property.ImplementedClosing;
+        var modifiers = MemberModifierEmitter.Emit(closing is null ? ownModifiers : ownModifiers with { Accessibility = ProgramModel.Model.Enums.Accessibility.Public }, memberReadonly, fillsNativeSlot);
         var typeName = TypeNameEmitter.Emit(property.Type);
-        var declaration = $"{modifiers}{(hides ? "new " : "")}{typeName} {IdentifierSpelling.Of(property.Name)}";
+        var name = closing is null ? IdentifierSpelling.Of(property.Name) : QualifiedCall.HiddenName(property);
+        var declaration = $"{modifiers}{(hides ? "new " : "")}{typeName} {name}";
         var storage = BackingStorage.DeclaredField(property);
         var hosted = storage is null ? null : EmitDeclaredField(property, storage, typeName, writer, diagnostics);
 
@@ -76,6 +78,12 @@ internal static class PropertyEmitter
 
         writer.AppendLine();
         StatementHost.EmitMethods(hosted is null ? [] : [hosted], writer, diagnostics);
+
+        if(closing is not null)
+        {
+            var forwarded = (property.Getter is null ? "" : $"get => this.{name}; ") + (property.Setter is null ? "" : $"set => this.{name} = value; ");
+            writer.WriteLine($"{typeName} {MethodEmitter.ExplicitName(closing, property.Name)} {{ {forwarded}}}");
+        }
     }
 
     private static StatementHost.Hosted? EmitDeclaredField(

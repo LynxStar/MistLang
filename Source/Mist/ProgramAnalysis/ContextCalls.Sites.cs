@@ -264,11 +264,11 @@ internal sealed partial class ContextCalls
     {
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
 
-        foreach(var (abstractType, substitution, mappings, at) in Reaches(concrete, interner))
+        foreach(var (closing, abstractType, substitution, mappings, at) in Reaches(concrete, interner))
         {
             foreach(var slot in abstractType.MethodsList.Where(method => !method.Modifiers.IsStatic))
             {
-                if(ConformanceAnswers.Method(slot, substitution, fillers, mappings, interner) is { } answer)
+                if(ConformanceAnswers.Method(slot, substitution, fillers, mappings, interner, closing: closing, conformer: concrete) is { } answer)
                 {
                     yield return (abstractType, slot, answer, at);
                 }
@@ -292,11 +292,11 @@ internal sealed partial class ContextCalls
     {
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
 
-        foreach(var (abstractType, substitution, mappings, _) in Reaches(concrete, interner))
+        foreach(var (closing, abstractType, substitution, mappings, _) in Reaches(concrete, interner))
         {
             foreach(var slot in abstractType.PropertiesList.Where(property => !property.Modifiers.IsStatic))
             {
-                if(ConformanceAnswers.Property(slot, substitution, fillers, mappings, interner)?.Member is { } property)
+                if(ConformanceAnswers.Property(slot, substitution, fillers, mappings, interner, concrete, closing)?.Member is { } property)
                 {
                     yield return (abstractType, new SlotMember(slot), new SlotMember(property));
                 }
@@ -326,7 +326,7 @@ internal sealed partial class ContextCalls
         }
     }
 
-    private static IEnumerable<(AbstractType Abstract, TypeSubstitution Substitution, ConformanceDeclaration? Mappings, SyntaxNode? At)> Reaches(
+    private static IEnumerable<(IMistType Closing, AbstractType Abstract, TypeSubstitution Substitution, ConformanceDeclaration? Mappings, SyntaxNode? At)> Reaches(
         ConcreteType concrete, TypeInterner interner)
     {
         var reaches = concrete.BaseAbstractTypes.Select(named => (Named: (IMistType)named, Mappings: (ConformanceDeclaration?)null))
@@ -334,9 +334,9 @@ internal sealed partial class ContextCalls
 
         foreach(var (named, mappings) in reaches)
         {
-            foreach(var (abstractType, substitution) in ConformanceAnalyzer.Reached([named], interner, concrete))
+            foreach(var (closing, abstractType, substitution) in ConformanceAnalyzer.ReachedTypes([named], interner, concrete))
             {
-                yield return (abstractType, substitution, mappings, mappings?.DeclarationNode ?? concrete.DeclarationNode);
+                yield return (closing, abstractType, substitution, mappings, mappings?.DeclarationNode ?? concrete.DeclarationNode);
             }
         }
     }

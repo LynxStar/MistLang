@@ -1,0 +1,30 @@
+using Standard;
+
+public abstract ISized<N:int>
+{
+    int Size() { return N * 10; }
+}
+
+public class Half : ISized<1>, ISized<2>
+{
+    int ISized<1>.Size() { return 17; }
+}
+
+public class Single : ISized<4>
+{
+    int ISized<4>.Size() { return 41; }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var half = new Half();
+        ISized<1> one = half;
+        ISized<2> two = half;
+        Console.WriteLine($"{one.Size()}, {two.Size()}");
+
+        var single = new Single();
+        Console.WriteLine(single.Size());
+    }
+}

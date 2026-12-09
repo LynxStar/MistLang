@@ -42,7 +42,9 @@ internal sealed class PropertyBuilder
         var name = exprProp.Name.Lexeme;
         var scope = new MemberScope(host.Scope);
         var type = scopeResolver.Resolve(exprProp.Type, scope);
+        var closing = QualifiedMembers.Closing(exprProp.Closing, host.Scope, scopeResolver);
         var modifiers = ModifierBuilder.ForMember(exprProp, context.Diagnostics, host as MistType);
+        modifiers = closing is null ? modifiers : QualifiedMembers.Admit(exprProp.Modifiers, modifiers, name, exprProp, context.Diagnostics);
 
         MemberNameValidation.Validate(name, host, exprProp, context.Diagnostics);
         StorageTypeValidation.Validate(type, $"Property '{host.Name}.{name}'", exprProp, context);
@@ -66,6 +68,7 @@ internal sealed class PropertyBuilder
             DeclaringType = host as MemberType,
             DeclaringBlock = host as ExtensionBlock,
             DeclarationNode = exprProp,
+            ImplementedClosing = closing,
             Getter = getter,
         };
         context.Attributes.Build(exprProp.Attributes, property.DeclaredAttributesList, host.Scope);
@@ -77,7 +80,9 @@ internal sealed class PropertyBuilder
         var name = blockProp.Name.Lexeme;
         var scope = new MemberScope(host.Scope);
         var type = scopeResolver.Resolve(blockProp.Type, scope);
+        var closing = QualifiedMembers.Closing(blockProp.Closing, host.Scope, scopeResolver);
         var modifiers = ModifierBuilder.ForMember(blockProp, context.Diagnostics, host as MistType);
+        modifiers = closing is null ? modifiers : QualifiedMembers.Admit(blockProp.Modifiers, modifiers, name, blockProp, context.Diagnostics);
         var isAbstract = host.IsAbstract;
         var isExtension = host is ExtensionBlock;
 
@@ -141,6 +146,7 @@ internal sealed class PropertyBuilder
             DeclaringType = host as MemberType,
             DeclaringBlock = host as ExtensionBlock,
             DeclarationNode = blockProp,
+            ImplementedClosing = closing,
             Getter = getter,
             Setter = setter,
             Initializer = !isAbstract && blockProp.Initializer is { } initExpr ? new UnresolvedExpression(initExpr) : null,

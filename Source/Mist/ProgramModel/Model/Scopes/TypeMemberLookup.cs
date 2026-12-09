@@ -187,7 +187,7 @@ internal static class TypeMemberLookup
         {
             foreach(var property in memberType.PropertiesList)
             {
-                if(property.Name == request.Name && Admits(property.Modifiers, request, depth))
+                if(property.Name == request.Name && property.ImplementedClosing is null && Admits(property.Modifiers, request, depth))
                 {
                     candidates.Add(new PropertyResult(property, type, path), depth);
                 }
@@ -339,7 +339,7 @@ internal static class TypeMemberLookup
         var group = new List<Method>();
         foreach(var method in memberType is ConcreteType { DerivedClone: { } derived } ? memberType.MethodsList.Append(derived) : memberType.MethodsList)
         {
-            if(method.Name == request.Name && Admits(method.Modifiers, request, depth))
+            if(method.Name == request.Name && method.ImplementedClosing is null && Admits(method.Modifiers, request, depth))
             {
                 group.Add(method);
             }

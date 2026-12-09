@@ -2756,3 +2756,25 @@ code from regex: SFO
   socket 7 closed
 --- 6. An inferred generic copy keeps its own contents ---
   copy=1 original=99
+=== Explicit Closing Implementations Sample ===
+--- 1. Each closing of a generic abstract has its own member ---
+  for int / for string
+  passed as each closing: for int / for string
+--- 2. Each literal closing has its own member ---
+  17 / 5000
+  passed as each closing: 17 / 5000
+--- 3. The default fills only the closing nothing else fills ---
+  qualified 17 / default 30
+--- 4. One closing: a call on the class runs the qualified member ---
+  on the class 41, from its body 82, on a derived class 41
+  as a method value 41
+--- 5. A plain member answers every other closing and the class ---
+  class: plain, int: qualified for int, string: plain
+--- 6. A generic class qualifies by its own parameter ---
+  box of 7 / box of text
+--- 7. Qualified properties ---
+  through the closing: start (5)
+  set on the class, read on the class: changed (7)
+--- 8. A struct keeps what its qualified member writes ---
+  ticks 1, 2; the struct holds 2
+=== Explicit Closing Implementations Done ===

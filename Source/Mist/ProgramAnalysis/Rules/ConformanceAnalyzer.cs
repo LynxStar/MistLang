@@ -32,12 +32,12 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             }
 
             var fillers = Fillers(concrete).ToList();
-            var reached = Reached(concrete.BaseAbstractTypes, context.Model.TypeInterner, concrete).ToList();
+            var reached = ReachedTypes(concrete.BaseAbstractTypes, context.Model.TypeInterner, concrete).ToList();
             var definitions = reached.ConvertAll(each => each.Abstract);
 
-            foreach(var (abstractType, substitution) in reached)
+            foreach(var (closing, abstractType, substitution) in reached)
             {
-                CheckSlots(context, inference, concrete, node, abstractType, substitution, fillers, mappings: null, definitions);
+                CheckSlots(context, inference, concrete, node, (closing, abstractType, substitution), fillers, mappings: null, definitions);
                 CheckTypeSlots(context, concrete, node, abstractType, substitution);
             }
 
@@ -59,26 +59,28 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            var conformed = Reached([conformance.AbstractType], context.Model.TypeInterner, concrete).ToList();
+            var conformed = ReachedTypes([conformance.AbstractType], context.Model.TypeInterner, concrete).ToList();
             var definitions = conformed.ConvertAll(each => each.Abstract);
 
-            foreach(var (abstractType, substitution) in conformed)
+            foreach(var (closing, abstractType, substitution) in conformed)
             {
-                CheckSlots(context, inference, concrete, conformance.DeclarationNode, abstractType, substitution, fillers, conformance, definitions);
+                CheckSlots(context, inference, concrete, conformance.DeclarationNode, (closing, abstractType, substitution), fillers, conformance, definitions);
                 CheckTypeSlots(context, concrete, conformance.DeclarationNode, abstractType, substitution);
             }
         }
     }
 
     private static void CheckSlots(
-        AnalysisContext context, PurityInference inference, ConcreteType concrete, SyntaxNode at, AbstractType abstractType,
-        TypeSubstitution substitution, List<Filler> fillers, ConformanceDeclaration? mappings, IReadOnlyList<AbstractType> reached)
+        AnalysisContext context, PurityInference inference, ConcreteType concrete, SyntaxNode at,
+        (IMistType Closing, AbstractType Abstract, TypeSubstitution Substitution) reaching,
+        List<Filler> fillers, ConformanceDeclaration? mappings, IReadOnlyList<AbstractType> reached)
     {
         var interner = context.Model.TypeInterner;
+        var (closing, abstractType, substitution) = reaching;
 
         foreach(var slot in abstractType.MethodsList.Where(method => !method.Modifiers.IsStatic))
         {
-            var answer = ConformanceAnswers.Method(slot, substitution, fillers, mappings, interner);
+            var answer = ConformanceAnswers.Method(slot, substitution, fillers, mappings, interner, closing: closing, conformer: concrete);
             var answering = answer?.Member;
 
             if(answering is not null)
@@ -102,7 +104,8 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            if(NativeDefaults.Answer(slot, abstractType, reached) || mappings?.UnresolvedTargets.Contains(slot.Name) == true)
+            if(NativeDefaults.Answer(slot, abstractType, reached) || mappings?.UnresolvedTargets.Contains(slot.Name) == true
+                || QualifiedAnswers.Claims(concrete, closing, slot.Name))
             {
                 continue;
             }
@@ -136,9 +139,9 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
         foreach(var slot in abstractType.PropertiesList.Where(IsPropertySlot))
         {
-            var answer = ConformanceAnswers.Property(slot, substitution, fillers, mappings, interner)?.Member;
+            var answer = ConformanceAnswers.Property(slot, substitution, fillers, mappings, interner, concrete, closing)?.Member;
 
-            if(answer is null && mappings?.UnresolvedTargets.Contains(slot.Name) == true)
+            if(answer is null && (mappings?.UnresolvedTargets.Contains(slot.Name) == true || QualifiedAnswers.Claims(concrete, closing, slot.Name)))
             {
                 continue;
             }

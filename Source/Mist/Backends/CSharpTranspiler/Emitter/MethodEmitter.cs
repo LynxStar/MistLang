@@ -5,6 +5,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -42,13 +43,16 @@ internal static class MethodEmitter
             EmitSlotReceiver(method, receiver, writer, diagnostics);
         }
 
-        var modifiers = MemberModifierEmitter.Emit(receiver is not null ? method.Modifiers with { IsStatic = true } : method.Modifiers, receiver is null && emitReadonly, fills)
-            + (!fills && HidesObjectToString(method) ? "new " : "")
-            + (drop is not null ? DropInsertion.DropModifier(drop) : "")
+        var closing = method.ImplementedClosing;
+        var hidden = closing is null ? null : QualifiedCall.HiddenName(method);
+        var declared = closing is null ? method.Modifiers : method.Modifiers with { Accessibility = Accessibility.Public };
+        var modifiers = MemberModifierEmitter.Emit(receiver is not null ? declared with { IsStatic = true } : declared, receiver is null && emitReadonly, fills)
+            + (!fills && closing is null && HidesObjectToString(method) ? "new " : "")
+            + (drop is not null && closing is null ? DropInsertion.DropModifier(drop) : "")
             + (AsyncPromotion.EmitsAsync(method) ? "async " : "");
 
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
-        writer.WriteLine($"{modifiers}{EmitSignature(method, diagnostics, receiver: receiver)}");
+        writer.WriteLine($"{modifiers}{EmitSignature(method, diagnostics, hidden, receiver)}");
         ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true, overriding: fills);
         using var carried = receiver is not null ? ReceiverSpelling.Enter(receiver, qualifiesEveryMember: true, hasCell: true) : null;
         using(writer.Block())
@@ -72,6 +76,13 @@ internal static class MethodEmitter
                 BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner);
             }
         }
+
+        if(closing is not null)
+        {
+            writer.WriteBlankLine();
+            writer.WriteLine(EmitSignature(method, diagnostics, ExplicitName(closing, method.Name))
+                + $" => {(method.Modifiers.IsRef ? "ref " : "")}this.{hidden}{ForwardingTypeArguments(method)}({ForwardingArguments(method)});");
+        }
     }
 
     private static void EmitSlotReceiver(Method method, IMistType receiver, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -84,6 +95,11 @@ internal static class MethodEmitter
         var tail = arguments.Length == 0 ? "" : ", " + arguments;
         writer.WriteLine($"    => {TypeNameEmitter.StaticOwner(receiver)}.{name}({cell}{tail});");
         writer.WriteBlankLine();
+    }
+
+    internal static string? ExplicitName(IMistType? closing, string name)
+    {
+        return closing is null ? null : $"{TypeNameEmitter.Emit(closing)}.{IdentifierSpelling.Of(name)}";
     }
 
     private static ClassType? OwnDrop(Method method, MemberType? owner)

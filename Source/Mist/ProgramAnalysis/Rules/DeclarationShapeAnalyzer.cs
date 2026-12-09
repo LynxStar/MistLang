@@ -322,7 +322,7 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
 
     private static void CheckSignatures(AnalysisContext context, MemberType type)
     {
-        foreach(var methods in type.MethodsList.GroupBy(method => method.Name))
+        foreach(var methods in type.MethodsList.Where(method => method.ImplementedClosing is null).GroupBy(method => method.Name))
         {
             CheckRepeats(context, type, [.. methods], $"method '{methods.Key}'");
         }
@@ -419,7 +419,7 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
 
     private static IEnumerable<Member> Members(MemberType type)
     {
-        foreach(var method in type.MethodsList)
+        foreach(var method in type.MethodsList.Where(method => method.ImplementedClosing is null))
         {
             yield return new Member(method.Name, method.DeclarationNode, method, method);
         }
@@ -429,7 +429,7 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
             yield return new Member("this[]", indexer.DeclarationNode, indexer, indexer);
         }
 
-        foreach(var property in type.PropertiesList)
+        foreach(var property in type.PropertiesList.Where(property => property.ImplementedClosing is null))
         {
             yield return new Member(property.Name, property.DeclarationNode, null, property);
         }

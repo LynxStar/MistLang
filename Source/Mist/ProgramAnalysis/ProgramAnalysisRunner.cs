@@ -36,6 +36,7 @@ internal static class ProgramAnalysisRunner
         new UnknownClosureAnalyzer(),
         new ConformanceAnalyzer(),
         new NativeSlotAnalyzer(),
+        new QualifiedMemberAnalyzer(),
         new PatternAnalyzer(),
         new RegexAnalyzer(),
         new PositionAnalyzer(),

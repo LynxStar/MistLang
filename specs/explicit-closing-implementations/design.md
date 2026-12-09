@@ -1,0 +1,188 @@
+# Design Document: Explicit Closing Implementations
+
+## Overview
+
+A class or struct may write a method or property whose name is qualified by one closing of an abstract
+it conforms to:
+
+```mist
+public class Both : IA<1>, IA<2>
+{
+    int IA<1>.Size() { return 17; }
+    int IA<2>.Size() { return 5000; }
+}
+```
+
+Such a Qualified_Member fills that closing's slot and no other. It is the in-body counterpart of a
+top-level `with` block (abstract-type-unification Requirements 19 to 21), and C# explicit interface
+implementation is its model wherever no Mist spec says otherwise.
+
+The feature changes four stages:
+
+1. **Grammar and pretty printer.** A `ClosingQualifier` (`IA<1>.`) may precede the name of a method or
+   property declaration. The printer writes it back.
+2. **Program model.** `Method` and `Property` gain `ImplementedClosing`. The builders resolve the
+   qualifier, refuse the modifiers a qualified member cannot carry (`MIST0464`), and keep the member in
+   the type's member lists. Name lookup on the type skips it.
+3. **Program analysis (Stage 5).** Slot answering prefers a Qualified_Member at its closing. A new rule,
+   `QualifiedMemberAnalyzer`, judges the qualifier, the slot, double fills and ambiguous calls
+   (`MIST0462`, `MIST0463`, `MIST0465`, `MIST0466`).
+4. **Backend.** The body is emitted as a public member under a hidden name, with a C# explicit
+   implementation of the closing that forwards to it. A call on the type that only the Qualified_Member
+   answers is written to the hidden name.
+
+## Choices taken from C#
+
+Each of these is a behaviour C# explicit interface implementation settles and no Mist spec contradicts.
+The C# behaviour was confirmed on .NET 10 with a scratch project, one program per choice.
+
+| # | Mist behaviour | C# behaviour followed | Requirement |
+|---|----------------|-----------------------|-------------|
+| C1 | The qualifier goes between the return type and the name: `int IA<1>.Size()`. | `int IA<Const_1>.Size()` explicit implementation syntax. | 1.1, 1.2 |
+| C2 | Methods and properties may be qualified; constructors, fields, indexers and operators have no qualified form. | Explicit implementation exists for interface methods, properties, indexers and events. Mist abstracts declare methods, properties and indexers, and the qualified indexer is left out of scope. | 1.5 |
+| C3 | A qualified member names a closing the type itself lists, in its base list or a `with` block. A closing reached only through a base class is refused (`MIST0462`). | CS0540: "containing type does not implement interface" when the interface is only the base class's. | 2.1, 2.2 |
+| C4 | The named abstract must declare the slot itself; a slot it inherits from a parent abstract is refused (`MIST0463`). | CS0539: "member in explicit interface declaration is not a member of interface" when the member belongs to a base interface. | 2.4 |
+| C5 | No access modifier is written; one is refused (`MIST0464`). | CS0106: "The modifier 'public' is not valid for this item". | 4.1, 4.2 |
+| C6 | A qualified property must implement each accessor its slot declares and may not add one (`MIST0463` for an extra accessor). | CS0535 for a missing accessor, CS0550 for an extra one. An explicit auto-property is allowed. | 3.3, 3.4 |
+| C7 | Two qualified members filling one closing's slot are refused (`MIST0465`). | CS0111 / CS8646: the member is explicitly implemented more than once. | 6.5 |
+| C8 | A qualified member is not found by name on the type, inside or outside its body. | CS0103 / CS1061: an explicit implementation is not callable by its simple name. | 5.2 |
+| C9 | A plain member beside a qualified member of the same signature: the qualified member answers its closing, the plain member answers every other closing and every call by name. | The explicit implementation wins for its interface; the public member is the implicit implementation of the rest. | 6.1, 7.2 |
+| C10 | A plain member inherited from a base class and a qualified member in the derived type: the qualified member answers its closing, the inherited member answers the others. | With `Base.Name` and `IG<int>.Name` in the derived class, a call through `IG<string>` reaches `Base.Name`. | 6.2 |
+| C11 | A qualified member on a base class still answers its closing for a derived type that does not restate it. | Interface mapping finds the base class's explicit implementation. | 5.4 |
+| C12 | Two qualified members of the same name for different closings, or a qualified member and a plain member of the same signature, are not duplicate declarations. | Explicit implementations live in the interface's declaration space, not the class's. | 5.3 |
+
+## Choices ruled by the owner
+
+Two behaviours that show in a program's output have no C# counterpart, because C# has no call on the
+class that an explicit implementation answers. Both were asked on 2026-12-09.
+
+1. **A call on the type that only a qualified member answers runs it.** Asked with
+   `class C : IA<1> { int IA<1>.Size() { return 17; } }` and `new C().Size()`. The answer: "Yes, if
+   unambiguous". The call prints `17` (Requirement 7.4). C# would refuse the call (CS1061).
+2. **A call on the type that two closings answer is refused.** Asked with e3,
+   `class C : IA<1>, IA<2>` with only `int IA<1>.Size()` and the default `N * 10`. The answer:
+   "Refused. Through `IA<1>` the program prints 17 and through `IA<2>` it prints 20, as e3 requires.
+   `new C().Size()` on the class itself is refused as ambiguous, because two closings answer `Size()`:
+   IA<1> through the qualified member and IA<2> through the default. A call on the type is allowed only
+   when exactly one thing answers the name. Use the same diagnostic as the ambiguous-default call of
+   abstract-type-unification 15.7; if main has none yet, see the numbering rule in the brief." Main had
+   no such diagnostic, so `MIST0466` was minted for it (Requirements 7.3, 7.5, 7.6).
+
+## Architecture
+
+### Grammar
+
+```
+rule ClosingQualifier = abstractName:IDENTIFIER abstractTypeArgs:TypeArgumentList? DOT;
+```
+
+`closing:ClosingQualifier?` precedes `name:IDENTIFIER` in `MethodDeclaration` and in both
+`PropertyDeclaration` forms. The qualifier is a name with optional type arguments rather than a
+`TypeReference`, because a `TypeReference` reads `IA<1>.Size` as a nested type `Size` of `IA<1>`.
+Type arguments go through `TypeArgumentList`, so literal dependent values (`IA<1>`) are accepted where
+closings already accept them.
+
+### Program model
+
+- `Method.ImplementedClosing` and `Property.ImplementedClosing` hold the resolved closing, or `null` for
+  every other member.
+- `QualifiedMembers.Closing` resolves the qualifier in the declaring type's scope: the bare name for a
+  non-generic abstract, or the arity name with resolved type arguments, interned as a constructed type.
+  An unresolved name reports the ordinary unresolved-type diagnostic and yields an error type.
+- `QualifiedMembers.Admit` reports `MIST0464` for each access, `static`, `sealed` or `intrinsic`
+  modifier and returns the modifiers with those cleared and the accessibility private. Private keeps
+  the member out of every visibility rule that would otherwise apply to it.
+- `TypeMemberLookup` adds no qualified member to the type's name scope (Requirement 5.2).
+- `DeclarationShapeAnalyzer` leaves qualified members out of its duplicate-signature grouping
+  (Requirement 5.3).
+
+### Slot answering
+
+`QualifiedAnswers` is the one place that decides what a Qualified_Member answers.
+
+- `Method` and `Property` take the receiver, one closing and one slot. They walk the receiver's class
+  chain, nearest first, and return the first qualified member whose qualifier, substituted along the
+  chain, is that closing, and whose signature answers the slot (`SlotSignatures.Answers`, or for a
+  property the type and accessors).
+- `ConformanceAnswers.Method` and `ConformanceAnswers.Property` ask `QualifiedAnswers` first when the
+  caller passes the closing and the conforming type. A qualified answer wins over a plain member, an
+  inherited member and the default (Requirements 6.1 to 6.3).
+- Every rule that judges conformance per closing passes the closing: `ConformanceAnalyzer`,
+  `SlotFillers`, `PurityInference`, `ContextCalls` and `RefinementContracts`. They walk
+  `ConformanceAnalyzer.ReachedTypes`, which yields each reached closing with its abstract and
+  substitution.
+- `QualifiedAnswers.Claims` tells `ConformanceAnalyzer` that a slot is already claimed by a qualified
+  member that was refused with `MIST0463` or whose qualifier did not resolve, so the slot is not also
+  reported unfilled (Requirement 9.7).
+
+### Calls on the type
+
+`QualifiedAnswers.Call(receiver, member)` applies when lookup on a concrete type resolves to a slot of an
+abstract: a method or property the abstract declares, which is what lookup finds when no plain member
+answers. It lists, for each closing of that abstract the receiver's base lists reach, that closing's
+Answer: the Qualified_Member, or for a method the slot's default. It returns the list only when a
+Qualified_Member is among the Answers, so programs without qualified members are judged exactly as
+before.
+
+- One Answer: the backend writes the call to the qualified member (Requirement 7.4).
+- More than one: `QualifiedMemberAnalyzer` reports `MIST0466` at the call, method group, property access
+  or property reference (Requirements 7.3, 7.5, 7.7, 7.8).
+
+### Refusals
+
+`QualifiedMemberAnalyzer` (`qualified-member-checking`) runs after `NativeSlotAnalyzer` and, for each
+qualified member of each type:
+
+1. `MIST0462` if the declaring type is not a class or struct, or the closing is none of the closings the
+   type lists in its base list or its `with` blocks (and their parents).
+2. `MIST0463` if the named abstract declares no instance slot of that name the member answers.
+3. `MIST0465` if another qualified member, or a `with` mapping of the same conformance, fills the same
+   slot of the same closing.
+
+A `with` mapping of a different slot of the same closing is left alone (Requirement 6.6).
+
+### Emission
+
+A C# explicit implementation is reachable only through the interface. Calling it from a call on the type
+would need a cast, and a cast of a struct receiver boxes it, so a mutation the member makes would be
+lost. The backend therefore writes each Qualified_Member twice:
+
+```csharp
+public int __Size_Both0() { return 17; }
+
+int W.IA<Const_1>.Size() => this.__Size_Both0();
+```
+
+- The hidden name is `__{name}_{declaring type}{index}`, where index counts that type's qualified
+  members of the same kind. It follows the backend's other generated `__` names (`__default_`,
+  `__OwnedBacking_`).
+- A qualified property's forwarder declares the accessors its slot declares, each forwarding to the
+  hidden property.
+- A call or property access on the type that `QualifiedAnswers.Call` resolves to one Qualified_Member is
+  written to the hidden name, keeping the receiver as it is. A struct's mutation is seen afterwards.
+- `DefaultMemberDuplication` does not restate a default whose slot a Qualified_Member fills. Each other
+  closing reaches the default through the C# default interface method (Requirement 8.3).
+- `with` blocks go through `ConformanceEmitter` unchanged (Requirement 8.4).
+
+## Testing
+
+| Test | Tier | Covers |
+|------|------|--------|
+| `ClosingQualifierParseTests` | 1 | The parse of qualified methods and both property forms, with type arguments and literal values, and the printer round-trip. |
+| `QualifiedMemberModifierTests` | 1 | `MIST0464` for each refused modifier, and the modifiers that stay. |
+| `QualifiedSlotFillingTests` | 2 | The slot-filling decision: a qualified member fills only its closing, wins over a plain member, leaves other closings to the default, and claims a slot it was refused for. |
+| `QualifiedMemberRefusalTests` | 2 | `MIST0462`, `MIST0463`, `MIST0465` through `QualifiedMemberAnalyzer`. |
+| `QualifiedCallAmbiguityTests` | 2 | `QualifiedAnswers.Call` and `MIST0466`: one Answer, two Answers, a plain member answering. |
+
+The programs e1 to e7 and the sample are run through the built `mist` binary, outside the test tiers.
+
+## Limits
+
+- A closing written with a value known only at run time or with a refinement (`IA<n>`, `IA<Range>`) is
+  out of scope. It belongs to the runtime-dependent-values branch.
+- The ambiguity of abstract-type-unification 15.7 with defaults alone, and no Qualified_Member, is left
+  to MIST-2350. `MIST0466` is ready for it.
+- On main, a restated default that reads a dependent value (`N * 10`) emits an unbound `TN` and fails
+  in Roslyn. This bug predates this feature (MIST-2350's area). A Qualified_Member avoids it, because
+  the slot it fills is not restated (Requirement 8.3).
+- Qualified indexers are not supported (C2).

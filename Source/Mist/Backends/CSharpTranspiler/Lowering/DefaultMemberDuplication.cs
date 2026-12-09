@@ -48,7 +48,8 @@ internal static class DefaultMemberDuplication
                 var written = ValuePack.Expand(method.ParametersList, TypeSubstitution.ForPath(receiver: null, path, interner: null), interner: null);
 
                 if(!Claims(declared, method.Name, written.Count)
-                    && !Claims(restated.ConvertAll(entry => entry.Method), method.Name, method.ParametersList.Count))
+                    && !Claims(restated.ConvertAll(entry => entry.Method), method.Name, method.ParametersList.Count)
+                    && !QualifiedFills(type, abstractType, method))
                 {
                     restated.Add(new RestatedDefault(method, path));
                 }
@@ -62,13 +63,20 @@ internal static class DefaultMemberDuplication
     {
         foreach(var candidate in methods)
         {
-            if(candidate.Name == name && candidate.ParametersList.Count == parameterCount)
+            if(candidate.ImplementedClosing is null && candidate.Name == name && candidate.ParametersList.Count == parameterCount)
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    private static bool QualifiedFills(ConcreteType type, AbstractType abstractType, Method slot)
+    {
+        return type.MethodsList.Exists(own => own.ImplementedClosing is { } closing
+            && ReferenceEquals((closing as ConstructedType)?.Definition ?? closing, abstractType)
+            && own.Name == slot.Name && own.ParametersList.Count == slot.ParametersList.Count);
     }
 
     private static List<(AbstractType Type, IReadOnlyList<ConstructedType> Path)> Conformances(ConcreteType type)

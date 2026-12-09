@@ -127,5 +127,6 @@ public class Program
         CompoundAssignment.Program.RunDemo();
         FlowFacts.Program.RunDemo();
         AutomaticClone.Program.RunDemo();
+        ExplicitClosingImplementations.Program.RunDemo();
     }
 }

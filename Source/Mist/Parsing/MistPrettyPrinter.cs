@@ -353,7 +353,7 @@ public sealed class MistPrettyPrinter
         var modifiers = EmitModifiers(methodDecl.Modifiers);
         var returnOwnership = EmitOwnershipSpecifier(methodDecl.ReturnOwnership);
         var returnType = EmitTypeReference(methodDecl.ReturnType);
-        var name = methodDecl.Name.Lexeme;
+        var name = EmitClosingQualifier(methodDecl.Closing) + methodDecl.Name.Lexeme;
         var typeParams = EmitTypeParameterList(methodDecl.TypeParams);
         var parameters = EmitParameterList(methodDecl.Parameters);
         var withClauses = EmitWithClauses(methodDecl.WithClauses);
@@ -397,7 +397,7 @@ public sealed class MistPrettyPrinter
     {
         var modifiers = EmitModifiers(blockProp.Modifiers);
         var type = EmitTypeReference(blockProp.Type);
-        var name = blockProp.Name.Lexeme;
+        var name = EmitClosingQualifier(blockProp.Closing) + blockProp.Name.Lexeme;
 
         var accessorParts = new List<string>();
         foreach(var accessor in blockProp.Accessors)
@@ -418,11 +418,16 @@ public sealed class MistPrettyPrinter
         }
     }
 
+    private string EmitClosingQualifier(ClosingQualifierNode? closing)
+    {
+        return closing is null ? "" : closing.AbstractName.Lexeme + EmitTypeArgumentList(closing.AbstractTypeArgs) + ".";
+    }
+
     private void EmitExpressionBodiedPropertyDeclaration(ExpressionBodiedPropertyPropertyDeclarationNode exprProp)
     {
         var modifiers = EmitModifiers(exprProp.Modifiers);
         var type = EmitTypeReference(exprProp.Type);
-        var name = exprProp.Name.Lexeme;
+        var name = EmitClosingQualifier(exprProp.Closing) + exprProp.Name.Lexeme;
         var body = EmitExpression(exprProp.Body);
 
         AppendLine($"{modifiers}{type} {name} => {body};");

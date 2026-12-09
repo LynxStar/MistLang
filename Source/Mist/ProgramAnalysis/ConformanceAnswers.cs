@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -11,8 +12,14 @@ internal static class ConformanceAnswers
 {
     public static MethodAnswer? Method(
         Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers,
-        ConformanceDeclaration? mappings, TypeInterner? interner, ConcreteType? receiver = null)
+        ConformanceDeclaration? mappings, TypeInterner? interner, ConcreteType? receiver = null, IMistType? closing = null, ConcreteType? conformer = null)
     {
+        if(closing is not null && (conformer ?? receiver) is { } qualifying
+            && QualifiedAnswers.Method(qualifying, closing, slot, substitution, interner) is { } qualified)
+        {
+            return new MethodAnswer(qualified, TypeSubstitution.Empty, SlotSignatures.Closing(slot, qualified, substitution));
+        }
+
         foreach(var mapping in mappings?.Mappings.OfType<MethodMapping>() ?? [])
         {
             var source = SourceClosing(mapping.Source, fillers, receiver);
@@ -37,8 +44,13 @@ internal static class ConformanceAnswers
 
     public static PropertyAnswer? Property(
         Property slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers,
-        ConformanceDeclaration? mappings, TypeInterner interner)
+        ConformanceDeclaration? mappings, TypeInterner interner, ConcreteType? conformer = null, IMistType? closing = null)
     {
+        if(closing is not null && conformer is not null && QualifiedAnswers.Property(conformer, closing, slot, substitution, interner) is { } qualified)
+        {
+            return new PropertyAnswer(qualified, TypeSubstitution.Empty, substitution);
+        }
+
         foreach(var mapping in mappings?.Mappings.OfType<PropertyMapping>() ?? [])
         {
             var source = SourceClosing(mapping.Source, fillers);

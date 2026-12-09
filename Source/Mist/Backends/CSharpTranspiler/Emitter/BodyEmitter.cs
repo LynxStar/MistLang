@@ -1235,6 +1235,11 @@ internal static partial class BodyEmitter
                         writer, diagnostics, CollidingName(invocation.Method, baseType), baseType,
                         invocation.Method?.Modifiers.IsStatic == true);
                 }
+                else if(invocation.Receiver is MemberAccessExpression qualified
+                    && QualifiedCall.Name(qualified.Receiver.Type, invocation.Method) is { } hidden)
+                {
+                    EmitMemberAccess(qualified, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, qualified.TypeArguments), writer, diagnostics, hidden);
+                }
                 else if(invocation.Receiver is MemberAccessExpression callee
                     && (callee.TypeArguments is { Count: > 0 } || CollidingName(invocation.Method, callee.Receiver.Type) is not null))
                 {
@@ -1254,7 +1259,9 @@ internal static partial class BodyEmitter
                 break;
 
             case MemberAccessExpression memberAccess:
-                EmitMemberAccess(memberAccess, (memberAccess.TypeArguments, null), writer, diagnostics);
+                EmitMemberAccess(
+                    memberAccess, (memberAccess.TypeArguments, null), writer, diagnostics,
+                    memberAccess.Member is PropertyResult { Property: var accessed } ? QualifiedCall.Name(memberAccess.Receiver.Type, accessed) : null);
                 break;
 
             // Named on the carrier rather than written as dot-notation, which is what the extension
@@ -1546,7 +1553,7 @@ internal static partial class BodyEmitter
 
                 writer.Append(
                     CalleeName(
-                        CollidingName(methodRef.Method, receiverType: null) ?? LocalNames.Of(methodRef.Method),
+                        QualifiedCall.Name(EnclosingType, methodRef.Method) ?? CollidingName(methodRef.Method, receiverType: null) ?? LocalNames.Of(methodRef.Method),
                         methodRef.TypeArguments,
                         methodRef.Method.TypeParametersList)
                     + EmitTypeArguments(methodRef.TypeArguments, methodRef.Method.TypeParametersList));
@@ -1624,7 +1631,8 @@ internal static partial class BodyEmitter
             case PropertyReferenceExpression propertyRef:
                 writer.Append(
                     UnsafeReach.Implicit(propertyRef.Property)
-                    ?? ReceiverSpelling.Qualifier(propertyRef.Property.DeclaringType, propertyRef.Property.Modifiers.IsStatic) + IdentifierSpelling.Of(propertyRef.Property.Name));
+                    ?? ReceiverSpelling.Qualifier(propertyRef.Property.DeclaringType, propertyRef.Property.Modifiers.IsStatic)
+                        + (QualifiedCall.Name(EnclosingType, propertyRef.Property) ?? IdentifierSpelling.Of(propertyRef.Property.Name)));
                 break;
             case BackingFieldReferenceExpression backing:
                 var storage = BackingStorage.DeclaredField(backing.Property);
@@ -2946,7 +2954,10 @@ internal static partial class BodyEmitter
     internal static string FunctionName(FunctionReferenceExpression reference)
     {
         var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(reference.Method, reference.TypeArguments);
-        return CalleeName(CollidingName(reference.Method, reference.Receiver?.Type) ?? LocalNames.Of(reference.Method), arguments, parameters)
+        return CalleeName(
+                QualifiedCall.Name(reference.Receiver?.Type ?? EnclosingType, reference.Method)
+                    ?? CollidingName(reference.Method, reference.Receiver?.Type) ?? LocalNames.Of(reference.Method),
+                arguments, parameters)
             + EmitTypeArguments(arguments, parameters);
     }
 

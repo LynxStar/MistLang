@@ -187,6 +187,9 @@ rule WithDeclaration = WITH typeName:IDENTIFIER COLON abstractName:IDENTIFIER ab
 
 rule MemberMapping = sourceName:IDENTIFIER AS targetName:IDENTIFIER SEMICOLON;
 
+// A name and arguments rather than a TypeReference, which reads `IA<1>.Size` as a nested type.
+rule ClosingQualifier = abstractName:IDENTIFIER abstractTypeArgs:TypeArgumentList? DOT;
+
 // ─── Parser Rules — Modifiers ────────────────────────────────────────────────
 
 rule Modifier
@@ -262,10 +265,10 @@ rule FieldDeclaration : HasModifiers = attributes:AttributeList*
     ;
 
 rule PropertyDeclaration
-    = attributes:AttributeList* modifiers:Modifier* type:TypeReference name:IDENTIFIER
+    = attributes:AttributeList* modifiers:Modifier* type:TypeReference closing:ClosingQualifier? name:IDENTIFIER
       LEFT_BRACE accessors:AccessorDeclaration+ RIGHT_BRACE
       initializer:(EQUAL Expression SEMICOLON)?                    as BlockProperty : HasModifiers
-    | attributes:AttributeList* modifiers:Modifier* type:TypeReference name:IDENTIFIER
+    | attributes:AttributeList* modifiers:Modifier* type:TypeReference closing:ClosingQualifier? name:IDENTIFIER
       SUCH_THAT body:Expression SEMICOLON                          as ExpressionBodiedProperty : HasModifiers
     ;
 
@@ -320,7 +323,7 @@ rule ConstructorChain
     | COLON BASE LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS  as BaseChain
     ;
 
-rule MethodDeclaration : FullDelegate = attributes:AttributeList* modifiers:Modifier* returnOwnership:OwnershipSpecifier? returnType:TypeReference name:IDENTIFIER
+rule MethodDeclaration : FullDelegate = attributes:AttributeList* modifiers:Modifier* returnOwnership:OwnershipSpecifier? returnType:TypeReference closing:ClosingQualifier? name:IDENTIFIER
                          typeParams:TypeParameterList?
                          LEFT_PARENTHESIS parameters:ParameterList? RIGHT_PARENTHESIS
                          withClauses:WithClause*
